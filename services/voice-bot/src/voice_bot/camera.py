@@ -13,7 +13,11 @@ Camera") tell the agent what such a picture is, so the turn carries no words
 of ours that could land in the transcript as the caller's.
 
 Only the turn being asked carries a still: the context the bot keeps holds the
-words alone, so a long call does not send every picture again with every turn.
+words alone, and the request says the still is the camera's
+(``VOICE_CAMERA_HEADER``), so the runtime sends it to the model with that turn
+and never writes it to the chat (runtime/src/sessions/transient-images.ts). A
+long call does not send every picture again with every turn, and none is kept.
+A resume after a reconnect (chat/player_one.py) carries none.
 """
 
 from __future__ import annotations

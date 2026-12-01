@@ -11,7 +11,8 @@ from pipecat.services.openai.llm import OpenAILLMService
 
 from voice_bot.bot import NonSpeechFilter, _InterruptedTextTracker
 from voice_bot.camera import CAMERA_FRAME_MAX_AGE_S, CameraFrameTracker, with_camera_frame
-from voice_bot.chat.player_one import TunnelLLMService
+from voice_bot.chat.player_one import RESUME_PLACEHOLDER, TunnelLLMService
+from voice_bot.wire import VOICE_CAMERA_HEADER, VOICE_RESUME_HEADER
 
 STILL = base64.b64encode(b"\xff\xd8\xff\xe0 a jpeg").decode()
 
@@ -75,6 +76,34 @@ class WithCameraFrameTests(unittest.TestCase):
         with patch.object(OpenAILLMService, "build_chat_completion_params", return_value=dict(base)):
             params = TunnelLLMService.build_chat_completion_params(service, None)
         self.assertEqual(params["messages"][0]["content"][1]["type"], "image_url")
+        self.assertEqual(params["extra_headers"][VOICE_CAMERA_HEADER], "1", "The runtime keeps the still out of the chat")
+
+    def test_a_turn_with_no_fresh_still_says_nothing_of_the_camera(self):
+        service = TunnelLLMService.__new__(TunnelLLMService)
+        service._resume_heard = None
+        service.camera = CameraFrameTracker()
+        base = {"messages": [{"role": "user", "content": "Can you read this?"}]}
+        with patch.object(OpenAILLMService, "build_chat_completion_params", return_value=dict(base)):
+            params = TunnelLLMService.build_chat_completion_params(service, None)
+        self.assertEqual(params["messages"], base["messages"])
+        self.assertNotIn("extra_headers", params)
+
+    def test_a_resume_after_a_reconnect_carries_no_still(self):
+        service = TunnelLLMService.__new__(TunnelLLMService)
+        service._resume_heard = "the 3pm slot is"
+        service.camera = CameraFrameTracker()
+        service.camera.set("image/jpeg", STILL)
+        base = {
+            "messages": [
+                {"role": "user", "content": "What is on my calendar?"},
+                {"role": "user", "content": RESUME_PLACEHOLDER},
+            ]
+        }
+        with patch.object(OpenAILLMService, "build_chat_completion_params", return_value=dict(base)):
+            params = TunnelLLMService.build_chat_completion_params(service, None)
+        self.assertEqual(params["messages"], base["messages"], "No still rides on a resume")
+        self.assertEqual(params["extra_headers"][VOICE_RESUME_HEADER], "1")
+        self.assertNotIn(VOICE_CAMERA_HEADER, params["extra_headers"])
 
 
 class CameraMessagesTests(unittest.IsolatedAsyncioTestCase):

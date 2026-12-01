@@ -6,7 +6,12 @@ import { describeFailoverError } from "../agents/failover-error.js";
 import { isBackgroundUseRefused } from "../agents/model-picks.js";
 import { describeModelRefusalForHttp, isModelRefusedError } from "../agents/model-refused-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
-import { ROUTING_SURFACE_HEADER, TRANSPORT_HEADER, readWireHeader } from "../canon/wire-headers.js";
+import {
+  ROUTING_SURFACE_HEADER,
+  TRANSPORT_HEADER,
+  VOICE_CAMERA_HEADER,
+  readWireHeader,
+} from "../canon/wire-headers.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
@@ -29,6 +34,7 @@ import { defaultRuntime } from "../runtime.js";
 import { type InputProvenance, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { OPENAI_HTTP_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
+import { markImagesTransient } from "../sessions/transient-images.js";
 import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
 import {
   getPhoneLineByApiKeyId,
@@ -1063,6 +1069,11 @@ export async function handleOpenAiHttpRequest(
       },
     });
     return true;
+  }
+  // The caller's live camera on a call (the voice-bot's camera.py): the still goes to the model with this turn only
+  // and is never written to the chat, so later turns do not carry it either (sessions/transient-images.ts).
+  if (images.length > 0 && getHeader(req, VOICE_CAMERA_HEADER)?.trim() === "1") {
+    images = markImagesTransient(images);
   }
 
   if (!telephony && !prompt.message && images.length === 0) {

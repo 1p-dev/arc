@@ -13,6 +13,7 @@ from voice_bot.config import AppConfig
 from voice_bot.models import SessionDescriptor
 from voice_bot.wire import (
     TUNNEL_API_KEY,
+    VOICE_CAMERA_HEADER,
     VOICE_RESUME_HEADER,
     VOICE_RESUME_HEARD_HEADER,
     gateway_headers,
@@ -82,10 +83,16 @@ class TunnelLLMService(OpenAILLMService):
 
     def build_chat_completion_params(self, params_from_context):
         params = super().build_chat_completion_params(params_from_context)
-        camera = getattr(self, "camera", None)
-        if camera is not None and params.get("messages"):
-            params["messages"] = with_camera_frame(params["messages"], camera.fresh())
         headers = resume_headers(params.get("messages"), self._resume_heard)
+        camera = getattr(self, "camera", None)
+        # Only a fresh turn carries a still: a resume runs on the runtime's typed
+        # entry, never on these messages, so a still there is unused base64 on
+        # the tunnel, and one the runtime cannot read would fail the resume.
+        if not headers and camera is not None and params.get("messages"):
+            messages = params["messages"]
+            params["messages"] = with_camera_frame(messages, camera.fresh())
+            if params["messages"] is not messages:
+                headers = {VOICE_CAMERA_HEADER: "1"}
         if headers:
             params["extra_headers"] = {**(params.get("extra_headers") or {}), **headers}
         return params
