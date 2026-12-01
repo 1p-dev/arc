@@ -41,7 +41,7 @@ const stores = vi.hoisted(() => ({
   rows: new Map<string, { sessionId?: string }>(),
   trashed: new Set<string>(),
   endpoints: new Map<string, Record<string, unknown>>(),
-  requests: new Map<string, { status: string }>(),
+  requests: new Map<string, { status: string; source: { kind: string; sessionKey?: string } }>(),
   locks: [] as Array<{ resource: string; sessionKey: string }>,
 }));
 
@@ -239,9 +239,9 @@ describe("a wait's liveness", () => {
     stores.endpoints.set("ep-1", { ...endpoint, expiresAt: T0 });
     expect(storeLiveness(WORKER, open({ kind: "run", ref: "ep-1" }), T0)).toMatchObject({ why: "passed" });
 
-    stores.requests.set("q-1", { status: "pending" });
+    stores.requests.set("q-1", { status: "pending", source: { kind: "agent", sessionKey: WORKER } });
     expect(storeLiveness(WORKER, open({ kind: "question", ref: "q-1" }), T0)).toEqual({ alive: true });
-    stores.requests.set("q-1", { status: "answered" });
+    stores.requests.set("q-1", { status: "answered", source: { kind: "agent", sessionKey: WORKER } });
     expect(storeLiveness(WORKER, open({ kind: "question", ref: "q-1" }), T0)).toMatchObject({ why: "ended" });
 
     stores.locks = [{ resource: "deploy-mai", sessionKey: WORKER }];

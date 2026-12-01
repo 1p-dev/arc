@@ -13,27 +13,21 @@ import {
 import type { SessionEndRow } from "../agents/session-end-notice.js";
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import type { PendingReason } from "../agents/session-pending-work.js";
-import { getOperatorRequest } from "../channels/operator/registry.js";
-import { getEndpointById } from "../infra/webhook-endpoints.js";
 import { getJournalDb, runJournalDbWrite } from "../journal/database.js";
 import {
   markOpenWaitsEscalated,
   markOpenWaitsTold,
   readOpenWaitMarks,
   readOpenWaits,
-  readTaskStatus,
   type OpenWait,
   type OpenWaitMark,
 } from "../journal/open-waits.js";
+import { defaultWaitRefDeps, resolveWaitRef, type WaitRefDeps, type WaitRefStatus } from "../journal/wait-refs.js";
 import { inWriteTransaction } from "../journal/write-entry.js";
-import { listActiveLockRows } from "../locks/store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
-import { SESSION_NOTICE_KIND, sessionNoticeTarget } from "../run-notice/mint.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
-import { isChatGenerationTrashed } from "../trash/store.js";
 import { gatewaySessionEndDeps } from "./session-end-notices.js";
-import { loadSessionEntry } from "./session-utils.lookup.js";
 
 /**
  * The gateway's side of the run-end check for waits nothing will wake
@@ -82,55 +76,27 @@ function readSafely<T>(read: () => T, fallback: T): T {
 
 const ALIVE: WaitLiveness = { alive: true };
 
-/** A wait naming another store's thing, read there. Exported for tests. */
-export function storeLiveness(sessionKey: string, wait: OpenWait, nowMs: number): WaitLiveness {
-  const named = wait.waitsOn;
-  if (!named) {
+const STALE: Record<Exclude<WaitRefStatus, "open">, WaitLiveness> = {
+  ended: { alive: false, why: "ended" },
+  passed: { alive: false, why: "passed" },
+  missing: { alive: false, why: "missing" },
+};
+
+/**
+ * A wait naming another store's thing, read there through the write's own resolver (`journal/wait-refs.ts`): a run,
+ * question or lock counts only as the writer's own, and a task in the entry's own project. Exported for tests.
+ */
+export function storeLiveness(
+  sessionKey: string,
+  wait: OpenWait,
+  nowMs: number,
+  deps: WaitRefDeps = defaultWaitRefDeps(),
+): WaitLiveness {
+  if (!wait.waitsOn) {
     return { alive: false, why: "unnamed" };
   }
-  switch (named.kind) {
-    case "session": {
-      const row = loadSessionEntry(named.ref).entry;
-      if (!row) {
-        return { alive: false, why: "missing" };
-      }
-      return row.sessionId && isChatGenerationTrashed(named.ref, row.sessionId)
-        ? { alive: false, why: "ended" }
-        : ALIVE;
-    }
-    case "task": {
-      const status = readTaskStatus(getJournalDb(), named.ref, wait.project);
-      if (status === null) {
-        return { alive: false, why: "missing" };
-      }
-      return status === "completed" || status === "stopped" || status === "failed"
-        ? { alive: false, why: "ended" }
-        : ALIVE;
-    }
-    case "run": {
-      const endpoint = getEndpointById(named.ref);
-      if (!endpoint || endpoint.kind !== SESSION_NOTICE_KIND || sessionNoticeTarget(endpoint) !== sessionKey) {
-        return { alive: false, why: "missing" };
-      }
-      if (endpoint.revokedAt !== null || endpoint.fireCount > 0) {
-        return { alive: false, why: "ended" };
-      }
-      return endpoint.expiresAt !== null && endpoint.expiresAt <= nowMs ? { alive: false, why: "passed" } : ALIVE;
-    }
-    case "question": {
-      const request = getOperatorRequest(named.ref);
-      if (!request) {
-        return { alive: false, why: "missing" };
-      }
-      return request.status === "pending" ? ALIVE : { alive: false, why: "ended" };
-    }
-    case "lock":
-      return listActiveLockRows(named.ref).some((row) => row.sessionKey === sessionKey)
-        ? ALIVE
-        : { alive: false, why: "missing" };
-    default:
-      return ALIVE;
-  }
+  const status = resolveWaitRef(sessionKey, wait.waitsOn, { project: wait.project, nowMs }, deps);
+  return status === "open" ? ALIVE : STALE[status];
 }
 
 export function gatewayOpenWaitDeps(): OpenWaitCheckDeps {

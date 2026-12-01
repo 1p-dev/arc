@@ -96,14 +96,6 @@ export function readOpenWaits(
   return open;
 }
 
-/** The status of a task now, by its latest entry in `project`; null when nobody wrote it there. */
-export function readTaskStatus(db: DatabaseSync, taskId: string, project: string | null): JournalStatus | null {
-  return (
-    createTaskLatestReader(db, { kind: null, minScale: null, minUrgency: null, untilMs: null })(taskId, project)
-      ?.status ?? null
-  );
-}
-
 /**
  * The marks of each wait's task, keyed by the wait's entry: when this session was first turned back on any entry of
  * that task (still kept), and when its manager was first told. A task with no mark has none.
