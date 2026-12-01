@@ -14,6 +14,9 @@
  *   refetches the catalogue and is never called.
  * - `POST /v0/management/quota/fetch {auth_index}`: one account's windows from the router's quota plugin. A POST only
  *   because the route takes a body; it changes nothing (CLIProxyAPI v8.0.52, `plugin_quota.go` FetchCredentialQuota).
+ * - `POST /v8/management/requests/api-call {auth_index, method: "GET", url, header}`: one account's usage read from
+ *   the vendor's own OAuth usage endpoint, with the router substituting `$TOKEN$`. Because `api-call` can forward the
+ *   token to any URL, no caller passes a URL: only the two fixed URLs in `CLIPROXY_VENDOR_USAGE_TARGETS` are allowed.
  * - `PATCH /v8/management/credentials/fields {name, prefix}`: the one write (A-1201-12). It gives one account the
  *   model prefix Arc names it by (`a1`), once, after the owner's confirm; `management-write.ts` sends only `name` and
  *   `prefix`, never another field (CLIProxyAPI v8.0.52, `auth_files_fields.go` PatchAuthFileFields).
@@ -30,10 +33,75 @@ export const CLIPROXY_MANAGEMENT_ROUTES = Object.freeze({
     path: "/v8/management/routing/model-definitions/antigravity",
   }),
   quotaFetch: Object.freeze({ method: "POST", path: "/v0/management/quota/fetch" }),
+  vendorUsageApiCall: Object.freeze({ method: "POST", path: "/v8/management/requests/api-call" }),
   credentialPrefix: Object.freeze({ method: "PATCH", path: "/v8/management/credentials/fields" }),
 } as const);
 
 export type CliProxyManagementRoute = keyof typeof CLIPROXY_MANAGEMENT_ROUTES;
+
+/**
+ * The ONLY vendor usage endpoints Arc ever asks CLIProxyAPI's `requests/api-call` to read.
+ *
+ * `requests/api-call` substitutes `$TOKEN$` with the account's real vendor OAuth token and sends it to whatever URL
+ * the body names. No caller passes a URL: callers pick `"claude"` or `"codex"` from this frozen table, and
+ * `requestCliProxyManagement` also refuses any `vendorUsageApiCall` body whose URL is outside this exact set.
+ */
+export const CLIPROXY_VENDOR_USAGE_TARGETS = Object.freeze({
+  claude: Object.freeze({
+    method: "GET",
+    url: "https://api.anthropic.com/api/oauth/usage",
+    headers: Object.freeze({
+      Authorization: "Bearer $TOKEN$",
+      "User-Agent": "player-one",
+      Accept: "application/json",
+      "anthropic-version": "2023-06-01",
+      "anthropic-beta": "oauth-2025-04-20",
+    }),
+  }),
+  codex: Object.freeze({
+    method: "GET",
+    url: "https://chatgpt.com/backend-api/wham/usage",
+    headers: Object.freeze({
+      Authorization: "Bearer $TOKEN$",
+      "User-Agent": "CodexBar",
+      Accept: "application/json",
+    }),
+  }),
+} as const);
+
+export type CliProxyVendorUsageTarget = keyof typeof CLIPROXY_VENDOR_USAGE_TARGETS;
+
+const ALLOWED_VENDOR_USAGE_URLS: ReadonlySet<string> = new Set(
+  Object.values(CLIPROXY_VENDOR_USAGE_TARGETS).map((target) => target.url),
+);
+
+function assertAllowedVendorUsageApiCallBody(body: Record<string, unknown> | undefined): void {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new CliProxyManagementError("Vendor usage request body is required");
+  }
+  if (typeof body.auth_index !== "string" || !body.auth_index.trim()) {
+    throw new CliProxyManagementError("Vendor usage request requires auth_index");
+  }
+  if (body.method !== "GET") {
+    throw new CliProxyManagementError(`Vendor usage method not allowed: ${String(body.method)}`);
+  }
+  if (typeof body.url !== "string" || !ALLOWED_VENDOR_USAGE_URLS.has(body.url)) {
+    throw new CliProxyManagementError(`Vendor usage URL not allowed: ${String(body.url)}`);
+  }
+  if (body.proxy_url !== undefined || body.data !== undefined) {
+    throw new CliProxyManagementError("Vendor usage request forbids proxy_url and data");
+  }
+  if (body.header !== undefined) {
+    if (typeof body.header !== "object" || body.header === null || Array.isArray(body.header)) {
+      throw new CliProxyManagementError("Vendor usage request header must be an object");
+    }
+    for (const key of Object.keys(body.header as Record<string, unknown>)) {
+      if (key.trim().toLowerCase() === "host") {
+        throw new CliProxyManagementError("Vendor usage request forbids Host header override");
+      }
+    }
+  }
+}
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -95,13 +163,16 @@ export async function requestCliProxyManagement(params: {
   fetchFn: typeof fetch;
   signal: AbortSignal;
   query?: Record<string, string>;
-  body?: Record<string, string>;
+  body?: Record<string, unknown>;
 }): Promise<Response> {
   const route = Object.hasOwn(CLIPROXY_MANAGEMENT_ROUTES, params.route)
     ? CLIPROXY_MANAGEMENT_ROUTES[params.route]
     : undefined;
   if (!route) {
     throw new CliProxyManagementError(`Route not allowed: ${String(params.route)}`);
+  }
+  if (params.route === "vendorUsageApiCall") {
+    assertAllowedVendorUsageApiCallBody(params.body);
   }
   const managementKey = typeof params.managementKey === "string" ? params.managementKey.trim() : "";
   if (!managementKey) {
@@ -136,4 +207,41 @@ export async function requestCliProxyManagement(params: {
     throw new CliProxyManagementError("The router answered with a redirect", res.status);
   }
   return res;
+}
+
+/**
+ * One vendor usage read through CLIProxyAPI's `POST /v8/management/requests/api-call`, strictly restricted to the
+ * two fixed endpoints in `CLIPROXY_VENDOR_USAGE_TARGETS`. Callers pass `"claude"` or `"codex"`, never a URL.
+ */
+export async function requestCliProxyVendorUsage(params: {
+  root: URL;
+  vendor: CliProxyVendorUsageTarget;
+  authIndex: string;
+  managementKey: string;
+  fetchFn: typeof fetch;
+  signal: AbortSignal;
+}): Promise<Response> {
+  const target = Object.hasOwn(CLIPROXY_VENDOR_USAGE_TARGETS, params.vendor)
+    ? CLIPROXY_VENDOR_USAGE_TARGETS[params.vendor]
+    : undefined;
+  if (!target) {
+    throw new CliProxyManagementError(`Vendor usage target not allowed: ${String(params.vendor)}`);
+  }
+  const authIndex = typeof params.authIndex === "string" ? params.authIndex.trim() : "";
+  if (!authIndex) {
+    throw new CliProxyManagementError("Vendor usage request requires auth_index");
+  }
+  return await requestCliProxyManagement({
+    root: params.root,
+    route: "vendorUsageApiCall",
+    managementKey: params.managementKey,
+    fetchFn: params.fetchFn,
+    signal: params.signal,
+    body: {
+      auth_index: authIndex,
+      method: target.method,
+      url: target.url,
+      header: { ...target.headers },
+    },
+  });
 }

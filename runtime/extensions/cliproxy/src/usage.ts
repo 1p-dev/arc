@@ -540,12 +540,12 @@ function routerErrorSnapshot(snapshot: ProviderUsageSnapshot): ProviderUsageSnap
  * the management key was rejected. Core holds the key (`gateway/router-panel/management-hold.ts`, shared with the
  * declaration read) so Arc never walks the address into a ban; the snapshot's `retryAt` is that hold.
  */
-function managementKeyRejectedSnapshot(
+export function managementKeyRejectedFields(
   status: 401 | 403,
   body: string,
   now: number,
   heldUntil: number | undefined,
-): ProviderUsageSnapshot {
+): Pick<ProviderUsageSnapshot, "provider" | "displayName" | "windows" | "error" | "issue" | "refreshIssue"> {
   const banned = status === 403 && /banned/iu.test(body);
   const message = banned
     ? "CLIProxyAPI has locked this address out of its management API after wrong management keys. Link the right key in the router's panel on Accounts; Arc waits for the lock to lift before it reads usage again."
@@ -560,7 +560,7 @@ function managementKeyRejectedSnapshot(
     detail: `HTTP ${status}`,
     attention: true,
   };
-  return routerErrorSnapshot({
+  return {
     provider: CLIPROXY_PROVIDER_ID,
     displayName: CLIPROXY_USAGE_LABEL,
     windows: [],
@@ -572,7 +572,16 @@ function managementKeyRejectedSnapshot(
       ...(heldUntil !== undefined ? { retryAt: heldUntil } : {}),
       issue,
     },
-  });
+  };
+}
+
+function managementKeyRejectedSnapshot(
+  status: 401 | 403,
+  body: string,
+  now: number,
+  heldUntil: number | undefined,
+): ProviderUsageSnapshot {
+  return routerErrorSnapshot(managementKeyRejectedFields(status, body, now, heldUntil));
 }
 
 /** The `fetchUsageSnapshot` hook: `token` is the management key, `routerRoot` the root it was linked on. */
