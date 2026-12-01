@@ -636,4 +636,42 @@ describe("the proxy prices an account on a plan at zero", () => {
       expect(JSON.stringify(rows.map((row) => byId.get(row.id))), account).toBe(JSON.stringify(perRow));
     }
   });
+
+  // Review of #699 (P3): a new wire's resolution awaits, and the store can change meanwhile. A row priced after that
+  // await reads the store again, as a read per row did, rather than the copy taken before it.
+  it("reads the store again after a new wire's resolution, so a row after it is priced on the store as it is then", async () => {
+    const plan = fixtureModel("plan-priced");
+    // A provider with no curated billing facts: the owner sets its billing, so its rows read the store too.
+    const router = "router-fixture";
+    const before = { ...model(plan.provider, `${plan.id}-a`), cost: { ...LISTED } };
+    const routed = { ...model(router, "routed-model"), cost: { ...LISTED } };
+    const after = { ...model(plan.provider, `${plan.id}-b`), cost: { ...LISTED } };
+    mocks.getAll.mockReturnValue([before, routed, after]);
+    const storeWith = (onPlan: boolean): AuthProfileStore => ({
+      version: 1,
+      profiles: {
+        [`${plan.provider}:main`]: { type: "api_key", provider: plan.provider, metadata: accountPlanMetadata(onPlan) },
+        [`${router}:key`]: { type: "api_key", provider: router },
+      } as AuthProfileStore["profiles"],
+    });
+    mocks.authStore = storeWith(true);
+    mocks.getApiKeyForModel.mockImplementation(async ({ model: asked }: { model: Model<Api> }) => {
+      if (asked.provider === router) {
+        // The operator takes the account off its plan while this wire's resolution awaits.
+        mocks.authStore = storeWith(false);
+        return { apiKey: "router-secret", source: "test", mode: "api-key", profileId: `${router}:key` }; // secret-scan-ok: test fixture
+      }
+      return { apiKey: "plan-secret", source: "test", mode: "api-key", profileId: `${plan.provider}:main` }; // secret-scan-ok: test fixture
+    });
+    const { listProtocolProxyModels } = await import("./protocol-proxy-inference.js");
+
+    mocks.storeLoads = 0;
+    const listed = await listProtocolProxyModels();
+    const costOf = (id: string) => listed.find((entry) => entry.model.id === id)?.model.cost;
+
+    expect(costOf(before.id)).toEqual(ZERO);
+    expect(costOf(after.id)).toEqual(LISTED);
+    // One read before the new wire, one after it: still not one per row.
+    expect(mocks.storeLoads).toBe(2);
+  });
 });
