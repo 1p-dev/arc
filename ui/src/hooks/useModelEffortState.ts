@@ -453,7 +453,7 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     fallback,
     ...servedBillingField(
       fallback ? fallbackLookup.model : lookup.model,
-      servedAccountBilling(fallback ? fbProvider : provider, ctx.accountBilling),
+      servedAccountBilling(fallback ? fbProvider : provider, fallback ? fbModelId : modelId, ctx.accountBilling),
     ),
     routeLevelFor,
     levelOn,

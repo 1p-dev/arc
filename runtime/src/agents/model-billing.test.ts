@@ -14,6 +14,7 @@ import {
   billingPhraseOfAccount,
   billingPhraseServingKind,
   isSubscriptionServed,
+  storedAccountIdsOf,
   storedAccountProvider,
 } from "./model-billing.js";
 import { isSubscriptionServedByStore } from "./subscription-served.js";
@@ -511,10 +512,15 @@ describe("billingPhraseOfAccount: one account's phrase, not the provider's", () 
     writeStore({
       [`${OAUTH_PLAN()}:max`]: OAUTH(OAUTH_PLAN()),
       "legacy-prefix:old": { type: "oauth", access: "x" },
+      "no-colon": { type: "oauth", access: "x" },
+      [`${OAUTH_PLAN()}:key`]: API_KEY(OAUTH_PLAN()),
     });
     expect(storedAccountProvider(` ${OAUTH_PLAN()}:max `)).toBe(OAUTH_PLAN().toLowerCase());
     expect(storedAccountProvider("legacy-prefix:old")).toBe("legacy-prefix");
+    // Review-748 P3-1: an id with no provider and no colon names no provider, never itself.
+    expect(storedAccountProvider("no-colon")).toBeUndefined();
     expect(storedAccountProvider("absent:x")).toBeUndefined();
     expect(storedAccountProvider("")).toBeUndefined();
+    expect(storedAccountIdsOf(OAUTH_PLAN())).toEqual([`${OAUTH_PLAN()}:max`, `${OAUTH_PLAN()}:key`]);
   });
 });

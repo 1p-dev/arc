@@ -339,7 +339,13 @@ export function storedAccountProvider(profileId: string): string | undefined {
   if (!credential || typeof credential !== "object") {
     return undefined;
   }
-  return normalizeProviderKey(credential.provider) || normalizeProviderKey(id.split(":")[0]) || undefined;
+  const colon = id.indexOf(":");
+  return normalizeProviderKey(credential.provider) || (colon > 0 ? normalizeProviderKey(id.slice(0, colon)) : "") || undefined;
+}
+
+/** The ids of every stored account of this provider, as `storedProfilesFrom` matches them, in store order. */
+export function storedAccountIdsOf(provider: string): string[] {
+  return storedProfilesOf(provider).map(([id]) => id);
 }
 
 /**

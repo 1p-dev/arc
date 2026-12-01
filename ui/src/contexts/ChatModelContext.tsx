@@ -94,6 +94,8 @@ export interface ModelFallbackNotice {
 /** How one of the chat's own accounts bills, for its provider: a wire billing phrase (chat.activity `accountBilling`). */
 export interface AccountBillingRow {
   provider: string;
+  /** Set where the phrase is one model's (a router's per-model billing). */
+  model?: string;
   billing: string;
 }
 

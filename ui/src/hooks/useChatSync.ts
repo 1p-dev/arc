@@ -587,6 +587,8 @@ const SETTINGS_REREAD_DELAY_MS = 1000;
  *  model it shows, so a turn that moved from a plan sign-in onto the same provider's key says so (T-cbf778d4a8f4). */
 export interface SessionAccountBilling {
   provider: string;
+  /** Set where the phrase is one model's (a router's per-model billing): the row then speaks for that model only. */
+  model?: string;
   billing: string;
 }
 
@@ -597,9 +599,9 @@ export function normalizeAccountBilling(value: unknown): SessionAccountBilling[]
   if (!Array.isArray(value)) return NO_ACCOUNT_BILLING;
   const rows = value.flatMap((row): SessionAccountBilling[] => {
     const r = row && typeof row === "object" ? (row as Record<string, unknown>) : null;
-    return r && typeof r.provider === "string" && r.provider && typeof r.billing === "string" && r.billing
-      ? [{ provider: r.provider, billing: r.billing }]
-      : [];
+    if (!r || typeof r.provider !== "string" || !r.provider || typeof r.billing !== "string" || !r.billing) return [];
+    const model = typeof r.model === "string" && r.model ? { model: r.model } : {};
+    return [{ provider: r.provider, ...model, billing: r.billing }];
   });
   return rows.length > 0 ? rows : NO_ACCOUNT_BILLING;
 }
@@ -607,7 +609,10 @@ export function normalizeAccountBilling(value: unknown): SessionAccountBilling[]
 function sameAccountBilling(left: SessionAccountBilling[], right: SessionAccountBilling[]): boolean {
   return (
     left.length === right.length &&
-    left.every((row, i) => row.provider === right[i]?.provider && row.billing === right[i]?.billing)
+    left.every(
+      (row, i) =>
+        row.provider === right[i]?.provider && row.model === right[i]?.model && row.billing === right[i]?.billing,
+    )
   );
 }
 
@@ -1581,6 +1586,8 @@ async function fetchHistoryLegacy(
 async function fetchSessionActivity(
   gw: GatewayClient,
   sessionKey: string,
+  /** Filled with the read's `accountBilling` when it carries one, so a turn's end refreshes the chip's note. */
+  out?: { accountBilling?: SessionAccountBilling[] },
 ): Promise<SessionActivityInfo | null> {
   const t0 = Date.now();
   const res = await gw.request("chat.activity", { sessionKey });
@@ -1593,7 +1600,9 @@ async function fetchSessionActivity(
   const payload = res.payload as {
     sessionActivity?: unknown;
     activity?: unknown;
+    accountBilling?: unknown;
   };
+  if (out && "accountBilling" in payload) out.accountBilling = normalizeAccountBilling(payload.accountBilling);
   const activity = normalizeSessionActivity(payload.sessionActivity ?? payload.activity ?? payload);
   chatDebug.log("perf", "chat.activity:resp", {
     sessionKey,
@@ -4751,12 +4760,19 @@ export function useChatSync(
     // a send could apply the previous turn's "stopped" over the new run.
     const genBefore = streamGenRef.current;
     try {
-      const activity = await fetchSessionActivity(gateway, key);
+      const read: { accountBilling?: SessionAccountBilling[] } = {};
+      const activity = await fetchSessionActivity(gateway, key, read);
       if (
         !isMountedRef.current ||
         sessionKeyRef.current !== key ||
         transcriptSyncEpochRef.current !== epoch
       ) return;
+      // How the chat's accounts bill is the server's fact as of this read, whatever the run state: a turn that ended
+      // on another account says so on the chip now (T-cbf778d4a8f4).
+      const accountBilling = read.accountBilling;
+      if (accountBilling) {
+        setSessionAccountBilling((current) => sameAccountBilling(current, accountBilling) ? current : accountBilling);
+      }
       if (streamGenRef.current !== genBefore) {
         chatDebug.log("state", "activity-reconcile-stale-gen", { sessionKey: key, data: { reason } },
           `gen was ${genBefore}, now ${streamGenRef.current} -- skipping`);
