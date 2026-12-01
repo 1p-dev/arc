@@ -800,14 +800,9 @@ export async function routeNotification(
           error,
         });
       } else if (
-        step.unavailableReason === "no_target_configured" &&
-        (reportMissing || options?.ruleOverride !== undefined)
+        reportMissing &&
+        (step.unavailableReason === "no_target_configured" || (!step.channel && step.targets.length === 0))
       ) {
-        failedChannels.push({
-          channel: step.channelId,
-          error: "no_target_configured",
-        });
-      } else if (reportMissing && !step.channel && step.targets.length === 0) {
         failedChannels.push({
           channel: step.channelId,
           error: "no_target_configured",

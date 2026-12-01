@@ -1588,4 +1588,46 @@ describe("N-07 planNotificationRoute unit checks", () => {
     expect(tg.deliveries).toHaveLength(1);
     expect(webAlerts).toHaveLength(1);
   });
+
+  it("M16: reports missing explicit targets only when reportMissingExplicit is true", async () => {
+    const whatsapp = makeMockChannel({ id: "whatsapp", addressKey: "phone" });
+    const tg = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
+    registerNotificationChannel(whatsapp.channel);
+    registerNotificationChannel(tg.channel);
+
+    const op = ensureOperatorCard();
+    addChannel({
+      contactId: op.id,
+      channel: "telegram",
+      address: "100000001",
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+
+    const item = {
+      kind: "notice" as const,
+      tags: ["source:agent", "kind:notice"],
+      senderName: "Main",
+      text: "Check explicit missing reporting",
+      expectReply: false,
+    };
+
+    // Without reportMissingExplicit, ruleOverride skips a registered channel with no card row cleanly.
+    const skipped = await routeNotification(item, "normal", op.id, {
+      ruleOverride: { channels: ["whatsapp", "row:missing-row", "telegram"], strategy: "all-at-once" },
+    });
+    expect(skipped.notifiedChannels).toEqual(["telegram"]);
+    expect(skipped.failedChannels).toEqual([]);
+
+    // With reportMissingExplicit: true, missing explicit channels and row refs report no_target_configured.
+    const reported = await routeNotification(item, "normal", op.id, {
+      ruleOverride: { channels: ["whatsapp", "row:missing-row", "telegram"], strategy: "all-at-once" },
+      reportMissingExplicit: true,
+    });
+    expect(reported.notifiedChannels).toEqual(["telegram"]);
+    expect(reported.failedChannels).toEqual([
+      { channel: "whatsapp", error: "no_target_configured" },
+      { channel: "row:missing-row", error: "no_target_configured" },
+    ]);
+  });
 });
