@@ -14,12 +14,13 @@
  */
 
 import { loadArcWorkerSkill } from "../../acp/control-plane/arc-worker-skill.js";
-import { withHarnessFirstPromptBrief } from "../../acp/control-plane/harness-mcp.js";
+import { type HarnessPairedPartner, withHarnessFirstPromptBrief } from "../../acp/control-plane/harness-mcp.js";
 import { harnessManagerName } from "../../acp/harness-manager.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
+import { readSessionPair } from "../../sessions/paired-session.js";
 import { readHarnessKeyRefs } from "../../vault/harness-key-refs.js";
 
 const log = createSubsystemLogger("agent-harness");
@@ -31,14 +32,21 @@ export async function harnessSessionBrief(params: {
 }): Promise<string | undefined> {
   const entry = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry;
   const starter = params.starterSessionKey ?? harnessSessionStarter(entry);
+  const managerName = starter ? harnessManagerName(starter) : undefined;
+  const pair = readSessionPair(entry);
+  const pairedPartner: HarnessPairedPartner | undefined =
+    pair && starter && managerName && pair.pairedBy.toLowerCase() === starter.toLowerCase()
+      ? { sessionKey: pair.sessionKey, name: harnessManagerName(pair.sessionKey), managerName }
+      : undefined;
   // `arc-worker` is for a session with a lead and the tools the MCP brings, so no other is given it.
   const inArc = starter && params.connected ? await isInArc(params.sessionKey) : false;
   const arcSkill = inArc ? await loadArcWorkerSkill(params.sessionKey) : undefined;
   const brief = withHarnessFirstPromptBrief("", {
-    managerName: starter ? harnessManagerName(starter) : undefined,
+    managerName,
     connected: params.connected,
     keys: readHarnessKeyRefs(entry?.harnessKeys),
     ...(arcSkill ? { arcSkill } : {}),
+    ...(pairedPartner ? { pairedPartner } : {}),
   }).trim();
   return brief || undefined;
 }

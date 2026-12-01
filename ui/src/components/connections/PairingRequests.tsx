@@ -3,6 +3,7 @@ import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 
 type PairingRequest = { id: string; code: string; label?: string; accountId?: string; createdAt: string };
 
@@ -33,10 +34,11 @@ export function PairingRequests({
 
   useEffect(() => {
     void load();
-    if (!watching) return;
-    const timer = window.setInterval(() => void load(), WATCH_MS);
-    return () => window.clearInterval(timer);
-  }, [load, watching]);
+  }, [load]);
+
+  useVisiblePolling(() => {
+    void load();
+  }, watching, WATCH_MS);
 
   const approve = async (request: PairingRequest) => {
     setBusy(request.id);

@@ -13,7 +13,11 @@ import {
   resetDiscoveryCacheForTests,
 } from "../../agents/providers/discovery-cache.js";
 import { providerEndpoint } from "../../agents/providers/provider-access.js";
-import { clearDiscoveredModelMetadata } from "../../agents/providers/router-feature-carry.js";
+import {
+  clearDiscoveredModelMetadata,
+  discoveredRowsServingCanonical,
+  setDiscoveredModelMetadata,
+} from "../../agents/providers/router-feature-carry.js";
 import {
   closeProvidersStore,
   getProvider,
@@ -531,6 +535,68 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
       expect(opOk).toBe(true);
       expect(opPayload).toMatchObject({ ok: true, profileId: "cliproxy:router-b", provider: "cliproxy" });
       expect(getProvider("cliproxy")?.baseUrl).toBe(`${routerB.baseUrl}/v1`);
+    } finally {
+      await routerB.close();
+    }
+  });
+
+  it("forgets router A's list and routing rows when the operator connects the router at router B (#758 P2-4)", async () => {
+    const routerB = await startMockRouter("cpa-router-b-key"); // secret-scan-ok: synthetic test fixture
+    const operatorClient = { connect: { client: { id: "player-one-control-ui", displayName: "Control UI" } } };
+    try {
+      const keyA = await createSyntheticItem({
+        title: "cliproxy router A key",
+        provenance: { sourceType: "user-prompt", sourceId: "user-prompt:cliproxy-a", consumers: ["main"] },
+      });
+      const [aOk] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl },
+          credentialRef: keyA.ref,
+          profileLabel: "router-a",
+          projectId: "project-a",
+          requestedBy: "main",
+        },
+        operatorClient,
+      );
+      expect(aOk).toBe(true);
+      // Let the refresh the connect started end (awaiting joins the one in flight), then record router A's list as a
+      // discovery that reached it would.
+      await refreshProviderDiscovery();
+      await refreshProviderDiscovery({
+        readManagement: async () => undefined,
+        syncDerived: async () => {},
+        resolveApiKeys: () => ({}),
+        discover: {
+          ollama: async () => [],
+          openaiCompat: async () => [discoveredModelFromRaw({ id: "claude-haiku-5-5", ownedBy: "anthropic" })],
+        },
+      });
+      expect(getDiscoveredModels("cliproxy").map((m) => m.id)).toContain("claude-haiku-5-5");
+      setDiscoveredModelMetadata("cliproxy", "claude-haiku-5-5", { canonicalRef: "anthropic/claude-haiku-5-5" });
+      expect(discoveredRowsServingCanonical("anthropic/claude-haiku-5-5")).toHaveLength(1);
+
+      const keyB = await createSyntheticItem({
+        title: "cliproxy router B key",
+        provenance: { sourceType: "user-prompt", sourceId: "user-prompt:cliproxy-b", consumers: ["main"] },
+        material: "cpa-router-b-key", // secret-scan-ok: synthetic test fixture
+      });
+      const [bOk] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerB.baseUrl },
+          credentialRef: keyB.ref,
+          profileLabel: "router-b",
+          projectId: "project-a",
+          requestedBy: "main",
+        },
+        operatorClient,
+      );
+      expect(bOk).toBe(true);
+      // Before router B answers, nothing of router A's is left to record or route to.
+      expect(getDiscoveredModels("cliproxy")).toEqual([]);
+      expect(discoveredRowsServingCanonical("anthropic/claude-haiku-5-5")).toEqual([]);
+      await refreshProviderDiscovery();
     } finally {
       await routerB.close();
     }

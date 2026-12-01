@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft } from "lucide-react";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { useJobsApi, type JobSession, type RichChatMessage, type Run, type Task, type WorkspaceRef } from "@/gateway/jobsApi";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import type { AgentEntry } from "@/monitors/agents";
 import { useIsMobile } from "@/hooks/use-mobile";
 
@@ -217,31 +218,37 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
 
   // Poll session list for the selected run. New worker sessions show up
   // while the run is live.
+  const sessionsGenRef = useRef(0);
+  const loadSessions = useCallback(async () => {
+    if (!selectedRunId) return;
+    const gen = sessionsGenRef.current;
+    const rows = await api.listJobSessions(jobId, selectedRunId);
+    if (sessionsGenRef.current !== gen) return;
+    setSessions(rows);
+    setLoading(false);
+    // First load for this run: default to the coordinator (pinned first).
+    setSelectedKey((current) => {
+      if (current && rows.some((r) => r.sessionKey === current)) return current;
+      return rows[0]?.sessionKey ?? null;
+    });
+  }, [api, jobId, selectedRunId]);
+
   useEffect(() => {
+    sessionsGenRef.current += 1;
     if (!selectedRunId) {
       setSessions([]);
       setLoading(false);
       return;
     }
-    let cancelled = false;
-    const load = async () => {
-      const rows = await api.listJobSessions(jobId, selectedRunId);
-      if (cancelled) return;
-      setSessions(rows);
-      setLoading(false);
-      // First load for this run: default to the coordinator (pinned first).
-      setSelectedKey((current) => {
-        if (current && rows.some((r) => r.sessionKey === current)) return current;
-        return rows[0]?.sessionKey ?? null;
-      });
-    };
-    load();
-    const t = setInterval(load, 5_000);
+    void loadSessions();
     return () => {
-      cancelled = true;
-      clearInterval(t);
+      sessionsGenRef.current += 1;
     };
-  }, [api, jobId, selectedRunId]);
+  }, [selectedRunId, loadSessions]);
+
+  useVisiblePolling(() => {
+    void loadSessions();
+  }, Boolean(selectedRunId), 5_000);
 
   // Resolve + load chat history for the selected session.
   useEffect(() => {

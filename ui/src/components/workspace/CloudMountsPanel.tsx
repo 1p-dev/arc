@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -8,6 +8,7 @@ import {
   type WorkspaceMountPoint,
   type WorkspaceRemote,
 } from "@/gateway/jobsApi";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { RUN_TABLE_HEADER_FILL } from "@/components/dashboard/run-table-grid";
@@ -62,60 +63,68 @@ export default function CloudMountsPanel({
   const remoteById = new Map(remotes.map((r) => [r.id, r]));
   const failedCount = mounts.filter((m) => m.lastSync?.status === "failed").length;
 
-  useEffect(() => {
-    let cancelled = false;
-    const tick = async () => {
-      const now = Date.now();
-      const candidates = new Set<string>();
-      const serverReportedRunning = new Set<string>();
-      for (const m of mounts) {
-        if (m.lastSync?.status === "running") {
-          candidates.add(m.id);
-          serverReportedRunning.add(m.id);
-        } else {
-          completionRefreshAtRef.current.delete(m.id);
-        }
+  const pollGenRef = useRef(0);
+  const tickProgress = useCallback(async () => {
+    const gen = pollGenRef.current;
+    const now = Date.now();
+    const candidates = new Set<string>();
+    const serverReportedRunning = new Set<string>();
+    for (const m of mounts) {
+      if (m.lastSync?.status === "running") {
+        candidates.add(m.id);
+        serverReportedRunning.add(m.id);
+      } else {
+        completionRefreshAtRef.current.delete(m.id);
       }
-      for (const [id, since] of watchedRef.current) {
-        if (now - since > 15 * 60 * 1000) watchedRef.current.delete(id);
-        else candidates.add(id);
-      }
-      if (candidates.size === 0) return;
-      const updates: Record<string, MountSyncProgress> = {};
-      await Promise.all(
-        [...candidates].map(async (id) => {
-          try {
-            updates[id] = await api.getMountProgress(workspaceId, id);
-          } catch {
-            /* transient -- keep last known progress */
-          }
-        }),
-      );
-      if (cancelled) return;
-      setProgressByMount((prev) => ({ ...prev, ...updates }));
-      let refreshCompletedMounts = false;
-      for (const [id, prog] of Object.entries(updates)) {
-        const watchedSince = watchedRef.current.get(id);
-        const refreshRequestedAt = completionRefreshAtRef.current.get(id) ?? 0;
-        if (!prog.running && serverReportedRunning.has(id) && now - refreshRequestedAt > 10_000) {
-          completionRefreshAtRef.current.set(id, now);
-          watchedRef.current.delete(id);
-          refreshCompletedMounts = true;
-          continue;
+    }
+    for (const [id, since] of watchedRef.current) {
+      if (now - since > 15 * 60 * 1000) watchedRef.current.delete(id);
+      else candidates.add(id);
+    }
+    if (candidates.size === 0) return;
+    const updates: Record<string, MountSyncProgress> = {};
+    await Promise.all(
+      [...candidates].map(async (id) => {
+        try {
+          updates[id] = await api.getMountProgress(workspaceId, id);
+        } catch {
+          /* transient -- keep last known progress */
         }
-        // Give a just-started action 10s to enqueue before treating
-        // "not running" as completion.
-        if (!prog.running && watchedSince && now - watchedSince > 10_000) {
-          watchedRef.current.delete(id);
-          refreshCompletedMounts = true;
-        }
+      }),
+    );
+    if (pollGenRef.current !== gen) return;
+    setProgressByMount((prev) => ({ ...prev, ...updates }));
+    let refreshCompletedMounts = false;
+    for (const [id, prog] of Object.entries(updates)) {
+      const watchedSince = watchedRef.current.get(id);
+      const refreshRequestedAt = completionRefreshAtRef.current.get(id) ?? 0;
+      if (!prog.running && serverReportedRunning.has(id) && now - refreshRequestedAt > 10_000) {
+        completionRefreshAtRef.current.set(id, now);
+        watchedRef.current.delete(id);
+        refreshCompletedMounts = true;
+        continue;
       }
-      if (refreshCompletedMounts) onChanged();
-    };
-    void tick();
-    const interval = setInterval(() => { void tick(); }, 4000);
-    return () => { cancelled = true; clearInterval(interval); };
+      // Give a just-started action 10s to enqueue before treating
+      // "not running" as completion.
+      if (!prog.running && watchedSince && now - watchedSince > 10_000) {
+        watchedRef.current.delete(id);
+        refreshCompletedMounts = true;
+      }
+    }
+    if (refreshCompletedMounts) onChanged();
   }, [mounts, api, workspaceId, onChanged]);
+
+  useEffect(() => {
+    pollGenRef.current += 1;
+    void tickProgress();
+    return () => {
+      pollGenRef.current += 1;
+    };
+  }, [tickProgress]);
+
+  useVisiblePolling(() => {
+    void tickProgress();
+  }, true, 4000);
 
   const toggleHistory = async (mount: WorkspaceMountPoint) => {
     if (historyForId === mount.id) {
