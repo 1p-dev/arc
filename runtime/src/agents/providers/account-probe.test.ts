@@ -191,16 +191,19 @@ describe("probeProviderAccount on a derived router account", () => {
   async function sent(route: unknown) {
     routerRoute.mockReset().mockReturnValue(route);
     await probe({ profileId: "zai:a1" });
-    const options = completeSimple.mock.calls.at(-1)?.[2] as { onPayload?: (p: unknown, m: unknown) => Promise<unknown> };
+    const options = completeSimple.mock.calls.at(-1)?.[2] as {
+      onPayload?: (p: unknown, m: unknown) => Promise<unknown>;
+    };
     const body: Record<string, unknown> = { model: MODEL.id };
     await options?.onPayload?.(body, MODEL);
     return body.model;
   }
 
   it("names the account's prefix when the probed account is derived, and the plain id otherwise", async () => {
-    expect(await sent({ route: { profileId: "zai:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" })).toBe(`a1/${MODEL.id}`);
+    expect(await sent({ route: { profileId: "zai:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" })).toBe(
+      `a1/${MODEL.id}`,
+    );
     expect(routerRoute).toHaveBeenCalledWith(expect.objectContaining({ provider: "zai", modelId: MODEL.id }));
     expect(await sent(undefined)).toBe(MODEL.id);
   });
 });
-

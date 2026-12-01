@@ -258,7 +258,14 @@ describe("runBtwSideQuestion", () => {
         api: "anthropic-messages",
         model: "claude-sonnet-4-5",
         stopReason: "stop",
-        usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 3, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        usage: {
+          input: 1,
+          output: 2,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 3,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
         timestamp: Date.now(),
       },
     };
@@ -276,12 +283,16 @@ describe("runBtwSideQuestion", () => {
         opts: {},
         isNewSession: false,
       });
-      const options = streamSimpleMock.mock.calls.at(-1)?.[2] as { onPayload?: (p: unknown, m: unknown) => Promise<unknown> };
+      const options = streamSimpleMock.mock.calls.at(-1)?.[2] as {
+        onPayload?: (p: unknown, m: unknown) => Promise<unknown>;
+      };
       const body: Record<string, unknown> = { model: "claude-sonnet-4-5" };
       await options?.onPayload?.(body, { id: "claude-sonnet-4-5" });
       return body.model;
     };
-    expect(await sent({ route: { profileId: "cliproxy:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" })).toBe("a1/claude-sonnet-4-5");
+    expect(await sent({ route: { profileId: "cliproxy:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" })).toBe(
+      "a1/claude-sonnet-4-5",
+    );
     expect(await sent(undefined)).toBe("claude-sonnet-4-5");
   });
 
