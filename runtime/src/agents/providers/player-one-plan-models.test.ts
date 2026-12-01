@@ -34,7 +34,7 @@ import {
   type PlayerOnePlanModelInUse,
   playerOnePlanWireModelId,
   setPlayerOnePlanModelListener,
-  withPlayerOnePlanWireModel,
+  streamAsPlayerOnePlanModel,
 } from "./player-one-plan-models.js";
 
 const P1 = PLAYER_ONE_PLAN_PROVIDER_ID;
@@ -356,9 +356,16 @@ describe("the wire, on the one seam every provider stream passes", () => {
       registerBuiltInApiProviders();
       const seen = captureRequests();
       const stream = getApiProvider(api)!.stream(planRow(api, baseUrl), context, { apiKey: KEY });
-      for await (const _event of stream as AsyncIterable<unknown>) {
-        // Read to the end so the request goes out.
+      const stamped: unknown[] = [];
+      for await (const event of stream as AsyncIterable<Record<string, { model?: unknown } | undefined>>) {
+        for (const message of [event.partial, event.message, event.error]) {
+          if (message) {
+            stamped.push(message.model);
+          }
+        }
       }
+      expect(stamped.length).toBeGreaterThan(0);
+      expect(new Set(stamped)).toEqual(new Set([PLAYER_ONE_AI_MODEL_ID]));
       const message = (await (stream as unknown as { result: () => Promise<{ model: string }> }).result()) as {
         model: string;
       };
@@ -374,17 +381,34 @@ describe("the wire, on the one seam every provider stream passes", () => {
     },
   );
 
-  it("puts nothing on any other model's wire, and nothing at all without a plan model", async () => {
-    const onPayload = vi.fn();
-    const options = { onPayload };
-    expect(withPlayerOnePlanWireModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, options)).toBe(options);
+  it("hands the Gemini adapter the real id, so its id-keyed thinking config is the real model's", async () => {
+    // pi-ai switches thinking off for a Gemini 3 Flash id with thinkingLevel MINIMAL, and for any id it does not
+    // know with thinkingBudget 0, which Gemini 3 Flash refuses: only the real id gets the real model's request.
+    applyPlayerOnePlanModel(inUse({ ref: "google/gemini-3.8-flash" }));
+    expect(playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBe("gemini-3.8-flash");
+    registerBuiltInApiProviders();
+    const seen = captureRequests();
+    const row = { ...planRow("google-generative-ai", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1beta`), reasoning: true };
+    const stream = getApiProvider("google-generative-ai")!.stream(row, context, {
+      apiKey: KEY,
+      thinking: { enabled: false },
+    } as never);
+    for await (const _event of stream as AsyncIterable<unknown>) {
+      // Read to the end so the request goes out.
+    }
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen[0].body).toContain('"thinkingLevel"');
+    expect(seen[0].body).not.toContain("thinkingBudget");
+  });
+
+  it("sends any other model as it is, and the plan row as it is without a plan model", () => {
+    const send = vi.fn((dispatched: { provider: string; id: string }) => dispatched.id);
+    expect(streamAsPlayerOnePlanModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe(PLAYER_ONE_AI_MODEL_ID);
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    expect(withPlayerOnePlanWireModel({ provider: P1, id: "claude-haiku-5-5" }, options)).toBe(options);
-    expect(withPlayerOnePlanWireModel({ provider: "cliproxy", id: PLAYER_ONE_AI_MODEL_ID }, options)).toBe(options);
-    const held = withPlayerOnePlanWireModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, options)!;
-    const body = { model: PLAYER_ONE_AI_MODEL_ID, messages: [] };
-    await (held.onPayload as (payload: unknown, model: unknown) => Promise<unknown>)(body, {});
-    expect(onPayload).toHaveBeenCalledOnce();
-    expect(body.model).toBe("claude-haiku-5-5");
+    expect(streamAsPlayerOnePlanModel({ provider: P1, id: "claude-haiku-5-5" }, send)).toBe("claude-haiku-5-5");
+    expect(streamAsPlayerOnePlanModel({ provider: "cliproxy", id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe(
+      PLAYER_ONE_AI_MODEL_ID,
+    );
+    expect(streamAsPlayerOnePlanModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe("claude-haiku-5-5");
   });
 });
