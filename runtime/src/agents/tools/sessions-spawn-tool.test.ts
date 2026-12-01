@@ -193,7 +193,7 @@ describe("sessions_spawn takes the new session's compaction settings", () => {
     expect(tool.description).toContain("legacy helper session");
     expect(tool.description).toContain('teammate(action="start")');
     expect(schema.properties?.compaction?.type).toBe("object");
-    expect(schema.properties?.compaction?.properties).toBeUndefined();
+    expect(Object.keys(schema.properties?.compaction?.properties ?? {})).toEqual([]);
     const wire = JSON.stringify({ name: tool.name, description: tool.description, input_schema: schema });
     expect(wire.length).toBeLessThan(1400);
   });
