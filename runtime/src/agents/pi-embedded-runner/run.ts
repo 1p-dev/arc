@@ -4,8 +4,7 @@ import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/stat
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
-import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
-import { derivedProfilesNotServingModel } from "../providers/router-derived-models.js";
+import { profilesPassedOverForModel } from "../providers/router-derived-models.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { clampEffortLevel } from "../../catalog/curated-models.js";
@@ -814,13 +813,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // starts the run already passed over, so a pinned chat stops
             // knocking on the same door every turn. When every account has
             // refused, the walk leaves the model rather than the provider.
-            const profilesRefusingThisModel = [
-              ...new Set([
-                ...profilesRefusingModel({ provider, modelId, profileIds: profileCandidates }),
-                // A router's derived account serves only its own models (router full integration, S3).
-                ...derivedProfilesNotServingModel({ provider, modelId, profileIds: profileCandidates }),
-              ]),
-            ];
+            // A router's derived account serves only its own models (router full integration, S3).
+            const profilesRefusingThisModel = profilesPassedOverForModel({
+              provider,
+              modelId,
+              profileIds: profileCandidates,
+            });
             for (const refusing of profilesRefusingThisModel) {
               triedProfiles.add(refusing);
             }
