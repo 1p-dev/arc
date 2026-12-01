@@ -8,6 +8,7 @@ import { deliverHarnessNudge } from "../acp/harness-nudge/deliver.js";
 import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
+import { registerJournalWaitWakeHandler } from "./journal-wait-wake.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { scheduleDurableWakeReload } from "../agents/durable-wake-ledger.js";
 import { haltedInputsOf, type QueuedRowTaken } from "../agents/halted-inputs.js";
@@ -2685,6 +2686,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // than relied on to have been imported: a handler the reload cannot find
       // makes every record unactionable, silently.
       registerExecWakeHandler();
+      registerJournalWaitWakeHandler();
       // Scheduled, not run: the ledger waits for the readiness marker and a
       // quiet event loop before it opens a turn, and then paces what it sends.
       // Nothing here blocks boot.

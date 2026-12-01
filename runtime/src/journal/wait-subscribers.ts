@@ -1,0 +1,180 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { JournalStatus, JournalWait, JournalWaitKind } from "./fields.js";
+import { createTaskLatestReader } from "./task-status.js";
+
+/**
+ * Open journal waits subscribed to a single `(wait_kind, wait_ref)`, read
+ * through the partial index `idx_journal_entries_wait` so waking never walks
+ * the journal (`plan.md`, S3).
+ *
+ * A row matches only when it is still its task's latest entry under the
+ * `task-status.ts` rule (any writer, per project): a wait whose task was later
+ * moved on or closed by the writer or its manager is skipped.
+ */
+
+export type OpenWaitSubscriber = {
+  entryId: number;
+  at: number;
+  sessionKey: string;
+  taskId: string;
+  project: string | null;
+  status: Extract<JournalStatus, "waiting" | "blocked">;
+  note: string;
+  headline: string | null;
+  waitsOn: JournalWait;
+};
+
+/** Candidate rows read from `idx_journal_entries_wait` per wake event, at most. */
+export const DEFAULT_WAIT_SUBSCRIBER_SCAN = 200;
+
+type WaitRow = {
+  id: number;
+  at: number;
+  session_key: string;
+  task_id: string | null;
+  project: string | null;
+  status: string;
+  note: string;
+  headline: string | null;
+  wait_kind: string | null;
+  wait_ref: string | null;
+};
+
+function toSubscriber(row: WaitRow): OpenWaitSubscriber | null {
+  if (
+    row.task_id === null ||
+    (row.status !== "waiting" && row.status !== "blocked") ||
+    !row.wait_kind ||
+    !row.wait_ref
+  ) {
+    return null;
+  }
+  return {
+    entryId: row.id,
+    at: row.at,
+    sessionKey: row.session_key,
+    taskId: row.task_id,
+    project: row.project,
+    status: row.status,
+    note: row.note,
+    headline: row.headline,
+    waitsOn: { kind: row.wait_kind as JournalWaitKind, ref: row.wait_ref },
+  };
+}
+
+/**
+ * Open waits naming `(kind, ref)`, newest first. Always seeks through
+ * `idx_journal_entries_wait` and checks each candidate against `task-status.ts`.
+ */
+export function findOpenWaitSubscribers(
+  db: DatabaseSync,
+  params: {
+    kind: JournalWaitKind;
+    ref: string;
+    /** When defined (including null), restricts matches to waits in that project (used by `task` waits). */
+    project?: string | null;
+    /** Session key never to include (e.g. the writer of a task update, or the session that ended). */
+    excludeSessionKey?: string;
+    /** When both `maxAgeMs` and `nowMs` are given, skips waits with `nowMs - row.at >= maxAgeMs`. */
+    nowMs?: number;
+    maxAgeMs?: number;
+    limit?: number;
+  },
+): OpenWaitSubscriber[] {
+  const limit = Math.max(1, Math.floor(params.limit ?? DEFAULT_WAIT_SUBSCRIBER_SCAN));
+  const rows = db
+    .prepare(
+      `SELECT id, at, session_key, task_id, project, status, note, headline, wait_kind, wait_ref
+         FROM journal_entries INDEXED BY idx_journal_entries_wait
+        WHERE wait_kind = ? AND wait_ref = ? AND runtime = 0
+        ORDER BY id DESC
+        LIMIT ?`,
+    )
+    .all(params.kind, params.ref, limit) as WaitRow[];
+  if (rows.length === 0) {
+    return [];
+  }
+  const latestOf = createTaskLatestReader(db, { kind: null, minScale: null, minUrgency: null, untilMs: null });
+  const seenTasks = new Set<string>();
+  const subscribers: OpenWaitSubscriber[] = [];
+  for (const row of rows) {
+    if (params.project !== undefined && row.project !== params.project) {
+      continue;
+    }
+    const candidate = toSubscriber(row);
+    if (!candidate) {
+      continue;
+    }
+    const taskKey = JSON.stringify([candidate.taskId, candidate.project]);
+    if (seenTasks.has(taskKey)) {
+      continue;
+    }
+    seenTasks.add(taskKey);
+    if (params.excludeSessionKey && candidate.sessionKey === params.excludeSessionKey) {
+      continue;
+    }
+    if (
+      params.maxAgeMs !== undefined &&
+      params.nowMs !== undefined &&
+      Number.isFinite(params.nowMs) &&
+      params.nowMs - candidate.at >= params.maxAgeMs
+    ) {
+      continue;
+    }
+    // Still the task's latest entry, by any writer: a later update or close supersedes this wait.
+    if (latestOf(candidate.taskId, candidate.project)?.id !== candidate.entryId) {
+      continue;
+    }
+    subscribers.push(candidate);
+  }
+  return subscribers;
+}
+
+/**
+ * One wait entry by primary key, returned only when it is still an open
+ * `waiting` or `blocked` entry and still its task's latest entry. Used by the
+ * `journal-wait` durable wake producer before firing or re-arming a `time` wait.
+ */
+export function readOpenWaitByEntryId(db: DatabaseSync, entryId: number): OpenWaitSubscriber | null {
+  if (!Number.isSafeInteger(entryId) || entryId <= 0) {
+    return null;
+  }
+  const row = db
+    .prepare(
+      `SELECT id, at, session_key, task_id, project, status, note, headline, wait_kind, wait_ref
+         FROM journal_entries
+        WHERE id = ? AND runtime = 0`,
+    )
+    .get(entryId) as WaitRow | undefined;
+  if (!row) {
+    return null;
+  }
+  const candidate = toSubscriber(row);
+  if (!candidate) {
+    return null;
+  }
+  const latestOf = createTaskLatestReader(db, { kind: null, minScale: null, minUrgency: null, untilMs: null });
+  return latestOf(candidate.taskId, candidate.project)?.id === candidate.entryId ? candidate : null;
+}
+
+/**
+ * The status of the non-runtime entry immediately preceding `beforeId` for
+ * `(taskId, project)`, or null when `beforeId` is the task's first entry.
+ * Uses `idx_journal_entries_task` so a write can tell whether it changed status.
+ */
+export function previousTaskStatusBefore(
+  db: DatabaseSync,
+  params: { taskId: string; project: string | null; beforeId: number },
+): JournalStatus | null {
+  const row = db
+    .prepare(
+      `SELECT status
+         FROM journal_entries INDEXED BY idx_journal_entries_task
+        WHERE task_id = ? AND project IS ? AND runtime = 0 AND id < ?
+        ORDER BY id DESC
+        LIMIT 1`,
+    )
+    .get(params.taskId, params.project, params.beforeId) as { status: string } | undefined;
+  // The table's CHECK constrains `status` to the six JournalStatus values.
+  return (row?.status as JournalStatus | undefined) ?? null;
+}
