@@ -8,7 +8,8 @@
  *   a prefix (or one can't be told apart from a vendor id), so it is skipped. A name the customer set is never
  *   overwritten, whatever core asked.
  * - The body is `{name, prefix}` and nothing else.
- * - One account at a time; the first failure stops the run, and core takes back what this run named.
+ * - One account at a time; the first failure stops the run, and core takes back what this run named. An account the
+ *   route can't name (404 config-sourced, 409 plugin-made, CLIProxyAPI v8.0.52 PatchAuthFileFields) is skipped.
  *
  * All of it runs under the read's guarded fetch, so a refused key holds every later read and write.
  */
@@ -92,6 +93,12 @@ async function assignAll(
       }
     }
     const written = await send("credentialPrefix", { body: { name, prefix } });
+    // 404: an account the router keeps in its config, not a file; 409: one a router plugin makes. Neither takes a
+    // name through this route, and nothing was written, so the run goes on to the next account.
+    if (prefix && (written.status === 404 || written.status === 409)) {
+      results.push({ ref, prefix, outcome: "skipped", status: written.status, reason: "not_writable" });
+      continue;
+    }
     if (!written.ok) {
       results.push({ ref, prefix, outcome: "failed", status: written.status, reason: "write" });
       return { ok: false, error: `Naming answered HTTP ${written.status}`, results };

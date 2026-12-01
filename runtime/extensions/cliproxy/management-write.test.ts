@@ -119,6 +119,23 @@ describe("assignCliProxyAccountPrefixes", () => {
     expect(r.calls.filter((c) => c.method === "PATCH")).toHaveLength(2);
   });
 
+  it("skips an account the route can't name (config-sourced 404, plugin-made 409) and names the rest", async () => {
+    const r = router({ patchStatus: { r1: 404, r2: 409 } });
+    const result = await run(r.fetchFn, [
+      { ref: "r1", prefix: "a1" },
+      { ref: "r2", prefix: "a2" },
+      { ref: "r3", prefix: "a3" },
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      results: [
+        { ref: "r1", prefix: "a1", outcome: "skipped", status: 404, reason: "not_writable" },
+        { ref: "r2", prefix: "a2", outcome: "skipped", status: 409, reason: "not_writable" },
+        { ref: "r3", prefix: "a3", outcome: "named" },
+      ],
+    });
+  });
+
   it("takes a name back with an empty prefix, without reading models", async () => {
     const r = router();
     const result = await run(r.fetchFn, [{ ref: "r1", prefix: "" }]);
