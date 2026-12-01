@@ -25,6 +25,8 @@ const CASES = [
   ["router-grok", "router", /^Grok, via CLIProxyAPI/],
   ["router-codex", "router", /^Codex, via CLIProxyAPI/],
   ["router-antigravity", "router", /^Antigravity, via CLIProxyAPI/],
+  ["router-stale-signed-out-codex", "router-stale-states", /^Codex, via CLIProxyAPI/],
+  ["router-mixed-unavailable-grok", "router-stale-states", /^Grok, via CLIProxyAPI/],
 ];
 
 async function shootCase(label, set, tabPattern, theme) {

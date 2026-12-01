@@ -243,9 +243,12 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                       <span className="min-w-0 flex-1 truncate">
                         {tab.label}
                         {tab.chip.routerFamily ? (
-                          <span className="ml-1 text-xs text-muted-foreground">
-                            via {tab.chip.routerFamily.routerLabel}
-                          </span>
+                          <>
+                            {" "}
+                            <span className="ml-1 text-xs text-muted-foreground">
+                              via {tab.chip.routerFamily.routerLabel}
+                            </span>
+                          </>
                         ) : null}
                       </span>
                       <span

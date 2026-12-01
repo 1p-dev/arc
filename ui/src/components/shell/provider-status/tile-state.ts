@@ -107,7 +107,7 @@ export function headerChipTileState(
     return { kind: "no-limits", label: provider.plan };
   }
   // An active router family whose accounts have no observed windows yet reads Idle, matching direct accounts at 0%.
-  if (isRouterUsage(provider) && (provider.routerAccounts?.length ?? 0) > 0) {
+  if (isRouterUsage(provider) && provider.routerAccounts?.some((account) => account.status === "active")) {
     return { kind: "idle" };
   }
   const everRead = provider.lastSuccessAt !== undefined || provider.observedAt !== undefined;

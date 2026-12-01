@@ -17,7 +17,7 @@ import { allAccountsOperatorDisabled, isDisableStanding, providerFamilySwitchedO
 import type { ModelRouterDeclaration } from "@/monitors/hooks";
 import { formatDurationSpan } from "@/lib/duration";
 import { accountDisplayName } from "@/lib/accountName";
-import { buildRouterFamilyChips } from "./router-family-chips";
+import { buildRouterFamilyChips, type RouterFamilyNonServingState } from "./router-family-chips";
 
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
   const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
@@ -202,6 +202,8 @@ export type RouterFamilyChipMeta = {
   routerLabel: string;
   /** Earliest retry time when every account in this family is cooling down. */
   cooldownUntil?: number;
+  /** Family-level non-serving state, kept apart from the router snapshot's refresh state. */
+  state?: RouterFamilyNonServingState;
 };
 
 export type HeaderChip = {
@@ -714,6 +716,32 @@ export function resolveHeaderProviderAlert(
 
   if (issue && !(cooled && issue.reason === "rate_limit")) {
     return { kind: "issue", issue };
+  }
+
+  // A router family's own non-serving account state lives on `routerFamily` so a
+  // stale router read carrying `refreshIssue` (timeout/5xx/429) never masks it into Idle.
+  const familyState = chip.routerFamily?.state;
+  if (familyState) {
+    if (familyState.kind === "signed-out") {
+      return { kind: "error", error: "Signed out" };
+    }
+    if (familyState.kind === "error") {
+      return { kind: "error", error: "Account unavailable" };
+    }
+    if (familyState.kind === "mixed") {
+      return {
+        kind: "issue",
+        issue: {
+          reason: "unknown",
+          severity: "error",
+          title: "Unavailable",
+          message: `${familyState.summary}.`,
+          action: "review_setup",
+          actionLabel: "Open Accounts",
+          attention: true,
+        },
+      };
+    }
   }
 
   // New snapshots separate refresh failures from account health. Ignore the

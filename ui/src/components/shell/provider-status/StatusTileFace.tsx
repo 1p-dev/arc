@@ -178,7 +178,7 @@ export function StatusTileRows({
           </span>
           <span
             data-tile-via
-            className="max-w-full truncate text-[9.5px] leading-[11px] text-muted-foreground/80"
+            className="max-w-full truncate text-[9.5px] leading-[11px] text-muted-foreground"
           >
             {via}
           </span>
