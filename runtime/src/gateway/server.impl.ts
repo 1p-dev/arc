@@ -1,4 +1,3 @@
-import { runFirstStartPlayerOnePlanCheck } from "../agents/providers/player-one-plans.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
@@ -2984,14 +2983,6 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     } catch (error) {
       log.warn(`Engram coordinator failed to start: ${String(error)}`);
     }
-  }
-
-  // Player One AI (A-1201-11): an install's first start asks its plan source (registered by the Player One Cloud
-  // package) which AI plans it has, once, in the background. With no source (self-hosted) nothing runs or logs.
-  if (!minimalTestGateway) {
-    void runFirstStartPlayerOnePlanCheck().catch((err) => {
-      log.warn(`gateway: Player One plan check failed: ${err instanceof Error ? err.message : String(err)}`);
-    });
   }
 
   // Run gateway_start plugin hook (fire-and-forget)

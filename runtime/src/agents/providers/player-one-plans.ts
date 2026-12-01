@@ -3,7 +3,8 @@
  *
  * The platform is asked through the plan source the Player One Cloud package registers
  * (`plugin-sdk/player-one-plans.ts`). Arc asks it:
- * - once, on an install's first start (`runFirstStartPlayerOnePlanCheck`), in the background, never blocking boot;
+ * - once, when the install is claimed: its first platform sign-in (`runClaimPlayerOnePlanCheck`, called by
+ *   `gateway/player-one-auth-http.ts` after the sign-in completes), in the background (Frank, 1 Dec 17:42);
  * - after that only when someone asks: the Add an account card and the providers tool, through
  *   `providers.plans.check` (`runPlayerOnePlanCheck`). Nothing retries by itself.
  *
@@ -17,7 +18,7 @@
  * - `none`: every plan account goes.
  * - `unreachable`: nothing changes (a trial survives a platform outage).
  * Every outcome, `unreachable` included, writes the marker `meta.planCheck = {at, outcome, ...}` on the
- * `player-one-provider` row in providers.db, so a restart never runs the check again.
+ * `player-one-provider` row in providers.db, so no later sign-in or restart runs the check again.
  */
 import {
   isPlayerOnePlanAccount,
@@ -64,7 +65,7 @@ const managementContext: VaultAuthorizationContext = {
 };
 
 export type PlayerOnePlanOutcome = "ok" | "none" | "unreachable";
-export type PlayerOnePlanTrigger = "first-start" | "request" | "provider-refusal";
+export type PlayerOnePlanTrigger = "claim" | "request" | "provider-refusal";
 
 /** The marker on the `player-one-provider` row: present means a start never checks again. */
 export type PlayerOnePlanCheckMarker = {
@@ -157,9 +158,9 @@ export function readPlayerOnePlanMarker(record: Pick<ProviderRecord, "meta"> | u
   }
   const outcome = raw.outcome === "ok" || raw.outcome === "none" || raw.outcome === "unreachable" ? raw.outcome : "unreachable";
   const trigger =
-    raw.trigger === "first-start" || raw.trigger === "request" || raw.trigger === "provider-refusal"
+    raw.trigger === "claim" || raw.trigger === "request" || raw.trigger === "provider-refusal"
       ? raw.trigger
-      : "first-start";
+      : "claim";
   const removedPlanIds = Array.isArray(raw.removedPlanIds) ? raw.removedPlanIds.filter(isValidPlayerOnePlanId) : [];
   const plans = Array.isArray(raw.plans) ? raw.plans.flatMap((plan) => (isRecord(plan) ? summaryOf(plan) : [])) : [];
   const plansUrl = httpsUrl(raw.plansUrl);
@@ -522,21 +523,22 @@ export async function runPlayerOnePlanCheck(
 }
 
 /**
- * The first start's check: runs only when a plan source is registered and the row carries no marker yet. A start
- * after any check (whatever its outcome) does nothing; so does a self-hosted install, quietly.
+ * The claim's check: runs only when a plan source is registered and the row carries no marker yet. Called after every
+ * platform sign-in; once any check has run (whatever its outcome) it does nothing, and so does a self-hosted install,
+ * quietly.
  */
-export async function runFirstStartPlayerOnePlanCheck(
+export async function runClaimPlayerOnePlanCheck(
   overrides?: Partial<PlayerOnePlanDeps>,
 ): Promise<PlayerOnePlanCheckResult | { status: "already-checked" }> {
   const d = deps(overrides);
   if (!d.getSource()) {
-    log.debug("evt=plan_check_skipped reason=no-source trigger=first-start");
+    log.debug("evt=plan_check_skipped reason=no-source trigger=claim");
     return { status: "no-source" };
   }
   if (readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))) {
     return { status: "already-checked" };
   }
-  return await runPlayerOnePlanCheck({ trigger: "first-start" }, overrides);
+  return await runPlayerOnePlanCheck({ trigger: "claim" }, overrides);
 }
 
 /**

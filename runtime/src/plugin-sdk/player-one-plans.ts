@@ -5,7 +5,7 @@
  * Arc itself never asks the platform. The Player One Cloud operator package
  * (`1p-dev/arc-platform`, `extensions/player-one-cloud/index.mjs`) registers a
  * plan source with its own Admin client and the instance identity; Arc's
- * gateway calls `check()` once on an install's first start and after that only
+ * gateway calls `check()` once when the install is claimed (its first platform sign-in) and after that only
  * when someone asks (the Add an account card, the providers tool). With no
  * source registered (a self-hosted install) Arc makes no call, writes nothing
  * and shows nothing at boot.

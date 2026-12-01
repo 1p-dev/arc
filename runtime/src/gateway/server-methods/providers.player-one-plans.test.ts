@@ -80,7 +80,7 @@ describe("providers.* and Player One AI plans", () => {
         baseUrl: "https://providers.1p.dev",
         enabled: true,
         discovery: false,
-        meta: { planCheck: { at: 1, outcome: "ok", trigger: "first-start" } },
+        meta: { planCheck: { at: 1, outcome: "ok", trigger: "claim" } },
       },
       "connect",
     );

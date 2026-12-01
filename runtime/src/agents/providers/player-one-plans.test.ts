@@ -19,7 +19,7 @@ import type { AuthProfileStore } from "../auth-profiles.js";
 import {
   readPlayerOnePlanMarker,
   recordRemovedPlayerOnePlan,
-  runFirstStartPlayerOnePlanCheck,
+  runClaimPlayerOnePlanCheck,
   runPlayerOnePlanCheck,
   type PlayerOnePlanDeps,
 } from "./player-one-plans.js";
@@ -110,7 +110,7 @@ describe("Player One AI plan check", () => {
 
   it("with no plan source (self-hosted) asks nothing, writes nothing and creates no row", async () => {
     source = undefined;
-    expect(await runFirstStartPlayerOnePlanCheck(deps)).toEqual({ status: "no-source" });
+    expect(await runClaimPlayerOnePlanCheck(deps)).toEqual({ status: "no-source" });
     expect(await runPlayerOnePlanCheck({ trigger: "request" }, deps)).toEqual({ status: "no-source" });
     expect(deps.getProvider).not.toHaveBeenCalled();
     expect(deps.upsertProvider).not.toHaveBeenCalled();
@@ -119,16 +119,16 @@ describe("Player One AI plan check", () => {
     expect(await planItems()).toHaveLength(0);
   });
 
-  it("on the first start writes the plan account, its operator-managed key granted only to the provider, and the marker", async () => {
-    const result = await runFirstStartPlayerOnePlanCheck(deps);
+  it("at claim writes the plan account, its operator-managed key granted only to the provider, and the marker", async () => {
+    const result = await runClaimPlayerOnePlanCheck(deps);
     expect(result).toMatchObject({ status: "ok", added: ["trial"], removed: [], rotated: [] });
     expect(JSON.stringify(result)).not.toContain(TRIAL_KEY);
 
     const items = await planItems();
     expect(items).toHaveLength(1);
     expect(items[0]?.accessMode).toBe("operator-managed");
-    expect(isPlatformManagedVaultItem(items[0]!.metadata)).toBe(true);
-    const grants = await service.listItemGrants(operator, items[0]!.id);
+    expect(isPlatformManagedVaultItem(items[0].metadata)).toBe(true);
+    const grants = await service.listItemGrants(operator, items[0].id);
     expect(grants.map((g) => [g.principalType, g.principalId, g.actions])).toEqual([
       ["integration", `provider:${PLAYER_ONE_PLAN_PROVIDER_ID}`, ["use"]],
     ]);
@@ -137,26 +137,26 @@ describe("Player One AI plan check", () => {
     expect(credential).toMatchObject({
       type: "api_key",
       provider: PLAYER_ONE_PLAN_PROVIDER_ID,
-      keyRef: { source: "vault", provider: "player-one", id: items[0]!.id },
+      keyRef: { source: "vault", provider: "player-one", id: items[0].id },
       metadata: { vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER, displayName: "Player One · Free trial" },
     });
     expect(JSON.stringify(authStore)).not.toContain(TRIAL_KEY);
 
     const row = rows.get(PLAYER_ONE_PLAN_PROVIDER_ID);
     expect(row).toMatchObject({ id: PLAYER_ONE_PLAN_PROVIDER_ID, enabled: true, discovery: false });
-    expect(marker()).toMatchObject({ outcome: "ok", trigger: "first-start", plans: [{ id: "trial", name: "Free trial" }] });
+    expect(marker()).toMatchObject({ outcome: "ok", trigger: "claim", plans: [{ id: "trial", name: "Free trial" }] });
     expect(JSON.stringify(row)).not.toContain(TRIAL_KEY);
     expect(deps.emitCatalogChanged).toHaveBeenCalledWith("player-one-plans");
   });
 
-  it("never checks again on a later start, whatever the first outcome was", async () => {
+  it("never checks again on a later sign-in, whatever the first outcome was", async () => {
     answer = async () => {
       throw new Error("ECONNREFUSED");
     };
-    expect(await runFirstStartPlayerOnePlanCheck(deps)).toMatchObject({ status: "unreachable" });
-    expect(marker()).toMatchObject({ outcome: "unreachable", trigger: "first-start" });
+    expect(await runClaimPlayerOnePlanCheck(deps)).toMatchObject({ status: "unreachable" });
+    expect(marker()).toMatchObject({ outcome: "unreachable", trigger: "claim" });
     answer = async () => ({ status: "ok", plans: [trial()] });
-    expect(await runFirstStartPlayerOnePlanCheck(deps)).toEqual({ status: "already-checked" });
+    expect(await runClaimPlayerOnePlanCheck(deps)).toEqual({ status: "already-checked" });
     expect(source!.check).toHaveBeenCalledTimes(1);
     expect(authStore.profiles).toEqual({});
   });
@@ -196,9 +196,9 @@ describe("Player One AI plan check", () => {
     const rotated = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
     expect(rotated).toMatchObject({ status: "ok", added: ["pro"], rotated: ["trial"], removed: [] });
     const items = await planItems();
-    expect(items.map((item) => item.id)).toContain(first!.id);
+    expect(items.map((item) => item.id)).toContain(first.id);
     const holding = await service.findItemsWithMaterial(operator, Buffer.from(ROTATED_KEY, "utf8"));
-    expect(holding.map((item) => item.id)).toEqual([first!.id]);
+    expect(holding.map((item) => item.id)).toEqual([first.id]);
 
     answer = async () => ({ status: "ok", plans: [{ id: "pro", name: "Pro", key: PRO_KEY }] });
     const dropped = await runPlayerOnePlanCheck({ trigger: "request" }, deps);

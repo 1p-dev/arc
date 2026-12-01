@@ -203,19 +203,10 @@ export const onboardHandlers: GatewayRequestHandlers = {
             confirmPlayerOnePlanRemove?: unknown;
           }
         | undefined;
-      // A Player One AI plan account goes only on a confirm (Frank: confirm, never refuse): it may be the only AI.
       const planProfileId =
         typeof input?.profileId === "string" && isPlayerOnePlanAccount(input.profileId.trim())
           ? input.profileId.trim()
           : undefined;
-      if (planProfileId && input?.confirmPlayerOnePlanRemove !== true) {
-        respond(false, undefined, {
-          code: PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
-          message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
-          details: { planProfiles: [planProfileId] },
-        });
-        return;
-      }
       // Removing a provider's last account disconnects it: what still names the provider is checked first, and
       // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
       const last = typeof input?.profileId === "string" ? lastAccountProvider(input.profileId.trim()) : undefined;
@@ -225,6 +216,16 @@ export const onboardHandlers: GatewayRequestHandlers = {
           respond(false, gate.payload, undefined);
           return;
         }
+      }
+      // After the references check (so its dialog comes first and its answer is carried): a Player One AI plan account
+      // goes only on a confirm (Frank: confirm, never refuse): it may be the only AI.
+      if (planProfileId && input?.confirmPlayerOnePlanRemove !== true) {
+        respond(false, undefined, {
+          code: PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
+          message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+          details: { planProfiles: [planProfileId] },
+        });
+        return;
       }
       const result = await handleOnboardAuthRemove({
         profileId: input?.profileId,

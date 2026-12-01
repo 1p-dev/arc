@@ -80,7 +80,9 @@ import { setConnectionOwnerBilling, setModelOwnerBilling, setRouterOwnerBilling 
 import { parseOwnerBillingView, type OwnerBillingMode, type OwnerBillingView } from "@/lib/ownerBilling";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import { routerDerivedRemoveAskOf, type RouterDerivedRemoveAsk } from "@/gateway/routerDerivedRemove";
+import { PlayerOnePlanRemoveDialog } from "@/components/settings/PlayerOnePlanRemoveDialog";
 import { RouterDerivedRemoveDialog } from "@/components/settings/RouterDerivedRemoveDialog";
+import { playerOnePlanRemoveAskOf, type PlayerOnePlanRemoveAsk } from "@/gateway/playerOnePlanRemove";
 import { RouterBillingSuggestion } from "@/components/settings/owner-billing/RouterBillingSuggestion";
 import {
   parseRouterAccount,
@@ -973,7 +975,16 @@ export function ProvidersSection({
     acknowledgeReferences?: string;
   } | null>(null);
 
-  const removeAccount = useCallback((profileId: string, opts: { acknowledgeReferences?: string; removeDerivedCount?: number } = {}) => {
+  // Removing a Player One AI plan account asks once, in the runtime's words (it may be the only AI); "Remove" sends the
+  // same removal confirmed, with any references answer already given carried on.
+  const [planAsk, setPlanAsk] = useState<{
+    profileId: string;
+    name: string;
+    ask: PlayerOnePlanRemoveAsk;
+    acknowledgeReferences?: string;
+  } | null>(null);
+
+  const removeAccount = useCallback((profileId: string, opts: { acknowledgeReferences?: string; removeDerivedCount?: number; confirmPlayerOnePlanRemove?: boolean } = {}) => {
     void (async () => {
       setRemoving(profileId);
       try {
@@ -982,6 +993,7 @@ export function ProvidersSection({
         const ack = {
           ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
           ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
+          ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
         };
         const askAbout = (res: { ok: boolean; payload?: unknown }): boolean => {
           const left = referencesLeftOf(res);
@@ -1027,6 +1039,16 @@ export function ProvidersSection({
         } else {
           const res = await gw.request("onboard.auth.remove", { profileId, ...ack });
           if (askAbout(res)) return;
+          const plan = playerOnePlanRemoveAskOf(res);
+          if (plan) {
+            setPlanAsk({
+              profileId,
+              name: provider ? accountName(provider) : profileId,
+              ask: plan,
+              ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+            });
+            return;
+          }
           const derived = routerDerivedRemoveAskOf(res);
           if (derived) {
             setDerivedAsk({
@@ -2453,6 +2475,22 @@ export function ProvidersSection({
             removeAccount(target.profileId, {
               acknowledgeReferences: left.fingerprint,
               ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
+            });
+          }
+        }}
+      />
+      {/* Removing Player One AI's plan account asks once, in the runtime's words. */}
+      <PlayerOnePlanRemoveDialog
+        name={planAsk?.name ?? ""}
+        ask={planAsk?.ask ?? null}
+        onCancel={() => setPlanAsk(null)}
+        onConfirm={() => {
+          const target = planAsk;
+          setPlanAsk(null);
+          if (target) {
+            removeAccount(target.profileId, {
+              confirmPlayerOnePlanRemove: true,
+              ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
             });
           }
         }}

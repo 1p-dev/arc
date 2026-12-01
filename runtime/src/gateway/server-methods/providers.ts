@@ -938,7 +938,7 @@ export const providersHandlers: GatewayRequestHandlers = {
 
   // Player One AI (A-1201-11): ask the platform once for this install's AI plans and bring the plan accounts in line
   // (`agents/providers/player-one-plans.ts`). The Add an account card and `providers(action="discover",
-  // provider="player-one-provider")` call it; nothing else checks after the first start. The answer carries no key.
+  // provider="player-one-provider")` call it; nothing else asks after the claim (the first platform sign-in). The answer carries no key.
   "providers.plans.check": async ({ respond }) => {
     try {
       const result = await runPlayerOnePlanCheck({ trigger: "request" });
