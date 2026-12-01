@@ -308,8 +308,16 @@ type AccountGroup = {
   members: string[];
 };
 
-/** The type an account is grouped by: its provider and its kind. */
-const accountTypeKey = (info: Pick<ProviderInfo, "provider" | "accountKind">) => `${info.provider}\u0000${info.accountKind ?? ""}`;
+/**
+ * The type an account is grouped by: its provider and its kind. Accounts behind
+ * a router (`routerAccount`) are distinct upstream accounts, so each stands
+ * alone as its own row and never joins a group (neither with each other nor
+ * with the router's own row).
+ */
+const accountTypeKey = (info: Pick<ProviderInfo, "id" | "provider" | "accountKind" | "routerAccount">) =>
+  info.routerAccount
+    ? `${info.provider}\u0000routerAccount\u0000${info.id}`
+    : `${info.provider}\u0000${info.accountKind ?? ""}`;
 
 /**
  * Which accounts form a group, from the order they are already in. A group is
@@ -713,8 +721,12 @@ export function ProvidersSection({
    */
   const orderedProviders = (() => {
     const providerRank = new Map(providerOrder.map((id, i) => [id, i]));
+    const firstSeen = new Map<string, number>();
+    providers.forEach((p, i) => {
+      if (!firstSeen.has(p.provider)) firstSeen.set(p.provider, i);
+    });
     const rankProvider = (p: ProviderInfo) =>
-      providerRank.get(p.provider) ?? providerOrder.length;
+      providerRank.get(p.provider) ?? providerOrder.length + (firstSeen.get(p.provider) ?? 0);
     const rankAccount = (p: ProviderInfo) => {
       const order = accountOrder[p.provider];
       if (!order) return Number.MAX_SAFE_INTEGER;
