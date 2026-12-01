@@ -96,7 +96,9 @@ function view(row: JournalRow, files: string[], currentStatus: JournalStatus | n
     currentStatus,
     runtime: row.runtime === 1,
     ...(row.headline ? { headline: row.headline } : {}),
-    ...(row.wait_kind && row.wait_ref ? { waitsOn: { kind: row.wait_kind as JournalWaitKind, ref: row.wait_ref } } : {}),
+    ...(row.wait_kind && row.wait_ref
+      ? { waitsOn: { kind: row.wait_kind as JournalWaitKind, ref: row.wait_ref } }
+      : {}),
   };
 }
 

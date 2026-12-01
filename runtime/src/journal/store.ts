@@ -1,14 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ArcRole } from "../sessions/session-role.js";
 import { getJournalDb, runJournalDbWrite } from "./database.js";
-import type {
-  JournalCursor,
-  JournalKind,
-  JournalScale,
-  JournalStatus,
-  JournalUrgency,
-  JournalWait,
-} from "./fields.js";
+import type { JournalCursor, JournalKind, JournalScale, JournalStatus, JournalUrgency, JournalWait } from "./fields.js";
 import { deleteJournalBatch, type JournalPruneBatchParams, type JournalPruneBatchResult } from "./prune-batch.js";
 import { readJournalPage, type JournalPage, type JournalReadParams } from "./read-page.js";
 import { inWriteTransaction, insertJournalEntry, latestRuntimeStatusOf } from "./write-entry.js";

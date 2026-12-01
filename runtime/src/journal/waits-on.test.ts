@@ -172,7 +172,10 @@ describe("a named wait, written and read back", () => {
 
   it("goes into the stored columns the runtime looks waits up by", async () => {
     const { db, store } = memoryJournal();
-    await write(arcServiceDeps(store, () => NOW), { waitsOn: { kind: "report", ref: "steady-block" } });
+    await write(
+      arcServiceDeps(store, () => NOW),
+      { waitsOn: { kind: "report", ref: "steady-block" } },
+    );
     expect(
       db
         .prepare(
