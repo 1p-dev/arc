@@ -73,6 +73,13 @@ type PeriodicTaskState = {
    * and the block can land in any of them.
    */
   inFlight: Map<string, number>;
+  /**
+   * When each task's last tick started (wall clock). Never cleared by a read: the
+   * steady-state profiler's context line says how long ago each ran, so a task
+   * whose period matches a block's cadence shows itself (T-1480b818ebe6).
+   * Optional for a state built by an older evaluation.
+   */
+  lastStartedAt?: Map<string, number>;
 };
 
 const state = resolveGlobalSingleton<PeriodicTaskState>(
@@ -117,6 +124,7 @@ function markSettled(name: string): void {
 export function runPeriodicTask<T>(name: string, run: () => T, onError?: (err: unknown) => void): T {
   state.ran.add(name);
   const startedAt = Date.now();
+  (state.lastStartedAt ??= new Map()).set(name, startedAt);
   let pending: T;
   try {
     pending = run();
@@ -189,7 +197,15 @@ export function takePeriodicTasksSinceLastRead(): string[] {
 }
 
 /** Drop all accounting. Tests only: a leaked in-flight name would leak into the next case. */
+/** Each task that has ticked, and how long ago its last tick started, most recent first. Reads, never drains. */
+export function periodicTaskLastStarts(nowMs = Date.now()): Array<{ name: string; sinceMs: number }> {
+  return [...(state.lastStartedAt ?? new Map<string, number>())]
+    .map(([name, at]) => ({ name, sinceMs: Math.max(0, nowMs - at) }))
+    .toSorted((a, b) => a.sinceMs - b.sinceMs);
+}
+
 export function __resetPeriodicTasksForTest(): void {
   state.ran.clear();
   state.inFlight.clear();
+  state.lastStartedAt?.clear();
 }
