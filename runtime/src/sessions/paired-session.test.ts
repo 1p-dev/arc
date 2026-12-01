@@ -143,7 +143,7 @@ describe("paired-session (T-7425d2168ca9)", () => {
       recipientKey: AUTHOR,
       entry: rows.get(AUTHOR),
       record: incomingRecord(REVIEWER, AUTHOR, {
-        remoteAuthor: { kind: "agent", id: "remote-1", name: "Remote" },
+        remoteAuthor: { kind: "agent", peerId: "remote-1", displayName: "Remote" },
       }),
       readEntry,
     });
@@ -159,7 +159,7 @@ describe("paired-session (T-7425d2168ca9)", () => {
     expect(rec?.replyTargetSessionKey).toBe(AUTHOR);
     expect(rec?.replyTargetLabel).toBe("author-pr-1");
 
-    const guidance = buildTeamChatInboundSystemContext(rec!);
+    const guidance = buildTeamChatInboundSystemContext(rec);
     expect(guidance).toContain(`teammate(action="send", sessionKey=${JSON.stringify(AUTHOR)}`);
     expect(guidance).toContain(`teammate(action="send", sessionKey=${JSON.stringify(LEAD)}`);
   });

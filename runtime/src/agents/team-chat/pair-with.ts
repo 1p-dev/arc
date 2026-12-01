@@ -2,9 +2,8 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { cleanTagLabel } from "../../sessions/session-label.js";
-import { isSessionAncestor } from "../../sessions/session-subtree.js";
+import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
-import { resolveNamed } from "./teammate-move.js";
 
 /**
  * Resolve and validate `pairWith` on `teammate(action="start")` (T-7425d2168ca9).
@@ -33,8 +32,38 @@ export type ResolvePairWithDeps = {
   isTrashed?: (sessionKey: string, sessionId: string) => boolean;
 };
 
+function resolveNamedInBranch(
+  callerKey: string,
+  named: string,
+): { ok: true; key: string } | { ok: false; status: string; error: string } {
+  const keyShaped = named.includes(":");
+  if (keyShaped) {
+    const row = loadSessionEntry(named);
+    if (row.entry) {
+      return { ok: true, key: row.canonicalKey };
+    }
+  }
+  const matches: string[] = loadSessionEntry(callerKey).entry?.label?.trim() === named ? [callerKey] : [];
+  for (const page of listEverySessionBelow({ sessionKey: callerKey, maxDepth: MAX_SUBTREE_DEPTH })) {
+    matches.push(...page.filter((node) => node.label === named).map((node) => node.key));
+  }
+  if (matches.length === 1) {
+    return { ok: true, key: matches[0] };
+  }
+  if (matches.length === 0 && keyShaped) {
+    return { ok: true, key: named };
+  }
+  return matches.length === 0
+    ? { ok: false, status: "unknown_session", error: `No session labelled "${named}" is below you.` }
+    : {
+        ok: false,
+        status: "ambiguous_label",
+        error: `More than one session below you is labelled "${named}" (${matches.join(", ")}); name it by sessionKey.`,
+      };
+}
+
 const DEFAULT_DEPS: Required<ResolvePairWithDeps> = {
-  resolveNamed,
+  resolveNamed: resolveNamedInBranch,
   readEntry: (sessionKey) => {
     const loaded = loadSessionEntry(sessionKey);
     return { canonicalKey: loaded.canonicalKey, entry: loaded.entry };
