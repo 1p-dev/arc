@@ -3,11 +3,12 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ChatTrashProofSnapshotV1 } from "../gateway/chat-trash-proof.js";
+import { prepareChatTrashAbsenceCheck, type ChatTrashProofSnapshotV1 } from "../gateway/chat-trash-proof.js";
 import {
   passthroughReaperQuarantineScanCounters,
   reapPassthroughSessionsOnce,
   resetPassthroughReaperQuarantineCacheForTests,
+  type PassthroughReaperDependencies,
 } from "./passthrough-reaper.js";
 
 const tempDirs: string[] = [];
@@ -21,7 +22,6 @@ function makeTempDir(prefix: string): string {
 const silentLog = {
   info: () => {},
   warn: () => {},
-  error: () => {},
 };
 
 afterEach(() => {
@@ -58,6 +58,7 @@ describe("passthrough-reaper quarantine manifest index (rollback-safe in-place)"
     const storeRows = new Map<string, { sessionId: string; updatedAt: number; sessionFile: string }>([
       [sessionKey, { sessionId, updatedAt: expiredAt, sessionFile: livePath }],
     ]);
+    const deletedMetadata = new Set<string>();
 
     const stat = fs.lstatSync(livePath);
     const proof: ChatTrashProofSnapshotV1 = {
@@ -103,42 +104,88 @@ describe("passthrough-reaper quarantine manifest index (rollback-safe in-place)"
       return await fsp.readdir(directory);
     };
 
-    const deps = {
+    const deps: Partial<PassthroughReaperDependencies> = {
       now: () => now,
-      resolveStorePath: () => storePath,
+      resolvePassthroughStorePath: () => storePath,
       listDirectory,
-      listStoreEntries: () => [...storeRows.entries()],
-      readStoreEntry: (_storePath: string, key: string) => {
-        const entry = storeRows.get(key);
-        return entry ? ({ state: "found", entry } as const) : ({ state: "missing" } as const);
+      listStoreRows: (_storePath, offset, limit) => {
+        const rows = [...storeRows.entries()]
+          .slice(offset, offset + limit)
+          .map(([key, entry]) => ({ sessionKey: key, entry: entry as never }));
+        return { rows, corruptRows: [], scanned: rows.length };
       },
-      deleteStoreEntryIfMatching: (_storePath: string, key: string) => storeRows.delete(key),
-      restoreStoreEntryIfAbsent: () => true,
-      listCatalogueEntries: () => [],
-      captureMetadataIdentity: () => ({ catalogue: null, trash: null }),
-      deleteCatalogueAndTrashIfMatching: () => ({ ok: true as const }),
-      findGenerationReferences: () => ({ ok: true as const, referenced: false }),
+      readStoreEntry: (_storePath, key) => {
+        const entry = storeRows.get(key);
+        return entry ? { state: "found", entry: entry as never } : { state: "missing" };
+      },
+      deleteStoreEntry: async (_storePath, key) => {
+        if (!storeRows.has(key)) {
+          return "missing";
+        }
+        storeRows.delete(key);
+        return "deleted";
+      },
+      deleteCorruptStoreEntry: async () => "missing",
+      restoreStoreEntryIfAbsent: async (_storePath, key, entry) => {
+        if (!storeRows.has(key)) {
+          storeRows.set(key, entry as unknown as { sessionId: string; updatedAt: number; sessionFile: string });
+        }
+        return storeRows.has(key);
+      },
+      listExpiredCatalogueRows: () => [],
+      listCatalogueRowsPastCutoff: () => [],
+      captureMetadataIdentity: (key) => {
+        if (deletedMetadata.has(key)) {
+          return { catalogue: null, trash: null, childCount: 0, personInvolved: false };
+        }
+        const entry = storeRows.get(key);
+        if (!entry) {
+          return { catalogue: null, trash: null, childCount: 0, personInvolved: false };
+        }
+        return {
+          catalogue: {
+            sessionId: entry.sessionId,
+            agentId: "passthrough",
+            updatedAt: new Date(expiredAt).toISOString(),
+            deletedAt: null,
+          },
+          trash: null,
+          childCount: 0,
+          personInvolved: false,
+        };
+      },
+      deleteMetadataExact: (key) => {
+        deletedMetadata.add(key);
+        return { catalogueDeleted: true, trashDeleted: false };
+      },
+      prepareProofCapture: async () => {},
       captureProof: () => proof,
-      prepareAbsenceCheck: async () => ({ generationIds: new Set([sessionId]), namesByDirectory: new Map() }),
-      verifyAbsence: () => ({
+      prepareAbsenceCheck: () => prepareChatTrashAbsenceCheck([]),
+      verifyAbsence: (snapshot) => {
+        const remainingPaths = snapshot.generations
+          .flatMap((generation) => generation.variants.map((variant) => variant.path))
+          .filter((filePath) => fs.existsSync(filePath));
+        return {
+          ok: remainingPaths.length === 0,
+          capturedGenerationsAbsent: remainingPaths.length === 0,
+          completeHistoryAbsent: remainingPaths.length === 0,
+          lineageStatus: snapshot.lineageStatus,
+          generationIds: snapshot.generationIds,
+          remainingPaths,
+          missing: [],
+          probeErrors: [],
+        };
+      },
+      dropHistoryIndexes: (snapshot) => ({
         ok: true,
-        capturedGenerationsAbsent: true,
-        completeHistoryAbsent: true,
-        lineageStatus: "complete" as const,
-        generationIds: [sessionId],
-        remainingPaths: [],
-        missing: [],
-        probeErrors: [],
+        droppedSessionIds: [...snapshot.generationIds],
+        failures: [],
       }),
-      dropHistoryIndexes: () => ({ ok: true, droppedSessionIds: [sessionId], failures: [] }),
-      isSessionActive: () => false,
-      acquireSessionWriteLock: async () => ({ release: async () => {} }),
-      hasActiveRun: () => false,
     };
 
     // Pass 1: seeds index with 1 listDirectory call and quarantines the expired session IN PLACE.
     resetPassthroughReaperQuarantineCacheForTests();
-    const first = await reapPassthroughSessionsOnce(silentLog, deps as never);
+    const first = await reapPassthroughSessionsOnce(silentLog, deps);
     expect(first.removed).toBe(1);
     expect(listCalls).toBe(1);
     expect(passthroughReaperQuarantineScanCounters.dirListings).toBe(1);
@@ -154,20 +201,20 @@ describe("passthrough-reaper quarantine manifest index (rollback-safe in-place)"
 
     // Pass 2 (+10 min, still inside grace): 0 listDirectory calls!
     now += 10 * 60 * 1000;
-    await reapPassthroughSessionsOnce(silentLog, deps as never);
+    await reapPassthroughSessionsOnce(silentLog, deps);
     expect(listCalls).toBe(1);
     expect(passthroughReaperQuarantineScanCounters.cacheHits).toBe(1);
 
     // Pass 3 (+3 hours, mature): drains quarantine with 0 listDirectory calls!
     now += 3 * 60 * 60 * 1000;
-    await reapPassthroughSessionsOnce(silentLog, deps as never);
+    await reapPassthroughSessionsOnce(silentLog, deps);
     expect(listCalls).toBe(1);
     expect(passthroughReaperQuarantineScanCounters.cacheHits).toBe(2);
     expect(fs.readdirSync(dir).some((name) => name.startsWith(".passthrough-reaper-"))).toBe(false);
 
     // Pass 4 (+10 min, steady state): still 0 listDirectory calls!
     now += 10 * 60 * 1000;
-    await reapPassthroughSessionsOnce(silentLog, deps as never);
+    await reapPassthroughSessionsOnce(silentLog, deps);
     expect(listCalls).toBe(1);
     expect(passthroughReaperQuarantineScanCounters.cacheHits).toBe(3);
   });

@@ -95,13 +95,13 @@ function candidateBaseForName(name: string): string {
   return archiveMarker > 0 ? name.slice(0, archiveMarker) : name;
 }
 
-function addSortedName<K>(map: Map<K, string[]>, key: K, name: string, resort: boolean): void {
+function addSortedName<K>(map: Map<K, string[]>, key: K, name: string, resort: boolean, dedupe: boolean): void {
   const existing = map.get(key);
   if (!existing) {
     map.set(key, [name]);
     return;
   }
-  if (!existing.includes(name)) {
+  if (!dedupe || !existing.includes(name)) {
     existing.push(name);
     if (resort) {
       existing.sort(compareNames);
@@ -124,16 +124,22 @@ function removeName<K>(map: Map<K, string[]>, key: K, name: string): void {
   }
 }
 
-function indexName(entry: MutableDirEntry, name: string, kind: SessionDirEntryKind, resort: boolean): void {
+function indexName(
+  entry: MutableDirEntry,
+  name: string,
+  kind: SessionDirEntryKind,
+  resort: boolean,
+  dedupe: boolean,
+): void {
   entry.entryKind.set(name, kind);
   const sessionId = parseUsageCountedSessionIdFromFileName(name);
   if (sessionId) {
-    addSortedName(entry.namesBySessionId, sessionId, name, resort);
+    addSortedName(entry.namesBySessionId, sessionId, name, resort, dedupe);
   }
-  addSortedName(entry.namesByCandidateBase, candidateBaseForName(name), name, resort);
+  addSortedName(entry.namesByCandidateBase, candidateBaseForName(name), name, resort, dedupe);
   const resetTs = parseSessionArchiveTimestamp(name, "reset");
   if (resetTs !== null) {
-    addSortedName(entry.resetNamesByTimestamp, resetTs, name, resort);
+    addSortedName(entry.resetNamesByTimestamp, resetTs, name, resort, dedupe);
   }
 }
 
@@ -227,9 +233,9 @@ export function getSessionDirInventory(directoryValue: string): SessionDirInvent
   };
   for (const dirent of dirents) {
     if (dirent.isFile()) {
-      indexName(entry, dirent.name, "file", false);
+      indexName(entry, dirent.name, "file", false, false);
     } else if (dirent.isSymbolicLink()) {
-      indexName(entry, dirent.name, "symlink", false);
+      indexName(entry, dirent.name, "symlink", false, false);
     }
   }
   for (const list of entry.namesBySessionId.values()) {
@@ -317,7 +323,7 @@ export function commitSessionDirMutation(
       unindexName(current, name);
     }
     for (const item of changes.added ?? []) {
-      indexName(current, item.name, item.kind, true);
+      indexName(current, item.name, item.kind, true, true);
     }
     current.mtimeMs = postStat.mtimeMs;
     current.ctimeMs = postStat.ctimeMs;
