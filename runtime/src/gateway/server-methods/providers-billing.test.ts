@@ -151,12 +151,14 @@ describe("providers.setBilling & providers.setModelBilling (owner-only)", () => 
       });
       expect(okModel).toBe(false);
 
-      const [okRouter] = await callMethod("providers.setRouterBilling", who, {
+      const [okRouter, , routerError] = await callMethod("providers.setRouterBilling", who, {
         connectionProfileId: "cliproxy:default",
         shown: [{ profileId: "cliproxy:a1", digest: "d" }],
         set: ["cliproxy:a1"],
       });
       expect(okRouter).toBe(false);
+      // Refused as not the operator, before the batch reads anything (review P3-8).
+      expect(routerError?.message).toContain("this is the operator's own setting");
     }
     expect(store.setAccountOwnerBilling).not.toHaveBeenCalled();
     expect(store.setModelOwnerBilling).not.toHaveBeenCalled();
