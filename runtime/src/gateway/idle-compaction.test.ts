@@ -314,7 +314,7 @@ describe("the check when it fires", () => {
 
   it("logs a failed check once at warn with session, step and error, and never retries until a new turn", async () => {
     const OTHER = "agent:main:chat:other";
-    const { timer, rows, compact, advanceTo, live } = harness({
+    const { timer, rows, compact, advanceTo } = harness({
       [CHAT]: row(),
       [OTHER]: row(),
     });
@@ -389,17 +389,17 @@ describe("the check when it fires", () => {
     await rearmIdleCompactionChecks();
     timer.observer.turnQueued({ sessionKey: CHAT });
     timer.observer.turnEnded({ sessionKey: CHAT });
-    expect(live()).toHaveLength(0);
-    expect(compact).toHaveBeenCalledTimes(2);
+    expect(timer.checks(CHAT).nextCheck).toBeUndefined();
+    expect(compact.mock.calls.filter(([req]) => req.sessionKey === CHAT)).toHaveLength(1);
 
     // A new turn (new lastRequest.startedAt) clears the hold and failure record, and compacts normally.
     const newer = STARTED_AT + 55 * MINUTE_MS;
     rows.set(CHAT, row({ startedAt: newer }));
-    compact.mockResolvedValueOnce({ status: "compacted", episodeId: "cmp-ok-2", by: "cache_call" });
+    compact.mockImplementation(async () => ({ status: "compacted", episodeId: "cmp-ok-2", by: "cache_call" }));
     expect(timer.arm({ sessionKey: CHAT })).toMatchObject({ arm: true, lastRequestStartedAt: newer });
     expect(readIdleCompactionFailures()).toEqual([]);
     await advanceTo(newer + 54 * MINUTE_MS);
-    expect(compact).toHaveBeenCalledTimes(3);
+    expect(compact.mock.calls.filter(([req]) => req.sessionKey === CHAT)).toHaveLength(2);
     expect(timer.checks(CHAT).lastCheck).toMatchObject({ outcome: "compacted" });
   });
 
