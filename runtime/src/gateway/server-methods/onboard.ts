@@ -29,6 +29,7 @@ import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
+import { afterAccountConnected } from "../player-one-plans-own-account.js";
 import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
@@ -320,6 +321,8 @@ export const onboardHandlers: GatewayRequestHandlers = {
         broadcastProviderAuthChanged(context);
       }
       if (result.ok) {
+        // Signing in to an own AI removes Player One AI, in the background (never fails this sign-in).
+        afterAccountConnected({ profileId: result.profileId, created: result.created });
         respond(true, { profileId: result.profileId, outcome: result.outcome });
       } else {
         respond(false, undefined, {

@@ -93,6 +93,7 @@ import {
   withValidatedProviderVaultCredential,
 } from "../../vault/provider-credentials.js";
 import type { VaultRef } from "../../vault/types.js";
+import { afterAccountConnected } from "../player-one-plans-own-account.js";
 import {
   ErrorCodes,
   errorShape,
@@ -1408,6 +1409,11 @@ export const providersHandlers: GatewayRequestHandlers = {
             provenFacts = proven?.metadata ?? {};
           })
         : await linkProviderVaultCredential(vaultInput);
+      // Whether this connect adds an account or replaces one's key: only an added one is connecting an own AI.
+      const accountIsNew = !Object.hasOwn(
+        loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles,
+        `${providerId}:${label}`,
+      );
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
       //    this account after a successful connect.
@@ -1506,6 +1512,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool, a second tab). Curated built-ins show immediately;
       // discovery providers reappear when the refresh above lands their live list.
       emitCatalogChanged("providers.connect");
+      // Connecting an own AI removes Player One AI, in the background (never fails this connect).
+      afterAccountConnected({ profileId: `${providerId}:${label}`, created: accountIsNew });
       respond(true, { ok: true, profileId: `${providerId}:${label}`, provider: providerId }, undefined);
     } catch (err) {
       respond(false, undefined, providerConnectErrorShape(err));
