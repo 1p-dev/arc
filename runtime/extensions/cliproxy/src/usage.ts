@@ -227,6 +227,29 @@ function codexTier(entry: Record<string, unknown>): string | undefined {
  * an API-key account is named by its plan and number, because its `account` (and possibly its label) is the key.
  * Nothing else from an entry is kept: no `account`, `id_token` (beyond Codex's tier), path or project id.
  */
+/**
+ * A window as it stands now, from the router's last reading of it. The router keeps the vendor's figures from the
+ * account's last request, which can be hours old (A-1201-10): a window whose reset time has passed has reset since, so
+ * it reads 0% and not blocked, with no reset time (never "Now"); a blocked window whose retry time has passed is no
+ * longer blocked.
+ */
+export function settlePassedWindows(windows: readonly UsageWindow[], now: number): UsageWindow[] {
+  return windows.map((window) => {
+    if (window.resetAt !== undefined && window.resetAt <= now) {
+      return {
+        label: window.label,
+        usedPercent: 0,
+        ...(window.accountWide !== undefined ? { accountWide: window.accountWide } : {}),
+      };
+    }
+    if (window.blocked && window.retryAt !== undefined && window.retryAt <= now) {
+      const { blocked: _blocked, retryAt: _retryAt, ...rest } = window;
+      return rest;
+    }
+    return window;
+  });
+}
+
 export function parseCliProxyCredentials(payload: unknown, now: number): CredentialAccount[] | null {
   if (!isRecord(payload) || !Array.isArray(payload.files)) {
     return null;
@@ -257,12 +280,14 @@ export function parseCliProxyCredentials(payload: unknown, now: number): Credent
     }
     const quota = isRecord(entry.quota) ? entry.quota : undefined;
     const signals = isRecord(quota?.signals) ? quota.signals : {};
-    const windows =
+    const windows = settlePassedWindows(
       type === "claude"
         ? claudeSignalWindows(signals)
         : type === "codex"
           ? codexSignalWindows(signals, isoTime(quota?.observed_at))
-          : [];
+          : [],
+      now,
+    );
     const tier = type === "codex" ? codexTier(entry) : undefined;
     const requests = recentRequests(entry);
     accounts.push({
@@ -461,7 +486,7 @@ async function readCliProxyUsage(params: {
         ref: account.ref,
         now,
       });
-      return fetched.length > 0 ? { ...account, windows: fetched } : account;
+      return fetched.length > 0 ? { ...account, windows: settlePassedWindows(fetched, now) } : account;
     }),
   );
   return {
