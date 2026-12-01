@@ -14,9 +14,36 @@
  */
 
 import type { PushOutbox } from "../push/outbox.js";
+import {
+  getSubagentDepth,
+  isA2aSessionKeyShape,
+  isAcpSessionKey,
+  isSubagentSessionKey,
+  normalizeSessionKey,
+} from "../sessions/session-key-utils.js";
 import type { ChatKind } from "../sessions/session-kind.js";
 import { routeNotification, type RouteNotificationResult } from "./router.js";
 import { buildNotificationTags } from "./tags.js";
+
+/**
+ * True when a session key belongs to a non-operator agent session (coding-harness
+ * ACP session, subagent, or agent-to-agent session). Pure over the key alone, so
+ * worker replies fail closed even when no session-index row exists yet.
+ */
+export function isWorkerReplySessionKey(sessionKey: string): boolean {
+  const normalized = normalizeSessionKey(sessionKey);
+  if (!normalized) {
+    return false;
+  }
+  return (
+    isAcpSessionKey(normalized) ||
+    isSubagentSessionKey(normalized) ||
+    getSubagentDepth(normalized) > 0 ||
+    isA2aSessionKeyShape(normalized) ||
+    normalized.startsWith("a2a:") ||
+    normalized.includes(":a2a:")
+  );
+}
 
 /** One live chat-client connection that currently has the chat open. */
 export type ChatViewer = {
@@ -39,6 +66,8 @@ export type ReplyChatFacts = {
   readonly projectId?: string;
   /** True when the chat belongs to a pretend project (D-1127). */
   readonly pretend?: boolean;
+  /** True for ACP harness, subagent, agent-to-agent, or parent-spawned sessions. */
+  readonly workerSession?: boolean;
 };
 
 export type FinishedReply = {
@@ -50,9 +79,11 @@ export type FinishedReply = {
 };
 
 export type ReplyAlertFacts = {
+  readonly sessionKey?: string;
   readonly text: string;
   readonly aborted: boolean;
   readonly chatKind: ChatKind;
+  readonly workerSession?: boolean;
   readonly onChannel: boolean;
   readonly startedElsewhere: boolean;
   readonly voiceCallLive: boolean;
@@ -64,6 +95,7 @@ export type ReplyAlertSkipReason =
   | "no-reply-text"
   | "stopped"
   | "not-a-persons-chat"
+  | "worker-session"
   | "channel-chat"
   | "started-elsewhere"
   | "voice-call"
@@ -97,6 +129,9 @@ export function decideReplyAlert(facts: ReplyAlertFacts): ReplyAlertDecision {
   }
   if (facts.chatKind !== "chat") {
     return { notify: false, reason: "not-a-persons-chat" };
+  }
+  if (facts.workerSession || (facts.sessionKey !== undefined && isWorkerReplySessionKey(facts.sessionKey))) {
+    return { notify: false, reason: "worker-session" };
   }
   if (facts.onChannel) {
     return { notify: false, reason: "channel-chat" };
@@ -162,16 +197,24 @@ export function createReplyAlertService(deps: ReplyAlertServiceDeps): ReplyAlert
     replyFinished: (reply) => {
       const nowMs = now();
       // Cheapest refusals happen synchronously before queuing anything.
-      if (!reply.sessionKey || !reply.text.trim() || reply.aborted || alreadyQueued(reply, nowMs)) {
+      if (
+        !reply.sessionKey ||
+        isWorkerReplySessionKey(reply.sessionKey) ||
+        !reply.text.trim() ||
+        reply.aborted ||
+        alreadyQueued(reply, nowMs)
+      ) {
         return;
       }
       deps.outbox.submit("reply", async () => {
         const chat = deps.chatFacts(reply.sessionKey);
         const viewers = deps.chatViewers(reply.sessionKey);
         const decision = decideReplyAlert({
+          sessionKey: reply.sessionKey,
           text: reply.text,
           aborted: reply.aborted,
           chatKind: chat.chatKind,
+          workerSession: chat.workerSession,
           onChannel: chat.onChannel,
           startedElsewhere: chat.startedElsewhere,
           voiceCallLive: chat.voiceCallLive,
