@@ -58,6 +58,8 @@ export type WakeWaitersParams = {
   excludeSessionKey?: string;
   /** Maximum age of an open wait to wake; defaults to `REPORT_WAIT_MS` (24 h) when `kind === "report"`. */
   maxAgeMs?: number;
+  /** Optional per-event suffix appended to `wait-ended:<entryId>` for repeatable event sources (e.g. report fileName). */
+  eventKey?: string;
 };
 
 export type WakeWaitersResult = {
@@ -205,7 +207,14 @@ export async function wakeWaiters(
     }
     matched += 1;
     try {
-      await deps.deliver(buildWaitEndedDelivery({ wait, summary: params.text, data: params.data }));
+      await deps.deliver(
+        buildWaitEndedDelivery({
+          wait,
+          summary: params.text,
+          data: params.data,
+          ...(params.eventKey ? { eventKey: params.eventKey } : {}),
+        }),
+      );
       woken += 1;
     } catch (error) {
       log().warn(
