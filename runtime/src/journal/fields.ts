@@ -365,6 +365,14 @@ function parseWaitsOn(
   if (ref.value === null) {
     return refuse("waitsOn.ref", `waitsOn.ref is required: ${WAIT_REF_SHAPES[waitKind.value]}.`);
   }
+  // Never stored if it looks like a secret, as a note's secret is masked: a run_notice URL, or its path segment, is
+  // the credential that posts a result (review of #722, P1).
+  if (redactSensitiveText(ref.value) !== ref.value) {
+    return refuse("waitsOn.ref", "waitsOn.ref looks like a secret, which is never stored: for a run, send the id run_notice gives you, never its URL.");
+  }
+  if (waitKind.value === "run" && !RUN_ENDPOINT_ID.test(ref.value)) {
+    return refuse("waitsOn.ref", `a run wait names the id run_notice gives you (${RUN_ENDPOINT_ID_EXAMPLE}), never its URL.`);
+  }
   if (waitKind.value === "time") {
     return parseWaitTime(ref.value, entry.nowMs);
   }
@@ -374,11 +382,18 @@ function parseWaitsOn(
   return { ok: true, value: { kind: waitKind.value, ref: ref.value } };
 }
 
+/** A run-notice endpoint's id (`infra/webhook-endpoints.ts` `mintEndpointId`): never its name, which is the URL's secret part. */
+const RUN_ENDPOINT_ID = /^whk_[0-9a-f]{8,64}$/;
+const RUN_ENDPOINT_ID_EXAMPLE = "whk_ followed by hex";
+
+/** An ISO 8601 time with its zone said: `Z` or an offset. Without one, `Date.parse` reads it in the gateway's zone. */
+const ISO_TIME_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
 /** What each kind's ref is, for a refusal that says what to send. */
 const WAIT_REF_SHAPES: Record<JournalWaitKind, string> = {
   session: "the session key you wait on",
   task: "the taskId of the other session's task you wait on",
-  run: "the endpoint id run_notice gave you",
+  run: "the id run_notice gave you (never its URL)",
   question: "the id of the operator question you asked",
   lock: "the lock's name",
   time: "an ISO 8601 time",
@@ -387,9 +402,9 @@ const WAIT_REF_SHAPES: Record<JournalWaitKind, string> = {
 
 /** A `time` wait: a real time, after now and at most `waitAheadMs` ahead, stored as ISO in UTC. */
 function parseWaitTime(ref: string, nowMs: number): Parsed<JournalWait> {
-  const atMs = Date.parse(ref);
+  const atMs = ISO_TIME_WITH_ZONE.test(ref) ? Date.parse(ref) : Number.NaN;
   if (!Number.isFinite(atMs)) {
-    return refuse("waitsOn.ref", "a time wait names an ISO 8601 time, such as 2026-12-01T18:00:00Z.");
+    return refuse("waitsOn.ref", "a time wait names an ISO 8601 time with its zone, such as 2026-12-01T18:00:00Z.");
   }
   if (atMs <= nowMs) {
     return refuse("waitsOn.ref", "a time wait names a time still to come.");

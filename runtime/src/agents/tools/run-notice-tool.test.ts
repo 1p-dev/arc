@@ -37,6 +37,8 @@ describe("the run_notice tool", () => {
     expect(tool.description).toContain("bash scripts/runners/notify-result.sh <url> <status>");
     const result = await tool.execute("call", { expires_minutes: 30, sessionKey: "agent:main:main" });
     expect(details(result)).toMatchObject({ status: "ok", url: "https://arc.example.com/webhooks/c2VjcmV0" });
+    // The endpoint's id, not secret, so a journal wait can name the run by it.
+    expect(JSON.parse((result as { content: Array<{ text: string }> }).content[0].text)).toMatchObject({ id: "whk_1" });
     expect(d.create).toHaveBeenCalledWith(
       expect.objectContaining({ target: { sessionKey: SESSION }, owner: "arc-coder", expiresAt: 30 * 60_000 }),
     );

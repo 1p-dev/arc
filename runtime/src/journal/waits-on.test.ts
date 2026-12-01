@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createJournalTool } from "../agents/tools/journal-tool.js";
 import { JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
 import { openJournalDb } from "./database.js";
@@ -73,7 +73,7 @@ describe("waitsOn, as a write sends it", () => {
   it.each([
     ["session", "agent:arc-manager:subagent:a2a-1"],
     ["task", "roll-26b"],
-    ["run", "ep-123"],
+    ["run", "whk_0123456789abcdef01234567"],
     ["question", "q-77"],
     ["lock", "deploy-mai"],
     ["report", "steady-block"],
@@ -111,8 +111,36 @@ describe("waitsOn, as a write sends it", () => {
     ["a ref past its length", { kind: "session", ref: "s".repeat(257) }],
     ["a task ref past a task id's length", { kind: "task", ref: "t".repeat(129) }],
     ["an unknown report", { kind: "report", ref: "boot-cpu" }],
+    ["a run named by anything but its id", { kind: "run", ref: "ep-123" }],
   ])("is refused as %s", (_label, waitsOn) => {
     expect(refusal({ waitsOn }).field).toMatch(/^waitsOn/);
+  });
+
+  describe("a ref that is a secret", () => {
+    // A real-shaped run_notice URL: its last segment is the credential that posts a result (review of #722, P1).
+    const URL_REF = "https://mai.example.com/webhooks/rn_SynthToken0123456789ab"; // secret-scan-ok: synthetic fixture
+    const SEGMENT = "rn_SynthToken0123456789ab"; // secret-scan-ok: synthetic fixture
+
+    it.each([
+      ["a run_notice URL as a run", { kind: "run", ref: URL_REF }],
+      ["a run_notice URL under another kind", { kind: "session", ref: URL_REF }],
+      ["its path segment as a run", { kind: "run", ref: SEGMENT }],
+    ])("is refused: %s", (_label, waitsOn) => {
+      const refused = refusal({ waitsOn });
+      expect(refused.field).toBe("waitsOn.ref");
+      expect(refused.message).toMatch(/run_notice/);
+      expect(refused.message).not.toContain("SynthToken");
+    });
+
+    it("never reaches the store", async () => {
+      const { db, store } = memoryJournal();
+      const result = await appendJournalEntry(
+        { sessionKey: ARC.worker1.sessionKey, raw: { ...WAITING, waitsOn: { kind: "run", ref: URL_REF } }, idemKey: null },
+        arcServiceDeps(store, () => NOW),
+      );
+      expect(result).toMatchObject({ ok: false, field: "waitsOn.ref" });
+      expect(db.prepare("SELECT COUNT(*) AS n FROM journal_entries").get()).toEqual({ n: 0 });
+    });
   });
 
   it("names what a missing ref should be", () => {
@@ -129,6 +157,8 @@ describe("waitsOn, as a write sends it", () => {
 
     it.each([
       ["not a time", "after lunch"],
+      ["a time without its zone", "2026-12-01T18:00:00"],
+      ["a date in words", "Dec 1 2026 18:00 GMT"],
       ["in the past", new Date(NOW - HOUR).toISOString()],
       ["now", new Date(NOW).toISOString()],
       ["more than 7 days ahead", new Date(NOW + 7 * 24 * HOUR + 1).toISOString()],
@@ -202,6 +232,43 @@ describe("a named wait, written and read back", () => {
     expect(first.ok && second.ok && replay.ok).toBe(true);
     expect(second).toMatchObject({ duplicate: false });
     expect(replay).toMatchObject({ duplicate: true });
+  });
+});
+
+describe("a named wait's ref, checked at write", () => {
+  function depsWith(check: NonNullable<JournalServiceDeps["checkWait"]>) {
+    return { ...arcServiceDeps(memoryJournal().store, () => NOW), checkWait: check };
+  }
+
+  it("is refused with the check's words, and nothing is stored", async () => {
+    const deps = depsWith(async () => ({ ok: false, message: "waitsOn.ref: no session here has that key." }));
+    const result = await appendJournalEntry(
+      { sessionKey: ARC.worker1.sessionKey, raw: { ...WAITING, waitsOn: { kind: "session", ref: "agent:x:main" } }, idemKey: null },
+      deps,
+    );
+    expect(result).toMatchObject({ ok: false, code: "invalid_field", field: "waitsOn.ref", message: /no session/ });
+    expect(entries(deps)).toEqual([]);
+  });
+
+  it("is stored with the check's warning passed on", async () => {
+    const deps = depsWith(async () => ({ ok: true, warning: "waitsOn names your own session." }));
+    const result = await write(deps, { waitsOn: { kind: "session", ref: ARC.worker1.sessionKey } });
+    expect(result.warning).toBe("waitsOn names your own session.");
+  });
+
+  it("is checked as the writer's, in the writer's project, at the write's time", async () => {
+    const check = vi.fn<NonNullable<JournalServiceDeps["checkWait"]>>(async () => ({ ok: true }));
+    await write(depsWith(check), { waitsOn: { kind: "lock", ref: "deploy-mai" } });
+    expect(check).toHaveBeenCalledWith(ARC.worker1.sessionKey, { kind: "lock", ref: "deploy-mai" }, {
+      project: ARC.worker1.project,
+      nowMs: NOW,
+    });
+  });
+
+  it("is not checked when the entry names no wait", async () => {
+    const check = vi.fn<NonNullable<JournalServiceDeps["checkWait"]>>(async () => ({ ok: false, message: "x" }));
+    await write(depsWith(check), {});
+    expect(check).not.toHaveBeenCalled();
   });
 });
 

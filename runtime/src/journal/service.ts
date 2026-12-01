@@ -8,6 +8,7 @@ import type { JournalScopeResolved } from "./query-plan.js";
 import { parseJournalRead } from "./read-filters.js";
 import type { JournalPage } from "./read-page.js";
 import { createJournalStore, type JournalStore, type NewJournalEntry } from "./store.js";
+import type { WaitRefCheck } from "./wait-refs.js";
 
 /**
  * The arc journal's two operations, shared by the `journal` tool and the
@@ -24,6 +25,15 @@ export type JournalServiceDeps = {
   branch: JournalBranchReader;
   /** A project's id from its id or exact name; null when it names no single project. */
   findProject: (idOrName: string) => string | null;
+  /**
+   * A named wait's ref, read where it lives and held nowhere (`wait-refs.ts`). Absent, a write's wait is checked for
+   * its shape only.
+   */
+  checkWait?: (
+    writer: string,
+    wait: NonNullable<NewJournalEntry["waitsOn"]>,
+    context: { project: string | null; nowMs: number },
+  ) => Promise<WaitRefCheck>;
 };
 
 /** `resolveProjectIdByIdOrName`, with a name that matches no project, or several, as null. */
@@ -52,6 +62,11 @@ export function defaultJournalServiceDeps(): JournalServiceDeps {
     identify: identifyJournalSession,
     branch: readJournalBranch,
     findProject: findProjectInStore,
+    checkWait: async (writer, wait, context) => {
+      // Loaded on the first write that names a wait: the stores it reads are no journal importer's to load.
+      const { checkWaitRef } = await import("./wait-refs.runtime.js");
+      return checkWaitRef(writer, wait, context);
+    },
   };
 }
 
@@ -177,6 +192,19 @@ export async function appendJournalEntry(
   if (!made.ok) {
     return made;
   }
+  let warning = made.warning;
+  if (made.entry.waitsOn && deps.checkWait) {
+    const checked = await deps.checkWait(made.entry.sessionKey, made.entry.waitsOn, {
+      project: made.entry.project,
+      nowMs: made.entry.at,
+    });
+    if (!checked.ok) {
+      return { ok: false, code: "invalid_field", field: "waitsOn.ref", message: checked.message };
+    }
+    if (checked.warning) {
+      warning = warning ? `${warning} ${checked.warning}` : checked.warning;
+    }
+  }
   const written = await deps.store.append(made.entry);
   if (!written.duplicate) {
     announceEntry(made.entry, written.id);
@@ -186,7 +214,7 @@ export async function appendJournalEntry(
     ...written,
     identity: made.identity,
     taskId: made.entry.taskId,
-    ...(made.warning ? { warning: made.warning } : {}),
+    ...(warning ? { warning } : {}),
   };
 }
 

@@ -45,7 +45,7 @@ export const JOURNAL_TOOL_DESCRIPTION =
   "scale says what it is about: step (a micro-task inside a task), task (one agent's task), milestone (a team's or division's deliverable) or goal (the arc's or project's direction). " +
   "urgency is routine, notable, major or emergency. " +
   "Give every write a headline too: plain words, no ids, hashes or paths. " +
-  "A waiting or blocked status names what will wake you in waitsOn ({ kind, ref }: a session key, another session's taskId, a run_notice endpoint id, an operator question id, a lock name, an ISO time, or a report name), and you are woken when it ends or arrives; a wait that names nothing will be put back to you to name or to close. " +
+  "A waiting or blocked status may name what it waits on in waitsOn ({ kind, ref }: a session key, another session's taskId, the id run_notice gave you, your operator question's id, a lock you hold or wait for, an ISO time with its zone, or a report name); it is checked when written, stored with the entry and shown on reads. " +
   "Put the detail of your work here rather than in messages up the tree. " +
   "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, kind, minScale (that scale and everything above it: goal is the board view, step shows all), minUrgency (that urgency and above), file (a file name or the tail of a path), taskId, who (a label or session key), division, arc, role and text. " +
   "Read at the resolution you need: minScale milestone for a summary, minUrgency major for what needs attention. " +
@@ -108,13 +108,13 @@ export const JournalInput = Type.Object(
         {
           kind: stringEnum(JOURNAL_WAIT_KINDS, {
             description:
-              "session, task (another session's taskId), run (a run_notice endpoint id), question (an operator question id), lock, time (ISO 8601, at most 7 days ahead) or report (steady-block).",
+              "session, task (another session's taskId), run (the id run_notice gave you), question (your operator question's id), lock, time (ISO 8601 with Z or an offset, at most 7 days ahead) or report (steady-block).",
           }),
           ref: Type.String({ maxLength: JOURNAL_LIMITS.waitRefChars, description: "What the kind names." }),
         },
         {
           additionalProperties: false,
-          description: "write: on a waiting or blocked status, what will wake you when it ends or arrives.",
+          description: "write: on a waiting or blocked status, what it waits on.",
         },
       ),
     ),
