@@ -138,6 +138,7 @@ import { isOperatorRun } from "./operator-run.js";
 import { clearRunQueued, noteRunQueued } from "./queued-runs.js";
 import { refreshedSignInAuth } from "./refreshed-sign-in.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
+import { runPostCompactionCheckPreTurns } from "./run/post-compaction-check.js";
 import { storeCompactOnlyCheckpoint } from "./run/compact-only-store.js";
 import { decideCompactOnlyRoute, type CompactOnlyOutcome } from "./run/compact-only.js";
 import { closeCompactionCallSignalIfOpen, readCompactionCallSignalEpisodeId } from "./run/compaction-call-signal.js";
@@ -1678,6 +1679,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               // happen after the embedded session exists but before prompt submission,
               // so merely returning from an attempt is not evidence that a turn exists.
               let turnPersisted = params.resumeFailedTurn === true;
+              let checkedPostCompactionHoldThisRun = false;
               const markTurnPersisted = () => {
                 if (turnPersisted) {
                   return;
@@ -1828,6 +1830,125 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   runId: params.runId,
                   aborted: params.abortSignal?.aborted === true,
                 });
+                if (
+                  !checkedPostCompactionHoldThisRun &&
+                  !params.compactOnly &&
+                  !params.promptDryRun &&
+                  !turnPersisted &&
+                  params.inputSystemEntry?.type !== "post-compaction-check"
+                ) {
+                  checkedPostCompactionHoldThisRun = true;
+                  const checkPreTurns = await runPostCompactionCheckPreTurns({
+                    cfg: params.config,
+                    sessionKey: params.sessionKey,
+                    agentId: workspaceResolution.agentId,
+                    abortSignal: params.abortSignal,
+                    runCheckAttempt: async ({ inputSystemEntry, attempt: checkAttemptIndex }) => {
+                      const checkAttempt = await runEmbeddedAttempt({
+                        sessionId: params.sessionId,
+                        sessionKey: params.sessionKey,
+                        trigger: params.trigger,
+                        messageChannel: params.messageChannel,
+                        messageProvider: params.messageProvider,
+                        agentAccountId: params.agentAccountId,
+                        messageTo: params.messageTo,
+                        messageThreadId: params.messageThreadId,
+                        groupId: params.groupId,
+                        groupChannel: params.groupChannel,
+                        groupSpace: params.groupSpace,
+                        spawnedBy: params.spawnedBy,
+                        senderId: params.senderId,
+                        senderName: params.senderName,
+                        senderUsername: params.senderUsername,
+                        senderE164: params.senderE164,
+                        senderIsOwner: params.senderIsOwner,
+                        ownerAuthoritySource: params.ownerAuthoritySource,
+                        closedToSteering: true,
+                        telephonyTurn: params.telephonyTurn,
+                        isFallbackRetry: false,
+                        resumeFailedTurn: false,
+                        acceptsModelSwitch: false,
+                        beforeSessionAccess: params.beforeSessionAccess,
+                        currentChannelId: params.currentChannelId,
+                        currentThreadTs: params.currentThreadTs,
+                        currentMessageId: params.currentMessageId,
+                        replyToMode: params.replyToMode,
+                        hasRepliedRef: params.hasRepliedRef,
+                        sessionFile: params.sessionFile,
+                        workspaceDir: resolvedWorkspace,
+                        agentDir,
+                        config: params.config,
+                        allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+                        contextEngine,
+                        contextTokenBudget: ctxInfo.tokens,
+                        ...(ctxInfo.estimated ? { contextWindowEstimated: true } : {}),
+                        skillsSnapshot: params.skillsSnapshot,
+                        prompt: "",
+                        inputSystemEntry,
+                        suppressAssistantDisplay: true,
+                        clientTools: params.clientTools,
+                        disableTools: false,
+                        provider,
+                        modelId,
+                        model: applyAccountPlanCost(
+                          applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo),
+                          apiKeyInfo,
+                          { store: authStore },
+                        ),
+                        listedModelCost: effectiveModel.cost,
+                        authProfileId: lastProfileId,
+                        credentialType,
+                        authProfileIdSource:
+                          preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
+                        authStorage,
+                        modelRegistry,
+                        agentId: workspaceResolution.agentId,
+                        legacyBeforeAgentStartResult,
+                        thinkLevel,
+                        fastMode: params.fastMode,
+                        verboseLevel: params.verboseLevel,
+                        reasoningLevel: params.reasoningLevel,
+                        toolResultFormat: resolvedToolResultFormat,
+                        execOverrides: params.execOverrides,
+                        bashElevated: params.bashElevated,
+                        attended: params.attended,
+                        timeoutMs: params.timeoutMs,
+                        runId: `${params.runId}:post-compaction-check:${checkAttemptIndex}`,
+                        abortSignal: params.abortSignal,
+                        deferAttemptTimeoutLifecycle: params.deferAttemptTimeoutLifecycle,
+                        extraSystemPrompt: params.extraSystemPrompt,
+                        streamParams: params.streamParams,
+                        ownerNumbers: params.ownerNumbers,
+                        enforceFinalTag: params.enforceFinalTag,
+                        bootstrapPromptWarningSignaturesSeen,
+                        bootstrapPromptWarningSignature:
+                          bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
+                      });
+                      const checkUsage =
+                        checkAttempt.attemptUsage ?? normalizeUsage(checkAttempt.lastAssistant?.usage as UsageLike);
+                      mergeUsageIntoAccumulator(usageAccumulator, checkUsage);
+                      return {
+                        aborted: checkAttempt.aborted,
+                        promptError: checkAttempt.promptError,
+                      };
+                    },
+                  });
+                  if (checkPreTurns.outcome === "aborted") {
+                    return {
+                      payloads: [],
+                      meta: {
+                        durationMs: Date.now() - started,
+                        agentMeta: {
+                          sessionId: params.sessionId,
+                          provider,
+                          model: modelId,
+                          usage: toNormalizedUsage(usageAccumulator),
+                        },
+                        aborted: true,
+                      },
+                    };
+                  }
+                }
                 const attempt = await runEmbeddedAttempt({
                   sessionId: params.sessionId,
                   sessionKey: params.sessionKey,
