@@ -1750,6 +1750,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                         <ContextUsageIndicator
                           sessionRow={currentSessionRow}
                           sessionKey={composerSessionKey}
+                          sessionExists={Boolean(currentSessionRow)}
                           confirmOpen={compactConfirmOpen}
                           onConfirmOpenChange={setCompactConfirmOpen}
                           onNewChat={startNewChatWithAgent}
