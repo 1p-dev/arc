@@ -92,7 +92,7 @@ export const ROUTER_NAMING_CONFIRM_LINE =
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
   const { nameRouterAccounts } = await import("../providers/router-account-naming.runtime.js");
-  return await nameRouterAccounts(provider, params);
+  return await nameRouterAccounts(provider, { ...params, grantConsent: true });
 }
 
 /** One line on what a naming run did, for an agent's answer. */
@@ -327,7 +327,12 @@ export async function executeConnectRouter(
     linkProblem = `${provider}'s connection was not found after it was connected`;
   } else if (readRouterPanelMeta(record.meta)?.managementKeyVaultItemId !== validated.item.id) {
     try {
-      (deps.link ?? linkRouterManagementKey)({ record, vaultItemId: validated.item.id, by: `agent:${ctx.agentId}` });
+      (deps.link ?? linkRouterManagementKey)({
+        record,
+        vaultItemId: validated.item.id,
+        ...(!alreadyThere ? { grantNamingConsent: true } : {}),
+        by: `agent:${ctx.agentId}`,
+      });
     } catch (error) {
       linkProblem = error instanceof Error ? error.message : String(error);
     }

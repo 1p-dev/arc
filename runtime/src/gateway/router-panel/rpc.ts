@@ -107,7 +107,7 @@ export interface RouterPanelRpcDeps {
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
   const { nameRouterAccounts } = await import("../../agents/providers/router-account-naming.runtime.js");
-  return await nameRouterAccounts(provider, params);
+  return await nameRouterAccounts(provider, { ...params, grantConsent: true });
 }
 
 function readInstanceIdParam(params: unknown): string | null {

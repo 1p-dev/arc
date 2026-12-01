@@ -22,6 +22,16 @@ export const DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256: readonly string[] = [
   "2f6cf57a8ca4ace1fadde0280cbd41084f56999738d0e692a30b135420f7fc30",
 ];
 
+/**
+ * Operator consent for Arc to automatically name unnamed accounts behind this router (`a1`, `a2`…, T-cd04bbac9d57).
+ * Bound to the router root and management key Vault item that were confirmed, so moving the router to another address
+ * or replacing its management key never carries consent over without a new confirm.
+ */
+export interface RouterPanelNamingConsent {
+  routerRoot: string;
+  managementKeyVaultItemId: string;
+}
+
 /** Non-secret router management panel settings persisted in `providers.db` `meta.routerPanel`. */
 export interface RouterPanelMeta {
   /** Vault item ID holding this router's operator-only management key (never the inference key). */
@@ -33,6 +43,8 @@ export interface RouterPanelMeta {
    * a key being cleared or relinked, so a name Arc gave is never given again.
    */
   nextAccountNumber?: number;
+  /** Server-owned consent for automatic account naming on read (T-cd04bbac9d57). */
+  namingConsent?: RouterPanelNamingConsent;
 }
 
 /** The highest account number Arc keeps count of; beyond it naming stops. */
@@ -133,6 +145,22 @@ export function normalizeRouterUpstreamRootUrl(baseUrl: string | undefined): str
   return normalizeCliProxyRootUrl(trimmed);
 }
 
+function readNamingConsent(raw: unknown): RouterPanelNamingConsent | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const rec = raw as Record<string, unknown>;
+  const routerRoot = normalizeRouterUpstreamRootUrl(typeof rec.routerRoot === "string" ? rec.routerRoot : undefined);
+  const managementKeyVaultItemId =
+    typeof rec.managementKeyVaultItemId === "string" && rec.managementKeyVaultItemId.trim()
+      ? rec.managementKeyVaultItemId.trim()
+      : undefined;
+  if (!routerRoot || !managementKeyVaultItemId) {
+    return undefined;
+  }
+  return { routerRoot, managementKeyVaultItemId };
+}
+
 export function readRouterPanelMeta(meta: Record<string, unknown> | undefined): RouterPanelMeta | undefined {
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
     return undefined;
@@ -148,13 +176,15 @@ export function readRouterPanelMeta(meta: Record<string, unknown> | undefined): 
       : undefined;
   const pinnedSha256 = normalizePinnedSha256(rec.pinnedSha256);
   const nextAccountNumber = accountNumberOf(rec.nextAccountNumber);
-  if (!managementKeyVaultItemId && !pinnedSha256 && !nextAccountNumber) {
+  const namingConsent = readNamingConsent(rec.namingConsent);
+  if (!managementKeyVaultItemId && !pinnedSha256 && !nextAccountNumber && !namingConsent) {
     return undefined;
   }
   return {
     ...(managementKeyVaultItemId ? { managementKeyVaultItemId } : {}),
     ...(pinnedSha256 ? { pinnedSha256 } : {}),
     ...(nextAccountNumber ? { nextAccountNumber } : {}),
+    ...(namingConsent ? { namingConsent } : {}),
   };
 }
 
@@ -167,12 +197,20 @@ export function withRouterPanelMeta(
   const counter =
     Math.max(accountNumberOf(next?.nextAccountNumber) ?? 0, readRouterPanelMeta(meta)?.nextAccountNumber ?? 0) ||
     undefined;
+  const managementKeyVaultItemId = next?.managementKeyVaultItemId;
+  // Naming consent stays only while it is bound to the active linked management key.
+  const parsedConsent = readNamingConsent(next?.namingConsent);
+  const namingConsent =
+    managementKeyVaultItemId && parsedConsent && parsedConsent.managementKeyVaultItemId === managementKeyVaultItemId
+      ? parsedConsent
+      : undefined;
   const cleaned =
-    next?.managementKeyVaultItemId || next?.pinnedSha256 || counter
+    managementKeyVaultItemId || next?.pinnedSha256 || counter || namingConsent
       ? {
-          ...(next?.managementKeyVaultItemId ? { managementKeyVaultItemId: next.managementKeyVaultItemId } : {}),
+          ...(managementKeyVaultItemId ? { managementKeyVaultItemId } : {}),
           ...(next?.pinnedSha256 ? { pinnedSha256: next.pinnedSha256 } : {}),
           ...(counter ? { nextAccountNumber: counter } : {}),
+          ...(namingConsent ? { namingConsent } : {}),
         }
       : undefined;
   if (cleaned) {
@@ -181,6 +219,25 @@ export function withRouterPanelMeta(
     delete base.routerPanel;
   }
   return Object.keys(base).length > 0 ? base : undefined;
+}
+
+/**
+ * True only when `record` is an enabled CLIProxyAPI router with a linked management key and server-owned naming
+ * consent bound to both its current router root and its currently linked management key (T-cd04bbac9d57).
+ */
+export function hasRouterAutoNamingConsent(record: ProviderRecord | undefined): boolean {
+  if (!record || !record.enabled || !isCliProxyProviderRecord(record)) {
+    return false;
+  }
+  const meta = readRouterPanelMeta(record.meta);
+  const root = normalizeRouterUpstreamRootUrl(record.baseUrl);
+  if (!meta?.managementKeyVaultItemId || !meta.namingConsent || !root) {
+    return false;
+  }
+  return (
+    meta.namingConsent.routerRoot === root &&
+    meta.namingConsent.managementKeyVaultItemId === meta.managementKeyVaultItemId
+  );
 }
 
 /** True when a caller-supplied provider `meta` object attempts to set or clear server-owned `routerPanel`. */
