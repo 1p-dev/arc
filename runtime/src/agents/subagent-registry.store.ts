@@ -62,7 +62,19 @@ let diskCache: {
   runs: Map<string, SubagentRunRecord>;
 } | null = null;
 
+const NO_DISK_RUNS: ReadonlyMap<string, SubagentRunRecord> = new Map();
+
+/** A fresh copy of the persisted runs (callers may change the map). */
 export function loadSubagentRegistryFromDisk(): Map<string, SubagentRunRecord> {
+  return new Map(loadSubagentRegistryFromDiskShared());
+}
+
+/**
+ * The persisted runs as the cache holds them, without a copy: the same map
+ * object until the file changes, so a caller can key its own derived cache on
+ * the identity. Read-only; `loadSubagentRegistryFromDisk` is the copy to change.
+ */
+export function loadSubagentRegistryFromDiskShared(): ReadonlyMap<string, SubagentRunRecord> {
   const pathname = resolveSubagentRegistryPath();
   let stat: fs.Stats | undefined;
   try {
@@ -72,27 +84,47 @@ export function loadSubagentRegistryFromDisk(): Map<string, SubagentRunRecord> {
   }
   if (!stat) {
     diskCache = null;
-    return new Map();
+    return NO_DISK_RUNS;
   }
   if (diskCache && diskCache.path === pathname && diskCache.mtimeMs === stat.mtimeMs && diskCache.size === stat.size) {
-    return new Map(diskCache.runs);
+    return diskCache.runs;
   }
   const raw = loadJsonFile(pathname);
   if (!raw || typeof raw !== "object") {
-    return new Map();
+    return NO_DISK_RUNS;
   }
   const record = raw as Partial<PersistedSubagentRegistry>;
   if (record.version !== 1 && record.version !== 2) {
-    return new Map();
+    return NO_DISK_RUNS;
   }
   const runsRaw = record.runs;
   if (!runsRaw || typeof runsRaw !== "object") {
-    return new Map();
+    return NO_DISK_RUNS;
   }
-  const out = new Map<string, SubagentRunRecord>();
   const isLegacy = record.version === 1;
-  let migrated = false;
-  for (const [runId, entry] of Object.entries(runsRaw)) {
+  const out = normalizePersistedRuns(Object.entries(runsRaw), isLegacy);
+  if (isLegacy && out.size > 0) {
+    try {
+      saveSubagentRegistryToDisk(out);
+    } catch {
+      // ignore migration write failures
+    }
+  }
+  // The migration save above bumps the file's mtime past `stat` and caches its
+  // own map, so a migrated load is served from that cache on the next call.
+  if (!isLegacy || out.size === 0) {
+    diskCache = { path: pathname, mtimeMs: stat.mtimeMs, size: stat.size, runs: out };
+  }
+  return out;
+}
+
+/** Each persisted run as a parse of the file gives it: legacy fields migrated, defaults filled. */
+function normalizePersistedRuns(
+  entries: Iterable<[string, unknown]>,
+  isLegacy: boolean,
+): Map<string, SubagentRunRecord> {
+  const out = new Map<string, SubagentRunRecord>();
+  for (const [runId, entry] of entries) {
     if (!entry || typeof entry !== "object") {
       continue;
     }
@@ -130,21 +162,8 @@ export function loadSubagentRegistryFromDisk(): Map<string, SubagentRunRecord> {
       cleanupHandled,
       spawnMode: typed.spawnMode === "session" ? "session" : "run",
     });
-    if (isLegacy) {
-      migrated = true;
-    }
   }
-  if (migrated) {
-    try {
-      saveSubagentRegistryToDisk(out);
-    } catch {
-      // ignore migration write failures
-    }
-  }
-  // The migration save above bumps the file's mtime past `stat`, so a
-  // migrated load gets re-validated (and re-cached) on the next call.
-  diskCache = { path: pathname, mtimeMs: stat.mtimeMs, size: stat.size, runs: out };
-  return new Map(out);
+  return out;
 }
 
 export function saveSubagentRegistryToDisk(runs: Map<string, SubagentRunRecord>) {
@@ -158,5 +177,24 @@ export function saveSubagentRegistryToDisk(runs: Map<string, SubagentRunRecord>)
     runs: serialized,
   };
   saveJsonFile(pathname, out);
+  // Keep what was just written as the cache, so the next read does not parse
+  // the whole file back (runs.json was 3.6 MB on mai). Each entry goes through
+  // the parse's own normalisation as a shallow copy, so the cache answers as a
+  // parse would. Nested values are shared with the saved records, but every
+  // run in this cache is also in the saving process's own map, which a merged
+  // read prefers. A failed stat leaves no cache, and the next read parses.
   diskCache = null;
+  try {
+    const stat = fs.statSync(pathname, { throwIfNoEntry: false });
+    if (stat) {
+      diskCache = {
+        path: pathname,
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+        runs: normalizePersistedRuns(Object.entries(serialized), false),
+      };
+    }
+  } catch {
+    diskCache = null;
+  }
 }
