@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listOperatorRequests, respondToOperatorRequest } from "../../../channels/operator/registry.js";
 import { writeMigratedOperatorRouting } from "../../../channels/operator/store.js";
 import { addChannel, createContact, DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
-import { subscribeEvents } from "../../../flowdown/runtime/event-bus.js";
+import { getInternalBus } from "../../../flowdown/runtime/event-bus.js";
 import { getAskByCorrelationId } from "../../../flowdown/runtime/pending-asks.js";
 import { createRun } from "../../../flowdown/store/runs.js";
 import { switchContactMode } from "../../../notifications/index.js";
@@ -372,11 +372,13 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
     expect(inboxBridgedCorrelationId).not.toBeNull();
     expect(inboxBridgedRequestId).not.toBeNull();
     const completedEvents: Array<{ type: string; correlationId?: string; payload?: unknown }> = [];
-    const unsubscribe = subscribeEvents((evt) => {
-      if (evt.type === "ask.completed") {
-        completedEvents.push(evt);
+    const onBusEvent = (envelope: { event?: { type: string; correlationId?: string; payload?: unknown } }) => {
+      if (envelope?.event?.type === "ask.completed") {
+        completedEvents.push(envelope.event);
       }
-    });
+    };
+    const bus = getInternalBus();
+    bus.on("runtime_v4.event", onBusEvent);
     try {
       const answered = await respondToOperatorRequest({
         requestId: inboxBridgedRequestId!,
@@ -396,7 +398,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
         ]),
       );
     } finally {
-      unsubscribe();
+      bus.off("runtime_v4.event", onBusEvent);
     }
 
     // Exported refusal helper notifyOperator(api, message) lands in the inbox under Sleep instead of vanishing.
