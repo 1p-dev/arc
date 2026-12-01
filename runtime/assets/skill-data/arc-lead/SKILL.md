@@ -32,7 +32,7 @@ You hold one division's intent. Intent is what people want and why, in their own
 
 - **The list:** each item in the asker's words, with its owner and status (open, active, done). One line is enough. An item gets a file of its own only when it needs room, and a file never moves.
 - **Decisions:** one file each, as `arc-router` lays out the record, with who decided and when, written once where they bind. A decision that needs something done also goes on the list as an item; confirm to whoever sent it that it is there. One that touches another division: tell its lead in a line. One for the whole arc goes to the operator's chat.
-- **Work for another division** goes to its lead, never to its workers.
+- **Work for another division** goes to its lead, never to its workers. A handover between sessions (a GO to a deploying division, a result another lead acts on) names the exact version handed over, the evidence for that version, what is already decided or cleared, and what the receiver still owns; given one, redo nothing it evidences, and send back exactly what is missing.
 - **Where other teams share the arc's repos,** load `arc-team-room` and write what applies to your division into its directive.
 - **Workers write the record** (their task's status and outcome, decisions they were given). You check, and you write what only you know: new items and the goal.
 - **Never in the arc's repo:** secrets, local paths, the journal, scratch work.
