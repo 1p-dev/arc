@@ -746,6 +746,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "flowdown/builds/readiness-registry.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/builds/registry.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/builds/semantic-lint-registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/list.ts": {
+    store: "orchestration.db",
+    route: "sync",
+    note: "temp schema only, never the store file: once per connection it creates the connection-private table `temp.flow_listing_writes` (one row) and AFTER INSERT/UPDATE/DELETE temp triggers on `flow_builds` and `flow_trigger_state` that bump it, so the flow listing knows when its kept trigger rows are stale (#719). The set-up is a few statements on the first listing after a connection opens; each trigger adds one temp-row update inside the flow-table write that fired it. Neither takes the store's write lock, so neither belongs on the write slot.",
+  },
   "flowdown/compile-dispatch-registry.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/ingress/subscriptions.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/ingress/webhook-registry.ts": { store: "orchestration.db", route: "sync" },
