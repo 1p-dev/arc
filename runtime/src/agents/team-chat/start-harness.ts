@@ -72,6 +72,8 @@ const NOT_FOR_A_HARNESS: Record<string, string> = {
   auto: "a harness's model is its agent's default, or the one you name with model",
   pinnedFiles: "a harness cannot hold pins; name the files it must read in message, by absolute path",
   pinnedText: "a harness cannot hold pins; put the text in message",
+  preCompactionPins: "a harness cannot hold pins",
+  postCompactionPins: "a harness cannot hold pins",
   compaction: "a harness compacts its own context",
   team: "a harness works in no core team",
   among: "a harness is named, never placed",

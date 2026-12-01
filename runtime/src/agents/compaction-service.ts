@@ -25,6 +25,7 @@ import {
   isOpenCompactionStatusState,
   readCompactionStatusEdgesFromTranscriptTail,
 } from "./compaction-status.js";
+import { armPostCompactionHold } from "./pins/post-compaction-hold.js";
 import { forgetRepoRulesTold } from "./repo-rules/told.js";
 
 /**
@@ -263,6 +264,7 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
   if (params.state === "completed") {
     void forgetHydratedRecord(params.sessionKey);
     forgetRepoRulesTold(params.sessionKey);
+    void armPostCompactionHold({ sessionKey: params.sessionKey, operationId: params.operationId });
   }
   if (params.signalRunId && params.state !== "requested") {
     // Named for the chat, so its tab hears the frame whatever run carries it.

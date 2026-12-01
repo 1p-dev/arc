@@ -436,6 +436,7 @@ export function createAgentChatRuntime(
         skills: args.skills,
         tools: args.tools,
         preCompactionPins: args.preCompactionPins,
+        postCompactionPins: args.postCompactionPins,
       });
       if (!readHandOver.ok) {
         return jsonResult({ status: "error", error: readHandOver.message });
