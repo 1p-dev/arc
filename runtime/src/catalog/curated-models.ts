@@ -655,6 +655,54 @@ interface CatalogueView {
   rowGroups: CuratedModel[][];
   disabled: CuratedModel[];
   providerIds: ReadonlySet<string>;
+  /** Row lookups by provider, built on first use (rowIndex). */
+  index?: CuratedRowIndex;
+}
+
+/**
+ * The current rows indexed the way findCuratedRow and findCuratedRowFuzzy read them, so a lookup no longer scans
+ * every row group: a route resolution looks rows up per candidate, and Auto per curated row (whole-scan audit,
+ * row 3). Each map keeps the first row in group order, which is the row the scans returned.
+ */
+interface CuratedRowIndex {
+  /** `provider\0id`: a row by its exact id. */
+  byId: ReadonlyMap<string, CuratedModel>;
+  /** `provider\0name`, the name lowercased: a row by its id or an other id, ignoring case. */
+  byName: ReadonlyMap<string, CuratedModel>;
+  /** A provider's rows in group order. */
+  byProvider: ReadonlyMap<string, readonly CuratedModel[]>;
+}
+
+function rowIndex(): CuratedRowIndex {
+  const current = view();
+  if (current.index) {
+    return current.index;
+  }
+  const byId = new Map<string, CuratedModel>();
+  const byName = new Map<string, CuratedModel>();
+  const byProvider = new Map<string, CuratedModel[]>();
+  for (const rows of current.rowGroups) {
+    for (const row of rows) {
+      const idKey = `${row.provider}\0${row.id}`;
+      if (!byId.has(idKey)) {
+        byId.set(idKey, row);
+      }
+      for (const name of namesOf(row)) {
+        const nameKey = `${row.provider}\0${name.toLowerCase()}`;
+        if (!byName.has(nameKey)) {
+          byName.set(nameKey, row);
+        }
+      }
+      const list = byProvider.get(row.provider);
+      if (list) {
+        list.push(row);
+      } else {
+        byProvider.set(row.provider, [row]);
+      }
+    }
+  }
+  current.index = { byId, byName, byProvider };
+  return current.index;
 }
 
 let cachedView: CatalogueView | undefined;
@@ -1850,20 +1898,8 @@ export function isCuratedManualOnly(provider: string, id: string): boolean {
 function findCuratedRow(provider: string, id: string): CuratedModel | undefined {
   const p = provider.trim();
   const m = id.trim();
-  for (const rows of view().rowGroups) {
-    const found = rows.find((row) => row.provider === p && row.id === m);
-    if (found) {
-      return found;
-    }
-  }
-  const lower = m.toLowerCase();
-  for (const rows of view().rowGroups) {
-    const found = rows.find((row) => row.provider === p && namesOf(row).some((name) => name.toLowerCase() === lower));
-    if (found) {
-      return found;
-    }
-  }
-  return undefined;
+  const index = rowIndex();
+  return index.byId.get(`${p}\0${m}`) ?? index.byName.get(`${p}\0${m.toLowerCase()}`);
 }
 
 /** Every name a row answers to: its id, then its otherIds. */
@@ -1902,16 +1938,11 @@ function findCuratedRowFuzzy(provider: string, id: string): CuratedModel | undef
     return undefined;
   }
   let best: CuratedModel | undefined;
-  for (const rows of view().rowGroups) {
-    for (const row of rows) {
-      if (row.provider !== p) {
-        continue;
-      }
-      const rowId = row.id.toLowerCase();
-      if (m === rowId || m.startsWith(`${rowId}-`)) {
-        if (!best || rowId.length > best.id.length) {
-          best = row;
-        }
+  for (const row of rowIndex().byProvider.get(p) ?? []) {
+    const rowId = row.id.toLowerCase();
+    if (m === rowId || m.startsWith(`${rowId}-`)) {
+      if (!best || rowId.length > best.id.length) {
+        best = row;
       }
     }
   }

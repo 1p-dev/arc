@@ -112,19 +112,27 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
     }
   };
 
-  const launchHref = routerPanelLaunchPath(instanceId);
-  const managementHref = isRouterManagementLink(status.links?.management, "") ? status.links?.management : undefined;
+  // One "Open management": the built-in panel (key injected server-side) when it is ready, otherwise the
+  // router's own Management Center at its address. Setup of the built-in panel is never explained here.
+  const directManagementHref = isRouterManagementLink(status.links?.management, "")
+    ? status.links?.management
+    : undefined;
+  const managementHref = status.ready ? routerPanelLaunchPath(instanceId) : directManagementHref;
   const priorityHref = isRouterManagementLink(status.links?.priorityList, "#/routing")
     ? status.links?.priorityList
     : undefined;
+  const keyProblem =
+    !status.ready && (status.reason === "management_key_invalid" || status.reason === "vault_unavailable")
+      ? status.reasonDetail
+      : undefined;
 
   return (
     <section className="space-y-2" data-router-panel-section>
       <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Router management panel</h3>
       <div className={`${DETAIL_CARD} space-y-3 p-4`}>
         <p className="text-xs text-muted-foreground">
-          Opens CLIProxyAPI&apos;s Management Center in a separate tab on this instance&apos;s isolated router origin.
-          The management key stays in your Vault and is injected server-side.
+          Opens CLIProxyAPI&apos;s Management Center in a new tab. The router decides which account serves each
+          request, in the order set in its priority list. The management key stays in your Vault.
         </p>
 
         {status.managementKeyLinked ? (
@@ -171,10 +179,9 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
             </Button>
           </div>
         )}
-
-        {!status.ready && status.reasonDetail ? (
+        {keyProblem ? (
           <p className="text-xs text-muted-foreground" data-router-panel-reason={status.reason}>
-            {status.reasonDetail}
+            {keyProblem}
           </p>
         ) : null}
 
@@ -184,46 +191,30 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
           </p>
         ) : null}
 
-        <div className="flex items-center gap-2">
-          {status.ready && busy === null ? (
-            <Button asChild size="sm" className="h-8 text-xs">
-              <a href={launchHref} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                Open Router Panel
-              </a>
-            </Button>
-          ) : (
-            <Button type="button" size="sm" disabled className="h-8 text-xs">
-              <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              Open Router Panel
-            </Button>
-          )}
-        </div>
-
         {managementHref || priorityHref ? (
-          <div className="space-y-1.5 border-t border-border/60 pt-3" data-router-management-links>
-            <p className="text-xs text-muted-foreground">
-              CLIProxyAPI&apos;s own panel, at the router&apos;s address. The router decides which account serves
-              each request, in the order set in its priority list.
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              {managementHref ? (
-                <Button asChild size="sm" variant="secondary" className="h-8 text-xs">
-                  <a href={managementHref} target="_blank" rel="noopener noreferrer" data-router-link="management">
-                    <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Open management
-                  </a>
-                </Button>
-              ) : null}
-              {priorityHref ? (
-                <Button asChild size="sm" variant="secondary" className="h-8 text-xs">
-                  <a href={priorityHref} target="_blank" rel="noopener noreferrer" data-router-link="priority-list">
-                    <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Priority list
-                  </a>
-                </Button>
-              ) : null}
-            </div>
+          <div className="flex flex-wrap items-center gap-2" data-router-management-links>
+            {managementHref ? (
+              <Button asChild size="sm" className="h-8 text-xs">
+                <a
+                  href={managementHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-router-link="management"
+                  data-router-link-via={status.ready ? "panel" : "direct"}
+                >
+                  <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Open management
+                </a>
+              </Button>
+            ) : null}
+            {priorityHref ? (
+              <Button asChild size="sm" variant="secondary" className="h-8 text-xs">
+                <a href={priorityHref} target="_blank" rel="noopener noreferrer" data-router-link="priority-list">
+                  <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Priority list
+                </a>
+              </Button>
+            ) : null}
           </div>
         ) : null}
 

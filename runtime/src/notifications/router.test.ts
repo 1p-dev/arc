@@ -87,6 +87,8 @@ import {
 } from "./index.js";
 
 const START_MS = Date.parse("2026-11-30T10:00:00.000Z");
+/** A phone registration's collapse-id and chatRef key, made up for the test. */
+const PUSH_REF_KEY = Buffer.alloc(32, 7).toString("base64url");
 const AGENT_SOURCE = { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-1" } as const;
 
 /** Masked mai operator.json shape (30 Nov 2026). */
@@ -1142,12 +1144,12 @@ describe("N-07 required proofs", () => {
     };
     const withoutPreview = buildApnsPushMessage(
       pushNotification,
-      { preview: false },
+      { preview: false, refKey: PUSH_REF_KEY },
       { allowPreviews: false, nowMs: Date.now() },
     );
     const withPreview = buildApnsPushMessage(
       pushNotification,
-      { preview: true },
+      { preview: true, refKey: PUSH_REF_KEY },
       { allowPreviews: true, nowMs: Date.now() },
     );
 

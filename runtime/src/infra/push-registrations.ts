@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
@@ -26,6 +27,12 @@ import { isPushAppId, isPushKind, type PushAppId, type PushKind } from "./push-a
  *
  * The token is stored as it is: unlike a session token it has to be sent
  * again, so a digest would be useless. The file is written mode 0600.
+ *
+ * Each row also holds a `refKey`, 32 random bytes the phone is handed when it
+ * registers: a notification names its chat by a digest under that key
+ * (`push/notification.ts`, `pushChatRef`), never by the session key. It is kept
+ * while the row is (a new token for the same slot keeps it, so the phone's
+ * matches stay good), and a row stored before it existed is given one on read.
  */
 
 export type PushRegistration = {
@@ -40,6 +47,15 @@ export type PushRegistration = {
   locale?: string;
   /** The person asked for the reply's first line in the notification. The instance must allow it too. */
   preview: boolean;
+  /** The key a notification's `chatRef` is a digest under: 32 random bytes, base64url. The phone's, and nobody else's. */
+  refKey: string;
+  /**
+   * The phone's device on the platform (the `device_id` of its platform
+   * token), as the phone said when it registered. A relayed send names it so
+   * the platform's relay can refuse a device it ended. Absent for a phone
+   * paired on the instance itself.
+   */
+  platformDeviceId?: string;
   createdAtMs: number;
   updatedAtMs: number;
 };
@@ -57,6 +73,19 @@ export type PushStoreState = { registrations: PushRegistration[]; liveActivities
 const STATE_VERSION = 1;
 const MAX_DEVICE_NAME_CHARS = 64;
 const MAX_LOCALE_CHARS = 35;
+/** The platform relay's limit on the `deviceId` it is sent. */
+export const MAX_PLATFORM_DEVICE_ID_CHARS = 128;
+const REF_KEY_BYTES = 32;
+const REF_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+function newRefKey(): string {
+  return randomBytes(REF_KEY_BYTES).toString("base64url");
+}
+
+function storedRefKey(entry: unknown): string | undefined {
+  const value = entry && typeof entry === "object" ? (entry as { refKey?: unknown }).refKey : undefined;
+  return typeof value === "string" && REF_KEY_PATTERN.test(value) ? value : undefined;
+}
 
 const withLock = createAsyncLock();
 
@@ -86,11 +115,19 @@ function optionalText(value: unknown, maxChars: number): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+/** A platform device id as the relay takes it: printable, no spaces, at most 128 characters; anything else is none. */
+function platformDeviceIdOf(value: unknown): string | undefined {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  return trimmed.length > 0 && trimmed.length <= MAX_PLATFORM_DEVICE_ID_CHARS && /^[\x21-\x7e]+$/.test(trimmed)
+    ? trimmed
+    : undefined;
+}
+
 function finiteMs(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : 0;
 }
 
-/** A stored row as this build reads it, or null for one it cannot use. */
+/** A stored row as this build reads it, or null for one it cannot use. A row with no usable `refKey` is given one. */
 function normalizeRecord(entry: unknown): PushRegistration | null {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
     return null;
@@ -103,6 +140,7 @@ function normalizeRecord(entry: unknown): PushRegistration | null {
   }
   const deviceName = optionalText(record.deviceName, MAX_DEVICE_NAME_CHARS);
   const locale = optionalText(record.locale, MAX_LOCALE_CHARS);
+  const platformDeviceId = platformDeviceIdOf(record.platformDeviceId);
   return {
     deviceId,
     userId: typeof record.userId === "string" && record.userId.trim() ? record.userId.trim() : null,
@@ -112,6 +150,8 @@ function normalizeRecord(entry: unknown): PushRegistration | null {
     ...(deviceName ? { deviceName } : {}),
     ...(locale ? { locale } : {}),
     preview: record.preview === true,
+    refKey: storedRefKey(record) ?? newRefKey(),
+    ...(platformDeviceId ? { platformDeviceId } : {}),
     createdAtMs: finiteMs(record.createdAtMs),
     updatedAtMs: finiteMs(record.updatedAtMs),
   };
@@ -122,11 +162,15 @@ export async function loadPushStore(baseDir?: string): Promise<PushStoreState> {
   const filePath = resolvePushRegistrationsPath(baseDir);
   const raw = await readJsonFile<PushRegistrationStateFile>(filePath);
   const holder = raw && typeof raw === "object" ? raw : undefined;
-  const registrations = Array.isArray(holder?.registrations)
-    ? holder.registrations.flatMap((entry) => normalizeRecord(entry) ?? [])
-    : [];
+  const stored = Array.isArray(holder?.registrations) ? holder.registrations : [];
+  const registrations = stored.flatMap((entry) => normalizeRecord(entry) ?? []);
+  const liveActivities = Array.isArray(holder?.liveActivities) ? holder.liveActivities : [];
+  // A row stored before `refKey` was given one just now: keep it, or the next read would make another.
+  if (registrations.length > 0 && !stored.every((entry) => storedRefKey(entry) !== undefined)) {
+    await persistPushStore({ registrations, liveActivities }, baseDir);
+  }
   knownCounts.set(filePath, registrations.length);
-  return { registrations, liveActivities: Array.isArray(holder?.liveActivities) ? holder.liveActivities : [] };
+  return { registrations, liveActivities };
 }
 
 /** Write both lists. Only under `withPushStoreLock`. */
@@ -183,6 +227,8 @@ export type RegisterPushTokenParams = {
   deviceName?: string;
   locale?: string;
   preview?: boolean;
+  /** The phone's platform device id, when it signed in through the platform. */
+  platformDeviceId?: string;
   now?: number;
   baseDir?: string;
 };
@@ -206,6 +252,7 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
     const previous = all.find((row) => sameSlot(row) && sameToken(row)) ?? all.find(sameSlot);
     const deviceName = optionalText(params.deviceName, MAX_DEVICE_NAME_CHARS);
     const locale = optionalText(params.locale, MAX_LOCALE_CHARS);
+    const platformDeviceId = platformDeviceIdOf(params.platformDeviceId);
     const next: PushRegistration = {
       deviceId,
       userId: params.userId,
@@ -215,6 +262,8 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
       ...(deviceName ? { deviceName } : {}),
       ...(locale ? { locale } : {}),
       preview: params.preview === true,
+      refKey: all.find(sameSlot)?.refKey ?? newRefKey(),
+      ...(platformDeviceId ? { platformDeviceId } : {}),
       createdAtMs: previous?.createdAtMs ?? now,
       updatedAtMs: now,
     };
