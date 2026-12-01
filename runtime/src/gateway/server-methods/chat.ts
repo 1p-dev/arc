@@ -139,6 +139,7 @@ import { acpBridgeProvenanceRefusal } from "./chat-acp-bridge.js";
 import { sendHarnessChatMessage } from "./chat-send-harness.js";
 import { chatSendReplyIsHarnessTurn, chatSendReplyText } from "./chat-send-reply-text.js";
 import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
+import { chatAccountBilling } from "./chat-served-billing.js";
 import {
   appendAssistantTranscriptMessage,
   appendUserTranscriptMessage,
@@ -953,6 +954,9 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
             reason: entry.fallbackNoticeReason ?? null,
           }
         : null,
+    // How the chat's own accounts bill, per provider (chat-served-billing.ts): the chip's "Pay per use" note follows
+    // the account that serves the turn, not the provider's best account (T-cbf778d4a8f4).
+    accountBilling: chatAccountBilling(entry),
   };
 }
 
