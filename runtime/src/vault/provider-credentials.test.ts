@@ -10,6 +10,7 @@ import {
   parseProviderVaultRef,
   ProviderVaultCredentialInputError,
   storeProviderVaultCredential,
+  withValidatedProviderVaultCredential,
 } from "./provider-credentials.js";
 import { VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
@@ -391,5 +392,84 @@ describe("provider vault credentials", () => {
       ),
     ).toEqual([oauth.item.id]);
     expect(await service.findImportedItem(operator, "auth-profile-oauth:openai-codex:work")).toBeUndefined();
+  });
+
+  it("withValidatedProviderVaultCredential enforces the same provenance and destination guards without mutating metadata or grants", async () => {
+    const projectOperator: VaultAuthorizationContext = { ...operator, projectId: "project-a" };
+    const captured = await service.createItem(projectOperator, {
+      metadata: {
+        kind: "api-key",
+        title: "CLIProxyAPI key",
+        tags: ["user-prompt", "user-supplied"],
+        aliases: ["cliproxy.router.client-key"],
+        provenance: {
+          sourceType: "user-prompt",
+          sourceId: "user-prompt:cliproxy.router.client-key",
+          consumers: ["main"],
+        },
+      },
+      material: Buffer.from("router-secret-value", "utf8"),
+    });
+    const grantsBefore = await service.listItemGrants(projectOperator, captured.id);
+    const metadataBefore = structuredClone(captured.metadata);
+
+    let observed = "";
+    await withValidatedProviderVaultCredential(
+      {
+        provider: "cliproxy",
+        ref: { source: "vault", provider: "player-one", id: captured.id },
+        projectId: "project-a",
+        destination: {
+          baseUrl: "https://router.example.com/v1",
+          ownEndpoint: false,
+          official: [],
+          knownProvider: false,
+          requestedBy: "main",
+        },
+      },
+      async (secret) => {
+        observed = secret;
+      },
+      { service, context: projectOperator },
+    );
+
+    expect(observed).toBe("router-secret-value");
+    const after = await service.getManagedItem(projectOperator, captured.id);
+    expect(after.currentVersion).toBe(captured.currentVersion);
+    expect(after.metadata).toEqual(metadataBefore);
+    expect(await service.listItemGrants(projectOperator, captured.id)).toEqual(grantsBefore);
+
+    // A key bound to another provider is refused by read-only validation too.
+    const otherProvider = await service.createItem(projectOperator, {
+      metadata: {
+        kind: "api-key",
+        title: "1p-provider key",
+        tags: ["provider", "1p-provider"],
+        aliases: ["1p-provider:default"],
+        provenance: {
+          sourceType: "provider-ui-capture",
+          provider: "1p-provider",
+        },
+      },
+      material: Buffer.from("other-secret", "utf8"),
+    });
+    await expect(
+      withValidatedProviderVaultCredential(
+        {
+          provider: "cliproxy",
+          ref: { source: "vault", provider: "player-one", id: otherProvider.id },
+          projectId: "project-a",
+          destination: {
+            baseUrl: "https://router.example.com/v1",
+            ownEndpoint: false,
+            official: [],
+            knownProvider: false,
+            requestedBy: "main",
+          },
+        },
+        async () => "should-not-run",
+        { service, context: projectOperator },
+      ),
+    ).rejects.toThrow(/different provider/);
   });
 });

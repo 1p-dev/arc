@@ -1,4 +1,9 @@
-import type { ModelDefinitionConfig, ModelsJsonProviderConfig } from "../config/types.models.js";
+import {
+  MODEL_APIS,
+  type ModelApi,
+  type ModelDefinitionConfig,
+  type ModelsJsonProviderConfig,
+} from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   enrichOllamaModelsWithContext,
@@ -9,6 +14,7 @@ import {
   resolveOllamaApiBase,
   type OllamaTagsResponse,
 } from "./ollama-models.js";
+import type { DiscoveredRouterModelRaw, RouterModelBilling } from "./providers/router-provider.types.js";
 import {
   SELF_HOSTED_DEFAULT_CONTEXT_WINDOW,
   SELF_HOSTED_DEFAULT_COST,
@@ -34,10 +40,205 @@ const OLLAMA_SHOW_CONCURRENCY = 8;
 const OLLAMA_SHOW_MAX_MODELS = 200;
 
 type OpenAICompatModelsResponse = {
-  data?: Array<{
-    id?: string;
-  }>;
+  data?: Array<Record<string, unknown>>;
 };
+
+function positiveFiniteNumber(...candidates: unknown[]): number | undefined {
+  for (const candidate of candidates) {
+    if (typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0) {
+      return Math.floor(candidate);
+    }
+  }
+  return undefined;
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function parseFiniteNonNegative(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value.trim());
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return undefined;
+}
+
+function parseReportedInputModalities(raw: Record<string, unknown>): Array<"text" | "image"> | undefined {
+  const modalities = new Set<"text" | "image">();
+  const addList = (list: unknown) => {
+    if (!Array.isArray(list)) {
+      return;
+    }
+    for (const item of list) {
+      if (typeof item !== "string") {
+        continue;
+      }
+      const lower = item.trim().toLowerCase();
+      if (lower === "text") {
+        modalities.add("text");
+      } else if (lower === "image" || lower === "vision") {
+        modalities.add("image");
+      }
+    }
+  };
+  addList(raw.input);
+  addList(raw.modalities);
+  if (raw.architecture && typeof raw.architecture === "object" && !Array.isArray(raw.architecture)) {
+    addList((raw.architecture as Record<string, unknown>).input_modalities);
+  }
+  const caps =
+    raw.capabilities && typeof raw.capabilities === "object" && !Array.isArray(raw.capabilities)
+      ? (raw.capabilities as Record<string, unknown>)
+      : undefined;
+  if (raw.vision === true || caps?.vision === true || caps?.image === true) {
+    modalities.add("text");
+    modalities.add("image");
+  }
+  return modalities.size > 0 ? [...modalities] : undefined;
+}
+
+function parseReportedCost(raw: Record<string, unknown>): ModelDefinitionConfig["cost"] | undefined {
+  if (raw.cost && typeof raw.cost === "object" && !Array.isArray(raw.cost)) {
+    const c = raw.cost as Record<string, unknown>;
+    const input = parseFiniteNonNegative(c.input);
+    const output = parseFiniteNonNegative(c.output);
+    const cacheRead = parseFiniteNonNegative(c.cacheRead ?? c.cache_read) ?? 0;
+    const cacheWrite = parseFiniteNonNegative(c.cacheWrite ?? c.cache_write) ?? 0;
+    if (input !== undefined && output !== undefined) {
+      return { input, output, cacheRead, cacheWrite };
+    }
+  }
+  if (raw.pricing && typeof raw.pricing === "object" && !Array.isArray(raw.pricing)) {
+    const p = raw.pricing as Record<string, unknown>;
+    const prompt = parseFiniteNonNegative(p.prompt);
+    const completion = parseFiniteNonNegative(p.completion);
+    if (prompt !== undefined && completion !== undefined) {
+      const cacheRead = parseFiniteNonNegative(p.input_cache_read) ?? 0;
+      const cacheWrite = parseFiniteNonNegative(p.input_cache_write) ?? 0;
+      return {
+        input: prompt * 1_000_000,
+        output: completion * 1_000_000,
+        cacheRead: cacheRead * 1_000_000,
+        cacheWrite: cacheWrite * 1_000_000,
+      };
+    }
+  }
+  return undefined;
+}
+
+function parseReportedBilling(raw: Record<string, unknown>): RouterModelBilling | undefined {
+  if (!raw.billing || typeof raw.billing !== "object" || Array.isArray(raw.billing)) {
+    return undefined;
+  }
+  const b = raw.billing as Record<string, unknown>;
+  const mode = b.mode;
+  if (mode !== "plan" && mode !== "per-token" && mode !== "free" && mode !== "included") {
+    return undefined;
+  }
+  const label = nonEmptyString(b.label);
+  return { mode, ...(label ? { label } : {}) };
+}
+
+/**
+ * Parses one entry from an OpenAI-compatible `/models` response, preserving
+ * only metadata the endpoint actually reported (never inventing context windows,
+ * grades, prices, or billing).
+ */
+export function parseOpenAICompatModelEntry(entry: unknown): DiscoveredRouterModelRaw | undefined {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    return undefined;
+  }
+  const raw = entry as Record<string, unknown>;
+  const id = nonEmptyString(raw.id);
+  if (!id) {
+    return undefined;
+  }
+  const displayName = nonEmptyString(raw.display_name);
+  const name = nonEmptyString(raw.name);
+  const ownedBy = nonEmptyString(raw.owned_by);
+  const apiRaw = nonEmptyString(raw.api);
+  const api = apiRaw && MODEL_APIS.includes(apiRaw as ModelApi) ? (apiRaw as ModelApi) : undefined;
+  const contextWindow = positiveFiniteNumber(
+    raw.context_window,
+    raw.context_length,
+    raw.max_context_length,
+    raw.max_model_len,
+    raw.input_token_limit,
+  );
+  const outputLimit = positiveFiniteNumber(
+    raw.max_tokens,
+    raw.max_output_tokens,
+    raw.output_token_limit,
+    raw.max_completion_tokens,
+  );
+  const input = parseReportedInputModalities(raw);
+  const caps =
+    raw.capabilities && typeof raw.capabilities === "object" && !Array.isArray(raw.capabilities)
+      ? (raw.capabilities as Record<string, unknown>)
+      : undefined;
+  const reasoning =
+    typeof raw.reasoning === "boolean"
+      ? raw.reasoning
+      : typeof raw.supports_reasoning === "boolean"
+        ? raw.supports_reasoning
+        : typeof caps?.reasoning === "boolean"
+          ? caps.reasoning
+          : undefined;
+  const cost = parseReportedCost(raw);
+  const billing = parseReportedBilling(raw);
+  return {
+    id,
+    ...(displayName ? { displayName } : {}),
+    ...(name ? { name } : {}),
+    ...(ownedBy ? { ownedBy } : {}),
+    ...(api ? { api } : {}),
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(outputLimit !== undefined ? { maxTokens: outputLimit } : {}), // secret-scan-ok: model output token limit field
+    ...(input ? { input } : {}),
+    ...(reasoning !== undefined ? { reasoning } : {}),
+    ...(cost ? { cost } : {}),
+    ...(billing ? { billing } : {}),
+    raw,
+  };
+}
+
+/**
+ * Converts a parsed raw `/models` entry into a `ModelDefinitionConfig`, stamping
+ * explicit `*Known: false` / `costUnknown: true` flags whenever a fallback
+ * placeholder was used so pickers and routing never treat invented placeholders
+ * as real context windows or $0.00 prices.
+ */
+export function discoveredModelFromRaw(
+  raw: DiscoveredRouterModelRaw,
+  defaults?: { contextWindow?: number; maxTokens?: number },
+): ModelDefinitionConfig {
+  const contextWindowKnown = raw.contextWindow !== undefined || defaults?.contextWindow !== undefined;
+  const maxTokensKnown = raw.maxTokens !== undefined || defaults?.maxTokens !== undefined;
+  const costKnown = raw.cost !== undefined;
+  return {
+    id: raw.id,
+    name: raw.displayName ?? raw.name ?? raw.id,
+    ...(raw.api ? { api: raw.api } : {}),
+    reasoning: raw.reasoning ?? isReasoningModelHeuristic(raw.id),
+    input: raw.input ?? ["text"],
+    cost: raw.cost ?? SELF_HOSTED_DEFAULT_COST,
+    contextWindow: raw.contextWindow ?? defaults?.contextWindow ?? SELF_HOSTED_DEFAULT_CONTEXT_WINDOW,
+    maxTokens: raw.maxTokens ?? defaults?.maxTokens ?? SELF_HOSTED_DEFAULT_MAX_TOKENS, // secret-scan-ok: model output token limit field
+    ...(!contextWindowKnown ? { contextWindowKnown: false } : {}),
+    ...(!maxTokensKnown ? { maxTokensKnown: false } : {}),
+    ...(!costKnown ? { costUnknown: true } : {}),
+  };
+}
 
 /**
  * Why a discovery attempt produced nothing. Discovery is fail-open -- it always
@@ -131,6 +332,8 @@ export async function discoverOpenAICompatibleLocalModels(params: {
    *  off instead of re-asking on its own fixed cadence. Never called on
    *  success, and never called for an endpoint that answers an empty list. */
   onFailure?: ProviderDiscoveryFailureReporter;
+  /** Receives the parsed raw `/models` entries before fallback defaults are stamped. */
+  onRawModels?: (rawModels: DiscoveredRouterModelRaw[]) => void;
 }): Promise<ModelDefinitionConfig[]> {
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
     return [];
@@ -157,21 +360,16 @@ export async function discoverOpenAICompatibleLocalModels(params: {
       return [];
     }
 
-    return models
-      .map((model) => ({ id: typeof model.id === "string" ? model.id.trim() : "" }))
-      .filter((model) => Boolean(model.id))
-      .map((model) => {
-        const modelId = model.id;
-        return {
-          id: modelId,
-          name: modelId,
-          reasoning: isReasoningModelHeuristic(modelId),
-          input: ["text"],
-          cost: SELF_HOSTED_DEFAULT_COST,
-          contextWindow: params.contextWindow ?? SELF_HOSTED_DEFAULT_CONTEXT_WINDOW,
-          maxTokens: params.maxTokens ?? SELF_HOSTED_DEFAULT_MAX_TOKENS,
-        } satisfies ModelDefinitionConfig;
-      });
+    const rawModels = models
+      .map((entry) => parseOpenAICompatModelEntry(entry))
+      .filter((entry): entry is DiscoveredRouterModelRaw => entry !== undefined);
+    params.onRawModels?.(rawModels);
+    return rawModels.map((entry) =>
+      discoveredModelFromRaw(entry, {
+        contextWindow: params.contextWindow,
+        maxTokens: params.maxTokens, // secret-scan-ok: model output token limit field
+      }),
+    );
   } catch (error) {
     params.onFailure?.({ kind: "error", detail: String(error) });
     log.warn(`Failed to discover ${params.label} models: ${String(error)}`);

@@ -474,6 +474,15 @@ export const emailChannelPlugin = {
   },
   outbound: emailOutbound,
   messaging: {
+    notificationAddressFields: [{ key: "address", label: "Email address", placeholder: "you@example.com" }],
+    normalizeNotificationAddress(address: string): string {
+      const stripped = address
+        .trim()
+        .replace(/^email:/i, "")
+        .trim();
+      const angle = stripped.match(/<([^>\s]+@[^>\s]+)>/);
+      return (angle?.[1] ?? stripped).trim().toLowerCase();
+    },
     targetResolver: {
       // An email address IS a direct recipient -- accept it as-is rather than
       // falling through to the contacts directory (which only knows SAVED

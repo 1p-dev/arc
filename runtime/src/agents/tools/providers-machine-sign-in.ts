@@ -1,11 +1,11 @@
 /**
- * How the `providers` tool lists an account held on a computer (plan A-1126-42): the user's own Google sign-in in their
- * own Antigravity CLI on one computer, which Arc sends instructions to. Its `onboard.status` row carries the facts
- * (`machineSignIn`); this says them as one plain line: the computer, the plan, the status, that it is used for
- * Antigravity only, and the email, marked when the person told it and nothing checked it.
+ * How the `providers` tool lists an account held on a computer (`type: "machine"`, canon `machine-sign-in.ts`).
+ * Delegates wording to the harness's extension-registered `HarnessSignIn.formatAccountLine` hook when available
+ * (preserving exact Antigravity wording) and falls back to a provider-neutral line for any other own-sign-in provider.
  */
 
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { harnessSignIn, harnessSignInForProvider } from "../harnesses/sign-in.js";
 
 type MachineSignInFacts = {
   computerName?: string;
@@ -17,11 +17,10 @@ type MachineSignInFacts = {
   restingUntil?: number;
 };
 
-/** What each status means for the person, in the tool's words. */
-const STATUS_WORDS: Record<string, string> = {
+const GENERIC_STATUS_WORDS: Record<string, string> = {
   "signed-in": "signed in",
-  "needs-verifying": "needs verifying (Google asks the person to verify the account before Antigravity runs on it)",
-  expired: "signed out (the person signs in again on that computer, with the antigravity-setup skill)",
+  "needs-verifying": "needs verifying",
+  expired: "signed out",
 };
 
 function factsOf(row: Record<string, unknown>): MachineSignInFacts | undefined {
@@ -35,21 +34,32 @@ export function machineSignInLine(row: Record<string, unknown>): string | undefi
   if (!facts) {
     return undefined;
   }
-  const harness = facts.onlyHarness
+  const onlyHarnessDisplayName = facts.onlyHarness
     ? (harnessDefinitionOf(facts.onlyHarness)?.displayName ?? facts.onlyHarness)
     : undefined;
-  const onlyFor = harness?.replace(/ CLI$/u, "") ?? "Antigravity";
+  const provider = typeof row.provider === "string" ? row.provider : undefined;
+  const hook =
+    (facts.onlyHarness ? harnessSignIn(facts.onlyHarness) : undefined) ??
+    (provider ? harnessSignInForProvider(provider) : undefined);
+  if (hook?.formatAccountLine) {
+    return hook.formatAccountLine({
+      ...facts,
+      ...(onlyHarnessDisplayName ? { onlyHarnessDisplayName } : {}),
+    });
+  }
+  const onlyFor = onlyHarnessDisplayName?.replace(/ CLI$/u, "") ?? facts.onlyHarness ?? provider ?? "its harness";
+  const label = hook?.accountWords ?? provider ?? "Own sign-in";
   const parts = [
-    `Google Antigravity, signed in on ${facts.computerName ?? "its computer"}.`,
+    `${label}, signed in on ${facts.computerName ?? "its computer"}.`,
     `Plan: ${facts.plan ?? "not known yet"}.`,
-    `Status: ${(facts.status && STATUS_WORDS[facts.status]) ?? facts.status ?? "not known"}.`,
+    `Status: ${(facts.status && GENERIC_STATUS_WORDS[facts.status]) ?? facts.status ?? "not known"}.`,
     `Used for ${onlyFor} only.`,
   ];
   if (facts.email) {
     parts.push(`Email: ${facts.email}${facts.emailUnchecked ? " (as told, not checked)" : ""}.`);
   }
   if (typeof facts.restingUntil === "number") {
-    parts.push(`At its Google limit until ${new Date(facts.restingUntil).toISOString()}.`);
+    parts.push(`At its limit until ${new Date(facts.restingUntil).toISOString()}.`);
   }
   return parts.join(" ");
 }

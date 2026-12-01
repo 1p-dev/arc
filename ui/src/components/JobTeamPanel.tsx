@@ -402,7 +402,7 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
       </aside>
 
       {/* Chat pane */}
-      <div className={`${showChat ? "flex" : "hidden"} flex-1 min-w-0 min-h-0 relative flex-col`}>
+      <div className={`${showChat ? "flex" : "hidden"} flex-1 min-w-0 min-h-0 relative flex-col bg-background`}>
         {chatHeaderBanner && (
           <div className="shrink-0 border-b border-border bg-background px-4 py-3">
             {chatHeaderBanner}

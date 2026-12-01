@@ -106,7 +106,7 @@ const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
  * session's, matched to the catalogue by `OWN_MODELS` above, the one place that matching lives. A prompt's
  * result carries its token usage, which is its turn's usage in the chat (`sessions/harness-turn-usage.ts`). Google
  * shares no quota left, so Arc reads none and runs no `agy -p`: a turn that fails on Google's limit rests the sign-in's
- * account (`acp/harness-client/antigravity/quota.ts`). `--disable-telemetry` turns its reports to Google off, and Arc
+ * account (`extensions/google-antigravity/antigravity-quota.ts`). `--disable-telemetry` turns its reports to Google off, and Arc
  * always starts it with it. It reads `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
  */
 export const ANTIGRAVITY_HARNESS = {
@@ -182,6 +182,19 @@ export const ANTIGRAVITY_HARNESS = {
         inheritsModel: { field: "TypeName", value: "self" },
       },
       seen: "agy 1.5.18, Arc's transcript of a live session and agy's own conversation records, 26 Nov 2026",
+    },
+    // An MCP tool's call is titled `Run mcp_<server>_<tool>`, kind `other` (Arc's transcripts of agy-pc, 1,701 such
+    // calls up to 30 Nov 2026), and Arc's MCP is listed as `player-one` (`ARC_MCP_SERVER_NAME`).
+    memorySearchCall: {
+      title: "Run mcp_player-one_context_search",
+      seen: "agy 1.5.18, Arc's transcripts, 30 Nov 2026",
+    },
+    // For the memory nudges (`acp/harness-nudge/`): it sends `usage_update { used, size }` (the 27 Nov wire trace),
+    // but no compaction over ACP and no point it compacts at. Its binary has compaction internally
+    // (`compaction_threshold`, `CompactionStep`), yet `cli/acp` holds nothing of it, and no agy-pc transcript has a
+    // compaction step. So no `compaction.at`: it gets no notice before it compacts (agy 1.5.18, 30 Nov 2026).
+    capabilities: {
+      contextFill: { reports: true, source: "usage_update used/size" },
     },
     verifiedWith: "Antigravity CLI 1.5.18 (initialize and session/new only)",
   },

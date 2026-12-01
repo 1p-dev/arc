@@ -17,10 +17,11 @@ export function parseMachineSignInCredential(
   raw: Record<string, unknown>,
   fallbackProvider?: string,
 ): MachineSignInCredential | undefined {
-  const provider = raw.provider ?? fallbackProvider;
+  const rawProvider = raw.provider ?? fallbackProvider;
+  const provider = typeof rawProvider === "string" ? rawProvider.trim().toLowerCase() : "";
   const { nodeId, status, statusAt, email, metadata } = raw;
   if (
-    typeof provider !== "string" ||
+    !provider ||
     !isMachineSignInProvider(provider) ||
     typeof nodeId !== "string" ||
     !nodeId.trim() ||

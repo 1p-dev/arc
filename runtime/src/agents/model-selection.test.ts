@@ -932,9 +932,12 @@ describe("model-selection", () => {
         contextWindow: 200000,
         maxTokens: 8192,
       };
+      // Use a current non-manualOnly Anthropic row here (manualOnly rows like
+      // claude-opus-4-6 are intentionally skipped from implicit defaults and
+      // covered separately in router.not-routable-models.test.ts).
       const anthropicModel = {
-        id: "claude-opus-4-6",
-        name: "Claude Opus 4.6",
+        id: "claude-opus-5-5",
+        name: "Claude Opus 5.5",
         reasoning: true,
         input: ["text", "image"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -958,7 +961,7 @@ describe("model-selection", () => {
       } as Partial<PlayerOneConfig>;
       expect(resolveConfiguredRefForTest(both)).toEqual({
         provider: "anthropic",
-        model: "claude-opus-4-6",
+        model: "claude-opus-5-5",
       });
 
       // OpenRouter alone: its flagship is the implicit default.
@@ -971,8 +974,8 @@ describe("model-selection", () => {
     it("should keep default provider when it is in models.providers", () => {
       const cfg = createProviderWithModelsConfig("anthropic", [
         {
-          id: "claude-opus-4-6",
-          name: "Claude Opus 4.6",
+          id: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
           reasoning: true,
           input: ["text", "image"],
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -984,7 +987,7 @@ describe("model-selection", () => {
       // connection, and there is no platform default to fall back on.
       cfg.auth = { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } };
       const result = resolveConfiguredRefForTest(cfg);
-      expect(result).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
+      expect(result).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
     });
 
     it("answers no model when no configured provider has a model", () => {

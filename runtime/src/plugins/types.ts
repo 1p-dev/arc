@@ -8,18 +8,35 @@ import type { StoredProviderAccount } from "../agents/auth-profiles/accounts.js"
 import type {
   ApiKeyCredential,
   AuthProfileCredential,
+  MachineSignInCredential,
   ResolvedOAuthCredential,
   AuthProfileStore,
 } from "../agents/auth-profiles/types.js";
+import type { CliProvisionResult } from "../agents/cli-credentials.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
+import type {
+  EnrichedRouterModel,
+  ProviderDescribeUpstreamsContext,
+  ProviderEnrichDiscoveredModelsContext,
+  ProviderProbeRouterCapabilitiesContext,
+  ProviderReadRouterManagementContext,
+  ProviderRouterWireBaseUrlsFn,
+  RouterAccountRoute,
+  RouterCapabilityReport,
+  RouterManagementRead,
+  RouterUpstream,
+} from "../agents/providers/router-provider.types.js";
 import type { SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
 import type { ToolVisibilityTurnInputs } from "../agents/tools/policy/turn-allow-list.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
+import type { AgentUseProviderFacts } from "../canon/agent-use.js";
+import type { HarnessCapabilities, HarnessDefinition } from "../canon/harnesses/index.js";
+import type { MachineSignInStatus } from "../canon/machine-sign-in.js";
 import type { ChannelId, ChannelPlugin, ChannelStructuredComponents } from "../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.js";
@@ -32,6 +49,7 @@ import type { ProviderUsageSnapshot } from "../infra/provider-usage.types.js";
 import type { MediaUnderstandingProvider } from "../media-understanding/types.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
+import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import type { SystemEntryType } from "../sessions/system-entry.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import type {
@@ -427,7 +445,7 @@ export type ProviderResolveUsageAuthContext = {
   resolveOAuthToken: () => Promise<ProviderResolvedUsageAuth | null>;
 };
 
-export type ProviderUsageAuthMode = "oauth-accounts" | "api-key";
+export type ProviderUsageAuthMode = "oauth-accounts" | "api-key" | "router-management";
 
 /**
  * Static usage-meter metadata declared on both the plugin manifest
@@ -439,6 +457,10 @@ export type ProviderUsageMetadata = {
    * How usage credentials are collected for this provider:
    * - `"oauth-accounts"`: per-account OAuth/token fan-out (one chip per connected sign-in profile).
    * - `"api-key"`: single-account API-key/token read via `resolveUsageAuth` (skipped when no profile is stored).
+   * - `"router-management"`: a router whose usage only its management API reports (CLIProxyAPI). Core reads the
+   *   management key the router panel linked on the provider's row (never the chat client key), and hands it, with
+   *   the row's own root, only to the bundled owner's `fetchUsageSnapshot`. `resolveUsageAuth` is never called, an
+   *   operator attachment's usage hooks are never composed, and a non-bundled manifest declaring it is ignored.
    */
   authMode: ProviderUsageAuthMode;
   /**
@@ -451,6 +473,12 @@ export type ProviderUsageMetadata = {
    * generic burst path (for example `xai`, where API keys and sign-ins share one provider id).
    */
   signInOnlyMeter?: boolean;
+  /**
+   * Snapshot usage kind stamped by core on every snapshot for this provider (including synthetic
+   * timeout, thrown-read, unsupported-provider and orchestrator placeholder snapshots) and projected
+   * on `onboard.status` rows so the UI keeps a placeholder tile before `usage.status` answers.
+   */
+  usageKind?: "router-accounts" | "cpa-key-billing";
 };
 
 /**
@@ -480,6 +508,16 @@ export type ProviderFetchUsageSnapshotContext = {
   provider: string;
   token: string;
   accountId?: string;
+  /**
+   * `"router-management"` usage only: the router root (`https://host[/prefix]`) of the provider row the management
+   * key in `token` was linked on. The key may be sent to this origin only.
+   */
+  routerRoot?: string;
+  /**
+   * `"router-management"` usage only: until when core holds the management key after the router refused it (epoch ms),
+   * or undefined. While it holds, `fetchFn` answers the router's last refusal without sending the key.
+   */
+  routerManagementHeldUntil?: () => number | undefined;
   timeoutMs: number;
   fetchFn: typeof fetch;
 };
@@ -578,6 +616,11 @@ export type ProviderPrepareExtraParamsContext = {
  */
 export type ProviderWrapStreamFnContext = ProviderPrepareExtraParamsContext & {
   streamFn?: StreamFn;
+  /**
+   * Set when the turn's account is one derived from an account behind a router (`RouterDerivedAccount`): the
+   * wrapper sends `<prefix>/<model>` so only that account answers. Absent for the connection's own pooled account.
+   */
+  routerAccount?: RouterAccountRoute;
 };
 
 /**
@@ -977,7 +1020,7 @@ export type ProviderWebOAuthCallbackResult =
       replaceAccountMetadata?: boolean;
       /** Optional CLI login projection to trigger after storing the credential. */
       cliProjection?: {
-        harness: "claude" | "codex";
+        harness: string;
         order: "beforeFlush" | "afterFlush";
         onlyIfConnectedProfile?: boolean;
       };
@@ -1005,15 +1048,251 @@ export type ProviderWebOAuth = {
 };
 
 /**
- * Static sign-in/refresh/identity capability flags declared in `1p.plugin.json`
- * (`providerSignIn`) so sign-in routing, status backfill, and background warmup
- * never cold-load unrelated bundled plugins.
+ * Static sign-in/refresh/identity/harness capability flags declared in
+ * `1p.plugin.json` (`providerSignIn`) so sign-in routing, status backfill,
+ * own-sign-in lookup, CLI projection, and boot warmup never cold-load
+ * unrelated bundled plugins.
  */
 export type ProviderSignInCapabilities = {
   webOAuth?: boolean;
   deviceSignIn?: boolean;
   accountIdentity?: boolean;
   refreshOAuth?: boolean;
+  /** Harness routing id when this provider owns a machine-held vendor-CLI sign-in (`harnessSignIn`). */
+  harnessSignIn?: string;
+  /** Harness routing ids when this provider projects canonical OAuth credentials into CLI files (`cliProjection`). */
+  cliProjection?: string[];
+};
+
+export type { HarnessCapabilities };
+
+/** The paired computer a vendor-CLI own sign-in is held on. */
+export type ProviderHarnessSignInComputer = { name: string; nodeId: string };
+
+/** A rest at the provider's limit: the sign-in runs nothing until `until`. */
+export type ProviderHarnessSignInRest = { until: number; reason: string };
+
+/** What changes the machine-held account Arc keeps for a vendor-CLI own sign-in. */
+export type ProviderHarnessSignInChange =
+  | { kind: "failed"; status: Extract<MachineSignInStatus, "expired" | "needs-verifying"> }
+  | { kind: "turn-ok" }
+  | { kind: "resting"; rest: ProviderHarnessSignInRest }
+  | { kind: "plan"; name: string }
+  | { kind: "told"; status?: MachineSignInStatus; email?: string };
+
+/** Writer callback for a session's changes to a machine-held account. */
+export type ProviderHarnessSignInWrite = (params: {
+  nodeId: string;
+  computerName?: string;
+  now: number;
+  change: ProviderHarnessSignInChange;
+}) => Promise<unknown>;
+
+/** Status corner usage entry for a harness on its own machine-held sign-in. */
+export type ProviderOwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "profileId"> & {
+  provider: string;
+  profileId: string;
+  signIn: {
+    harness: string;
+    nodeId: string;
+    computerName: string;
+    agentIds: string[];
+    status?: MachineSignInStatus;
+    email?: string;
+    emailTold?: true;
+  };
+  resting?: ProviderHarnessSignInRest;
+};
+
+/** One session's watcher for a machine-held sign-in. Never throws into the session. */
+export type ProviderHarnessSignInWatch = {
+  openFailed: (error: unknown) => void;
+  turnFailed: (error: unknown) => void;
+  turnSucceeded: () => void;
+  details: (now: number) => Record<string, unknown>;
+};
+
+/** Result of `harness_setup`'s account check for a vendor-CLI own sign-in. */
+export type ProviderHarnessSignInSetupCheck = {
+  id: "cli" | "acp" | "allowed" | "agent" | "account";
+  ok: boolean;
+  says: string;
+  fix?: { by: "agent" | "operator"; step: string };
+};
+
+/** What `harness_setup` read about the agent's computer and machine-held account. */
+export type ProviderHarnessSignInSetupRead = {
+  computer: string;
+  profileId?: string;
+  noComputer?: true;
+  account?: MachineSignInCredential;
+  emailRefused?: true;
+};
+
+/** Facts passed to `ProviderHarnessSignIn.formatAccountLine` for the `providers` tool's `action=list` output. */
+export type ProviderMachineSignInLineFacts = {
+  computerName?: string;
+  status?: string;
+  plan?: string;
+  email?: string;
+  emailUnchecked?: boolean;
+  onlyHarness?: string;
+  onlyHarnessDisplayName?: string;
+  restingUntil?: number;
+};
+
+/**
+ * Core storage, machine-lookup, and ACP turn-usage helpers injected into a
+ * `ProviderHarnessSignIn` hook so extensions stay leaf-only without importing
+ * auth-store, machine-store, or session modules.
+ */
+export type ProviderHarnessSignInRuntimeContext = {
+  provider: string;
+  harness: string;
+  readAccount: (nodeId: string) => MachineSignInCredential | undefined;
+  accountState: (
+    nodeId: string,
+    now: number,
+  ) => { account?: MachineSignInCredential; resting?: ProviderHarnessSignInRest };
+  writeAccount: (params: {
+    nodeId: string;
+    computerName?: string;
+    now: number;
+    change: ProviderHarnessSignInChange;
+  }) => Promise<MachineSignInCredential | undefined>;
+  listHarnessComputers: () => Array<{
+    harness: string;
+    computer: ProviderHarnessSignInComputer;
+    agentIds: string[];
+  }>;
+  buildUsageEntry: (params: {
+    harness: string;
+    computer: ProviderHarnessSignInComputer;
+    agentIds: string[];
+    account?: MachineSignInCredential;
+    resting?: ProviderHarnessSignInRest;
+    displayName: string;
+  }) => ProviderOwnSignInUsageEntry;
+  turnUsageFromPromptResult: (usage: unknown) => HarnessTurnUsage | undefined;
+  formatToldEmail: (account: MachineSignInCredential | undefined) => string | undefined;
+};
+
+/**
+ * Extension-registered vendor-CLI own sign-in hook (`own-sign-in-on-machine`,
+ * e.g. Google Antigravity CLI, or a future Claude Code / Codex own-sign-in pack).
+ */
+export type ProviderHarnessSignIn = {
+  /** Harness routing id (e.g. "antigravity"). */
+  harness: string;
+  /** How a sentence names the account (e.g. "Google Antigravity account"). */
+  accountWords: string;
+  /** Optional prefix for expired sign-in start refusals (e.g. "the Google sign-in of"). */
+  expiredRefusalPrefix?: string;
+  /** Fallback default/note for the "Let my agents use it" switch when the catalogue omits it. */
+  agentUseSwitch?: AgentUseProviderFacts;
+  /** Optional data-only harness capabilities for future central orchestration (T-f557a90b9645). */
+  capabilities?: HarnessCapabilities;
+  /** Read the stored account for `nodeId` (defaults to `ctx.readAccount(nodeId)`). */
+  accountFor?: (nodeId: string, ctx: ProviderHarnessSignInRuntimeContext) => MachineSignInCredential | undefined;
+  /** Refusal sentence while the sign-in on `computer` rests at a limit; undefined when runnable. */
+  restingRefusal: (
+    params: {
+      agentId: string;
+      computer: ProviderHarnessSignInComputer;
+      now: number;
+      refused: "start" | "turn";
+    },
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => string | undefined;
+  /** Per-session watcher for sign-in failures, limits, and successes. */
+  watch: (
+    params: {
+      sessionKey: string;
+      agentId: string;
+      computer: ProviderHarnessSignInComputer;
+      now: () => number;
+      write?: ProviderHarnessSignInWrite;
+    },
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => ProviderHarnessSignInWatch;
+  /** Inspect a `session/new` answer for sign-in facts (such as plan tier). */
+  sessionOpened?: (
+    params: {
+      sessionKey: string;
+      computer: ProviderHarnessSignInComputer;
+      answer: unknown;
+      now: number;
+      write?: ProviderHarnessSignInWrite;
+    },
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => void;
+  /** Extract token usage from an ACP prompt answer's `usage` field (defaults to `ctx.turnUsageFromPromptResult`). */
+  turnUsage?: (usage: unknown, ctx: ProviderHarnessSignInRuntimeContext) => HarnessTurnUsage | undefined;
+  /** Status corner usage entries for every computer running this harness. */
+  usageEntries: (ctx: ProviderHarnessSignInRuntimeContext) => ProviderOwnSignInUsageEntry[];
+  /** Persist what the person told `harness_setup` (defaults to `ctx.writeAccount` with `kind: "told"`). */
+  tell?: (
+    params: {
+      nodeId: string;
+      computerName: string;
+      told: { email?: string; status?: MachineSignInStatus };
+    },
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => Promise<MachineSignInCredential | undefined>;
+  /** `harness_setup` option description for this harness. */
+  setupOption: (harness: HarnessDefinition) => string;
+  /** `harness_setup` account readiness check for this harness. */
+  checkAccount: (
+    params: {
+      harness: HarnessDefinition;
+      row: { agentId: string; machine?: string | null } | undefined;
+      read: ProviderHarnessSignInSetupRead | undefined;
+    },
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => ProviderHarnessSignInSetupCheck;
+  /** Optional `providers` tool single-line account description for a machine sign-in row. */
+  formatAccountLine?: (facts: ProviderMachineSignInLineFacts) => string;
+};
+
+/** Symlink-safe filesystem helpers injected into `ProviderCliProjection` hooks. */
+export type CliProjectionFileContext = {
+  homeDir?: string;
+  /** Resolve the real path under `~/<relativePath>`, following durability symlinks and creating parent dir at 0o700. */
+  resolveRealPath: (relativePath: string) => string;
+  /** Resolve the path under `~/<relativePath>` without creating directories. */
+  resolvePath: (relativePath: string) => string;
+  /** Read and parse a JSON file, returning null if absent or invalid. */
+  readJson: (filePath: string) => unknown;
+  /** Write JSON atomically with 0o600 file permissions and 0o700 parent dir hardening. */
+  writeJsonAtomic: (filePath: string, data: unknown) => void;
+};
+
+/** Profile selection context passed to `ProviderCliProjection.selectProfile`. */
+export type CliProjectionProfileSelectContext = {
+  provider: string;
+  harness: string;
+  store: AuthProfileStore;
+  resolveDefault: () => string | undefined;
+};
+
+/** Extension-registered CLI credential projection hook (projects a canonical OAuth login into a CLI's on-disk file). */
+export type ProviderCliProjection = {
+  /** Harness routing id (e.g. "claude", "codex"). */
+  harness: string;
+  /** Relative home folder under `~/` (e.g. ".claude", ".codex"). */
+  homeName: string;
+  /** Durable state folder under `<stateDir>/` symlinked from `~/<homeName>` on ephemeral-home tenants. */
+  stateName: string;
+  /** Optional profile selector override (defaults to `ctx.resolveDefault()`). */
+  selectProfile?: (ctx: CliProjectionProfileSelectContext) => string | undefined;
+  /** Whether the CLI's on-disk credential file is structurally usable (file-only, no keychain prompt). */
+  hasCredentialFile: (ctx: CliProjectionFileContext) => boolean;
+  /** Project a resolved OAuth credential into the CLI's on-disk login file. */
+  projectCredential: (
+    ctx: CliProjectionFileContext & {
+      credential: ResolvedOAuthCredential; // secret-scan-ok: type annotation
+    },
+  ) => CliProvisionResult;
 };
 
 /**
@@ -1294,6 +1573,37 @@ export type ProviderPlugin = {
     | null
     | undefined;
   /**
+   * Per-wire base URL mapping for multi-wire router providers (generalizes
+   * `KNOWN_PROVIDERS[id].baseUrlByApi`).
+   */
+  wireBaseUrls?: ProviderRouterWireBaseUrlsFn;
+  /**
+   * Enriches dynamically discovered `/models` entries inside the single
+   * `ModelRegistry` path with canonical catalogue matches, per-model wires,
+   * and honest unknown-metadata markers.
+   */
+  enrichDiscoveredModels?: (ctx: ProviderEnrichDiscoveredModelsContext) => EnrichedRouterModel[] | null | undefined;
+  /**
+   * Probes which wire surfaces and model features (native Anthropic wire,
+   * prompt caching, thinking, session affinity) a router connection preserves.
+   */
+  probeRouterCapabilities?: (
+    ctx: ProviderProbeRouterCapabilitiesContext,
+  ) => Promise<RouterCapabilityReport | null | undefined>;
+  /**
+   * Declares what is behind a router: each company and plan, its accounts when
+   * known, and the router model ids it serves. Core sanitises and caches the
+   * answer per provider with discovery; the picker, usage and Accounts read it.
+   */
+  describeUpstreams?: (ctx: ProviderDescribeUpstreamsContext) => RouterUpstream[] | null | undefined;
+  /**
+   * Reads what a router's management API reports about the accounts behind it (plan-v2 B-2), with the management key
+   * core resolved from the router panel's link. Called only on the bundled plugin that owns the provider's
+   * `"router-management"` usage, never through an operator attachment. Return the answers raw: core strips them
+   * before `describeUpstreams` sees them.
+   */
+  readRouterManagement?: (ctx: ProviderReadRouterManagementContext) => Promise<RouterManagementRead>;
+  /**
    * Provider-owned binary thinking toggle.
    *
    * Return true when the provider exposes a coarse on/off reasoning control
@@ -1402,7 +1712,75 @@ export type ProviderPlugin = {
    * account that can bill never joins one by itself.
    */
   familyHarnesses?: readonly string[];
+  /**
+   * Provider-owned vendor-CLI own sign-in hook (`own-sign-in-on-machine`, e.g.
+   * Google Antigravity CLI). Kept manifest-first via `providerSignIn[id].harnessSignIn`
+   * so boots without an account never load the extension's JS.
+   */
+  harnessSignIn?: ProviderHarnessSignIn;
+  /**
+   * Provider-owned CLI credential projection hook(s): projects a canonical OAuth
+   * account into a coding-harness CLI's on-disk login (e.g. Claude Code, Codex).
+   */
+  cliProjection?: ProviderCliProjection | readonly ProviderCliProjection[];
+  /**
+   * Provider-owned "Let my agents use it" switch default and note (used when the
+   * model catalogue does not override a field). Mirrored in `providerAgentUse` in
+   * `1p.plugin.json` so read paths never cold-load bundled plugins.
+   */
+  agentUseSwitch?: AgentUseProviderFacts;
   onModelSelected?: (ctx: ProviderModelSelectedContext) => Promise<void>;
+};
+
+/** Options for `api.registerProvider`. */
+export type ProviderRegistrationOptions = {
+  /**
+   * Cleanly replace an existing lower-precedence provider registration with the
+   * same canonical provider id instead of colliding. Trusted operator extensions
+   * only, and the provider id must be declared in both `providers` and
+   * `providerReplaces` in `1p.plugin.json`.
+   */
+  replace?: boolean;
+};
+
+/**
+ * Connection-mode attachment contributed onto an existing provider id without
+ * duplicating the base provider plugin (for example, an operator subscription
+ * pack attaching OAuth/sign-in, forwarding, usage, and CLI projection hooks
+ * onto `anthropic` or `xai`). Trusted operator extensions only, and `providerId`
+ * must be declared in `providerAttachments` in `1p.plugin.json`.
+ */
+export type ProviderConnectionAttachment = Pick<
+  ProviderPlugin,
+  | "envVars"
+  | "deprecatedProfileIds"
+  | "prepareExtraParams"
+  | "wrapStreamFn"
+  | "responsesForward"
+  | "messagesForward"
+  | "carriesSignIn"
+  | "prepareRuntimeAuth"
+  | "usage"
+  | "resolveUsageAuth"
+  | "fetchUsageSnapshot"
+  | "buildMissingAuthMessage"
+  | "formatApiKey"
+  | "webOAuth"
+  | "deviceSignIn"
+  | "fetchAccountIdentity"
+  | "refreshOAuth"
+  | "buildAuthDoctorHint"
+  | "readAccountLimit"
+  | "placementProfile"
+  | "familyHarnesses"
+  | "harnessSignIn"
+  | "cliProjection"
+  | "agentUseSwitch"
+> & {
+  /** Canonical provider id this attachment extends. */
+  providerId: string;
+  /** Optional additive CLI/onboarding auth methods merged onto the base provider. */
+  auth?: ProviderAuthMethod[];
 };
 
 export type WebSearchProviderId = string;
@@ -1791,6 +2169,43 @@ export type PluginInteractiveHandlerRegistration =
   | PluginInteractiveDiscordHandlerRegistration
   | PluginInteractiveSlackHandlerRegistration;
 
+/**
+ * A pressed interactive button normalized across channels that deliver presses
+ * through the interactive dispatcher rather than as inbound messages.
+ */
+export type CoreButtonPress = {
+  channel: string;
+  /** The full pressed value (`<namespace>:<payload>`). */
+  data: string;
+  /** Namespace before the first colon. */
+  namespace: string;
+  /** Remainder after the first colon, or empty string. */
+  payload: string;
+  /** The conversation pressed in, named as the channel's inbound messages name it. */
+  conversationId: string;
+  accountId: string | undefined;
+  senderId: string | undefined;
+  isGroup: boolean;
+  /** Tells the presser alone (callback answer or ephemeral reply) how a closed one ended. */
+  notice?: (text: string) => Promise<void>;
+  /** The longest answer the notice can show, when the channel caps it. */
+  noticeAnswerLimit?: number;
+  /**
+   * Rewrites the pressed message as settled, buttons gone. Present only on
+   * channels whose plain text edit leaves buttons or components live.
+   */
+  settle?: (text: string) => Promise<void>;
+};
+
+export type CoreButtonPressHandlerResult = {
+  handled?: boolean;
+} | void;
+
+export type CoreButtonPressHandlerRegistration = {
+  namespace: string;
+  handler: (press: CoreButtonPress) => Promise<CoreButtonPressHandlerResult> | CoreButtonPressHandlerResult;
+};
+
 export type PlayerOnePluginHttpRouteAuth = "gateway" | "plugin";
 export type PlayerOnePluginHttpRouteMatch = "exact" | "prefix";
 
@@ -1879,7 +2294,12 @@ export type PlayerOnePluginApi = {
   registerCli: (registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => void;
   registerService: (service: PlayerOnePluginService) => void;
   /** Register a native model/provider plugin (text inference capability). */
-  registerProvider: (provider: ProviderPlugin) => void;
+  registerProvider: (provider: ProviderPlugin, opts?: ProviderRegistrationOptions) => void;
+  /**
+   * Attach connection modes and runtime hooks onto an existing provider id
+   * (operator extensions only; `providerId` must be listed in manifest `providerAttachments`).
+   */
+  registerProviderAttachment: (attachment: ProviderConnectionAttachment) => void;
   /** Register a speech synthesis provider (speech capability). */
   registerSpeechProvider: (provider: SpeechProviderPlugin) => void;
   /** Register a media understanding provider (media understanding capability). */
@@ -2262,6 +2682,8 @@ export type PluginHookLlmOutputEvent = {
   lastCallPromptTokens?: number;
   /** Real uncapped provider-surface context window for the active model. */
   contextWindowTokens?: number;
+  /** True when the context window is an estimated default rather than a known limit. */
+  contextWindowEstimated?: boolean;
   /** Player One-owned warning threshold for the active provider/model. */
   warningBoundaryTokens?: number;
   /** Player One-owned proactive compaction threshold for the active provider/model. */
@@ -2349,6 +2771,12 @@ export type PluginHookInboundClaimContext = PluginHookMessageContext & {
 
 export type PluginHookInboundClaimEvent = {
   content: string;
+  /**
+   * Sender's own message text without channel-prepended envelope headers or
+   * quoted reply history (`MsgContext.PlainBody`), when `content` carries
+   * those for agents or flow triggers.
+   */
+  plainBody?: string;
   body?: string;
   bodyForAgent?: string;
   transcript?: string;
@@ -2371,6 +2799,12 @@ export type PluginHookInboundClaimEvent = {
    * that acts on who sent a message must not act on this one's sender.
    */
   senderIdentityUnverified?: true;
+  /**
+   * When true (`MsgContext.RequireNativeReplyForAnswer`), operator answer
+   * matching must match a delivered message id (e.g. email `In-Reply-To` or
+   * `References`) and never fall back to bare-sender sole-pending matching.
+   */
+  requireNativeReplyForAnswer?: true;
   metadata?: Record<string, unknown>;
 };
 

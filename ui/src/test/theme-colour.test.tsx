@@ -139,6 +139,25 @@ describe("the page under the status bar", () => {
     expect(read("src/components/PageShell.tsx")).toContain("repaintThemeColour()");
   });
 
+  // Frank, 2026-11-30 (T-d87e5a8054b4): chat sessions keep a flat background instead of the radial page wash,
+  // including on phones where the frame's own wash and top fade must step aside so no glow or seam remains.
+  it("keeps chat surfaces flat on desktop and phone while leaving non-chat page washes intact", () => {
+    const phoneCss = read("src/mobile/phone-shell.css");
+    const indexSrc = read("src/pages/Index.tsx");
+    const jobTeamSrc = read("src/components/JobTeamPanel.tsx");
+    expect(indexSrc).not.toContain("page-backdrop");
+    expect(indexSrc).toContain('className="h-full w-full flex flex-col bg-background"');
+    expect(jobTeamSrc).not.toContain("page-backdrop");
+    expect(jobTeamSrc).toContain("flex-1 min-w-0 min-h-0 relative flex-col bg-background");
+    expect(phoneCss).toMatch(
+      /\.phone-frame\.page-backdrop:not\(:has\(\[data-phone-page\] \.page-backdrop\)\)\s*\{\s*background-image:\s*none;\s*\}/,
+    );
+    // Non-chat pages still wear the shared wash.
+    expect(read("src/components/PageShell.tsx")).toContain("page-backdrop");
+    expect(read("src/pages/Search.tsx")).toContain("page-backdrop");
+    expect(read("src/pages/Dashboard.tsx")).toContain("page-backdrop");
+  });
+
   it("starts side sheets below the strip", () => {
     const sides = [...sheet.matchAll(/^\s+(left|right):\s*\n?\s*"([^"]+)"/gm)].map((m) => [m[1], m[2]]);
     expect(sides.map(([side]) => side)).toEqual(["left", "right"]);

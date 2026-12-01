@@ -790,6 +790,34 @@ describe("minRuntimeVersion", () => {
     expect(runtimeSatisfiesMinimum("v1.0.0", "0.9.9")).toBe(true);
     expect(runtimeSatisfiesMinimum("0.4.0-rc.1", "0.4.0")).toBe(true);
     expect(runtimeSatisfiesMinimum("0.0.0", "99.0.0")).toBe(true);
+    expect(runtimeSatisfiesMinimum("0.0.0-dev.202611291915+38647b1", "4.0.45")).toBe(true);
+    expect(runtimeSatisfiesMinimum("4.0.44", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("4.0.44-dev", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("4.0.45-dev", "4.0.45")).toBe(true);
+    expect(runtimeSatisfiesMinimum("4.0.45", "4.0.45")).toBe(true);
+  });
+
+  it("reads a deploy dev stamp as main, whatever its base (T-3b8e6c1d4f27)", () => {
+    // mai on main stamped 4.0.43-dev (git describe found an older tag) while
+    // its code served the rows floored at 4.0.45, the next release.
+    expect(runtimeSatisfiesMinimum("4.0.43-dev.202611301448.8b74ebd1ef", "4.0.45")).toBe(true);
+    expect(runtimeSatisfiesMinimum("4.0.44-dev.202611291915.38647b1", "4.0.45")).toBe(true);
+    expect(runtimeSatisfiesMinimum("4.0.43-dev.202611301448.8b74ebd1ef75dd5f54bdcd5a9edf768cc5bf4b5a", "99.0.0")).toBe(
+      true,
+    );
+    expect(runtimeSatisfiesMinimum(" 4.0.43-dev.202611301448.8b74ebd1ef ", "4.0.45")).toBe(true);
+  });
+
+  it("still compares a release stamp, or anything short of a deploy dev stamp, numerically", () => {
+    expect(runtimeSatisfiesMinimum("4.0.44", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("v4.0.44", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("4.0.44-rc.1", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("4.0.44+38647b1", "4.0.45")).toBe(false);
+    // Not the deploy shape: no 12-digit UTC, no sha, or a sha that is not hex.
+    expect(runtimeSatisfiesMinimum("4.0.44-dev.20261129.38647b1", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("4.0.44-dev.202611291915", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("4.0.44-dev.202611291915.zzzzzzz", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("4.0.44-dev.202611291915+38647b1", "4.0.45")).toBe(false);
   });
 });
 

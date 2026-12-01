@@ -41,10 +41,11 @@ export function withBundledPluginEnablementCompat(params: {
   const nextEntries: Record<string, PluginEntryConfig> = { ...existingEntries };
 
   for (const pluginId of params.pluginIds) {
-    if (existingEntries[pluginId] !== undefined) {
+    const existing = Object.hasOwn(existingEntries, pluginId) ? existingEntries[pluginId] : undefined;
+    if (existing?.enabled !== undefined) {
       continue;
     }
-    nextEntries[pluginId] = { enabled: true };
+    nextEntries[pluginId] = existing ? { ...existing, enabled: true } : { enabled: true };
     changed = true;
   }
 

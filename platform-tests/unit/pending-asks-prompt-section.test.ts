@@ -61,14 +61,15 @@ describe("renderPendingAsksSection", () => {
         schema: { type: "object", required: ["ok"] },
         idleDeadline: "2026-08-30T08:00:00.000Z",
         hardDeadline: "2026-08-30T09:00:00.000Z",
-        metadata: { urgency: "critical" },
+        metadata: { urgency: "critical", reason: "Vendor cutoff is in 15 minutes." },
       }),
     ];
 
     expect(renderPendingAsksSection("s")).toBe(
       [
         ...HEADER,
-        "  [ask-crit] urgency=critical",
+        "  [ask-crit] urgency=urgent",
+        "    Reason: Vendor cutoff is in 15 minutes.",
         "    Goal: Approve the invoice",
         '    Schema (return shape via complete_ask): {"type":"object","required":["ok"]}',
         "    Idle deadline: 2026-08-30T08:00:00.000Z",
@@ -85,7 +86,7 @@ describe("renderPendingAsksSection", () => {
     );
   });
 
-  it("orders critical, then normal, then fyi; oldest first within a bucket; blocks separated by one blank line", () => {
+  it("orders urgent (and legacy critical), then normal, then low (and legacy fyi); oldest first within a bucket", () => {
     store.asks["s"] = [
       ask({ correlationId: "fyi-old", createdAt: "2026-08-30T01:00:00.000Z", metadata: { urgency: "fyi" } }),
       ask({ correlationId: "norm-new", createdAt: "2026-08-30T05:00:00.000Z" }),
@@ -97,10 +98,10 @@ describe("renderPendingAsksSection", () => {
       [`  [${id}] urgency=${urgency}`, "    Schema (return shape via complete_ask): {}", TOOLS].join("\n");
     expect(renderPendingAsksSection("s")).toBe(
       `${HEADER.join("\n")}\n${[
-        block("crit", "critical"),
+        block("crit", "urgent"),
         block("norm-old", "normal"),
         block("norm-new", "normal"),
-        block("fyi-old", "fyi"),
+        block("fyi-old", "low"),
       ].join("\n\n")}`,
     );
   });

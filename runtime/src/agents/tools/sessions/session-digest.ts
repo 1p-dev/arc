@@ -15,6 +15,7 @@
  */
 
 import * as fs from "fs/promises";
+import { redactRunNoticeEntry } from "../../../run-notice/redact.js";
 import { isOperatorMessage, userSpeakerLabel } from "../../../sessions/message-speaker.js";
 import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../../../sessions/public-chat.js";
 import {
@@ -272,10 +273,11 @@ export function createSessionDigestTool(callerSessionKey: string | undefined, re
 
       // --- Read and digest ---
 
-      const { entries, total } = await readTranscript(filePath, {
+      const { entries: rawEntries, total } = await readTranscript(filePath, {
         limit: 10_000, // Read all messages
         roles: ["user", "assistant"], // Skip system and tool at the read level
       });
+      const entries = rawEntries.map(redactRunNoticeEntry);
 
       const fileAgent = transcriptFileAgentId(filePath);
       const { text, truncated, messageCount } = buildDigest(

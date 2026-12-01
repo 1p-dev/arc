@@ -89,6 +89,14 @@ export type ModelDefinitionConfig = {
   /** This row's PURPOSE is failure injection; excluded from the test-model
    *  derivation. Key owned by canon test-model.ts; set only by fixture rows. */
   faultInjection?: boolean;
+  /** Canonical `<provider>/<modelId>` in the signed catalogue when mapped by a router provider. */
+  canonicalRef?: string;
+  /** False when `contextWindow` is only a fallback placeholder (not reported by the endpoint or catalogue). */
+  contextWindowKnown?: boolean;
+  /** False when `maxTokens` is only a fallback placeholder (not reported by the endpoint or catalogue). */
+  maxTokensKnown?: boolean;
+  /** True when `cost` is a zero placeholder because no price is known (must read as unknown, never $0.00). */
+  costUnknown?: boolean;
 };
 
 export type ModelProviderConfig = {

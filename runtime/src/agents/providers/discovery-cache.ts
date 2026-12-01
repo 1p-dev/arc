@@ -10,8 +10,14 @@ import {
   discoverOpenAICompatibleLocalModels,
   type ProviderDiscoveryFailure,
 } from "../models-config.providers.discovery.js";
+import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { isCuratedKnownProvider } from "./known-providers.js";
+import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
+import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
+import type { RouterClaudeListedName } from "./router-model-names.js";
+import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
+import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
 const log = createSubsystemLogger("providers-discovery");
@@ -79,6 +85,9 @@ const DISCOVERY_BACKOFF_MAX_MS = 30 * 60_000;
 
 interface CacheEntry {
   models: ModelDefinitionConfig[];
+  rawModels?: DiscoveredRouterModelRaw[];
+  /** A CLIProxyAPI router's Claude-shaped list, read for names when no management key is linked (B-4). */
+  claudeListed?: RouterClaudeListedName[];
   fetchedAt: number;
 }
 
@@ -192,11 +201,14 @@ export function clearProviderDiscoveryBackoff(providerId?: string): void {
 export interface DiscoverFns {
   ollama: typeof discoverOllamaModels;
   openaiCompat: typeof discoverOpenAICompatibleLocalModels;
+  /** A CLIProxyAPI router's Claude-shaped list, for names (B-4); left out, no names are read. */
+  claudeNames?: typeof discoverRouterClaudeModelNames;
 }
 
 const realDiscover: DiscoverFns = {
   ollama: discoverOllamaModels,
   openaiCompat: discoverOpenAICompatibleLocalModels,
+  claudeNames: discoverRouterClaudeModelNames,
 };
 
 /** Resolve provider -> api key from the canonical auth-profiles store (the
@@ -284,6 +296,36 @@ export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[]
   return cache.get(providerId)?.models ?? [];
 }
 
+/** A CLIProxyAPI router's Claude-shaped list from the last pass, or undefined (a management key is linked, or none). */
+export function getDiscoveredClaudeListedNames(providerId: string): RouterClaudeListedName[] | undefined {
+  return cache.get(providerId)?.claudeListed;
+}
+
+/**
+ * The raw `/models` entries cached for a provider (for router enrichment hooks).
+ * Falls back to synthesizing minimal entries from cached `ModelDefinitionConfig`
+ * rows when a test-injected discoverer returned models directly.
+ */
+export function getDiscoveredRawModels(providerId: string): DiscoveredRouterModelRaw[] {
+  const entry = cache.get(providerId);
+  if (!entry) {
+    return [];
+  }
+  if (entry.rawModels && entry.rawModels.length > 0) {
+    return entry.rawModels;
+  }
+  return entry.models.map((model) => ({
+    id: model.id,
+    ...(model.name && model.name !== model.id ? { name: model.name } : {}),
+    ...(model.api ? { api: model.api } : {}),
+    ...(model.contextWindowKnown !== false && model.contextWindow > 0 ? { contextWindow: model.contextWindow } : {}),
+    ...(model.maxTokensKnown !== false && model.maxTokens > 0 ? { maxTokens: model.maxTokens } : {}), // secret-scan-ok: model output token limit field
+    ...(model.input ? { input: model.input } : {}),
+    ...(model.costUnknown !== true ? { cost: model.cost } : {}),
+    reasoning: model.reasoning,
+  }));
+}
+
 /**
  * Resolve ONE provider's api key from the canonical auth-profiles store, for the
  * `providers.discover` RPC (the Admin → Accounts confirm step). Plaintext,
@@ -324,7 +366,15 @@ function isOllama(rec: ProviderRecord): boolean {
 }
 
 /** What one discovery fetch returned, and whether it carried a credential. */
-type DiscoveryAttempt = { models: ModelDefinitionConfig[]; credentialSent: boolean };
+type DiscoveryAttempt = {
+  models: ModelDefinitionConfig[];
+  rawModels?: DiscoveredRouterModelRaw[];
+  credentialSent: boolean;
+};
+
+function isCliProxyRecord(rec: Pick<ProviderRecord, "id" | "type">): boolean {
+  return rec.id.trim().toLowerCase() === "cliproxy" || rec.type.trim().toLowerCase() === "cliproxy";
+}
 
 async function discoverForProvider(
   rec: ProviderRecord,
@@ -339,10 +389,63 @@ async function discoverForProvider(
   if (!rec.baseUrl) {
     return { models: [], credentialSent: false };
   }
+  const discoveryBaseUrl = isCliProxyRecord(rec) ? (normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl) : rec.baseUrl;
+  let rawModels: DiscoveredRouterModelRaw[] | undefined;
+  const models = await discover.openaiCompat({
+    baseUrl: discoveryBaseUrl,
+    label: rec.id,
+    apiKey,
+    onFailure,
+    onRawModels: (parsed) => {
+      rawModels = parsed;
+    },
+  });
   return {
-    models: await discover.openaiCompat({ baseUrl: rec.baseUrl, label: rec.id, apiKey, onFailure }),
+    models,
+    ...(rawModels ? { rawModels } : {}),
     credentialSent: Boolean(apiKey),
   };
+}
+
+/** The router's management view, or undefined; never throws (a failure is the model-list fallback). */
+async function readManagementView(
+  providerId: string,
+  read?: (providerId: string) => Promise<RouterManagementView | undefined>,
+): Promise<RouterManagementView | undefined> {
+  try {
+    if (read) {
+      return await read(providerId);
+    }
+    const { readRouterManagementView } = await import("./router-management-read.runtime.js");
+    return await readRouterManagementView(providerId);
+  } catch (err) {
+    log.warn(`router management read failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
+/** Brings the router's derived accounts in line with the read; a failed read changes nothing. Never throws. */
+async function syncDerivedAccounts(
+  providerId: string,
+  view: RouterManagementView | undefined,
+  sync?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>,
+): Promise<void> {
+  try {
+    if (sync) {
+      await sync(providerId, view);
+      return;
+    }
+    // Tests inject the sync; the real one writes the account store.
+    if (!view || process.env.VITEST || process.env.NODE_ENV === "test") {
+      return;
+    }
+    const { syncRouterDerivedProfiles } = await import("./router-derived-sync.runtime.js");
+    await syncRouterDerivedProfiles({ provider: providerId, view });
+  } catch (err) {
+    log.warn(
+      `router derived accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 /**
@@ -355,6 +458,9 @@ export function refreshProviderDiscovery(opts?: {
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
+  readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  /** Router full integration S3: the derived-accounts sync after each management read (tests inject it). */
+  syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
   now?: number;
 }): Promise<void> {
   if (refreshInFlight) {
@@ -376,13 +482,39 @@ export function refreshProviderDiscovery(opts?: {
       try {
         const resolved = apiKeys[normalizeProviderId(rec.id)];
         let failure: ProviderDiscoveryFailure | undefined;
-        const { models, credentialSent } = await discoverForProvider(rec, discover, resolved?.apiKey, (reported) => {
+        const discovered = await discoverForProvider(rec, discover, resolved?.apiKey, (reported) => {
           failure ??= reported;
         });
+        const { credentialSent } = discovered;
+        // A CLIProxyAPI router lists every model again per prefixed account (`a1/<id>`); the pooled list keeps one row
+        // per model (router full integration S4).
+        const cliproxy = isCliProxyRecord(rec);
+        const models = cliproxy ? dropRouterPrefixedCopies(discovered.models) : discovered.models;
+        const rawModels =
+          cliproxy && discovered.rawModels ? dropRouterPrefixedCopies(discovered.rawModels) : discovered.rawModels;
         if (models.length > 0) {
-          cache.set(rec.id, { models, fetchedAt: stamp });
+          cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: stamp });
           backoff.delete(rec.id);
           changed = true;
+          if (isCliProxyRecord(rec)) {
+            // What is behind the router, from its management API when a key is linked (router plan v2, B-2); a
+            // failed read drops the view, so this router alone declares from its model list until the next pass.
+            const view = await readManagementView(rec.id, opts?.readManagement);
+            setRouterManagementView(rec.id, view);
+            // One Arc account per account behind it that carries a prefix (router full integration, S3).
+            await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
+            // Without it, the router's names for its Claude ids come from its Claude-shaped list (B-4).
+            const claudeListed =
+              view || !discover.claudeNames || !rec.baseUrl
+                ? undefined
+                : await discover.claudeNames({
+                    baseUrl: normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl,
+                    apiKey: resolved?.apiKey, // secret-scan-ok: the resolved client key, passed on, not a literal
+                  });
+            if (claudeListed) {
+              cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), claudeListed, fetchedAt: stamp });
+            }
+          }
         } else if (failure) {
           recordDiscoveryFailure({
             providerId: rec.id,
@@ -481,4 +613,5 @@ export function resetDiscoveryCacheForTests(): void {
   backoff.clear();
   refreshInFlight = null;
   lastRefreshAt = 0;
+  clearRouterManagementViews();
 }

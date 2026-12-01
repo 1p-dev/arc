@@ -34,9 +34,18 @@ describe("webhook endpoints registry (Plan 04, runtime-owned)", () => {
     expect(resolveEndpoint("alerts")?.id).toBe(a.id);
   });
 
-  it("mints a path-as-secret name when none is given", () => {
+  it("mints a path-as-secret name when none is given, with the rn_ prefix for session_notice only", () => {
     const e = createEndpoint({ kind: "one_shot", target: { runId: "r1" }, source: "runtime", oneShot: true });
     expect(e.name.length).toBeGreaterThanOrEqual(20);
+    expect(e.name.startsWith("rn_")).toBe(false);
+
+    const notice = createEndpoint({
+      kind: "session_notice",
+      target: { sessionKey: "agent:main:main" },
+      source: "agent",
+      oneShot: true,
+    });
+    expect(notice.name).toMatch(/^rn_[A-Za-z0-9_-]{22}$/);
   });
 
   it("has no consumer kind: a consumer is a subscription row, and /hooks never served one", () => {

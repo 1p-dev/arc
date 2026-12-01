@@ -48,6 +48,9 @@ export function ModelRow({
   tabStop,
   onFocusItem,
   providerLogo,
+  routerPicks,
+  hideUpstream,
+  muted,
 }: {
   model: ModelChoice;
   facts: ModelRowFacts;
@@ -68,9 +71,15 @@ export function ModelRow({
   onFocusItem: () => void;
   /** Search results span providers: show whose model it is. */
   providerLogo?: { logo?: string; providerId: string; label: string };
+  /** Two of a router's services serve this row: the router picks which account runs it. */
+  routerPicks?: boolean;
+  /** The row is shown in the group of the service its "via" tag names, so the tag is left out. */
+  hideUpstream?: boolean;
+  /** A model the catalogue doesn't know: shown greyer, still selectable (Frank, 30 Nov). */
+  muted?: boolean;
 }) {
   const detailsId = useId();
-  const chips = capabilityChips(model, accountKind);
+  const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream });
   const compactCta = facts.tooSmall && !!onCompact;
   const unusable = facts.disabled;
   const notRoutable = notRoutablePresentation(model.notRoutable);
@@ -99,6 +108,7 @@ export function ModelRow({
   return (
     <div
       data-model-row={facts.fullId}
+      data-unclassified={muted || undefined}
       data-selected={facts.isSelected || undefined}
       data-highlighted={highlighted || undefined}
       className={cn(
@@ -142,7 +152,7 @@ export function ModelRow({
           {providerLogo && (
             <ProviderLogo logo={providerLogo.logo} providerId={providerLogo.providerId} size="sm" title={providerLogo.label} />
           )}
-          <span className={cn("min-w-0 truncate font-medium", unusable && "text-muted-foreground")}>
+          <span className={cn("min-w-0 truncate font-medium", (unusable || muted) && "text-muted-foreground")}>
             {facts.name}
           </span>
           {facts.isSelected && (
@@ -157,7 +167,7 @@ export function ModelRow({
             {facts.spec}
           </span>
         </span>
-        <span className="flex flex-wrap gap-1">
+        <span className={cn("flex flex-wrap gap-1", muted && "opacity-70")}>
           {facts.availability?.chip && (
             <span
               title={facts.availability.chip.title}
@@ -183,7 +193,10 @@ export function ModelRow({
             <span
               key={chip.key}
               title={chip.title}
-              className={cn(CHIP_BASE, chip.tone === "agentic" ? CHIP_AGENTIC : CHIP_NEUTRAL)}
+              className={cn(
+                CHIP_BASE,
+                chip.tone === "agentic" ? CHIP_AGENTIC : chip.tone === "warn" ? CHIP_WARN : CHIP_NEUTRAL,
+              )}
             >
               {chip.tone === "fast" && <Zap className="mr-[3px] h-[11px] w-[11px]" aria-hidden />}
               {chip.label}

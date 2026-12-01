@@ -9,8 +9,55 @@ import type { ProviderAccount } from "@/gateway/jobsApi";
  * nothing it returned is silently dropped.
  */
 
-/** One labelled fact. `mono` draws an identifier in the mono face; `verified` adds the provider's verified tick. */
-export type Fact = { label: string; value: string; mono?: boolean; verified?: boolean };
+/**
+ * One labelled fact. `mono` draws an identifier in the mono face; `verified` adds the provider's verified tick;
+ * `action` puts one small button after the value (the Address fact's Change).
+ */
+export type Fact = {
+  label: string;
+  value: string;
+  mono?: boolean;
+  verified?: boolean;
+  action?: { label: string; ariaLabel?: string; onClick: () => void };
+};
+
+/** A router's address as its account window shows it: set (scheme, host and path) or missing, with how to change it. */
+export type AddressFact = { value?: string; onChange?: () => void };
+
+/**
+ * The Address fact of a router whose address the user sets (CLIProxyAPI): the host and any path prefix, with the
+ * scheme only when it is not https, or "Not set" when the router was saved without one. Change, or Set when missing,
+ * opens the router's own connect card on the same account.
+ */
+export function addressFact(address: AddressFact): Fact {
+  const shown = address.value ? shortAddress(address.value) : undefined;
+  return {
+    label: "Address",
+    value: shown ?? "Not set",
+    ...(shown ? { mono: true } : {}),
+    ...(address.onChange
+      ? {
+          action: {
+            label: shown ? "Change" : "Set",
+            ariaLabel: shown ? "Change the router's address" : "Set the router's address",
+            onClick: address.onChange,
+          },
+        }
+      : {}),
+  };
+}
+
+/** "https://router.example.com/team/v1" -> "router.example.com/team/v1"; an http address keeps its scheme. */
+export function shortAddress(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+    const path = url.pathname.replace(/\/+$/, "");
+    return `${url.protocol === "http:" ? "http://" : ""}${url.host}${path}`;
+  } catch {
+    return undefined;
+  }
+}
 /** A titled card of facts, with the one quiet line under its heading. */
 export type FactGroup = { title: string; description: string; facts: Fact[] };
 export type AccountFacts = { billing: Fact[]; groups: FactGroup[] };
@@ -159,15 +206,26 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
   return { billing, groups };
 }
 
-/** The credential's facts, for an account with no sign-in (an API key, an environment key, a keyless endpoint). */
-export function buildCredentialFacts(credential?: { authType?: string; keyPreview?: string; source?: string }): FactGroup[] {
-  if (!credential) return [];
+/**
+ * The credential's facts, for an account with no sign-in (an API key, an environment key, a keyless endpoint), with
+ * a router's Address after them when it has one to show.
+ */
+export function buildCredentialFacts(
+  credential?: { authType?: string; keyPreview?: string; source?: string },
+  address?: AddressFact,
+): FactGroup[] {
+  if (!credential && !address) return [];
   const facts = kept([
-    credential.authType ? { label: "Auth type", value: credential.authType } : null,
-    credential.keyPreview ? { label: "Key", value: credential.keyPreview, mono: true } : null,
-    credential.source ? { label: "Source", value: credential.source } : null,
+    credential?.authType ? { label: "Auth type", value: credential.authType } : null,
+    credential?.keyPreview ? { label: "Key", value: credential.keyPreview, mono: true } : null,
+    credential?.source ? { label: "Source", value: credential.source } : null,
+    address ? addressFact(address) : null,
   ]);
-  const description = credential.keyPreview ? "The key and where it came from." : "How Player One connects to it.";
+  const description = credential?.keyPreview
+    ? address
+      ? "The key, where it came from and the address it goes to."
+      : "The key and where it came from."
+    : "How Player One connects to it.";
   return facts.length ? [{ title: "Credential", description, facts }] : [];
 }
 

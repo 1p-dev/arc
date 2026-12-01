@@ -19,7 +19,8 @@ vi.mock("../catalog/curated-models.js", async (orig) => ({
   curatedModelsForRole: mocks.curatedModelsForRole,
 }));
 
-const { harnessRunsOnPlan, resolveHarnessModel, resolveHarnessRoute } = await import("./harness-model.js");
+const { harnessRunsOnPlan, resolveHarnessModel, resolveHarnessRoute, resolveHarnessRuleThinking } =
+  await import("./harness-model.js");
 const { resolveRoute, curatedModelsForRole } = mocks;
 
 const ruleRoute = (provider: string, model: string) => ({
@@ -130,6 +131,28 @@ describe("resolveHarnessRoute", () => {
     resolveRoute.mockReturnValue(defaultRoute());
     curatedModelsForRole.mockReturnValue(["openai-codex/fake-codex-default"]);
     expect(resolveHarnessRoute("codex")).toEqual({ model: "openai-codex/fake-codex-default", source: "catalogue" });
+  });
+});
+
+describe("resolveHarnessRuleThinking", () => {
+  beforeEach(() => {
+    resolveRoute.mockReset();
+  });
+
+  it("returns the level for primary and fallback entries in the harness rule", () => {
+    resolveRoute.mockReturnValue({
+      ...ruleRoute("anthropic", "fake-opus"),
+      thinking: { "anthropic/fake-opus": "low", "1p-provider/fake-sonnet": "high" },
+    });
+    expect(resolveHarnessRuleThinking("claude", "anthropic/fake-opus")).toBe("low");
+    expect(resolveHarnessRuleThinking("claude", "1p-provider/fake-sonnet")).toBe("high");
+    expect(resolveHarnessRuleThinking("claude", "1p-provider/no-level")).toBeUndefined();
+  });
+
+  it("returns undefined for non-rule routes or malformed refs", () => {
+    resolveRoute.mockReturnValue({ ...defaultRoute(), thinking: { "anthropic/fake-claude-model": "high" } });
+    expect(resolveHarnessRuleThinking("claude", "anthropic/fake-claude-model")).toBeUndefined();
+    expect(resolveHarnessRuleThinking("claude", "bare-model")).toBeUndefined();
   });
 });
 

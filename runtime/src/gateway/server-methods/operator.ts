@@ -20,7 +20,21 @@ import {
   type OperatorRequestSource,
   type Urgency,
 } from "../../channels/operator/registry.js";
-import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../channels/operator/store.js";
+import {
+  listUnverifiedOperatorChannelRows,
+  readOperatorChannelConfig,
+  writeOperatorChannelConfig,
+} from "../../channels/operator/store.js";
+import {
+  getNotificationChannel,
+  isAcceptedNotificationLevel,
+  isNotificationChannelTestable,
+  mergeOperatorRouting,
+  normalizeNotificationLevel,
+  normalizeNotificationTagFilter,
+  parseFreeFormNotificationTags,
+  validateUrgentReason,
+} from "../../notifications/index.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 /**
@@ -28,7 +42,7 @@ import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
  * box, the one-click nudges, and the Communication settings page.
  *
  * Fourteen methods over the request registry in `channels/operator/registry.ts`
- * and its `operator.json` config store:
+ * and its contact-card-backed config store (`channels/operator/store.ts`):
  *
  *   ask / respondToRequest / cancelRequest       the two-way lifecycle
  *   explainRequest                               "Explain more": not an answer
@@ -116,12 +130,6 @@ function readParams(raw: unknown): Record<string, any> {
   return (raw ?? {}) as Record<string, any>;
 }
 
-const URGENCIES: ReadonlySet<string> = new Set<Urgency>(["critical", "normal", "fyi"]);
-
-function isUrgency(value: unknown): value is Urgency {
-  return typeof value === "string" && URGENCIES.has(value);
-}
-
 /**
  * Who answered, as the request records it. A harness is its key's contact and
  * name, on `via: "mcp"`, whatever the params say: the answer is its word, not
@@ -150,18 +158,51 @@ function resolveAnswerer(
   return { via: params?.via ?? "in-app", from: params?.from };
 }
 
+function safeListUnverifiedOperatorChannelRows() {
+  try {
+    return listUnverifiedOperatorChannelRows();
+  } catch {
+    return [];
+  }
+}
+
 export const operatorHandlers: GatewayRequestHandlers = {
   "operator.ask": async ({ params: raw, respond }) => {
     const params = readParams(raw);
+    if (params?.urgency !== undefined && !isAcceptedNotificationLevel(params.urgency)) {
+      return respond(false, {
+        error: "bad_urgency",
+        message:
+          "urgency must be 'urgent', 'normal', or 'low' (legacy aliases 'critical', 'quiet', 'fyi' are also accepted).",
+      });
+    }
+    const urgency: Urgency = normalizeNotificationLevel(
+      typeof params?.urgency === "string" ? params.urgency : undefined,
+    );
+    const reasonCheck = validateUrgentReason(urgency, params?.reason);
+    if (!reasonCheck.ok) {
+      return respond(false, { error: reasonCheck.error, message: reasonCheck.message });
+    }
+    const parsedTags =
+      params?.tags === undefined
+        ? { ok: true as const, tags: undefined }
+        : Array.isArray(params.tags)
+          ? parseFreeFormNotificationTags(params.tags)
+          : { ok: false as const, error: "invalid_tag_type" };
+    if (!parsedTags.ok) {
+      return respond(false, { error: "invalid_tags", message: `Invalid tags: ${parsedTags.error}` });
+    }
     try {
       const result = await askOperator({
         question: String(params?.question ?? ""),
         context: params?.context,
         source: (params?.source as OperatorRequestSource) ?? { kind: "agent", agentId: "ui" },
-        urgency: params?.urgency as Urgency | undefined,
+        urgency,
+        ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
         timeoutMs: typeof params?.timeoutMs === "number" ? params.timeoutMs : undefined,
         channels: Array.isArray(params?.channels) ? params.channels : undefined,
         ...(Array.isArray(params?.options) ? { options: params.options } : {}),
+        ...(parsedTags.tags && parsedTags.tags.length > 0 ? { tags: parsedTags.tags } : {}),
       });
       respond(true, result);
     } catch (e: any) {
@@ -273,11 +314,19 @@ export const operatorHandlers: GatewayRequestHandlers = {
         message: "after must be { createdAt, id } from a request this method returned.",
       });
     }
+    const parsedTagFilter = normalizeNotificationTagFilter(params?.tags ?? params?.tag);
+    if (!parsedTagFilter.ok) {
+      return respond(false, {
+        error: "invalid_tags",
+        message: "tags must be a tag string or { all?, any?, exclude? }.",
+      });
+    }
     try {
       const requests = listOperatorRequests({
         status: params?.status,
         limit: typeof params?.limit === "number" ? params.limit : undefined,
         ...(after ? { after } : {}),
+        ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
         // The notices the bell still shows (#880); they are closed rows, so no
         // status finds them.
         ...(params?.unreadNotices === true ? { unreadNotices: true } : {}),
@@ -324,9 +373,11 @@ export const operatorHandlers: GatewayRequestHandlers = {
   "operator.getConfig": async ({ respond }) => {
     try {
       const parsed = readOperatorChannelConfig();
+      const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
       respond(true, {
         channels: normaliseChannelTargets(parsed.channels),
         routing: parsed.routing ?? {},
+        ...(unverifiedChannels.length > 0 ? { unverifiedChannels } : {}),
       });
     } catch (e: any) {
       respond(false, { error: "get_config_failed", message: e?.message ?? String(e) });
@@ -361,18 +412,18 @@ export const operatorHandlers: GatewayRequestHandlers = {
         }
       }
 
-      const mergedRouting: Record<string, string[]> = { ...existing.routing } as Record<string, string[]>;
-      if (params?.routing && typeof params.routing === "object") {
-        for (const [k, v] of Object.entries(params.routing)) {
-          if (Array.isArray(v)) {
-            mergedRouting[k] = v as string[];
-          }
-        }
-      }
+      const mergedRouting = mergeOperatorRouting(
+        existing.routing,
+        params?.routing && typeof params.routing === "object" ? (params.routing as Record<string, unknown>) : undefined,
+      );
 
       const next = { channels: mergedChannels, routing: mergedRouting };
       await writeOperatorChannelConfig(next);
-      respond(true, next);
+      const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
+      respond(true, {
+        ...next,
+        ...(unverifiedChannels.length > 0 ? { unverifiedChannels } : {}),
+      });
     } catch (e: any) {
       respond(false, { error: "set_config_failed", message: e?.message ?? String(e) });
     }
@@ -388,14 +439,23 @@ export const operatorHandlers: GatewayRequestHandlers = {
       if (!channel) {
         return respond(false, { error: "missing_param", message: "channel is required" });
       }
+      if (getNotificationChannel(channel) && !isNotificationChannelTestable(channel)) {
+        return respond(true, {
+          ok: false,
+          notified: [],
+          failed: [{ channel, error: "not_testable" }],
+          error: "not_testable",
+        });
+      }
 
       const ts = new Date().toISOString();
       const { notifiedChannels, failedChannels } = await notifyOperator({
         message: `Test notification from Communication page at ${ts}`,
         source: { kind: "agent", agentId: "ui" },
-        urgency: "fyi",
+        urgency: "low",
         channels: [channel],
-        reason: "test_send",
+        cancelReason: "test_send",
+        kind: "test",
         // Testing another channel mirrors to in-app as every send does, and
         // that copy is no news for the bell; testing in-app, the bell is the
         // thing being tested.
@@ -424,11 +484,17 @@ export const operatorHandlers: GatewayRequestHandlers = {
       if (!message) {
         return respond(false, { error: "missing_param", message: "message is required" });
       }
-      const urgency: Urgency = isUrgency(params?.urgency) ? params.urgency : "normal";
+      const urgency: Urgency = normalizeNotificationLevel(
+        typeof params?.urgency === "string" ? params.urgency : undefined,
+      );
+      const reasonCheck = validateUrgentReason(urgency, params?.reason);
+      if (!reasonCheck.ok) {
+        return respond(false, { error: reasonCheck.error, message: reasonCheck.message });
+      }
       const identity = resolveCallerIdentity(client);
       if (identity.kind === "api-key") {
         // Check workspace:// links against the API-key caller's own access (no agent/project principal).
-        const wsCheck = await checkOperatorTextWorkspaceLinksAccess([message], {});
+        const wsCheck = await checkOperatorTextWorkspaceLinksAccess([message, reasonCheck.reason], {});
         if (!wsCheck.ok) {
           return respond(false, { error: "workspace_access_denied", message: wsCheck.message });
         }
@@ -437,7 +503,12 @@ export const operatorHandlers: GatewayRequestHandlers = {
         identity.kind === "api-key"
           ? { kind: "harness", contactId: identity.caller.contactId, displayName: identity.caller.displayName }
           : { kind: "agent", agentId: "ui" };
-      const { requestId, notifiedChannels, failedChannels } = await notifyOperator({ message, source, urgency });
+      const { requestId, notifiedChannels, failedChannels } = await notifyOperator({
+        message,
+        source,
+        urgency,
+        ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
+      });
       respond(true, {
         requestId,
         notified: notifiedChannels.length > 0,

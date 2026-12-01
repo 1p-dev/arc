@@ -7,8 +7,10 @@
  */
 import type { GatewayClient } from "../src/gateway/client";
 import type { ResponseFrame } from "../src/gateway/types";
+import liveRouterAnswer from "../src/test/fixtures/cliproxy-models-list-2026-11-30.json";
 
 const EFFORT_BAR = { levels: ["low", "medium", "high", "xhigh"], native: "high", default: "high", toggles: { fast: true } };
+const EFFORT_ASTRA = { levels: ["low", "medium", "high", "xhigh", "max"], native: "medium", default: "high", toggles: { fast: true } };
 const EFFORT_SWITCH = { levels: ["off", "high"], native: "off", default: "high" };
 
 function row(provider: string, id: string, name: string, extra: Record<string, unknown> = {}) {
@@ -33,9 +35,27 @@ export const MODELS = [
   row("anthropic", "claude-fable-5-2", "Claude Fable 5.2", { tagline: "Top-tier Claude for demanding reasoning and long-horizon agentic work", releasedAt: "2026-09-10" }),
   row("anthropic", "claude-haiku-5", "Claude Haiku 5", { tagline: "The quick, light tier", releasedAt: "2026-07-01", effort: EFFORT_SWITCH }),
   row("anthropic", "claude-opus-5-5", "Claude Opus 5.5", { tagline: "Claude Opus for long-running agentic coding and knowledge work", releasedAt: "2026-06-10" }),
+  row("openai", "gpt-6.2-astra", "GPT-6.2 Astra", { tagline: "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price", effort: EFFORT_ASTRA, releasedAt: "2026-11-17" }),
   row("openai-codex", "gpt-6-sol", "GPT-6 Sol", { tagline: "OpenAI's flagship, on your ChatGPT plan", recommended: true }),
   row("openai-codex", "gpt-6-mini", "GPT-6 Mini", { tagline: "Cheaper and quicker", effort: EFFORT_SWITCH, releasedAt: "2026-08-10" }),
   row("ollama", "nemotron-3-super", "Nemotron 3 Super", { tagline: "Runs on your own server", contextWindow: 262_144, capabilities: { agentic: "limited" }, effort: EFFORT_SWITCH, releasedAt: "2026-06-01" }),
+];
+
+/**
+ * `?router=1`: a CLIProxyAPI router as models.list sends it, a sample answer (src/test/fixtures/, with its `routers` block), every row connected, beside
+ * Arc's own direct Antigravity sign-in, so the router's Antigravity group and the direct one show apart.
+ */
+const LIVE_ROUTER = liveRouterAnswer as { models: Record<string, unknown>[]; routers: unknown[] };
+export const ROUTER_MODELS = [
+  ...LIVE_ROUTER.models.map((m) => ({ ...m, connected: true })),
+  row("google-antigravity", "claude-opus-5-5", "Claude Opus 5.5", { tagline: "On your own Antigravity sign-in", releasedAt: "2026-06-10" }),
+];
+export const ROUTERS = LIVE_ROUTER.routers;
+
+/** `?router=1` also lists a provider the catalogue has no rows for, so a group of only unknown models can be shot. */
+export const UNKNOWN_ONLY_MODELS = [
+  row("lan-box", "local-coder-7b", "local-coder-7b", { capabilities: undefined, contextWindow: undefined, reasoning: false, releasedAt: undefined }),
+  row("lan-box", "local-chat-3b", "local-chat-3b", { capabilities: undefined, contextWindow: undefined, reasoning: false, releasedAt: undefined }),
 ];
 
 /**
@@ -66,7 +86,9 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
   const [provider, model] = routed.split("/");
   gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
-    if (method === "models.list") return reply(method, { models: MODELS });
+    if (method === "models.list") {
+      return reply(method, query.get("router") === "1" ? { models: [...MODELS, ...ROUTER_MODELS, ...UNKNOWN_ONLY_MODELS], routers: ROUTERS } : { models: MODELS });
+    }
     if (method === "models.get") {
       const found = MODELS.find((m) => m.provider === params.provider && m.id === params.id);
       return reply(method, { model: found ?? null });

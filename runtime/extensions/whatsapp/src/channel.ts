@@ -98,6 +98,7 @@ export const whatsappPlugin: ChannelPlugin<ResolvedWhatsAppAccount> = createChat
     },
     messaging: {
       normalizeTarget: normalizeWhatsAppMessagingTarget,
+      notificationAddressFields: [{ key: "phone", label: "Phone number", placeholder: "+15551234567" }],
       resolveOutboundSessionRoute: (params) => resolveWhatsAppOutboundSessionRoute(params),
       parseExplicitTarget: ({ raw }) => parseWhatsAppExplicitTarget(raw),
       inferTargetChatType: ({ to }) => parseWhatsAppExplicitTarget(to)?.chatType,

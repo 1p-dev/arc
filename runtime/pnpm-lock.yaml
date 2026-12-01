@@ -436,6 +436,8 @@ importers:
 
   extensions/google: {}
 
+  extensions/google-antigravity: {}
+
   extensions/googlechat:
     dependencies:
       google-auth-library:

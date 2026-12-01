@@ -1,4 +1,5 @@
 import type { PlayerOneConfig } from "../config/config.js";
+import { NOTIFY_URL_ENV_PATTERN, RUN_NOTICE_ENDPOINT_PREFIX, RUN_NOTICE_URL_PATTERN } from "../run-notice/redact.js";
 import { compileConfigRegex } from "../security/config-regex.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { resolveNodeRequireFromMeta } from "./node-require.js";
@@ -17,6 +18,8 @@ const DEFAULT_REDACT_KEEP_END = 4;
 const CONTEXT_REDACT_PATTERNS: string[] = [
   // ENV-style assignments.
   String.raw`\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)\b\s*[=:]\s*(["']?)([^\s"'\\]+)\1`,
+  // Runner-notice callback URL assignments (narrow: only the two runner env vars).
+  NOTIFY_URL_ENV_PATTERN,
   // JSON fields.
   String.raw`"(?:apiKey|token|secret|password|passwd|accessToken|refreshToken)"\s*:\s*"([^"]+)"`,
   // CLI flags.
@@ -66,6 +69,8 @@ export const TOKEN_SHAPE_PATTERNS: readonly string[] = [
   // bootstrap tokens, and the one credential a signed-in Sidekick keeps.
   String.raw`\b(crk_[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(fold_[A-Za-z0-9_-]{8,})\b`,
+  // One-use `run_notice` callback URLs (narrow: only `/webhooks/rn_...`, never generic `/webhooks/`).
+  RUN_NOTICE_URL_PATTERN,
   // Resend, whose keys the exec approval cards asked for by name.
   String.raw`\b(re_[A-Za-z0-9_-]{16,})\b`,
   // A JWT: `eyJ` is the base64url of `{"`, so the header gives the shape away.
@@ -173,13 +178,19 @@ function redactMatch(match: string, groups: string[], fullMask = false): string 
     return fullMask ? FULL_MASK : redactPemBlock(match);
   }
   const token = groups.filter((value) => typeof value === "string" && value.length > 0).at(-1) ?? match;
-  if (fullMask ? token === FULL_MASK : isMaskedToken(token)) {
+  // One-use runner-notice callback credentials carry no operator-identifiable prefix:
+  // mask them completely so no prefix/suffix entropy survives in transcripts or logs.
+  const forceFullMask =
+    fullMask ||
+    (match.toLowerCase().startsWith("/webhooks/") && token.toLowerCase().startsWith(RUN_NOTICE_ENDPOINT_PREFIX)) ||
+    /^(?:RUN_ON|LOCK)_NOTIFY_URL\b/i.test(match);
+  if (forceFullMask ? token === FULL_MASK : isMaskedToken(token)) {
     return match;
   }
   if (isSessionKeyValue(token)) {
     return match;
   }
-  const masked = fullMask ? FULL_MASK : maskToken(token);
+  const masked = forceFullMask ? FULL_MASK : maskToken(token);
   if (token === match) {
     return masked;
   }

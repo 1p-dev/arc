@@ -13,6 +13,7 @@ import {
   resolveSessionTranscriptPathInDir,
 } from "../config/sessions.js";
 import { jsonUtf8Bytes } from "../infra/json-utf8-bytes.js";
+import { redactRunNoticeMessage } from "../run-notice/redact.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { hasInterSessionUserProvenance, normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
@@ -451,7 +452,7 @@ export function readSessionMessages(sessionId: string, storePath: string | undef
       // ignore bad lines
     }
   }
-  return st.messages;
+  return st.messages.map(redactRunNoticeMessage);
 }
 
 /**
@@ -490,7 +491,7 @@ export async function readSessionMessagesAsync(
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
-  return st.messages;
+  return st.messages.map(redactRunNoticeMessage);
 }
 
 export function resolveSessionTranscriptCandidates(

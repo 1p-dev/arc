@@ -974,3 +974,109 @@ describe("sessions_history on ACP coding-harness child sessions", () => {
     });
   });
 });
+
+describe("sessions_history run_notice callback URL redaction", () => {
+  const syntheticRnToken = "rn_HistorySynth0123456789ab"; // secret-scan-ok: synthetic fixture
+  const syntheticRnUrl = `https://arc.example.com/webhooks/${syntheticRnToken}`;
+  const syntheticLegacyToken = "LegacyHistorySynth01234567"; // secret-scan-ok: synthetic fixture
+  const syntheticLegacyUrl = `https://arc.example.com/webhooks/${syntheticLegacyToken}`;
+  const telephonyUrl = "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa";
+  const namedHookUrl = "https://gw.example/webhooks/alerts";
+  const expiresAt = "2026-11-30T14:00:00.000Z";
+
+  const historyMessages = [
+    {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "call-rn-1",
+          name: "run_notice",
+          arguments: {},
+        },
+        {
+          type: "toolCall",
+          id: "call-exec-1",
+          name: "exec",
+          arguments: { command: `RUN_ON_NOTIFY_URL=${syntheticRnUrl} bash scripts/runners/run-on.sh` },
+        },
+      ],
+      __playerOne: { id: "entry-1", seq: 1, ts: 1001, turnNo: 1 },
+    },
+    {
+      role: "toolResult",
+      toolCallId: "call-rn-1",
+      toolName: "run_notice",
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            {
+              status: "ok",
+              url: syntheticLegacyUrl,
+              expiresAt,
+              message:
+                "Give the URL to the run in its environment only. When it posts, its result reaches this chat as a notice.",
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+      __playerOne: { id: "entry-2", seq: 2, ts: 1002, turnNo: 1 },
+    },
+    {
+      role: "toolResult",
+      toolCallId: "call-harness-rn",
+      toolName: "harness_tool",
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            {
+              status: "ok",
+              url: syntheticRnUrl,
+              expiresAt,
+              message:
+                "Give the URL to the run in its environment only. When it posts, its result reaches this chat as a notice.",
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+      __playerOne: { id: "entry-3", seq: 3, ts: 1003, turnNo: 1 },
+    },
+    {
+      role: "toolResult",
+      toolCallId: "call-wh-1",
+      toolName: "webhook_create",
+      content: [{ type: "text", text: JSON.stringify({ ok: true, telephonyUrl, namedHookUrl }) }],
+      __playerOne: { id: "entry-4", seq: 4, ts: 1004, turnNo: 1 },
+    },
+  ];
+
+  it.each(["chat", "summary", "json"] as const)(
+    "redacts run_notice callback URLs and NOTIFY_URL arguments in %s format while keeping legitimate webhooks intact",
+    async (format) => {
+      const tool = historyTool({ found: true, messages: historyMessages });
+      const result = await tool.execute(`call-${format}`, {
+        sessionKey: "main",
+        includeTools: true,
+        format,
+      });
+      const text = result.content.find((block) => block.type === "text")?.text ?? "";
+      const payload = parseResult(result as never);
+      const serialized = `${text}\n${JSON.stringify(payload)}`;
+
+      expect(serialized).not.toContain(syntheticRnToken);
+      expect(serialized).not.toContain(syntheticLegacyToken);
+      expect(serialized).toContain("[run_notice callback URL redacted]");
+      expect(serialized).toContain(expiresAt);
+      expect(payload.contentRedacted).toBe(true);
+      // Legitimate telephony and named webhook URLs remain readable.
+      expect(serialized).toContain(telephonyUrl);
+      expect(serialized).toContain(namedHookUrl);
+    },
+  );
+});

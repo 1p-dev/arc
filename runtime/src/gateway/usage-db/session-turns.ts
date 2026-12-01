@@ -1,3 +1,4 @@
+import { isCliProxyRouterTrace } from "../../agents/providers/cliproxy-trace.js";
 import { normalizeUsage, type UsageLike } from "../../agents/usage.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { recordUsageEvent } from "./store.js";
@@ -23,6 +24,8 @@ type TranscriptMessage = {
   usage?: unknown;
   content?: unknown;
   timestamp?: unknown;
+  routerTrace?: unknown;
+  provider?: unknown;
 };
 
 function readCostTotal(usage: unknown): number {
@@ -132,6 +135,13 @@ export function recordSessionTurn(input: SessionTurnInput): boolean {
     tokens: { input: input_, output, cacheRead, cacheWrite, costUsd },
     toolCalls: countToolCalls(typed.content),
     eventKey: `turn:${messageId}`,
+    // Which router account served it (plan B-5c). The transcript is JSON from
+    // disk, so the shape is checked again here and anything else is dropped.
+    routerTrace: isCliProxyRouterTrace(typed.routerTrace)
+      ? { authIndex: typed.routerTrace.authIndex, requestId: typed.routerTrace.requestId }
+      : undefined,
+    // The router the trace's auth index belongs to: an auth index is only unique within one router.
+    ...(typeof typed.provider === "string" && typed.provider.trim() ? { routerProvider: typed.provider } : {}),
     now: input.now ?? readTimestamp(typed.timestamp),
   });
 }

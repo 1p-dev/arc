@@ -6,6 +6,7 @@ import type { UsageProviderId } from "../../infra/provider-usage.types.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
 import { resolveApiKeyForProfile } from "../auth-profiles/oauth.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { getRouterDerivedAccounts } from "../providers/router-management-view.js";
 import type { UsageProvider } from "./types.js";
 
 /**
@@ -50,7 +51,7 @@ const instances = new Map<UsageProviderId, UsageProvider>();
 const accountInstances = new Map<string, UsageProvider>();
 
 function resolveCooldownMeterId(providerType: string, config?: PlayerOneConfig): UsageProviderId | undefined {
-  const usageId = resolveUsageProviderId(providerType);
+  const usageId = resolveUsageProviderId(providerType, config ? { config } : undefined);
   if (!usageId) {
     return undefined;
   }
@@ -137,11 +138,17 @@ function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams
     } catch {
       token = "";
     }
+    // A stored key of an `authMode: "api-key"` provider is the same account the usage reads stamp as `"api_key"`
+    // (B-5b), under the same orchestrator key: say so, so a failed read here reads as a key's problem there too.
+    const keyAccount =
+      (cred?.type === "api_key" || cred?.type === "token") &&
+      resolveProviderUsageMetadataFromManifests({ provider: usageId, config: params.cfg })?.authMode === "api-key";
     const auth: ProviderAuth = {
       provider: usageId,
       token,
       accountId,
       profileId: params.profileId,
+      ...(keyAccount ? { credentialType: "api_key" as const } : {}),
     };
     const load = loaderOverride ?? loadProviderUsageSummary;
     return load({
@@ -165,6 +172,10 @@ export function resolveAccountUsageProvider(params: AccountUsageParams): UsagePr
   if (accountResolverOverride) {
     return accountResolverOverride(params);
   }
+  const derived = derivedRouterAccountUsageProvider(params);
+  if (derived) {
+    return derived;
+  }
   const usageId = resolveCooldownMeterId(params.provider, params.cfg);
   if (!usageId) {
     return null;
@@ -177,6 +188,52 @@ export function resolveAccountUsageProvider(params: AccountUsageParams): UsagePr
   let instance = accountInstances.get(key);
   if (!instance) {
     instance = createUsageProvider(usageId, accountUsageLoader(usageId, params));
+    accountInstances.set(key, instance);
+  }
+  return instance;
+}
+
+/**
+ * An account derived from an account behind a router (full-integration plan S2) is one upstream account, so its own
+ * limits bench it: its meter is the router's one read (with the router's management key, as the router's tile reads
+ * it), projected onto this account. The router's own pooled account stays without a meter (`cooldownMeter: false`).
+ */
+function derivedRouterAccountUsageProvider(params: AccountUsageParams): UsageProvider | null {
+  const account = getRouterDerivedAccounts(params.provider, { storedProfiles: params.store.profiles }).find(
+    (entry) => entry.profileId === params.profileId,
+  );
+  const usageId = resolveUsageProviderId(params.provider, params.cfg ? { config: params.cfg } : undefined);
+  if (!account || !usageId) {
+    return null;
+  }
+  const key = `${usageId}:${params.profileId}`;
+  let instance = accountInstances.get(key);
+  if (!instance) {
+    const profileId = params.profileId;
+    instance = {
+      async getUsageNow(now, options) {
+        try {
+          const load = loaderOverride ?? loadProviderUsageSummary;
+          const summary = await load({
+            providers: [usageId],
+            now,
+            ...(options?.force ? { force: true } : {}),
+            config: params.cfg,
+            agentDir: params.agentDir,
+          });
+          const snapshot = summary.providers.find((entry) => entry.profileId === profileId) ?? null;
+          // Only a fresh, clean read may prove capacity (which stops the burst path in `evaluate.ts`); a held,
+          // stale or failed router read is no reading at all.
+          if (!snapshot || snapshot.stale === true || snapshot.refreshIssue || snapshot.error) {
+            return null;
+          }
+          return snapshot;
+        } catch {
+          // Fail-open, as every meter: an unreadable router never cools a derived account down.
+          return null;
+        }
+      },
+    };
     accountInstances.set(key, instance);
   }
   return instance;

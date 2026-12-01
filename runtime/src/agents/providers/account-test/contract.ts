@@ -1,4 +1,5 @@
 import type { ProviderIssue } from "../../../shared/provider-issue.js";
+import type { RouterCapabilityReport } from "../router-provider.types.js";
 
 /**
  * The account test contract: every provider says how one of its accounts is
@@ -91,6 +92,10 @@ export type AccountTestResult = {
   model?: string;
   /** A chat test's failure as the Accounts page presents provider failures. */
   issue?: ProviderIssue;
+  /** Live router capability probe report when the provider exposes `probeRouterCapabilities`. */
+  routerCapabilities?: RouterCapabilityReport;
+  /** Plain-language notices describing any degraded or dropped router capabilities. */
+  notices?: string[];
 };
 
 /** The deadline of one test: an interactive button says "timed out" in seconds. */

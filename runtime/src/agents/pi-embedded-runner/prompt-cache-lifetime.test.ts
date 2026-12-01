@@ -208,4 +208,41 @@ describe("resolvePromptCacheLifetime", () => {
     expect(uncurated("openai", "gpt-6-sol", "openai-completions")).toBe("unknown");
     expect(uncurated("anthropic", "claude-opus-5-5", "openai-completions")).toBe("unknown");
   });
+
+  describe("custom anthropic-messages endpoints serving curated Anthropic models (interim)", () => {
+    it("reports the proven default five-minute lifetime, not an unproven one-hour TTL", () => {
+      expect(uncurated("1p-provider", "claude-sonnet-5-5", "anthropic-messages")).toBe(5 * MINUTE);
+      expect(uncurated("custom-router", "claude-opus-5-5", "anthropic-messages")).toBe(5 * MINUTE);
+    });
+
+    it("honors explicit cacheRetention / cacheControlTtl overrides (none -> unknown; short/5m/long/1h -> 5m)", () => {
+      expect(uncurated("1p-provider", "claude-sonnet-5-5", "anthropic-messages", { cacheRetention: "none" })).toBe(
+        "unknown",
+      );
+      expect(
+        uncurated("1p-provider", "claude-sonnet-5-5", "anthropic-messages", {
+          cacheRetention: "none",
+          cacheControlTtl: "1h",
+        }),
+      ).toBe("unknown");
+      expect(uncurated("1p-provider", "claude-sonnet-5-5", "anthropic-messages", { cacheRetention: "short" })).toBe(
+        5 * MINUTE,
+      );
+      expect(uncurated("1p-provider", "claude-sonnet-5-5", "anthropic-messages", { cacheControlTtl: "5m" })).toBe(
+        5 * MINUTE,
+      );
+      expect(uncurated("1p-provider", "claude-sonnet-5-5", "anthropic-messages", { cacheRetention: "long" })).toBe(
+        5 * MINUTE,
+      );
+      expect(uncurated("1p-provider", "claude-sonnet-5-5", "anthropic-messages", { cacheControlTtl: "1h" })).toBe(
+        5 * MINUTE,
+      );
+    });
+
+    it("still answers unknown for curated non-Anthropic providers, non-Anthropic model ids, or non-anthropic-messages transports", () => {
+      expect(uncurated("opencode", "claude-opus-5-5", "anthropic-messages")).toBe("unknown");
+      expect(uncurated("1p-provider", "claude-sonnet-5-5", "openai-completions")).toBe("unknown");
+      expect(uncurated("1p-provider", "custom-non-claude-model", "anthropic-messages")).toBe("unknown");
+    });
+  });
 });

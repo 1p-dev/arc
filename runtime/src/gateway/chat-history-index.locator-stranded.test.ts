@@ -1,14 +1,15 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   getSessionLocatorCatchupStats,
+  LOCATOR_ORPHAN_RECLAIM_REST_MS_FOR_TESTS,
   readHistoryPage,
   resetSessionLocatorCatchupRuntimeForTests,
-  runSessionLocatorCatchupSliceForTests,
-  runSessionLocatorOrphanReclaimSliceForTests,
+  runSessionLocatorCatchupSlice,
+  reclaimOrphanLocatorRows,
 } from "./chat-history-index.js";
 import { resetCompactionReportsStoreForTest } from "./compaction-reports-store.js";
 
@@ -40,6 +41,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   resetSessionLocatorCatchupRuntimeForTests();
   resetCompactionReportsStoreForTest();
   closePlayerOneDb();
@@ -161,7 +163,7 @@ describe("locator pickers reach every schema version the worker can terminate", 
       state: "unindexed",
     });
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({
+    expect(runSessionLocatorCatchupSlice()).toEqual({
       status: "ready",
       sessionKey: "agent:main:aa:v7-session",
       cursorSeq: 12,
@@ -171,7 +173,24 @@ describe("locator pickers reach every schema version the worker can terminate", 
 
     // ...and never again. A picker that kept returning it would hold the worker
     // at the base cadence for ever, which is what #679 removed.
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "idle" });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "idle" });
+  });
+
+  it("picks indexing rows first, then unindexed, then failed ones past their retry", () => {
+    // The persisted pick runs one indexed query per state; this pins the order
+    // the single query it replaced gave.
+    for (const [name, state] of [
+      ["failed-session", "failed"],
+      ["unindexed-session", "unindexed"],
+      ["indexing-session", "indexing"],
+    ] as const) {
+      seedSessionAtSchema({ sessionId: name, sessionKey: `agent:main:aa:${name}`, count: 4, schemaVersion: 7, state });
+    }
+
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({ sessionKey: "agent:main:aa:indexing-session" });
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({ sessionKey: "agent:main:aa:unindexed-session" });
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({ sessionKey: "agent:main:aa:failed-session" });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "idle" });
   });
 
   it("still promotes a v6 session, offsets and header together", () => {
@@ -185,7 +204,7 @@ describe("locator pickers reach every schema version the worker can terminate", 
       state: "unindexed",
     });
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({
+    expect(runSessionLocatorCatchupSlice()).toEqual({
       status: "ready",
       sessionKey: "agent:main:aa:v6-session",
       cursorSeq: 12,
@@ -199,7 +218,7 @@ describe("locator pickers reach every schema version the worker can terminate", 
         .prepare(`SELECT entryId, turnNo FROM chat_history_offsets WHERE sessionId = ? AND seq = 11`)
         .get("v6-session"),
     ).toEqual({ entryId: "entry-11", turnNo: 6 });
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "idle" });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "idle" });
   });
 
   it("terminates a session older than the promotion window as stale", () => {
@@ -214,12 +233,12 @@ describe("locator pickers reach every schema version the worker can terminate", 
       state: "unindexed",
     });
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({
+    expect(runSessionLocatorCatchupSlice()).toEqual({
       status: "stale",
       sessionKey: "agent:main:aa:v5-session",
     });
     expect(locatorRow("agent:main:aa:v5-session")).toEqual({ state: "stale", cursorSeq: 0 });
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "idle" });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "idle" });
   });
 
   it("leaves a cold v7 session alone", () => {
@@ -238,7 +257,7 @@ describe("locator pickers reach every schema version the worker can terminate", 
       .prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`)
       .run("agent:main:aa:cold-session");
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "idle" });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "idle" });
     expect(locatorRow("agent:main:aa:cold-session")).toBeUndefined();
   });
 });
@@ -247,13 +266,13 @@ describe("orphan locator rows are reclaimed", () => {
   it("reclaims a row whose session is gone, once", () => {
     seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "reclaimed", rows: 1 });
     expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
     expect(getSessionLocatorCatchupStats().orphansReclaimed).toBe(1);
 
     // Reclaiming is terminal, so the worker goes idle and #679's backoff can
     // engage. A sweep that kept reporting work would pin it at one tick a second.
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "idle" });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "idle" });
   });
 
   it("never takes a title-mirror cursor, which has no session row by design", () => {
@@ -271,7 +290,7 @@ describe("orphan locator rows are reclaimed", () => {
     // is the guard working rather than the sweep failing to run.
     seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "reclaimed", rows: 1 });
     expect(locatorRow("__title_mirror__:passthrough")).toEqual({ state: "ready", cursorSeq: 43030 });
     expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
   });
@@ -288,7 +307,7 @@ describe("orphan locator rows are reclaimed", () => {
     });
     seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "reclaimed", rows: 1 });
     expect(locatorRow("agent:main:aa:pruning-session")).toEqual({ state: null, cursorSeq: 0 });
     expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
   });
@@ -300,7 +319,7 @@ describe("orphan locator rows are reclaimed", () => {
     seedOrphanRow({ sessionKey: "agent:main:aa:just-opened", updatedAt: new Date().toISOString() });
     seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "reclaimed", rows: 1 });
     expect(locatorRow("agent:main:aa:just-opened")).toMatchObject({ state: "unindexed" });
     expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
   });
@@ -310,11 +329,36 @@ describe("orphan locator rows are reclaimed", () => {
       seedOrphanRow({ sessionKey: `agent:main:aa:gone-${String(index).padStart(2, "0")}` });
     }
 
-    expect(runSessionLocatorOrphanReclaimSliceForTests()).toBe(16);
+    expect(reclaimOrphanLocatorRows()).toBe(16);
     expect(locatorRowCount()).toBe(4);
-    expect(runSessionLocatorOrphanReclaimSliceForTests()).toBe(4);
+    expect(reclaimOrphanLocatorRows()).toBe(4);
     expect(locatorRowCount()).toBe(0);
-    expect(runSessionLocatorOrphanReclaimSliceForTests()).toBe(0);
+    expect(reclaimOrphanLocatorRows()).toBe(0);
+  });
+
+  it("drains while it finds full batches, then rests instead of scanning on every idle pick", () => {
+    // The reclaim walks every locator row in key order until it has a batch,
+    // so a pass that finds few reads the whole table: on mai, 10k rows on every
+    // idle pick, ~1.2% of a core. It now runs once per rest after a short pass.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
+    for (let index = 0; index < 20; index += 1) {
+      seedOrphanRow({ sessionKey: `agent:main:aa:gone-${String(index).padStart(2, "0")}` });
+    }
+
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "reclaimed", rows: 16 });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "reclaimed", rows: 4 });
+
+    // A new orphan waits for the rest: these idle picks do not touch the table.
+    seedOrphanRow({ sessionKey: "agent:main:aa:gone-late" });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "idle" });
+    vi.setSystemTime(Date.now() + LOCATOR_ORPHAN_RECLAIM_REST_MS_FOR_TESTS - 1_000);
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "idle" });
+    expect(locatorRow("agent:main:aa:gone-late")).toMatchObject({ state: "unindexed" });
+
+    vi.setSystemTime(Date.now() + 2_000);
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(locatorRow("agent:main:aa:gone-late")).toBeUndefined();
   });
 
   it("does not starve a real candidate: indexing comes before reclaiming", () => {
@@ -327,13 +371,13 @@ describe("orphan locator rows are reclaimed", () => {
       state: "unindexed",
     });
 
-    expect(runSessionLocatorCatchupSliceForTests()).toMatchObject({
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({
       status: "ready",
       sessionKey: "agent:main:aa:v6-session",
     });
     expect(locatorRow("agent:main:aa:gone-session")).toMatchObject({ state: "unindexed" });
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "reclaimed", rows: 1 });
     expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
   });
 
@@ -353,7 +397,7 @@ describe("orphan locator rows are reclaimed", () => {
     seedOrphanRow({ sessionKey: "agent:main:aa:never-ran" });
     seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "reclaimed", rows: 1 });
     expect(locatorRow("agent:main:aa:never-ran")).toMatchObject({ state: "unindexed" });
     expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
   });

@@ -13,7 +13,8 @@
       "context": "I recommend Ship: the tests pass. With no answer I hold the release.",
       "options": ["Ship", "Hold"],
       "recommendation": "Ship",
-      "urgency": "critical",
+      "urgency": "urgent",
+      "reason": "Release window closes in 30 minutes.",
       "since": 1795514460000,
       "deadline": 1795600860000,
       "explainRequestedAt": 1795514580000

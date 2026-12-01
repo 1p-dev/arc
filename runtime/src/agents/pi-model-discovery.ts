@@ -3,21 +3,66 @@ import path from "node:path";
 import type { Api, Credential, CredentialInfo, CredentialStore, Provider } from "@earendil-works/pi-ai";
 import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
-import { curatedProviderApi, isCuratedProvider } from "../catalog/curated-models.js";
+import {
+  curatedCanonicalContextWindowMatch,
+  curatedProviderApi,
+  curatedRowIdForSpelling,
+  curatedRowsForProvider,
+  isCuratedProvider,
+  type CuratedModel,
+} from "../catalog/curated-models.js";
 import {
   isHandWiredCuratedProvider,
   registerCuratedProviders,
   type CuratedRegistryProvider,
 } from "../catalog/register-curated-providers.js";
+import type { ModelApi, ModelDefinitionConfig } from "../config/types.models.js";
+import {
+  describeProviderRouterUpstreams,
+  enrichProviderDiscoveredModels,
+  resolveProviderWireBaseUrls,
+} from "../plugins/provider-runtime.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
 import { loadPiNativeRuntimeProviders, loadPiRadiusProviderFactory } from "./pi-native-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
-import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
+import {
+  getDiscoveredClaudeListedNames,
+  getDiscoveredModels,
+  getDiscoveredRawModels,
+  maybeRefreshProviderDiscovery,
+} from "./providers/discovery-cache.js";
 import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
 import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
+import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
+import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import { getRouterManagementView } from "./providers/router-management-view.js";
+import { splitCanonicalRef } from "./providers/router-model-map.js";
+import {
+  buildRouterEffortDefinitions,
+  buildRouterModelNames,
+  checkRouterListedNames,
+  uniqueRouterRowNames,
+} from "./providers/router-model-names.js";
+import {
+  filterSameOriginWireBaseUrls,
+  getOwnWireBaseUrl,
+  isSupportedModelApi,
+  resolveSameOriginUrl,
+} from "./providers/router-origin-guard.js";
+import type { DiscoveredRouterModelRaw, EnrichedRouterModel } from "./providers/router-provider.types.js";
+import {
+  clearRouterUpstreams,
+  makerCompanyOfCanonicalRef,
+  makerCompanyOfOwnedBy,
+  sanitizeRouterUpstreams,
+  setRouterUpstreams,
+  upstreamIdsForModel,
+  upstreamTagForModel,
+} from "./providers/router-upstreams.js";
+import { isCredentialKey } from "./providers/schema.js";
 import { readProviders } from "./providers/store.js";
 import { registerTestHarnessProvider } from "./test-harness/registry.js";
 
@@ -288,6 +333,262 @@ type DiscoveredProviderConfigInput = Parameters<ModelRegistry["registerProvider"
  * how they resolve via registry.find(). Sync (reads the
  * cache + store, no network); a background refresh is kicked separately. Fail-open.
  */
+const DISCOVERED_FALLBACK_CONTEXT_WINDOW = 128_000;
+const DISCOVERED_FALLBACK_OUTPUT_LIMIT = 8_192;
+const ZERO_DISCOVERED_COST: ModelDefinitionConfig["cost"] = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+};
+
+const FORBIDDEN_ENRICHED_HEADER_NAMES = new Set([
+  "host",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+  "upgrade",
+  "te",
+  "trailer",
+  "cookie",
+  "set-cookie",
+  "origin",
+  "referer",
+  "x-forwarded-host",
+  "x-forwarded-for",
+  "forwarded",
+]);
+
+function isPositiveFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function normalizeDiscoveredCost(cost: unknown): ModelDefinitionConfig["cost"] | undefined {
+  if (!cost || typeof cost !== "object") {
+    return undefined;
+  }
+  const c = cost as Record<string, unknown>;
+  const values = [c.input, c.output, c.cacheRead, c.cacheWrite];
+  if (!values.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0)) {
+    return undefined;
+  }
+  return {
+    input: c.input as number,
+    output: c.output as number,
+    cacheRead: c.cacheRead as number,
+    cacheWrite: c.cacheWrite as number,
+  };
+}
+
+function isAllZeroCost(cost: ModelDefinitionConfig["cost"]): boolean {
+  return cost.input === 0 && cost.output === 0 && cost.cacheRead === 0 && cost.cacheWrite === 0;
+}
+
+/**
+ * Strips credential headers (`isCredentialKey`) and HTTP framing/ambient-auth
+ * headers from an extension's `EnrichedRouterModel.headers`.
+ */
+export function sanitizeEnrichedModelHeaders(
+  headers: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (!headers || typeof headers !== "object") {
+    return undefined;
+  }
+  const safe: Record<string, string> = {};
+  let count = 0;
+  for (const [rawName, rawValue] of Object.entries(headers)) {
+    if (typeof rawName !== "string" || typeof rawValue !== "string") {
+      continue;
+    }
+    const name = rawName.trim();
+    if (!name || /[\r\n]/.test(name) || /[\r\n]/.test(rawValue)) {
+      continue;
+    }
+    if (FORBIDDEN_ENRICHED_HEADER_NAMES.has(name.toLowerCase()) || isCredentialKey(name)) {
+      continue;
+    }
+    safe[name] = rawValue;
+    count += 1;
+  }
+  return count > 0 ? safe : undefined;
+}
+
+const ROUTER_EFFORT_CEILINGS: ReadonlySet<string> = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
+
+function isRouterEffortCeiling(value: unknown): value is NonNullable<EnrichedRouterModel["effortCeiling"]> {
+  return typeof value === "string" && ROUTER_EFFORT_CEILINGS.has(value);
+}
+
+function lookupVerifiedCuratedRow(
+  canonicalRef: string | undefined,
+): { canonicalRef: string; row: CuratedModel } | undefined {
+  if (!canonicalRef) {
+    return undefined;
+  }
+  const parts = splitCanonicalRef(canonicalRef);
+  if (!parts) {
+    return undefined;
+  }
+  const resolvedId = curatedRowIdForSpelling(parts.provider, parts.modelId) ?? parts.modelId;
+  const row = curatedRowsForProvider(parts.provider).find(
+    (candidate) => candidate.id.toLowerCase() === resolvedId.toLowerCase(),
+  );
+  if (!row) {
+    return undefined;
+  }
+  return { canonicalRef: `${row.provider}/${row.id}`, row };
+}
+
+/**
+ * Validates and sanitizes rows returned by a router extension's
+ * `enrichDiscoveredModels` hook against `rawModels`, the signed curated
+ * catalogue, and `anchorBaseUrl`:
+ * - drops invented model ids not present in `rawModels` (and duplicates);
+ * - verifies `canonicalRef` against the signed catalogue;
+ * - clamps `contextWindow` / `maxTokens` so hooks cannot invent or inflate them;
+ * - never accepts hook-invented `capabilities` (only signed-catalogue grades);
+ * - keeps `baseUrl` strictly on `anchorBaseUrl`'s origin;
+ * - strips credential and framing headers.
+ */
+export function sanitizeEnrichedRouterModels(params: {
+  anchorBaseUrl: string;
+  defaultApi: ModelApi;
+  rawModels: readonly DiscoveredRouterModelRaw[];
+  enriched: readonly EnrichedRouterModel[];
+  wireBaseUrls?: Partial<Record<ModelApi, string>>;
+}): EnrichedRouterModel[] {
+  const rawById = new Map<string, DiscoveredRouterModelRaw>();
+  for (const raw of params.rawModels) {
+    const id = typeof raw.id === "string" ? raw.id.trim() : "";
+    if (id && !rawById.has(id.toLowerCase())) {
+      rawById.set(id.toLowerCase(), raw);
+    }
+  }
+  const safeWires = filterSameOriginWireBaseUrls(params.anchorBaseUrl, params.wireBaseUrls);
+  const seen = new Set<string>();
+  const out: EnrichedRouterModel[] = [];
+
+  for (const model of params.enriched) {
+    const rawId = typeof model.id === "string" ? model.id.trim() : "";
+    if (!rawId) {
+      continue;
+    }
+    const key = rawId.toLowerCase();
+    const rawModel = rawById.get(key);
+    if (!rawModel || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+
+    const verifiedCanonical = lookupVerifiedCuratedRow(model.canonicalRef);
+    const canonicalRow = verifiedCanonical?.row;
+    const canonicalRef = verifiedCanonical?.canonicalRef;
+    const mappingStatus = canonicalRef ? model.mappingStatus : "unmapped";
+
+    const rawContext = isPositiveFinite(rawModel.contextWindow) ? rawModel.contextWindow : undefined;
+    const canonicalContext =
+      (isPositiveFinite(canonicalRow?.contextWindow) ? canonicalRow.contextWindow : undefined) ??
+      (rawContext === undefined
+        ? curatedCanonicalContextWindowMatch(rawModel.id, { ownedBy: rawModel.ownedBy })?.contextWindow
+        : undefined);
+    const maxAllowedContext = Math.max(rawContext ?? 0, canonicalContext ?? 0);
+    const contextWindowKnown = maxAllowedContext > 0;
+    const extensionReportedContext =
+      model.contextWindowKnown !== false && isPositiveFinite(model.contextWindow) ? model.contextWindow : undefined;
+    const contextWindow = contextWindowKnown
+      ? extensionReportedContext !== undefined && extensionReportedContext <= maxAllowedContext
+        ? extensionReportedContext
+        : (rawContext ?? canonicalContext ?? DISCOVERED_FALLBACK_CONTEXT_WINDOW)
+      : DISCOVERED_FALLBACK_CONTEXT_WINDOW;
+
+    const rawOutputLimit = isPositiveFinite(rawModel.maxTokens) ? rawModel.maxTokens : undefined;
+    const canonicalOutputLimit = isPositiveFinite(canonicalRow?.maxTokens) ? canonicalRow.maxTokens : undefined;
+    const maxAllowedOutput = Math.max(rawOutputLimit ?? 0, canonicalOutputLimit ?? 0);
+    const maxOutputKnown = maxAllowedOutput > 0;
+    const outputLimit = maxOutputKnown
+      ? isPositiveFinite(model.maxTokens) && model.maxTokens <= maxAllowedOutput
+        ? model.maxTokens
+        : (rawOutputLimit ?? canonicalOutputLimit ?? DISCOVERED_FALLBACK_OUTPUT_LIMIT)
+      : DISCOVERED_FALLBACK_OUTPUT_LIMIT;
+
+    const safeDefaultApi: ModelApi = isSupportedModelApi(params.defaultApi) ? params.defaultApi : "openai-completions";
+    const hasExplicitApi = model.api !== undefined;
+    const explicitApi = isSupportedModelApi(model.api) ? model.api : undefined;
+    const api: ModelApi = explicitApi ?? safeDefaultApi;
+    const wireBaseUrl = getOwnWireBaseUrl(safeWires, api);
+    const safeBaseUrl =
+      (!hasExplicitApi || explicitApi !== undefined
+        ? resolveSameOriginUrl(params.anchorBaseUrl, model.baseUrl)
+        : undefined) ?? (wireBaseUrl ? resolveSameOriginUrl(params.anchorBaseUrl, wireBaseUrl) : undefined);
+    const safeHeaders = sanitizeEnrichedModelHeaders(model.headers);
+
+    let costMode = model.costMode;
+    let costUnknown = model.costUnknown;
+    if (costMode === "canonical" && !canonicalRow?.cost) {
+      costMode = "unknown";
+      costUnknown = true;
+    }
+    const reportedCost = normalizeDiscoveredCost(model.cost);
+    const rawReportedCost = normalizeDiscoveredCost(rawModel.cost);
+    let cost: ModelDefinitionConfig["cost"];
+    if (costUnknown === true) {
+      cost = { ...ZERO_DISCOVERED_COST };
+    } else if (!reportedCost) {
+      cost = { ...ZERO_DISCOVERED_COST };
+      if (costMode !== "zero") {
+        costUnknown = true;
+      }
+    } else if (isAllZeroCost(reportedCost) && costMode !== "zero" && !rawReportedCost && !canonicalRow?.cost) {
+      cost = { ...ZERO_DISCOVERED_COST };
+      costUnknown = true;
+    } else {
+      cost = reportedCost;
+    }
+
+    const canonicalInput = canonicalRow?.input?.filter(
+      (modality): modality is "text" | "image" => modality === "text" || modality === "image",
+    );
+    const name =
+      (typeof model.name === "string" && model.name.trim()) || rawModel.displayName || rawModel.name || rawModel.id;
+    out.push({
+      id: rawModel.id,
+      name,
+      api,
+      ...(safeBaseUrl ? { baseUrl: safeBaseUrl } : {}),
+      reasoning:
+        typeof model.reasoning === "boolean" ? model.reasoning : Boolean(canonicalRow?.reasoning ?? rawModel.reasoning),
+      input:
+        Array.isArray(model.input) && model.input.length > 0
+          ? model.input
+          : canonicalInput && canonicalInput.length > 0
+            ? canonicalInput
+            : (rawModel.input ?? ["text"]),
+      cost,
+      contextWindow,
+      maxTokens: outputLimit, // secret-scan-ok: model output token limit field
+      ...(model.compat ? { compat: model.compat } : {}),
+      ...(safeHeaders ? { headers: safeHeaders } : {}),
+      ...(canonicalRef ? { canonicalRef } : {}),
+      ...(mappingStatus ? { mappingStatus } : {}),
+      contextWindowKnown,
+      maxTokensKnown: maxOutputKnown, // secret-scan-ok: model output token limit known flag
+      ...(costUnknown !== undefined ? { costUnknown } : {}),
+      ...(costMode ? { costMode } : {}),
+      ...(model.billing ? { billing: model.billing } : {}),
+      ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
+      // A ceiling only means something on a matched row, whose canonical ladder it cuts.
+      ...(canonicalRef && isRouterEffortCeiling(model.effortCeiling) ? { effortCeiling: model.effortCeiling } : {}),
+      ...(canonicalRef && model.effortWithoutOff === true ? { effortWithoutOff: true } : {}),
+      // Capabilities come strictly from the signed curated catalogue; hooks can never self-promote.
+      ...(canonicalRow?.capabilities ? { capabilities: canonicalRow.capabilities } : {}),
+      ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
+    });
+  }
+
+  return out;
+}
+
 /** Exported for tests. */
 export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "registerProvider">): void {
   let providers: ReturnType<typeof readProviders>;
@@ -296,6 +597,8 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
   } catch {
     return;
   }
+  // Every pass reads every router afresh, so a disabled or removed router keeps no declaration.
+  clearRouterUpstreams();
   for (const rec of providers) {
     if (!rec.discovery || !rec.enabled || !rec.baseUrl) {
       continue;
@@ -312,22 +615,204 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
     if (discovered.length === 0) {
       continue;
     }
-    try {
-      registry.registerProvider(rec.id, {
+    const defaultApi: ModelApi = isSupportedModelApi(rec.api) ? rec.api : "openai-completions";
+    const wireBaseUrls = filterSameOriginWireBaseUrls(
+      rec.baseUrl,
+      resolveProviderWireBaseUrls({
+        provider: rec.id,
         baseUrl: rec.baseUrl,
-        api: (rec.api ?? "openai-completions") as DiscoveredProviderConfigInput["api"],
-        apiKey: DISCOVERED_REGISTRATION_API_KEY,
-        models: discovered.map((model) => ({
-          id: model.id,
-          name: model.name,
-          api: rec.api as DiscoveredProviderConfigInput["api"],
-          reasoning: model.reasoning,
-          input: model.input,
-          cost: model.cost,
-          contextWindow: model.contextWindow,
-          maxTokens: model.maxTokens,
-        })) as NonNullable<DiscoveredProviderConfigInput["models"]>,
-      });
+      }),
+    );
+    // Any name the router's own `/models` answer carries is checked like every router name before anyone reads it (B-4).
+    const rawModels = checkRouterListedNames(getDiscoveredRawModels(rec.id));
+    // Core's stripped view of the router's management API, when a key is linked and the last read succeeded (B-2).
+    const management = getRouterManagementView(rec.id);
+    // What the router says about its own ids, checked here before the hook sees it (B-4): names that fit their ids,
+    // and the effort a channel defines for ids only it serves.
+    const routerNames = buildRouterModelNames({
+      listed: rawModels,
+      ...(management ? { management } : {}),
+      ...(management ? {} : { claudeListed: getDiscoveredClaudeListedNames(rec.id) }),
+    });
+    const routerEffort = buildRouterEffortDefinitions(management);
+    const rawEnriched =
+      rawModels.length > 0
+        ? enrichProviderDiscoveredModels({
+            provider: rec.id,
+            context: {
+              provider: rec.id,
+              baseUrl: rec.baseUrl,
+              defaultApi,
+              models: rawModels,
+              ...(wireBaseUrls ? { wireBaseUrls } : {}),
+              ...(getCachedRouterCapabilities(rec.id)
+                ? { routerCapabilities: getCachedRouterCapabilities(rec.id) }
+                : {}),
+              ...(Object.keys(routerNames).length > 0 ? { routerNames } : {}),
+              ...(Object.keys(routerEffort).length > 0 ? { routerEffort } : {}),
+            },
+          })
+        : undefined;
+    const sanitized =
+      rawEnriched && rawEnriched.length > 0
+        ? sanitizeEnrichedRouterModels({
+            anchorBaseUrl: rec.baseUrl,
+            defaultApi,
+            rawModels,
+            enriched: rawEnriched,
+            wireBaseUrls,
+          })
+        : undefined;
+    clearDiscoveredModelMetadata(rec.id);
+    // What is behind the router (plan-v2 B0), checked and kept with discovery;
+    // each row's upstreams and its tag come from it, never from the row hook.
+    // A declaration that throws costs only this router's declaration.
+    let upstreams: ReturnType<typeof sanitizeRouterUpstreams> = [];
+    try {
+      upstreams =
+        rawModels.length > 0
+          ? sanitizeRouterUpstreams(
+              describeProviderRouterUpstreams({
+                provider: rec.id,
+                context: {
+                  provider: rec.id,
+                  baseUrl: rec.baseUrl,
+                  models: rawModels,
+                  ...(management ? { management } : {}),
+                },
+              }),
+              rawModels.map((raw) => raw.id),
+            )
+          : [];
+    } catch {
+      upstreams = [];
+    }
+    setRouterUpstreams(rec.id, upstreams);
+    // No two rows of one group read the same (B-4): the pickers group a router's rows by upstream.
+    const enriched = sanitized
+      ? uniqueRouterRowNames(sanitized, (id) => upstreamIdsForModel(upstreams, id))
+      : undefined;
+    const ownedByById = new Map(rawModels.map((raw) => [raw.id, raw.ownedBy] as const));
+    try {
+      if (enriched && enriched.length > 0) {
+        for (const model of enriched) {
+          const servedBy = upstreamIdsForModel(upstreams, model.id);
+          // The maker from the catalogue, else from the router's own `owned_by` for a row the catalogue doesn't know.
+          const upstreamTag = upstreamTagForModel(
+            upstreams,
+            model.id,
+            makerCompanyOfCanonicalRef(model.canonicalRef) ?? makerCompanyOfOwnedBy(ownedByById.get(model.id)),
+          );
+          setDiscoveredModelMetadata(rec.id, model.id, {
+            ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
+            ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),
+            ...(model.contextWindowKnown !== undefined ? { contextWindowKnown: model.contextWindowKnown } : {}),
+            ...(model.maxTokensKnown !== undefined ? { maxTokensKnown: model.maxTokensKnown } : {}),
+            ...(model.costUnknown !== undefined ? { costUnknown: model.costUnknown } : {}),
+            ...(model.costMode ? { costMode: model.costMode } : {}),
+            ...(model.billing ? { billing: model.billing } : {}),
+            ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
+            ...(model.effortCeiling ? { effortCeiling: model.effortCeiling } : {}),
+            ...(model.effortWithoutOff ? { effortWithoutOff: true } : {}),
+            ...(servedBy.length > 0 ? { upstreams: servedBy } : {}),
+            ...(upstreamTag ? { upstream: upstreamTag } : {}),
+            ...(model.capabilities ? { capabilities: model.capabilities } : {}),
+            ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
+          });
+        }
+        registry.registerProvider(rec.id, {
+          baseUrl: rec.baseUrl,
+          api: defaultApi as DiscoveredProviderConfigInput["api"],
+          apiKey: DISCOVERED_REGISTRATION_API_KEY, // secret-scan-ok: inert registration marker
+          models: enriched.map((model) => {
+            const api: ModelApi = isSupportedModelApi(model.api) ? model.api : defaultApi;
+            const wireBaseUrl = getOwnWireBaseUrl(wireBaseUrls, api);
+            const resolvedBaseUrl =
+              resolveSameOriginUrl(rec.baseUrl, model.baseUrl) ??
+              (wireBaseUrl ? resolveSameOriginUrl(rec.baseUrl, wireBaseUrl) : undefined);
+            return {
+              id: model.id,
+              name: model.name,
+              api: api as DiscoveredProviderConfigInput["api"],
+              ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+              reasoning: model.reasoning,
+              input: model.input,
+              // Placeholder {0,0,0,0} keeps pi-ai's unguarded calculateCost safe when costUnknown;
+              // session-cost-usage.ts ignores placeholder zero totals for costUnknown models.
+              cost: model.costUnknown === true ? { ...ZERO_DISCOVERED_COST } : model.cost,
+              contextWindow: model.contextWindow,
+              maxTokens: model.maxTokens, // secret-scan-ok: model output token limit field
+              ...(model.compat ? { compat: model.compat } : {}),
+              ...(model.headers ? { headers: model.headers } : {}),
+            };
+          }) as NonNullable<DiscoveredProviderConfigInput["models"]>,
+        });
+      } else {
+        const rawById = new Map<string, DiscoveredRouterModelRaw>();
+        for (const raw of rawModels) {
+          const id = typeof raw.id === "string" ? raw.id.trim().toLowerCase() : "";
+          if (id && !rawById.has(id)) {
+            rawById.set(id, raw);
+          }
+        }
+        const resolvedDiscovered = discovered.map((model) => {
+          if (model.contextWindowKnown !== false) {
+            return model;
+          }
+          const raw = rawById.get(model.id.trim().toLowerCase());
+          const matched = curatedCanonicalContextWindowMatch(model.id, { ownedBy: raw?.ownedBy });
+          if (!matched) {
+            return model;
+          }
+          return {
+            ...model,
+            contextWindow: matched.contextWindow,
+            contextWindowKnown: true,
+          };
+        });
+        for (const model of resolvedDiscovered) {
+          if (
+            model.canonicalRef ||
+            model.contextWindowKnown !== undefined ||
+            model.maxTokensKnown === false ||
+            model.costUnknown === true
+          ) {
+            setDiscoveredModelMetadata(rec.id, model.id, {
+              ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
+              ...(model.contextWindowKnown !== undefined ? { contextWindowKnown: model.contextWindowKnown } : {}),
+              ...(model.maxTokensKnown !== undefined ? { maxTokensKnown: model.maxTokensKnown } : {}),
+              ...(model.costUnknown !== undefined ? { costUnknown: model.costUnknown } : {}),
+            });
+          }
+        }
+        registry.registerProvider(rec.id, {
+          baseUrl: rec.baseUrl,
+          api: defaultApi as DiscoveredProviderConfigInput["api"],
+          apiKey: DISCOVERED_REGISTRATION_API_KEY, // secret-scan-ok: inert registration marker
+          models: resolvedDiscovered.map((model) => {
+            const api: ModelApi | undefined = isSupportedModelApi(model.api)
+              ? model.api
+              : isSupportedModelApi(rec.api)
+                ? rec.api
+                : undefined;
+            const wireBaseUrl = getOwnWireBaseUrl(wireBaseUrls, api);
+            const resolvedBaseUrl = wireBaseUrl ? resolveSameOriginUrl(rec.baseUrl, wireBaseUrl) : undefined;
+            return {
+              id: model.id,
+              name: model.name,
+              api: api as DiscoveredProviderConfigInput["api"],
+              ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+              reasoning: model.reasoning,
+              input: model.input,
+              // Placeholder {0,0,0,0} keeps pi-ai's unguarded calculateCost safe when costUnknown;
+              // session-cost-usage.ts ignores placeholder zero totals for costUnknown models.
+              cost: model.costUnknown === true ? { ...ZERO_DISCOVERED_COST } : model.cost,
+              contextWindow: model.contextWindow,
+              maxTokens: model.maxTokens, // secret-scan-ok: model output token limit field
+            };
+          }) as NonNullable<DiscoveredProviderConfigInput["models"]>,
+        });
+      }
     } catch (err) {
       console.error(
         `[discovered-registry] failed to register ${rec.id}: ${err instanceof Error ? err.message : String(err)}`,

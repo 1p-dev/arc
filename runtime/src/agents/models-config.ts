@@ -11,6 +11,7 @@ import { createConfigRuntimeEnv } from "../config/env-vars.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { planPlayerOneModelsJson } from "./models-config.plan.js";
+import { syncConfiguredModelMetadata } from "./providers/router-feature-carry.js";
 
 const log = createSubsystemLogger("models-config");
 
@@ -163,6 +164,7 @@ export async function ensurePlayerOneModelsJson(
 ): Promise<{ agentDir: string; wrote: boolean }> {
   const resolved = resolveModelsConfigInput(config);
   const cfg = resolved.config;
+  syncConfiguredModelMetadata(cfg);
   const agentDir = agentDirOverride?.trim() ? agentDirOverride.trim() : resolvePlayerOneCodingAgentDir();
   const targetPath = path.join(agentDir, "models.json");
   const fingerprint = await buildModelsJsonFingerprint({

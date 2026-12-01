@@ -6,6 +6,7 @@
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { readHarnessPoolValue, writeHarnessPoolValue } from "../../agents/routing/store.js";
 import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
+import { machineSignInHarnessOfProvider } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { readProviderFamilyHarnessesWithPlugin } from "../../plugins/provider-runtime.js";
 import {
@@ -35,7 +36,7 @@ export function writeHarnessPoolRecord(harness: string, record: HarnessPoolRecor
  */
 export function pluginFamilyReader(cfg: PlayerOneConfig | undefined): HarnessFamilyReader {
   return (provider) => {
-    const ownSignIn = ownSignInHarnessOfProvider(provider);
+    const ownSignIn = ownSignInHarnessOfProvider(provider) ?? machineSignInHarnessOfProvider(provider);
     let named: readonly string[] = [];
     try {
       named = readProviderFamilyHarnessesWithPlugin({ provider, ...(cfg ? { config: cfg } : {}) });

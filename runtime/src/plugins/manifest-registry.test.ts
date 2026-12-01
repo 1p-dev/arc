@@ -364,6 +364,21 @@ describe("loadPluginManifestRegistry", () => {
     expect(registry.diagnostics.some((diag) => diag.message.includes("plugin id mismatch"))).toBe(false);
   });
 
+  it("accepts provider-suffixed manifest ids when discovery strips -provider from the id hint", () => {
+    const dir = makeTempDir();
+    writeManifest(dir, { id: "player-one-provider", configSchema: { type: "object" } });
+
+    const registry = loadRegistry([
+      createPluginCandidate({
+        idHint: "player-one",
+        rootDir: dir,
+        origin: "bundled",
+      }),
+    ]);
+
+    expect(registry.diagnostics.some((diag) => diag.message.includes("plugin id mismatch"))).toBe(false);
+  });
+
   it("accepts plugin-style id hints without warning", () => {
     const dir = makeTempDir();
     writeManifest(dir, { id: "brave", configSchema: { type: "object" } });

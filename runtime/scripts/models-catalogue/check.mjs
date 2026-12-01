@@ -60,6 +60,7 @@ import {
   readProviderFile,
   readPublishedIndex,
   readRevisionLock,
+  resolveCatalogueInheritance,
   REVISION_LOCK_FILE,
   sha256Hex,
 } from "../../src/catalog/catalogue-format.ts";
@@ -137,6 +138,16 @@ for (const provider of index.providers) {
 }
 
 if (indexRead.ok && files.size === index.providers.length) {
+  const inherited = resolveCatalogueInheritance([...files.values()]);
+  if (!inherited.ok) {
+    for (const problem of inherited.errors) {
+      fail(problem);
+    }
+  } else {
+    for (const resolvedFile of inherited.value) {
+      files.set(resolvedFile.provider, resolvedFile);
+    }
+  }
   for (const problem of checkCatalogueRules([...files.values()])) {
     fail(problem);
   }

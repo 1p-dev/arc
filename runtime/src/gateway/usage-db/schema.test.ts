@@ -1,0 +1,120 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
+import { migrateUsageDb } from "./schema.js";
+import { listUsageEvents, recordUsageEvent } from "./store.js";
+
+// Router plan B-5c adds two nullable columns to usage_events for which router
+// account served a turn. The migration is additive: an existing store keeps
+// every row and its spend, old rows read null, and opening twice changes
+// nothing.
+
+let directory = "";
+let file = "";
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "usage-schema-"));
+  file = join(directory, "usage.db");
+});
+
+afterEach(() => {
+  closeUsageDb();
+  setUsageDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+/** A usage.db as main wrote it before B-5c: events with tool_calls and event_key, no router columns. */
+function writeStoreBeforeB5c(): void {
+  const db = new DatabaseSync(file);
+  db.exec(`
+    CREATE TABLE usage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    INSERT INTO usage_meta (key, value) VALUES ('imported_api_key_usage', 'done');
+    INSERT INTO usage_meta (key, value) VALUES ('metering_changed_at', '1700000000000');
+    CREATE TABLE usage_events (
+      id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL, subject_id TEXT NOT NULL,
+      session_key TEXT, model TEXT NOT NULL, channel TEXT,
+      input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+      cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+      cost_usd REAL NOT NULL DEFAULT 0, duration_ms INTEGER, outcome TEXT NOT NULL DEFAULT 'ok',
+      streaming INTEGER NOT NULL DEFAULT 0, prompt_chars INTEGER, prompt_msgs INTEGER, prompt_sha TEXT,
+      preview TEXT, tool_calls INTEGER NOT NULL DEFAULT 0, event_key TEXT
+    );
+    CREATE TABLE usage_rollups (
+      day TEXT NOT NULL, source TEXT NOT NULL, subject_id TEXT NOT NULL, model TEXT NOT NULL,
+      calls INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+      cache_write_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0,
+      tool_calls INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, source, subject_id, model)
+    );
+    INSERT INTO usage_events (ts, source, subject_id, session_key, model, input_tokens, output_tokens, cost_usd, event_key)
+      VALUES (${Date.now()}, 'session-turn', 'main', 'agent:main:main', 'cliproxy/claude-opus-5-5', 120, 30, 0.01, 'turn:old');
+  `);
+  db.close();
+}
+
+function columns(): Map<string, { type: string; notnull: number; dflt_value: unknown }> {
+  const rows = getUsageDb().prepare("PRAGMA table_info(usage_events)").all() as Array<{
+    name: string;
+    type: string;
+    notnull: number;
+    dflt_value: unknown;
+  }>;
+  return new Map(rows.map((row) => [row.name, row]));
+}
+
+describe("usage.db router trace columns", () => {
+  it("adds both columns to an existing store, nullable, keeping its rows", () => {
+    writeStoreBeforeB5c();
+    setUsageDbPathForTests(file);
+
+    const cols = columns();
+    expect(cols.get("router_auth_index")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
+    expect(cols.get("router_request_id")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
+    // Full-integration S6: which router the auth index belongs to, additive and nullable too.
+    expect(cols.get("router_provider")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
+
+    const old = getUsageDb()
+      .prepare("SELECT event_key, input_tokens, cost_usd, router_auth_index, router_request_id FROM usage_events")
+      .all();
+    expect(old).toEqual([
+      { event_key: "turn:old", input_tokens: 120, cost_usd: 0.01, router_auth_index: null, router_request_id: null },
+    ]);
+    expect(listUsageEvents().total).toBe(1);
+  });
+
+  it("is a no-op when run again on a migrated store", () => {
+    writeStoreBeforeB5c();
+    setUsageDbPathForTests(file);
+    const before = [...columns().keys()];
+    migrateUsageDb(getUsageDb());
+    migrateUsageDb(getUsageDb());
+    expect([...columns().keys()]).toEqual(before);
+    expect(before.filter((name) => name.startsWith("router_"))).toEqual([
+      "router_auth_index",
+      "router_request_id",
+      "router_provider",
+    ]);
+  });
+
+  it("gives a fresh store the columns too, and a write fills them", () => {
+    setUsageDbPathForTests(file);
+    expect(
+      recordUsageEvent({
+        source: "session-turn",
+        subjectId: "main",
+        model: "cliproxy/claude-opus-5-5",
+        tokens: { input: 10, output: 2, cacheRead: 0, cacheWrite: 0, costUsd: 0 },
+        eventKey: "turn:new",
+        routerTrace: { authIndex: "3f9a0c4e5b7d1e2a", requestId: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" },
+      }),
+    ).toBe(true);
+    expect(
+      getUsageDb()
+        .prepare("SELECT router_auth_index, router_request_id FROM usage_events WHERE event_key = 'turn:new'")
+        .get(),
+    ).toEqual({ router_auth_index: "3f9a0c4e5b7d1e2a", router_request_id: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" });
+  });
+});

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { redactRunNoticeEntry } from "../../../run-notice/redact.js";
 import { hasInterSessionUserProvenance } from "../../../sessions/input-provenance.js";
 import { isOperatorMessage, userSpeakerLabel } from "../../../sessions/message-speaker.js";
 import {
@@ -20,7 +21,7 @@ export async function getRecentSessionContent(
     const allMessages: string[] = [];
     for (const line of lines) {
       try {
-        const entry = JSON.parse(line);
+        const entry = redactRunNoticeEntry(JSON.parse(line));
         if (entry.type === "message" && entry.message) {
           const msg = entry.message;
           const role = msg.role;

@@ -170,6 +170,7 @@ describe("the questions at the boundary", () => {
       recommendation: null,
       explainRequestedAt: null,
       urgency: "normal",
+      reason: null,
       since: 0,
       deadline: null,
     });

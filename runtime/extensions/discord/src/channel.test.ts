@@ -328,4 +328,14 @@ describe("discordPlugin groups", () => {
       }),
     ).toEqual({ allow: ["message.channel"] });
   });
+
+  it("resolves notification target addresses via its real resolveNotificationTarget hook", () => {
+    const resolve = discordPlugin.messaging?.resolveNotificationTarget;
+    expect(resolve).toBeTypeOf("function");
+    expect(resolve?.({ user_id: "123456789012345678" })).toBe("user:123456789012345678");
+    expect(resolve?.({ user_id: "user:123456789012345678" })).toBe("user:123456789012345678");
+    expect(resolve?.({ chat_id: "channel:999", user_id: "123456789012345678" })).toBe("channel:999");
+    expect(resolve?.({ user_id: "   " })).toBeUndefined();
+    expect(discordPlugin.messaging?.notificationAddressFields).toEqual([expect.objectContaining({ key: "user_id" })]);
+  });
 });

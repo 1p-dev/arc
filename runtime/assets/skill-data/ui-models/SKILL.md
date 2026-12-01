@@ -30,7 +30,7 @@ This page IS the model router, plus the web search model. Five tabs, each its ow
 
 **The model information panel** shows the model's grades in two groups ("This model": its own overall, reasoning, coding and agent grades across every provider, its speed on the maker's own API and where the grades come from; "On <provider>": power, cost, speed and relative cost there, Cost reading **In your plan** where a plan pays for the model), every grade 0 to 10 where 10 is the most capable, the dearest and the fastest (so a high Cost means expensive), the sources those grades are credited to, its metadata with a Provider line carrying the account kind, its provider's current usage as live meters when that provider reports any (nothing at all when it does not -- an empty meter would claim zero usage, a different fact), and, pinned to the panel's bottom edge, the **Ignore** control. Ignoring a model makes automatic routing skip it instance-wide while leaving it manually selectable; while the ignore is active the control reads solid red, because it is operator intent. The admin pickers on this page name an off state but still let the operator pick it -- configuring ahead of a re-enable is legitimate -- whereas the chat composer's picker, which starts a run now, refuses a row the operator turned off while leaving automatic states pickable with a warning. That difference is by design, not a bug.
 
-Provider sign-in and auth ordering are NOT here -- they live on Admin → Accounts.
+Provider sign-in, auth ordering and router/custom billing settings are NOT here -- they live on Admin → Accounts.
 
 ## Acting on this page
 

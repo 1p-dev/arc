@@ -2,7 +2,11 @@ import { accountKindForCredential } from "../../agents/account-plan-predicate.js
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { autoHasRoutableChoice } from "../../agents/auto-model/available.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
-import { accountKindServingKind, providerDrawsPaidExtra } from "../../agents/model-billing.js";
+import {
+  accountKindServingKind,
+  ownerBillingPhraseOfProvider,
+  providerDrawsPaidExtra,
+} from "../../agents/model-billing.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { connectionReasonOf, providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider } from "../../agents/providers/store.js";
@@ -11,6 +15,7 @@ import type { KindSources } from "../../agents/routing/kind-sources.js";
 import { pdfReadingKindOrder } from "../../agents/tools/pdf-kind.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
+import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
 import { realtimeCallProviders, speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
@@ -247,6 +252,8 @@ export type ModelPurposesDeps = {
   accountKind?: (provider: string, kind: RoutingKind) => AccountKind | undefined;
   /** Whether an account of the provider serving the kind can bill past its plan (`model-billing.ts`). */
   chargedApart?: (provider: string, kind: RoutingKind) => boolean;
+  /** Explicit owner-set billing phrase for a router/custom row, or undefined when unset/not configurable. */
+  ownerBillingPhrase?: (provider: string, kind: RoutingKind, modelId?: string) => BillingPhrase | undefined;
   webSearchProviders: (cfg: PlayerOneConfig) => ReturnType<typeof listWebSearchProviders>;
   /** The Web Search lists' order (kind resolver). Absent: read from the stores. */
   webSearchOrder?: (cfg: PlayerOneConfig, providers: ReturnType<typeof listWebSearchProviders>) => KindOrder;
@@ -319,6 +326,13 @@ function productionDeps(): ModelPurposesDeps {
         return providerDrawsPaidExtra(provider, kind);
       } catch {
         return false;
+      }
+    },
+    ownerBillingPhrase: (provider, kind, modelId) => {
+      try {
+        return ownerBillingPhraseOfProvider(provider, kind, modelId);
+      } catch {
+        return undefined;
       }
     },
     webSearchProviders: (config) => listWebSearchProviders({ config }),
@@ -601,7 +615,17 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     // Command-line describers the operator wrote run before the list.
     ...(commandLineEntries("image").length > 0 ? { custom: true as const } : {}),
   };
-  imageDescription.lists = purposeLists("image-description", imageOrder, imageDescription.providers);
+  const rowBillingFor = (kind: RoutingKind) =>
+    deps.ownerBillingPhrase
+      ? (provider: string, modelId?: string) => deps.ownerBillingPhrase?.(provider, kind, modelId)
+      : undefined;
+  imageDescription.lists = purposeLists(
+    "image-description",
+    imageOrder,
+    imageDescription.providers,
+    undefined,
+    rowBillingFor("image-description"),
+  );
 
   // Video description: the models inbound video is described with, in the Vision tab's Video list.
   const videoOrder =
@@ -637,7 +661,13 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       ),
     ...(commandLineEntries("video").length > 0 ? { custom: true as const } : {}),
   };
-  videoDescription.lists = purposeLists("video-description", videoOrder, videoDescription.providers);
+  videoDescription.lists = purposeLists(
+    "video-description",
+    videoOrder,
+    videoDescription.providers,
+    undefined,
+    rowBillingFor("video-description"),
+  );
 
   // Transcription of files, by a transcription row or (Google) a chat row marked for audio, in the Voice Models
   // Transcription list. The first row the operator placed is what the old one-pick setting was.
@@ -761,7 +791,13 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       );
     }),
   };
-  imageGeneration.lists = purposeLists("image-generation", imageGenerationOrder, imageGeneration.providers);
+  imageGeneration.lists = purposeLists(
+    "image-generation",
+    imageGenerationOrder,
+    imageGeneration.providers,
+    undefined,
+    rowBillingFor("image-generation"),
+  );
 
   // Voice: the providers a live call uses. A call, audio_say and spoken
   // replies take the key from the connection (voice/connection.ts), on an
@@ -860,7 +896,13 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       return { provider: row.provider, label: row.provider, rows: [{ id: model, name: model }], usable: true };
     });
   const embedding: PurposeAnswer = { providers: [...embeddingProviders, ...handWritten] };
-  embedding.lists = purposeLists("embedding", embeddingOrder, embedding.providers);
+  embedding.lists = purposeLists(
+    "embedding",
+    embeddingOrder,
+    embedding.providers,
+    undefined,
+    rowBillingFor("embedding"),
+  );
 
   // Realtime, a call's own list of speech-to-speech models in order (voice routing plan, section 02).
   const callConnected = deps.voiceProviders().filter((provider) => deps.connectionAccess(provider).usable);
@@ -999,7 +1041,13 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         ),
       ),
   };
-  judgement.lists = purposeLists("judgement", judgementOrder, judgement.providers);
+  judgement.lists = purposeLists(
+    "judgement",
+    judgementOrder,
+    judgement.providers,
+    undefined,
+    rowBillingFor("judgement"),
+  );
 
   return {
     revision: curatedCatalogueRevision(),
@@ -1024,7 +1072,9 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     },
     liveVoice: { lists: purposeLists("live-voice", liveVoiceOrder, liveVoiceProviders, voiceCalls) },
     ...(cfg.agents?.defaults?.callMode ? { callMode: cfg.agents.defaults.callMode } : {}),
-    pdfReading: { lists: purposeLists("pdf-reading", pdfOrder, pdfProviders) },
+    pdfReading: {
+      lists: purposeLists("pdf-reading", pdfOrder, pdfProviders, undefined, rowBillingFor("pdf-reading")),
+    },
     ...autoAnswer(deps),
   };
 }

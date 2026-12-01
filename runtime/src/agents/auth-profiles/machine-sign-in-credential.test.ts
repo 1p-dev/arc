@@ -7,6 +7,7 @@ import {
   machineSignInProfileId,
   nodeIdOfMachineSignInProfile,
 } from "../../canon/machine-sign-in.js";
+import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import { loadAuthProfileStoreForAgent, saveAuthProfileStore } from "./store.js";
 import type { MachineSignInCredential } from "./types.js";
 
@@ -95,6 +96,15 @@ describe("a sign-in held on a computer in the account store", () => {
       },
     });
     expect(load().profiles).toEqual({});
+  });
+
+  it("normalises provider casing and whitespace when parsing a machine sign-in credential", () => {
+    expect(
+      parseMachineSignInCredential({
+        ...MACHINE,
+        provider: "  GOOGLE-ANTIGRAVITY  ",
+      }),
+    ).toEqual(MACHINE);
   });
 
   it("still loads a store an older build wrote, and its other accounts beside one", () => {

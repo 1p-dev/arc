@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PushRegistration } from "../infra/push-registrations.js";
+import type { NotificationLevel } from "../notifications/contract.js";
 import { stripMarkdown } from "../shared/text/strip-markdown.js";
 
 /**
@@ -27,6 +28,12 @@ export type PushNotification = {
   chatId?: string;
   /** The operator request a tap opens. */
   requestId?: string;
+  /** Additive inbox item id (same value as `requestId`, for newer phone apps). */
+  itemId?: string;
+  /** Additive priority level (`urgent`, `normal`, `low`). */
+  level?: NotificationLevel;
+  /** Additive one-line Urgent reason; privacy-gated identically to `previewSource` and `options`. */
+  reason?: string;
   /** The text a preview may quote the first line of. Left out when nothing may be quoted. */
   previewSource?: string;
   /** How many chats hold something unread, when the instance knows. */
@@ -185,15 +192,19 @@ function customFields(
   facts: PushInstanceFacts,
 ): Record<string, string> {
   const request = notification.kind === "request" ? notification.request : undefined;
+  const allowPreview = optionsAllowed(registration, facts);
+  const reasonLine =
+    notification.level === "urgent" && notification.reason && allowPreview ? previewLine(notification.reason) : "";
   return {
     ...(facts.instanceOrigin ? { instance: facts.instanceOrigin } : {}),
     ...(notification.chatId ? { chatId: notification.chatId } : {}),
     ...(notification.requestId ? { requestId: notification.requestId } : {}),
+    ...(notification.itemId ? { itemId: notification.itemId } : {}),
     kind: notification.kind,
+    ...(notification.level ? { level: notification.level } : {}),
+    ...(reasonLine ? { reason: reasonLine } : {}),
     ...(request ? { requestKind: request.kind } : {}),
-    ...(request?.kind === "choice" && optionsAllowed(registration, facts)
-      ? { options: JSON.stringify(request.options) }
-      : {}),
+    ...(request?.kind === "choice" && allowPreview ? { options: JSON.stringify(request.options) } : {}),
   };
 }
 

@@ -16,11 +16,16 @@ vi.mock("../../infra/exec-approval-chat.js", () => ({
 vi.mock("./adapters/conversation.js", () => ({
   createConversationReplyAdapter: () => ({ enabled: () => true, onInbound }),
 }));
-vi.mock("./adapters/telegram.js", () => ({ createTelegramAdapter: () => ({ channel: "telegram" }) }));
-vi.mock("../../plugins/interactive.js", () => ({ registerCoreInteractiveHandler: vi.fn() }));
+vi.mock("../../plugins/interactive.js", () => ({
+  registerCoreButtonPressHandler: vi.fn(),
+  registerCoreInteractiveHandler: vi.fn(),
+}));
 vi.mock("../../flowdown/runtime/provider-events.js", () => ({ emitProviderEvent }));
 vi.mock("../flow-conversation-locks.js", () => ({ isConversationLocked: () => null }));
-vi.mock("./store.js", () => ({ readOperatorChannelConfig: () => ({}) }));
+vi.mock("./store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./store.js")>()),
+  readOperatorChannelConfig: () => ({}),
+}));
 vi.mock("./registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./registry.js")>();
   return {

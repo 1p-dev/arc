@@ -79,7 +79,8 @@ describe("passthrough missing-model notification", () => {
         agentId: "passthrough",
         sessionKey: "agent:passthrough:openai:indexing",
       },
-      urgency: "critical",
+      urgency: "urgent",
+      reason: "Background services model is unavailable.",
     });
   });
 

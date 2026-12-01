@@ -121,8 +121,13 @@ function legacyPatch(provider: string, id: string, thinkingLevel: string | undef
   if (level === "off") {
     delete payload.thinking;
     setEffort(undefined);
-    if (spec.native === "adaptive" && spec.levels.includes("off")) {
-      payload.thinking = { type: "disabled" };
+    // A row that declares `thinkingOff` sends its declared off setting (e.g.
+    // Claude Opus 4.6's `{ type: "disabled" }`, even though its native default
+    // is off), matching the thinkingOff contract in catalogue-format.ts and
+    // dev-skills/models-runbook ("Request shape").
+    const offType = curatedRequestShape(provider, id)?.thinkingOff?.type;
+    if (offType || (spec.native === "adaptive" && spec.levels.includes("off"))) {
+      payload.thinking = { type: offType ?? "disabled" };
       dropSamplingParams();
     }
     return false;
@@ -184,6 +189,28 @@ describe("the request shaper on the shipped catalogue", () => {
     }
     // Every row, every level, every input, both credentials.
     expect(compared).toBe(rows.length * LEVELS.length * INPUTS.length * 2);
+  });
+
+  it("sends thinking disabled and omits sampling controls for restored claude-opus-4-6 at off", () => {
+    for (const apiKey of [API_KEY, OAUTH_TOKEN]) {
+      const { payload, headers } = send(
+        { provider: "anthropic", id: "claude-opus-4-6" },
+        "off",
+        {
+          thinking: { type: "enabled", budget_tokens: 16384 },
+          temperature: 0.7,
+          top_p: 0.9,
+          top_k: 5,
+          output_config: { effort: "high", format: { type: "json_schema" } },
+        },
+        apiKey,
+      );
+      expect(payload).toEqual({
+        thinking: { type: "disabled" },
+        output_config: { format: { type: "json_schema" } },
+      });
+      expect(headers).toBeUndefined();
+    }
   });
 });
 

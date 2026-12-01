@@ -387,3 +387,35 @@ describe("the walk holds a sign-in to its provider's own service (re-read of the
     expect(await drain(walk)).toEqual(["anthropic-key", "anthropic-first"]);
   });
 });
+
+// Full-integration S5 (review P2-4): a proxy forwards the caller's plain model id, which the router serves from its
+// pool, so an account derived from one behind the router (cliproxy:a1) is never walked: the call is the connection's.
+describe("the account walk, on a router with derived accounts", () => {
+  it("walks the connection's own account and never a derived one", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const routerStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k0" }, // secret-scan-ok: test fixture
+        "cliproxy:a1": {
+          type: "api_key",
+          provider: "cliproxy",
+          key: "k0", // secret-scan-ok: test fixture
+          metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1" },
+        },
+        // A hand-made account under the same shape of id is an ordinary account and is walked.
+        "cliproxy:work": { type: "api_key", provider: "cliproxy", key: "k1" }, // secret-scan-ok: test fixture
+      },
+      order: { cliproxy: ["cliproxy:a1", "cliproxy:default", "cliproxy:work"] },
+    } as unknown as AuthProfileStore;
+    const walk = createAccountWalk({
+      provider: "cliproxy",
+      model: { provider: "cliproxy", api: "anthropic-messages", baseUrl: "https://router.example.test" },
+      store: routerStore,
+      agentDir: "/test/agent",
+    });
+    const seen = await drain(walk);
+    expect(seen).not.toContain("cliproxy:a1");
+    expect(seen).toEqual(expect.arrayContaining(["cliproxy:default", "cliproxy:work"]));
+  });
+});

@@ -1,8 +1,6 @@
-import {
-  curatedEffortDefault,
-  curatedEffortSpec,
-  curatedHostedAnthropicEffortDefault,
-} from "../catalog/curated-models.js";
+import { resolveEffectiveEffortDefault, resolveEffectiveEffortSpec } from "../agents/providers/delegated-effort.js";
+import { curatedHostedAnthropicEffortDefault } from "../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 export type ThinkLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive";
 export type VerboseLevel = "off" | "on" | "full";
@@ -14,6 +12,8 @@ export type UsageDisplayLevel = "off" | "tokens" | "full";
 export type ThinkingCatalogEntry = {
   provider: string;
   id: string;
+  api?: string;
+  canonicalRef?: string;
   reasoning?: boolean;
 };
 
@@ -39,13 +39,18 @@ export function isBinaryThinkingProvider(provider?: string | null): boolean {
   return normalizeProviderId(provider) === "zai";
 }
 
-export function supportsBuiltInXHighThinking(provider?: string | null, model?: string | null): boolean {
+export function supportsBuiltInXHighThinking(
+  provider?: string | null,
+  model?: string | null,
+  cfg?: PlayerOneConfig,
+): boolean {
   const providerId = normalizeProviderId(provider);
   const modelId = model?.trim().toLowerCase();
   if (!providerId || !modelId) {
     return false;
   }
-  // The curated catalogue is the only authority here.
+  // The curated catalogue is the only authority here (including delegated
+  // router/configured models via resolveEffectiveEffortSpec).
   //
   // Until 2026-08-16 this fell through to hardcoded id lists for openai,
   // openai-codex and github-copilot -- exactly the per-model level table the
@@ -59,7 +64,7 @@ export function supportsBuiltInXHighThinking(provider?: string | null, model?: s
   // An uncurated model now gets no xhigh from core. Its provider may still
   // claim one through `supportsXHighThinking`, which is where a provider-owned
   // opinion belongs.
-  return curatedEffortSpec(providerId, modelId)?.levels.includes("xhigh") ?? false;
+  return resolveEffectiveEffortSpec({ provider: providerId, modelId, cfg })?.levels.includes("xhigh") ?? false;
 }
 
 // Normalize user-provided thinking level strings to the canonical enum.
@@ -111,23 +116,39 @@ export function normalizeThinkLevel(raw?: string | null): ThinkLevel | undefined
   return undefined;
 }
 
-export function listThinkingLevels(provider?: string | null, model?: string | null): ThinkLevel[] {
-  const spec = curatedEffortSpec(normalizeProviderId(provider), model?.trim() ?? "");
+export function listThinkingLevels(
+  provider?: string | null,
+  model?: string | null,
+  cfg?: PlayerOneConfig,
+): ThinkLevel[] {
+  const spec = resolveEffectiveEffortSpec({
+    provider: normalizeProviderId(provider),
+    modelId: model?.trim() ?? "",
+    cfg,
+  });
   if (spec) {
     return [...spec.levels];
   }
   return [...BASE_THINKING_LEVELS];
 }
 
-export function listThinkingLevelLabels(provider?: string | null, model?: string | null): string[] {
-  const spec = curatedEffortSpec(normalizeProviderId(provider), model?.trim() ?? "");
+export function listThinkingLevelLabels(
+  provider?: string | null,
+  model?: string | null,
+  cfg?: PlayerOneConfig,
+): string[] {
+  const spec = resolveEffectiveEffortSpec({
+    provider: normalizeProviderId(provider),
+    modelId: model?.trim() ?? "",
+    cfg,
+  });
   if (spec) {
     return spec.binary ? ["off", "on"] : [...spec.levels];
   }
   if (isBinaryThinkingProvider(provider)) {
     return ["off", "on"];
   }
-  return listThinkingLevels(provider, model);
+  return listThinkingLevels(provider, model, cfg);
 }
 
 export function formatThinkingLevels(provider?: string | null, model?: string | null, separator = ", "): string {
@@ -142,12 +163,21 @@ export function resolveThinkingDefaultForModel(params: {
   provider: string;
   model: string;
   catalog?: ThinkingCatalogEntry[];
+  cfg?: PlayerOneConfig;
 }): ThinkLevel {
   const normalizedProvider = normalizeProviderId(params.provider);
   const modelId = params.model.trim();
-  // Curated models: the row's effort spec carries the platform default. A
+  const candidate = params.catalog?.find((entry) => entry.provider === params.provider && entry.id === params.model);
+  // Curated models (and delegated router / configured anthropic-messages Claude
+  // rows): the effective row's effort spec carries the platform default. A
   // superseded id takes its successor's, since that is what runs.
-  const curatedDefault = curatedEffortDefault(normalizedProvider, modelId);
+  const curatedDefault = resolveEffectiveEffortDefault({
+    provider: normalizedProvider,
+    modelId,
+    api: candidate?.api,
+    canonicalRef: candidate?.canonicalRef,
+    cfg: params.cfg,
+  });
   if (curatedDefault) {
     return curatedDefault;
   }
@@ -161,7 +191,6 @@ export function resolveThinkingDefaultForModel(params: {
     }
   }
   // Anything else: a reasoning model starts at low, everything else off.
-  const candidate = params.catalog?.find((entry) => entry.provider === params.provider && entry.id === params.model);
   if (candidate?.reasoning) {
     return "low";
   }

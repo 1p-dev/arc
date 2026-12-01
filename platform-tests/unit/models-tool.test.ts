@@ -489,4 +489,15 @@ describe("models tool switching", () => {
     expect(result).toMatchObject({ status: "error", error: "ambiguous_model" });
     expect(requests).toEqual([{ method: "models.list", params: {} }]);
   });
+
+  it("describes current as an action=list reply field and not a supported action", () => {
+    const tool = createModelsTool({ sessionKey: "agent:main:test" });
+    const actions = tool.parameters.properties.action.enum;
+
+    expect(actions).toContain("list");
+    expect(actions).not.toContain("current");
+    expect(tool.description).not.toMatch(/action\s*=\s*current/i);
+    expect(tool.description).toContain("The `action=list` reply's `current` field (not an action");
+    expect(tool.description).toContain("whoami");
+  });
 });

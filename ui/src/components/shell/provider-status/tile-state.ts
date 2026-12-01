@@ -11,6 +11,8 @@ import {
   formatRemaining,
   formatTokenCount,
   headerChipSuppliesUsage,
+  isCpaKeyBillingUsage,
+  isRouterUsage,
   resolveHeaderProviderAlert,
   type HeaderChip,
 } from "./header-chips";
@@ -88,21 +90,25 @@ export function headerChipTileState(
     return count > 0 ? { kind: "tokens", count } : { kind: "idle" };
   }
   const provider = chip.provider;
-  if (!provider) return chip.account ? { kind: "waiting" } : { kind: "idle" };
+  if (!provider) return chip.account || chip.routerFamily || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
   const window = mostUsedWindow(chip);
   if (window) {
     if (window.blocked) {
       return { kind: "blocked", label: window.label, ...(window.retryAt ? { retryAt: window.retryAt } : {}) };
     }
-    if (chip.family === "Player One") {
+    if (isCpaKeyBillingUsage(provider)) {
       return { kind: "meter", percent: window.percent, label: window.label, reads: "left" };
     }
     return window.percent === 0 ? { kind: "idle" } : { kind: "meter", percent: window.percent, label: window.label };
   }
   if (provider.signIn) return provider.plan ? { kind: "unshared", plan: provider.plan } : { kind: "unshared" };
   if (provider.balance) return { kind: "balance", amount: formatProviderUsageBalance(provider.balance) };
-  if (chip.family === "Player One" && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
+  if (isCpaKeyBillingUsage(provider) && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
     return { kind: "no-limits", label: provider.plan };
+  }
+  // An active router family whose accounts have no observed windows yet reads Idle, matching direct accounts at 0%.
+  if (isRouterUsage(provider) && provider.routerAccounts?.some((account) => account.status === "active")) {
+    return { kind: "idle" };
   }
   const everRead = provider.lastSuccessAt !== undefined || provider.observedAt !== undefined;
   return everRead ? { kind: "no-limits" } : { kind: "waiting" };
