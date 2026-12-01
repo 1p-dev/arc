@@ -27,10 +27,10 @@ import { resetMcpRateLimitsForTests } from "./request-budget.js";
 
 const SESSION = "agent:claude:acp:33333333-3333-4333-8333-333333333333";
 
-/** The standalone 7-tool short list ceiling, in characters of the `tools` JSON. */
-const SHORT_LIST_7_MAX_CHARS = 24_000;
-/** The live 8-tool short list ceiling (including `save_memory`), in characters of the `tools` JSON (24,647 on 1 Dec 2026). */
-const SHORT_LIST_8_MAX_CHARS = 26_000;
+/** The standalone 7-tool short list ceiling, in characters of the `tools` JSON (B2 option b: teammate_send at startup). */
+const SHORT_LIST_7_MAX_CHARS = 16_000;
+/** The live 8-tool short list ceiling (including `save_memory`), in characters of the `tools` JSON. */
+const SHORT_LIST_8_MAX_CHARS = 19_000;
 
 const loaded = vi.hoisted(() => new Map<string, string[]>());
 
@@ -128,13 +128,17 @@ describe("a harness session's list, measured", () => {
         `harness list size: live ${short.names.length} tools ${short.chars} chars (7-tool without save_memory ${short.charsWithoutSaveMemory} chars); whole ${whole.names.length} tools ${whole.chars} chars\nshort: ${short.each}\nwhole: ${whole.each}\n`,
       );
     }
-    // The standalone agent tools plus save_memory (the live 8-tool harness kernel).
+    // The standalone agent tools plus save_memory (the live 8-tool harness kernel, with teammate_send at startup and
+    // full teammate loaded on demand).
     expect(names.length).toBeGreaterThan(15);
     expect(short.names).toContain("save_memory");
+    expect(short.names).toContain("teammate_send");
+    expect(short.names).not.toContain("teammate");
     expect(short.names.length).toBe(8);
     expect(short.charsWithoutSaveMemory).toBeLessThan(SHORT_LIST_7_MAX_CHARS);
     expect(short.chars).toBeLessThan(SHORT_LIST_8_MAX_CHARS);
     expect(whole.names).toEqual(expect.arrayContaining(names));
+    expect(whole.names).toContain("teammate");
     expect(whole.chars).toBeGreaterThan(short.chars * 2);
   });
 });
