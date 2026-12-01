@@ -3,7 +3,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRouterAccountTraceCheckWrapper } from "../../src/agents/providers/router-account-route.js";
 import { clearProviderRuntimeHookCache, wrapProviderStreamFn } from "../../src/plugins/provider-runtime.js";
-import { createCliProxyStreamWrapper } from "./src/stream-wrappers.js";
+import { createCliProxyAccountPrefixWrapper, createCliProxyStreamWrapper } from "./src/stream-wrappers.js";
 
 // Full-integration S5 over a fake CLIProxyAPI and pi-ai's own wire code: a derived account's turn names
 // `<prefix>/<model>` on every wire (the Anthropic and OpenAI bodies, and the Gemini request path), the pooled account
@@ -231,3 +231,23 @@ describe("the prefix rewrite", () => {
     expect(seen.map((body) => body.model)).toEqual([`${PREFIX}/claude-opus-5-5`, "claude-opus-5-5"]);
   });
 });
+
+describe("a router that echoes the prefixed id", () => {
+  it("leaves the call's own id on responseModel (review P3-2)", async () => {
+    const finished = { role: "assistant", model: "gpt-6", responseModel: "a1/gpt-6" };
+    const base: StreamFn = () =>
+      ({
+        result: async () => finished,
+        [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true as const, value: undefined }) }),
+      }) as unknown as ReturnType<StreamFn>;
+    const stream = await createCliProxyAccountPrefixWrapper(base, { profileId: "cliproxy:a1", prefix: PREFIX })(
+      { id: "gpt-6", api: "openai-completions", provider: "cliproxy" } as Parameters<StreamFn>[0],
+      context,
+      {},
+    );
+    const message = (await (stream as unknown as { result: () => Promise<Record<string, unknown>> }).result()) ?? {};
+    expect(message.responseModel).toBe("gpt-6");
+    expect(message.model).toBe("gpt-6");
+  });
+});
+
