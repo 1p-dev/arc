@@ -25,8 +25,11 @@ async function call(method: string, params: Record<string, unknown>) {
   }> = [];
   await handlers[method]?.({
     params,
-    respond: (ok: boolean, payload?: unknown, error?: { message?: string; details?: { reason?: string; what?: string } }) =>
-      responses.push({ ok, payload, error }),
+    respond: (
+      ok: boolean,
+      payload?: unknown,
+      error?: { message?: string; details?: { reason?: string; what?: string } },
+    ) => responses.push({ ok, payload, error }),
     client: { connect: { client: { displayName: "Operator" } } },
     context: {},
   } as never);
