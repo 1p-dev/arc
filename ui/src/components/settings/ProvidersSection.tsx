@@ -78,6 +78,7 @@ import { RouterDerivedRemoveDialog } from "@/components/settings/RouterDerivedRe
 import { RouterBillingSuggestion } from "@/components/settings/owner-billing/RouterBillingSuggestion";
 import {
   parseRouterAccount,
+  routerAccountLogoId,
   routerAccountTitle,
   routerBillingPlan,
   routerPlanName,
@@ -793,7 +794,8 @@ export function ProvidersSection({
       id: row.id,
       place: "routable" as const,
       name: accountName(row),
-      provider: row.provider,
+      // An account behind a router shows its own service's logo; the router's own row keeps the router's.
+      provider: (row.routerAccount ? routerAccountLogoId(row.routerAccount.type) : undefined) ?? row.provider,
       account: subtitle,
       // A group's kind is on its header; a lone row carries its own.
       ...(group ? {} : { accountKind: row.accountKind }),
@@ -2042,6 +2044,9 @@ export function ProvidersSection({
           }}
           providerId={detailModalProps.p.provider}
           profileId={detailModalProps.p.id}
+          {...(detailModalProps.p.routerAccount
+            ? { routerAccount: { type: detailModalProps.p.routerAccount.type, ref: detailModalProps.p.routerAccount.ref } }
+            : {})}
           title={detailModalProps.providerName}
           defaultName={accountName({ ...detailModalProps.p, customName: undefined })}
           account={detailModalProps.p.account ?? null}
