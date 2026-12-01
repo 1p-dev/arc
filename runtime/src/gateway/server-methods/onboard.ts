@@ -163,7 +163,9 @@ export const onboardHandlers: GatewayRequestHandlers = {
    */
   "onboard.auth.remove": async ({ params, respond, context }) => {
     try {
-      const input = params as { profileId?: unknown; acknowledgeReferences?: unknown } | undefined;
+      const input = params as
+        | { profileId?: unknown; removeDerivedCount?: unknown; acknowledgeReferences?: unknown }
+        | undefined;
       // Removing a provider's last account disconnects it: what still names the provider is checked first, and
       // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
       const last = typeof input?.profileId === "string" ? lastAccountProvider(input.profileId.trim()) : undefined;
@@ -176,12 +178,20 @@ export const onboardHandlers: GatewayRequestHandlers = {
       }
       const result = await handleOnboardAuthRemove({
         profileId: input?.profileId,
+        removeDerivedCount: input?.removeDerivedCount,
         stateDir: resolvePlayerOneStateDir(),
         log: context.logGateway,
       });
       if (result.ok) {
         broadcastProviderAuthChanged(context);
         respond(true, { ok: true });
+      } else if (result.confirm) {
+        // The router connection's own account: removing it takes its derived accounts too, on the operator's confirm.
+        respond(false, undefined, {
+          code: "onboard_auth_remove_confirm",
+          message: result.error,
+          details: result.confirm,
+        });
       } else {
         respond(false, undefined, { code: "onboard_auth_remove_failed", message: result.error });
       }
