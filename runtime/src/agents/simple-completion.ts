@@ -1,23 +1,3 @@
-/**
- * One direct model completion, with no agent session behind it.
- *
- * Some work needs a sentence out of a model and nothing else a turn provides:
- * no tools, no skills, no transcript row, no websocket frame, no session to
- * reap afterwards. Telegram's topic labeller was the first
- * (`auto-reply/reply/auto-topic-label.ts`), the gateway's chat auto-titler is
- * the second, and they were about to be the same forty lines twice, which is
- * how the model resolution, the transport preparation and the key lookup drift
- * apart.
- *
- * Which model: the caller's `modelRef` when it gives one; else, for a job that
- * names its routing scope or need, the router's answer for that job
- * (`resolveModelForJob`: the topic labeller is a title, scope `auto-title`,
- * which asks for the cheap model); else the agent's own default
- * (`resolveDefaultModelForAgent`), so a caller with nothing to say needs
- * nothing set up. The effort is the route entry's own level (a pick by need
- * carries one), or the caller's `thinking`; with neither, the provider's own
- * default.
- */
 import type { TextContent, ThinkingLevel as SimpleThinkingLevel } from "@earendil-works/pi-ai";
 import type { RankedModelNeed } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -39,6 +19,28 @@ import {
 import { completeSimple } from "./pi-api-registry.js";
 import { resolveModelAsync } from "./pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
+/**
+ * One direct model completion, with no agent session behind it.
+ *
+ * Some work needs a sentence out of a model and nothing else a turn provides:
+ * no tools, no skills, no transcript row, no websocket frame, no session to
+ * reap afterwards. Telegram's topic labeller was the first
+ * (`auto-reply/reply/auto-topic-label.ts`), the gateway's chat auto-titler is
+ * the second, and they were about to be the same forty lines twice, which is
+ * how the model resolution, the transport preparation and the key lookup drift
+ * apart.
+ *
+ * Which model: the caller's `modelRef` when it gives one; else, for a job that
+ * names its routing scope or need, the router's answer for that job
+ * (`resolveModelForJob`: the topic labeller is a title, scope `auto-title`,
+ * which asks for the cheap model); else the agent's own default
+ * (`resolveDefaultModelForAgent`), so a caller with nothing to say needs
+ * nothing set up. The effort is the route entry's own level (a pick by need
+ * carries one), or the caller's `thinking`; with neither, the provider's own
+ * default.
+ */
+import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "./providers/router-account-route.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
 export type SimpleCompletionParams = {
@@ -162,6 +164,14 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     agentDir,
   });
 
+  // A derived router account (cliproxy:a1) is called on its own account: the one Arc books the call to, by the profile
+  // it resolved, is the one that serves it (full-integration S5). Any other account sends the plain id.
+  const routerAccount = resolveRouterAccountRouteForAgent({
+    provider: completionModel.provider,
+    profileId: resolvedAuth.profileId,
+    modelId: completionModel.id,
+    agentDir,
+  });
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   let result: Awaited<ReturnType<typeof completeSimple>>;
@@ -183,6 +193,7 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
         ...(temperature !== undefined ? { temperature } : {}),
         ...(simpleReasoning(thinking) ? { reasoning: simpleReasoning(thinking) } : {}),
         signal: controller.signal,
+        ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
       },
     );
   } catch (err) {

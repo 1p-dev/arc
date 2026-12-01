@@ -65,3 +65,4 @@ export {
   parseCliProxyTraceId,
   type CliProxyRouterTrace,
 } from "../agents/providers/cliproxy-trace.js";
+export { stripRouterAccountPrefix, withRouterAccountPrefix } from "../agents/providers/router-account-prefix.js";

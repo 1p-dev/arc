@@ -5,11 +5,11 @@ import {
   resolveTelegramInlineButtonsScope,
   resolveTelegramReactionLevel,
 } from "../../../../extensions/telegram/api.js";
+import { createRemoteSpeakerResolver } from "../../../a2a/conversation/speaker-label.js";
 // The runtime's own prompt hooks register onto the hook runner from here (plugin-migration
 // chunk 22): this is the module that asks the runner for `before_prompt_build`, and no
 // plugin-sdk seam reaches it, so the builder's cone stays out of every plugin's graph.
 import "../../prompt/register-core-hooks.js";
-import { createRemoteSpeakerResolver } from "../../../a2a/conversation/speaker-label.js";
 import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
 import { LEGACY_CUSTOM_TYPES } from "../../../canon/legacy-names.js";
 import { consultDispatchFault } from "../../../canon/provider-result.js";
@@ -261,6 +261,7 @@ import {
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
 } from "./attempt-prompt-isolation.js";
+import { routerAccountForAttempt } from "./attempt-router-account.js";
 import {
   assembleAttemptContextEngine,
   finalizeAttemptContextEngineTurn,
@@ -3289,6 +3290,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               drift,
             }),
           ),
+        // A derived router account (cliproxy:a1) sends its own prefix (full-integration S5).
+        routerAccountForAttempt(params, agentDir),
       );
       // The cache-break warning reads the route's own cache lifetime: a longer gap expired it, and a route that caches
       // nothing never breaks (agents/cache-break-monitor.ts). A diagnostic never fails the run.

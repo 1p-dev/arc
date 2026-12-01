@@ -9,6 +9,10 @@ import {
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
 import { streamSimple } from "../pi-api-registry.js";
+import {
+  createRouterAccountTraceCheckWrapper,
+  type ResolvedRouterAccount,
+} from "../providers/router-account-trace-check.js";
 import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
 import {
   createAnthropicBetaHeadersWrapper,
@@ -243,6 +247,11 @@ export function applyExtraParamsToAgent(
   workspaceDir?: string,
   toolPlan?: RunToolPlan,
   onToolPlanDrift?: (drift: RunToolPlanDrift) => void,
+  /**
+   * The turn's account, when it is one derived from an account behind a router (full-integration S5): the provider's
+   * wrapper sends `<prefix>/<model>`, and the router's trace is checked against the account after the turn.
+   */
+  routerAccount?: ResolvedRouterAccount,
 ): Record<string, unknown> | undefined {
   const resolvedExtraParams = resolveExtraParams({
     cfg,
@@ -314,9 +323,18 @@ export function applyExtraParamsToAgent(
       extraParams: effectiveExtraParams,
       thinkingLevel,
       streamFn: providerStreamBase,
+      ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
     },
   });
   agent.streamFn = pluginWrappedStreamFn ?? providerStreamBase;
+  if (routerAccount && pluginWrappedStreamFn) {
+    // Outside the provider's own wrapper, which puts the router's trace on the finished message.
+    agent.streamFn = createRouterAccountTraceCheckWrapper(agent.streamFn, {
+      provider,
+      profileId: routerAccount.route.profileId,
+      ref: routerAccount.ref,
+    });
+  }
   const providerWrapperHandled = pluginWrappedStreamFn !== undefined && pluginWrappedStreamFn !== providerStreamBase;
 
   if (appliesAnthropicNativeCacheControl(provider, modelId)) {
