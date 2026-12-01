@@ -1,6 +1,6 @@
 ---
 name: cliproxy-setup
-description: "Set up a private CLIProxyAPI router beside the gateway or connect one running elsewhere: pinned install, Vault keys, loopback config, host-app supervision, connect and link the management key, operator sign-ins, opaque per-account prefixes, billing, and live check. Triggers: set up a CLIProxyAPI router, private router, install cliproxy, connect a router, add an account to the router."
+description: "Set up a private CLIProxyAPI router beside the gateway, connect one running elsewhere, or add an account to an existing router: pinned install, Vault keys, loopback config, host-app supervision, connect and link the management key, operator sign-ins, opaque per-account prefixes, billing, and live check. Triggers: set up a CLIProxyAPI router, private router, install cliproxy, connect a router, add an account to the router, sign in to the router, my router."
 tier: deferred
 tags: [providers, router, private-router, cliproxy, cliproxyapi, setup, install, vault, hosting]
 metadata:
@@ -18,7 +18,36 @@ disable-model-invocation: true
 
 Arc connects one `cliproxy` router row (`connect_router` accepts only `provider: "cliproxy"`): a local router replaces an existing `cliproxy` connection rather than sitting beside it.
 
-For a router already running elsewhere, get its address and management key in the Vault (the operator's own capture on a secret field, or an item already there), connect it with `providers connect_router` (step 6), and continue from step 7. Steps 1 to 5 install one locally.
+- **Adding an account to an existing router?** Start at [Add an account to an existing router](#add-an-account-to-an-existing-router).
+- **Connecting a router running elsewhere:** get its address and management key in the Vault (the operator's own capture on a secret field, or an item already there), connect it with `providers connect_router` (step 6), then run the add-account flow and steps 9 to 10.
+- **Installing one locally:** follow steps 1 to 10.
+
+## Add an account to an existing router
+
+1. **Find the router:** check `providers list` (Accounts) for a connected `cliproxy` router and read its root URL (`<router-root>`) from the connection (or local `config.yaml`) and its linked management key in the Vault. **If Accounts shows no router:** check `hosting list` for a `cliproxyapi` app — if one is running, tell the operator "there's a local router not yet connected" and connect it first (step 6).
+2. **Ask which logins they hold:** before generating any link, ask the operator which accounts they hold logins for. Generate sign-in links **one provider at a time** and only when the operator is present and ready: browser-callback links expire in 5 minutes (`claude`, `codex`, `antigravity`), and device-code logins expire after the response's `expires_in` (`xai`, `kimi`).
+3. **Guard the management API:** CLIProxyAPI bans a client IP for 30 minutes after 5 consecutive failed or key-less calls (an empty or unresolved key counts), locking out Arc's own router panel and usage reads on loopback. Guard calling scripts with `[ -n "$MGMT" ] || exit 1` before any `/v8/management/*` request.
+4. **Start one sign-in:** call `GET <router-root>/v8/management/oauth/auth-url?provider=<claude|codex|antigravity|xai|kimi>` using `player-one-vault` with the management key. Leave `is_webui` unset so CLIProxyAPI does not open a temporary callback listener on `0.0.0.0` (all interfaces); confirm with the operator first if a remote-browser flow ever needs it. Give the operator only the returned sign-in link (and `user_code` for device-code flows):
+   - **Claude (`claude`), Codex (`codex`), Antigravity (`antigravity`, used for Google/Gemini — there is no separate `gemini` provider in v8.0.52):** browser-callback flow; after approval the browser lands on a dead localhost URL (`localhost:54545/callback`, `localhost:1455/auth/callback`, or `localhost:51121/oauth-callback`). The operator pastes that whole URL into a **secret field** (a card, never chat). Read it from the Vault and post `{"provider": "<claude|codex|antigravity>", "redirect_url": "<url>"}` to `POST <router-root>/v8/management/oauth/callback` (this route validates the one-time `state` inside the URL and needs no management key, so it cannot trigger the lockout).
+   - **Grok (`xai`), Kimi (`kimi`):** device-code flow; `auth-url` returns a link, `user_code` and `expires_in`. Give the operator the link and code; nothing comes back to paste — the router polls and saves the account itself.
+5. **Poll or cancel:** poll `GET <router-root>/v8/management/oauth/status?state=…` until `ok`. To cancel a pending sign-in immediately (for example, a link made by mistake), call `DELETE <router-root>/v8/management/oauth/session?state=<state>` with the management key (`{"status": "ok", "cancelled": true}`). Never sign in for the operator.
+6. **Confirm and name the account:** Arc names accounts: `connect_router` does it inside its confirm, or run `providers name_router_accounts` (it asks first) — always run `providers name_router_accounts` after new sign-ins (including on a fresh local install where step 6 ran with 0 accounts), because credential files exist only once signed in. Tell the operator other apps on the router will see the names. Never PATCH prefixes by hand.
+
+With a router panel origin configured (`PLAYER_ONE_ROUTER_URL`), the operator can do sign-ins in CLIProxyAPI's own panel from the account's window without typing a key. When the built-in panel is off, the operator can reach the router's own management page only by typing the management key (directly or over an SSH tunnel to loopback): agents never reveal the key — enabling the panel or handling key access is the operator's call.
+
+One line, neutral, once: each vendor's terms apply to how its accounts are used (Anthropic, OpenAI, Google, xAI, Moonshot: link each).
+
+*Why: the sign-in is the person's, the callback URL carries a one-time code as good as a key until used or expired, leaving `is_webui` off preserves the loopback boundary, the prefix is how Arc routes to one account, every client of the router can list prefixed model ids, and plain ids must keep reaching the whole pool.*
+
+## Already installed?
+
+Before downloading or generating keys, check whether a local router already exists:
+- `hosting list` for a `cliproxyapi` app;
+- `<state>/services.json` for a `cliproxyapi` entry and its configured port/config path;
+- local listeners (`ss -tln`) for that router port already listening;
+- `oc_vault` search (by `kind: "api-key"` and router alias or title) for existing management-key and client-key Vault items.
+
+If a local router is already installed, skip steps 1 to 5 and **never regenerate its keys**: `oc_vault generate` under an existing item's name rotates the key in place and breaks the running router. Go straight to step 6 if it is not yet connected in Accounts, or to [Add an account to an existing router](#add-an-account-to-an-existing-router) if it is.
 
 ## 1. Where the gateway runs
 
@@ -47,7 +76,7 @@ Verify both files before unpacking with `printf '%s  %s\n' '<sha256>' '<file>' |
 
 ## 3. Keys
 
-Generate two Vault items with `oc_vault` `generate` (`kind: "api-key"`, `format: "hex"`, `length: 48`): `cliproxy-management-key` (title `"CLIProxyAPI management key"`) and a bootstrap `cliproxy-client-key` (title `"CLIProxyAPI client key"`, so `access.api-keys` is never empty on boot; Arc mints its own client key in step 6).
+Only on a fresh install (never run `oc_vault generate` under an existing item's name — it rotates the key in place and breaks a running router): generate two Vault items with `oc_vault` `generate` (`kind: "api-key"`, `format: "hex"`, `length: 48`): `cliproxy-management-key` (title `"CLIProxyAPI management key"`) and a bootstrap `cliproxy-client-key` (title `"CLIProxyAPI client key"`, so `access.api-keys` is never empty on boot; Arc mints its own client key in step 6).
 
 Render the config from a template holding `@CLIENT@` and `@MGMT@` placeholders with a small script using shell builtins only (`while IFS= read -r line; do ...` and parameter expansion), run via `player-one-vault env CLIENT='vault:{id}' MGMT='vault:{id}' sh render.sh`, then `chmod 600` the output. Never pass `$CLIENT` or `$MGMT` as arguments to `sed`, `awk` or any external command, and never echo, cat or diff the rendered file. Verify it without printing it: check permissions (`stat -c '%a %s'`), line count (`wc -l`), and that each key appears once inside `player-one-vault env` via `bash` process substitution (`grep -F -c -f <(printf '%s\n' "$CLIENT") <config>`, never passing the key on `grep`'s command line), then confirm on boot with `/healthz` and the 401/200 check. *Why: a key that reaches chat or `argv` lands in the transcript or process table.*
 
@@ -96,25 +125,9 @@ Local or remote, connect with `providers connect_router`: `baseUrl` set to the r
 
 *Why: one connect path avoids cross-agent Vault refusals, keeps Arc's inference key endpoint-bound with zero agent access, and ensures Arc sends the management key only over https or loopback for the router panel and usage reads.*
 
-## 7. Sign-ins (the operator's own hand)
+## 7 & 8. Sign-ins and prefixes
 
-Read the router's root URL (`<router-root>`) from the `cliproxy` connection (or local `config.yaml`). First ask the operator which accounts they hold logins for, then generate sign-in links **one provider at a time** and only when the operator is present and ready: browser-callback links expire in 5 minutes (`claude`, `codex`, `antigravity`), and device-code logins expire after the response's `expires_in` (`xai`, `kimi`).
-
-The management API bans a client IP for 30 minutes after 5 consecutive failed or key-less calls (an empty or unresolved key counts), locking out Arc's own router panel and usage reads on loopback: guard calling scripts with `[ -n "$MGMT" ] || exit 1` before any `/v8/management/*` request.
-
-Start each login with `GET <router-root>/v8/management/oauth/auth-url?provider=<claude|codex|antigravity|xai|kimi>` using `player-one-vault` with the management key. Leave `is_webui` unset so CLIProxyAPI does not open a temporary callback listener on `0.0.0.0` (all interfaces); confirm with the operator first if a remote-browser flow ever needs it. Give the operator only the returned sign-in link (and `user_code` for device-code flows):
-- **Claude (`claude`), Codex (`codex`), Antigravity (`antigravity`, used for Google/Gemini — there is no separate `gemini` provider in v8.0.52):** browser-callback flow; after approval the browser lands on a dead localhost URL (`localhost:54545/callback`, `localhost:1455/auth/callback`, or `localhost:51121/oauth-callback`). The operator pastes that whole URL into a **secret field** (a card, never chat). Read it from the Vault and post `{"provider": "<claude|codex|antigravity>", "redirect_url": "<url>"}` to `POST <router-root>/v8/management/oauth/callback` (this route validates the one-time `state` inside the URL and needs no management key, so it cannot trigger the lockout).
-- **Grok (`xai`), Kimi (`kimi`):** device-code flow; `auth-url` returns a link, `user_code` and `expires_in`. Give the operator the link and code; nothing comes back to paste — the router polls and saves the account itself.
-
-Poll `GET <router-root>/v8/management/oauth/status?state=…` until `ok`. To cancel a pending sign-in immediately (for example, a link made by mistake), call `DELETE <router-root>/v8/management/oauth/session?state=<state>` with the management key (`{"status": "ok", "cancelled": true}`). Never sign in for the operator. *Why: the sign-in is the person's, the callback URL carries a one-time code as good as a key until used or expired, and leaving `is_webui` off preserves the loopback boundary.*
-
-With a router panel origin configured (`PLAYER_ONE_ROUTER_URL`), the operator can do all of this in CLIProxyAPI's own panel from the account's window instead.
-
-One line, neutral, once: each vendor's terms apply to how its accounts are used (Anthropic, OpenAI, Google, xAI, Moonshot: link each).
-
-## 8. Prefixes
-
-Arc names them: `connect_router` does it inside its confirm, or run `providers name_router_accounts` (it asks first). On a fresh local install (0 accounts at step 6), run `providers name_router_accounts` after step 7 sign-ins land, because credential files exist only once signed in. Tell the operator other apps on the router will see the names. Never PATCH prefixes by hand. *Why: the prefix is how Arc routes to one account, every client of the router can list prefixed model ids, and plain ids must keep reaching the whole pool.*
+Follow [Add an account to an existing router](#add-an-account-to-an-existing-router) for each account the operator holds logins for, then continue to step 9.
 
 ## 9. Billing
 
