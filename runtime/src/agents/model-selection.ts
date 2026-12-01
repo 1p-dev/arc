@@ -4,11 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
-import {
-  isPlayerOneAiModel,
-  PLAYER_ONE_AI_MODEL_ID,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
-} from "../canon/player-one-plans.js";
+import { isPlayerOneAiModel, PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
 import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/player-one-voice.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
