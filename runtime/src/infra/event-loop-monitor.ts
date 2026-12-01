@@ -295,10 +295,14 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn" | "info">):
     const boot = observeBootLoopLag(lag, blocked);
     // After boot, a long block arms one private, bounded capture (`steady-block-profiler.ts`). Its clause is a
     // pointer at most: the frames go to the private diagnostics directory, never to this line.
-    const steady = guardQueueMetrics(log, now, () => observeSteadyLoopLag(lag, blocked, log, now, {
-        periodic: periodicTasks,
-        ...(busiestHolder ? { holder: busiestHolder.name } : {}),
-      }),
+    const steady = guardQueueMetrics(
+      log,
+      now,
+      () =>
+        observeSteadyLoopLag(lag, blocked, log, now, {
+          periodic: periodicTasks,
+          ...(busiestHolder ? { holder: busiestHolder.name } : {}),
+        }),
       "",
     );
     if (blocked) {

@@ -182,7 +182,8 @@ function recordContext(nowMs: number, lagMs: number, context: SteadyBlockContext
     .slice(0, STEADY_CONTEXT_TASKS)
     .map((task) => `${task.name} ${Math.round(task.sinceMs / 1000)}s ago`)
     .join(", ");
-  const gap = state.lastLongBlockAtMs === null ? "" : `, ${Math.round((nowMs - state.lastLongBlockAtMs) / 1000)}s after the last`;
+  const gap =
+    state.lastLongBlockAtMs === null ? "" : `, ${Math.round((nowMs - state.lastLongBlockAtMs) / 1000)}s after the last`;
   const line =
     `${new Date(nowMs).toISOString()} blocked ${lagMs}ms${gap}` +
     `; periodic in window: ${context?.periodic?.length ? context.periodic.join(", ") : "none"}` +
