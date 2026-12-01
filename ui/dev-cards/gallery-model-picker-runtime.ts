@@ -59,6 +59,16 @@ export const UNKNOWN_ONLY_MODELS = [
 ];
 
 /**
+ * `?fellback=1`: Claude Sonnet 5.5 on the Anthropic plan and through Player One Provider, as models.list sends them
+ * with their billing phrases, for the chat whose plan accounts are all out and whose turn fell through to Player One
+ * Provider (T-01ba3cb8b672).
+ */
+export const FELL_BACK_MODELS = [
+  row("anthropic", "claude-sonnet-5-5", "Claude Sonnet 5.5", { tagline: "Fast and strong for everyday agent work", billing: "in_your_plan" }),
+  row("player-one-provider", "claude-sonnet-5-5", "Claude Sonnet 5.5", { tagline: "Claude Sonnet 5.5 through Player One Provider", billing: "pay_per_use" }),
+];
+
+/**
  * The chat model chip's states (`?chosen=`): what the router says chose a chat that follows routing, sent on
  * routing.test as the runtime sends it. The pinned states are restored by the page (gallery-model-picker.tsx).
  */
@@ -86,11 +96,17 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
   const [provider, model] = routed.split("/");
   gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
+    const fellBack = query.get("fellback") === "1" || query.get("peruse") === "1" ? FELL_BACK_MODELS : [];
     if (method === "models.list") {
-      return reply(method, query.get("router") === "1" ? { models: [...MODELS, ...ROUTER_MODELS, ...UNKNOWN_ONLY_MODELS], routers: ROUTERS } : { models: MODELS });
+      return reply(
+        method,
+        query.get("router") === "1"
+          ? { models: [...MODELS, ...fellBack, ...ROUTER_MODELS, ...UNKNOWN_ONLY_MODELS], routers: ROUTERS }
+          : { models: [...MODELS, ...fellBack] },
+      );
     }
     if (method === "models.get") {
-      const found = MODELS.find((m) => m.provider === params.provider && m.id === params.id);
+      const found = [...MODELS, ...fellBack].find((m) => m.provider === params.provider && m.id === params.id);
       return reply(method, { model: found ?? null });
     }
     if (method === "routing.test") {

@@ -5,6 +5,7 @@
  * knows which.
  */
 
+import type { NodeProcessStreamHolder } from "../../infra/node-process-streams.js";
 import type { RelayServer } from "../../infra/relay-connection.js";
 
 /** What to start: the adapter's command and arguments, its whole environment, and its working folder. */
@@ -27,6 +28,12 @@ export type AcpLaunch = {
    * itself, so a launch here carries none.
    */
   relay?: AcpLaunchRelay;
+  /**
+   * Who the process is for, where the transport counts it against a cap (a paired computer's process streams,
+   * `infra/node-process-streams.ts`): named when the cap refuses a start, and let go while idle for a start that hit
+   * it. A transport with no cap ignores it.
+   */
+  holder?: NodeProcessStreamHolder;
 };
 
 /**

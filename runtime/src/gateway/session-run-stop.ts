@@ -38,6 +38,12 @@ export type SessionStopper = {
    * when a turn was running.
    */
   cancelHarnessTurn: (sessionKey: string) => boolean;
+  /**
+   * End the processes a coding harness keeps between turns, its own adapter process included, and keep its session
+   * to resume (`AcpSessionManager.endSessionProcesses`): a halted session's, so it holds no process stream on a paired
+   * computer. True when the gateway held a runtime for it.
+   */
+  endHarnessProcesses?: (sessionKey: string) => boolean;
   /** Remove the wakes the session set (`agents/session-wakes.ts`) and drop its inputs queued before the halt. */
   quiet: (sessionKey: string, haltedAtMs: number) => Promise<SessionQuieted>;
   /** Queue a manager-stop entry into the session's transcript, behind its stopped run; returns once queued. */
@@ -91,6 +97,11 @@ export function stopGatewaySessionRuns(params: {
 /** Cut this coding harness's running turn; false when none ran or no gateway is up. */
 export function cancelGatewayHarnessTurn(sessionKey: string): boolean {
   return state.stopper?.cancelHarnessTurn(sessionKey) ?? false;
+}
+
+/** End this halted harness session's processes between turns; false when none was held or no gateway is up. */
+export function endGatewayHarnessProcesses(sessionKey: string): boolean {
+  return state.stopper?.endHarnessProcesses?.(sessionKey) ?? false;
 }
 
 /** Quiet this halted session; nothing removed when no gateway is up. */

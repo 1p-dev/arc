@@ -13,7 +13,7 @@
 
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { preferSubscriptionForSessionModelPin } from "./subscription-preferred-pin.js";
+import { preferSubscriptionForSessionModelPin, returnMovedPinWhenUnlisted } from "./subscription-preferred-pin.js";
 import { supersedeSessionModelPin } from "./superseded-model-pin.js";
 
 /** Returns true when either move changed the entry. No scan and no store read: only `entry` is touched. */
@@ -33,6 +33,12 @@ export function reconcileSessionModelPin(params: {
     storePath: params.storePath,
     sessionKey: params.sessionKey,
   });
+  // A moved pin whose plan left the routing list goes back first, so the move below asks afresh (and is refused).
+  const returned = returnMovedPinWhenUnlisted({
+    entry: params.entry,
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+  });
   const moved = preferSubscriptionForSessionModelPin(params);
-  return superseded || moved;
+  return superseded || returned || moved;
 }

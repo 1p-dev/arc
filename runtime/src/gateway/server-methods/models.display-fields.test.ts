@@ -122,4 +122,16 @@ describe("models.list and models.get display fields", () => {
     };
     expect(model).toMatchObject(DISPLAY);
   });
+
+  // T-01ba3cb8b672: the chat's model chip says "Pay per use" for a model that bills per use, fallback or not, from
+  // the billing phrase models.get sends: the same phrase models.list gives the row.
+  it("models.get carries the row's billing phrase, as models.list gives it", async () => {
+    const { models } = (await call("models.list", {})) as { models: Array<{ id: string; billing?: string }> };
+    const listed = models.find((m) => m.id === "test-a")?.billing;
+    const { model } = (await call("models.get", { provider: "openai", id: "test-a" })) as {
+      model: { billing?: string } | null;
+    };
+    expect(listed).toBeTypeOf("string");
+    expect(model?.billing).toBe(listed);
+  });
 });
