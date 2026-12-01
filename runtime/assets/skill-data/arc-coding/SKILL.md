@@ -18,7 +18,7 @@ This adds what code needs to the role skills; it changes none of them. A coding 
 - **One long-lived worker per area of a repository** (a package, a service, a feature). Send each job back to the worker that holds that area.
 - **Shared things get one owner at a time:** a test runner, a deploy target, a branch. Say in the operator's rules which lock each needs.
 - **Bringing finished work together is a worker's job, never yours:** updating branches, running the shared checks, merging and deploying would fill the context you keep for intent. Where several coders share a repository, one division does it for the whole arc (usually called Ops), unless the operator's rules say otherwise: it keeps the queue for the shared runners, checks the waiting changes together in one run, merges what passes and deploys it. You hand over what is ready, with its evidence.
-- **What only the operator decides about code is in their rules:** who merges, what deploys need their word, how reviews are done.
+- **What only the operator decides about code is in their rules:** who merges, what deploys need their word, how reviews are done. Where those rules leave it open, try to have a review done by a model from a different family than the one that wrote the code, at about the same level: another family tends to miss different things, and a much weaker model finds little.
 
 Checking a coder's check-in, beside the lead's own list
 - [ ] Its memory search, and what already existed, named before it coded (open its session and look on a bigger job)
