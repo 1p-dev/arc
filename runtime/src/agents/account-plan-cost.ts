@@ -54,6 +54,14 @@ function zeroCost(): Model<Api>["cost"] {
 // every existing caller.
 export { accountPlanZeroesCost };
 
+/** Where the account-plan check reads the auth store from: a store in hand, a shared loader, or `agentDir`. */
+export type AccountPlanStoreSource = {
+  store?: AuthProfileStore;
+  /** Called only when the answer depends on the account; share one across rows to read the store once. */
+  loadStore?: () => AuthProfileStore;
+  agentDir?: string;
+};
+
 /** True when the answer for this provider depends on which account serves it. */
 function planDependsOnAccount(account: ProviderAccount | undefined): boolean {
   return account?.plan === "oauth" || account?.accountPlan === true || account?.planUnlessDeclined === true;
@@ -67,12 +75,14 @@ function planDependsOnAccount(account: ProviderAccount | undefined): boolean {
  *
  * `auth` is the resolution the call used; only its `profileId` is read. Pass
  * the auth store when the caller holds one; otherwise it is loaded from
- * `agentDir`, and only when the answer depends on the account.
+ * `agentDir`, and only when the answer depends on the account. A caller that
+ * prices many rows passes `loadStore` instead, a loader it shares across them,
+ * so the store is read once per list rather than once per row (T-1480b818ebe6).
  */
 export function accountServesOnPlan(
   provider: string,
   auth: { profileId?: string } | null | undefined,
-  source: { store?: AuthProfileStore; agentDir?: string } = {},
+  source: AccountPlanStoreSource = {},
   modelId?: string,
 ): boolean {
   const account = curatedProviderAccount(provider);
@@ -86,7 +96,8 @@ export function accountServesOnPlan(
     // plan unless declined stays on it.
     return account?.plan === "always";
   }
-  const store = source.store ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });
+  const store =
+    source.store ?? source.loadStore?.() ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });
   return accountPlanZeroesCost(
     provider,
     store?.profiles?.[profileId],
@@ -103,7 +114,7 @@ export function accountServesOnPlan(
 export function applyAccountPlanCost<T extends Model<Api>>(
   model: T,
   auth: { profileId?: string } | null | undefined,
-  source: { store?: AuthProfileStore; agentDir?: string } = {},
+  source: AccountPlanStoreSource = {},
 ): T {
   return accountServesOnPlan(model.provider, auth, source, model.id) ? { ...model, cost: zeroCost() } : model;
 }

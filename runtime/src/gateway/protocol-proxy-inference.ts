@@ -2,6 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
+import { ensureAuthProfileStore, type AuthProfileStore } from "../agents/auth-profiles.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import {
   applyLocalNoAuthHeaderOverride,
@@ -208,22 +209,37 @@ export async function listProtocolProxyModels(
   // sign-in its subscription row may carry is never listed against a row
   // where it would land on the wrong upstream.
   const authByWire = new Map<string, Promise<ResolvedProviderAuth | undefined>>();
+  // The account-plan check reads the auth store for every row whose answer depends on the account. It is read once
+  // for the whole list, on first need, instead of once per row: on a strict Anthropic request (which lists the
+  // models every time) that was a store clone plus a file read per row (T-1480b818ebe6).
+  let planStore: AuthProfileStore | undefined;
+  const loadPlanStore = () => (planStore ??= ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }));
   const eligible: ProtocolProxyModel[] = [];
   for (const [id, model] of unique) {
     const wireKey = `${model.provider}\u0000${carriesNonApiKeyCredential(model, cfg) ? "any" : "key"}`;
     let pendingAuth = authByWire.get(wireKey);
+    let freshWire = false;
     if (!pendingAuth) {
       pendingAuth = resolveForwardableAuth({ model, cfg, agentDir }).then(async (found) =>
         found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined,
       );
       authByWire.set(wireKey, pendingAuth);
+      freshWire = true;
     }
     const auth = await pendingAuth;
+    if (freshWire) {
+      // A new wire's resolution awaited I/O, during which the store may have changed: read it again on next need
+      // (review of #699).
+      planStore = undefined;
+    }
     const provider = getBuiltInApiProvider(model.api);
     if (!auth?.apiKey || !provider) {
       continue;
     }
-    const resolvedModel = applyAccountPlanCost(applyLocalNoAuthHeaderOverride(model, auth), auth, { agentDir });
+    const resolvedModel = applyAccountPlanCost(applyLocalNoAuthHeaderOverride(model, auth), auth, {
+      agentDir,
+      loadStore: loadPlanStore,
+    });
     eligible.push({
       id,
       model: resolvedModel,
