@@ -14,7 +14,7 @@ import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { isDiscoverableProvider } from "./discoverable-routers.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
-import { retainDiscoveredModelIds } from "./router-feature-carry.js";
+import { clearDiscoveredModelMetadata, retainDiscoveredModelIds } from "./router-feature-carry.js";
 import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
 import type { RouterClaudeListedName } from "./router-model-names.js";
 import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
@@ -189,6 +189,15 @@ export function providerDiscoveryNeedsKey(providerId: string): boolean {
  * changed the credential or asked for the connection to be re-made; there is no
  * time-based resume for a refusal, because time does not fix a refused key.
  */
+/**
+ * Forgets what one router's last discovery listed, its routing rows included: for a router deleted or moved to another
+ * endpoint, whose old list must not be recorded again by a discovery pass before the new endpoint answers (#758).
+ */
+export function forgetProviderDiscovery(providerId: string): void {
+  cache.delete(providerId);
+  clearDiscoveredModelMetadata(providerId);
+}
+
 export function clearProviderDiscoveryBackoff(providerId?: string): void {
   if (providerId === undefined) {
     backoff.clear();

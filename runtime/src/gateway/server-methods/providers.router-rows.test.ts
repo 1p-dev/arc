@@ -10,6 +10,10 @@ import {
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { providersHandlers } from "./providers.js";
 
+const discoveryCache = await vi.importActual<typeof import("../../agents/providers/discovery-cache.js")>(
+  "../../agents/providers/discovery-cache.js",
+);
+
 // A router removed, switched off, taken off discovery or moved to another address keeps no row for routing from the
 // moment the operator does it, not from the next discovery pass (#758 review P1-4). The store is real (a temp file).
 
@@ -66,10 +70,64 @@ describe("provider writes drop a router's rows for routing", () => {
   });
 
   afterEach(() => {
+    discoveryCache.resetDiscoveryCacheForTests();
     clearDiscoveredModelMetadata();
     closeProvidersStore();
     setProvidersDbPathForTests(null);
     fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  /** What router-a's last discovery listed, as the real refresh records it (the handlers' own refresh is stubbed). */
+  async function seedListed(): Promise<void> {
+    await discoveryCache.refreshProviderDiscovery({
+      discover: {
+        ollama: vi.fn(async () => []),
+        openaiCompat: vi.fn(async () => [
+          {
+            id: "claude-opus-5-5",
+            name: "claude-opus-5-5",
+            reasoning: true,
+            input: ["text" as const],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 200_000,
+            maxTokens: 32_000,
+          },
+        ]),
+      },
+      providers: [
+        {
+          id: "router-a",
+          type: "openai_compat",
+          baseUrl: "http://router-a/v1",
+          enabled: true,
+          discovery: true,
+          position: 0,
+        },
+      ],
+      resolveApiKeys: () => ({}),
+      now: 1,
+    });
+    expect(discoveryCache.getDiscoveredModels("router-a")).toHaveLength(1);
+  }
+
+  it("providers.delete forgets the router's last list, so no pass records it again", async () => {
+    await seedListed();
+    expect(await call("providers.delete", { id: "router-a" })).toBe(true);
+    expect(discoveryCache.getDiscoveredModels("router-a")).toEqual([]);
+  });
+
+  it("providers.set moving the router forgets the old endpoint's list", async () => {
+    await seedListed();
+    const provider = { id: "router-a", type: "openai_compat", baseUrl: "http://elsewhere/v1", discovery: true };
+    expect(await call("providers.set", { provider })).toBe(true);
+    expect(discoveryCache.getDiscoveredModels("router-a")).toEqual([]);
+  });
+
+  it("providers.set saving the router unchanged keeps its list", async () => {
+    await seedListed();
+    const provider = { id: "router-a", type: "openai_compat", baseUrl: "http://router-a/v1", discovery: true };
+    expect(await call("providers.set", { provider })).toBe(true);
+    expect(discoveryCache.getDiscoveredModels("router-a")).toHaveLength(1);
   });
 
   it("providers.delete", async () => {
