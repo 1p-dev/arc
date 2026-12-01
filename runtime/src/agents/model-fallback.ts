@@ -45,6 +45,7 @@ import {
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
+import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -1216,30 +1217,39 @@ export async function runWithModelFallback<T>(params: {
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
-  const authStore = params.cfg ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }) : null;
-  // The one rule for a chat row, over this agent's accounts and the operator's
-  // switches (a store that cannot be read keeps nothing out). The subscription
-  // step asks it too, so a subscription switched off for chat is never put
-  // ahead of the model asked for.
-  const judge = readChatRowJudge({ store: authStore });
-  // A failover target is an automatic choice: a candidate the rule keeps out
-  // leaves the walk, and the trace says so. The requested model is a choice on
-  // purpose, wherever the subscription step put it.
-  const {
-    candidates,
-    passedOver: notRoutablePassedOver,
-    passedOverCandidates: notRoutableCandidates,
-  } = passOverNotRoutableFallbacks({
-    candidates: resolveFallbackCandidates({
-      cfg: params.cfg,
-      provider: params.provider,
-      model: params.model,
-      fallbacksOverride: params.fallbacksOverride,
-      judge,
-    }),
-    judge,
-    requested: requestedCandidate(params.provider, params.model),
-  });
+  // The candidates are judged against one accounts store, however many there are (whole-scan audit, row 3): the
+  // scope covers only this synchronous part, and the walk below keeps the store it was given, as it always did.
+  const { authStore, judge, candidates, notRoutablePassedOver, notRoutableCandidates } = withAuthProfileStoreReadScope(
+    () => {
+      const authStore = params.cfg ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }) : null;
+      // The one rule for a chat row, over this agent's accounts and the operator's
+      // switches (a store that cannot be read keeps nothing out). The subscription
+      // step asks it too, so a subscription switched off for chat is never put
+      // ahead of the model asked for.
+      const judge = readChatRowJudge({ store: authStore });
+      // A failover target is an automatic choice: a candidate the rule keeps out
+      // leaves the walk, and the trace says so. The requested model is a choice on
+      // purpose, wherever the subscription step put it.
+      const passed = passOverNotRoutableFallbacks({
+        candidates: resolveFallbackCandidates({
+          cfg: params.cfg,
+          provider: params.provider,
+          model: params.model,
+          fallbacksOverride: params.fallbacksOverride,
+          judge,
+        }),
+        judge,
+        requested: requestedCandidate(params.provider, params.model),
+      });
+      return {
+        authStore,
+        judge,
+        candidates: passed.candidates,
+        notRoutablePassedOver: passed.passedOver,
+        notRoutableCandidates: passed.passedOverCandidates,
+      };
+    },
+  );
   const priorTrace: ReadonlyArray<TraceStep> = [...(params.priorTrace ?? []), ...notRoutablePassedOver];
   const attempts: FallbackAttempt[] = [];
   let lastError: unknown;

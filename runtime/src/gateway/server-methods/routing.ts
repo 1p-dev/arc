@@ -1,3 +1,4 @@
+import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
 import { modelKey } from "../../agents/model-key.js";
 import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
 import { chatRoutingContext } from "../../agents/routing/chat-context.js";
@@ -393,10 +394,10 @@ export const routingHandlers: GatewayRequestHandlers = {
       // with no chat-level input: a chat's own level would win over each row.
       // Simulation therefore proves effort, not only the chain.
       const catalog = await context?.loadGatewayModelCatalog?.();
-      const effort = [
-        ...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []),
-        ...route.fallbacks,
-      ].flatMap((raw) => {
+      // One accounts store for every row's effort, however long the chain (whole-scan audit, row 3).
+      const effort = withAuthProfileStoreReadScope(() =>
+        [...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []), ...route.fallbacks].flatMap(
+          (raw) => {
         const ref = parseModelRef(raw, undefined, cfg);
         if (!ref) {
           return [];
@@ -418,7 +419,9 @@ export const routingHandlers: GatewayRequestHandlers = {
             ...(resolved.requested ? { requested: resolved.requested } : {}),
           },
         ];
-      });
+          },
+        ),
+      );
       // What was passed over and why, in words: a row the router left out of
       // the chain (ignored, not connected, kept out of automatic use...), so a
       // simulation says what a call would skip, not only what it would use.
