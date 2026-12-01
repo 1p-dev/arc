@@ -99,7 +99,9 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
 
 function defaultDerived(provider: string): readonly RouterDerivedAccount[] {
   return getRouterDerivedAccounts(provider, {
-    storedProfiles: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles as Record<string, unknown>,
+    storedProfiles: ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles as Record<
+      string,
+      unknown
+    >,
   });
 }
-

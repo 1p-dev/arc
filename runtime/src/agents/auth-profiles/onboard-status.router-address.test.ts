@@ -9,8 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolvePlayerOneCanonicalAuthDir } from "../../canon/paths.js";
-import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { clearRouterManagementViews, setRouterManagementView } from "../providers/router-management-view.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { checkOnboardStatus, displayableRouterAddress } from "./onboard-status.js";
 
 const ROUTER_PROFILE = "cliproxy:providers-1p-dev";
@@ -140,7 +140,10 @@ describe("onboard.status: a router's address", () => {
     store.profiles["cliproxy:a1"] = derived("a1");
     store.profiles["cliproxy:a2"] = derived("a2");
     fs.writeFileSync(authFile, JSON.stringify(store), "utf-8");
-    upsertProvider({ id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true }, "seed");
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true },
+      "seed",
+    );
     const account = (ref: string, prefix: string, extra: Record<string, unknown> = {}) => ({
       ref,
       type: "claude",

@@ -227,7 +227,11 @@ describe("recordSessionTurn with a router trace", () => {
       messageId: "msg-routed-2",
       message: assistantMessage({ routerTrace: trace, provider: "CLIProxy-2" }),
     });
-    recordSessionTurn({ sessionKey: "agent:main:main", messageId: "msg-plain-2", message: assistantMessage({ provider: "cliproxy" }) });
+    recordSessionTurn({
+      sessionKey: "agent:main:main",
+      messageId: "msg-plain-2",
+      message: assistantMessage({ provider: "cliproxy" }),
+    });
     const rows = getUsageDb()
       .prepare("SELECT event_key, router_provider FROM usage_events ORDER BY id")
       .all() as Array<{ event_key: string; router_provider: string | null }>;

@@ -104,7 +104,12 @@ describe("whoami: a derived router account", () => {
     const answer = await whoami("cliproxy");
     expect(answer).toMatchObject({ accountId: "cliproxy:a1", accountSource: "session" });
     expect(String(answer.accountLabel)).toMatch(/^router-label-a1 \(via .+\)$/u);
-    expect(answer.routerAccount).toEqual({ prefix: "a1", type: "claude", label: "router-label-a1", plan: "Claude Code" });
+    expect(answer.routerAccount).toEqual({
+      prefix: "a1",
+      type: "claude",
+      label: "router-label-a1",
+      plan: "Claude Code",
+    });
   });
 
   it("names one the router no longer lists by its prefix", async () => {
@@ -112,4 +117,3 @@ describe("whoami: a derived router account", () => {
     expect(String((await whoami("cliproxy")).accountLabel)).toMatch(/ a2 \(via .+\)$/u);
   });
 });
-

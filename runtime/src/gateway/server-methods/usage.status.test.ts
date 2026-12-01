@@ -224,7 +224,14 @@ describe("usage.status: a sign-in's told email", () => {
     profileId: "google-antigravity:node-pc",
     displayName: "Google · pc",
     windows: [],
-    signIn: { harness: "antigravity", nodeId: "node-pc", computerName: "pc", agentIds: ["agy-pc"], email: TOLD, emailTold: true as const },
+    signIn: {
+      harness: "antigravity",
+      nodeId: "node-pc",
+      computerName: "pc",
+      agentIds: ["agy-pc"],
+      email: TOLD,
+      emailTold: true as const,
+    },
   };
   function who(kind: "operator" | "read-only" | "agent"): GatewayClient {
     if (kind === "agent") {
@@ -258,9 +265,13 @@ describe("usage.status: a sign-in's told email", () => {
     ["a caller with no client", undefined],
   ])("drops it for %s, keeping the rest of the entry", async (_label, client) => {
     const { payload, entry } = await signInFor(client);
-    expect(entry?.signIn).toEqual({ harness: "antigravity", nodeId: "node-pc", computerName: "pc", agentIds: ["agy-pc"] });
+    expect(entry?.signIn).toEqual({
+      harness: "antigravity",
+      nodeId: "node-pc",
+      computerName: "pc",
+      agentIds: ["agy-pc"],
+    });
     expect(entry?.profileId).toBe("google-antigravity:node-pc");
     expect(JSON.stringify(payload)).not.toContain("@example.test");
   });
 });
-

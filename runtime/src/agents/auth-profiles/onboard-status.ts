@@ -1122,4 +1122,3 @@ function readRouterPrefix(stored: unknown): string {
   const metadata = (stored as { metadata?: { routerPrefix?: unknown } } | undefined)?.metadata;
   return typeof metadata?.routerPrefix === "string" ? metadata.routerPrefix : "";
 }
-

@@ -63,7 +63,9 @@ function turn(
     tokens: { input, output: 10, cacheRead: 5, cacheWrite: 1, costUsd: 0.5 },
     eventKey: `turn:${opts.key}`,
     ...(opts.outcome ? { outcome: opts.outcome } : {}),
-    ...(ref ? { routerTrace: { authIndex: ref, requestId: `req-${opts.key}` }, routerProvider: opts.router ?? "cliproxy" } : {}),
+    ...(ref
+      ? { routerTrace: { authIndex: ref, requestId: `req-${opts.key}` }, routerProvider: opts.router ?? "cliproxy" }
+      : {}),
     now: at,
   });
 }
@@ -80,7 +82,11 @@ describe("readRouterAccounts", () => {
     turn("8640a1b2c3d4e5f6", NOW - DAY_MS, 1_000, { key: "other-router", router: "cliproxy-2" });
     turn(undefined, NOW - DAY_MS, 1_000, { key: "direct" });
 
-    const view = readRouterAccounts("cliproxy", { getUpstreams: () => UPSTREAMS, getDerived: () => [], now: () => NOW });
+    const view = readRouterAccounts("cliproxy", {
+      getUpstreams: () => UPSTREAMS,
+      getDerived: () => [],
+      now: () => NOW,
+    });
 
     expect(view?.usageDays).toBe(30);
     expect(view?.upstreams.map((u) => [u.id, u.label, u.kind, u.modelCount])).toEqual([
