@@ -98,9 +98,12 @@ import {
 } from "../protocol/index.js";
 import {
   hasProtectedRouterPanelMetaKey,
+  isCliProxyProviderRecord,
   isLinkedRouterProvider,
   mergePreservingRouterPanelMeta,
   normalizeRouterUpstreamRootUrl,
+  routerManagementLinks,
+  type RouterManagementLinks,
 } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
@@ -643,6 +646,21 @@ export function withNeedsAddress(record: ProviderRecord): ProviderRecord & { nee
   return isUserAddressProvider(record.id) && !record.baseUrl?.trim() ? { ...record, needsAddress: true } : record;
 }
 
+/**
+ * A CLIProxyAPI router row on providers.list also carries the two links to the router's own panel ("Open management"
+ * and "Priority list", B-6), built from its stored address and failing closed on a maskable path. Only links: the
+ * accounts behind the router (emails) go to the operator and trusted agents, never to this READ-scoped list.
+ */
+export function withRouterManagementLinks<T extends ProviderRecord>(
+  record: T,
+): T & { managementLinks?: RouterManagementLinks } {
+  if (!isCliProxyProviderRecord(record)) {
+    return record;
+  }
+  const links = routerManagementLinks(record.baseUrl);
+  return links ? { ...record, managementLinks: links } : record;
+}
+
 export const providersHandlers: GatewayRequestHandlers = {
   "providers.list": async ({ params, respond }) => {
     if (!validateProvidersListParams(params)) {
@@ -656,7 +674,11 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    respond(true, { providers: readProviders().map(withNeedsAddress) }, undefined);
+    respond(
+      true,
+      { providers: readProviders().map((row) => withRouterManagementLinks(withNeedsAddress(row))) },
+      undefined,
+    );
   },
 
   "providers.get": async ({ params, respond }) => {

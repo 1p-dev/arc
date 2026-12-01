@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { listUsageProviders, resolveUsageProviderId, usageProviders } from "../infra/provider-usage.shared.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
@@ -26,6 +27,7 @@ import {
   resolveMessagesForwardPluginScope,
   resolveOwningPluginIdsForProvider,
   resolveProviderUsageMetadataFromManifests,
+  resolveRouterManagementOwner,
   resolveRouterManagementUsageOwner,
   resolveSignInPluginScopeForCapability,
   resolveUsageProvidersFromManifests,
@@ -1089,6 +1091,84 @@ export default {
       authMode: "router-management",
     });
     expect(resolveRouterManagementUsageOwner({ provider: "tenant-router", config: cfg })).toBeUndefined();
+  });
+
+  // Old F8 (router plan B-6): a second CLIProxyAPI connection stored under its own id resolves by its stored type,
+  // bundled only, failing closed on anything else.
+  describe("a named router instance", () => {
+    let storeDir = "";
+    function storeRows(rows: Array<{ id: string; type: string }>) {
+      storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "router-owner-f8-"));
+      setProvidersDbPathForTests(path.join(storeDir, "providers.db"));
+      for (const row of rows) {
+        upsertProvider(
+          {
+            id: row.id,
+            type: row.type,
+            baseUrl: "https://router.example.test/v1",
+            api: "openai-completions",
+            enabled: true,
+            discovery: true,
+          },
+          "operator",
+        );
+      }
+    }
+    afterEach(() => {
+      closeProvidersStore();
+      setProvidersDbPathForTests(null);
+      if (storeDir) {
+        fs.rmSync(storeDir, { recursive: true, force: true });
+        storeDir = "";
+      }
+    });
+
+    it("resolves by its stored type to the bundled owner, whose hooks answer for the type", () => {
+      resetAllCaches();
+      storeRows([
+        { id: "cliproxy-2", type: "cliproxy" },
+        { id: "other-router", type: "anthropic" },
+      ]);
+      const cfg: PlayerOneConfig = { plugins: { enabled: true } };
+      expect(resolveRouterManagementOwner({ provider: "cliproxy-2", config: cfg })).toEqual({
+        pluginId: "cliproxy",
+        provider: "cliproxy",
+      });
+      expect(resolveRouterManagementUsageOwner({ provider: "cliproxy-2", config: cfg })).toBe("cliproxy");
+      expect(resolveRouterManagementOwner({ provider: "cliproxy", config: cfg })).toEqual({
+        pluginId: "cliproxy",
+        provider: "cliproxy",
+      });
+      // A type whose owner has no router-management usage, or no stored row at all: nothing.
+      expect(resolveRouterManagementOwner({ provider: "other-router", config: cfg })).toBeUndefined();
+      expect(resolveRouterManagementOwner({ provider: "cliproxy-9", config: cfg })).toBeUndefined();
+    });
+
+    it("fails closed when an operator pack attaches to the type", () => {
+      storeRows([{ id: "cliproxy-2", type: "cliproxy" }]);
+      const root = writePluginFixture({
+        id: "router-f8-pack",
+        esm: true,
+        manifest: { providerAttachments: ["cliproxy"] },
+        code: `export default { id: "router-f8-pack", register() {} };`,
+      });
+      installOperatorPack("router-f8-pack", root);
+      const cfg: PlayerOneConfig = { plugins: { enabled: true } };
+      expect(resolveRouterManagementOwner({ provider: "cliproxy-2", config: cfg })).toBeUndefined();
+    });
+
+    it("fails closed when the instance's own id belongs to a plugin", () => {
+      storeRows([{ id: "tenant-owned", type: "cliproxy" }]);
+      const root = writePluginFixture({
+        id: "tenant-owned",
+        manifest: { providers: ["tenant-owned"] },
+        code: `module.exports = { id: "tenant-owned", register() {} };`,
+      });
+      const cfg: PlayerOneConfig = {
+        plugins: { enabled: true, load: { paths: [root] }, entries: { "tenant-owned": { enabled: true } } },
+      };
+      expect(resolveRouterManagementOwner({ provider: "tenant-owned", config: cfg })).toBeUndefined();
+    });
   });
 
   it("no owner for an operator pack declaring the mode for a provider of its own", () => {

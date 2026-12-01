@@ -44,7 +44,7 @@ import {
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
-import { readRouterPanelMeta } from "../../gateway/router-panel/config.js";
+import { isPlainRouterPathSegment, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
@@ -453,6 +453,11 @@ export type ProviderInfo = {
   usageKind?: "router-accounts" | "cpa-key-billing";
   /** Display label for that usage tile (`resolveUsageProviderLabel`), attached beside `usageKind`. */
   usageLabel?: string;
+  /**
+   * The account is a CLIProxyAPI router's, by its provider id or, for a named instance (`cliproxy-2`), its stored
+   * type: Accounts shows the router's own controls (`routers.panel.status`) in its window.
+   */
+  routerType?: "cliproxy";
 };
 
 /** What the Accounts row of a sign-in held on a computer shows. */
@@ -545,13 +550,10 @@ type StoreProviderRow = {
   meta?: Record<string, unknown>;
 };
 
-/** A path segment shown as typed: a word or a version (`v1`, `team`, `api-v2`), never anything that could be a token. */
-const PLAIN_PATH_SEGMENT = /^(?:v\d{1,3}|[a-z]{1,24}(?:[-_.][a-z]{1,24}){0,3}(?:-v\d{1,3})?)$/iu;
-
 /**
  * A stored router address as the Accounts page may show it: scheme, host, port and path, with any user info, query
- * and fragment dropped, and every path segment that is not a plain word or version (`PLAIN_PATH_SEGMENT`) shown as
- * `***`, so nothing that rides in a URL besides the address (a key in a path, `;token=`) reaches the page. Undefined
+ * and fragment dropped, and every path segment that is not a plain word or version shown as
+ * `***` (`isPlainRouterPathSegment`), so nothing that rides in a URL besides the address (a key in a path, `;token=`) reaches the page. Undefined
  * when the stored value is not an http(s) URL.
  */
 export function displayableRouterAddress(baseUrl: string): string | undefined {
@@ -563,7 +565,7 @@ export function displayableRouterAddress(baseUrl: string): string | undefined {
     const segments = url.pathname
       .split("/")
       .filter((segment) => segment.length > 0)
-      .map((segment) => (PLAIN_PATH_SEGMENT.test(segment) ? segment : "***"));
+      .map((segment) => (isPlainRouterPathSegment(segment) ? segment : "***"));
     const pathname = segments.length > 0 ? `/${segments.join("/")}` : "";
     return `${url.protocol}//${url.host}${pathname}`;
   } catch {
@@ -580,12 +582,20 @@ function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<
   const facts = new Map<string, RouterAddressFacts>();
   for (const row of rows) {
     const id = row.id.trim().toLowerCase();
+    // A named router instance (old F8: `cliproxy-2`, type `cliproxy`) is a router by its stored type.
+    const namedRouter = row.type.trim().toLowerCase() === "cliproxy";
     if (!isUserAddressProvider(id)) {
+      // Its address facts (Needs address, Change) stay with the connect card's own provider; the window still gets
+      // the router's controls.
+      if (namedRouter) {
+        facts.set(id, { routerType: "cliproxy" });
+      }
       continue;
     }
     const shown = row.baseUrl ? displayableRouterAddress(row.baseUrl) : undefined;
     const linked = readRouterPanelMeta(row.meta)?.managementKeyVaultItemId ? { routerKeyLinked: true as const } : {};
     facts.set(id, {
+      ...(id === "cliproxy" || namedRouter ? { routerType: "cliproxy" as const } : {}),
       ...(row.baseUrl ? (shown ? { baseUrl: shown } : {}) : { needsAddress: true as const }),
       ...linked,
     });
@@ -593,7 +603,7 @@ function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<
   return facts;
 }
 
-type RouterAddressFacts = { needsAddress?: true; baseUrl?: string; routerKeyLinked?: true };
+type RouterAddressFacts = { routerType?: "cliproxy"; needsAddress?: true; baseUrl?: string; routerKeyLinked?: true };
 
 /**
  * Enabled provider ids held in the providers store (`<state>/providers.db`).
@@ -1039,6 +1049,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     }
     if (facts?.routerKeyLinked) {
       row.routerKeyLinked = true;
+    }
+    if (facts?.routerType) {
+      row.routerType = facts.routerType;
     }
   }
 

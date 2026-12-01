@@ -12,6 +12,7 @@ import { useGateway } from "@/gateway/hooks";
 import {
   clearRouterPanelManagementKey,
   getRouterPanelStatus,
+  isRouterManagementLink,
   ROUTER_INSTANCE_ID_RE,
   routerPanelLaunchPath,
   setRouterPanelManagementKey,
@@ -111,6 +112,10 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
   };
 
   const launchHref = routerPanelLaunchPath(instanceId);
+  const managementHref = isRouterManagementLink(status.links?.management, "") ? status.links?.management : undefined;
+  const priorityHref = isRouterManagementLink(status.links?.priorityList, "#/routing")
+    ? status.links?.priorityList
+    : undefined;
 
   return (
     <section className="space-y-2" data-router-panel-section>
@@ -193,6 +198,33 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
             </Button>
           )}
         </div>
+
+        {managementHref || priorityHref ? (
+          <div className="space-y-1.5 border-t border-border/60 pt-3" data-router-management-links>
+            <p className="text-xs text-muted-foreground">
+              CLIProxyAPI&apos;s own panel, at the router&apos;s address. The router decides which account serves
+              each request, in the order set in its priority list.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {managementHref ? (
+                <Button asChild size="sm" variant="secondary" className="h-8 text-xs">
+                  <a href={managementHref} target="_blank" rel="noopener noreferrer" data-router-link="management">
+                    <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    Open management
+                  </a>
+                </Button>
+              ) : null}
+              {priorityHref ? (
+                <Button asChild size="sm" variant="secondary" className="h-8 text-xs">
+                  <a href={priorityHref} target="_blank" rel="noopener noreferrer" data-router-link="priority-list">
+                    <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    Priority list
+                  </a>
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
     </section>
   );

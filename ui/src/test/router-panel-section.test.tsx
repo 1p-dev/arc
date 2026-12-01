@@ -215,3 +215,96 @@ describe("ProviderDetailModal CLIProxyAPI-only router panel gating", () => {
     );
   });
 });
+
+// Router plan B-6 (Frank, 1 Dec 00:14-00:15): the CLIProxyAPI entry links to the router's own Management Center and
+// its priority list, opening in a new tab; Arc never shows or edits the router's priority order.
+describe("RouterPanelSection: links to the router's own panel", () => {
+  const base = {
+    instanceId: "cliproxy",
+    supported: true,
+    enabled: true,
+    hasBaseUrl: true,
+    routerOriginConfigured: false,
+    managementKeyLinked: true,
+    defaultPinnedSha256: [],
+    ready: false,
+    reason: "router_origin_not_configured",
+  };
+
+  it("shows Open management and Priority list from the router's address, each in a new tab", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        ...base,
+        links: {
+          management: "https://providers.1p.dev/management.html",
+          priorityList: "https://providers.1p.dev/management.html#/routing",
+        },
+      },
+    });
+    render(<RouterPanelSection instanceId="cliproxy" />);
+    const management = await screen.findByRole("link", { name: /Open management/i });
+    expect(management).toHaveAttribute("href", "https://providers.1p.dev/management.html");
+    expect(management).toHaveAttribute("target", "_blank");
+    expect(management).toHaveAttribute("rel", "noopener noreferrer");
+    const priority = screen.getByRole("link", { name: /Priority list/i });
+    expect(priority).toHaveAttribute("href", "https://providers.1p.dev/management.html#/routing");
+    expect(priority).toHaveAttribute("target", "_blank");
+  });
+
+  it("shows neither when the server sent none, and drops a link that is not the router's own page", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        ...base,
+        links: {
+          management: "javascript://router.example.test/management.html",
+          priorityList: "https://providers.1p.dev/management.html?key=abc#/routing",
+        },
+      },
+    });
+    const { container } = render(<RouterPanelSection instanceId="cliproxy" />);
+    await screen.findByText(/Router management panel/i);
+    expect(screen.queryByRole("link", { name: /Open management/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Priority list/i })).not.toBeInTheDocument();
+    expect(container.querySelector("[data-router-management-links]")).toBeNull();
+  });
+});
+
+describe("ProviderDetailModal: a named router instance (old F8)", () => {
+  it("mounts the router's controls for an instance a router by its stored type", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        instanceId: "cliproxy-2",
+        supported: true,
+        enabled: true,
+        hasBaseUrl: true,
+        routerOriginConfigured: false,
+        managementKeyLinked: false,
+        defaultPinnedSha256: [],
+        ready: false,
+        links: {
+          management: "https://router.example.test/management.html",
+          priorityList: "https://router.example.test/management.html#/routing",
+        },
+      },
+    });
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="cliproxy-2"
+        title="CLIProxyAPI"
+        showRouterPanelControls
+        routerType="cliproxy"
+      />,
+    );
+    await waitFor(() => expect(h.request).toHaveBeenCalledWith("routers.panel.status", { instanceId: "cliproxy-2" }));
+    expect(await screen.findByRole("link", { name: /Open management/i })).toHaveAttribute(
+      "href",
+      "https://router.example.test/management.html",
+    );
+  });
+});
+

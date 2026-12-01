@@ -106,6 +106,26 @@ describe("onboard.status: a router's address", () => {
     expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("routerKeyLinked");
   });
 
+  // Old F8 (router plan B-6): a second CLIProxyAPI connection under its own id is a router by its stored type, so
+  // its window gets the router's controls; its address facts stay with the connect card's own provider.
+  it("marks a router's accounts, a named instance's by its stored type, and nothing else", () => {
+    const authFile = path.join(resolvePlayerOneCanonicalAuthDir(), "auth-profiles.json");
+    const store = JSON.parse(fs.readFileSync(authFile, "utf-8")) as { profiles: Record<string, unknown> };
+    store.profiles["cliproxy-2:default"] = { type: "api_key", provider: "cliproxy-2", key: ROUTER_KEY };
+    fs.writeFileSync(authFile, JSON.stringify(store), "utf-8");
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true },
+      "seed",
+    );
+    upsertProvider({ id: "cliproxy-2", type: "cliproxy", enabled: true, discovery: true }, "seed");
+    upsertProvider({ id: "m5", type: "openai_compat", enabled: true, discovery: true }, "seed");
+    expect(rowOf(ROUTER_PROFILE)?.routerType).toBe("cliproxy");
+    const named = rowOf("cliproxy-2:default");
+    expect(named?.routerType).toBe("cliproxy");
+    expect(named).not.toHaveProperty("needsAddress");
+    expect(rowOf(CUSTOM_PROFILE)).not.toHaveProperty("routerType");
+  });
+
   it("says nothing about the address while the providers store has no router row", () => {
     expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("needsAddress");
     expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("baseUrl");
