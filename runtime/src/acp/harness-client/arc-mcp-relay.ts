@@ -59,6 +59,8 @@ export type ArcMcpRelayDeps = {
   token?: (sessionKey: string) => string | undefined;
   /** The session's run now (`credential.ts`), through a revoke that left it standing; the registry's unless a test gives its own. */
   run?: (sessionKey: string) => string | undefined;
+  /** Whether an unattached bridge close should log a warning (only for harnesses declaring `mcp.attachesAtOpen`). */
+  warnUnattachedClose?: boolean;
 };
 
 type Fields = Record<string, unknown>;
@@ -87,11 +89,19 @@ export class ArcMcpRelay {
   /** Connections on the current run whose bridge has listed tools (locally from catalogue or upstream). */
   private readonly attached = new Set<() => void>();
   private readonly attachWaiters = new Set<() => void>();
+  private warnUnattachedClose: boolean;
 
   constructor(
     readonly sessionKey: string,
     private readonly deps: ArcMcpRelayDeps = {},
-  ) {}
+  ) {
+    this.warnUnattachedClose = deps.warnUnattachedClose === true;
+  }
+
+  /** Enables or disables the unattached-close warning (set from the harness definition's `mcp.attachesAtOpen`). */
+  setWarnUnattachedClose(warn: boolean): void {
+    this.warnUnattachedClose = warn;
+  }
 
   private token(): string | undefined {
     return (this.deps.token ?? ((key: string) => readHarnessSessionMcpAccess(key)?.token))(this.sessionKey); // secret-scan-ok: read, never sent
@@ -152,17 +162,25 @@ export class ArcMcpRelay {
     }
     return await new Promise<boolean>((resolve) => {
       let settled = false;
+      let pollDrain: NodeJS.Immediate | undefined;
       const finish = (value: boolean) => {
         if (settled) {
           return;
         }
         settled = true;
         clearTimeout(timer);
+        if (pollDrain) {
+          clearImmediate(pollDrain);
+        }
         this.attachWaiters.delete(wake);
         resolve(value);
       };
       const wake = () => finish(true);
-      const timer = setTimeout(() => finish(this.attached.size > 0), timeoutMs);
+      // Let one I/O poll phase run after the timer fires so a buffered attach line that arrived during an event-loop
+      // stall is read before declaring a miss.
+      const timer = setTimeout(() => {
+        pollDrain = setImmediate(() => finish(this.attached.size > 0));
+      }, timeoutMs);
       this.attachWaiters.add(wake);
     });
   }
@@ -201,7 +219,7 @@ export class ArcMcpRelay {
       closed = true;
       this.open.delete(end);
       this.attached.delete(end);
-      if (!wasAttached && !byRelay && !runIsOver()) {
+      if (this.warnUnattachedClose && !wasAttached && !byRelay && !runIsOver()) {
         log.warn(`evt=arc-mcp-relay-closed-unattached session=${this.sessionKey}`);
       }
       for (const controller of waiting.values()) {
