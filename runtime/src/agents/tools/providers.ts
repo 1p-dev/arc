@@ -7,7 +7,6 @@
  * resolves it inside the provider boundary.
  */
 
-import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import { ACCOUNT_KIND_LABELS, type AccountKind, accountKindOf } from "../../canon/account-kind.js";
 import { API_KEY_CREDENTIAL_TYPE, isSignInCredentialType } from "../../canon/account-plan.js";
 import { BILLING_PHRASE_LABELS, isBillingPhrase } from "../../canon/billing-phrase.js";
@@ -17,6 +16,7 @@ import {
   isOwnerBillingMode,
   ownerBillingSetByWords,
 } from "../../canon/owner-billing.js";
+import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";

@@ -23,7 +23,9 @@ describe("player-one-plans seam", () => {
   it("refuses a second source while one is held, so no plugin can replace the platform's quietly", () => {
     const cloud = source("player-one-cloud");
     release = registerPlayerOnePlanSource(cloud);
-    expect(() => registerPlayerOnePlanSource(source("other-plugin"))).toThrow(/already registered \(player-one-cloud\)/);
+    expect(() => registerPlayerOnePlanSource(source("other-plugin"))).toThrow(
+      /already registered \(player-one-cloud\)/,
+    );
     expect(getPlayerOnePlanSource()).toBe(cloud);
     // A stale handle of another source unregisters nothing.
     const stale = registerPlayerOnePlanSource(cloud);

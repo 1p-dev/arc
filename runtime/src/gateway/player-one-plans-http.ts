@@ -115,7 +115,9 @@ export async function handlePlayerOnePlansHttpRequest(
   try {
     answer = await Promise.race([running, late]);
   } catch (error) {
-    log.warn(`evt=plan_nudge_failed id=${nudge.id} revision=${nudge.revision} error=${error instanceof Error ? error.message : String(error)}`);
+    log.warn(
+      `evt=plan_nudge_failed id=${nudge.id} revision=${nudge.revision} error=${error instanceof Error ? error.message : String(error)}`,
+    );
     sendJson(res, 500, { error: "plan_check_failed", revision: nudge.revision });
     return true;
   } finally {
@@ -125,7 +127,9 @@ export async function handlePlayerOnePlansHttpRequest(
   }
   if (answer === "late") {
     running.catch((error: unknown) => {
-      log.warn(`evt=plan_nudge_failed id=${nudge.id} revision=${nudge.revision} error=${error instanceof Error ? error.message : String(error)}`);
+      log.warn(
+        `evt=plan_nudge_failed id=${nudge.id} revision=${nudge.revision} error=${error instanceof Error ? error.message : String(error)}`,
+      );
     });
     sendJson(res, 202, { outcome: "pending", revision: nudge.revision });
     return true;

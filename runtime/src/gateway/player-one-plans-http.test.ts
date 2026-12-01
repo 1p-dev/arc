@@ -104,7 +104,15 @@ describe("POST /platform/ai-plans/check", () => {
   });
 
   it("refuses a body without an id or a whole revision, asking nothing", async () => {
-    for (const body of [{ revision: 1 }, { id: "x" }, { id: "x", revision: -1 }, { id: "x", revision: 1.5 }, { id: "", revision: 1 }, { id: "a b", revision: 1 }, [1]]) {
+    for (const body of [
+      { revision: 1 },
+      { id: "x" },
+      { id: "x", revision: -1 },
+      { id: "x", revision: 1.5 },
+      { id: "", revision: 1 },
+      { id: "a b", revision: 1 },
+      [1],
+    ]) {
       const res = await post(body);
       expect(res.status, JSON.stringify(body)).toBe(400);
     }

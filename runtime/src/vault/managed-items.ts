@@ -50,7 +50,10 @@ export function isPlatformManagedVaultItem(metadata: Pick<VaultItemMetadata, "ta
   }
   // A Player One AI plan's key (`agents/providers/player-one-plans.ts`) is the platform's too: it belongs to this
   // install's plan, never to a backup another install restores.
-  if (provenance.sourceType === MANAGED_INFRASTRUCTURE_SOURCE_TYPE || provenance.sourceType === PLAYER_ONE_PLAN_SOURCE_TYPE) {
+  if (
+    provenance.sourceType === MANAGED_INFRASTRUCTURE_SOURCE_TYPE ||
+    provenance.sourceType === PLAYER_ONE_PLAN_SOURCE_TYPE
+  ) {
     return true;
   }
   return (

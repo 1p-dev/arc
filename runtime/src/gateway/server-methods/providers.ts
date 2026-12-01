@@ -40,6 +40,11 @@ import {
   type KnownProviderCard,
   knownProvidersWithoutPlugin,
 } from "../../agents/providers/known-providers.js";
+import {
+  heldPlayerOnePlanProfileIds,
+  recordRemovedPlayerOnePlan,
+  runPlayerOnePlanCheck,
+} from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
@@ -55,6 +60,13 @@ import { resetKeptOutProviderCache } from "../../agents/routing/kept-out-provide
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import {
+  hasProtectedPlanCheckMetaKey,
+  mergePreservingPlanCheckMeta,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
+  PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+} from "../../canon/player-one-plans.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
 import {
@@ -109,18 +121,6 @@ import {
 } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
-import {
-  hasProtectedPlanCheckMetaKey,
-  mergePreservingPlanCheckMeta,
-  PLAYER_ONE_PLAN_PROVIDER_ID,
-  PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
-  PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
-} from "../../canon/player-one-plans.js";
-import {
-  heldPlayerOnePlanProfileIds,
-  recordRemovedPlayerOnePlan,
-  runPlayerOnePlanCheck,
-} from "../../agents/providers/player-one-plans.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import { disconnectGate } from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";

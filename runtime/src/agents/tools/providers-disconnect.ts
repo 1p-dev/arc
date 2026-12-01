@@ -11,13 +11,13 @@
  * first (D-1130-own-setup-is-a-yes).
  */
 
-import type { LoopbackGatewayClient } from "../../gateway/loopback/client.js";
-import { toolCallConfirmOf } from "../confirm/call.js";
-import { factsConfirm } from "../confirm/facts-confirm.js";
 import {
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
 } from "../../canon/player-one-plans.js";
+import type { LoopbackGatewayClient } from "../../gateway/loopback/client.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
+import { factsConfirm } from "../confirm/facts-confirm.js";
 
 export const PROVIDERS_DISCONNECT_CONFIRM_KIND = "providers:disconnect";
 
@@ -43,7 +43,9 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
 }
 
 /** The `references_left` answer a refused `providers.delete` carried, or undefined for any other failure. */
-function referencesLeftOf(error: unknown): { message: string; check: ReferencesCheck; planProfiles?: string[] } | undefined {
+function referencesLeftOf(
+  error: unknown,
+): { message: string; check: ReferencesCheck; planProfiles?: string[] } | undefined {
   const refusal = error as { gatewayCode?: unknown; details?: unknown } | null;
   if (refusal?.gatewayCode !== "references_left") {
     return undefined;
@@ -64,7 +66,9 @@ function referencesLeftOf(error: unknown): { message: string; check: ReferencesC
 }
 
 function profileList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string" && id.length > 0).toSorted() : [];
+  return Array.isArray(value)
+    ? value.filter((id): id is string => typeof id === "string" && id.length > 0).toSorted()
+    : [];
 }
 
 /** The plan confirm a refused `providers.delete` asked for (A-1201-11), or undefined for any other failure. */
@@ -114,17 +118,24 @@ export async function executeDisconnect(
     return { status: "ok", id: targetId, note: REMOVED_NOTE };
   } catch (error) {
     left = referencesLeftOf(error);
-    plan = left?.planProfiles ? { message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT, planProfiles: left.planProfiles } : planConfirmOf(error);
+    plan = left?.planProfiles
+      ? { message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT, planProfiles: left.planProfiles }
+      : planConfirmOf(error);
     if (!left && !plan) {
       throw error;
     }
   }
   // One confirm covers what still names the connection and Player One AI's plan accounts together, bound to both.
   const check = left?.check;
-  const fingerprint = [check?.fingerprint ?? "", ...(plan ? [`player-one-plans:${plan.planProfiles.join(",")}`] : [])].join("|");
+  const fingerprint = [
+    check?.fingerprint ?? "",
+    ...(plan ? [`player-one-plans:${plan.planProfiles.join(",")}`] : []),
+  ].join("|");
   const facts = [
     ...(check
-      ? [`disconnect ${targetId}, though ${(left?.message ?? "").replace(/\.$/, "")} (\`references\` beside this answer lists them)`]
+      ? [
+          `disconnect ${targetId}, though ${(left?.message ?? "").replace(/\.$/, "")} (\`references\` beside this answer lists them)`,
+        ]
       : [`disconnect ${targetId}`]),
     ...(plan ? [`this removes Player One AI (${plan.planProfiles.join(", ")}). ${plan.message}`] : []),
   ].join("; ");
@@ -142,7 +153,10 @@ export async function executeDisconnect(
         ...(plan ? ["and remove Player One AI"] : []),
       ].join(" "),
       intent: plan && !check ? "remove Player One AI" : "disconnect it anyway",
-      why: plan && !check ? "Player One AI may be the only AI this install has" : "you are disconnecting it while these still name it",
+      why:
+        plan && !check
+          ? "Player One AI may be the only AI this install has"
+          : "you are disconnecting it while these still name it",
       factsChanged: plan
         ? "what the disconnect takes changed since that token was issued; read the new answer"
         : "what names the connection changed since that token was issued; read the new list",
@@ -186,7 +200,9 @@ export async function executeDisconnect(
     note: [
       REMOVED_NOTE,
       ...(check
-        ? [`What still named it (${check.total}) now points at a connection that is gone: change each, or retarget them, before they run.`]
+        ? [
+            `What still named it (${check.total}) now points at a connection that is gone: change each, or retarget them, before they run.`,
+          ]
         : []),
       ...(plan
         ? ["Player One AI was removed and stays removed; the Player One Provider card's Check again can bring it back."]

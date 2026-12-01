@@ -32,7 +32,10 @@ const gate = vi.hoisted(() => ({
 }));
 vi.mock("./disconnect-references.js", () => gate);
 const authProfiles = vi.hoisted(() => ({
-  deleteForProvider: vi.fn(async () => ({ status: "updated" as const, removedProfiles: ["player-one-provider:plan-trial"] })),
+  deleteForProvider: vi.fn(async () => ({
+    status: "updated" as const,
+    removedProfiles: ["player-one-provider:plan-trial"],
+  })),
 }));
 vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
@@ -42,7 +45,9 @@ vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),
   deleteProviderVaultCredentials: async () => [],
 }));
-vi.mock("../../agents/model-provider-cache.js", () => ({ flushModelProviderCaches: () => ({ cleared: [], failed: [] }) }));
+vi.mock("../../agents/model-provider-cache.js", () => ({
+  flushModelProviderCaches: () => ({ cleared: [], failed: [] }),
+}));
 
 type RespondCall = [boolean, unknown?, { code: string | number; message: string; details?: unknown }?];
 
@@ -112,7 +117,10 @@ describe("providers.* and Player One AI plans", () => {
   });
 
   it("carries the plan confirm on the references answer, so one confirm covers both", async () => {
-    gate.disconnectGate.mockResolvedValue({ go: false, payload: { error: "references_left", message: "2 chats", check: {} } });
+    gate.disconnectGate.mockResolvedValue({
+      go: false,
+      payload: { error: "references_left", message: "2 chats", check: {} },
+    });
     const answer = await call("providers.delete", { id: "player-one-provider" });
     expect(answer?.[0]).toBe(false);
     expect(answer?.[1]).toMatchObject({

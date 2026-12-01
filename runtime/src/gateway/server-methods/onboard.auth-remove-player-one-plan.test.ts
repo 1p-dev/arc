@@ -63,11 +63,17 @@ describe("onboard.auth.remove of a Player One AI plan account", () => {
   it("asks about what still names the provider first, then the plan", async () => {
     refs.lastAccountProvider.mockReturnValue("player-one-provider");
     const payload = { error: "references_left", message: "2 chats", check: { fingerprint: "fp" } };
-    refs.disconnectGate.mockImplementation(async (_from, ack) => (ack === "fp" ? { go: true } : { go: false, payload }));
+    refs.disconnectGate.mockImplementation(async (_from, ack) =>
+      ack === "fp" ? { go: true } : { go: false, payload },
+    );
     expect((await removeAccount({ profileId: PLAN }))[1]).toEqual(payload);
     const [, , error] = await removeAccount({ profileId: PLAN, acknowledgeReferences: "fp" });
     expect(error?.code).toBe("player_one_plan_remove_confirm");
-    const [ok] = await removeAccount({ profileId: PLAN, acknowledgeReferences: "fp", confirmPlayerOnePlanRemove: true });
+    const [ok] = await removeAccount({
+      profileId: PLAN,
+      acknowledgeReferences: "fp",
+      confirmPlayerOnePlanRemove: true,
+    });
     expect(ok).toBe(true);
   });
 

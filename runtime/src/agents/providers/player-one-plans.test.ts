@@ -106,7 +106,9 @@ describe("Player One AI plan check", () => {
   });
 
   const planItems = async () =>
-    (await service.listItems(operator)).filter((item) => item.metadata.provenance?.sourceType === PLAYER_ONE_PLAN_SOURCE_TYPE);
+    (await service.listItems(operator)).filter(
+      (item) => item.metadata.provenance?.sourceType === PLAYER_ONE_PLAN_SOURCE_TYPE,
+    );
   const marker = () => readPlayerOnePlanMarker(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID));
 
   it("with no plan source (self-hosted) asks nothing, writes nothing and creates no row", async () => {
@@ -193,7 +195,10 @@ describe("Player One AI plan check", () => {
   it("replaces a rotated key in place, adds a new plan and drops one no longer listed", async () => {
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
     const [first] = await planItems();
-    answer = async () => ({ status: "ok", plans: [trial({ key: ROTATED_KEY }), { id: "pro", name: "Pro", key: PRO_KEY }] });
+    answer = async () => ({
+      status: "ok",
+      plans: [trial({ key: ROTATED_KEY }), { id: "pro", name: "Pro", key: PRO_KEY }],
+    });
     const rotated = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
     expect(rotated).toMatchObject({ status: "ok", added: ["pro"], rotated: ["trial"], removed: [] });
     const items = await planItems();
@@ -261,8 +266,15 @@ describe("Player One AI plan check", () => {
       plans: [{ id: "big", name: "N".repeat(200), key: "k".repeat(5000) }, trial({ name: "T".repeat(200) })],
     });
     const result = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    expect(result).toMatchObject({ plans: [{ id: "big", account: "no-key" }, { id: "trial", account: "connected" }] });
-    expect(authStore.profiles["player-one-provider:plan-trial"]?.metadata?.displayName).toBe(`Player One · ${"T".repeat(80)}`);
+    expect(result).toMatchObject({
+      plans: [
+        { id: "big", account: "no-key" },
+        { id: "trial", account: "connected" },
+      ],
+    });
+    expect(authStore.profiles["player-one-provider:plan-trial"]?.metadata?.displayName).toBe(
+      `Player One · ${"T".repeat(80)}`,
+    );
     expect(authStore.profiles["player-one-provider:plan-big"]).toBeUndefined();
   });
 
@@ -273,16 +285,27 @@ describe("Player One AI plan check", () => {
       revision: 4,
     });
     expect(marker()).toMatchObject({ trigger: "nudge", revision: 4, nudgeId: "n-1", okRevision: 4 });
-    expect(await runNudgedPlayerOnePlanCheck({ id: "n-2", revision: 4 }, deps)).toEqual({ status: "duplicate", revision: 4 });
-    expect(await runNudgedPlayerOnePlanCheck({ id: "n-0", revision: 2 }, deps)).toEqual({ status: "duplicate", revision: 4 });
+    expect(await runNudgedPlayerOnePlanCheck({ id: "n-2", revision: 4 }, deps)).toEqual({
+      status: "duplicate",
+      revision: 4,
+    });
+    expect(await runNudgedPlayerOnePlanCheck({ id: "n-0", revision: 2 }, deps)).toEqual({
+      status: "duplicate",
+      revision: 4,
+    });
     expect(source!.check).toHaveBeenCalledTimes(1);
 
     // An unreachable check does not count as handled: the same revision asks again.
     answer = async () => ({ status: "unreachable" });
-    expect(await runNudgedPlayerOnePlanCheck({ id: "n-5", revision: 5 }, deps)).toMatchObject({ outcome: "unreachable" });
+    expect(await runNudgedPlayerOnePlanCheck({ id: "n-5", revision: 5 }, deps)).toMatchObject({
+      outcome: "unreachable",
+    });
     expect(marker()).toMatchObject({ revision: 5, okRevision: 4 });
     answer = async () => ({ status: "ok", plans: [trial()] });
-    expect(await runNudgedPlayerOnePlanCheck({ id: "n-5b", revision: 5 }, deps)).toMatchObject({ outcome: "ok", revision: 5 });
+    expect(await runNudgedPlayerOnePlanCheck({ id: "n-5b", revision: 5 }, deps)).toMatchObject({
+      outcome: "ok",
+      revision: 5,
+    });
     expect(source!.check).toHaveBeenCalledTimes(3);
   });
 
@@ -314,6 +337,21 @@ describe("Player One AI plan check", () => {
     expect(marker()).toMatchObject({ revision: 3, nudgeId: "n-3", okRevision: 3 });
   });
 
+  it("writes the other plans and the marker when one plan cannot be written", async () => {
+    const createItem = service.createItem.bind(service);
+    vi.spyOn(service, "createItem").mockImplementation(async (ctx, input) => {
+      if (input.metadata.provenance?.sourceId === "player-one-plan:pro") {
+        throw new Error("vault refused");
+      }
+      return await createItem(ctx, input);
+    });
+    answer = async () => ({ status: "ok", plans: [trial(), { id: "pro", name: "Pro", key: PRO_KEY }] });
+    const result = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(result).toMatchObject({ status: "ok", added: ["trial"], plans: [{ id: "trial", account: "connected" }, { id: "pro", account: "no-key" }] });
+    expect(Object.keys(authStore.profiles)).toEqual(["player-one-provider:plan-trial"]);
+    expect(marker()).toMatchObject({ outcome: "ok" });
+  });
+
   it("keeps the row's other meta when it writes the marker", async () => {
     rows.set(PLAYER_ONE_PLAN_PROVIDER_ID, {
       id: PLAYER_ONE_PLAN_PROVIDER_ID,
@@ -325,6 +363,9 @@ describe("Player One AI plan check", () => {
       position: 3,
     });
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    expect(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID)).toMatchObject({ enabled: false, meta: { label: "kept", planCheck: { outcome: "ok" } } });
+    expect(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID)).toMatchObject({
+      enabled: false,
+      meta: { label: "kept", planCheck: { outcome: "ok" } },
+    });
   });
 });

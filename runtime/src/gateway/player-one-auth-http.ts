@@ -1,7 +1,7 @@
-import { runClaimPlayerOnePlanCheck } from "../agents/providers/player-one-plans.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { runClaimPlayerOnePlanCheck } from "../agents/providers/player-one-plans.js";
 import { isAcceptableAuthRole, isAcceptableAuthUsername } from "../infra/auth-users.js";
 import {
   DEVICE_CODE_EXTENSION_REDIRECT_HOST,

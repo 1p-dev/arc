@@ -180,10 +180,11 @@ describe("providers action=disconnect on Player One Provider's plan accounts", (
     expect(gw.deletes).toEqual([{ id: "player-one-provider" }]);
 
     const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
-    const done = (await executeDisconnect({ ...params, confirm: token, reason: "the owner asked" }, CTX, gw.client)) as Record<
-      string,
-      unknown
-    >;
+    const done = (await executeDisconnect(
+      { ...params, confirm: token, reason: "the owner asked" },
+      CTX,
+      gw.client,
+    )) as Record<string, unknown>;
     expect(done.status).toBe("ok");
     expect(String(done.note)).toContain("Player One AI was removed and stays removed");
     expect(gw.deletes.at(-1)).toEqual({ id: "player-one-provider", confirmPlayerOnePlanRemove: true });

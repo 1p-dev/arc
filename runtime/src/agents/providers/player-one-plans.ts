@@ -166,14 +166,20 @@ function httpsUrl(value: unknown): string | undefined {
 }
 
 /** The marker stored on the row, or undefined when the row has none (a start has never checked). */
-export function readPlayerOnePlanMarker(record: Pick<ProviderRecord, "meta"> | undefined): PlayerOnePlanCheckMarker | undefined {
+export function readPlayerOnePlanMarker(
+  record: Pick<ProviderRecord, "meta"> | undefined,
+): PlayerOnePlanCheckMarker | undefined {
   const raw = record?.meta?.planCheck;
   if (!isRecord(raw) || typeof raw.at !== "number") {
     return undefined;
   }
-  const outcome = raw.outcome === "ok" || raw.outcome === "none" || raw.outcome === "unreachable" ? raw.outcome : "unreachable";
+  const outcome =
+    raw.outcome === "ok" || raw.outcome === "none" || raw.outcome === "unreachable" ? raw.outcome : "unreachable";
   const trigger =
-    raw.trigger === "nudge" || raw.trigger === "claim" || raw.trigger === "request" || raw.trigger === "provider-refusal"
+    raw.trigger === "nudge" ||
+    raw.trigger === "claim" ||
+    raw.trigger === "request" ||
+    raw.trigger === "provider-refusal"
       ? raw.trigger
       : "claim";
   const revision = isRevision(raw.revision) ? raw.revision : undefined;
@@ -200,6 +206,11 @@ export function isRevision(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+/** A plan's name as Arc keeps it: the platform's, cut to `MAX_PLAN_NAME`, else its id. */
+function planName(plan: { id: string; name?: unknown }): string {
+  return (text(plan.name) ?? plan.id).slice(0, MAX_PLAN_NAME);
+}
+
 function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
   if (!isValidPlayerOnePlanId(plan.id)) {
     return [];
@@ -210,7 +221,7 @@ function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
   return [
     {
       id: plan.id,
-      name: (text(plan.name) ?? plan.id).slice(0, MAX_PLAN_NAME),
+      name: planName(plan),
       displayName: text(plan.displayName) ?? PLAYER_ONE_AI_DISPLAY_NAME,
       status,
       ...(buyUrl ? { buyUrl } : {}),
@@ -272,11 +283,15 @@ function planSourceId(planId: string): string {
   return `${PLAYER_ONE_PLAN_SOURCE_TYPE}:${planId}`;
 }
 
-function planItemMetadata(plan: PlayerOnePlan, previous: VaultItemMetadata | undefined, now: number): VaultItemMetadata {
+function planItemMetadata(
+  plan: PlayerOnePlan,
+  previous: VaultItemMetadata | undefined,
+  now: number,
+): VaultItemMetadata {
   return {
     kind: "api-key",
     exposure: "secure-only",
-    title: `Player One AI plan key (${text(plan.name) ?? plan.id})`,
+    title: `Player One AI plan key (${planName(plan)})`,
     description:
       "The key of a Player One AI plan this install was given. Player One keeps it in step with the platform; it is used only by Player One Provider.",
     tags: ["managed", "player-one-ai", "provider", PLAYER_ONE_PLAN_PROVIDER_ID],
@@ -284,7 +299,7 @@ function planItemMetadata(plan: PlayerOnePlan, previous: VaultItemMetadata | und
     provenance: {
       sourceType: PLAYER_ONE_PLAN_SOURCE_TYPE,
       sourceId: planSourceId(plan.id),
-      sourceName: text(plan.name) ?? plan.id,
+      sourceName: planName(plan),
       provider: PLAYER_ONE_PLAN_PROVIDER_ID,
       consumers: [PLAN_INTEGRATION],
       importedAt: previous?.provenance?.importedAt ?? now,
@@ -333,7 +348,7 @@ function planCredential(plan: PlayerOnePlan, itemId: string): AuthProfileCredent
       vaultCutoverMode: "secure",
       vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER,
       playerOnePlanId: plan.id,
-      displayName: playerOnePlanAccountName((text(plan.name) ?? plan.id).slice(0, MAX_PLAN_NAME)),
+      displayName: playerOnePlanAccountName(planName(plan)),
     },
   };
 }
@@ -450,7 +465,10 @@ type Queued = { input: PlayerOnePlanCheckInput; promise?: Promise<PlayerOnePlanC
 let current: Run | undefined;
 let queued: Queued | undefined;
 
-function startRun(input: PlayerOnePlanCheckInput, overrides?: Partial<PlayerOnePlanDeps>): Promise<PlayerOnePlanCheckResult> {
+function startRun(
+  input: PlayerOnePlanCheckInput,
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanCheckResult> {
   const run: Run = { input, promise: Promise.resolve() as unknown as Promise<PlayerOnePlanCheckResult> };
   run.promise = checkOnce(input, overrides).finally(() => {
     if (current === run) {
@@ -529,8 +547,15 @@ async function checkOnce(
       if (!key || key.length > MAX_KEY_LENGTH || removedPlanIds.has(plan.id)) {
         continue;
       }
+      let outcome: { created: boolean; rotated: boolean };
+      try {
+        outcome = await syncPlanAccount(service, { ...plan, key }, d, store.profiles[playerOnePlanProfileId(plan.id)]);
+      } catch (err) {
+        // One plan that cannot be written leaves the others, and the marker, as they would be.
+        log.warn(`evt=plan_account_write_failed plan=${plan.id} error=${err instanceof Error ? err.message : "unknown"}`);
+        continue;
+      }
       keyed.add(plan.id);
-      const outcome = await syncPlanAccount(service, { ...plan, key }, d, store.profiles[playerOnePlanProfileId(plan.id)]);
       if (outcome.created || !heldPlanIds.includes(plan.id)) {
         added.push(plan.id);
       }
@@ -646,9 +671,7 @@ export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partia
 }
 
 /** The plan accounts in the store, for the removal confirm. */
-export function heldPlayerOnePlanProfileIds(
-  profiles: Record<string, unknown>,
-): string[] {
+export function heldPlayerOnePlanProfileIds(profiles: Record<string, unknown>): string[] {
   return Object.keys(profiles).filter((profileId) => isPlayerOnePlanAccount(profileId));
 }
 
@@ -674,7 +697,10 @@ export async function runNudgedPlayerOnePlanCheck(
   if (okRevision !== undefined && nudge.revision <= okRevision) {
     return { status: "duplicate", revision: okRevision };
   }
-  const result = await runPlayerOnePlanCheck({ trigger: "nudge", revision: nudge.revision, nudgeId: nudge.id }, overrides);
+  const result = await runPlayerOnePlanCheck(
+    { trigger: "nudge", revision: nudge.revision, nudgeId: nudge.id },
+    overrides,
+  );
   if (result.status === "no-source") {
     return { status: "no-source" };
   }

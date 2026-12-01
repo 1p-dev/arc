@@ -35,8 +35,8 @@ export function isManagedInfrastructureCredential(credential: AuthProfileCredent
  * (`canon/player-one-plans.ts`, which this install's platform gave it). A backup
  * never carries one into another install, and a restore keeps the target's own.
  */
-export function isPlatformOwnedProfile(profileId: string, credential: AuthProfileCredential): boolean { // secret-scan-ok: a type
-  return isManagedInfrastructureCredential(credential) || isPlayerOnePlanAccount(profileId);
+export function isPlatformOwnedProfile(profileId: string, entry: AuthProfileCredential): boolean {
+  return isManagedInfrastructureCredential(entry) || isPlayerOnePlanAccount(profileId);
 }
 
 function hasConfiguredSecretRef(value: unknown): boolean {
