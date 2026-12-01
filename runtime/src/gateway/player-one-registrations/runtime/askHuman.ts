@@ -326,6 +326,9 @@ async function askHuman(
           message: `Failed to post operator inbox question: ${(err as Error).message}`,
         };
       }
+      // Inbox-floor asks share the inbox question's full `hardTimeoutMs` lifetime
+      // with no 5-minute idle timer (P3-9), so an overnight answer under Sleep
+      // still completes the flow instead of being dropped after 5 minutes.
       const ask = createAsk({
         correlationId,
         kind: "human",
@@ -342,7 +345,7 @@ async function askHuman(
         },
         goal,
         schema,
-        idleTimeoutMs,
+        idleTimeoutMs: 0,
         hardTimeoutMs,
         metadata: { ...askMetadata, operatorRequestId },
       });

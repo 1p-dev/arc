@@ -3,7 +3,7 @@ import { listOperatorRequests, respondToOperatorRequest } from "../../../channel
 import { writeMigratedOperatorRouting } from "../../../channels/operator/store.js";
 import { addChannel, createContact, DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
 import { getInternalBus } from "../../../flowdown/runtime/event-bus.js";
-import { getAskByCorrelationId } from "../../../flowdown/runtime/pending-asks.js";
+import { findDueTimeouts, getAskByCorrelationId } from "../../../flowdown/runtime/pending-asks.js";
 import { createRun } from "../../../flowdown/store/runs.js";
 import { switchContactMode } from "../../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
@@ -410,5 +410,120 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
       r.question.includes("Flow refused bad caller input"),
     );
     expect(refusalNotice).toBeDefined();
+  });
+
+  it("Probe E2 (P3-9): inbox-floor flow ask under Sleep has no 5m idle timeout so morning answers still resume the flow", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startMs = Date.parse("2026-11-30T23:00:00.000Z");
+    vi.setSystemTime(startMs);
+    try {
+      const { call } = makeApi();
+      const run = createRun({
+        flowName: "overnight-approval",
+        flowPath: "/tmp/overnight-approval/FLOW.md",
+        workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+        projectId: "proj-test",
+        agentId: "main",
+        sessionId: "sess-test",
+        inputs: {},
+        triggeredBy: { kind: "manual", ref: "test" },
+      });
+
+      const operator = createContact({
+        displayName: "Frank",
+        kind: "operator",
+        isPrimary: true,
+      });
+      switchContactMode({ contactId: operator.id, modeId: "sleep", now: startMs });
+
+      const asked = (await call("flow.runtime.askHuman", {
+        runId: run.id,
+        target: { kind: "operator" },
+        goal: "Approve overnight batch?",
+        schema: { type: "object" },
+        urgency: "normal",
+      })) as { correlationId?: string; error?: string };
+      expect(asked.error).toBeUndefined();
+      expect(asked.correlationId).toEqual(expect.any(String));
+
+      const pendingAsk = getAskByCorrelationId(asked.correlationId!);
+      expect(pendingAsk?.idleTimeoutMs).toBe(0);
+
+      // Advance 8 hours (well past the 5-minute default idle timeout, inside 24h inbox lifetime).
+      vi.setSystemTime(startMs + 8 * 3600_000);
+      expect(findDueTimeouts()).toEqual([]);
+
+      const inboxItem = listOperatorRequests({ status: "pending" }).find((r) =>
+        r.question.includes("Approve overnight batch?"),
+      );
+      expect(inboxItem).toBeDefined();
+
+      const answered = await respondToOperatorRequest({
+        requestId: inboxItem!.id,
+        answer: "Approved in the morning",
+        via: "in-app",
+      });
+      expect(answered.ok).toBe(true);
+      expect(answered.sourceHandled).toBe(true);
+      expect(getAskByCorrelationId(asked.correlationId!)?.status).toBe("completed");
+      expect(getAskByCorrelationId(asked.correlationId!)?.resultPayload).toMatchObject({
+        text: "Approved in the morning",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("P3-10 (kills M12): non-operator contacts with no reachable channel still return no_destination and never enter the operator inbox", async () => {
+    const { call } = makeApi();
+    const run = createRun({
+      flowName: "customer-outreach",
+      flowPath: "/tmp/customer-outreach/FLOW.md",
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      projectId: "proj-test",
+      agentId: "main",
+      sessionId: "sess-test",
+      inputs: {},
+      triggeredBy: { kind: "manual", ref: "test" },
+    });
+
+    createContact({
+      displayName: "Frank",
+      kind: "operator",
+      isPrimary: true,
+    });
+    const customer = createContact({
+      displayName: "Unreachable Customer",
+      kind: "customer",
+      isPrimary: false,
+    });
+
+    const askRes = await call("flow.runtime.askHuman", {
+      runId: run.id,
+      target: { kind: "contact", id: customer.id },
+      goal: "Confirm your shipping address?",
+      schema: { type: "object" },
+      urgency: "normal",
+    });
+    expect(askRes).toMatchObject({
+      ok: false,
+      payload: { error: "no_destination" },
+    });
+    expect(
+      listOperatorRequests({ status: "pending" }).find((r) => r.question.includes("Confirm your shipping address?")),
+    ).toBeUndefined();
+
+    const notifyRes = await call("flow.runtime.notifyHuman", {
+      target: { kind: "contact", id: customer.id },
+      message: "Your order shipped",
+      urgency: "normal",
+    });
+    expect(notifyRes).toMatchObject({
+      ok: false,
+      payload: { error: "notify_no_destination" },
+    });
+    expect(
+      listOperatorRequests({ unreadNotices: true }).find((r) => r.question.includes("Your order shipped")),
+    ).toBeUndefined();
   });
 });

@@ -2844,21 +2844,26 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
   return { timedOut: count };
 }
 
-const ESCALATION_CLAIM_LEASE_MS = 60_000;
+const ESCALATION_RETRY_DELAY_MS = 60_000;
 
 /**
  * Advance every pending question whose `one-after-another` step wait (or legacy
  * pre-upgrade quiet reminder) is due. Persists `escalationStep` so restarts
  * never reset or repeat steps; marks `escalatedAt` once all steps finish.
  *
- * Claim/crash & retry semantics (P3-3):
- * - Claims each due row atomically by advancing `remindAt` to a 60 s lease
- *   (`ESCALATION_CLAIM_LEASE_MS`) rather than clearing `remindAt` before send.
- *   Concurrent sweeps still cannot double-send, and a process crash mid-send
- *   recovers automatically once the lease expires instead of stranding the row.
- * - An unexpected throw retries once after the 60 s lease, then marks
- *   `escalatedAt` on a second failure so a broken row cannot loop forever
- *   (the inbox always retains the item, D5).
+ * At-most-once claim semantics (P2-2):
+ * - Claims each due row atomically BEFORE sending by writing the step being
+ *   sent (`escalationStep = startStepIndex`) and clearing `remindAt = NULL` in
+ *   the same conditional `UPDATE`.
+ *   - A process crash after the send (before the final `UPDATE`) never re-sends
+ *     that step on restart (Probe E3).
+ *   - A slow send taking longer than a sweep interval (>60 s) cannot be
+ *     re-claimed by a concurrent or subsequent sweep while in flight (Probe E4).
+ * - If a throw occurs BEFORE `routeNotification` starts (e.g. a transient
+ *   config/DB read error), the previous `escalationStep` is restored and the
+ *   step retries once after `ESCALATION_RETRY_DELAY_MS` (60 s). A throw AFTER
+ *   delivery starts never re-sends; escalation closes cleanly (the inbox always
+ *   retains the item, D5).
  *
  * Safe to call repeatedly; `deadline-timer.ts` fires it and the minute's sweep
  * backs it up.
@@ -2867,7 +2872,6 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
   const db = getDb();
   const nowDate = new Date();
   const now = nowDate.toISOString();
-  const claimLeaseAt = new Date(nowDate.getTime() + ESCALATION_CLAIM_LEASE_MS).toISOString();
   const rows = db
     .prepare(
       `SELECT * FROM operator_requests
@@ -2878,22 +2882,28 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
   let escalated = 0;
   let rearmNeeded = false;
   for (const row of rows) {
-    // Claim the step atomically with a bounded 60 s lease before sending.
+    const previousStep =
+      typeof row.escalationStep === "number" && Number.isFinite(row.escalationStep)
+        ? Math.max(0, Math.floor(row.escalationStep))
+        : null;
+    const startStepIndex = previousStep !== null ? previousStep + 1 : 0;
+
+    // Claim the step atomically BEFORE sending: write `escalationStep = startStepIndex`
+    // and clear `remindAt = NULL` so neither a restart after delivery (Probe E3)
+    // nor a slow send exceeding a sweep interval (Probe E4) can ever double-send.
     const claimed = db
       .prepare(
-        "UPDATE operator_requests SET remindAt = ? WHERE id = ? AND status = 'pending' AND remindAt = ? AND escalatedAt IS NULL",
+        `UPDATE operator_requests
+            SET remindAt = NULL, escalationStep = ?
+          WHERE id = ? AND status = 'pending' AND remindAt = ? AND escalatedAt IS NULL`,
       )
-      .run(...sqlParams(claimLeaseAt, row.id, row.remindAt)).changes;
+      .run(...sqlParams(startStepIndex, row.id, row.remindAt)).changes;
     if (claimed === 0) {
       continue;
     }
     escalated++;
     const existing = rowToRequest(row);
     const level = normalizeNotificationLevel(existing.urgency);
-    const startStepIndex =
-      typeof row.escalationStep === "number" && Number.isFinite(row.escalationStep)
-        ? Math.max(0, Math.floor(row.escalationStep)) + 1
-        : 0;
     const itemKind =
       extractNotificationKindFromTags(existing.tags) ??
       deriveRequestNotificationKind({ expectReply: true, action: existing.action });
@@ -2902,6 +2912,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
     const explain = operatorRequestExplainable(existing);
     const sourceChat = operatorRequestSourceChat(existing.source);
 
+    let sendStarted = false;
     try {
       const routeOptions = buildOperatorRouteOptions({
         request: existing,
@@ -2912,6 +2923,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
         now: nowDate,
         timeoutMs,
       });
+      sendStarted = true;
       const routeResult = await routeNotification(
         {
           itemId: existing.id,
@@ -3006,23 +3018,28 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
       });
     } catch (err) {
       const alreadyRetried = state.escalationRetriedIds.has(row.id);
-      if (alreadyRetried) {
-        state.escalationRetriedIds.delete(row.id);
-        db.prepare(
-          "UPDATE operator_requests SET remindAt = NULL, escalatedAt = ? WHERE id = ? AND status = 'pending'",
-        ).run(...sqlParams(now, row.id));
-      } else {
+      if (!sendStarted && !alreadyRetried) {
         if (state.escalationRetriedIds.size >= 1000) {
           state.escalationRetriedIds.clear();
         }
         state.escalationRetriedIds.add(row.id);
-        // Keep the 60 s claim lease in `remindAt` so the next sweep retries once.
+        const retryAt = new Date(nowDate.getTime() + ESCALATION_RETRY_DELAY_MS).toISOString();
+        db.prepare(
+          `UPDATE operator_requests
+              SET remindAt = ?, escalationStep = ?
+            WHERE id = ? AND status = 'pending' AND escalatedAt IS NULL`,
+        ).run(...sqlParams(retryAt, previousStep, row.id));
         rearmNeeded = true;
+      } else {
+        state.escalationRetriedIds.delete(row.id);
+        db.prepare(
+          "UPDATE operator_requests SET remindAt = NULL, escalatedAt = ? WHERE id = ? AND status = 'pending'",
+        ).run(...sqlParams(now, row.id));
       }
       log.warn("operator question could not advance to next mode step", {
         evt: "notification-step-escalation-failed",
         requestId: existing.id,
-        willRetry: !alreadyRetried,
+        willRetry: !sendStarted && !alreadyRetried,
         error: err instanceof Error ? err.message : String(err),
       });
     }

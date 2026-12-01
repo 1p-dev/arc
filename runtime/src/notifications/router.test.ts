@@ -1299,4 +1299,128 @@ describe("N-07 planNotificationRoute unit checks", () => {
     expect(phoneSends).toHaveLength(1);
     expect(getOperatorRequest(asked.requestId)?.channels).toContain("push");
   });
+
+  it("Probe E3 (P2-2): crash after escalation send before final UPDATE never re-sends the step on restart", async () => {
+    const webAlerts: WebUiAlertPayload[] = [];
+    const phoneSends: NotificationDeliveryInput[] = [];
+    let hangFirstPush = true;
+    let releaseHangingPush: (() => void) | null = null;
+
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => true,
+        emitAlert: (payload) => webAlerts.push(payload),
+        now: () => Date.now(),
+      }),
+    );
+    registerNotificationChannel(
+      createPhoneNotificationChannel({
+        hasPhone: () => true,
+        notify: async (input) => {
+          phoneSends.push(input);
+          if (hangFirstPush) {
+            hangFirstPush = false;
+            await new Promise<void>((resolve) => {
+              releaseHangingPush = resolve;
+            });
+          }
+          return true;
+        },
+      }),
+    );
+
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "work", now: START_MS });
+    const asked = await askOperator({ question: "Crash mid-step?", source: AGENT_SOURCE, urgency: "normal" });
+    expect(asked.notifiedChannels).toEqual(["in-app"]);
+
+    // Start step 1 (push) at +10m; push delivers once, then hangs before the final UPDATE.
+    const step1Due = START_MS + 10 * 60_000 + 1_000;
+    vi.setSystemTime(step1Due);
+    const hangingSweep = escalateDueReminders();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(phoneSends).toHaveLength(1);
+
+    // Simulate process crash + restart (close and reopen orchestration.db) while the send is unfinalized.
+    closeOrchestrationDb();
+    setOrchestrationDbPathForTests(dbPath);
+
+    // Claiming UPDATE already persisted escalationStep = 1 and cleared remindAt before the send.
+    const afterRestart = getOperatorRequest(asked.requestId);
+    expect(afterRestart?.escalationStep).toBe(1);
+    expect(afterRestart?.remindAt).toBeUndefined();
+
+    // Advance past 61s and +10m and run sweeps: step 1 (push) is NEVER sent a second time.
+    vi.setSystemTime(step1Due + 61_000);
+    expect(await escalateDueReminders()).toEqual({ escalated: 0 });
+    vi.setSystemTime(step1Due + 11 * 60_000);
+    expect(await escalateDueReminders()).toEqual({ escalated: 0 });
+    expect(phoneSends).toHaveLength(1);
+
+    // Clean up hanging promise.
+    releaseHangingPush?.();
+    await hangingSweep.catch(() => {});
+  });
+
+  it("Probe E4 (P2-2): slow send taking >60s is never re-claimed or double-sent by concurrent sweeps", async () => {
+    const webAlerts: WebUiAlertPayload[] = [];
+    const phoneSends: NotificationDeliveryInput[] = [];
+    const tg = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
+    let releaseSlowPush: (() => void) | null = null;
+
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => true,
+        emitAlert: (payload) => webAlerts.push(payload),
+        now: () => Date.now(),
+      }),
+    );
+    registerNotificationChannel(
+      createPhoneNotificationChannel({
+        hasPhone: () => true,
+        notify: async (input) => {
+          phoneSends.push(input);
+          await new Promise<void>((resolve) => {
+            releaseSlowPush = resolve;
+          });
+          return true;
+        },
+      }),
+    );
+    registerNotificationChannel(tg.channel);
+
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "work", now: START_MS });
+    const asked = await askOperator({ question: "Slow push?", source: AGENT_SOURCE, urgency: "normal" });
+    expect(asked.notifiedChannels).toEqual(["in-app"]);
+
+    // Step 1 (push) begins at +10m and stays in flight for >60s.
+    const step1Due = START_MS + 10 * 60_000 + 1_000;
+    vi.setSystemTime(step1Due);
+    const slowSweep = escalateDueReminders();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(phoneSends).toHaveLength(1);
+
+    // Minute sweep runs at +61s while push is still in flight: must NOT re-claim or send a second copy.
+    vi.setSystemTime(step1Due + 61_000);
+    expect(await escalateDueReminders()).toEqual({ escalated: 0 });
+    expect(phoneSends).toHaveLength(1);
+    expect(tg.deliveries).toHaveLength(0);
+
+    // Once the slow push finishes at +90s, step 1 finalizes cleanly and schedules step 2 (telegram).
+    vi.setSystemTime(step1Due + 90_000);
+    releaseSlowPush?.();
+    await slowSweep;
+    expect(phoneSends).toHaveLength(1);
+    expect(tg.deliveries).toHaveLength(0);
+    expect(getOperatorRequest(asked.requestId)?.channels).toEqual(["in-app", "push"]);
+
+    // Step 2 (telegram) fires after its step wait, with push still sent exactly once.
+    vi.setSystemTime(step1Due + 10 * 60_000 + 2_000);
+    await escalateDueReminders();
+    expect(phoneSends).toHaveLength(1);
+    expect(tg.deliveries).toHaveLength(1);
+  });
 });
