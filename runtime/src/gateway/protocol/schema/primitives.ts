@@ -187,6 +187,11 @@ export const TeamChatRecordSchema = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    // Optional paired reply target set on `teammate(action="start", pairWith=...)`
+    // (T-7425d2168ca9): routes the started worker's replies to its partner instead
+    // of back up to the lead.
+    replyTargetSessionKey: Type.Optional(NonEmptyString),
+    replyTargetLabel: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

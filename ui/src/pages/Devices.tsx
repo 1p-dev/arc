@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
@@ -214,13 +215,11 @@ export default function Devices() {
   }, [load]);
 
   // A device asking to pair should appear without the operator reloading the
-  // page. There is no gateway event feed here, so re-read on a modest beat.
-  useEffect(() => {
-    const timer = setInterval(() => {
-      void load({ quiet: true });
-    }, REFRESH_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [load]);
+  // page. There is no gateway event feed here, so re-read on a modest beat
+  // while the tab is visible.
+  useVisiblePolling(() => {
+    void load({ quiet: true });
+  }, true, REFRESH_INTERVAL_MS);
 
   const currentDevice = useMemo(
     () => devices.find((d) => d.deviceId === thisDeviceId) ?? null,

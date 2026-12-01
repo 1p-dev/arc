@@ -87,6 +87,12 @@ export type EnrichedRouterModel = ModelDefinitionConfig & {
   /** True when this router id cannot switch thinking off: `off` leaves its ladder. */
   effortWithoutOff?: boolean;
   /**
+   * True when this router id is a variant of its canonical model rather than the model itself (an upstream channel's
+   * `-tiered` or `-thinking` id): it keeps the maker's identity for its facts, but never stands in for a pick of the
+   * canonical model.
+   */
+  variant?: boolean;
+  /**
    * The service behind the router that serves this id. Core derives it from the
    * router's declaration (`describeUpstreams`): the row's one upstream, when the
    * router says which plan it is; a hook's own value is not used.

@@ -5242,6 +5242,7 @@ export function useChatSync(
     const timer = setInterval(() => {
       if (!isMountedRef.current || !sessionKeyRef.current) return;
       if (!isRunningRef.current) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
 
       const now = Date.now();
       const silenceSince = Math.max(lastWsEventRef.current, runAdoptedAtRef.current);

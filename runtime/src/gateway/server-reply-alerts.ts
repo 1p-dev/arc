@@ -1,0 +1,117 @@
+import { resolveOwnAgentName } from "../agents/agent-name.js";
+import { PRODUCT_NAME } from "../canon/product-name.js";
+import { pretendOriginOf } from "../channels/operator/pretend-origin.js";
+import { sessionIndexGet } from "../chat-catalog/session-index.js";
+import { loadConfig } from "../config/config.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import {
+  createReplyAlertService,
+  type ChatViewer,
+  type ReplyAlertService,
+  type ReplyChatFacts,
+} from "../notifications/index.js";
+import { getSessionProjectId } from "../projects/store.js";
+import { createPushOutbox } from "../push/outbox.js";
+import { extractGatewayChannelFromSessionKey } from "../routing/session-key-channel.js";
+import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import { deriveChatKind } from "../sessions/session-kind.js";
+import { hasDynamicSurface } from "../sessions/surface-presence.js";
+import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient } from "../utils/message-channel.js";
+import { peekProcessPlayerOneAuthService } from "./player-one-auth-process.js";
+import type { ConnectParams } from "./protocol/index.js";
+
+/**
+ * The gateway's half of routed reply alerts (D6, A2, N-10): gathers live chat
+ * viewers and chat metadata and hands them to `createReplyAlertService`, which
+ * routes unread replies through the unified notification router at Normal.
+ *
+ * Who is looking at a chat is read from the live connection table and the
+ * message subscriptions (`sessions.messages.open` and `.subscribe`): a
+ * connection of a chat client that subscribed to a chat has it on screen. The
+ * surface-presence registry is not asked, on purpose: it outlives a closed tab
+ * by five minutes, and a reply that lands in that time is exactly the one that
+ * should alert.
+ */
+
+const log = createSubsystemLogger("reply-alerts");
+
+/** A live connection as the gateway's table holds it, reduced to what this module reads. */
+export type ReplyAlertGatewayConnection = {
+  connId: string;
+  connect: Pick<ConnectParams, "client" | "device" | "role">;
+};
+
+export type GatewayReplyAlertsParams = {
+  /** Every live connection. */
+  connections: () => Iterable<ReplyAlertGatewayConnection>;
+  /** The connections subscribed to a chat's messages. */
+  messageSubscribersOf: (sessionKey: string) => ReadonlySet<string>;
+};
+
+/** The chat clients that have this chat open, with the person signed in on each where a browser session says. */
+export function listChatViewers(params: GatewayReplyAlertsParams, sessionKey: string): ChatViewer[] {
+  const subscribed = params.messageSubscribersOf(sessionKey);
+  if (subscribed.size === 0) {
+    return [];
+  }
+  const auth = peekProcessPlayerOneAuthService();
+  const viewers: ChatViewer[] = [];
+  for (const connection of params.connections()) {
+    // A person reading: the web UI or a phone app. The runtime's own connection and a CLI are not.
+    if (!subscribed.has(connection.connId) || !isChatUiClient(connection.connect.client)) {
+      continue;
+    }
+    const deviceId = connection.connect.device?.id?.trim() || null;
+    viewers.push({ deviceId, userId: (deviceId && auth?.getUserByDeviceId(deviceId)?.id) || null });
+  }
+  return viewers;
+}
+
+/**
+ * What kind of chat a reply finished in, from the catalogue row and, where the
+ * row is missing or the catalogue cannot be read, from the session key alone.
+ */
+export function readReplyChatFacts(sessionKey: string): ReplyChatFacts {
+  let row: ReturnType<typeof sessionIndexGet> = null;
+  try {
+    row = sessionIndexGet(sessionKey);
+  } catch {
+    // The catalogue is a cache; without it the key alone still says what kind of chat this is.
+  }
+  const agentId = row?.agentId || resolveAgentIdFromSessionKey(sessionKey);
+  const channel = extractGatewayChannelFromSessionKey(sessionKey);
+  let projectId: string | undefined;
+  try {
+    const resolved = getSessionProjectId(sessionKey)?.trim();
+    if (resolved && resolved !== "default") {
+      projectId = resolved;
+    }
+  } catch {
+    // Project lookup is best-effort for tagging.
+  }
+  const pretend = pretendOriginOf({ kind: "agent", agentId, sessionKey });
+  return {
+    chatKind: row?.chatKind ?? deriveChatKind(sessionKey),
+    agentId,
+    agentName: resolveOwnAgentName(loadConfig(), agentId) ?? PRODUCT_NAME,
+    onChannel: channel !== undefined && channel !== INTERNAL_MESSAGE_CHANNEL,
+    startedElsewhere: (row?.participantCount ?? 0) > 0,
+    voiceCallLive: hasDynamicSurface(sessionKey, "voice"),
+    ...(projectId ? { projectId } : {}),
+    ...(pretend ? { pretend: true } : {}),
+  };
+}
+
+/**
+ * Start routed reply alerts for this gateway.
+ * Returns a non-blocking `ReplyAlertService` wired to `onChatReplyFinal`.
+ */
+export function startGatewayReplyAlerts(params: GatewayReplyAlertsParams): ReplyAlertService {
+  return createReplyAlertService({
+    outbox: createPushOutbox({ log, gateKey: "reply-alert-outbox" }),
+    chatFacts: readReplyChatFacts,
+    chatViewers: (sessionKey) => listChatViewers(params, sessionKey),
+    now: Date.now,
+    log,
+  });
+}

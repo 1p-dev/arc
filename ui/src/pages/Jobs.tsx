@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ListChecks, X } from "lucide-react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { PageBackButton } from "@/components/shell/PageBackButton";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useJobActivities, useJobDetail, useJobsApi, type RichChatMessage, type Run, type Task } from "@/gateway/jobsApi";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -199,34 +200,40 @@ export default function Jobs() {
     return sorted[0]?.id ?? null;
   }, [runs]);
   const badgeJobId = job?.status === "active" ? job.id : null;
+  const workerBadgeGenRef = useRef(0);
+  const pollWorkerBadge = useCallback(async () => {
+    if (!badgeJobId || !badgeRunId) return;
+    const gen = workerBadgeGenRef.current;
+    try {
+      const rows = await api.listJobSessions(badgeJobId, badgeRunId);
+      if (workerBadgeGenRef.current !== gen) return;
+      const newest = rows
+        .filter((row) => row.kind === "worker" && row.lastActiveAt)
+        .map((row) => Date.parse(row.lastActiveAt!))
+        .filter(Number.isFinite)
+        .sort((a, b) => b - a)[0];
+      setWorkerLastActiveAt(newest ? new Date(newest).toISOString() : null);
+    } catch {
+      // Transient fetch failure: keep the previous value; the badge falls
+      // back to the coordinator-only derivation as the timestamp ages out.
+    }
+  }, [api, badgeJobId, badgeRunId]);
+
   useEffect(() => {
+    workerBadgeGenRef.current += 1;
     if (!badgeJobId || !badgeRunId) {
       setWorkerLastActiveAt(null);
       return;
     }
-    let stopped = false;
-    const tick = async () => {
-      try {
-        const rows = await api.listJobSessions(badgeJobId, badgeRunId);
-        if (stopped) return;
-        const newest = rows
-          .filter((row) => row.kind === "worker" && row.lastActiveAt)
-          .map((row) => Date.parse(row.lastActiveAt!))
-          .filter(Number.isFinite)
-          .sort((a, b) => b - a)[0];
-        setWorkerLastActiveAt(newest ? new Date(newest).toISOString() : null);
-      } catch {
-        // Transient fetch failure: keep the previous value; the badge falls
-        // back to the coordinator-only derivation as the timestamp ages out.
-      }
-    };
-    void tick();
-    const timer = setInterval(tick, 30_000);
+    void pollWorkerBadge();
     return () => {
-      stopped = true;
-      clearInterval(timer);
+      workerBadgeGenRef.current += 1;
     };
-  }, [api, badgeJobId, badgeRunId]);
+  }, [badgeJobId, badgeRunId, pollWorkerBadge]);
+
+  useVisiblePolling(() => {
+    void pollWorkerBadge();
+  }, Boolean(badgeJobId && badgeRunId), 30_000);
 
   // Fetch plan.md from workspace when the Plan tab is active. The deps
   // intentionally narrow to the fields that actually change plan content

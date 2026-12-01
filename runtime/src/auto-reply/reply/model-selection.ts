@@ -51,6 +51,8 @@ type ModelSelectionState = {
   route?: ResolvedRoute;
   /** When the run is on a pin moved to a plan, the row it was picked as: the walk tries it next (sessions/moved-pin-fallbacks.ts). */
   pickedRow?: string;
+  /** The run is on the chat's own pin (its own or a thread parent's), not on a route's row (T-15b94974f8f3). */
+  pinned?: boolean;
 };
 
 function shouldLogModelSelectionTiming(): boolean {
@@ -532,6 +534,7 @@ export async function createModelSelectionState(params: {
     needsModelCatalog,
     route: params.route,
     ...(pickedRow ? { pickedRow } : {}),
+    ...(pinRan ? { pinned: true } : {}),
   };
 }
 
