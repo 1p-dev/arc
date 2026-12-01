@@ -21,6 +21,7 @@ vi.mock("../workspaces/manager.js", async (importOriginal) => ({
 
 const { flowListingCounters, listFlows, resetFlowListingCacheForTests } = await import("./list.js");
 const { setFlowTriggerState } = await import("./store/trigger-registry.js");
+const { setOrchestrationDbPathForTests } = await import("../player-one-db/orchestration-store.js");
 
 const OLD = 1_700_000_000_000;
 let root = "";
@@ -221,6 +222,58 @@ describe("listFlows keeps what the disk says is unchanged", () => {
     const after = await listFlows(options);
     expect(after[0]?.triggers[0]?.state).toBe(target);
     expect(work(before).triggerBuilds).toBe(1);
+  });
+
+  it("reads a FLOW.md read within two seconds of its mtime again, until it is older than that", async () => {
+    // A change in the same mtime tick as the read could otherwise go unseen (git's racy rule).
+    writeFlow("ws-3", "fresh", flowText("fresh", "Just written"), Date.now());
+    await listFlows();
+    const before = { ...flowListingCounters };
+    await listFlows();
+    expect(work(before).fileParses).toBe(1);
+
+    const later = Date.now() + 5_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      const settling = { ...flowListingCounters };
+      await listFlows();
+      await listFlows();
+      // Read once more now that it is old enough to trust, and then kept.
+      expect(work(settling).fileParses).toBe(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("builds trigger rows afresh on a reopened database, even where its counters match the last one", async () => {
+    // A new connection starts its write counter and data_version afresh; rows
+    // kept from the last connection must not pass for this one's.
+    writeFlow(
+      "ws-2",
+      "watched",
+      flowText("watched", "Has a declared trigger", '```json\n[{ "type": "event", "event": "channel.message" }]\n```'),
+    );
+    const options = { workspaceId: "ws-2", includeUnregisteredTriggers: true };
+    try {
+      setOrchestrationDbPathForTests(path.join(root, "first.db"));
+      const row = (await listFlows(options))[0]?.triggers[0];
+      expect(row).toBeDefined();
+      if (!row) {
+        return;
+      }
+
+      // Each store is written before any listing watches it, so both stamp their first state alike.
+      setOrchestrationDbPathForTests(path.join(root, "a.db"));
+      resetFlowListingCacheForTests();
+      setFlowTriggerState({ subscription: row, state: "disabled" });
+      expect((await listFlows(options))[0]?.triggers[0]?.state).toBe("disabled");
+
+      setOrchestrationDbPathForTests(path.join(root, "b.db"));
+      setFlowTriggerState({ subscription: row, state: "draft" });
+      expect((await listFlows(options))[0]?.triggers[0]?.state).toBe("draft");
+    } finally {
+      setOrchestrationDbPathForTests(null);
+    }
   });
 
   it("starts afresh for a workspace that moved", async () => {
