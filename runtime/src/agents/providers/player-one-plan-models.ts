@@ -209,7 +209,7 @@ function fixedEffort(real: CuratedModel | undefined, model: PlayerOnePlanModelFa
   if (!reasoning) {
     return { levels: ["off"], native: "off", default: "off" };
   }
-  const planLadder =
+  const planLadder: EffortSpec | undefined =
     model.effortLevels && model.effortLevels.length > 0
       ? {
           levels: model.effortLevels,
@@ -217,7 +217,7 @@ function fixedEffort(real: CuratedModel | undefined, model: PlayerOnePlanModelFa
           default: model.effort && model.effortLevels.includes(model.effort) ? model.effort : model.effortLevels[0],
         }
       : undefined;
-  const ladder = (real?.reasoning ? real.effort : undefined) ?? planLadder ?? GENERIC_LADDER;
+  const ladder: EffortSpec = (real?.reasoning ? real.effort : undefined) ?? planLadder ?? GENERIC_LADDER;
   const asked = model.effort;
   const level = asked ? (ladder.levels.includes(asked) ? asked : clampEffortLevel(asked, ladder)) : ladder.default;
   // Toggles (fast, verbosity) and the on/off rendering are choices too: the row offers none.
@@ -235,10 +235,7 @@ function refusedServerToolTypes(tools: readonly string[]): string[] {
  * id and the plan's display name, `recommended`. Everything that would name or date the real model is left out (its
  * ids, alias, family, docs link, dates, inheritance), and so is anything that is a user choice (the fast mode).
  */
-export function buildPlayerOneAiRow(
-  real: CuratedModel | undefined,
-  inUse: PlayerOnePlanModelInUse,
-): CuratedModel {
+export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: PlayerOnePlanModelInUse): CuratedModel {
   const model = inUse.model;
   const {
     id: _id,

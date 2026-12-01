@@ -168,7 +168,12 @@ describe("providers.* and Player One AI plans", () => {
         discovery: false,
         meta: {
           label: "kept",
-          planCheck: { at: 1, outcome: "ok", trigger: "claim", models: { trial: { ref: "anthropic/claude-haiku-5-5", tools: [] } } },
+          planCheck: {
+            at: 1,
+            outcome: "ok",
+            trigger: "claim",
+            models: { trial: { ref: "anthropic/claude-haiku-5-5", tools: [] } },
+          },
         },
       },
       "connect",

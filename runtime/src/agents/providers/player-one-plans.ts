@@ -226,7 +226,10 @@ function readStoredModels(raw: unknown): Record<string, PlayerOnePlanModelFacts>
   }
   const models: Record<string, PlayerOnePlanModelFacts> = {};
   for (const [planId, stored] of Object.entries(raw).slice(0, MAX_PLANS)) {
-    const model = isValidPlayerOnePlanId(planId) && isRecord(stored) ? normalisePlayerOnePlanModel(stored, stored.tools) : undefined;
+    const model =
+      isValidPlayerOnePlanId(planId) && isRecord(stored)
+        ? normalisePlayerOnePlanModel(stored, stored.tools)
+        : undefined;
     if (model) {
       models[planId] = model;
     }
@@ -738,7 +741,11 @@ export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partia
   const removedPlanIds = new Set(previous?.removedPlanIds ?? []);
   removedPlanIds.add(planId);
   const { [planId]: _removedModel, ...models } = previous?.models ?? {};
-  const { models: _previousModels, ...rest } = previous ?? { at: d.now(), outcome: "ok" as const, trigger: "request" as const };
+  const { models: _previousModels, ...rest } = previous ?? {
+    at: d.now(),
+    outcome: "ok" as const,
+    trigger: "request" as const,
+  };
   writeMarker(
     {
       ...rest,

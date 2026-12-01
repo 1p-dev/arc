@@ -423,7 +423,9 @@ describe("Player One AI plan check", () => {
       await runPlayerOnePlanCheck({ trigger: "request" }, deps);
       answer = async () => ({
         status: "ok",
-        plans: [trial({ displayName: "Player One AI Pro", model: { ref: "google/gemini-4-neon", contextWindow: 200_000 } })],
+        plans: [
+          trial({ displayName: "Player One AI Pro", model: { ref: "google/gemini-4-neon", contextWindow: 200_000 } }),
+        ],
       });
       await runPlayerOnePlanCheck({ trigger: "nudge", revision: 2 }, deps);
       expect(deps.applyPlanModel).toHaveBeenLastCalledWith({
@@ -448,7 +450,7 @@ describe("Player One AI plan check", () => {
         { id: "b", name: "B", displayName: "Player One AI", status: "active" as const },
       ];
       expect(playerOnePlanModelInUseOf({ plans, models })?.planId).toBe("b");
-      expect(playerOnePlanModelInUseOf({ plans: [plans[0]!], models })?.planId).toBe("a");
+      expect(playerOnePlanModelInUseOf({ plans: [plans[0]], models })?.planId).toBe("a");
       expect(playerOnePlanModelInUseOf({ plans, models, removedPlanIds: ["b"] })?.planId).toBe("a");
       expect(playerOnePlanModelInUseOf({ plans })).toBeUndefined();
     });
@@ -459,7 +461,11 @@ describe("Player One AI plan check", () => {
           planCheck: {
             at: 1,
             outcome: "ok",
-            models: { trial: { ref: "ok-1", contextWindow: -5, tools: ["web_search"] }, bad: { ref: "a b" }, "../x": { ref: "y" } },
+            models: {
+              trial: { ref: "ok-1", contextWindow: -5, tools: ["web_search"] },
+              bad: { ref: "a b" },
+              "../x": { ref: "y" },
+            },
           },
         },
       });

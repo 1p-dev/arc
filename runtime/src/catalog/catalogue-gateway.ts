@@ -60,5 +60,8 @@ export function startGatewayModelCatalogueRefresh(log: RefreshLog): void {
  */
 export function reloadAfterPlayerOnePlanModelChange(log: RefreshLog): void {
   const revision = currentCatalogue().revision;
-  reloadAfterModelCatalogueChange({ revision, previousRevision: revision, providers: [PLAYER_ONE_PLAN_PROVIDER_ID] }, log);
+  reloadAfterModelCatalogueChange(
+    { revision, previousRevision: revision, providers: [PLAYER_ONE_PLAN_PROVIDER_ID] },
+    log,
+  );
 }

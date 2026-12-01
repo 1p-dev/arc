@@ -40,7 +40,9 @@ describe("applyProvidersOverlay", () => {
         baseUrl: "https://providers.1p.dev",
         enabled: true,
         discovery: false,
-        meta: { planCheck: { at: 1, outcome: "ok", models: { trial: { ref: "anthropic/claude-haiku-5-5", tools: [] } } } },
+        meta: {
+          planCheck: { at: 1, outcome: "ok", models: { trial: { ref: "anthropic/claude-haiku-5-5", tools: [] } } },
+        },
       },
       "connect",
     );

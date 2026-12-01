@@ -17,12 +17,11 @@ import {
 } from "../../catalog/catalogue-holder.js";
 import {
   clampEffortLevel,
-  curatedDefaultModelRef,
-  curatedModelDefinitionsForProvider,
   curatedRequestShape,
   curatedRowsForProvider,
   effortSpecForModel,
 } from "../../catalog/curated-models.js";
+import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "../../plugins/provider-curated-models.js";
 import { pickFor } from "../model-picks.js";
 import { getApiProvider, registerBuiltInApiProviders } from "../pi-api-registry.js";
 import { resolveEffectiveEffortSpecOrDerived } from "./delegated-effort.js";
@@ -145,7 +144,7 @@ describe("Player One Provider while a plan holds a model", () => {
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
     const rows = curatedRowsForProvider(P1);
     expect(rows.map((row) => row.id)).toEqual([PLAYER_ONE_AI_MODEL_ID]);
-    const row = rows[0]!;
+    const row = rows[0];
     expect(row).toMatchObject({
       name: "Player One AI",
       recommended: true,
@@ -158,7 +157,9 @@ describe("Player One Provider while a plan holds a model", () => {
     expect(row.inheritsFrom).toBeUndefined();
     expect(JSON.stringify(row)).not.toMatch(/haiku|claude-|Claude/u);
     // The extension's own build and the registry projection read the same row.
-    expect(buildPlayerOneProvider().models.map((m) => [m.id, m.name])).toEqual([[PLAYER_ONE_AI_MODEL_ID, "Player One AI"]]);
+    expect(buildPlayerOneProvider().models.map((m) => [m.id, m.name])).toEqual([
+      [PLAYER_ONE_AI_MODEL_ID, "Player One AI"],
+    ]);
     expect(curatedModelDefinitionsForProvider(P1)).toHaveLength(1);
   });
 
@@ -213,7 +214,9 @@ describe("the plan's fixed effort", () => {
   it("is the only level the row offers, so the picker shows no choice and every asked or stored level snaps to it", () => {
     const real = realRow(HAIKU).row!;
     const ladder = real.effort!;
-    const planLevel = ladder.levels.find((level) => level !== ladder.default && level !== "off" && level !== "adaptive")!;
+    const planLevel = ladder.levels.find(
+      (level) => level !== ladder.default && level !== "off" && level !== "adaptive",
+    )!;
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, effort: planLevel }));
     const spec = effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID });
     expect(spec.levels).toEqual([planLevel]);
@@ -244,7 +247,14 @@ describe("the plan's tools", () => {
     const real = realRow(HAIKU).row!;
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, tools: [] }));
     const trial = curatedRequestShape(P1, PLAYER_ONE_AI_MODEL_ID)!.refusedToolTypes;
-    expect(trial).toEqual(expect.arrayContaining([...(real.refusedToolTypes ?? []), "web_search_20250305", "web_fetch_20250910", "code_execution_20250825"]));
+    expect(trial).toEqual(
+      expect.arrayContaining([
+        ...(real.refusedToolTypes ?? []),
+        "web_search_20250305",
+        "web_fetch_20250910",
+        "code_execution_20250825",
+      ]),
+    );
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, tools: ["web_search"] }));
     const paid = curatedRequestShape(P1, PLAYER_ONE_AI_MODEL_ID)!.refusedToolTypes;
     expect(paid).not.toContain("web_search_20250305");
@@ -337,26 +347,32 @@ describe("the wire, on the one seam every provider stream passes", () => {
     ["google-generative-ai", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1beta`, GEMINI],
   ];
 
-  it.each(WIRES)("on %s carries the real model's id, while the message Arc records keeps player-one-ai", async (api, baseUrl, ref) => {
-    applyPlayerOnePlanModel(inUse({ ref, wire: api as PlayerOnePlanModelFacts["wire"] }));
-    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
-    expect(wireId).not.toBe(PLAYER_ONE_AI_MODEL_ID);
-    registerBuiltInApiProviders();
-    const seen = captureRequests();
-    const stream = getApiProvider(api)!.stream(planRow(api, baseUrl), context, { apiKey: KEY });
-    for await (const _event of stream as AsyncIterable<unknown>) {
-      // Read to the end so the request goes out.
-    }
-    const message = (await (stream as unknown as { result: () => Promise<{ model: string }> }).result()) as {
-      model: string;
-    };
-    expect(seen.length).toBeGreaterThan(0);
-    const sent = seen[0]!;
-    const named = api === "google-generative-ai" ? decodeURIComponent(sent.url) : (JSON.parse(sent.body) as { model: string }).model;
-    expect(named).toContain(wireId);
-    expect(named).not.toContain(PLAYER_ONE_AI_MODEL_ID);
-    expect(message.model).toBe(PLAYER_ONE_AI_MODEL_ID);
-  });
+  it.each(WIRES)(
+    "on %s carries the real model's id, while the message Arc records keeps player-one-ai",
+    async (api, baseUrl, ref) => {
+      applyPlayerOnePlanModel(inUse({ ref, wire: api as PlayerOnePlanModelFacts["wire"] }));
+      const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+      expect(wireId).not.toBe(PLAYER_ONE_AI_MODEL_ID);
+      registerBuiltInApiProviders();
+      const seen = captureRequests();
+      const stream = getApiProvider(api)!.stream(planRow(api, baseUrl), context, { apiKey: KEY });
+      for await (const _event of stream as AsyncIterable<unknown>) {
+        // Read to the end so the request goes out.
+      }
+      const message = (await (stream as unknown as { result: () => Promise<{ model: string }> }).result()) as {
+        model: string;
+      };
+      expect(seen.length).toBeGreaterThan(0);
+      const sent = seen[0];
+      const named =
+        api === "google-generative-ai"
+          ? decodeURIComponent(sent.url)
+          : (JSON.parse(sent.body) as { model: string }).model;
+      expect(named).toContain(wireId);
+      expect(named).not.toContain(PLAYER_ONE_AI_MODEL_ID);
+      expect(message.model).toBe(PLAYER_ONE_AI_MODEL_ID);
+    },
+  );
 
   it("puts nothing on any other model's wire, and nothing at all without a plan model", async () => {
     const onPayload = vi.fn();
