@@ -424,7 +424,7 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
 
   it("never notifies for ACP, subagent, a2a, or parent-spawned sessions while operator chats alert", async () => {
     const { state, operator, service, webAlerts, pushSent, telegramSent, settleAll } = createRoutedWorld();
-    switchContactMode({ contactId: operator.id, modeId: "away", now: START });
+    switchContactMode({ contactId: operator.id, modeId: "work", now: START });
 
     service.replyFinished({
       sessionKey: "agent:agy-pc:acp:e44ad7d7-9951-42fa-89c9-b5cd3a5fe57b",
@@ -473,7 +473,27 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
     await settleAll();
 
     expect(webAlerts).toHaveLength(1);
-    expect(pushSent).toHaveLength(1);
+    expect(pushSent).toEqual([]);
+    expect(telegramSent).toEqual([]);
+
+    // With no browser and no phone, Work fails over to Telegram for the operator's chat, still never for workers.
+    state.browserConnected = false;
+    state.registrations = [];
+    service.replyFinished({
+      sessionKey: "agent:agy-pc:acp:e44ad7d7-9951-42fa-89c9-b5cd3a5fe57b",
+      runId: "run-acp-tg",
+      text: "Worker finished again.",
+      aborted: false,
+    });
+    service.replyFinished({
+      sessionKey: "agent:ready:aa:8f0c7d1e",
+      runId: "run-operator-tg",
+      text: "Report ready on Telegram.",
+      aborted: false,
+    });
+    await settleAll();
+
     expect(telegramSent).toHaveLength(1);
+    expect(telegramSent[0]?.chatId).toBe("agent:ready:aa:8f0c7d1e");
   });
 });
