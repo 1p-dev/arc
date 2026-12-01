@@ -393,7 +393,10 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         respond(
           false,
           undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.nameAccounts params: valid instanceId required"),
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "invalid routers.panel.nameAccounts params: valid instanceId required",
+          ),
         );
         return;
       }

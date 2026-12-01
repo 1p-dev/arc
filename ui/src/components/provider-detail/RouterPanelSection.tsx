@@ -250,9 +250,9 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
 /** One line on what a naming run did. */
 export function namingToast(naming: RouterNamingResult): string {
   if (!naming.ok) {
-    return naming.message;
+    return naming.message ?? "Could not name the router's accounts.";
   }
-  const named = [...naming.named, ...naming.unverified].map((n) => n.prefix);
+  const named = [...(naming.named ?? []), ...(naming.unverified ?? [])].map((n) => n.prefix);
   if (named.length === 0) {
     return "No account needed a name.";
   }

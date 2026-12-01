@@ -141,7 +141,10 @@ describe("assignCliProxyAccountPrefixes", () => {
   it("skips a ref the router does not list", async () => {
     const r = router();
     const result = await run(r.fetchFn, [{ ref: "nope", prefix: "a1" }]);
-    expect(result).toEqual({ ok: true, results: [{ ref: "nope", prefix: "a1", outcome: "skipped", reason: "not_listed" }] });
+    expect(result).toEqual({
+      ok: true,
+      results: [{ ref: "nope", prefix: "a1", outcome: "skipped", reason: "not_listed" }],
+    });
     expect(r.calls.filter((c) => c.method === "PATCH")).toEqual([]);
   });
 

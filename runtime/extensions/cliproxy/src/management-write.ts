@@ -57,8 +57,7 @@ async function assignAll(
   const send = (
     route: "credentials" | "credentialModels" | "credentialPrefix",
     extra: { query?: Record<string, string>; body?: Record<string, string> } = {},
-  ) =>
-    requestCliProxyManagement({ root, route, managementKey: ctx.token, fetchFn: ctx.fetchFn, signal, ...extra });
+  ) => requestCliProxyManagement({ root, route, managementKey: ctx.token, fetchFn: ctx.fetchFn, signal, ...extra });
   const listed = await send("credentials");
   if (!listed.ok) {
     return { ok: false, error: `Credentials read answered HTTP ${listed.status}`, results };

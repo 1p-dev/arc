@@ -39,7 +39,10 @@ export interface RouterPanelMeta {
 export const MAX_ROUTER_ACCOUNT_NUMBER = 9_999_999;
 
 function accountNumberOf(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= MAX_ROUTER_ACCOUNT_NUMBER + 1
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 1 &&
+    value <= MAX_ROUTER_ACCOUNT_NUMBER + 1
     ? value
     : undefined;
 }
