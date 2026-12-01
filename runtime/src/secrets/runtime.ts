@@ -6,6 +6,7 @@ import {
   loadAuthProfileStoreForSecretsRuntime,
   replaceRuntimeAuthProfileStoreSnapshots,
 } from "../agents/auth-profiles.js";
+import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
 import { composeAgentsListFromFiles } from "../config/agent-files.js";
 import {
   clearRuntimeConfigSnapshot,
@@ -268,8 +269,25 @@ export async function prepareSecretsRuntimeSnapshot(params: {
     : collectCandidateAgentDirs(resolvedConfig, runtimeEnv);
 
   const authStores: Array<{ agentDir: string; store: AuthProfileStore }> = [];
+  // The runtime's own loader answers the same for every agent dir that resolves to one store file, and under single
+  // store that is every dir: read each file once, not once per configured agent (whole-scan audit, row 21). A loader
+  // a caller hands in is asked per dir, as it always was.
+  const loadedByStorePath = new Map<string, AuthProfileStore>();
+  const loadOnce = (agentDir: string): AuthProfileStore => {
+    if (loadAuthStore !== loadAuthProfileStoreForSecretsRuntime) {
+      return loadAuthStore(agentDir);
+    }
+    const storePath = resolveAuthStorePath(agentDir);
+    let loaded = loadedByStorePath.get(storePath);
+    if (!loaded) {
+      loaded = loadAuthStore(agentDir);
+      loadedByStorePath.set(storePath, loaded);
+    }
+    return loaded;
+  };
   for (const agentDir of candidateDirs) {
-    const store = structuredClone(loadAuthStore(agentDir));
+    // Each dir still gets its own copy: resolving its assignments writes into it.
+    const store = structuredClone(loadOnce(agentDir));
     collectAuthStoreAssignments({
       store,
       context,
