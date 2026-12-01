@@ -1091,6 +1091,10 @@ function ensureSessionReportRepairColumns(db: DatabaseSync): void {
   ensureColumn("reportLastError", "TEXT");
   ensureColumn("reportPruneSessionId", "TEXT");
   ensureColumn("reportPruneThroughRowId", "INTEGER");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_session_locator_state_report_pruning
+      ON session_locator_state(sessionKey) WHERE reportState = 'pruning'
+  `);
 }
 
 function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
@@ -2106,10 +2110,10 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
     -- gateway/compaction-reports-store.ts) run every minute whatever the
     -- session count. These two let each pick read only the rows in the state it
     -- wants, in the order it wants them, instead of the whole table.
+    -- The report prune pick's partial index is made in
+    -- ensureSessionReportRepairColumns, once its column is sure to exist.
     CREATE INDEX IF NOT EXISTS idx_session_locator_state_pick
       ON session_locator_state(state, updatedAt, sessionKey);
-    CREATE INDEX IF NOT EXISTS idx_session_locator_state_report_pruning
-      ON session_locator_state(sessionKey) WHERE reportState = 'pruning';
 
     CREATE TABLE IF NOT EXISTS compaction_reports (
       sessionKey        TEXT NOT NULL,
