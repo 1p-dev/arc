@@ -106,10 +106,12 @@ function plansOf(options: SidebarChatListOptions): string[][] {
 function readsEveryChat(plan: string[]): boolean {
   const chatLines = plan.filter((detail) => /^(SCAN|SEARCH) (chat|source_chat|session_index)\b/.test(detail));
   const bareScan = chatLines.some((detail) => detail.startsWith("SCAN") && !/USING (COVERING )?INDEX/.test(detail));
-  const automatic = chatLines.some((detail) => /AUTOMATIC/.test(detail));
-  const assignmentsFromJson = plan.some((detail) => /^SCAN assignment VIRTUAL TABLE/.test(detail));
-  const sorted = plan.some((detail) => /USE TEMP B-TREE FOR ORDER BY/.test(detail));
-  const notByKey = chatLines.some((detail) => !/USING INDEX sqlite_autoindex_session_index_1 \(sessionKey=\?\)/.test(detail));
+  const automatic = chatLines.some((detail) => detail.includes("AUTOMATIC"));
+  const assignmentsFromJson = plan.some((detail) => detail.startsWith("SCAN assignment VIRTUAL TABLE"));
+  const sorted = plan.some((detail) => detail.includes("USE TEMP B-TREE FOR ORDER BY"));
+  const notByKey = chatLines.some(
+    (detail) => !/USING INDEX sqlite_autoindex_session_index_1 \(sessionKey=\?\)/.test(detail),
+  );
   return bareScan || automatic || assignmentsFromJson || (sorted && notByKey);
 }
 
@@ -156,9 +158,10 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
       seed(400, analyze);
       const plans = plansOf(options);
       expect(plans.length).toBeGreaterThan(0);
-      expect(plans[0]!.some((detail) => pageAccess.test(detail)), `analyze=${analyze}: ${plans[0]!.join(" | ")}`).toBe(
-        true,
-      );
+      expect(
+        plans[0].some((detail) => pageAccess.test(detail)),
+        `analyze=${analyze}: ${plans[0].join(" | ")}`,
+      ).toBe(true);
       for (const plan of plans) {
         expect(readsEveryChat(plan), `analyze=${analyze}: ${plan.join(" | ")}`).toBe(false);
       }
