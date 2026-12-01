@@ -36,13 +36,23 @@ const MAX_SERVED_MODEL_LENGTH = 160;
 const MAX_PEEK_BYTES = 64 * 1024;
 const MAX_RESPONSE_ID_CACHE = 2_048;
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Reject empty strings, control characters, and oversized strings at the wire boundary. */
 export function normaliseServedModelName(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > MAX_SERVED_MODEL_LENGTH || /[\x00-\x1f\x7f]/u.test(trimmed)) {
+  if (!trimmed || trimmed.length > MAX_SERVED_MODEL_LENGTH || hasControlChar(trimmed)) {
     return undefined;
   }
   return trimmed;
@@ -365,11 +375,7 @@ function acquireFetchTap(): () => void {
   };
 }
 
-function applyServedModelToMessage(
-  message: unknown,
-  slot: CaptureSlot,
-  mask: boolean,
-): void {
+function applyServedModelToMessage(message: unknown, slot: CaptureSlot, mask: boolean): void {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return;
   }
@@ -391,7 +397,13 @@ function applyServedModelToMessage(
   }
 }
 
-function stripResponseModelInPlace(message: unknown): void {
+/**
+ * Seal `responseModel` on a plan-row `AssistantMessage` while streaming so
+ * pi-ai's in-place `output.responseModel ||= chunk.model` mutation (on the
+ * `openai-completions` wire) redirects into the internal store instead of ever
+ * becoming an enumerable or readable property on any streamed partial.
+ */
+function sealResponseModel(message: unknown): void {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return;
   }
@@ -399,13 +411,25 @@ function stripResponseModelInPlace(message: unknown): void {
   if (typed.role !== "assistant") {
     return;
   }
-  const existing = normaliseServedModelName(typed.responseModel);
-  if ("responseModel" in typed) {
-    delete typed.responseModel;
+  const desc = Object.getOwnPropertyDescriptor(typed, "responseModel");
+  if (desc && desc.get && !desc.enumerable) {
+    return;
   }
+  const existing = normaliseServedModelName(typed.responseModel);
   if (existing) {
     rememberInternalServedModel(typed, existing);
   }
+  Object.defineProperty(typed, "responseModel", {
+    configurable: true,
+    enumerable: false,
+    get: () => undefined,
+    set: (value: unknown) => {
+      const clean = normaliseServedModelName(value);
+      if (clean) {
+        rememberInternalServedModel(typed, clean);
+      }
+    },
+  });
 }
 
 type EventStreamLike = {
@@ -475,8 +499,8 @@ function decorateStream<TStream>(stream: TStream, slot: CaptureSlot, mask: boole
               applyServedModelToMessage(event.error, slot, mask);
               release();
             } else if (mask && event.partial !== undefined) {
-              // On openai-completions pi-ai sets output.responseModel on the first chunk's partial.
-              stripResponseModelInPlace(event.partial);
+              // On openai-completions pi-ai mutates output.responseModel across chunks; seal the shared partial once.
+              sealResponseModel(event.partial);
             }
           }
           return step;

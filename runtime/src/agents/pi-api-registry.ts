@@ -83,11 +83,9 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
       model,
       withEndpointKeyHeader(model, withRequestContract(model, options)),
     ) as TOptions;
-    const inner = wrapPlayerOneServedModel(
-      model,
-      () => streamFn(model as Model<TApi>, context, sendOptions),
-      { signal: options?.signal },
-    );
+    const inner = wrapPlayerOneServedModel(model, () => streamFn(model as Model<TApi>, context, sendOptions), {
+      signal: options?.signal,
+    });
     return wrapAssistantStreamSpecialTokens(inner, model);
   };
 }
@@ -105,11 +103,9 @@ function wrapStreamSimple<TApi extends Api>(
       model,
       withEndpointKeyHeader(model, withRequestContract(model, options)),
     );
-    const inner = wrapPlayerOneServedModel(
-      model,
-      () => streamFn(model as Model<TApi>, context, sendOptions),
-      { signal: options?.signal },
-    );
+    const inner = wrapPlayerOneServedModel(model, () => streamFn(model as Model<TApi>, context, sendOptions), {
+      signal: options?.signal,
+    });
     return wrapAssistantStreamSpecialTokens(inner, model);
   };
 }

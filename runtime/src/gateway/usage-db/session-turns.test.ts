@@ -293,9 +293,11 @@ describe("recordSessionTurn with a router trace", () => {
 // (usage.log) and rollups never expose a plan account's underlying model.
 describe("recordSessionTurn with servedModel", () => {
   function servedColumns(): Array<{ event_key: string; model: string; served_model: string | null }> {
-    return getUsageDb()
-      .prepare("SELECT event_key, model, served_model FROM usage_events ORDER BY id")
-      .all() as Array<{ event_key: string; model: string; served_model: string | null }>;
+    return getUsageDb().prepare("SELECT event_key, model, served_model FROM usage_events ORDER BY id").all() as Array<{
+      event_key: string;
+      model: string;
+      served_model: string | null;
+    }>;
   }
 
   it("records responseModel when present and falls back to model when absent", () => {

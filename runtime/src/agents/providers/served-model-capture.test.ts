@@ -189,9 +189,11 @@ function sseResponseForWire(api: Api, servedModel: string, responseId: string): 
 }
 
 function readDbTurnRows(): Array<{ event_key: string; model: string; served_model: string | null }> {
-  return getUsageDb()
-    .prepare("SELECT event_key, model, served_model FROM usage_events ORDER BY id")
-    .all() as Array<{ event_key: string; model: string; served_model: string | null }>;
+  return getUsageDb().prepare("SELECT event_key, model, served_model FROM usage_events ORDER BY id").all() as Array<{
+    event_key: string;
+    model: string;
+    served_model: string | null;
+  }>;
 }
 
 const FOUR_WIRES: Array<{
@@ -377,7 +379,12 @@ describe("mask key: only plan account or plan row, never base URL or router kind
     );
 
     // Same base URL as Player One Provider, same CLIProxyAPI wire — still NOT a plan account/row.
-    const model = buildModel("cliproxy", "claude-sonnet-5-5", "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`);
+    const model = buildModel(
+      "cliproxy",
+      "claude-sonnet-5-5",
+      "openai-completions",
+      `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`,
+    );
     const stream = getApiProvider("openai-completions")!.stream(model, CONTEXT, { apiKey: KEY });
     for await (const _event of stream) {
       // Drain stream.
@@ -404,9 +411,23 @@ describe("mask key: only plan account or plan row, never base URL or router kind
   it("keys shouldMaskServedModel strictly on isPlayerOnePlanAccount or isPlayerOneAiModel", () => {
     expect(shouldMaskServedModel({ provider: P1, modelId: PLAYER_ONE_AI_MODEL_ID })).toBe(true);
     expect(shouldMaskServedModel({ authProfileId: "player-one-provider:plan-trial" })).toBe(true);
-    expect(shouldMaskServedModel({ provider: "cliproxy", modelId: "claude-sonnet-5-5", authProfileId: "cliproxy:default" })).toBe(false);
-    expect(shouldMaskServedModel({ provider: "cliproxy", modelId: PLAYER_ONE_AI_MODEL_ID, authProfileId: "cliproxy:default" })).toBe(false);
-    expect(shouldMaskServedModel({ provider: P1, modelId: "claude-haiku-5-5", authProfileId: "player-one-provider:default" })).toBe(false);
+    expect(
+      shouldMaskServedModel({ provider: "cliproxy", modelId: "claude-sonnet-5-5", authProfileId: "cliproxy:default" }),
+    ).toBe(false);
+    expect(
+      shouldMaskServedModel({
+        provider: "cliproxy",
+        modelId: PLAYER_ONE_AI_MODEL_ID,
+        authProfileId: "cliproxy:default",
+      }),
+    ).toBe(false);
+    expect(
+      shouldMaskServedModel({
+        provider: P1,
+        modelId: "claude-haiku-5-5",
+        authProfileId: "player-one-provider:default",
+      }),
+    ).toBe(false);
   });
 });
 

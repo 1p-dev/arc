@@ -125,7 +125,9 @@ describe("usage.db router trace columns", () => {
     ).toBe(true);
     expect(
       getUsageDb()
-        .prepare("SELECT router_auth_index, router_request_id, served_model FROM usage_events WHERE event_key = 'turn:new'")
+        .prepare(
+          "SELECT router_auth_index, router_request_id, served_model FROM usage_events WHERE event_key = 'turn:new'",
+        )
         .get(),
     ).toEqual({
       router_auth_index: "3f9a0c4e5b7d1e2a",
