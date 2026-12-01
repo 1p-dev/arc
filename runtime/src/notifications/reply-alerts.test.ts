@@ -197,12 +197,29 @@ describe("decideReplyAlert (channel-agnostic eligibility and active-reader check
     ["a scheduled run", { chatKind: "scheduled" }, "not-a-persons-chat"],
     ["a flow run", { chatKind: "flow" }, "not-a-persons-chat"],
     ["an API chat", { chatKind: "api" }, "not-a-persons-chat"],
+    [
+      "an ACP coding-harness session",
+      { sessionKey: "agent:agy-pc:acp:e44ad7d7-9951-42fa-89c9-b5cd3a5fe57b" },
+      "worker-session",
+    ],
+    ["a subagent session", { sessionKey: "agent:arc-manager:subagent:a2a-c43eb3df" }, "worker-session"],
+    ["a nested subagent session", { sessionKey: "agent:main:aa:x:subagent:y" }, "worker-session"],
+    ["an agent-to-agent session", { sessionKey: "agent:main:a2a:digest-1" }, "worker-session"],
+    ["a session with a parent", { sessionKey: "agent:main:aa:child", workerSession: true }, "worker-session"],
     ["a chat on a channel", { onChannel: true }, "channel-chat"],
     ["a chat another instance started", { startedElsewhere: true }, "started-elsewhere"],
     ["a chat with a live voice call", { voiceCallLive: true }, "voice-call"],
     ["a pretend project chat", { pretend: true }, "pretend-project"],
   ] as const)("%s notifies nobody", (_name, overrides, reason) => {
     expect(decideReplyAlert(decisionFacts(overrides))).toEqual({ notify: false, reason });
+  });
+
+  it.each([
+    ["main chat", "agent:main:main"],
+    ["webchat session", "agent:main:webchat:6f0c2d5e"],
+    ["assistant-ui operator chat", "agent:main:aa:8f0c7d1e"],
+  ])("still notifies for an unread reply in an operator's %s", (_name, sessionKey) => {
+    expect(decideReplyAlert(decisionFacts({ sessionKey, workerSession: false }))).toEqual({ notify: true });
   });
 
   it("blocks every channel when any chat client (browser, phone, or unnamed) is already reading the chat", () => {
@@ -403,5 +420,60 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
       }),
     );
     expect(JSON.stringify(warn.mock.calls)).not.toContain("Top secret reply text");
+  });
+
+  it("never notifies for ACP, subagent, a2a, or parent-spawned sessions while operator chats alert", async () => {
+    const { state, operator, service, webAlerts, pushSent, telegramSent, settleAll } = createRoutedWorld();
+    switchContactMode({ contactId: operator.id, modeId: "away", now: START });
+
+    service.replyFinished({
+      sessionKey: "agent:agy-pc:acp:e44ad7d7-9951-42fa-89c9-b5cd3a5fe57b",
+      runId: "run-acp",
+      text: "Worker finished.",
+      aborted: false,
+    });
+    service.replyFinished({
+      sessionKey: "agent:arc-coder:acp:5d06abdb",
+      runId: "run-acp-2",
+      text: "Coder finished.",
+      aborted: false,
+    });
+    service.replyFinished({
+      sessionKey: "agent:arc-manager:subagent:a2a-c43eb3df",
+      runId: "run-subagent",
+      text: "Subagent finished.",
+      aborted: false,
+    });
+    service.replyFinished({
+      sessionKey: "agent:main:a2a:digest-1",
+      runId: "run-a2a",
+      text: "Peer finished.",
+      aborted: false,
+    });
+    state.chat = { ...state.chat, workerSession: true };
+    service.replyFinished({
+      sessionKey: "agent:ready:aa:spawned-child",
+      runId: "run-parent",
+      text: "Spawned child finished.",
+      aborted: false,
+    });
+    await settleAll();
+
+    expect(webAlerts).toEqual([]);
+    expect(pushSent).toEqual([]);
+    expect(telegramSent).toEqual([]);
+
+    state.chat = { ...state.chat, workerSession: false };
+    service.replyFinished({
+      sessionKey: "agent:ready:aa:8f0c7d1e",
+      runId: "run-operator",
+      text: "Your report is ready.",
+      aborted: false,
+    });
+    await settleAll();
+
+    expect(webAlerts).toHaveLength(1);
+    expect(pushSent).toHaveLength(1);
+    expect(telegramSent).toHaveLength(1);
   });
 });
