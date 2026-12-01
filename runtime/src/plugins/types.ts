@@ -1410,6 +1410,8 @@ export type ProviderPlugin = {
   id: string;
   pluginId?: string;
   label: string;
+  /** Optional short description shown on the Add an account chooser card and connect dialog. */
+  description?: string;
   docsPath?: string;
   aliases?: string[];
   /**
