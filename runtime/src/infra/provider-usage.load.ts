@@ -1,5 +1,5 @@
-import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import { getRouterDerivedAccounts } from "../agents/providers/router-management-view.js";
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
