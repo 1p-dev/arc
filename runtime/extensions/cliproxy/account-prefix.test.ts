@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRouterAccountTraceCheckWrapper } from "../../src/agents/providers/router-account-route.js";
+import { createRouterAccountTraceCheckWrapper } from "../../src/agents/providers/router-account-trace-check.js";
 import { clearProviderRuntimeHookCache, wrapProviderStreamFn } from "../../src/plugins/provider-runtime.js";
 import { createCliProxyAccountPrefixWrapper, createCliProxyStreamWrapper } from "./src/stream-wrappers.js";
 
