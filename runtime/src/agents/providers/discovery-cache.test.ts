@@ -489,6 +489,39 @@ describe("the router's management view rides the discovery pass (router plan v2,
     expect(getRouterManagementView("vllm-box")).toBeUndefined();
   });
 
+  it("syncs each router's derived accounts with its read, a failed read handed on as nothing (router S3)", async () => {
+    const syncDerived = vi.fn(async (_id: string, _view: unknown) => {});
+    await refreshProviderDiscovery({
+      discover,
+      providers: [
+        rec({ id: "cliproxy", type: "cliproxy" }),
+        rec({ id: "router-b", type: "cliproxy" }),
+        rec({ id: "vllm-box" }),
+      ],
+      readManagement: async (id) => (id === "cliproxy" ? VIEW : undefined),
+      syncDerived,
+      now: 1,
+    });
+    expect(syncDerived.mock.calls).toEqual([
+      ["cliproxy", VIEW],
+      ["router-b", undefined],
+    ]);
+  });
+
+  it("keeps discovering when the derived-accounts sync throws", async () => {
+    await refreshProviderDiscovery({
+      discover,
+      providers: [rec({ id: "cliproxy", type: "cliproxy" })],
+      readManagement: async () => VIEW,
+      syncDerived: async () => {
+        throw new Error("store locked");
+      },
+      now: 1,
+    });
+    expect(getDiscoveredModels("cliproxy").map((row) => row.id)).toEqual(["claude-haiku-5-5"]);
+    expect(getRouterManagementView("cliproxy")).toBe(VIEW);
+  });
+
   it("drops it when the read fails or throws, for that router only", async () => {
     setRouterManagementView("cliproxy", VIEW);
     setRouterManagementView("router-b", VIEW);

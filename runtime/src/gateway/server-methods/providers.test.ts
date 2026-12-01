@@ -35,8 +35,18 @@ const gate = vi.hoisted(() => ({
   disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
 }));
 vi.mock("./disconnect-references.js", () => gate);
+const vaultCleanup = vi.hoisted(() => ({
+  calls: [] as Array<{ provider: string; labels: string[]; profileIds: string[] }>,
+}));
 
 vi.mock("../../agents/model-provider-cache.js", () => ({ flushModelProviderCaches }));
+vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),
+  deleteProviderVaultCredentials: async (params: { provider: string; labels: string[]; profileIds: string[] }) => {
+    vaultCleanup.calls.push(params);
+    return [];
+  },
+}));
 vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
   deleteAuthProfilesForProvider: authProfiles.deleteForProvider,
@@ -254,6 +264,28 @@ describe("providers.* handlers", () => {
     expect(gate.disconnectGate).toHaveBeenCalledWith("a", "fp1");
     expect(ok(del.respond)?.[0]).toBe(true);
     expect(getProvider("a")).toBeUndefined();
+  });
+
+  it("cleans up only the connection's own Vault items when a router with derived accounts is removed (router S3)", async () => {
+    await call("providers.set", {
+      provider: { id: "cliproxy", type: "cliproxy", baseUrl: "https://router.example.com/v1" },
+    }).run();
+    vaultCleanup.calls.length = 0;
+    authProfiles.deleteForProvider.mockResolvedValueOnce({
+      status: "updated",
+      removedProfiles: ["cliproxy:default", "cliproxy:a1", "cliproxy:a2"],
+      derivedProfiles: ["cliproxy:a1", "cliproxy:a2"],
+    } as never);
+    const del = call("providers.delete", { id: "cliproxy" });
+    await del.run();
+    expect(ok(del.respond)?.[0]).toBe(true);
+    // The derived accounts share the connection's key and own no Vault item: their labels name none.
+    expect(vaultCleanup.calls).toEqual([{ provider: "cliproxy", labels: ["default"], profileIds: ["cliproxy:default"] }]);
+    expect((ok(del.respond)?.[1] as { removedProfiles?: string[] })?.removedProfiles).toEqual([
+      "cliproxy:default",
+      "cliproxy:a1",
+      "cliproxy:a2",
+    ]);
   });
 
   it("does not hide a provider when durable auth-profile removal fails", async () => {

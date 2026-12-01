@@ -839,7 +839,10 @@ export const providersHandlers: GatewayRequestHandlers = {
       deleteProvider(id);
       forgetRouterPanelSessions(id);
       const removedProfiles = authRemoval.removedProfiles;
-      const labels = removedProfiles.map((profileId) => {
+      // A router's derived accounts share the connection's key and own no Vault item: their labels name none.
+      const derivedProfiles = new Set(authRemoval.derivedProfiles);
+      const ownProfiles = removedProfiles.filter((profileId) => !derivedProfiles.has(profileId));
+      const labels = ownProfiles.map((profileId) => {
         const separator = profileId.indexOf(":");
         return separator >= 0 ? profileId.slice(separator + 1) : "default";
       });
@@ -849,7 +852,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         removedVaultItems = await deleteProviderVaultCredentials({
           provider: id,
           labels,
-          profileIds: removedProfiles,
+          profileIds: ownProfiles,
         });
       } catch {
         // The provider and its runtime binding are already gone. A locked vault

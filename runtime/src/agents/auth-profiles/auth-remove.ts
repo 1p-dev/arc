@@ -27,9 +27,10 @@ import { deleteProviderVaultCredentials } from "../../vault/provider-credentials
 import { accountBackfillAttempts } from "./account-identity.js";
 import type { Logger } from "./account-identity.js";
 import { findLegacyConfigFiles, flushAuthCaches } from "./auth-config-patch.js";
+import { isRouterDerivedProfile } from "./router-derived.js";
 import { listAgentDirs } from "./onboard-status.js";
 import { deleteAuthProfile } from "./profiles.js";
-import { repairAuthProfileStoreReferences } from "./store.js";
+import { loadAuthProfileStoreForAgent, repairAuthProfileStoreReferences } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 
 function removeProfileReferencesFromConfig(config: any, profileId: string): boolean {
@@ -63,6 +64,10 @@ function removeProfileReferencesFromConfig(config: any, profileId: string): bool
 
   return changed;
 }
+
+/** Why a router's derived account can't be removed on its own. */
+export const ROUTER_DERIVED_REMOVE_REFUSED =
+  "This account comes from the router: remove it in CLIProxyAPI (or take off its prefix there), or disconnect the router.";
 
 /**
  * Handle `onboard.auth.remove` RPC.
@@ -134,6 +139,11 @@ export async function handleOnboardAuthRemove(params: {
   // resurrect divergent files for symlink-less agents. When opted out, remove
   // across all agent dirs.
   const agentDirs = isAuthSingleStore() ? [getCanonicalAuthDir()] : listAgentDirs(stateDir);
+  // A router's derived account (router full integration, S3) is the router's: it goes when the router stops listing
+  // the account, or with the whole connection, never on its own.
+  if (agentDirs.some((agentDir) => isRouterDerivedProfile(loadAuthProfileStoreForAgent(agentDir).profiles[profileId]))) {
+    return { ok: false, error: ROUTER_DERIVED_REMOVE_REFUSED };
+  }
   let removed = 0;
   let removedProvider: string | undefined;
   for (const agentDir of agentDirs) {

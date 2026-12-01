@@ -424,6 +424,28 @@ async function readManagementView(
   }
 }
 
+/** Brings the router's derived accounts in line with the read; a failed read changes nothing. Never throws. */
+async function syncDerivedAccounts(
+  providerId: string,
+  view: RouterManagementView | undefined,
+  sync?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>,
+): Promise<void> {
+  try {
+    if (sync) {
+      await sync(providerId, view);
+      return;
+    }
+    // Tests inject the sync; the real one writes the account store.
+    if (!view || process.env.VITEST || process.env.NODE_ENV === "test") {
+      return;
+    }
+    const { syncRouterDerivedProfiles } = await import("./router-derived-sync.runtime.js");
+    await syncRouterDerivedProfiles({ provider: providerId, view });
+  } catch (err) {
+    log.warn(`router derived accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 /**
  * Refresh the discovery cache for all discoverable providers. One refresh at a
  * time (concurrent callers await the same promise). A provider that returns no
@@ -435,6 +457,8 @@ export function refreshProviderDiscovery(opts?: {
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
   readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  /** Router full integration S3: the derived-accounts sync after each management read (tests inject it). */
+  syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
   now?: number;
 }): Promise<void> {
   if (refreshInFlight) {
@@ -475,6 +499,8 @@ export function refreshProviderDiscovery(opts?: {
             // failed read drops the view, so this router alone declares from its model list until the next pass.
             const view = await readManagementView(rec.id, opts?.readManagement);
             setRouterManagementView(rec.id, view);
+            // One Arc account per account behind it that carries a prefix (router full integration, S3).
+            await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
             // Without it, the router's names for its Claude ids come from its Claude-shaped list (B-4).
             const claudeListed =
               view || !discover.claudeNames || !rec.baseUrl
