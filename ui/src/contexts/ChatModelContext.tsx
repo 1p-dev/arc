@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useAgentList } from "@/monitors/hooks";
 import { useGateway } from "@/gateway/hooks";
 import { subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
+import { readRoutingTest } from "@/gateway/routingTestShared";
 
 /**
  * Provides model + effort selection for the chat composer.
@@ -459,7 +460,10 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     const fetchDefault = () => {
       if (gw.status !== "connected") return;
       const mySeq = ++defaultSeq;
-      gw.request("routing.test", { context: {} }).then((res) => {
+      // The installation default is the same for every provider in the tab,
+      // so it is read once per revision and shared (routingTestShared.ts).
+      // The chat's own route below stays a read of its own.
+      readRoutingTest(gw, {}).then((res) => {
         if (mySeq !== defaultSeq) return;
         if (res.ok) {
           setDefaultModel(routePrimary(res.payload));
