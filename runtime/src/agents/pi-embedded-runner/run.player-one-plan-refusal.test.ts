@@ -147,6 +147,9 @@ describe("runEmbeddedPiAgent with a Player One AI plan account's refusal", () =>
     await runEmbeddedPiAgent(overflowBaseRunParams);
 
     expect(plan.read).not.toHaveBeenCalled();
-    expect(plan.served).toHaveBeenCalledWith({ profileId: "test-profile", sessionKey: overflowBaseRunParams.sessionKey });
+    expect(plan.served).toHaveBeenCalledWith({
+      profileId: "test-profile",
+      sessionKey: overflowBaseRunParams.sessionKey,
+    });
   });
 });

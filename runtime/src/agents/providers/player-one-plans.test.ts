@@ -371,7 +371,10 @@ describe("Player One AI plan check", () => {
     });
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
     const plans = marker()?.plans ?? [];
-    expect(plans.find((plan) => plan.id === "trial")).toMatchObject({ warnAtPercent: 75, buyUrl: "https://1p.dev/buy" });
+    expect(plans.find((plan) => plan.id === "trial")).toMatchObject({
+      warnAtPercent: 75,
+      buyUrl: "https://1p.dev/buy",
+    });
     expect(plans.find((plan) => plan.id === "pro")).not.toHaveProperty("warnAtPercent");
     expect(plans.find((plan) => plan.id === "odd")).not.toHaveProperty("warnAtPercent");
   });

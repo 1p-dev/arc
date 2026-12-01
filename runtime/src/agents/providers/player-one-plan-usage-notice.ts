@@ -138,7 +138,9 @@ export async function maybeNotifyPlayerOnePlanUsage(
         ...(notice.window.resetAt !== undefined ? { resetAt: notice.window.resetAt } : {}),
       },
     });
-    log.info(`evt=plan_usage_notice plan=${planId} cycle=${notice.cycle} usedPercent=${Math.floor(notice.usedPercent)}`);
+    log.info(
+      `evt=plan_usage_notice plan=${planId} cycle=${notice.cycle} usedPercent=${Math.floor(notice.usedPercent)}`,
+    );
     return notice;
   } catch (err) {
     log.warn(`evt=plan_usage_notice_failed error=${err instanceof Error ? err.name : "unknown"}`);

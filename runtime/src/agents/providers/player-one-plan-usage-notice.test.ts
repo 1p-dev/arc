@@ -33,16 +33,19 @@ describe("deciding the running-low notice", () => {
   });
 
   it("says nothing below the share, and uses the plan's own share", () => {
-    expect(decidePlayerOnePlanUsageNotice({ snapshot: snapshot([window("weekly", 79)]), warnAtPercent: 80, told: [] }))
-      .toBeUndefined();
-    expect(decidePlayerOnePlanUsageNotice({ snapshot: snapshot([window("weekly", 79)]), warnAtPercent: 75, told: [] }))
-      .toMatchObject({ usedPercent: 79 });
+    expect(
+      decidePlayerOnePlanUsageNotice({ snapshot: snapshot([window("weekly", 79)]), warnAtPercent: 80, told: [] }),
+    ).toBeUndefined();
+    expect(
+      decidePlayerOnePlanUsageNotice({ snapshot: snapshot([window("weekly", 79)]), warnAtPercent: 75, told: [] }),
+    ).toMatchObject({ usedPercent: 79 });
   });
 
   it("says nothing again in the same cycle, and tells again in the window's next cycle", () => {
     const told = [`weekly@${RESET}`];
-    expect(decidePlayerOnePlanUsageNotice({ snapshot: snapshot([window("weekly", 90)]), warnAtPercent: 80, told }))
-      .toBeUndefined();
+    expect(
+      decidePlayerOnePlanUsageNotice({ snapshot: snapshot([window("weekly", 90)]), warnAtPercent: 80, told }),
+    ).toBeUndefined();
     expect(
       decidePlayerOnePlanUsageNotice({
         snapshot: snapshot([window("weekly", 85, { resetAt: NEXT_RESET })]),
@@ -53,8 +56,9 @@ describe("deciding the running-low notice", () => {
   });
 
   it("leaves a used-up window to the used-up card, and ignores windows that do not cover the account", () => {
-    expect(decidePlayerOnePlanUsageNotice({ snapshot: snapshot([window("weekly", 100)]), warnAtPercent: 80, told: [] }))
-      .toBeUndefined();
+    expect(
+      decidePlayerOnePlanUsageNotice({ snapshot: snapshot([window("weekly", 100)]), warnAtPercent: 80, told: [] }),
+    ).toBeUndefined();
     expect(
       decidePlayerOnePlanUsageNotice({
         snapshot: snapshot([window("weekly", 95, { blocked: true })]),
@@ -114,8 +118,9 @@ describe("telling the chat", () => {
 
   it("sends nothing for an account that is not a plan account, or with no plan check marker", async () => {
     const d = deps();
-    expect(await maybeNotifyPlayerOnePlanUsage({ sessionKey: "s", profileId: "player-one-provider:default" }, d))
-      .toBeUndefined();
+    expect(
+      await maybeNotifyPlayerOnePlanUsage({ sessionKey: "s", profileId: "player-one-provider:default" }, d),
+    ).toBeUndefined();
     const none = deps({ plan: vi.fn(() => undefined) });
     expect(await maybeNotifyPlayerOnePlanUsage({ sessionKey: "s", profileId: PLAN }, none)).toBeUndefined();
     expect(d.deliver).not.toHaveBeenCalled();

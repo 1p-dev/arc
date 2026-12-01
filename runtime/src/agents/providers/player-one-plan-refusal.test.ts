@@ -54,7 +54,11 @@ describe("reading a plan account's refusal", () => {
     read.mockReturnValue({ kind: "recheck", cause: "model-refused" });
     for (const [text, status, body] of [
       [FORBIDDEN_403, 403, FORBIDDEN_403.slice(5)],
-      ['403 {"type":"error","error":{"type":"permission_error"}}', 403, '{"type":"error","error":{"type":"permission_error"}}'],
+      [
+        '403 {"type":"error","error":{"type":"permission_error"}}',
+        403,
+        '{"type":"error","error":{"type":"permission_error"}}',
+      ],
       ['OpenAI API error (401): {"error":"unauthorized"}', 401, '{"error":"unauthorized"}'],
     ] as const) {
       read.mockClear();
@@ -71,7 +75,13 @@ describe("reading a plan account's refusal", () => {
   it("maps the provider's readings onto used up, busy and recheck, and anything else onto nothing", () => {
     const at = (limit: unknown) => {
       read.mockReturnValue(limit);
-      return readPlayerOnePlanRefusal({ provider: "player-one-provider", profileId: PLAN, errorText: "429: {}", now: NOW, read });
+      return readPlayerOnePlanRefusal({
+        provider: "player-one-provider",
+        profileId: PLAN,
+        errorText: "429: {}",
+        now: NOW,
+        read,
+      });
     };
     expect(at({ kind: "account", until: NOW + 1, reason: "plan-limit" })).toEqual({ kind: "used-up", until: NOW + 1 });
     expect(at({ kind: "throttle" })).toEqual({ kind: "busy" });
@@ -89,28 +99,49 @@ describe("reading a plan account's refusal", () => {
       ["anthropic", "anthropic:work"],
       ["player-one-provider", undefined],
     ] as const) {
-      expect(readPlayerOnePlanRefusal({ provider, profileId, errorText: FORBIDDEN_403, now: NOW, read })).toBeUndefined();
+      expect(
+        readPlayerOnePlanRefusal({ provider, profileId, errorText: FORBIDDEN_403, now: NOW, read }),
+      ).toBeUndefined();
     }
     expect(read).not.toHaveBeenCalled();
   });
 
   it("leaves another provider's permission_error to the generic matcher, which still calls it auth_permanent", () => {
-    const anthropicRefusal = '403 {"type":"error","error":{"type":"permission_error","message":"Your key lacks access."}}';
+    const anthropicRefusal =
+      '403 {"type":"error","error":{"type":"permission_error","message":"Your key lacks access."}}';
     expect(
-      readPlayerOnePlanRefusal({ provider: "anthropic", profileId: "anthropic:work", errorText: anthropicRefusal, now: NOW, read }),
+      readPlayerOnePlanRefusal({
+        provider: "anthropic",
+        profileId: "anthropic:work",
+        errorText: anthropicRefusal,
+        now: NOW,
+        read,
+      }),
     ).toBeUndefined();
     expect(classifyFailoverReason(anthropicRefusal)).toBe("auth_permanent");
   });
 
   it("reads nothing from text with no status, and survives a reader that throws", () => {
     expect(
-      readPlayerOnePlanRefusal({ provider: "player-one-provider", profileId: PLAN, errorText: "socket hang up", now: NOW, read }),
+      readPlayerOnePlanRefusal({
+        provider: "player-one-provider",
+        profileId: PLAN,
+        errorText: "socket hang up",
+        now: NOW,
+        read,
+      }),
     ).toBeUndefined();
     read.mockImplementation(() => {
       throw new Error("boom");
     });
     expect(
-      readPlayerOnePlanRefusal({ provider: "player-one-provider", profileId: PLAN, errorText: FORBIDDEN_403, now: NOW, read }),
+      readPlayerOnePlanRefusal({
+        provider: "player-one-provider",
+        profileId: PLAN,
+        errorText: FORBIDDEN_403,
+        now: NOW,
+        read,
+      }),
     ).toBeUndefined();
   });
 
@@ -164,9 +195,16 @@ describe("one plan check per refusal", () => {
   });
 
   it("keeps the streak across runs: the next turn's refusal does not check either, until the account serves", async () => {
-    await createPlayerOnePlanRefusalHandler(deps).onRefusal({ refusal: refused, profileId: PLAN, model: MODEL, now: NOW });
+    await createPlayerOnePlanRefusalHandler(deps).onRefusal({
+      refusal: refused,
+      profileId: PLAN,
+      model: MODEL,
+      now: NOW,
+    });
     const nextRun = createPlayerOnePlanRefusalHandler(deps);
-    expect((await nextRun.onRefusal({ refusal: refused, profileId: PLAN, model: MODEL, now: NOW })).action).toBe("fail");
+    expect((await nextRun.onRefusal({ refusal: refused, profileId: PLAN, model: MODEL, now: NOW })).action).toBe(
+      "fail",
+    );
     expect(deps.runCheck).toHaveBeenCalledTimes(1);
 
     notePlayerOnePlanAccountServed(PLAN);
@@ -227,7 +265,11 @@ describe("one plan check per refusal", () => {
     expect(step.action).toBe("fail");
     const error = step.action === "fail" ? step.error : undefined;
     expect(isPlayerOnePlanUsedUpError(error)).toBe(true);
-    expect(error).toMatchObject({ code: PLAYER_ONE_PLAN_USED_UP_CODE, retryAfterMs: 3_600_000, buyUrl: "https://1p.dev/buy" });
+    expect(error).toMatchObject({
+      code: PLAYER_ONE_PLAN_USED_UP_CODE,
+      retryAfterMs: 3_600_000,
+      buyUrl: "https://1p.dev/buy",
+    });
   });
 
   it("retries a busy key after a second, a bounded number of times, then leaves it to the usual handling", async () => {
@@ -258,7 +300,12 @@ describe("after a turn is served", () => {
       buyUrl: vi.fn(() => undefined),
     };
     const refused = { kind: "recheck", cause: "model-refused" } as const;
-    await createPlayerOnePlanRefusalHandler(deps).onRefusal({ refusal: refused, profileId: PLAN, model: MODEL, now: NOW });
+    await createPlayerOnePlanRefusalHandler(deps).onRefusal({
+      refusal: refused,
+      profileId: PLAN,
+      model: MODEL,
+      now: NOW,
+    });
     const notify = vi.fn();
 
     notePlayerOnePlanTurnServed({ profileId: "anthropic:work", sessionKey: "s" }, notify);
@@ -267,14 +314,23 @@ describe("after a turn is served", () => {
 
     notePlayerOnePlanTurnServed({ profileId: PLAN, sessionKey: "s" }, notify);
     expect(notify).toHaveBeenCalledWith({ sessionKey: "s", profileId: PLAN });
-    await createPlayerOnePlanRefusalHandler(deps).onRefusal({ refusal: refused, profileId: PLAN, model: MODEL, now: NOW });
+    await createPlayerOnePlanRefusalHandler(deps).onRefusal({
+      refusal: refused,
+      profileId: PLAN,
+      model: MODEL,
+      now: NOW,
+    });
     expect(deps.runCheck).toHaveBeenCalledTimes(2);
   });
 
   it("reloads the plan account as the check wrote it, and says when the check removed it", () => {
     const before = { type: "api_key", provider: "player-one-provider" };
     const store = { version: 1, profiles: { [PLAN]: before } };
-    const written = { type: "api_key", provider: "player-one-provider", keyRef: { source: "vault", provider: "player-one", id: "item-2" } };
+    const written = {
+      type: "api_key",
+      provider: "player-one-provider",
+      keyRef: { source: "vault", provider: "player-one", id: "item-2" },
+    };
     const load = vi.fn(() => ({ version: 1, profiles: { [PLAN]: written } }) as unknown as AuthProfileStore);
     expect(reloadPlayerOnePlanAccount(store as unknown as AuthProfileStore, undefined, PLAN, load)).toBe(true);
     expect(store.profiles[PLAN]).toBe(written);

@@ -28,10 +28,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * The plan's buy page (https) as the last plan check recorded it on the marker (`meta.planCheck.plans[].buyUrl`,
  * written by `agents/providers/player-one-plans.ts`), or undefined.
  */
-export function playerOnePlanBuyUrl(
-  profileId: string,
-  read: typeof getProvider = getProvider,
-): string | undefined {
+export function playerOnePlanBuyUrl(profileId: string, read: typeof getProvider = getProvider): string | undefined {
   const planId = playerOnePlanIdOfProfile(profileId);
   if (!planId) {
     return undefined;

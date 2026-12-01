@@ -95,7 +95,6 @@ import {
   type ResolvedProviderAuth,
 } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
-import { playerOnePlanUsedUpWhileResting } from "../player-one-plan-resting.js";
 import { resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
 import {
@@ -122,6 +121,7 @@ import {
   pickFallbackThinkingLevel,
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
+import { playerOnePlanUsedUpWhileResting } from "../player-one-plan-resting.js";
 import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effort.js";
 import {
   createPlayerOnePlanRefusalHandler,
