@@ -106,7 +106,7 @@ A voice list's row (`speech`'s Speech list, `transcription`, `live-voice`) ends 
 | "Does this account work?" | `providers(action=test, profileId)` (or `provider` for the account that would serve now): the same test as Test on the Accounts page, which can cost a fraction of a cent |
 | "Which model for this work?" | `models(action=recommend, work)`, which switches nothing; `models(action=pick, need)` for what a cheap or fast job gets |
 | "Which voice does it use, and why?" | `models(action=voice, agent)` |
-| "Add an account to the router", "sign in to the router", "my router" | load `cliproxy-setup` (finds connected or unconnected local routers, runs sign-in and account naming) |
+| "Add an account to the router", "sign in to the router", "my router" | load `cliproxy-use` (finds connected or unconnected local routers, runs sign-in and account naming; setup is `cliproxy-setup`) |
 
 ## The catalogue
 
