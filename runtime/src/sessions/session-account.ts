@@ -9,6 +9,11 @@
  *   3. the account the session's last measured request went out on (`lastTurn.request.authProfileId`), which every
  *      run writes at its end, spawned sessions included; with a provider named, only a request to that provider.
  *
+ * With no provider named (the session list), or `servedFirst` (whoami), the record names the account that served: when the current transcript's
+ * last request went out on another account than the override (a model fallback to another provider, or a user's pin
+ * that yielded at a limit), that account comes first, as `last-turn`, and the override rides beside it (`override`),
+ * still the account the next turn tries first. The row itself is not changed: the override stays as it was.
+ *
  * whoami, the session list and the separate compactor read it here; the placer writes the override. Pure: it reads
  * the row it is given, and values of the wrong shape (an older build's, a hand edit) count as absent.
  */
@@ -18,7 +23,10 @@ import type { SessionHarnessAccount } from "../config/sessions/types.js";
 
 export type SessionAccountSource = "override-user" | "override-auto" | "harness-pin" | "last-turn";
 
-export type SessionAccount = { profileId: string; source: SessionAccountSource };
+/** The row's override, when the account that served the last turn is another one. */
+export type SessionAccountOverride = { profileId: string; source: "override-user" | "override-auto" };
+
+export type SessionAccount = { profileId: string; source: SessionAccountSource; override?: SessionAccountOverride };
 
 const SOURCES: ReadonlySet<string> = new Set<SessionAccountSource>([
   "override-user",
@@ -111,10 +119,16 @@ function lastRequestAccount(row: SessionAccountRow, provider: string | undefined
   if (sessionId && text(turn.sessionId) !== sessionId) {
     return undefined;
   }
-  if (provider && text(turn.request.provider)?.toLowerCase() !== provider.trim().toLowerCase()) {
+  const requestProvider = text(turn.request.provider);
+  if (provider && !(requestProvider && sameAuthProvider(requestProvider, provider))) {
     return undefined;
   }
   return text(turn.request.authProfileId);
+}
+
+/** Whether two provider ids name the same provider for accounts (aliases such as `z-ai`/`zai` match). */
+function sameAuthProvider(a: string, b: string): boolean {
+  return normalizeProviderIdForAuth(a) === normalizeProviderIdForAuth(b);
 }
 
 /**
@@ -129,24 +143,32 @@ function overrideMatchesProvider(profileId: string, provider: string): boolean {
   if (colon <= 0) {
     return true;
   }
-  return normalizeProviderIdForAuth(profileId.slice(0, colon)) === normalizeProviderIdForAuth(provider);
+  return sameAuthProvider(profileId.slice(0, colon), provider);
 }
 
 /** The account the session is on, and where the row says so; undefined when the row records none. */
 export function resolveSessionAccount(
   row: SessionAccountRow | undefined,
   provider?: string | null,
+  options?: { servedFirst?: boolean },
 ): SessionAccount | undefined {
   if (!row) {
     return undefined;
   }
   const requestedProvider = text(provider);
   const override = text(row.authProfileOverride);
+  const overrideSource = row.authProfileOverrideSource === "user" ? "override-user" : "override-auto";
+  if (override && (!requestedProvider || options?.servedFirst)) {
+    // The session list, and whoami with no live attempt account: the account the last turn was served on, with the
+    // override (the next turn's first try) beside it when they differ. With a provider named, only that provider's.
+    const served = lastRequestAccount(row, requestedProvider);
+    const overrideApplies = !requestedProvider || overrideMatchesProvider(override, requestedProvider);
+    if (served && served !== override && overrideApplies) {
+      return { profileId: served, source: "last-turn", override: { profileId: override, source: overrideSource } };
+    }
+  }
   if (override && (!requestedProvider || overrideMatchesProvider(override, requestedProvider))) {
-    return {
-      profileId: override,
-      source: row.authProfileOverrideSource === "user" ? "override-user" : "override-auto",
-    };
+    return { profileId: override, source: overrideSource };
   }
   const pinned = harnessPin(row, requestedProvider);
   if (pinned) {
@@ -163,7 +185,18 @@ export function readSessionAccount(value: unknown): SessionAccount | undefined {
   }
   const profileId = text(value.profileId);
   const source = value.source;
-  return profileId && typeof source === "string" && SOURCES.has(source)
-    ? { profileId, source: source as SessionAccountSource }
-    : undefined;
+  if (!profileId || typeof source !== "string" || !SOURCES.has(source)) {
+    return undefined;
+  }
+  const override = readOverride(value.override);
+  return { profileId, source: source as SessionAccountSource, ...(override ? { override } : {}) };
+}
+
+function readOverride(value: unknown): SessionAccountOverride | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const profileId = text(value.profileId);
+  const source = value.source;
+  return profileId && (source === "override-user" || source === "override-auto") ? { profileId, source } : undefined;
 }

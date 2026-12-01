@@ -2018,6 +2018,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           abortSignal: runAbortController.signal,
           modelProvider: params.model.provider,
           modelId: params.modelId,
+          // The account this attempt is served on: a failover onto another account is a new attempt.
+          authProfileId: params.authProfileId,
           // pi 0.82 narrows Model.compat to per-API pi compat shapes; our runtime
           // values still carry the Player One compat fields this config type names.
           modelCompat: params.model.compat as ModelCompatConfig | undefined,
