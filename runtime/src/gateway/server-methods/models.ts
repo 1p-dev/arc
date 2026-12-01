@@ -206,7 +206,10 @@ export const modelsHandlers: GatewayRequestHandlers = {
       const cfg = loadConfig();
       const entry = catalog.find((e) => e.provider === provider && e.id === id);
       const model = entry
-        ? { ...withConfiguredEffort({ entry, cfg, catalog }), ...withAuthProfileStoreReadScope(() => billingOf(provider, id)) }
+        ? {
+            ...withConfiguredEffort({ entry, cfg, catalog }),
+            ...withAuthProfileStoreReadScope(() => billingOf(provider, id)),
+          }
         : null;
       respond(true, { model }, undefined);
     } catch (err) {
