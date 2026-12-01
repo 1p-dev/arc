@@ -12,6 +12,7 @@ import {
 } from "../canon/permission-requests.js";
 import {
   PERMISSION_REQUEST_ENTRY_TYPE,
+  PermissionRequestStaleError,
   configurePermissionRequests,
   getPermissionRequest,
   listPermissionRequests,
@@ -289,6 +290,25 @@ describe("answering a request", () => {
     expect(resolved.ok ? "" : resolved.reason).toContain("custom tool policy");
     expect(getPermissionRequest(record.id)?.status).toBe("pending");
     expect(host.deliverTurn).not.toHaveBeenCalled();
+  });
+
+  // A-1201: a card whose terms no longer hold says so, so the page can drop Allow and tell the operator why.
+  it("marks a refusal as stale only when the change no longer matches the card", async () => {
+    const record = await raise();
+    host.apply.mockRejectedValueOnce(
+      new PermissionRequestStaleError("Nothing was changed: billing changed. Ask again.", "billing"),
+    );
+    const stale = await resolvePermissionRequest({ id: record.id, decision: "approve", resolvedBy: "operator" });
+    expect(stale).toMatchObject({ ok: false, stale: "billing" });
+    host.apply.mockRejectedValueOnce(new PermissionRequestStaleError("Nothing was changed: uses changed.", "uses"));
+    const uses = await resolvePermissionRequest({ id: record.id, decision: "approve", resolvedBy: "operator" });
+    expect(uses).toMatchObject({ ok: false, stale: "uses" });
+    expect(getPermissionRequest(record.id)?.status).toBe("pending");
+
+    host.apply.mockRejectedValueOnce(new Error("Helper has a custom tool policy; change it on its Tools tab."));
+    const other = await resolvePermissionRequest({ id: record.id, decision: "approve", resolvedBy: "operator" });
+    expect(other.ok).toBe(false);
+    expect("stale" in other).toBe(false);
   });
 
   it("says a long change is still being applied when answered again, and gives a card whose window closed meanwhile a short while", async () => {
