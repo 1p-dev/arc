@@ -362,7 +362,9 @@ describe("a paired computer's process streams, held by harness sessions", () => 
       () => "done",
       (error: unknown) => `failed: ${String(error)}`,
     );
-    await vi.waitFor(() => expect(logged("session/set_mode")).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(logged("session/set_mode").filter((entry) => entry.params.modeId === "slow")).toHaveLength(1),
+    );
     const third = await onPc("agent:codex:acp:third");
     const thirdTurn = turn(third);
 
