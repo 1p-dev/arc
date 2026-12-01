@@ -7,13 +7,12 @@ vi.mock("../channels/config-presence.js", () => ({
 vi.mock("./status.summary.runtime.js", () => ({
   statusSummaryRuntime: {
     classifySessionKey: vi.fn(() => "direct"),
-    resolveSessionModelRef: vi.fn(() => ({
-      provider: "openai",
-      model: "gpt-5.2",
+    createStatusModelResolver: vi.fn(() => ({
+      // No routed default in these cases; the configured model answers.
+      routedDefault: () => undefined,
+      resolveSessionModelRef: () => ({ provider: "openai", model: "gpt-5.2" }),
     })),
     resolveContextTokensForModel: vi.fn(() => 200_000),
-    // No routed default in these cases; the configured model answers.
-    resolveRoutedDefaultModelRef: vi.fn(() => undefined),
   },
 }));
 
