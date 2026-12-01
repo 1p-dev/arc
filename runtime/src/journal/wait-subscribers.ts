@@ -64,7 +64,10 @@ function toSubscriber(row: WaitRow): OpenWaitSubscriber | null {
 
 /**
  * Open waits naming `(kind, ref)`, newest first. Always seeks through
- * `idx_journal_entries_wait` and checks each candidate against `task-status.ts`.
+ * `idx_journal_entries_wait`, deduplicating per `(task_id, project)` via
+ * `MAX(id)` BEFORE applying `LIMIT` so repeated rewrites by one waiter cannot
+ * crowd out an older still-open wait (review-754.md, P3-1), and then checks
+ * each candidate against `task-status.ts`.
  */
 export function findOpenWaitSubscribers(
   db: DatabaseSync,
@@ -82,20 +85,25 @@ export function findOpenWaitSubscribers(
   },
 ): OpenWaitSubscriber[] {
   const limit = Math.max(1, Math.floor(params.limit ?? DEFAULT_WAIT_SUBSCRIBER_SCAN));
-  const rows = db
-    .prepare(
-      `SELECT id, at, session_key, task_id, project, status, note, headline, wait_kind, wait_ref
-         FROM journal_entries INDEXED BY idx_journal_entries_wait
-        WHERE wait_kind = ? AND wait_ref = ? AND runtime = 0
-        ORDER BY id DESC
-        LIMIT ?`,
-    )
-    .all(params.kind, params.ref, limit) as WaitRow[];
+  const hasProject = params.project !== undefined;
+  const projectClause = hasProject ? " AND project IS ?" : "";
+  const sql = `SELECT e.id, e.at, e.session_key, e.task_id, e.project, e.status, e.note, e.headline, e.wait_kind, e.wait_ref
+                 FROM (
+                   SELECT task_id, project, MAX(id) AS latest_wait_id
+                     FROM journal_entries INDEXED BY idx_journal_entries_wait
+                    WHERE wait_kind = ? AND wait_ref = ? AND runtime = 0 AND task_id IS NOT NULL${projectClause}
+                    GROUP BY task_id, project
+                    ORDER BY latest_wait_id DESC
+                    LIMIT ?
+                 ) grouped
+                 JOIN journal_entries e ON e.id = grouped.latest_wait_id
+                ORDER BY e.id DESC`;
+  const args = hasProject ? [params.kind, params.ref, params.project ?? null, limit] : [params.kind, params.ref, limit];
+  const rows = db.prepare(sql).all(...args) as WaitRow[];
   if (rows.length === 0) {
     return [];
   }
   const latestOf = createTaskLatestReader(db, { kind: null, minScale: null, minUrgency: null, untilMs: null });
-  const seenTasks = new Set<string>();
   const subscribers: OpenWaitSubscriber[] = [];
   for (const row of rows) {
     if (params.project !== undefined && row.project !== params.project) {
@@ -105,11 +113,6 @@ export function findOpenWaitSubscribers(
     if (!candidate) {
       continue;
     }
-    const taskKey = JSON.stringify([candidate.taskId, candidate.project]);
-    if (seenTasks.has(taskKey)) {
-      continue;
-    }
-    seenTasks.add(taskKey);
     if (params.excludeSessionKey && candidate.sessionKey === params.excludeSessionKey) {
       continue;
     }

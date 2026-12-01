@@ -19,8 +19,8 @@ import { getJournalDb } from "../journal/database.js";
 import { readOpenWaitByEntryId, type OpenWaitSubscriber } from "../journal/wait-subscribers.js";
 import { logWarn } from "../logger.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
+import { journalWaitTaskKey, journalWaitTimerState, type ActiveTimeWaitTimer } from "./journal-wait-timer-state.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
 
 /**
@@ -33,6 +33,12 @@ import { loadSessionEntry } from "./session-utils.lookup.js";
  * forgotten. Across a gateway restart, `reloadDurableWakes` either delivers the
  * wake immediately (if the time already passed) or re-arms the timer, checking
  * `readOpenWaitByEntryId` again right before waking so a closed wait never fires.
+ *
+ * A `time` wait whose deadline falls while the waiting session is halted is
+ * intentionally dropped rather than deferred for resume: a halt (`manager-stop`)
+ * tells the session to stop all work until its manager explicitly resumes it
+ * with new direction, so a stale pre-halt timer must not wake it unasked
+ * (review-754.md, P3-2).
  */
 
 /** Safe cap for a single Node `setTimeout` call (well below 2^31 - 1 ms). */
@@ -55,33 +61,8 @@ export type JournalWaitWakeDeps = {
   send?: DurableWakeSend;
 };
 
-type ActiveTimeWaitTimer = {
-  idempotencyKey: string;
-  entryId: number;
-  taskKey: string;
-  timer: ReturnType<typeof setTimeout>;
-  /** Set only for reload-rearmed waits so early cancellation resolves cleanly. */
-  resolveReload?: (wake: DurableWakeInput | undefined) => void;
-};
-
-type JournalWaitTimerState = {
-  byKey: Map<string, ActiveTimeWaitTimer>;
-  byTask: Map<string, Set<string>>;
-};
-
-function timerState(): JournalWaitTimerState {
-  return resolveGlobalSingleton(
-    Symbol.for("player-one.journal-wait-timers.v1"),
-    (): JournalWaitTimerState => ({
-      byKey: new Map(),
-      byTask: new Map(),
-    }),
-  );
-}
-
-function taskKeyOf(taskId: string, project: string | null): string {
-  return JSON.stringify([taskId, project]);
-}
+const timerState = journalWaitTimerState;
+const taskKeyOf = journalWaitTaskKey;
 
 function defaultIsSessionLive(sessionKey: string): boolean {
   try {
