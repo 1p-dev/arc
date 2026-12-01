@@ -295,7 +295,7 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     });
   });
 
-  it("names what else a new address moves (other accounts, the management key) and saves only once that is ticked", async () => {
+  it("names what else a new address moves and notes the management key is unlinked, saving only once ticked", async () => {
     renderAddAccount({
       step: "connect",
       providerId: "cliproxy",
@@ -313,16 +313,22 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     expect(document.querySelector("[data-address-also-moves]")).toBeNull();
     await waitFor(() => expect(saveButton).not.toBeDisabled());
 
-    // A new one moves the router's other account and its management key with it: named, and asked once.
+    // A new address moves the router's other account and unlinks the old management key: named in plain words.
     fireEvent.change(addressInput, { target: { value: "https://other.example.com/v1" } });
     // The data terms are the endpoint's, so a new address asks them again.
     const newTerms = screen.getByRole("checkbox", { name: /I understand/ }) as HTMLInputElement;
     if (!newTerms.checked) fireEvent.click(newTerms);
     const notice = document.querySelector("[data-address-also-moves]") as HTMLElement;
     expect(notice).toHaveTextContent("Work router");
-    expect(notice).toHaveTextContent("the router's management key");
+    expect(notice).toHaveTextContent(/management key is unlinked/i);
+    expect(notice).not.toHaveTextContent(/sends.*management key/i);
+    expect(notice).not.toHaveTextContent(/Move them/i);
     expect(saveButton).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Move them to the new address too" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Also move the 1 other account behind this router and unlink the old management key",
+      }),
+    );
     await waitFor(() => expect(saveButton).not.toBeDisabled());
     fireEvent.click(saveButton);
 
@@ -333,6 +339,23 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
       provider: { baseUrl: "https://other.example.com/v1" },
       profileLabel: "providers-1p-dev",
     });
+  });
+
+  it("explains management-key unlink cleanly when no other accounts share the router", async () => {
+    renderAddAccount({
+      step: "connect",
+      providerId: "cliproxy",
+      profileId: "cliproxy:providers-1p-dev",
+      address: { current: "https://providers.1p.dev/v1", alsoMoves: { accounts: [], managementKey: true } },
+    });
+    const addressInput = (await screen.findByLabelText("Router address")) as HTMLInputElement;
+    fireEvent.change(addressInput, { target: { value: "https://other.example.com/v1" } });
+    const notice = document.querySelector("[data-address-also-moves]") as HTMLElement;
+    expect(notice).toHaveTextContent(/unlinks the router's management key/i);
+    expect(notice).not.toHaveTextContent(/Move them/i);
+    expect(
+      screen.getByRole("checkbox", { name: "Unlink the old management key and save this address" }),
+    ).toBeInTheDocument();
   });
 
   it("does not start the field from a shown address with a hidden segment", async () => {

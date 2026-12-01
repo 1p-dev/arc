@@ -540,6 +540,92 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
     }
   });
 
+  it("unlinks the old router management key on providers.connect address change while keeping nextAccountNumber (G29)", async () => {
+    const routerB = await startMockRouter("cpa-router-b-key"); // secret-scan-ok: synthetic test fixture
+    const operatorClient = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.admin"],
+        client: { id: "player-one-control-ui", displayName: "Control UI" },
+      },
+    };
+    try {
+      const keyA = await createSyntheticItem({
+        title: "cliproxy router A key",
+        provenance: { sourceType: "user-prompt", sourceId: "user-prompt:cliproxy-g29-a", consumers: ["main"] },
+      });
+      const [firstOk] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl },
+          credentialRef: keyA.ref,
+          profileLabel: "default",
+          projectId: "project-a",
+          requestedBy: "main",
+        },
+        operatorClient,
+      );
+      expect(firstOk).toBe(true);
+      const current = getProvider("cliproxy");
+      expect(current).toBeDefined();
+      upsertProvider(
+        {
+          ...current!,
+          meta: {
+            routerPanel: {
+              managementKeyVaultItemId: "vault-old-mgmt-key",
+              pinnedSha256: "a".repeat(64),
+              nextAccountNumber: 3,
+            },
+          },
+        },
+        "operator",
+      );
+
+      // Reconnecting at the SAME address preserves the linked management key and pinned digest.
+      const [sameOk] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl },
+          credentialRef: keyA.ref,
+          profileLabel: "default",
+          projectId: "project-a",
+          requestedBy: "main",
+        },
+        operatorClient,
+      );
+      expect(sameOk).toBe(true);
+      expect(getProvider("cliproxy")?.meta?.routerPanel).toEqual({
+        managementKeyVaultItemId: "vault-old-mgmt-key",
+        pinnedSha256: "a".repeat(64),
+        nextAccountNumber: 3,
+      });
+
+      // Moving to a NEW address unlinks the old management key and clears pinnedSha256, keeping nextAccountNumber.
+      const keyB = await createSyntheticItem({
+        title: "cliproxy router B key",
+        provenance: { sourceType: "user-prompt", sourceId: "user-prompt:cliproxy-g29-b", consumers: ["main"] },
+        material: "cpa-router-b-key", // secret-scan-ok: synthetic test fixture
+      });
+      const [moveOk] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerB.baseUrl },
+          credentialRef: keyB.ref,
+          profileLabel: "default",
+          projectId: "project-a",
+          requestedBy: "main",
+        },
+        operatorClient,
+      );
+      expect(moveOk).toBe(true);
+      expect(getProvider("cliproxy")?.baseUrl).toBe(`${routerB.baseUrl}/v1`);
+      expect(getProvider("cliproxy")?.meta?.routerPanel).toEqual({ nextAccountNumber: 3 });
+    } finally {
+      await routerB.close();
+    }
+  });
+
   it("forgets router A's list and routing rows when the operator connects the router at router B (#758 P2-4)", async () => {
     const routerB = await startMockRouter("cpa-router-b-key"); // secret-scan-ok: synthetic test fixture
     const operatorClient = { connect: { client: { id: "player-one-control-ui", displayName: "Control UI" } } };
