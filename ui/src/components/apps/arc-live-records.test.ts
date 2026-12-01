@@ -128,6 +128,22 @@ describe("an answer of arc.records.list", () => {
     expect(got.items?.map((r) => [r.id, r.title, r.status, r.owner])).toEqual([["T-aaaa111111", "Write the copy", "in progress", "copywriter"]]);
   });
 
+  it("accepts date-prefixed task ids alongside hex task ids, while still dropping non-ids", () => {
+    const got = records.answerOf(
+      ok([
+        item("T-1201-confirm-places-test-mock-missing-store-export", "Fix confirm-places mock", "open"),
+        item("T-261201-same-day-task", "Same-day task", "active"),
+        { id: "T-not-an-id", title: "No record", status: "open" },
+      ]),
+      "task",
+    );
+    expect(got.phase).toBe("ok");
+    expect(got.items?.map((r) => [r.id, r.title])).toEqual([
+      ["T-1201-confirm-places-test-mock-missing-store-export", "Fix confirm-places mock"],
+      ["T-261201-same-day-task", "Same-day task"],
+    ]);
+  });
+
   it("takes what a record replaces and what replaced it as lists of up to ten ids, and nothing else as one", () => {
     const many = Array.from({ length: 12 }, (_, i) => `D-${String(i).padStart(8, "a")}`);
     const [one, two, three] = filed(
@@ -243,7 +259,7 @@ describe("the tasks", () => {
   });
 
   it("names the record ids the journal's task ids could be, for the feed", () => {
-    expect(records.recordIdsNamedBy(["T-6147ada791e4-lint", "T-bbbb22222", "sketch", "T-6147ada791e4", "T-aaaa111111x", "D-1126-a-whole-name"], 10)).toEqual(["T-6147ada791e4", "T-bbbb22222", "T-aaaa111111", "D-1126-a-whole-name"]);
+    expect(records.recordIdsNamedBy(["T-6147ada791e4-lint", "T-bbbb22222", "sketch", "T-6147ada791e4", "T-aaaa111111x", "D-1126-a-whole-name", "T-1201-confirm-places-mock"], 10)).toEqual(["T-6147ada791e4", "T-bbbb22222", "T-aaaa111111", "D-1126-a-whole-name", "T-1201-confirm-places-mock"]);
     expect(records.recordIdsNamedBy(Array.from({ length: 20 }, (_, i) => `T-${String(i).padStart(10, "a")}`), 5)).toHaveLength(5);
   });
 
