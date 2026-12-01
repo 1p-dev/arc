@@ -79,7 +79,14 @@ function setup(live: Set<string> = new Set([SESSION_A])) {
     const result = await appendJournalEntry(
       {
         sessionKey,
-        raw: { kind: "status", scale: "task", urgency: "routine", status: "waiting", note: "waiting", ...raw },
+        raw: {
+          kind: "status",
+          scale: "task",
+          urgency: "routine",
+          status: "waiting",
+          note: "waiting",
+          ...raw,
+        },
         idemKey: null,
       },
       serviceDeps,
@@ -117,7 +124,10 @@ describe("journal-wait time wakes", () => {
     );
 
     const key = waitEndedIdempotencyKey(wait.id);
-    expect(getDurableWake(key)).toMatchObject({ kind: JOURNAL_WAIT_WAKE_KIND, sessionKey: SESSION_A });
+    expect(getDurableWake(key)).toMatchObject({
+      kind: JOURNAL_WAIT_WAKE_KIND,
+      sessionKey: SESSION_A,
+    });
 
     await vi.advanceTimersByTimeAsync(59_999);
     expect(ctx.delivered).toHaveLength(0);
@@ -130,7 +140,13 @@ describe("journal-wait time wakes", () => {
       wake: {
         type: WAIT_ENDED_SYSTEM_ENTRY_TYPE,
         rollupKey: "wait-ended:T-sleep",
-        data: { source: "journal-wait", waitKind: "time", waitRef: dueAtIso, entryId: wait.id, taskId: "T-sleep" },
+        data: {
+          source: "journal-wait",
+          waitKind: "time",
+          waitRef: dueAtIso,
+          entryId: wait.id,
+          taskId: "T-sleep",
+        },
       },
     });
     expect(ctx.delivered[0]?.wake.text).toContain(dueAtIso);
@@ -144,16 +160,57 @@ describe("journal-wait time wakes", () => {
     const wait = await ctx.write({ taskId: "T-early", waitsOn: { kind: "time", ref: dueAtIso } });
 
     scheduleJournalTimeWait(
-      { entryId: wait.id, sessionKey: SESSION_A, taskId: "T-early", project: PROJECT, at: wait.at, dueAtIso },
+      {
+        entryId: wait.id,
+        sessionKey: SESSION_A,
+        taskId: "T-early",
+        project: PROJECT,
+        at: wait.at,
+        dueAtIso,
+      },
       ctx.wakeDeps,
     );
 
     const closed = await ctx.write({ taskId: "T-early", status: "completed", note: "done early" });
-    expect(cancelSupersededJournalTimeWaits({ taskId: "T-early", project: PROJECT, newerEntryId: closed.id })).toBe(1);
+    expect(
+      cancelSupersededJournalTimeWaits({
+        taskId: "T-early",
+        project: PROJECT,
+        newerEntryId: closed.id,
+      }),
+    ).toBe(1);
     expect(getDurableWake(waitEndedIdempotencyKey(wait.id))).toBeUndefined();
 
     await vi.advanceTimersByTimeAsync(120_000);
     expect(ctx.delivered).toHaveLength(0);
+  });
+
+  it("re-checks journal openness when a live timer fires without prior cancellation", async () => {
+    const ctx = setup();
+    const dueAtIso = new Date(T0 + 60_000).toISOString();
+    const wait = await ctx.write({
+      taskId: "T-live-closed",
+      waitsOn: { kind: "time", ref: dueAtIso },
+    });
+
+    scheduleJournalTimeWait(
+      {
+        entryId: wait.id,
+        sessionKey: SESSION_A,
+        taskId: "T-live-closed",
+        project: PROJECT,
+        at: wait.at,
+        dueAtIso,
+      },
+      ctx.wakeDeps,
+    );
+
+    // Close the task in journal.db without cancelling the in-process timer.
+    await ctx.write({ taskId: "T-live-closed", status: "completed", note: "closed elsewhere" });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ctx.delivered).toHaveLength(0);
+    expect(getDurableWake(waitEndedIdempotencyKey(wait.id))).toBeUndefined();
   });
 
   it("survives a simulated restart when dueAt passed while the gateway was down", async () => {
@@ -240,8 +297,14 @@ describe("journal-wait time wakes", () => {
     const ctx = setup();
     const due1 = new Date(T0 + 60_000).toISOString();
     const due2 = new Date(T0 + 120_000).toISOString();
-    const waitClosedBefore = await ctx.write({ taskId: "T-closed-before", waitsOn: { kind: "time", ref: due1 } });
-    const waitClosedAfter = await ctx.write({ taskId: "T-closed-after", waitsOn: { kind: "time", ref: due2 } });
+    const waitClosedBefore = await ctx.write({
+      taskId: "T-closed-before",
+      waitsOn: { kind: "time", ref: due1 },
+    });
+    const waitClosedAfter = await ctx.write({
+      taskId: "T-closed-after",
+      waitsOn: { kind: "time", ref: due2 },
+    });
 
     scheduleJournalTimeWait(
       {
@@ -288,7 +351,14 @@ describe("journal-wait time wakes", () => {
     const wait = await ctx.write({ taskId: "T-gone", waitsOn: { kind: "time", ref: dueAtIso } });
 
     scheduleJournalTimeWait(
-      { entryId: wait.id, sessionKey: SESSION_A, taskId: "T-gone", project: PROJECT, at: wait.at, dueAtIso },
+      {
+        entryId: wait.id,
+        sessionKey: SESSION_A,
+        taskId: "T-gone",
+        project: PROJECT,
+        at: wait.at,
+        dueAtIso,
+      },
       ctx.wakeDeps,
     );
 
