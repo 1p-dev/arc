@@ -31,6 +31,7 @@ import {
   clearProviderDiscoveryBackoff,
   type DiscoverFns,
   getDiscoveredModels,
+  getDiscoveredRawModels,
   providerDiscoveryNeedsKey,
   refreshProviderDiscovery,
   resetDiscoveryCacheForTests,
@@ -440,6 +441,30 @@ describe("provider discovery skips curated providers", () => {
     expect(openaiCompat).toHaveBeenCalledWith(expect.objectContaining({ label: "vllm-box" }));
     expect(getDiscoveredModels(CURATED_ID)).toEqual([]);
     expect(getDiscoveredModels("vllm-box").map((m) => m.id)).toEqual(["listed"]);
+  });
+});
+
+describe("a CLIProxyAPI router's per-account prefixed copies (router full integration S4)", () => {
+  const listed = ["claude-opus-5-5", "a1/claude-opus-5-5", "a2/claude-opus-5-5", "gpt-6-sol", "a2/gpt-6-sol"];
+  const discover: DiscoverFns = {
+    ollama: async () => [],
+    openaiCompat: async ({ onRawModels }) => {
+      onRawModels?.(listed.map((id) => ({ id, ownedBy: "anthropic" })));
+      return listed.map((id) => model(id));
+    },
+  };
+
+  it("keeps one row per model in a CLIProxyAPI router's cached list, raw rows too", async () => {
+    await refreshProviderDiscovery({
+      discover,
+      providers: [rec({ id: "cliproxy", type: "cliproxy" }), rec({ id: "vllm-box" })],
+      readManagement: async () => undefined,
+      now: 1,
+    });
+    expect(getDiscoveredModels("cliproxy").map((row) => row.id)).toEqual(["claude-opus-5-5", "gpt-6-sol"]);
+    expect(getDiscoveredRawModels("cliproxy").map((row) => row.id)).toEqual(["claude-opus-5-5", "gpt-6-sol"]);
+    // Another router's slashes mean what that router says: its list is kept as it came.
+    expect(getDiscoveredModels("vllm-box").map((row) => row.id)).toEqual(listed);
   });
 });
 
