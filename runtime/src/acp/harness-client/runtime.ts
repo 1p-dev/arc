@@ -477,10 +477,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     await this.withCurrentSession(input.handle, (session) => this.setConfigOptionOn(session, input));
   }
 
-  private async setConfigOptionOn(
-    session: HarnessLiveSession,
-    input: { key: string; value: string },
-  ): Promise<void> {
+  private async setConfigOptionOn(session: HarnessLiveSession, input: { key: string; value: string }): Promise<void> {
     const { definition, sessionKey } = session.plan;
     const key = input.key.trim();
     const value =
