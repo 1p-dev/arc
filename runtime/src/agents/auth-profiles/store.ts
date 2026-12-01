@@ -212,7 +212,9 @@ export function withAuthProfileStoreReadScope<T>(fn: () => T): T extends Promise
   try {
     const result = fn();
     if (isPromiseLike(result)) {
-      throw new Error("withAuthProfileStoreReadScope takes a synchronous function; an async one would outlive its scope");
+      throw new Error(
+        "withAuthProfileStoreReadScope takes a synchronous function; an async one would outlive its scope",
+      );
     }
     return result as T extends PromiseLike<unknown> ? never : T;
   } finally {
@@ -227,10 +229,10 @@ export function isAuthProfileStoreReadScopeOpen(): boolean {
   return readScope !== undefined;
 }
 
-function readScopeKey(agentDir: string | undefined, allowKeychainPrompt: boolean | undefined): string {
-  // A store is keyed by the file it reads and the prompt option exactly as given (unset, false and true can load
-  // differently), so two readers share one only where a fresh load would have given them the same.
-  return `${resolveAuthStorePath(agentDir)}\0${String(allowKeychainPrompt)}`;
+function readScopeKey(agentDir: string | undefined): string {
+  // Keyed by the file only: no load reads the prompt option (the external CLI sync it once reached takes none), so
+  // every reader of one file gets what a fresh load would have given it.
+  return resolveAuthStorePath(agentDir);
 }
 
 function readAuthStoreMtimeMs(authPath: string): number | null {
@@ -1221,7 +1223,7 @@ export function ensureAuthProfileStore(
   if (!readScope) {
     return loadEnsuredAuthProfileStore(agentDir, options);
   }
-  const key = readScopeKey(agentDir, options?.allowKeychainPrompt);
+  const key = readScopeKey(agentDir);
   const held = readScope.stores.get(key);
   if (held) {
     return held;
@@ -1337,7 +1339,7 @@ function readFreshAvailabilityStore(
   ];
   const stamps = paths.map((filePath) => fileChangeStamp(filePath));
   const trusted = stamps.every((stamp) => stamp !== undefined);
-  const stamp = `${String(allowKeychainPrompt)}|${paths.map((filePath, index) => `${filePath}=${stamps[index]}`).join("|")}`;
+  const stamp = paths.map((filePath, index) => `${filePath}=${stamps[index]}`).join("|");
   const cacheKey = paths[0];
   const cached = trusted ? freshAvailabilityCache.get(cacheKey) : undefined;
   // A load elsewhere that found the file unreadable since is re-checked here, as the uncached read always did.

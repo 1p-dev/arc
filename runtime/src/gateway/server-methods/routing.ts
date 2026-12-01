@@ -398,27 +398,27 @@ export const routingHandlers: GatewayRequestHandlers = {
       const effort = withAuthProfileStoreReadScope(() =>
         [...(route.primary ? [modelKey(route.primary.provider, route.primary.model)] : []), ...route.fallbacks].flatMap(
           (raw) => {
-        const ref = parseModelRef(raw, undefined, cfg);
-        if (!ref) {
-          return [];
-        }
-        const resolved = resolveAttemptThinking({
-          cfg,
-          provider: ref.provider,
-          model: ref.model,
-          catalog,
-          route,
-          agentId: routingContext.agentId,
-        });
-        return [
-          {
-            model: raw,
-            level: resolved.level,
-            source: resolved.source,
-            ...(resolved.ruleId ? { ruleId: resolved.ruleId } : {}),
-            ...(resolved.requested ? { requested: resolved.requested } : {}),
-          },
-        ];
+            const ref = parseModelRef(raw, undefined, cfg);
+            if (!ref) {
+              return [];
+            }
+            const resolved = resolveAttemptThinking({
+              cfg,
+              provider: ref.provider,
+              model: ref.model,
+              catalog,
+              route,
+              agentId: routingContext.agentId,
+            });
+            return [
+              {
+                model: raw,
+                level: resolved.level,
+                source: resolved.source,
+                ...(resolved.ruleId ? { ruleId: resolved.ruleId } : {}),
+                ...(resolved.requested ? { requested: resolved.requested } : {}),
+              },
+            ];
           },
         ),
       );

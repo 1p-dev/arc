@@ -59,7 +59,9 @@ describe("the curated row index", () => {
         .filter((candidate) => snapshot.toLowerCase().startsWith(`${candidate.id.toLowerCase()}-`))
         .toSorted((a, b) => b.id.length - a.id.length)[0];
       if (!scanExact(row.provider, snapshot) && longest) {
-        expect(curatedEffortSpec(row.provider, snapshot), snapshot).toEqual(curatedEffortSpec(row.provider, longest.id));
+        expect(curatedEffortSpec(row.provider, snapshot), snapshot).toEqual(
+          curatedEffortSpec(row.provider, longest.id),
+        );
       }
     }
   });

@@ -1219,7 +1219,7 @@ export async function runWithModelFallback<T>(params: {
 }): Promise<ModelFallbackRunResult<T>> {
   // The candidates are judged against one accounts store, however many there are (whole-scan audit, row 3): the
   // scope covers only this synchronous part, and the walk below keeps the store it was given, as it always did.
-  const { authStore, judge, candidates, notRoutablePassedOver, notRoutableCandidates } = withAuthProfileStoreReadScope(
+  const { authStore, candidates, notRoutablePassedOver, notRoutableCandidates } = withAuthProfileStoreReadScope(
     () => {
       const authStore = params.cfg ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }) : null;
       // The one rule for a chat row, over this agent's accounts and the operator's
@@ -1243,7 +1243,6 @@ export async function runWithModelFallback<T>(params: {
       });
       return {
         authStore,
-        judge,
         candidates: passed.candidates,
         notRoutablePassedOver: passed.passedOver,
         notRoutableCandidates: passed.passedOverCandidates,

@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
-import { accountKindServed } from "./model-billing.js";
+import { accountKindOfProfile } from "./model-billing.js";
 
 vi.mock("./auth-profiles/paths.js", () => ({
   resolveAuthStorePathForDisplay: vi.fn(),
@@ -29,8 +29,8 @@ function settle(): void {
   vi.setSystemTime(Date.now() + 5_000);
 }
 
-function storeReads(spy: ReturnType<typeof vi.spyOn>): number {
-  return spy.mock.calls.filter(([file]) => String(file) === storePath).length;
+function storeReads(spy: { mock: { calls: unknown[][] } }): number {
+  return spy.mock.calls.filter((call) => String(call[0]) === storePath).length;
 }
 
 beforeEach(() => {
@@ -51,7 +51,7 @@ describe("the display store read", () => {
     settle();
     const reads = vi.spyOn(fs, "readFileSync");
     for (let index = 0; index < 10; index += 1) {
-      accountKindServed("openai");
+      accountKindOfProfile("openai", "openai:default");
     }
     expect(storeReads(reads)).toBe(1);
   });
@@ -60,7 +60,7 @@ describe("the display store read", () => {
     write("openai");
     const reads = vi.spyOn(fs, "readFileSync");
     for (let index = 0; index < 3; index += 1) {
-      accountKindServed("openai");
+      accountKindOfProfile("openai", "openai:default");
     }
     expect(storeReads(reads)).toBe(3);
   });
@@ -68,11 +68,11 @@ describe("the display store read", () => {
   it("answers from the new file once it changes", () => {
     write("openai");
     settle();
-    expect(accountKindServed("openai")).toBeDefined();
+    expect(accountKindOfProfile("openai", "openai:default")).toBeDefined();
     vi.useRealTimers();
     fs.rmSync(storePath);
     write("anthropic");
     settle();
-    expect(accountKindServed("openai")).toBeUndefined();
+    expect(accountKindOfProfile("openai", "openai:default")).toBeUndefined();
   });
 });

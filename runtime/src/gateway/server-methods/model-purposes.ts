@@ -1097,7 +1097,10 @@ export const modelPurposesHandlers: GatewayRequestHandlers = {
     try {
       // Synchronous, and it asks the accounts store per purpose, provider and kind: one store for the whole answer
       // (whole-scan audit, row 14).
-      respond(true, withAuthProfileStoreReadScope(() => modelPurposesPayload()));
+      respond(
+        true,
+        withAuthProfileStoreReadScope(() => modelPurposesPayload()),
+      );
     } catch (error) {
       respond(false, undefined, {
         code: "models_purposes_error",

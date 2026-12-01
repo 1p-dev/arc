@@ -3,10 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { toModelEntry } from "../../catalog/curated-models.js";
-import type { ModelCatalogEntry } from "../model-catalog.js";
 import { saveAuthProfileStore } from "../auth-profiles.js";
-import { clearRuntimeAuthProfileStoreSnapshots, replaceRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import { resolveAuthStorePath } from "../auth-profiles/paths.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  replaceRuntimeAuthProfileStoreSnapshots,
+} from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
@@ -29,7 +31,7 @@ export type MaiShape = {
   /** Every current shipped row of the connected providers, `provider/id`, in catalogue order. */
   rows: string[];
   /** The shipped catalogue, as the router is primed with it. */
-  catalog: ModelCatalogEntry[];
+  catalog: ReturnType<typeof toModelEntry>[];
   /** Write a default chain of the first `count` rows (no default model when 0). */
   writeChain: (count: number) => string[];
   cleanup: () => void;

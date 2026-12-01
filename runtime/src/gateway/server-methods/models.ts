@@ -113,8 +113,7 @@ function listModels(catalog: ModelCatalogEntry[]) {
       decidedBy: decision.decidedBy,
       // Whether the row is a chat model: an image generator, a decision model or another specialist the catalogue
       // grades out of chat (`capabilities.chat: "unsupported"`) is not, and no page lists it as one.
-      chatCapable:
-        entry.capabilities?.chat !== "unsupported" && !isCuratedChatUnsupported(entry.provider, entry.id),
+      chatCapable: entry.capabilities?.chat !== "unsupported" && !isCuratedChatUnsupported(entry.provider, entry.id),
       ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
     };
   });

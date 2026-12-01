@@ -86,9 +86,9 @@ describe("a read scope", () => {
     expect(ensuredAuthProfileStoreLoadCount() - before).toBe(2);
   });
 
-  it("keeps readers with a different prompt option apart", () => {
+  it("shares one store between readers that differ only in the prompt option, which no load reads", () => {
     withAuthProfileStoreReadScope(() => {
-      expect(ensureAuthProfileStore(agentDir(), quiet)).not.toBe(ensureAuthProfileStore(agentDir()));
+      expect(ensureAuthProfileStore(agentDir(), quiet)).toBe(ensureAuthProfileStore(agentDir()));
     });
   });
 
@@ -132,7 +132,10 @@ describe("a read scope", () => {
   it("drops what it holds when the store is saved inside it", () => {
     withAuthProfileStoreReadScope(() => {
       const before = ensureAuthProfileStore(agentDir(), quiet);
-      saveAuthProfileStore(disk({ operatorDisabled: { "openai:default": { at: 1 } } } as Partial<AuthProfileStore>), agentDir());
+      saveAuthProfileStore(
+        disk({ operatorDisabled: { "openai:default": { at: 1 } } } as unknown as Partial<AuthProfileStore>),
+        agentDir(),
+      );
       const after = ensureAuthProfileStore(agentDir(), quiet);
       expect(after).not.toBe(before);
       expect(after.operatorDisabled).toHaveProperty("openai:default");
@@ -150,8 +153,8 @@ describe("the live availability overlay over a frozen snapshot", () => {
     vi.setSystemTime(Date.now() + 5_000);
   }
 
-  function authReads(spy: ReturnType<typeof vi.spyOn>): number {
-    return spy.mock.calls.filter(([file]) => String(file) === authPath).length;
+  function authReads(spy: { mock: { calls: unknown[][] } }): number {
+    return spy.mock.calls.filter((call) => String(call[0]) === authPath).length;
   }
 
   it("parses a settled file once, however many loads overlay it", () => {
