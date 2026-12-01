@@ -537,5 +537,7 @@ describe("Player One AI plan check", () => {
     expect(isRevision(2 ** 40)).toBe(true);
     expect(isRevision(2 ** 40 + 1)).toBe(false);
     expect(isRevision(Number.MAX_SAFE_INTEGER)).toBe(false);
+    await expect(runNudgedPlayerOnePlanCheck({ id: "n-big", revision: 2 ** 41 }, deps)).rejects.toThrow(/revision/);
+    expect(marker()?.okRevision).toBeUndefined();
   });
 });

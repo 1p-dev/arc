@@ -145,6 +145,13 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       contention: "cross-process-observed",
       note: "Traced: EVERY `1p` CLI invocation opens this file read-write (models, agents, cron, projects, skills, trash, workspaces, onboarding, vault, sessions). On a fresh store it also writes the schema. Its own writers are per-request operator actions, not a hot path, so they are listed rather than converted.",
     },
+    {
+      file: "a full restore's staged copy of providers.db (and the live providers.db, read-only)",
+      busyTimeoutMs: null,
+      writable: true,
+      contention: "gateway-only",
+      note: "`keepTargetProviderMetaKey` reads the live row read-only, then opens the restore's staged snapshot, which no process has open, to put this install's Player One AI plan marker on it, then closes both.",
+    },
   ],
   "journal/database.ts": [
     {
