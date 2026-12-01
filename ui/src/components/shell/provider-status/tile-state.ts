@@ -6,7 +6,13 @@
  * in trouble. The words come from the same alert resolution the panel's detail uses (`resolveHeaderProviderAlert`),
  * so a tile and its detail never disagree. Pure, so each state is tested directly.
  */
-import { formatProviderUsageBalance, type ProviderAccountCooldown, type ProviderAccountIssue } from "@/gateway/providerUsage";
+import {
+  formatProviderUsageBalance,
+  type ProviderAccountCooldown,
+  type ProviderAccountIssue,
+  type ProviderUsageWindow,
+  type RouterUsageAccount,
+} from "@/gateway/providerUsage";
 import {
   formatRemaining,
   formatTokenCount,
@@ -16,6 +22,7 @@ import {
   resolveHeaderProviderAlert,
   type HeaderChip,
 } from "./header-chips";
+import { routerAccountAsServing } from "./router-family-chips";
 
 export type HeaderTileState =
   /** The most-used limit, as a meter with its percentage. */
@@ -46,13 +53,12 @@ function isTokenChip(chip: HeaderChip): boolean {
 }
 
 /** The window with the most used, so a tile shows the limit closest to running out (a blocked window wins first). */
-function mostUsedWindow(chip: HeaderChip): {
+function mostUsedWindowOf(all: readonly ProviderUsageWindow[]): {
   percent: number;
   label: string;
   blocked?: boolean;
   retryAt?: number;
 } | null {
-  const all = chip.provider?.windows ?? [];
   // A spent model group (`accountWide: false`, Antigravity's "Claude and GPT models") leaves the account serving its
   // other groups: the tile follows those, and the spent group shows in the detail (4.0.47 soak, A-1201-10).
   const serving = all.filter((window) => !(window.accountWide === false && (window.blocked || window.usedPercent >= 100)));
@@ -78,6 +84,53 @@ function mostUsedWindow(chip: HeaderChip): {
   return best;
 }
 
+export type RouterAccountState =
+  | HeaderTileState
+  | { kind: "disabled" }
+  | { kind: "paused"; until?: number };
+
+/**
+ * One router account's state, from the same window and alert rules the header tile uses (`headerChipTileState`).
+ * Both the tile's face and the account's row in the detail panel derive their words from this, so an active account
+ * at 0% (or with no observed windows yet) reads Idle in both places, and cooling / needs-sign-in use the panel's own
+ * Paused / Signed out vocabulary everywhere in the panel.
+ */
+export function routerAccountState(raw: RouterUsageAccount): RouterAccountState {
+  const account = routerAccountAsServing(raw);
+  switch (account.status) {
+    case "disabled":
+      return { kind: "disabled" };
+    case "needs-sign-in":
+      return { kind: "signed-out" };
+    case "error":
+      return { kind: "problem", title: "Error" };
+    case "cooling":
+      return account.retryAt !== undefined ? { kind: "paused", until: account.retryAt } : { kind: "paused" };
+    case "blocked":
+      return {
+        kind: "blocked",
+        label: account.plan,
+        ...(account.retryAt !== undefined ? { retryAt: account.retryAt } : {}),
+      };
+    case "active": {
+      const window = mostUsedWindowOf(account.windows);
+      if (window) {
+        if (window.blocked) {
+          return {
+            kind: "blocked",
+            label: window.label,
+            ...(window.retryAt !== undefined ? { retryAt: window.retryAt } : {}),
+          };
+        }
+        return window.percent === 0
+          ? { kind: "idle" }
+          : { kind: "meter", percent: window.percent, label: window.label };
+      }
+      return { kind: "idle" };
+    }
+  }
+}
+
 /** One tile's state. The alert states lead, in the panel's own order: a problem, then a cooldown, then the usage. */
 export function headerChipTileState(
   chip: HeaderChip,
@@ -97,7 +150,15 @@ export function headerChipTileState(
   if (!provider) {
     return chip.account || chip.routerFamily || chip.routerAccount || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
   }
-  const window = mostUsedWindow(chip);
+  if (chip.routerAccountRef && provider.routerAccounts?.length === 1) {
+    const state = routerAccountState(provider.routerAccounts[0]);
+    if (state.kind !== "disabled") {
+      return state.kind === "paused"
+        ? { kind: "paused", until: state.until ?? cooled?.until ?? 0 }
+        : state;
+    }
+  }
+  const window = mostUsedWindowOf(provider.windows ?? []);
   if (window) {
     if (window.blocked) {
       return { kind: "blocked", label: window.label, ...(window.retryAt ? { retryAt: window.retryAt } : {}) };
