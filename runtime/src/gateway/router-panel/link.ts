@@ -32,19 +32,24 @@ export function linkRouterManagementKey(params: {
   const pinnedSha256 =
     params.pinnedSha256 === undefined ? existingMeta?.pinnedSha256 : (params.pinnedSha256 ?? undefined);
   const root = normalizeRouterUpstreamRootUrl(record.baseUrl);
+  const keyChanged = existingMeta?.managementKeyVaultItemId !== vaultItemId;
   const namingConsent = params.grantNamingConsent
     ? root
       ? { routerRoot: root, managementKeyVaultItemId: vaultItemId }
       : undefined
-    : existingMeta?.namingConsent &&
+    : !keyChanged &&
+        existingMeta?.namingConsent &&
         existingMeta.namingConsent.managementKeyVaultItemId === vaultItemId &&
         (!root || existingMeta.namingConsent.routerRoot === root)
       ? existingMeta.namingConsent
       : undefined;
+  // Linking or replacing a management key without a naming confirm must never inherit carried consent.
+  const namingConsentRevoked = !namingConsent && keyChanged ? true : undefined;
   const updatedMeta = withRouterPanelMeta(record.meta, {
     managementKeyVaultItemId: vaultItemId,
     ...(pinnedSha256 ? { pinnedSha256 } : {}),
     ...(namingConsent ? { namingConsent } : {}),
+    ...(namingConsentRevoked ? { namingConsentRevoked } : {}),
   });
   (params.upsertProvider ?? upsertProviderDefault)(
     {

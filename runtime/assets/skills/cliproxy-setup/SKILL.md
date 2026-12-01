@@ -89,7 +89,7 @@ One line, neutral, once: each vendor's terms apply to how its accounts are used 
 
 ## 8. Prefixes
 
-Arc names them: connect_router does it inside its confirm, or run providers name_router_accounts (it asks first). Tell the operator other apps on the router will see the names. Never PATCH prefixes by hand. *Why: the prefix is how Arc routes to one account, every client of the router can list prefixed model ids, and plain ids must keep reaching the whole pool.*
+Arc names them automatically: `connect_router` records naming consent inside its confirm (or run `providers name_router_accounts`, which asks first), and Arc then names any new unnamed accounts automatically on read for that router root and management key. Tell the operator other apps on the router will see the names. Never PATCH prefixes by hand. *Why: the prefix is how Arc routes to one account, every client of the router can list prefixed model ids, and plain ids must keep reaching the whole pool.*
 
 ## 9. Billing
 

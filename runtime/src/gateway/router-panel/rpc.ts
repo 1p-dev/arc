@@ -9,8 +9,10 @@
  *   router window is the confirm.
  */
 
+import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import type { RouterNamingResult } from "../../agents/providers/router-account-naming.js";
+import { hasStoredArcNamedDerivedProfile } from "../../agents/providers/router-management-view.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
@@ -21,6 +23,7 @@ import type { GatewayClient, GatewayRequestHandlers } from "../server-methods/ty
 import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
 import {
   DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
+  hasRouterAutoNamingConsent,
   isCliProxyProviderRecord,
   isValidRouterInstanceId,
   normalizePinnedSha256,
@@ -93,6 +96,11 @@ export interface RouterPanelStatusResponse {
   links?: RouterManagementLinks;
   /** The accounts behind the router by service, with 30-day turns and tokens, from core's cache (B-6). */
   accounts?: RouterAccountsView;
+  /**
+   * True only when a pre-existing router has a linked management key, unnamed accounts, and no saved or carried
+   * automatic-naming consent (T-cd04bbac9d57, option a). Gates the one-time opt-in prompt on the router row.
+   */
+  needsAutoNamingConsent?: boolean;
 }
 
 export interface RouterPanelRpcDeps {
@@ -101,8 +109,17 @@ export interface RouterPanelRpcDeps {
   upsertProvider?: typeof upsertProvider;
   validateVaultItem?: (itemId: string, check?: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
   readAccounts?: (provider: string) => RouterAccountsView | undefined;
+  storedProfiles?: () => Record<string, unknown> | undefined;
   nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
   now?: () => number;
+}
+
+function defaultStoredProfiles(): Record<string, unknown> | undefined {
+  try {
+    return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
 }
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
@@ -121,7 +138,10 @@ function readInstanceIdParam(params: unknown): string | null {
 async function computeRouterPanelStatus(
   instanceId: string,
   deps: Required<
-    Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts">
+    Pick<
+      RouterPanelRpcDeps,
+      "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts" | "storedProfiles"
+    >
   >,
 ): Promise<RouterPanelStatusResponse> {
   const routerOrigin = deps.resolveRouterOrigin();
@@ -204,6 +224,18 @@ async function computeRouterPanelStatus(
       reasonDetail: "This router provider has no valid HTTP(S) base URL.",
     };
   }
+  const hasUnnamedAccounts = Boolean(
+    accounts?.upstreams.some((upstream) => upstream.accounts.some((account) => account.nameState === "unnamed")),
+  );
+  if (
+    status.managementKeyLinked &&
+    hasUnnamedAccounts &&
+    !hasRouterAutoNamingConsent(record, {
+      hasArcNamedDerivedProfiles: hasStoredArcNamedDerivedProfile(instanceId, deps.storedProfiles()),
+    })
+  ) {
+    status.needsAutoNamingConsent = true;
+  }
   if (!routerOrigin) {
     return {
       ...status,
@@ -229,6 +261,7 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
     getProvider: deps.getProvider ?? getProvider,
     upsertProvider: deps.upsertProvider ?? upsertProvider,
     readAccounts: deps.readAccounts ?? ((provider: string) => readRouterAccounts(provider)),
+    storedProfiles: deps.storedProfiles ?? defaultStoredProfiles,
     validateVaultItem:
       deps.validateVaultItem ??
       ((itemId: string, check?: RouterManagementKeyCheck) => validateRouterManagementKeyVaultItem(itemId, {}, check)),
@@ -360,10 +393,10 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         return;
       }
       const existingMeta = readRouterPanelMeta(record.meta);
-      const updatedMeta = withRouterPanelMeta(
-        record.meta,
-        existingMeta?.pinnedSha256 ? { pinnedSha256: existingMeta.pinnedSha256 } : undefined,
-      );
+      const updatedMeta = withRouterPanelMeta(record.meta, {
+        ...(existingMeta?.pinnedSha256 ? { pinnedSha256: existingMeta.pinnedSha256 } : {}),
+        namingConsentRevoked: true,
+      });
       resolvedDeps.upsertProvider(
         {
           id: record.id,
