@@ -1562,6 +1562,7 @@ describe("N-07 planNotificationRoute unit checks", () => {
     });
 
     const asked = await askOperator({ question: "Mode switch test?", source: AGENT_SOURCE, urgency: "normal" });
+    expect(asked.notifiedChannels).toEqual(["email"]);
     expect(email.deliveries).toHaveLength(1);
     expect(email.deliveries[0].targets).toEqual([expect.objectContaining({ address: "first@example.com" })]);
 
