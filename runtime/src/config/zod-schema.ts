@@ -779,6 +779,7 @@ export const PlayerOneSchema = z
             token: SecretInputSchema.optional().register(sensitive),
             password: SecretInputSchema.optional().register(sensitive),
             allowTailscale: z.boolean().optional(),
+            platformDeviceSignIn: z.boolean().optional(),
             rateLimit: z
               .object({
                 maxAttempts: z.number().optional(),

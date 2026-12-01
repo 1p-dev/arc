@@ -38638,6 +38638,20 @@
       "hasChildren": false
     },
     {
+      "path": "gateway.auth.platformDeviceSignIn",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "network"
+      ],
+      "label": "Gateway Device Sign-In Through Player One",
+      "help": "Lets phones and other devices signed in to the Player One platform connect with instance tokens the platform mints for this instance, with no pairing approval. Unset, it is on when sign-in with Player One is configured and off otherwise; set false to make every device pair the old way. Pairing keeps working either way for devices that do not sign in through the platform. Takes effect on restart.",
+      "hasChildren": false
+    },
+    {
       "path": "gateway.auth.rateLimit",
       "kind": "core",
       "type": "object",

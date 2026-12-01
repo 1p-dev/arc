@@ -3,6 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../agents/tools/policy/teammate-tools.js";
 import { getContact } from "../flowdown/runtime/contacts.js";
 import type { ApiKeyRecord } from "../gateway/api-keys-store.js";
 import { dispatchGatewayMethodAs } from "../gateway/server-plugins.js";
@@ -241,13 +242,21 @@ async function buildHarnessSessionServer(
     ]);
   }
   const listed = await sessionListedToolNames(actor.agentId, actor.sessionKey);
+  // If the kernel lists `teammate_send` but this agent's custom policy holds only `teammate`, keep `teammate` listed
+  // so no harness session starts without its messaging tool.
+  const effectiveListed =
+    listed.has(TEAMMATE_SEND_TOOL_NAME) &&
+    !agentTools.some((tool) => tool.name === TEAMMATE_SEND_TOOL_NAME) &&
+    agentTools.some((tool) => tool.name === TEAMMATE_TOOL_NAME)
+      ? new Set([...listed, TEAMMATE_TOOL_NAME])
+      : listed;
   const sessionTools = HARNESS_SESSION_TOOLS.filter(
-    (tool) => loading.length === 0 || !ON_DEMAND_SESSION_TOOL_NAMES.has(tool.name) || listed.has(tool.name),
+    (tool) => loading.length === 0 || !ON_DEMAND_SESSION_TOOL_NAMES.has(tool.name) || effectiveListed.has(tool.name),
   );
   return buildSessionToolsServer(actor, harnessSessionInstructions(), [
     ...sessionTools,
     ...loading,
-    ...agentTools.filter((tool) => listed.has(tool.name)),
+    ...agentTools.filter((tool) => effectiveListed.has(tool.name)),
   ]);
 }
 

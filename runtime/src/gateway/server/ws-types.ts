@@ -2,6 +2,7 @@ import type { WebSocket } from "ws";
 import type { AppConnectionMark } from "../../apps/app-credential.js";
 import type { WsConnectionStats } from "../../infra/ws-metrics.js";
 import type { LocalRuntimeGatewayCapabilityMetadata } from "../local-runtime-capability.js";
+import type { PlatformTokenConnection } from "../platform-token-connection.js";
 import type { ConnectParams } from "../protocol/index.js";
 
 export type GatewayWsClient = {
@@ -24,5 +25,7 @@ export type GatewayWsClient = {
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
     /** An Arc app's own connection (`apps/app-credential.ts`). */
     app?: AppConnectionMark;
+    /** A device signed in to the platform, on an instance token (`gateway/platform-token.ts`). */
+    platformToken?: PlatformTokenConnection;
   };
 };

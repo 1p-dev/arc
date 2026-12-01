@@ -9414,6 +9414,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               allowTailscale: {
                 type: "boolean",
               },
+              platformDeviceSignIn: {
+                type: "boolean",
+              },
               rateLimit: {
                 type: "object",
                 properties: {
@@ -11289,6 +11292,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Gateway Auth Allow Tailscale Identity",
       help: "Allows trusted Tailscale identity paths to satisfy gateway auth checks when configured. Use this only when your tailnet identity posture is strong and operator workflows depend on it.",
       tags: ["access", "network"],
+    },
+    "gateway.auth.platformDeviceSignIn": {
+      label: "Gateway Device Sign-In Through Player One",
+      help: "Lets phones and other devices signed in to the Player One platform connect with instance tokens the platform mints for this instance, with no pairing approval. Unset, it is on when sign-in with Player One is configured and off otherwise; set false to make every device pair the old way. Pairing keeps working either way for devices that do not sign in through the platform. Takes effect on restart.",
+      tags: ["network"],
     },
     "gateway.auth.rateLimit": {
       label: "Gateway Auth Rate Limit",

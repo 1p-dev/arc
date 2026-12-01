@@ -29,7 +29,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
 import { resolveRuntimeServiceVersion } from "../../version.js";
-import { peekProcessPlayerOneAuthService } from "../player-one-auth-process.js";
+import { connectionUser } from "../connection-user.js";
 import { parseGatewayRole } from "../role-policy.js";
 import { getGatewayBootedAtMs, getSlimHealthCache } from "../server/health-state.js";
 import {
@@ -184,17 +184,15 @@ async function buildSite(): Promise<InstanceOverview["site"]> {
 }
 
 /**
- * The user behind an operator connection, or undefined. Node connections never
- * get one: a companion is a computer, not a person, and its pairing names a
- * device rather than a session. Undefined is a normal answer for an operator
- * too -- direct-mode and CLI clients carry a token, not a sign-in.
+ * The user behind a connection, or undefined (`connection-user.ts`). A companion
+ * paired as a node gets none: it is a computer, and its pairing names a device
+ * rather than a session. A phone signed in to the platform names its person on
+ * either role, because its instance token does. Undefined is a normal answer
+ * for an operator too -- direct-mode and CLI clients carry a token, not a
+ * sign-in.
  */
 function resolveConnectionUser(client: GatewayClient | null): InstanceOverviewUser | undefined {
-  const deviceId = client?.connect?.device?.id?.trim();
-  if (!deviceId) {
-    return undefined;
-  }
-  const user = peekProcessPlayerOneAuthService()?.getUserByDeviceId(deviceId);
+  const user = connectionUser(client);
   return user ? { id: user.id, username: user.username } : undefined;
 }
 

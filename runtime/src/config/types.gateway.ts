@@ -160,6 +160,13 @@ export type GatewayAuthConfig = {
   password?: SecretInput;
   /** Allow Tailscale identity headers when serve mode is enabled. */
   allowTailscale?: boolean;
+  /**
+   * Devices signed in to the Player One platform connect with instance tokens the platform mints for this instance
+   * (`gateway/platform-device-sign-in.ts`). Unset: on when sign-in with Player One is configured, off otherwise. `false`
+   * turns it off on such an install (devices pair the old way); `true` without sign-in with Player One stays off, since
+   * there is no issuer to check a token against.
+   */
+  platformDeviceSignIn?: boolean;
   /** Rate-limit configuration for failed authentication attempts. */
   rateLimit?: GatewayAuthRateLimitConfig;
   /**
