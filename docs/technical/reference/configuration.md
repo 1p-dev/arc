@@ -461,6 +461,7 @@ Targeted tracing, OpenTelemetry export, cache tracing and debug flags.
 | `diagnostics.otel.sampleRate` | number |  | Trace sampling rate (0-1) controlling how much trace traffic is exported to observability backends. | restart |
 | `diagnostics.otel.serviceName` | string |  | Service name reported in telemetry resource attributes to identify this runtime in observability backends. | restart |
 | `diagnostics.otel.traces` | boolean |  | Enable trace signal export to the configured OpenTelemetry collector endpoint. | restart |
+| `diagnostics.reportOwner` | string |  | Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. | next read |
 | `diagnostics.stuckSessionWarnMs` | integer | `300000` | Milliseconds a running turn may go without progress (any provider, tool or lifecycle event) before it counts as stuck: the gateway logs a stuck-session warning and the chat shows a notice pointing at Stop. | next read |
 
 ## discovery

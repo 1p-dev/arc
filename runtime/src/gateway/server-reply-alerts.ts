@@ -6,6 +6,7 @@ import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   createReplyAlertService,
+  isWorkerReplySessionKey,
   type ChatViewer,
   type ReplyAlertService,
   type ReplyChatFacts,
@@ -95,6 +96,8 @@ export function readReplyChatFacts(sessionKey: string): ReplyChatFacts {
     // Project lookup is best-effort for tagging.
   }
   const pretend = pretendOriginOf({ kind: "agent", agentId, sessionKey });
+  const hasParent = Boolean(row?.leadKey?.trim()) || (row?.depth ?? 0) > 0;
+  const workerSession = isWorkerReplySessionKey(sessionKey) || hasParent;
   return {
     chatKind: row?.chatKind ?? deriveChatKind(sessionKey),
     agentId,
@@ -104,6 +107,7 @@ export function readReplyChatFacts(sessionKey: string): ReplyChatFacts {
     voiceCallLive: hasDynamicSurface(sessionKey, "voice"),
     ...(projectId ? { projectId } : {}),
     ...(pretend ? { pretend: true } : {}),
+    ...(workerSession ? { workerSession: true } : {}),
   };
 }
 

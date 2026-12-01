@@ -256,6 +256,7 @@ export const PlayerOneSchema = z
           .strict()
           .optional(),
         promptCapture: z.boolean().optional(),
+        reportOwner: z.string().optional(),
       })
       .strict()
       .optional(),
