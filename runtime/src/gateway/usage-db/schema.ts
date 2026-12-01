@@ -65,6 +65,11 @@ function ensureRouterTraceColumns(db: DatabaseSync): void {
   if (!events.has("router_request_id")) {
     db.exec("ALTER TABLE usage_events ADD COLUMN router_request_id TEXT");
   }
+  // Which router the auth index belongs to (full-integration S6): CLIProxyAPI's auth_index is a hash of the auth file's
+  // type and path, so two routers laid out alike share one, and the per-account read filters on the provider too.
+  if (!events.has("router_provider")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN router_provider TEXT");
+  }
   // The per-account read on a router's window (B-6) filters by auth index over a
   // time range. Partial, so only turns a router served pay for it on insert.
   db.exec(

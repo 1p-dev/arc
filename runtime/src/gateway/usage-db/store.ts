@@ -49,6 +49,8 @@ export type UsageEventInput = {
   eventKey?: string;
   /** Which account behind a CLIProxyAPI router served the call (`X-CPA-TRACE-ID`), validated by the caller. */
   routerTrace?: { authIndex: string; requestId: string };
+  /** The provider (router connection) the turn went through, recorded beside `routerTrace`. */
+  routerProvider?: string;
   now?: number;
 };
 
@@ -151,8 +153,8 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
           cost_usd, duration_ms, outcome, streaming, tool_calls,
           prompt_chars, prompt_msgs, prompt_sha, preview, event_key,
-          router_auth_index, router_request_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          router_auth_index, router_request_id, router_provider)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       ts,
       input.source,
@@ -178,6 +180,7 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
       nullableText(input.eventKey),
       nullableText(input.routerTrace?.authIndex),
       nullableText(input.routerTrace?.requestId),
+      input.routerTrace ? nullableText(input.routerProvider?.trim().toLowerCase()) : null,
     );
 
     if (Number(inserted.changes ?? 0) === 0) {
