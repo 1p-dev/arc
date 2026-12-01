@@ -109,7 +109,9 @@ export function sanitizeReportFileName(raw: string): string {
  * Carries file name, byte size and block count only -- never a path segment
  * beyond the file name and never a frame label.
  */
-export function formatSteadyBlockReportPointer(notice: Pick<SteadyReportNotice, "fileName" | "bytes" | "blocks">): string {
+export function formatSteadyBlockReportPointer(
+  notice: Pick<SteadyReportNotice, "fileName" | "bytes" | "blocks">,
+): string {
   const fileName = sanitizeReportFileName(notice.fileName);
   const bytes = Number.isFinite(notice.bytes) ? Math.max(0, Math.trunc(notice.bytes)) : 0;
   const blocks = Number.isFinite(notice.blocks) ? Math.max(0, Math.trunc(notice.blocks)) : 0;

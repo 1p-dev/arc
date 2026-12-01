@@ -20,12 +20,7 @@ import {
   resetSteadyBlockProfilerForTests,
 } from "../infra/steady-block-profiler.js";
 import { ARC, arcServiceDeps, memoryJournal } from "../journal/journal.test-helpers.js";
-import {
-  markOpenWaitsEscalated,
-  markOpenWaitsTold,
-  readOpenWaitMarks,
-  readOpenWaits,
-} from "../journal/open-waits.js";
+import { markOpenWaitsEscalated, markOpenWaitsTold, readOpenWaitMarks, readOpenWaits } from "../journal/open-waits.js";
 import { appendJournalEntry, queryJournal } from "../journal/service.js";
 import { inWriteTransaction } from "../journal/write-entry.js";
 import { checkOpenWaitsAtRunEnd, type OpenWaitCheckDeps } from "./open-wait-check.js";
@@ -49,11 +44,12 @@ import {
  */
 
 const T0 = Date.parse("2026-12-01T03:26:34.512Z");
-const LEAD_KEY = ARC.manager;
+const LEAD_KEY = ARC.manager.sessionKey;
 const LEAD_LABEL = "arc-000000000000:lead";
-const SUBSCRIBER_KEY = ARC.worker;
+const SUBSCRIBER_KEY = ARC.worker1.sessionKey;
 
-const FRAME_OR_PATH_PATTERN = /[/\\]| <- |dist\/|src\/|node:|\(native\)|diagnostics\/|cpu-profiles|cloneStore|loopOverRows/;
+const FRAME_OR_PATH_PATTERN =
+  /[/\\]| <- |dist\/|src\/|node:|\(native\)|diagnostics\/|cpu-profiles|cloneStore|loopOverRows/;
 
 describe("steady-block report notify (S4)", () => {
   let root = "";
@@ -75,17 +71,19 @@ describe("steady-block report notify (S4)", () => {
     reportOwner?: string;
     labelMatches?: OwnerLookupMatch[];
     trashedKeys?: ReadonlySet<string>;
-    sessionsByKey?: ReadonlyMap<string, { sessionId?: string; updatedAt?: number }>;
+    sessionsByKey?: ReadonlyMap<string, { sessionId: string; updatedAt: number }>;
     wakeResult?: { matched: number; woken: number };
     nowMs?: number;
   }) {
     const journal = memoryJournal();
     let nowMs = options?.nowMs ?? T0;
-    const serviceDeps = arcServiceDeps(journal.store, { now: () => nowMs });
+    const serviceDeps = arcServiceDeps(journal.store, () => nowMs);
     const wakes: ReportWakeWaitersParams[] = [];
     const trashed = options?.trashedKeys ?? new Set<string>();
     const sessionsByKey =
-      options?.sessionsByKey ?? new Map([[LEAD_KEY, { sessionId: "lead-gen-1", updatedAt: T0 }]]);
+      options?.sessionsByKey ?? new Map<string, { sessionId: string; updatedAt: number }>([
+        [LEAD_KEY, { sessionId: "lead-gen-1", updatedAt: T0 }],
+      ]);
     const labelMatches = options?.labelMatches ?? [];
 
     const deps: SteadyBlockReportNotifyDeps = {
@@ -94,7 +92,9 @@ describe("steady-block report notify (S4)", () => {
         return options?.wakeResult ?? { matched: 0, woken: 0 };
       },
       readConfig: () =>
-        (options?.reportOwner !== undefined ? { diagnostics: { reportOwner: options.reportOwner } } : {}) as PlayerOneConfig,
+        (options?.reportOwner !== undefined
+          ? { diagnostics: { reportOwner: options.reportOwner } }
+          : {}) as PlayerOneConfig,
       loadSessionByKey: (sessionKey) => {
         const entry = sessionsByKey.get(sessionKey);
         return { canonicalKey: sessionKey, ...(entry ? { entry } : {}) };
@@ -120,10 +120,13 @@ describe("steady-block report notify (S4)", () => {
       reportOwner: LEAD_KEY,
       wakeResult: { matched: 1, woken: 1 },
     });
-    let notifyDone: Promise<unknown> | null = null;
-    registerSteadyReportListener((notice) => {
-      notifyDone = notifySteadyBlockReport(notice, h.deps);
-      return notifyDone.then(() => undefined);
+    let resolveDone!: () => void;
+    const notifyDone = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    registerSteadyReportListener(async (notice) => {
+      await notifySteadyBlockReport(notice, h.deps);
+      resolveDone();
     });
 
     const t0 = 9_000_000;
@@ -133,17 +136,16 @@ describe("steady-block report notify (S4)", () => {
     expect(running?.owner).toBe("steady-block");
     observeSteadyLoopLag(1500, true, undefined, t0 + 31_000);
     expect(stopCpuProfileCapture(running?.id ?? "").ok).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 0));
     await notifyDone;
 
     expect(h.wakes).toHaveLength(1);
-    const wake = h.wakes[0]!;
+    const wake = h.wakes[0];
     expect(wake.kind).toBe("report");
     expect(wake.ref).toBe(STEADY_BLOCK_REPORT_REF);
 
     const reports = fs.readdirSync(dir).filter((name) => name.startsWith("steady-blocks-"));
     expect(reports).toHaveLength(1);
-    const fileName = reports[0]!;
+    const fileName = reports[0];
     const bytes = fs.statSync(path.join(dir, fileName)).size;
 
     // Carries file name, byte size and block count only.
@@ -166,7 +168,7 @@ describe("steady-block report notify (S4)", () => {
     // Subscriber matched: fallback owner journal entry must NOT be written even though diagnostics.reportOwner is set.
     const rows = h.journal.db.prepare("SELECT COUNT(*) AS n FROM journal_entries").get() as { n: number };
     expect(rows.n).toBe(0);
-    h.journal.close();
+    h.journal.db.close();
   });
 
   it("defensively strips any directory path segments passed into pointer formatting", () => {
@@ -199,20 +201,23 @@ describe("steady-block report notify (S4)", () => {
       blocks: 2,
     });
 
-    // Visible row (runtime = 0), waiting status, waitsOn unset, privacy-clean note.
-    const page = queryJournal({ readerSessionKey: LEAD_KEY, raw: { scope: "branch" }, maxBytes: 16_000 }, h.serviceDeps);
+    // Visible row (runtime = false), waiting status, waitsOn unset, privacy-clean note.
+    const page = queryJournal(
+      { readerSessionKey: LEAD_KEY, raw: { scope: "branch" }, maxBytes: 16_000 },
+      h.serviceDeps,
+    );
     expect(page.ok).toBe(true);
     if (page.ok) {
       expect(page.page.entries).toHaveLength(1);
-      const entry = page.page.entries[0]!;
-      expect(entry.session).toBe(LEAD_KEY);
+      const entry = page.page.entries[0];
+      expect(entry.sessionKey).toBe(LEAD_KEY);
       expect(entry.kind).toBe("status");
       expect(entry.scale).toBe("task");
       expect(entry.status).toBe("waiting");
       expect(entry.taskId).toBe(steadyBlockFallbackTaskId(T0));
       expect(entry.headline).toBe(STEADY_BLOCK_REPORT_HEADLINE);
       expect(entry.waitsOn).toBeUndefined();
-      expect(entry.runtime).toBeUndefined();
+      expect(entry.runtime).toBe(false);
       expect(entry.note).toContain("steady-blocks-2026-12-01T03-26-34-512Z.txt");
       expect(entry.note).toContain("2048 bytes");
       expect(entry.note).toContain("2 block(s)");
@@ -224,7 +229,9 @@ describe("steady-block report notify (S4)", () => {
       { fileName: "steady-blocks-2026-12-01T03-26-34-512Z.txt", bytes: 2048, blocks: 2, atMs: T0 },
       h.deps,
     );
-    const count = h.journal.db.prepare("SELECT COUNT(*) AS n FROM journal_entries WHERE runtime = 0").get() as { n: number };
+    const count = h.journal.db.prepare("SELECT COUNT(*) AS n FROM journal_entries WHERE runtime = 0").get() as {
+      n: number;
+    };
     expect(count.n).toBe(1);
 
     // S2's run-end check picks up the unnamed owner entry and turns it back to the owner.
@@ -233,7 +240,7 @@ describe("steady-block report notify (S4)", () => {
       now: () => T0 + 60_000,
       readOpenWaits: (sessionKey, nowMs) =>
         readOpenWaits(h.journal.db, { sessionKey, nowMs, maxAgeMs: OPEN_WAIT_MAX_AGE_MS, limit: OPEN_WAIT_SCAN }),
-      liveness: () => ({ alive: true }),
+      liveness: () => ({ alive: true }) as const,
       readMarks: (sessionKey, waits) => readOpenWaitMarks(h.journal.db, sessionKey, waits),
       markTold: async (sessionKey, entryIds, at) => {
         inWriteTransaction(h.journal.db, (db) => markOpenWaitsTold(db, { sessionKey, entryIds, at }));
@@ -254,14 +261,16 @@ describe("steady-block report notify (S4)", () => {
     expect(decision.tell.map((w) => w.taskId)).toEqual(["diagnostics:steady-block:2026-12-01"]);
     expect(delivered).toHaveLength(1);
     expect(delivered[0]?.sessionKey).toBe(LEAD_KEY);
-    h.journal.close();
+    h.journal.db.close();
   });
 
   it("resolves diagnostics.reportOwner by label (e.g. arc-000000000000:lead) and ignores trashed or ambiguous owners", async () => {
     const h = makeHarness({
       reportOwner: LEAD_LABEL,
       sessionsByKey: new Map(),
-      labelMatches: [{ agentId: "arc-manager", sessionKey: LEAD_KEY, entry: { sessionId: "lead-gen-2", updatedAt: T0 } }],
+      labelMatches: [
+        { agentId: "arc-manager", sessionKey: LEAD_KEY, entry: { sessionId: "lead-gen-2", updatedAt: T0 } },
+      ],
     });
     const result = await notifySteadyBlockReport(
       { fileName: "steady-blocks-2026-12-01T03-26-34-512Z.txt", bytes: 512, blocks: 1, atMs: T0 },
@@ -290,13 +299,13 @@ describe("steady-block report notify (S4)", () => {
         loadSessionByKey: (sessionKey) => ({ canonicalKey: sessionKey }),
         findSessionsByLabel: () => [
           { agentId: "arc-manager", sessionKey: LEAD_KEY, entry: { sessionId: "g1", updatedAt: T0 } },
-          { agentId: "arc-manager", sessionKey: ARC.worker, entry: { sessionId: "g2", updatedAt: T0 } },
+          { agentId: "arc-manager", sessionKey: SUBSCRIBER_KEY, entry: { sessionId: "g2", updatedAt: T0 } },
         ],
         isTrashed: () => false,
       }),
     ).toBeNull();
 
-    h.journal.close();
+    h.journal.db.close();
   });
 
   it("with neither subscriber nor diagnostics.reportOwner, writes no journal entry (log only, as today)", async () => {
@@ -313,7 +322,7 @@ describe("steady-block report notify (S4)", () => {
     });
     const count = h.journal.db.prepare("SELECT COUNT(*) AS n FROM journal_entries").get() as { n: number };
     expect(count.n).toBe(0);
-    h.journal.close();
+    h.journal.db.close();
   });
 
   it("treats a report wait older than 24 h as dead in S2's run-end check, and alive before 24 h", async () => {
@@ -343,7 +352,7 @@ describe("steady-block report notify (S4)", () => {
         now: () => nowMs,
         readOpenWaits: (sessionKey, ts) =>
           readOpenWaits(h.journal.db, { sessionKey, nowMs: ts, maxAgeMs: OPEN_WAIT_MAX_AGE_MS, limit: OPEN_WAIT_SCAN }),
-        liveness: vi.fn(() => ({ alive: true })),
+        liveness: vi.fn(() => ({ alive: true }) as const),
         readMarks: (sessionKey, waits) => readOpenWaitMarks(h.journal.db, sessionKey, waits),
         markTold: async (sessionKey, entryIds, at) => {
           inWriteTransaction(h.journal.db, (db) => markOpenWaitsTold(db, { sessionKey, entryIds, at }));
@@ -358,7 +367,11 @@ describe("steady-block report notify (S4)", () => {
         },
       };
       return checkOpenWaitsAtRunEnd(
-        { sessionKey: SUBSCRIBER_KEY, row: { label: "worker-1", spawnedBy: LEAD_KEY } as SessionEndRow, runStartedAt: T0 },
+        {
+          sessionKey: SUBSCRIBER_KEY,
+          row: { label: "worker-1", spawnedBy: LEAD_KEY } as SessionEndRow,
+          runStartedAt: T0,
+        },
         checkDeps,
       );
     };
@@ -374,7 +387,7 @@ describe("steady-block report notify (S4)", () => {
     expect(at24h.tell[0]?.liveness).toEqual({ alive: false, why: "stale" });
     expect(delivered).toHaveLength(1);
     expect(delivered[0]?.input.text).toContain("has not come in a day");
-    h.journal.close();
+    h.journal.db.close();
   });
 
   it("validates diagnostics.reportOwner in the config schema", () => {

@@ -71,8 +71,8 @@ import {
   setUpdateGateTarget,
 } from "../infra/boot-state.js";
 import { startEventLoopMonitor } from "../infra/event-loop-monitor.js";
-import { registerSteadyReportListener } from "../infra/steady-block-profiler.js";
 import { captureHeapSnapshot, pruneHeapSnapshots, startHeapSnapshotRetentionTimer } from "../infra/heap-snapshot.js";
+import { registerSteadyReportListener } from "../infra/steady-block-profiler.js";
 import { initialiseFoldEndpointCredentials } from "../knowledge/fold-endpoint-credentials.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { startComponentVersionRefresh } from "../platform/component-versions.js";

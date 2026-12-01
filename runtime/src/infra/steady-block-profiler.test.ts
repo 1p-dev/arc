@@ -324,10 +324,10 @@ describe("the report's caller chains", () => {
     await Promise.resolve();
 
     expect(received).toHaveLength(1);
-    const notice = received[0]!;
+    const notice = received[0];
     const reports = fs.readdirSync(dir).filter((name) => name.startsWith("steady-blocks-"));
     expect(reports).toHaveLength(1);
-    const written = path.join(dir, reports[0]!);
+    const written = path.join(dir, reports[0]);
     expect(notice.fileName).toBe(reports[0]);
     expect(notice.fileName).not.toMatch(/[/\\]/);
     expect(notice.fileName).not.toMatch(/ <- |dist\/|src\/|node:|\(native\)/);
