@@ -111,15 +111,17 @@ describe("whether the platform owns a Vault item", () => {
   it("is never forged by an agent's metadata update or replace", async () => {
     const item = await service.createItem(agent, { metadata: manual(), material: Buffer.from("v1") });
     expect(await denial(service.updateItemMetadata(agent, item.id, asPlan()))).toBe("provenance_source_fixed");
-    expect(await denial(service.updateItemMetadata(agent, item.id, asInfrastructure()))).toBe("provenance_source_fixed");
-    expect(
-      await denial(service.replaceItem(agent, item.id, { metadata: asPlan(), material: Buffer.from("v2") })),
-    ).toBe("provenance_source_fixed");
+    expect(await denial(service.updateItemMetadata(agent, item.id, asInfrastructure()))).toBe(
+      "provenance_source_fixed",
+    );
+    expect(await denial(service.replaceItem(agent, item.id, { metadata: asPlan(), material: Buffer.from("v2") }))).toBe(
+      "provenance_source_fixed",
+    );
     expect((await service.getManagedItem(operator, item.id)).metadata.provenance?.sourceType).toBe("manual");
 
     const legacy = await service.createItem(agent, { metadata: legacyGroq(), material: Buffer.from("v1") });
-    expect(
-      await denial(service.updateItemMetadata(agent, legacy.id, legacyGroq(["managed", "infrastructure"]))),
-    ).toBe("provenance_source_fixed");
+    expect(await denial(service.updateItemMetadata(agent, legacy.id, legacyGroq(["managed", "infrastructure"])))).toBe(
+      "provenance_source_fixed",
+    );
   });
 });

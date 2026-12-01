@@ -42,7 +42,10 @@ describe("Test on a Player One AI plan account", () => {
 
   it("still probes an account the operator connected by hand", async () => {
     const routerProbe = vi.fn(async () => report);
-    await runAccountTest({ provider: "player-one-provider", account: "player-one-provider:default" }, deps(routerProbe));
+    await runAccountTest(
+      { provider: "player-one-provider", account: "player-one-provider:default" },
+      deps(routerProbe),
+    );
     expect(routerProbe).toHaveBeenCalledWith("player-one-provider", "player-one-provider:default");
   });
 });

@@ -11,7 +11,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { playerOnePlanRemoveAskOf } from "@/gateway/playerOnePlanRemove";
 
-type ModalProps = { profileId?: string; routerBilling?: ReactNode };
+type ModalProps = {
+  profileId?: string;
+  routerBilling?: ReactNode;
+  actions?: import("@/components/provider-detail/AccountActionBar").AccountDetailActions;
+};
 
 const state = vi.hoisted(() => {
   const request = vi.fn();
@@ -50,13 +54,21 @@ vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true, modelVersion: () => 1 }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/add-account/AddAccountDialog", () => ({ AddAccountDialog: () => null }));
-// The window stands in here: it draws only the router billing line the page hands it.
-vi.mock("@/components/ProviderDetailModal", () => ({
-  ProviderDetailModal: (props: ModalProps) => {
-    state.modal = props;
-    return <div data-test-modal>{props.routerBilling}</div>;
-  },
-}));
+// The window stands in here: it draws the unified action bar and router billing line the page hands it.
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { AccountActionBar } = await import("@/components/provider-detail/AccountActionBar");
+  return {
+    ProviderDetailModal: (props: ModalProps) => {
+      state.modal = props;
+      return (
+        <div data-test-modal>
+          {props.actions ? <AccountActionBar actions={props.actions} /> : null}
+          {props.routerBilling}
+        </div>
+      );
+    },
+  };
+});
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 
@@ -96,7 +108,7 @@ async function renderPage(
 }
 
 async function pressRemove(id: string = PLAN.id as string): Promise<void> {
-  fireEvent.click(within(rowOf(id)).getByRole("button", { name: /account actions$/ }));
+  fireEvent.click(within(rowOf(id)).getByRole("button", { name: /: details$/ }));
   fireEvent.click(await screen.findByRole("button", { name: /^Remove/ }));
   fireEvent.click(await screen.findByRole("button", { name: /^Confirm remove/ }));
 }
