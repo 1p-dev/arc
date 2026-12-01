@@ -296,10 +296,13 @@ describe("answering a request", () => {
   it("marks a refusal as stale only when the change no longer matches the card", async () => {
     const record = await raise();
     host.apply.mockRejectedValueOnce(
-      new PermissionRequestStaleError("Nothing was changed: billing changed. Ask again."),
+      new PermissionRequestStaleError("Nothing was changed: billing changed. Ask again.", "billing"),
     );
     const stale = await resolvePermissionRequest({ id: record.id, decision: "approve", resolvedBy: "operator" });
-    expect(stale).toMatchObject({ ok: false, stale: true });
+    expect(stale).toMatchObject({ ok: false, stale: "billing" });
+    host.apply.mockRejectedValueOnce(new PermissionRequestStaleError("Nothing was changed: uses changed.", "uses"));
+    const uses = await resolvePermissionRequest({ id: record.id, decision: "approve", resolvedBy: "operator" });
+    expect(uses).toMatchObject({ ok: false, stale: "uses" });
     expect(getPermissionRequest(record.id)?.status).toBe("pending");
 
     host.apply.mockRejectedValueOnce(new Error("Helper has a custom tool policy; change it on its Tools tab."));

@@ -15,7 +15,7 @@ vi.mock("../../agents/agent-paths.js", async (importOriginal) => ({
 }));
 vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn() }));
 
-const { cardTermsStillHold, switchOnAccountUses } = await import("./providers-places.js");
+const { cardTermsVerdict, switchOnAccountUses } = await import("./providers-places.js");
 const { applyConnectionBilling } = await import("../owner-billing/apply.js");
 const { confirmAccountPlaces } = await import("../../agents/auth-profiles/account-place.js");
 const { accountUsedFor } = await import("../../agents/auth-profiles/routability.js");
@@ -100,7 +100,7 @@ describe("Allow on the use_for card", () => {
     seed(dirs.agentDir);
     expect(await switchOnAccountUses("openai:other", ["transcription"])).toBe("gone");
     // The account billed otherwise than the card said: nothing is written, and the card says to ask again.
-    expect(await switchOnAccountUses(PROFILE, ["transcription"], { phrase: "in_your_plan" })).toBe("changed");
+    expect(await switchOnAccountUses(PROFILE, ["transcription"], { phrase: "in_your_plan" })).toBe("billing");
     expect(standing(dirs.agentDir).stepOpen).toBe(true);
   });
 });
@@ -162,19 +162,22 @@ describe("Allow on a use_for card after the account's billing changed", () => {
   });
 });
 
-describe("cardTermsStillHold", () => {
+describe("cardTermsVerdict", () => {
   const row = (kind: string, phrase: string, canBill: boolean) => ({ kind, phrase, canBill }) as never;
 
   it("holds a kind on the card that never billed beside the kinds that do (the card names one phrase)", () => {
     const rows = [row("chat", "pay_per_use", true), row("embedding", "free", false)];
-    expect(cardTermsStillHold(rows, ["chat", "embedding"], "pay_per_use")).toBe(true);
+    expect(cardTermsVerdict(rows, ["chat", "embedding"], "pay_per_use")).toBe("holds");
   });
 
   it("holds a use that no longer bills, and refuses a change towards billing or to another way of billing", () => {
-    expect(cardTermsStillHold([row("chat", "in_your_plan", false)], ["chat"], "pay_per_use")).toBe(true);
-    expect(cardTermsStillHold([row("chat", "pay_per_use", true)], ["chat"], "in_your_plan")).toBe(false);
-    expect(cardTermsStillHold([row("chat", "plan_can_cost_extra", true)], ["chat"], "pay_per_use")).toBe(false);
-    // A kind the account no longer serves refuses.
-    expect(cardTermsStillHold([row("chat", "pay_per_use", true)], ["chat", "embedding"], "pay_per_use")).toBe(false);
+    expect(cardTermsVerdict([row("chat", "in_your_plan", false)], ["chat"], "pay_per_use")).toBe("holds");
+    expect(cardTermsVerdict([row("chat", "pay_per_use", true)], ["chat"], "in_your_plan")).toBe("billing");
+    expect(cardTermsVerdict([row("chat", "plan_can_cost_extra", true)], ["chat"], "pay_per_use")).toBe("billing");
+    // Review-801 P3-1: a kind the account no longer serves refuses in its own words, not as a billing change.
+    expect(cardTermsVerdict([row("chat", "pay_per_use", true)], ["chat", "embedding"], "pay_per_use")).toBe("uses");
+    expect(cardTermsVerdict([row("chat", "plan_can_cost_extra", true)], ["chat", "embedding"], "pay_per_use")).toBe(
+      "uses",
+    );
   });
 });

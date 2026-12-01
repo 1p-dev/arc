@@ -519,7 +519,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   const [failure, setFailure] = useState<string | undefined>(undefined);
   // Allow refused because what the card shows no longer holds (an account's billing changed since it was asked):
   // Allow goes, and the card says so where the buttons were (A-1201).
-  const [stale, setStale] = useState<string | undefined>(undefined);
+  const [stale, setStale] = useState<{ what: "billing" | "uses"; message: string } | undefined>(undefined);
 
   const live = event === "requested" && answered === undefined;
   const now = useNowAt(live && expiresAtMs !== undefined ? [expiresAtMs - EXPIRES_SOON_MS, expiresAtMs] : []);
@@ -534,7 +534,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
       setAnswered(decision === "approve" ? "approved" : "denied");
     } catch (error) {
       if (error instanceof PermissionRequestStaleError) {
-        setStale(error.message);
+        setStale({ what: error.what, message: error.message });
         return;
       }
       // No answer in time is not a no: the change may still be running (a long purge), and the card follows it.
@@ -619,7 +619,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           <ChangeDetail change={change} />
           {stale ? (
             <p role="alert" data-permission-request-stale className="mt-2 text-xs font-medium text-foreground">
-              {change.kind === "account-place" ? "Billing changed since this was asked. Ask again." : stale}
+              {stale.what === "billing" ? "Billing changed since this was asked. Ask again." : stale.message}
             </p>
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">

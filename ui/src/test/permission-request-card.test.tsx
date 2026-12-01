@@ -20,6 +20,23 @@ import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
 const WINDOW_MS = 30 * 60 * 1000;
 
+// A use_for card for the router's account, as Mai raised it on mai (A-1201).
+const PLACE_CARD = {
+  event: "requested",
+  expiresAtMs: Date.now() + 30 * 60 * 1000,
+  question: "Nova asks to use cliproxy for Chat",
+  change: {
+    kind: "account-place",
+    provider: "cliproxy",
+    label: "cliproxy",
+    routingKind: "chat",
+    routingKinds: ["chat"],
+    phrase: "pay_per_use",
+    costs: [],
+    stayOff: [],
+  },
+};
+
 function card(data: Record<string, unknown>) {
   return (
     <MemoryRouter>
@@ -111,23 +128,71 @@ describe("the permission request card", () => {
       ok: false,
       error: {
         message: "Nothing was changed: cliproxy's billing changed since this was asked. Ask again.",
-        details: { reason: "terms_changed" },
+        details: { reason: "terms_changed", what: "billing" },
+      },
+    }));
+    const view = render(card(PLACE_CARD));
+
+    fireEvent.click(screen.getByRole("button", { name: /Allow/ }));
+
+    await waitFor(() =>
+      expect(document.querySelector("[data-permission-request-stale]")?.textContent).toBe(
+        "Billing changed since this was asked. Ask again.",
+      ),
+    );
+    expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Not now/ })).toBeTruthy();
+
+    // Review-801 P3-2: drawn again with the same entry (a transcript refresh), the card stays stale.
+    view.rerender(card(PLACE_CARD));
+    expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull();
+    expect(document.querySelector("[data-permission-request-stale]")).not.toBeNull();
+
+    // Not now still answers the request, and the card closes to one line.
+    mocks.request.mockImplementation(async () => ({ ok: true, payload: { request: {} } }));
+    fireEvent.click(screen.getByRole("button", { name: /Not now/ }));
+    await waitFor(() => expect(screen.getByText(/No:/)).toBeTruthy());
+    expect(mocks.request).toHaveBeenLastCalledWith("permission.request.resolve", { id: "req-1", decision: "deny" });
+  });
+
+  // Review-801 P3-1: a card refused because the account no longer serves a use it asked for says so in the runtime's
+  // words, never "Billing changed".
+  it("says what changed in the runtime's words when the refusal is not about billing", async () => {
+    const said = "Nothing was changed: what cliproxy can be used for changed since this was asked. Ask again.";
+    mocks.request.mockImplementation(async () => ({
+      ok: false,
+      error: { message: said, details: { reason: "terms_changed", what: "uses" } },
+    }));
+    render(card(PLACE_CARD));
+
+    fireEvent.click(screen.getByRole("button", { name: /Allow/ }));
+
+    await waitFor(() => expect(document.querySelector("[data-permission-request-stale]")?.textContent).toBe(said));
+    expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull();
+  });
+
+  // Review-801 P2-1: an account-billing card whose setting changed since it was raised drops Allow the same way.
+  it("drops Allow on a stale account-billing card too", async () => {
+    mocks.request.mockImplementation(async () => ({
+      ok: false,
+      error: {
+        message: "Nothing was changed: CLIProxyAPI's billing changed since this was asked. Ask again.",
+        details: { reason: "terms_changed", what: "billing" },
       },
     }));
     render(
       card({
         event: "requested",
         expiresAtMs: Date.now() + WINDOW_MS,
-        question: "Nova asks to use cliproxy for Chat",
+        question: "Nova asks to set how CLIProxyAPI bills from Pay per use to Flat rate",
         change: {
-          kind: "account-place",
+          kind: "account-billing",
+          profileId: "cliproxy:default",
           provider: "cliproxy",
-          label: "cliproxy",
-          routingKind: "chat",
-          routingKinds: ["chat"],
-          phrase: "pay_per_use",
-          costs: [],
-          stayOff: [],
+          label: "CLIProxyAPI",
+          mode: "flat_rate",
+          before: "pay_per_use",
+          digest: "c".repeat(64),
         },
       }),
     );
@@ -140,7 +205,6 @@ describe("the permission request card", () => {
       ),
     );
     expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /Not now/ })).toBeTruthy();
   });
 
   it("reads the answer off the entry after a reload", () => {

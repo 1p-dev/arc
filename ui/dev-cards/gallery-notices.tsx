@@ -52,7 +52,7 @@ const STALE_GATEWAY = {
     ok: false,
     error: {
       message: "Nothing was changed: CLIProxyAPI's billing changed since this was asked. Ask again.",
-      details: { reason: "terms_changed" },
+      details: { reason: "terms_changed", what: "billing" },
     },
   }),
 } as unknown as GatewayClient;

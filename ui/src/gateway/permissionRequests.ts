@@ -107,11 +107,16 @@ export type PermissionRequestSummary = {
 /** The runtime's `details.reason` when a card no longer matches what it would change (registry.ts). */
 export const PERMISSION_REQUEST_STALE = "terms_changed";
 
-/** An Allow refused because what the card shows no longer holds: nothing changed, and the card says to ask again. */
+/**
+ * An Allow refused because what the card shows no longer holds: nothing changed, and the card says to ask again.
+ * `what` is what changed: the account's billing, or what it can be used for (anything else).
+ */
 export class PermissionRequestStaleError extends Error {
-  constructor(message: string) {
+  readonly what: "billing" | "uses";
+  constructor(message: string, what: "billing" | "uses") {
     super(message);
     this.name = "PermissionRequestStaleError";
+    this.what = what;
   }
 }
 
@@ -123,8 +128,10 @@ export async function resolvePermissionRequest(
   const response = await gateway.request("permission.request.resolve", { id, decision });
   if (!response.ok) {
     const message = response.error?.message ?? "Could not answer the request.";
-    const details = (response.error as { details?: { reason?: unknown } } | undefined)?.details;
-    throw details?.reason === PERMISSION_REQUEST_STALE ? new PermissionRequestStaleError(message) : new Error(message);
+    const details = (response.error as { details?: { reason?: unknown; what?: unknown } } | undefined)?.details;
+    throw details?.reason === PERMISSION_REQUEST_STALE
+      ? new PermissionRequestStaleError(message, details.what === "billing" ? "billing" : "uses")
+      : new Error(message);
   }
   return (response.payload as { request: PermissionRequestSummary }).request;
 }

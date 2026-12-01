@@ -289,9 +289,16 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           if (written === "gone") {
             throw new Error(`Nothing was changed: the account ${change.label} is no longer connected.`);
           }
-          if (written === "changed") {
+          if (written === "billing") {
             throw new PermissionRequestStaleError(
               `Nothing was changed: ${change.label}'s billing changed since this was asked. Ask again.`,
+              "billing",
+            );
+          }
+          if (written === "uses") {
+            throw new PermissionRequestStaleError(
+              `Nothing was changed: what ${change.label} can be used for changed since this was asked. Ask again.`,
+              "uses",
             );
           }
           return;

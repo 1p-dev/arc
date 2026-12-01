@@ -52,7 +52,7 @@ export function createPermissionRequestHandlers(): GatewayRequestHandlers {
           errorShape(
             ErrorCodes.INVALID_REQUEST,
             result.reason,
-            result.stale ? { details: { reason: PERMISSION_REQUEST_STALE } } : undefined,
+            result.stale ? { details: { reason: PERMISSION_REQUEST_STALE, what: result.stale } } : undefined,
           ),
         );
         return;

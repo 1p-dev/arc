@@ -21,11 +21,11 @@ async function call(method: string, params: Record<string, unknown>) {
   const responses: Array<{
     ok: boolean;
     payload?: unknown;
-    error?: { message?: string; details?: { reason?: string } };
+    error?: { message?: string; details?: { reason?: string; what?: string } };
   }> = [];
   await handlers[method]?.({
     params,
-    respond: (ok: boolean, payload?: unknown, error?: { message?: string; details?: { reason?: string } }) =>
+    respond: (ok: boolean, payload?: unknown, error?: { message?: string; details?: { reason?: string; what?: string } }) =>
       responses.push({ ok, payload, error }),
     client: { connect: { client: { displayName: "Operator" } } },
     context: {},
@@ -97,10 +97,12 @@ describe("permission.request.*", () => {
   // A-1201: the page tells a stale refusal from any other by its reason, not its words.
   it("marks a refusal whose card no longer holds, and only that one", async () => {
     const record = await raise();
-    apply.mockRejectedValueOnce(new PermissionRequestStaleError("Nothing was changed: billing changed. Ask again."));
+    apply.mockRejectedValueOnce(
+      new PermissionRequestStaleError("Nothing was changed: billing changed. Ask again.", "billing"),
+    );
     const stale = await call("permission.request.resolve", { id: record.id, decision: "approve" });
     expect(stale?.ok).toBe(false);
-    expect(stale?.error?.details?.reason).toBe("terms_changed");
+    expect(stale?.error?.details).toEqual({ reason: "terms_changed", what: "billing" });
 
     apply.mockRejectedValueOnce(new Error("Helper has a custom tool policy."));
     const other = await call("permission.request.resolve", { id: record.id, decision: "approve" });
