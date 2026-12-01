@@ -40,13 +40,13 @@ Run `storage-preflight`. The install needs about 60 MB of disk and 30 to 80 MB o
 From the GitHub releases of `router-for-me/CLIProxyAPI` and `router-for-me/Cli-Proxy-API-Management-Center`:
 - Check each file against this table before unpacking, and stop on a mismatch.
 - The binary goes in `$PLAYER_ONE_TOOLS/bin/`, and the panel in `$PLAYER_ONE_STATE_DIR/services/cliproxyapi/static/`.
-- Set `disable-auto-update-panel: true`.
+- Set `management.disable-auto-update-panel: true`.
 
 *Why: Arc reads this version's management answers field by field, and the panel would otherwise update itself from the internet.*
 
 ## 3. Keys
 
-Generate two items with `oc_vault` `generate` (format: hex, length 48): "CLIProxyAPI client key" and "CLIProxyAPI management key". Write them into the config only inside one `player-one-vault env CLIENT='vault:{id}' MGMT='vault:{id}' sh -c '…'` command that renders the file. Never echo, cat or diff the rendered file. *Why: a key that reaches the chat or a command line is in the transcript and the process table.*
+Generate two items with `oc_vault` `generate` (format: hex, length 48): `cliproxy-client-key` (title "CLIProxyAPI client key") and `cliproxy-management-key` (title "CLIProxyAPI management key"). Write them into the config only inside one `player-one-vault env CLIENT='vault:{id}' MGMT='vault:{id}' sh -c '…'` command that renders the file. Never echo, cat or diff the rendered file. *Why: a key that reaches the chat or a command line is in the transcript and the process table.*
 
 ## 4. The config
 
@@ -56,7 +56,7 @@ Generate two items with `oc_vault` `generate` (format: hex, length 48): "CLIProx
 - `access.api-keys` holding only the client key, never empty;
 - `oauth.auth-dir` under the same folder;
 - `routing.session-affinity: true`;
-- `observability.usage-statistics-enabled: true`, request logging off.
+- `observability.usage.usage-statistics-enabled: true`, request logging off.
 
 *Why: an empty `access.api-keys` lets anyone use every account, and remote management would expose the management API beyond this computer.*
 
