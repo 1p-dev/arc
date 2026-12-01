@@ -4,7 +4,7 @@
  *
  * - A frame that names an app credential is an app's, and nothing else: an unknown or ended credential is refused
  *   outright, never tried as another kind of auth (as a refused local runtime capability is), and so is one sent
- *   beside a token, password, bootstrap token or device token.
+ *   beside a token, password, bootstrap token, device token or instance token.
  * - It must come from a browser page (an `Origin` header), so the origin check runs on it as on the Control UI: the
  *   page that holds the credential connects from the UI's own origin.
  * - The runtime writes the client: id `player-one-app`, mode `app`, the app's title as the display name, and nothing
@@ -37,7 +37,8 @@ export function resolveAppCredentialConnect(params: {
     auth.token !== undefined ||
     auth.password !== undefined ||
     auth.bootstrapToken !== undefined ||
-    auth.deviceToken !== undefined
+    auth.deviceToken !== undefined ||
+    auth.platformToken !== undefined
   ) {
     return { kind: "refused", reason: "not-alone" };
   }

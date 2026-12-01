@@ -68,6 +68,7 @@ async function callDeviceHandler(
   method: keyof typeof deviceHandlers,
   params: Record<string, unknown>,
   connectedDeviceIds: string[] = [],
+  client: unknown = null,
 ) {
   const respond = vi.fn();
   const context = createContext(connectedDeviceIds);
@@ -75,7 +76,7 @@ async function callDeviceHandler(
     params,
     respond: respond as never,
     context: context as never,
-    client: null,
+    client: client as never,
     req: { id: "req-1", type: "req", method },
     isWebchatConnect: () => false,
   });
@@ -136,6 +137,23 @@ describe("device removal and companion renewal keys", () => {
     await callDeviceHandler("device.token.revoke", { deviceId: "never-paired", role: "node" });
 
     expect(mocks.revokeCompanionKeysForDevice).not.toHaveBeenCalled();
+  });
+
+  it("forgets, never revokes, a phone signed in to the platform that removes itself (contract v1.1)", async () => {
+    // Revoking would denylist its platform device here for good; signing out of an instance must not.
+    const phone = {
+      connect: { role: "operator", device: { id: DEVICE_ID } },
+      internal: { platformToken: { subject: "person-1", deviceId: "platform-device-1" } },
+    };
+    const { respond } = await callDeviceHandler("device.pair.remove", { deviceId: DEVICE_ID }, [], phone);
+
+    expect(mocks.removePairedDevice).toHaveBeenCalledWith(DEVICE_ID, undefined, { revoke: false });
+    expect(respond).toHaveBeenCalledWith(true, { deviceId: DEVICE_ID, revoked: false }, undefined);
+
+    // The same phone removing another device removes it as anyone would.
+    mocks.removePairedDevice.mockResolvedValue({ deviceId: "another-device" });
+    await callDeviceHandler("device.pair.remove", { deviceId: "another-device" }, [], phone);
+    expect(mocks.removePairedDevice).toHaveBeenLastCalledWith("another-device", undefined, { revoke: true });
   });
 
   it("still removes the pairing when this process has no auth service", async () => {

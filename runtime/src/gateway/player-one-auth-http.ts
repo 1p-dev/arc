@@ -99,6 +99,12 @@ export type PlayerOneAuthHttpHandlerOptions = {
    * is refused, and sign-out ends the auth server session too.
    */
   oidc?: PlayerOneOidcClient | null;
+  /**
+   * Whether this gateway takes devices signed in to the platform (`gateway.auth.platformDeviceSignIn`,
+   * `platform-device-sign-in.ts`); gateway-status says `signIn.platformToken: false` when it does not. Absent: it
+   * follows `oidc`.
+   */
+  platformDeviceSignIn?: boolean;
 };
 
 type JsonObject = Record<string, unknown>;
@@ -782,6 +788,7 @@ async function handleAuthRoute(params: {
   resolveLoginClient: (req: IncomingMessage) => LoginClient;
   loginThrottle: LoginThrottle;
   oidc: PlayerOneOidcClient | null;
+  platformDeviceSignIn: boolean;
   now: () => Date;
 }): Promise<void> {
   const { route, req, res, service, oidc } = params;
@@ -1136,9 +1143,20 @@ async function handleAuthRoute(params: {
     // (`/connect-device`). A companion reads it before it offers that path, so
     // a phone app on an instance from before phones were taken offers a
     // password alone and not a button the instance would refuse.
+    //
+    // `platformToken` says a phone signed in to the platform can connect here with an instance token
+    // (`platform-token.ts`). This gateway takes one while `gateway.auth.platformDeviceSignIn` lets it (by default
+    // whenever the platform signs people in), but a phone can only get one from a platform that mints it, so it is true
+    // only while the issuer's discovery lists the token-exchange grant, and false while discovery is unavailable. A phone reads it before it sends a token, because a gateway from before
+    // them refuses the unknown field as invalid connect params, and on false it keeps to pairing.
     const deviceCode = { platforms: [...DEVICE_CODE_PLATFORMS] };
     const signIn = oidc
-      ? { methods: ["platform"], platform: await oidc.probe(), deviceCode }
+      ? {
+          methods: ["platform"],
+          platform: await oidc.probe(),
+          platformToken: params.platformDeviceSignIn && (await oidc.offersTokenExchange()), // secret-scan-ok: a boolean
+          deviceCode,
+        }
       : { methods: ["password"], deviceCode };
     sendJson(res, 200, { gatewayReachable, gatewayUrl: service.gatewayUrl, signIn });
     return;
@@ -1562,6 +1580,7 @@ export function createPlayerOneAuthHttpHandler(options: PlayerOneAuthHttpHandler
   const resolveLoginClientFor = options.resolveLoginClient ?? ((req: IncomingMessage) => resolveLoginClient(req));
   const loginThrottle = options.loginThrottle ?? createLoginThrottle();
   const oidc = options.oidc ?? null;
+  const platformDeviceSignIn = options.platformDeviceSignIn ?? oidc !== null;
 
   // Warm-up is terminal once it reaches ready or failed, so /health answers
   // from memory after that. Kubernetes probes this endpoint for the process
@@ -1670,6 +1689,7 @@ export function createPlayerOneAuthHttpHandler(options: PlayerOneAuthHttpHandler
           resolveLoginClient: resolveLoginClientFor,
           loginThrottle,
           oidc,
+          platformDeviceSignIn,
           now,
         });
       }
