@@ -7,7 +7,7 @@ import {
   type TraceStep,
 } from "../canon/displacement.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
-import { orderSubscriptionsFirst } from "../canon/provider-preference.js";
+import { orderSameModelRows } from "../canon/provider-preference.js";
 import { doesReasonStopWalk, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -78,7 +78,7 @@ import {
   normalizeModelRef,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
-  subscriptionAlternativeFor,
+  sameModelRotationFor,
 } from "./model-selection.js";
 import { noModelToRunOnFailure } from "./no-model-failure.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
@@ -849,19 +849,21 @@ function resolveFallbackCandidates(params: {
     addExplicitCandidate({ provider: primary.provider, model: primary.model });
   }
 
-  // No per-token key is tried before a subscription that serves the same model
-  // and that the operator's provider order puts first; the key stays in the
-  // walk after it (canon/provider-preference.ts). The router took the same step
-  // for the route's chain, so this changes only a pin, which no chain carried.
-  return orderSubscriptionsFirst(candidates, {
+  // A picked model is tried on every account row that serves it, in the one
+  // Accounts order, before any other model (T-15b94974f8f3; Frank 1 Dec 13:29):
+  // rows ranked ahead of a candidate go just before it, the rest just after it
+  // (canon/provider-preference.ts). The router takes the same step for the
+  // route's chain, so this changes only a pin, which no chain carried.
+  return orderSameModelRows(candidates, {
     key: (candidate) => modelKey(candidate.provider, candidate.model),
-    subscriptionFor: (candidate) => {
-      const alternative = subscriptionAlternativeFor(
+    rowsFor: (candidate) => {
+      const { ahead, behind } = sameModelRotationFor(
         { provider: candidate.provider, model: candidate.model },
         params.cfg,
         params.judge ? { judge: params.judge } : {},
       );
-      return alternative ? { provider: alternative.provider, model: alternative.model } : undefined;
+      const toCandidate = (ref: { provider: string; model: string }) => ({ provider: ref.provider, model: ref.model });
+      return { ahead: ahead.map(toCandidate), behind: behind.map(toCandidate) };
     },
   });
 }

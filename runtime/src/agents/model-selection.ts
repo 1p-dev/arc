@@ -26,8 +26,12 @@ import { modelKey } from "./model-key.js";
 // Re-exported so the seven existing importers keep their path; the derivation
 // itself lives in the leaf module that the routing store can also afford.
 export { modelKey };
-import { preferredSubscription } from "../canon/provider-preference.js";
+import { compareServingProviders, preferredSubscription } from "../canon/provider-preference.js";
+import { listProfilesForProvider } from "./auth-profiles/profiles.js";
+import { profileRoutabilityOfKind } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { isProfileInCooldown } from "./auth-profiles/usage.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import {
   findNormalizedProviderKey,
@@ -35,7 +39,11 @@ import {
   normalizeProviderId,
   normalizeProviderIdForAuth,
 } from "./provider-id.js";
-import { discoveredRowsServingCanonical } from "./providers/router-feature-carry.js";
+import {
+  discoveredRowsServingCanonical,
+  getDiscoveredModelMetadata,
+  normalizeVerifiedCanonicalRef,
+} from "./providers/router-feature-carry.js";
 import { readProviders } from "./providers/store.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { resolveNeedPickOnAccount, resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
@@ -237,25 +245,175 @@ export type SubscriptionStepFacts = {
   providerOrder?: readonly string[];
 };
 
+/** One account row that serves a picked model, and whether a plan pays for it (canon/provider-preference.ts). */
+export type SameModelRow = { provider: string; id: string; subscription: boolean };
+
 /**
- * The subscription step's answer for one row (canon/provider-preference.ts):
- * the subscription that should serve `ref` instead of the per-token key it
- * names, or undefined. Another connected provider, not switched off, that
- * serves the same model (a curated row of the same id, or a router row whose
- * verified canonical model is this one) and that the operator's provider order
- * puts first, or that the order leaves level while it is plan-billed. The model must not be
- * flagged unavailable or ignored there, and the row must be one the rule lets
- * run by itself for chat: a subscription switched off for chat, or a model the
- * operator blocked on it, is never put ahead of the model asked for (the
- * routing experience; the audit's item 4). Undefined when `ref` is itself
- * plan-billed, or when nothing outranks it.
- *
- * The router takes the step for every chain it answers (`putSubscriptionsFirst`),
- * so Simulate shows it; the walk asks it again for a pin, which no chain
- * carried, and the chat-pin reconciliation moves a pin by it.
- *
- * Cheap when it cannot apply: a model that only one catalogue provider serves
- * returns before any store or credential is read.
+ * The verified canonical model (`<maker>/<id>`) a row serves, or undefined when the row names no model the signed
+ * catalogue knows on the asked provider. A curated row answers by its `inheritsFrom`, else by a sibling curated row's
+ * (a maker without `inheritsFrom`, such as anthropic-vertex, still reaches the router rows the maker's id maps to),
+ * else by itself. A router row answers by the canonical model its discovery verified. A custom or uncurated provider
+ * reusing a curated model id answers nothing (#612): it names a distinct endpoint and never folds.
+ */
+function canonicalModelOfRow(
+  ref: ModelRef,
+): { canonical: string; curated: Array<{ provider: string; id: string }> } | undefined {
+  const current = normalizeProviderId(ref.provider);
+  const byId = curatedBareModelCandidates(ref.model);
+  const asked = byId.find((candidate) => normalizeProviderId(candidate.provider) === current);
+  if (asked) {
+    const canonical =
+      curatedCanonicalRef(asked.provider, asked.id) ??
+      byId.map((candidate) => curatedCanonicalRef(candidate.provider, candidate.id)).find(Boolean) ??
+      `${asked.provider}/${asked.id}`;
+    return { canonical, curated: byId };
+  }
+  const discovered = normalizeVerifiedCanonicalRef(getDiscoveredModelMetadata(ref.provider, ref.model)?.canonicalRef);
+  if (!discovered) {
+    return undefined;
+  }
+  const slash = discovered.indexOf("/");
+  return { canonical: discovered, curated: curatedBareModelCandidates(discovered.slice(slash + 1)) };
+}
+
+/**
+ * The stored accounts of `provider` that could take a turn of `modelId` now: routable for chat for that model (not
+ * one used only when picked) and not resting, cooling or switched off (the canon's one availability verdict). Undefined
+ * when the provider holds no stored account (a keyless or local endpoint), which the row judge alone decides.
+ */
+function usableAccountsOf(
+  store: AuthProfileStore,
+  provider: string,
+  modelId: string,
+  now: number,
+): string[] | undefined {
+  const accounts = listProfilesForProvider(store, provider);
+  if (accounts.length === 0) {
+    return undefined;
+  }
+  return accounts.filter(
+    (profileId) =>
+      profileRoutabilityOfKind({ store, profileId, kind: "chat", modelId })?.routable === true &&
+      !isProfileInCooldown(store, profileId, now),
+  );
+}
+
+/**
+ * Every other account row that serves the model `ref` names, usable now, in the one Accounts order (Frank, 1 Dec 2026
+ * 13:29: "the account's list should just be one, the order there should dictate what happens"; T-15b94974f8f3): the
+ * curated rows of the same model and the router rows whose verified canonical model it is, whichever row the pick
+ * started on. A row counts only when its provider is connected and not switched off, the model is not flagged or
+ * ignored there, the rule lets the row run by itself for chat, and at least one of its accounts could take the turn
+ * now (routable for chat, not resting, cooling or switched off). Whether a plan pays is read over those usable accounts
+ * only, so a Flat-rate account that is out never makes its per-use sibling look like a plan. `current` is how `ref`
+ * itself bills. Undefined when nothing else serves the model.
+ */
+function sameModelServing(
+  ref: ModelRef,
+  cfg: PlayerOneConfig,
+  facts: SubscriptionStepFacts,
+): { current: SameModelRow; rows: SameModelRow[]; order: readonly string[] } | undefined {
+  const model = canonicalModelOfRow(ref);
+  if (!model) {
+    return undefined;
+  }
+  const current = normalizeProviderId(ref.provider);
+  // The same model through a router: router ids differ from the catalogue's (cliproxy/gemini-4-neon-xhigh for
+  // player-one-provider/gemini-4-neon), so a bare-id match never finds them.
+  const routed = discoveredRowsServingCanonical(model.canonical);
+  const others = [...model.curated, ...routed].filter((row) => normalizeProviderId(row.provider) !== current);
+  if (others.length === 0) {
+    return undefined;
+  }
+  // From the auth profile store the runtime already holds, never a file read: this runs on the turn path
+  // (scripts/check-turn-path-whole-reads.mjs) and on every read of a chat's pin.
+  const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  const { ids, disabled } = facts.connectivity ? facts.connectivity() : resolveProviderConnectivity(cfg);
+  const connected = new Set(ids.map((id) => normalizeProviderId(id)));
+  const unavailable = facts.unavailable ?? new Set(readUnavailableModels().map((row) => row.modelKey));
+  const now = Date.now();
+  let judge = facts.judge;
+  const rows: SameModelRow[] = [];
+  const seen = new Set<string>();
+  for (const row of others) {
+    const provider = normalizeProviderId(row.provider);
+    const key = modelKey(row.provider, row.id);
+    if (
+      seen.has(key) ||
+      !connected.has(provider) ||
+      isProviderSwitchedOff(row.provider, disabled, normalizeProviderIdForAuth) ||
+      unavailable.has(key) ||
+      !(judge ??= readChatRowJudge({ store }))({ provider: row.provider, model: row.id }).routable
+    ) {
+      continue;
+    }
+    const usable = usableAccountsOf(store, row.provider, row.id, now);
+    if (usable && usable.length === 0) {
+      continue;
+    }
+    seen.add(key);
+    const billedBy = usable
+      ? { profiles: Object.fromEntries(usable.map((id) => [id, store.profiles[id]])), ownerBilling: store.ownerBilling }
+      : store;
+    // With the row's id: a router or custom connection can be Flat rate for one model only (canon/owner-billing.ts).
+    rows.push({
+      provider: row.provider,
+      id: row.id,
+      subscription: isSubscriptionServedByStore(row.provider, billedBy, row.id),
+    });
+  }
+  if (rows.length === 0) {
+    return undefined;
+  }
+  return {
+    current: {
+      provider: ref.provider,
+      id: ref.model,
+      subscription: isSubscriptionServedByStore(ref.provider, store, ref.model),
+    },
+    rows,
+    order: facts.providerOrder ?? readRoutingTable().providerOrder ?? [],
+  };
+}
+
+/**
+ * The picked model's rotation for one row (T-15b94974f8f3): every other account row that serves the same model and
+ * could take the turn now, split by the one Accounts order (`compareServingProviders`: the order, then a plan breaks a
+ * tie) into the rows ranked ahead of `ref` and the rows after it, each in that order. The walk and the route try
+ * `ahead`, then `ref`, then `behind`, before any other model. Empty when nothing else serves it, or with no config.
+ */
+export function sameModelRotationFor(
+  ref: ModelRef,
+  cfg: PlayerOneConfig | undefined,
+  facts: SubscriptionStepFacts = {},
+): { ahead: ModelRef[]; behind: ModelRef[] } {
+  const none = { ahead: [], behind: [] };
+  if (!cfg) {
+    return none;
+  }
+  try {
+    const serving = sameModelServing(ref, cfg, facts);
+    if (!serving) {
+      return none;
+    }
+    const sorted = serving.rows.toSorted((a, b) => compareServingProviders(a, b, serving.order));
+    const toRef = (row: SameModelRow) => normalizeModelRef(row.provider, row.id);
+    return {
+      ahead: sorted.filter((row) => compareServingProviders(row, serving.current, serving.order) < 0).map(toRef),
+      behind: sorted.filter((row) => compareServingProviders(row, serving.current, serving.order) >= 0).map(toRef),
+    };
+  } catch {
+    // An optimisation of which account serves, never a reason to fail a turn.
+    return none;
+  }
+}
+
+/**
+ * The subscription step's answer for one row (canon/provider-preference.ts), which a chat's pin moves by: the plan
+ * that should serve `ref` instead of the per-token row it names, or undefined. Of the rows `sameModelServing` finds
+ * (curated rows of the same model and router rows of it, each with an account that could take the turn now), the
+ * plan-billed one that the operator's provider order puts first, or that the order leaves level. Undefined when `ref`
+ * is itself plan-billed, or when nothing outranks it.
  */
 export function subscriptionAlternativeFor(
   ref: ModelRef,
@@ -265,58 +423,12 @@ export function subscriptionAlternativeFor(
   if (!cfg) {
     return undefined;
   }
-  const current = normalizeProviderId(ref.provider);
-  const candidates = curatedBareModelCandidates(ref.model);
-  // Only fold from a curated provider's row of this catalog model (for
-  // example openai -> openai-codex). A custom or uncurated provider reusing a
-  // curated model id (for example 1p-provider/claude-sonnet-5-5) names a
-  // distinct endpoint and never folds to a curated subscription.
-  const asked = candidates.find((candidate) => normalizeProviderId(candidate.provider) === current);
-  if (!asked) {
-    return undefined;
-  }
-  // The same model through a router (T-15b94974f8f3): a discovered router row whose verified canonical model is the
-  // asked row's (its `inheritsFrom`, or the maker row itself), such as cliproxy/gemini-4-neon-xhigh for
-  // player-one-provider/gemini-4-neon. Router ids differ from the catalogue's, so a bare-id match never finds them.
-  const canonical = curatedCanonicalRef(asked.provider, asked.id) ?? `${asked.provider}/${asked.id}`;
-  const routed = discoveredRowsServingCanonical(canonical);
-  const others = [...candidates, ...routed].filter((candidate) => normalizeProviderId(candidate.provider) !== current);
-  if (others.length === 0) {
-    return undefined;
-  }
   try {
-    // From the auth profile store the runtime already holds, never a file read:
-    // this runs on the turn path (scripts/check-turn-path-whole-reads.mjs) and
-    // on every read of a chat's pin. A pin already on a subscription, the usual
-    // case, answers here before any provider or routing store is read.
-    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
-    if (isSubscriptionServedByStore(ref.provider, store)) {
+    const serving = sameModelServing(ref, cfg, facts);
+    if (!serving || serving.current.subscription) {
       return undefined;
     }
-    const { ids, disabled } = facts.connectivity ? facts.connectivity() : resolveProviderConnectivity(cfg);
-    const connected = new Set(ids.map((id) => normalizeProviderId(id)));
-    const unavailable = facts.unavailable ?? new Set(readUnavailableModels().map((row) => row.modelKey));
-    // Read only when a candidate gets this far: the switches are a store query.
-    let judge = facts.judge;
-    const reachable = others.filter((candidate) => {
-      const provider = normalizeProviderId(candidate.provider);
-      return (
-        connected.has(provider) &&
-        !isProviderSwitchedOff(candidate.provider, disabled, normalizeProviderIdForAuth) &&
-        !unavailable.has(modelKey(candidate.provider, candidate.id)) &&
-        (judge ??= readChatRowJudge({ store }))({ provider: candidate.provider, model: candidate.id }).routable
-      );
-    });
-    if (reachable.length === 0) {
-      return undefined;
-    }
-    const order = facts.providerOrder ?? readRoutingTable().providerOrder ?? [];
-    const served = reachable.map((candidate) => ({
-      ...candidate,
-      // With the row's id: a router or custom connection can be Flat rate for one model only (canon/owner-billing.ts).
-      subscription: isSubscriptionServedByStore(candidate.provider, store, candidate.id),
-    }));
-    const best = preferredSubscription({ provider: ref.provider, subscription: false }, served, order);
+    const best = preferredSubscription(serving.current, serving.rows, serving.order);
     return best ? normalizeModelRef(best.provider, best.id) : undefined;
   } catch {
     // An optimisation of whose account pays, never a reason to fail a turn.
