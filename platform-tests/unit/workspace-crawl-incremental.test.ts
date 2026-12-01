@@ -108,7 +108,11 @@ describe("kept workspace crawl", () => {
     const beforeSweep = counters();
     await buildWorkspaceFileSearchScope("ws-i");
     // A sweep: one stat per folder (the root, three areas, twelve folders) and per kept file.
-    expect(since(beforeSweep)).toEqual({ folderReads: 0, folderStats: 1 + 3 + FOLDERS, fileStats: FOLDERS * FILES_PER_FOLDER });
+    expect(since(beforeSweep)).toEqual({
+      folderReads: 0,
+      folderStats: 1 + 3 + FOLDERS,
+      fileStats: FOLDERS * FILES_PER_FOLDER,
+    });
   });
 
   it("sees a named new file at once, listing only its folder and stat'ing only that folder's files", async () => {
@@ -185,7 +189,12 @@ describe("kept workspace crawl", () => {
 
     // As the watcher reports it: the new folders, the new file, and the rename's target.
     const scope = await buildWorkspaceFileSearchScope("ws-i", {
-      changedPaths: ["area-0/brand-new", "area-0/brand-new/deep", "area-0/brand-new/deep/inside.md", "area-1/folder-7/note-0.md"],
+      changedPaths: [
+        "area-0/brand-new",
+        "area-0/brand-new/deep",
+        "area-0/brand-new/deep/inside.md",
+        "area-1/folder-7/note-0.md",
+      ],
     });
     expect(scope.files.has("area-0/brand-new/deep/inside.md")).toBe(true);
     expect(summary(scope)).toEqual(summary(await freshScope()));
