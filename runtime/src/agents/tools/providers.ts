@@ -508,7 +508,7 @@ export function createProvidersTool(ctx?: {
           type: "string",
           enum: ["routable", "not_routable"],
           description:
-            "set_place: where to put the account (profileId) for one kind. 'routable' (used automatically): Arc may pick it by itself for the kind and fail over to it; the operator's, except for chat with the notice's grant. 'not_routable' (only when picked): never picked or failed over to for the kind, only when chosen on purpose.",
+            "set_place: 'routable' (used automatically; operator only, except chat with the notice's grant) or 'not_routable' (only when picked).",
         },
         kind: {
           type: "string",
@@ -586,7 +586,7 @@ export function createProvidersTool(ctx?: {
         credentialRef: {
           ...NativeVaultRefSchema,
           description:
-            "discover (optional) / connect (required): native VaultRef of an active, permanent API-key item in the Vault: a secret field's capture, or the `ref` oc_vault search returns for a key already there. Raw strings and legacy vault: tokens are invalid.",
+            "discover (optional) or connect (required): native VaultRef of an active, permanent API-key item in the Vault (see description).",
         },
         projectId: {
           type: "string",

@@ -94,7 +94,7 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
     name: "operator_channel_config",
     label: "Configure Operator Channels",
     description:
-      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and Current-mode routing per level (urgent, normal, low; legacy aliases critical/fyi are still accepted). A channel can have multiple targets (e.g. two Telegram chats). The inbox always records every item; the active mode picks which channels (including the in-app bell) deliver it. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
+      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and Current-mode routing per level (urgent, normal, low). A channel can have multiple targets (e.g. two Telegram chats). The inbox always records every item; the active mode picks which channels (including the in-app bell) deliver it. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
     parameters: OperatorChannelConfigInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as "get" | "set" | "clear" | "test";
