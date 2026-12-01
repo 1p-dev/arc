@@ -99,7 +99,12 @@ export async function runPostCompactionCheckPreTurns(
         session: sessionKey,
         operationId,
         attempt,
-        error: result.promptError instanceof Error ? result.promptError.message : String(result.promptError),
+        error:
+          result.promptError instanceof Error
+            ? result.promptError.message
+            : typeof result.promptError === "string"
+              ? result.promptError
+              : "unknown error",
       });
       return { ranTurns, outcome: "error" };
     }
