@@ -847,7 +847,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       if (!c || typeof c !== "object") {
         continue;
       }
-      if (isRouterDerivedProfile(c)) {
+      if (isRouterDerivedProfile(store.profiles, profileId)) {
         derivedProfiles[profileId] = c;
       }
       const provider = typeof c.provider === "string" ? c.provider.trim().toLowerCase() : "";

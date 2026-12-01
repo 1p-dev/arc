@@ -116,7 +116,7 @@ export function createAccountWalk(
   // booked (usage, cooldowns) to one account behind the router that may not have served it.
   const tried = new Set<string>(
     Object.keys(store.profiles).filter(
-      (id) => (keysOnly && store.profiles[id]?.type !== "api_key") || isRouterDerivedProfile(store.profiles[id]),
+      (id) => (keysOnly && store.profiles[id]?.type !== "api_key") || isRouterDerivedProfile(store.profiles, id),
     ),
   );
   let handedOut = 0;
