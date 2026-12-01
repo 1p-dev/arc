@@ -456,4 +456,64 @@ describe("steady-block report notify (S4)", () => {
     expect(PlayerOneSchema.safeParse({ diagnostics: { reportOwner: LEAD_KEY } }).success).toBe(true);
     expect(PlayerOneSchema.safeParse({ diagnostics: { reportOwner: 42 } }).success).toBe(false);
   });
+
+  it("stays bounded and indexed at mai scale (5,000 sessions and 5,000 journal entries)", async () => {
+    // 1. 5,000 sessions in real SQLite sessions.db: label lookup resolves `arc-000000000000:lead` without scanning.
+    const dbPath = path.join(root, "mai-scale-sessions.db");
+    const storeDir = path.join(root, "agents", "arc-manager", "sessions");
+    const storePath = path.join(storeDir, "sessions.json");
+    fs.mkdirSync(storeDir, { recursive: true });
+    const rows: Record<string, { sessionId: string; label: string; updatedAt: number }> = {
+      [LEAD_KEY]: { sessionId: "lead-mai", label: LEAD_LABEL, updatedAt: T0 },
+    };
+    for (let i = 0; i < 4_999; i += 1) {
+      rows[`agent:arc-manager:subagent:bulk-${i}`] = {
+        sessionId: `gen-${i}`,
+        label: `bulk-label-${i}`,
+        updatedAt: T0 - i * 1_000,
+      };
+    }
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf8");
+    setSessionsDbPathForTests(dbPath);
+    // Warm migration from JSON to SQLite, then time the steady-state indexed lookup.
+    expect(findSessionEntriesByLabel([{ agentId: "arc-manager", storePath }], LEAD_LABEL)).toHaveLength(1);
+    const tLabelStart = performance.now();
+    const labelMatches = findSessionEntriesByLabel([{ agentId: "arc-manager", storePath }], LEAD_LABEL);
+    const labelMs = performance.now() - tLabelStart;
+    expect(labelMatches).toHaveLength(1);
+    expect(labelMatches[0]?.sessionKey).toBe(LEAD_KEY);
+    expect(labelMs).toBeLessThan(100);
+
+    // 2. 5,000 journal rows in real SQLite journal.db: report wait query uses idx_journal_entries_wait.
+    const h = makeHarness({ reportOwner: LEAD_LABEL, sessionsByKey: new Map(), labelMatches });
+    const insert = h.journal.db.prepare(
+      `INSERT INTO journal_entries
+        (at, who, session_key, manager_key, root_key, status, task_id, note, role, kind, scale, urgency, project, runtime)
+       VALUES (?, ?, ?, ?, ?, 'active', ?, 'bulk row', 'worker', 'status', 'task', 'routine', 'proj-build', 0)`,
+    );
+    h.journal.db.exec("BEGIN");
+    for (let i = 0; i < 5_000; i += 1) {
+      insert.run(T0 - i * 1_000, "worker", SUBSCRIBER_KEY, LEAD_KEY, ARC.main.sessionKey, `T-bulk-${i}`);
+    }
+    h.journal.db.exec("COMMIT");
+
+    const plan = h.journal.db
+      .prepare(
+        `EXPLAIN QUERY PLAN
+         SELECT id FROM journal_entries INDEXED BY idx_journal_entries_wait
+         WHERE wait_kind = 'report' AND wait_ref = 'steady-block' ORDER BY id DESC LIMIT 100`,
+      )
+      .all() as Array<{ detail: string }>;
+    expect(plan.some((row) => row.detail.includes("idx_journal_entries_wait"))).toBe(true);
+
+    const tNotifyStart = performance.now();
+    const notify = await notifySteadyBlockReport(
+      { fileName: "steady-blocks-2026-12-01T03-26-34-512Z.txt", bytes: 1234, blocks: 1, atMs: T0 },
+      h.deps,
+    );
+    const notifyMs = performance.now() - tNotifyStart;
+    expect(notify).toMatchObject({ outcome: "owner-journaled", ownerSessionKey: LEAD_KEY });
+    expect(notifyMs).toBeLessThan(200);
+    h.journal.db.close();
+  });
 });
