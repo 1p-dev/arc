@@ -6,6 +6,8 @@ import { OPEN_WAIT_MAX_AGE_MS, OPEN_WAIT_SCAN, REPORT_WAIT_MS } from "../agents/
 import type { SessionEndRow } from "../agents/session-end-notice.js";
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import { findSessionEntriesByLabel } from "../config/sessions/store.js";
 import { PlayerOneSchema } from "../config/zod-schema.js";
 import {
   resetCpuProfileCaptureForTests,
@@ -22,6 +24,7 @@ import {
 import { ARC, arcServiceDeps, memoryJournal } from "../journal/journal.test-helpers.js";
 import { markOpenWaitsEscalated, markOpenWaitsTold, readOpenWaitMarks, readOpenWaits } from "../journal/open-waits.js";
 import { appendJournalEntry, queryJournal } from "../journal/service.js";
+import { findOpenWaitSubscribers } from "../journal/wait-subscribers.js";
 import { inWriteTransaction } from "../journal/write-entry.js";
 import { checkOpenWaitsAtRunEnd, type OpenWaitCheckDeps } from "./open-wait-check.js";
 import {
@@ -33,13 +36,14 @@ import {
   sanitizeReportFileName,
   steadyBlockFallbackTaskId,
   type OwnerLookupMatch,
-  type ReportWakeWaitersParams,
   type SteadyBlockReportNotifyDeps,
 } from "./steady-block-report-notify.js";
+import { wakeWaiters, type WakeWaitersDeps } from "./wait-wakes.js";
 
 /**
- * Open work surfaces slice S4: steady-block recorder report waking,
- * `diagnostics.reportOwner` fallback, privacy invariants and 24 h report-wait
+ * Open work surfaces slice S4: steady-block recorder report waking through S3's
+ * real `wakeWaiters`, `diagnostics.reportOwner` fallback (key and label via
+ * indexed `sessions.db` lookup), privacy invariants and 24 h report-wait
  * staleness.
  */
 
@@ -62,6 +66,8 @@ describe("steady-block report notify (S4)", () => {
   });
 
   afterEach(() => {
+    closeSessionsDb();
+    setSessionsDbPathForTests(null);
     resetSteadyBlockProfilerForTests();
     resetCpuProfileCaptureForTests();
     fs.rmSync(root, { recursive: true, force: true });
@@ -72,25 +78,34 @@ describe("steady-block report notify (S4)", () => {
     labelMatches?: OwnerLookupMatch[];
     trashedKeys?: ReadonlySet<string>;
     sessionsByKey?: ReadonlyMap<string, { sessionId: string; updatedAt: number }>;
-    wakeResult?: { matched: number; woken: number };
+    liveSessions?: ReadonlySet<string>;
     nowMs?: number;
   }) {
     const journal = memoryJournal();
     let nowMs = options?.nowMs ?? T0;
     const serviceDeps = arcServiceDeps(journal.store, () => nowMs);
-    const wakes: ReportWakeWaitersParams[] = [];
+    const delivered: DeliverSessionInputParams[] = [];
     const trashed = options?.trashedKeys ?? new Set<string>();
     const sessionsByKey =
-      options?.sessionsByKey ?? new Map<string, { sessionId: string; updatedAt: number }>([
+      options?.sessionsByKey ??
+      new Map<string, { sessionId: string; updatedAt: number }>([
         [LEAD_KEY, { sessionId: "lead-gen-1", updatedAt: T0 }],
       ]);
+    const liveSessions = options?.liveSessions ?? new Set<string>([LEAD_KEY, SUBSCRIBER_KEY]);
     const labelMatches = options?.labelMatches ?? [];
 
-    const deps: SteadyBlockReportNotifyDeps = {
-      wakeWaiters: async (params) => {
-        wakes.push(params);
-        return options?.wakeResult ?? { matched: 0, woken: 0 };
+    const wakeDeps: WakeWaitersDeps = {
+      now: () => nowMs,
+      canonicalSessionKey: (key) => key,
+      findSubscribers: (params) => findOpenWaitSubscribers(journal.db, params),
+      isSessionLive: (key) => liveSessions.has(key) && !trashed.has(key),
+      deliver: async (params) => {
+        delivered.push(params);
       },
+    };
+
+    const deps: SteadyBlockReportNotifyDeps = {
+      wakeWaiters: (params) => wakeWaiters(params, wakeDeps),
       readConfig: () =>
         (options?.reportOwner !== undefined
           ? { diagnostics: { reportOwner: options.reportOwner } }
@@ -108,18 +123,35 @@ describe("steady-block report notify (S4)", () => {
       journal,
       serviceDeps,
       deps,
-      wakes,
+      delivered,
       setNow: (ms: number) => {
         nowMs = ms;
       },
     };
   }
 
-  it("wakes subscribers from writeReport with file name, size and block count only -- never a path segment or frame", async () => {
-    const h = makeHarness({
-      reportOwner: LEAD_KEY,
-      wakeResult: { matched: 1, woken: 1 },
-    });
+  it("wakes an open report:steady-block subscriber from writeReport via real wakeWaiters with name, size and count only", async () => {
+    const h = makeHarness({ reportOwner: LEAD_KEY, nowMs: T0 });
+    const waitEntry = await appendJournalEntry(
+      {
+        sessionKey: SUBSCRIBER_KEY,
+        idemKey: null,
+        raw: {
+          kind: "status",
+          scale: "task",
+          urgency: "routine",
+          status: "waiting",
+          taskId: "T-wait-steady",
+          headline: "Standing by for steady-block report",
+          note: "Subscribed to steady-block report.",
+          waitsOn: { kind: "report", ref: STEADY_BLOCK_REPORT_REF },
+        },
+      },
+      h.serviceDeps,
+    );
+    expect(waitEntry.ok).toBe(true);
+    const waitEntryId = waitEntry.ok ? waitEntry.id : -1;
+
     let resolveDone!: () => void;
     const notifyDone = new Promise<void>((resolve) => {
       resolveDone = resolve;
@@ -138,36 +170,42 @@ describe("steady-block report notify (S4)", () => {
     expect(stopCpuProfileCapture(running?.id ?? "").ok).toBe(true);
     await notifyDone;
 
-    expect(h.wakes).toHaveLength(1);
-    const wake = h.wakes[0];
-    expect(wake.kind).toBe("report");
-    expect(wake.ref).toBe(STEADY_BLOCK_REPORT_REF);
-
     const reports = fs.readdirSync(dir).filter((name) => name.startsWith("steady-blocks-"));
     expect(reports).toHaveLength(1);
     const fileName = reports[0];
     const bytes = fs.statSync(path.join(dir, fileName)).size;
 
+    // Delivered through S3's real wakeWaiters as a `wait-ended` turn.
+    expect(h.delivered).toHaveLength(1);
+    const wake = h.delivered[0];
+    expect(wake.sessionKey).toBe(SUBSCRIBER_KEY);
+    expect(wake.idempotencyKey).toBe(`wait-ended:${waitEntryId}`);
+    expect(wake.input.type).toBe("wait-ended");
+
     // Carries file name, byte size and block count only.
-    expect(wake.text).toContain(fileName);
-    expect(wake.text).toContain(`${bytes} bytes`);
-    expect(wake.text).toContain("1 block(s)");
-    expect(wake.data).toEqual({
+    expect(wake.input.text).toContain(fileName);
+    expect(wake.input.text).toContain(`${bytes} bytes`);
+    expect(wake.input.text).toContain("1 block(s)");
+    expect(wake.input.data).toMatchObject({
       report: "steady-block",
       fileName,
       bytes,
       blocks: 1,
+      waitKind: "report",
+      waitRef: "steady-block",
+      entryId: waitEntryId,
+      taskId: "T-wait-steady",
     });
 
-    // Privacy invariant: no path segment beyond the file name and no frame label anywhere in wake text or data.
-    expect(wake.text).not.toMatch(FRAME_OR_PATH_PATTERN);
-    expect(wake.text).not.toContain(root);
-    expect(JSON.stringify(wake.data)).not.toMatch(FRAME_OR_PATH_PATTERN);
-    expect(JSON.stringify(wake.data)).not.toContain(root);
+    // Privacy invariant: no path segment beyond the file name and no frame label anywhere in delivered text or data.
+    expect(wake.input.text).not.toMatch(FRAME_OR_PATH_PATTERN);
+    expect(wake.input.text).not.toContain(root);
+    expect(JSON.stringify(wake.input.data)).not.toMatch(FRAME_OR_PATH_PATTERN);
+    expect(JSON.stringify(wake.input.data)).not.toContain(root);
 
-    // Subscriber matched: fallback owner journal entry must NOT be written even though diagnostics.reportOwner is set.
+    // Subscriber matched: NO fallback owner journal entry was written even though diagnostics.reportOwner is set.
     const rows = h.journal.db.prepare("SELECT COUNT(*) AS n FROM journal_entries").get() as { n: number };
-    expect(rows.n).toBe(0);
+    expect(rows.n).toBe(1);
     h.journal.db.close();
   });
 
@@ -186,7 +224,7 @@ describe("steady-block report notify (S4)", () => {
   });
 
   it("with no subscriber and diagnostics.reportOwner set by session key, writes one visible waiting entry as the owner", async () => {
-    const h = makeHarness({ reportOwner: LEAD_KEY, wakeResult: { matched: 0, woken: 0 } });
+    const h = makeHarness({ reportOwner: LEAD_KEY });
     const result = await notifySteadyBlockReport(
       { fileName: "steady-blocks-2026-12-01T03-26-34-512Z.txt", bytes: 2048, blocks: 2, atMs: T0 },
       h.deps,
@@ -202,10 +240,7 @@ describe("steady-block report notify (S4)", () => {
     });
 
     // Visible row (runtime = false), waiting status, waitsOn unset, privacy-clean note.
-    const page = queryJournal(
-      { readerSessionKey: LEAD_KEY, raw: { scope: "branch" }, maxBytes: 16_000 },
-      h.serviceDeps,
-    );
+    const page = queryJournal({ readerSessionKey: LEAD_KEY, raw: { scope: "branch" }, maxBytes: 16_000 }, h.serviceDeps);
     expect(page.ok).toBe(true);
     if (page.ok) {
       expect(page.page.entries).toHaveLength(1);
@@ -264,13 +299,28 @@ describe("steady-block report notify (S4)", () => {
     h.journal.db.close();
   });
 
-  it("resolves diagnostics.reportOwner by label (e.g. arc-000000000000:lead) and ignores trashed or ambiguous owners", async () => {
+  it("resolves diagnostics.reportOwner by label through real indexed sessions.db lookup (arc-000000000000:lead) and ignores trashed or ambiguous owners", async () => {
+    const dbPath = path.join(root, "sessions.db");
+    const storeDir = path.join(root, "agents", "arc-manager", "sessions");
+    const storePath = path.join(storeDir, "sessions.json");
+    fs.mkdirSync(storeDir, { recursive: true });
+    fs.writeFileSync(
+      storePath,
+      JSON.stringify({
+        [LEAD_KEY]: { sessionId: "lead-gen-2", label: LEAD_LABEL, updatedAt: T0 },
+        "agent:arc-manager:subagent:other": { sessionId: "other-gen", label: "other-label", updatedAt: T0 },
+      }),
+      "utf8",
+    );
+    setSessionsDbPathForTests(dbPath);
+
+    const realLabelMatches = findSessionEntriesByLabel([{ agentId: "arc-manager", storePath }], LEAD_LABEL);
+    expect(realLabelMatches).toHaveLength(1);
+
     const h = makeHarness({
       reportOwner: LEAD_LABEL,
       sessionsByKey: new Map(),
-      labelMatches: [
-        { agentId: "arc-manager", sessionKey: LEAD_KEY, entry: { sessionId: "lead-gen-2", updatedAt: T0 } },
-      ],
+      labelMatches: realLabelMatches,
     });
     const result = await notifySteadyBlockReport(
       { fileName: "steady-blocks-2026-12-01T03-26-34-512Z.txt", bytes: 512, blocks: 1, atMs: T0 },
@@ -286,9 +336,7 @@ describe("steady-block report notify (S4)", () => {
     expect(
       resolveReportOwnerSessionKey(LEAD_LABEL, {} as PlayerOneConfig, {
         loadSessionByKey: (sessionKey) => ({ canonicalKey: sessionKey }),
-        findSessionsByLabel: () => [
-          { agentId: "arc-manager", sessionKey: LEAD_KEY, entry: { sessionId: "lead-gen-2", updatedAt: T0 } },
-        ],
+        findSessionsByLabel: () => realLabelMatches,
         isTrashed: (key) => key === LEAD_KEY,
       }),
     ).toBeNull();
@@ -309,7 +357,7 @@ describe("steady-block report notify (S4)", () => {
   });
 
   it("with neither subscriber nor diagnostics.reportOwner, writes no journal entry (log only, as today)", async () => {
-    const h = makeHarness({ reportOwner: undefined, wakeResult: { matched: 0, woken: 0 } });
+    const h = makeHarness({ reportOwner: undefined });
     const result = await notifySteadyBlockReport(
       { fileName: "steady-blocks-2026-12-01T03-26-34-512Z.txt", bytes: 1024, blocks: 1, atMs: T0 },
       h.deps,
@@ -325,8 +373,8 @@ describe("steady-block report notify (S4)", () => {
     h.journal.db.close();
   });
 
-  it("treats a report wait older than 24 h as dead in S2's run-end check, and alive before 24 h", async () => {
-    const h = makeHarness({ nowMs: T0 });
+  it("treats a report wait older than 24 h as dead in S2's run-end check and skips waking it, falling back to reportOwner", async () => {
+    const h = makeHarness({ reportOwner: LEAD_KEY, nowMs: T0 });
     const written = await appendJournalEntry(
       {
         sessionKey: SUBSCRIBER_KEY,
@@ -381,12 +429,25 @@ describe("steady-block report notify (S4)", () => {
     expect(before24h.tell).toEqual([]);
     expect(delivered).toHaveLength(0);
 
-    // At 24 h: treated as dead ("stale"), S2 turns it back to the subscriber.
-    const at24h = await checkAt(T0 + REPORT_WAIT_MS);
+    // At 24 h: treated as dead ("stale") by S2, and skipped by wakeWaiters so owner fallback triggers.
+    const at24hMs = T0 + REPORT_WAIT_MS;
+    const at24h = await checkAt(at24hMs);
     expect(at24h.tell.map((w) => w.taskId)).toEqual(["T-wait-report"]);
     expect(at24h.tell[0]?.liveness).toEqual({ alive: false, why: "stale" });
     expect(delivered).toHaveLength(1);
     expect(delivered[0]?.input.text).toContain("has not come in a day");
+
+    h.setNow(at24hMs);
+    const notify = await notifySteadyBlockReport(
+      { fileName: "steady-blocks-2026-12-02T03-26-34-512Z.txt", bytes: 900, blocks: 1, atMs: at24hMs },
+      h.deps,
+    );
+    expect(h.delivered).toHaveLength(0);
+    expect(notify).toMatchObject({
+      outcome: "owner-journaled",
+      ownerSessionKey: LEAD_KEY,
+      taskId: "diagnostics:steady-block:2026-12-02",
+    });
     h.journal.db.close();
   });
 

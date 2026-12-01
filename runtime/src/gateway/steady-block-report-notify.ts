@@ -2,13 +2,13 @@ import path from "node:path";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { findSessionEntriesByLabel, type SessionEntry } from "../config/sessions.js";
 import type { SteadyReportNotice } from "../infra/steady-block-profiler.js";
-import type { JournalWaitKind } from "../journal/fields.js";
 import { appendJournalEntry, type JournalAppendResult } from "../journal/service.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import { resolveGatewaySessionStoreTargets } from "./session-utils.js";
 import { canonicalizeSessionKeyForAgent, loadSessionEntry } from "./session-utils.lookup.js";
+import { wakeWaiters, type WakeWaitersParams, type WakeWaitersResult } from "./wait-wakes.js";
 
 /**
  * Gateway-side handler called after `infra/steady-block-profiler.ts` writes a
@@ -30,19 +30,6 @@ import { canonicalizeSessionKeyForAgent, loadSessionEntry } from "./session-util
 export const STEADY_BLOCK_REPORT_REF = "steady-block" as const;
 
 export const STEADY_BLOCK_REPORT_HEADLINE = "Steady-block diagnostic report ready";
-
-/** Exact `wakeWaiters` contract agreed with slice S3 (`gateway/wait-wakes.ts`). */
-export type ReportWakeWaitersParams = {
-  kind: JournalWaitKind;
-  ref: string;
-  text: string;
-  data?: Record<string, unknown>;
-  project?: string | null;
-  excludeSessionKey?: string;
-  maxAgeMs?: number;
-};
-
-export type ReportWakeWaitersResult = { matched: number; woken: number };
 
 export type SteadyBlockReportNotifyResult =
   | {
@@ -76,7 +63,7 @@ export type OwnerLookupMatch = {
 };
 
 export type SteadyBlockReportNotifyDeps = {
-  wakeWaiters: (params: ReportWakeWaitersParams) => Promise<ReportWakeWaitersResult>;
+  wakeWaiters: (params: WakeWaitersParams) => Promise<WakeWaitersResult>;
   readConfig: () => PlayerOneConfig;
   loadSessionByKey: (sessionKey: string) => {
     canonicalKey: string;
@@ -174,8 +161,7 @@ export function resolveReportOwnerSessionKey(
 
 export function defaultSteadyBlockReportNotifyDeps(): SteadyBlockReportNotifyDeps {
   return {
-    // Replaced with S3's `wakeWaiters` (`./wait-wakes.js`) once stacked onto `arc/ows-s3-wait-wakes`.
-    wakeWaiters: async () => ({ matched: 0, woken: 0 }),
+    wakeWaiters: (params) => wakeWaiters(params),
     readConfig: loadConfig,
     loadSessionByKey: (sessionKey) => {
       const loaded = loadSessionEntry(sessionKey);
