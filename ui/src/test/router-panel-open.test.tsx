@@ -57,16 +57,46 @@ describe("RouterPanelOpen (/admin/routers/:instanceId)", () => {
     expect(h.request.mock.calls).toEqual([["routers.panel.signin", { instanceId: "cliproxy" }]]);
   });
 
-  it("shows an error when the gateway refuses sign-in (e.g. isolated origin unset)", async () => {
-    h.request.mockResolvedValue({
-      ok: false,
-      error: { code: "UNAVAILABLE", message: "Set PLAYER_ONE_ROUTER_URL to open the router panel." },
-    });
+  it("offers the router's own management page in one plain line when the built-in panel is off", async () => {
+    h.request.mockImplementation(async (method: string) =>
+      method === "routers.panel.signin"
+        ? { ok: false, error: { code: "UNAVAILABLE", message: "Set PLAYER_ONE_ROUTER_URL to open the router panel." } }
+        : {
+            ok: true,
+            payload: {
+              instanceId: "cliproxy",
+              supported: true,
+              ready: false,
+              reason: "router_origin_not_configured",
+              links: {
+                management: "https://providers.1p.dev/management.html",
+                priorityList: "https://providers.1p.dev/management.html#/routing",
+              },
+            },
+          },
+    );
+
+    open("cliproxy");
+
+    const link = await screen.findByRole("link", { name: /Open management/i });
+    expect(link).toHaveAttribute("href", "https://providers.1p.dev/management.html");
+    expect(screen.getByText("This opens the router's own management page.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/PLAYER_ONE_|unavailable/i);
+    expect(h.replace).not.toHaveBeenCalled();
+  });
+
+  it("shows the gateway's error when sign-in is refused for another reason", async () => {
+    h.request.mockImplementation(async (method: string) =>
+      method === "routers.panel.signin"
+        ? { ok: false, error: { code: "UNAVAILABLE", message: "Vault is locked." } }
+        : { ok: true, payload: { instanceId: "cliproxy", supported: true, ready: false, reason: "vault_unavailable" } },
+    );
 
     open("cliproxy");
 
     expect(await screen.findByText("Router management panel unavailable")).toBeInTheDocument();
-    expect(screen.getByText(/PLAYER_ONE_ROUTER_URL/)).toBeInTheDocument();
+    expect(screen.getByText("Vault is locked.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open management/i })).not.toBeInTheDocument();
     expect(h.replace).not.toHaveBeenCalled();
   });
 
