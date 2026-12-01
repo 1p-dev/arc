@@ -2,7 +2,17 @@ import { mkdirSync, readFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
+import {
+  ASSET_ORIGIN_SHELL_URI,
+  ASSET_SOURCES_VAR,
+  generate,
+  MISSING_FILE_URI,
+  SPA_SHELL_URI,
+  TENANT_ANCESTORS_VAR,
+  UI_FALLBACK_VAR,
+  UI_SHELL_VAR,
+  UNKNOWN_ROUTE_URI,
+} from "../../runtime/scripts/generate-ui-nginx-policy.js";
 import {
   buildControlUiCspHeader,
   buildWasmWorkerCspHeader,
@@ -17,17 +27,6 @@ import {
   KNOWN_UI_ROUTE_PREFIXES,
 } from "../../runtime/src/gateway/control-ui-routing.js";
 import { SIDEKICK_EXTENSION_ORIGINS } from "../../runtime/src/gateway/sidekick-extension-origins.js";
-import {
-  ASSET_ORIGIN_SHELL_URI,
-  ASSET_SOURCES_VAR,
-  generate,
-  MISSING_FILE_URI,
-  SPA_SHELL_URI,
-  TENANT_ANCESTORS_VAR,
-  UI_FALLBACK_VAR,
-  UI_SHELL_VAR,
-  UNKNOWN_ROUTE_URI,
-} from "../../runtime/scripts/generate-ui-nginx-policy.js";
 
 /**
  * The UI image's security headers.
@@ -261,7 +260,11 @@ describe("the generated policy is the one the gateway sends", () => {
     for (const uri of ["/", "/admin", "/chat", "/assets/index-abc123.js"]) {
       expect(headersFor(uri), uri).toEqual({ csp: LOCKED_CSP, xfo: "DENY" });
     }
-    for (const uri of ["/sidekick?presentation=sidebar", "/chat?presentation=compact", "/sidekick/view?presentation=viewer"]) {
+    for (const uri of [
+      "/sidekick?presentation=sidebar",
+      "/chat?presentation=compact",
+      "/sidekick/view?presentation=viewer",
+    ]) {
       expect(headersFor(uri), uri).toEqual({ csp: SIDEKICK_CSP, xfo: undefined });
     }
   });
@@ -322,13 +325,10 @@ describe("the generated route map and the gateway's route rule agree", () => {
     "/sidekick/view?presentation=viewer&kind=image",
     "/sidekick/main?presentation=viewer",
     "/sidekick/view?presentation=sidebar",
-    // The old base an Easy Rider build still loads (ruling 45).
+    // Retired Easy Rider routes must no longer be framed.
     "/rider?presentation=sidebar&surface=rider-browser",
     "/rider/main/1f2e?presentation=sidebar&surface=rider-desktop&os=macOS",
     "/rider/view?presentation=viewer&kind=image",
-    "/rider/main?presentation=compact",
-    "/rider/viewer?presentation=viewer",
-    "/rider/%2e%2e/admin?presentation=sidebar",
     // The flag is a whole parameter, wherever it sits in the query.
     "/chat/main?surface=sidekick-browser&presentation=compact",
     "/chat/main?xpresentation=compact",
@@ -471,7 +471,6 @@ describe("a path nothing resolves is told apart from a page (#9)", () => {
       "/chat/agent/main/email/default/direct/jane%40files.zip",
       "/chat/agent/main/email/default/direct/jane%40studio.mov",
       "/sidekick/main/key/agent/main/email/default/direct/jane%40clinic.md",
-      "/rider/main/key/agent/main/email/default/direct/jane%40clinic.md",
     ]) {
       expect(nginxFallback(raw), raw).toBe(SPA_SHELL_URI);
       expect(gatewayFallback(raw), raw).toBe(SPA_SHELL_URI);
@@ -575,7 +574,9 @@ describe("the image is wired to use it", () => {
     // bundles it before node sees it, so the UI's type graph is untouched.
     expect(DOCKERFILE).toContain("AS policy-generator");
     expect(DOCKERFILE).toContain("COPY runtime/scripts/generate-ui-nginx-policy.ts ./scripts/");
-    expect(DOCKERFILE).toContain("COPY --from=policy-generator /out/policy-maps.conf /etc/nginx/player-one/policy-maps.conf");
+    expect(DOCKERFILE).toContain(
+      "COPY --from=policy-generator /out/policy-maps.conf /etc/nginx/player-one/policy-maps.conf",
+    );
     expect(DOCKERFILE).toContain(
       "COPY --from=policy-generator /out/policy-headers.conf /etc/nginx/player-one/policy-headers.conf",
     );
@@ -592,8 +593,6 @@ describe("the image is wired to use it", () => {
     for (const mod of ["control-ui-csp", "control-ui-routing", "control-ui-http-utils", "sidekick-extension-origins"]) {
       expect(DOCKERFILE).toContain(`COPY runtime/src/gateway/${mod}.ts ./src/gateway/`);
     }
-    // control-ui-routing frames the panel's old base too, named in the canon.
-    expect(DOCKERFILE).toContain("COPY runtime/src/canon/legacy-names.ts ./src/canon/");
     // The chart's drop-in directory has to exist, or nginx's include glob has
     // nothing to match and a chart mount lands somewhere nginx never reads.
     expect(DOCKERFILE).toContain("RUN mkdir -p /etc/nginx/player-one/extra.d");

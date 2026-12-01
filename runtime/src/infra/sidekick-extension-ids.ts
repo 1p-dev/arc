@@ -35,10 +35,6 @@ export const SIDEKICK_EXTENSION_IDS: readonly string[] = [
   // created on 2026-10-26. It arrives here before the listing goes live,
   // which is the whole reason this array exists.
   "ecdpgfpopkcokiccodcgangjmopnppnp",
-  // The earlier publisher's store item, created on 2026-09-20. Kept only so
-  // a copy already installed from it keeps its panel until its people move to
-  // the Generation One item (rename ruling 47); remove it then.
-  "flnabefpklgfgenlnjgkibgiieliholn",
 ];
 
 /** The same extensions as origins, which is how both sides compare them. */
