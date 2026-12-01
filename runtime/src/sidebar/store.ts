@@ -424,12 +424,7 @@ function readPrefetchedFolderPages(
         WHERE pageRank <= ?
      ORDER BY folderOrdinal ASC, pageRank ASC`,
     )
-    .all(
-      ...folderCteValues(options),
-      JSON.stringify(requestedFolders),
-      ...query.values,
-      limit + 1,
-    ) as Array<
+    .all(...folderCteValues(options), JSON.stringify(requestedFolders), ...query.values, limit + 1) as Array<
     SidebarChatDbRow & {
       folderId: string;
       folderOrdinal: number;

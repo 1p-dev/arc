@@ -105,7 +105,9 @@ function readsEveryChat(plan: string[]): boolean {
   const chatLines = plan.filter((detail) => /^(SCAN|SEARCH) (chat|source_chat|session_index)\b/.test(detail));
   const bareScan = chatLines.some((detail) => detail.startsWith("SCAN") && !/USING (COVERING )?INDEX/.test(detail));
   const sorted = plan.some((detail) => /USE TEMP B-TREE FOR ORDER BY/.test(detail));
-  const notByKey = chatLines.some((detail) => !/USING INDEX sqlite_autoindex_session_index_1 \(sessionKey=\?\)/.test(detail));
+  const notByKey = chatLines.some(
+    (detail) => !/USING INDEX sqlite_autoindex_session_index_1 \(sessionKey=\?\)/.test(detail),
+  );
   return bareScan || (sorted && notByKey);
 }
 
@@ -116,9 +118,29 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
   ];
 
   it.each([
-    ["one Project, as the UI sends it", { projectId: DEFAULT_PROJECT_ID, folder: null, includeFolderStats: true, prefetchFolders: folderRefs }],
-    ["All projects with every Project's folders", { projectId: DEFAULT_PROJECT_ID, folder: null, allProjects: true, allProjectFolders: true, includeFolderStats: true, prefetchFolders: folderRefs }],
-    ["one folder's next page", { projectId: DEFAULT_PROJECT_ID, folder: folderRefs[0], cursor: { sortAt: "2026-10-31T00:00:00.000Z", sessionKey: "agent:main:aa:chat-00010" } }],
+    [
+      "one Project, as the UI sends it",
+      { projectId: DEFAULT_PROJECT_ID, folder: null, includeFolderStats: true, prefetchFolders: folderRefs },
+    ],
+    [
+      "All projects with every Project's folders",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        allProjects: true,
+        allProjectFolders: true,
+        includeFolderStats: true,
+        prefetchFolders: folderRefs,
+      },
+    ],
+    [
+      "one folder's next page",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: folderRefs[0],
+        cursor: { sortAt: "2026-10-31T00:00:00.000Z", sessionKey: "agent:main:aa:chat-00010" },
+      },
+    ],
   ] as Array<[string, SidebarChatListOptions]>)("%s", (_name, options) => {
     for (const analyze of [false, true]) {
       closePlayerOneDb();
@@ -136,7 +158,9 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
 describe("chat_folder_assignments follows the chatFolders preference", () => {
   const rows = () =>
     getPlayerOneDb()
-      .prepare("SELECT project_id, session_key, folder_id FROM chat_folder_assignments ORDER BY project_id, session_key")
+      .prepare(
+        "SELECT project_id, session_key, folder_id FROM chat_folder_assignments ORDER BY project_id, session_key",
+      )
       .all();
 
   it("is written, replaced and removed with the preference, and ignores other keys", () => {
@@ -163,7 +187,10 @@ describe("chat_folder_assignments follows the chatFolders preference", () => {
 
   it("is rebuilt from the preferences when the database opens", () => {
     patchUiPrefs({
-      [`chatFolders:${DEFAULT_PROJECT_ID}`]: { folders: [{ id: "f0", name: "F0" }], assign: { "agent:main:aa:a": "f0" } },
+      [`chatFolders:${DEFAULT_PROJECT_ID}`]: {
+        folders: [{ id: "f0", name: "F0" }],
+        assign: { "agent:main:aa:a": "f0" },
+      },
     });
     // A database written without the triggers, e.g. restored from before them.
     getPlayerOneDb().exec("DELETE FROM chat_folder_assignments");
