@@ -14,6 +14,8 @@ export interface AccountStatusBadgeInput {
   stepOffered?: boolean;
   cooldown?: Pick<ProviderAccountCooldown, "reason" | "until"> | null;
   accountIssue?: Pick<ProviderAccountIssue, "reason" | "title" | "message"> | null;
+  /** Undismissed failed/unfinished sign-in attempt (tooltip text or boolean). */
+  lastSignInFailed?: string | boolean;
   nowMs?: number;
   /** Compact pill for modal subtitle vs standard row pill. */
   compact?: boolean;
@@ -25,7 +27,8 @@ export interface AccountStatusBadgeInput {
 /**
  * Single winning abnormal status pill for an account row or modal subtitle.
  * Follows the availability precedence ladder: Off > Disabled in CLIProxyAPI >
- * Needs address > Signed out > Cooling > Finish setup > Account issue.
+ * Needs address > Signed out > Cooling > Finish setup > Account issue >
+ * Sign-in failed.
  */
 export function AccountStatusBadge({
   profileId,
@@ -37,6 +40,7 @@ export function AccountStatusBadge({
   stepOffered,
   cooldown,
   accountIssue,
+  lastSignInFailed,
   nowMs = Date.now(),
   compact = false,
   alwaysShowText = false,
@@ -178,6 +182,26 @@ export function AccountStatusBadge({
         title={`${accountIssue.title}. ${accountIssue.message}`}
       >
         <span className="truncate">{accountIssue.title}</span>
+      </span>
+    );
+  }
+
+  if (lastSignInFailed && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] font-medium text-destructive",
+          sizeClass,
+        )}
+        title={
+          typeof lastSignInFailed === "string"
+            ? lastSignInFailed
+            : "The last sign-in attempt failed. Open this account for details."
+        }
+        data-sign-in-failed={profileId}
+      >
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Sign-in failed</span>
       </span>
     );
   }

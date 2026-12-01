@@ -1670,6 +1670,9 @@ export function ProvidersSection({
       </div>
     ) : null;
 
+    const lastSignInText =
+      p.lastSignIn && dismissedSignIns[p.id] !== p.lastSignIn.at ? describeLastSignIn(p.lastSignIn) : undefined;
+
     const statusBadge =
       machine && !operatorDisabled ? (
         <MachineSignInStatusChip status={machine.status} computer={machineComputer} />
@@ -1684,6 +1687,7 @@ export function ProvidersSection({
           stepOffered={stepOffered}
           cooldown={cooldowns[p.id] ?? null}
           accountIssue={accountIssue}
+          lastSignInFailed={lastSignInText}
           nowMs={nowMs}
           formatRemaining={formatCooldownRemaining}
         />
@@ -1800,6 +1804,7 @@ export function ProvidersSection({
           stepOffered={stepOffered}
           cooldown={cooldowns[p.id] ?? null}
           accountIssue={accountIssue}
+          lastSignInFailed={lastSignInText}
           nowMs={nowMs}
           compact
           alwaysShowText
