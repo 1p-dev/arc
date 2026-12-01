@@ -37,6 +37,7 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
         type: "api_key",
         source: "profile",
         routerAccount: { prefix: "a1", type: "claude", label: "router-label-a1", plan: "Claude Code" },
+        account: { email: "owner-a1@example.test" }, // pii-ok: a fake address the sandboxed answer must drop
       },
       { id: "cliproxy:a2", provider: "cliproxy", type: "api_key", source: "profile", routerAccount: { prefix: "a2" } },
     ],
