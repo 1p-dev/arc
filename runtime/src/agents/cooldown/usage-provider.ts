@@ -5,8 +5,8 @@ import { resolveUsageProviderId } from "../../infra/provider-usage.shared.js";
 import type { UsageProviderId } from "../../infra/provider-usage.types.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
 import { resolveApiKeyForProfile } from "../auth-profiles/oauth.js";
-import { getRouterDerivedAccounts } from "../providers/router-management-view.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { getRouterDerivedAccounts } from "../providers/router-management-view.js";
 import type { UsageProvider } from "./types.js";
 
 /**

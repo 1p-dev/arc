@@ -330,7 +330,10 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
 function withRouterDerivedUsage(snapshots: ProviderUsageSnapshot[]): ProviderUsageSnapshot[] {
   return snapshots.flatMap((entry) => [
     entry,
-    ...projectRouterDerivedUsage(entry, entry.usageKind === "router-accounts" ? getRouterDerivedAccounts(entry.provider) : []),
+    ...projectRouterDerivedUsage(
+      entry,
+      entry.usageKind === "router-accounts" ? getRouterDerivedAccounts(entry.provider) : [],
+    ),
   ]);
 }
 
