@@ -221,4 +221,24 @@ describe("Vault item page delete", () => {
     expect(await within(dialog).findByText(/We couldn't check everything that uses this item/)).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "Force delete item" })).toBeEnabled();
   });
+
+  it("does not refetch the deleted item while navigating back to the Vault list", async () => {
+    renderVault();
+
+    const deleteButton = await screen.findByRole("button", { name: "Delete" });
+    const itemCallsBeforeDelete = mocks.item.mock.calls.length;
+    mocks.item.mockRejectedValue(new Error("vault_item_not_visible"));
+
+    fireEvent.click(deleteButton);
+    const dialog = await screen.findByRole("alertdialog");
+    const confirmButton = await within(dialog).findByRole("button", { name: "Delete item" });
+    fireEvent.click(confirmButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("location-path")).toHaveTextContent("/admin/vault/items");
+    });
+    // Flush microtasks/ticks so any post-navigation cache removal cannot trigger a stray refetch.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mocks.item).toHaveBeenCalledTimes(itemCallsBeforeDelete);
+  });
 });

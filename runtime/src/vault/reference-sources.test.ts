@@ -5,12 +5,17 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   closeProvidersStore,
+  FIND_PROVIDERS_BY_ROUTER_MANAGEMENT_KEY_SQL,
   findProvidersByRouterManagementKey,
   setProvidersDbPathForTests,
   upsertProvider,
 } from "../agents/providers/store.js";
 import { ensureContextSourceStoreReady } from "../context-sources/service.js";
-import { findStoredMemoryAccountsByVaultItemId, saveStoredMemoryAccount } from "../memory-providers/accounts/store.js";
+import {
+  FIND_MEMORY_ACCOUNTS_BY_VAULT_ITEM_ID_SQL,
+  findStoredMemoryAccountsByVaultItemId,
+  saveStoredMemoryAccount,
+} from "../memory-providers/accounts/store.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
@@ -200,15 +205,7 @@ describe("registered vault reference sources (providers.db router keys and memor
     const providersDb = new DatabaseSync(path.join(root, "providers.db"), { readOnly: true });
     try {
       const providerPlan = providersDb
-        .prepare(
-          `EXPLAIN QUERY PLAN
-           SELECT id, type, base_url, api, enabled, discovery, meta_json, position, updated_at, updated_by
-             FROM providers
-            WHERE meta_json IS NOT NULL
-              AND json_valid(meta_json)
-              AND json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') = ?
-            ORDER BY position, id`,
-        )
+        .prepare(`EXPLAIN QUERY PLAN ${FIND_PROVIDERS_BY_ROUTER_MANAGEMENT_KEY_SQL}`)
         .all(item.id) as Array<{ detail: string }>;
       expect(providerPlan.map((row) => row.detail).join(" | ")).toContain("USING INDEX idx_providers_router_mgmt_key");
     } finally {
@@ -216,16 +213,7 @@ describe("registered vault reference sources (providers.db router keys and memor
     }
 
     const memoryPlan = getPlayerOneDb()
-      .prepare(
-        `EXPLAIN QUERY PLAN
-         SELECT * FROM memory_accounts
-          WHERE credential_ref IS NOT NULL
-            AND json_valid(credential_ref)
-            AND json_extract(credential_ref, '$.source') = 'vault'
-            AND json_extract(credential_ref, '$.provider') = 'player-one'
-            AND json_extract(credential_ref, '$.id') = ?
-          ORDER BY created_at, id`,
-      )
+      .prepare(`EXPLAIN QUERY PLAN ${FIND_MEMORY_ACCOUNTS_BY_VAULT_ITEM_ID_SQL}`)
       .all(item.id) as Array<{ detail: string }>;
     expect(memoryPlan.map((row) => row.detail).join(" | ")).toContain("USING INDEX idx_memory_accounts_vault_item");
   });

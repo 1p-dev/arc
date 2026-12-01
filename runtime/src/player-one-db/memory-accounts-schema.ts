@@ -4,7 +4,8 @@ import type { DatabaseSync } from "node:sqlite";
  * Memory accounts in 1p.db (private-repo/1p/plans/memory-space-providers/
  * sections/03-accounts-billing-and-access.md). Called once from
  * `migratePlayerOneDb`, the one migration owner, after `ensureSeatKeysSchema`.
- * A new table and one index only, so a fresh database and a migrated one take
+ * A table and its two indexes (`idx_memory_accounts_address` and
+ * `idx_memory_accounts_vault_item`), so a fresh database and a migrated one take
  * the same path and no existing row is touched.
  * `memory-providers/accounts/store.ts` is the only module that reads or writes
  * it.

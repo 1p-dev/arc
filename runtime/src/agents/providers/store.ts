@@ -27,10 +27,13 @@ const log = createSubsystemLogger("providers-store");
  * provider connection data.
  */
 
-// 2 adds updated_at / updated_by for #507. Bumping this is what makes the
-// ALTER TABLEs below run on an existing store: a migration whose version does
-// not move never executes and ships as a fix that does nothing.
-const SCHEMA_VERSION = 2;
+// 2 adds updated_at / updated_by for #507.
+// 3 adds idx_providers_router_mgmt_key for indexed Vault deletion checks (#806).
+// Bumping this is what makes the migrations below run on an existing store (and
+// triggers the pre-migration copy under D-687ad6f74548): a migration whose
+// version does not move never executes and ships as a fix that does nothing.
+const SCHEMA_VERSION = 3;
+export const PROVIDERS_SCHEMA_VERSION = SCHEMA_VERSION;
 const readProvidersSchema = readSettingsSchema("providers_settings", "value_json");
 
 export interface ProviderRecord {
@@ -140,11 +143,6 @@ function migrate(db: DatabaseSync): void {
       updated_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_providers_position ON providers(position);
-    CREATE INDEX IF NOT EXISTS idx_providers_router_mgmt_key
-      ON providers(json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId'))
-      WHERE meta_json IS NOT NULL
-        AND json_valid(meta_json)
-        AND json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') IS NOT NULL;
     CREATE TABLE IF NOT EXISTS providers_settings (
       key TEXT PRIMARY KEY,
       value_json TEXT NOT NULL
@@ -175,6 +173,17 @@ function migrate(db: DatabaseSync): void {
     // before we recorded this"; they are not backfilled.
     addColumnIfMissing(db, "providers", "updated_at", "INTEGER");
     addColumnIfMissing(db, "providers", "updated_by", "TEXT");
+  }
+  if (current < 3) {
+    // #806: targeted lookup for Vault deletion checks so deleting a linked router
+    // management key finds its provider without scanning every row.
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_providers_router_mgmt_key
+        ON providers(json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId'))
+        WHERE meta_json IS NOT NULL
+          AND json_valid(meta_json)
+          AND json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') IS NOT NULL;
+    `);
   }
   if (current < SCHEMA_VERSION) {
     // Forward-only migrations land here as `if (current < N) { ... }` blocks.
@@ -350,6 +359,14 @@ export function getProvider(id: string): ProviderRecord | undefined {
   return row ? rowToRecord(row) : undefined;
 }
 
+/** Exported so plan tests check the exact statement executed at runtime. */
+export const FIND_PROVIDERS_BY_ROUTER_MANAGEMENT_KEY_SQL = `SELECT id, type, base_url, api, enabled, discovery, meta_json, position, updated_at, updated_by
+   FROM providers
+  WHERE meta_json IS NOT NULL
+    AND json_valid(meta_json)
+    AND json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') = ?
+  ORDER BY position, id`;
+
 /**
  * Targeted indexed lookup of providers whose server-owned router management key
  * names `vaultItemId` (uses `idx_providers_router_mgmt_key`). Throws when the
@@ -360,15 +377,7 @@ export function findProvidersByRouterManagementKey(vaultItemId: string): Provide
   if (!s) {
     throw new Error("providers store unavailable");
   }
-  const rows = stmt(
-    s,
-    `SELECT id, type, base_url, api, enabled, discovery, meta_json, position, updated_at, updated_by
-       FROM providers
-      WHERE meta_json IS NOT NULL
-        AND json_valid(meta_json)
-        AND json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') = ?
-      ORDER BY position, id`,
-  ).all(vaultItemId) as ProviderRow[];
+  const rows = stmt(s, FIND_PROVIDERS_BY_ROUTER_MANAGEMENT_KEY_SQL).all(vaultItemId) as ProviderRow[];
   return rows.map(rowToRecord);
 }
 

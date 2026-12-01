@@ -286,6 +286,7 @@ export function VaultItemDetails({
   const [revokeTarget, setRevokeTarget] = useState<GrantRevokeTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const currentAccessRef = useRef<HTMLDivElement>(null);
   const { data: agentsData } = useAgentsMonitor();
   const grantableAgents = useMemo(
@@ -330,6 +331,7 @@ export function VaultItemDetails({
         sessions: sessions.filter((session) => session.itemId === itemId),
       };
     },
+    enabled: !deleted,
     staleTime: 5_000,
     retry: 1,
   });
@@ -435,13 +437,15 @@ export function VaultItemDetails({
     setDeleting(true);
     try {
       await api.delete(ref, { force });
+      setDeleted(true);
       setDeleteOpen(false);
-      await Promise.all([
-        queryClient.resetQueries({ queryKey: ["vault", "items"] }),
-        queryClient.removeQueries({ queryKey: ["vault", "item", itemId] }),
-      ]);
+      await queryClient.cancelQueries({ queryKey: ["vault", "item", itemId] });
       toast.success(force ? "Item force deleted" : "Item deleted");
       navigate("/admin/vault/items", { replace: true });
+      queueMicrotask(() => {
+        queryClient.removeQueries({ queryKey: ["vault", "item", itemId] });
+      });
+      void queryClient.resetQueries({ queryKey: ["vault", "items"] });
     } catch (error) {
       toast.error(`Couldn't delete the item: ${errorMessage(error)}`);
       if (!force) void deleteReferencesQuery.refetch();
