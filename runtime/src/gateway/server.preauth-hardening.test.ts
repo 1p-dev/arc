@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_PREAUTH_PAYLOAD_BYTES } from "./server-constants.js";
-import { createGatewaySuiteHarness, readConnectChallengeNonce } from "./test-helpers.server.js";
+import {
+  createGatewaySuiteHarness,
+  installGatewayTestHooks,
+  readConnectChallengeNonce,
+} from "./test-helpers.server.js";
+
+installGatewayTestHooks();
 
 let cleanupEnv: Array<() => void> = [];
 
@@ -25,14 +31,21 @@ describe("gateway pre-auth hardening", () => {
     const harness = await createGatewaySuiteHarness();
     try {
       const ws = await harness.openWs();
-      await readConnectChallengeNonce(ws);
-      const close = await new Promise<{ code: number; elapsedMs: number }>((resolve) => {
-        const startedAt = Date.now();
-        ws.once("close", (code) => {
-          resolve({ code, elapsedMs: Date.now() - startedAt });
+      const startedAt = Date.now();
+      const closePromise = new Promise<{ code: number; reason: string; elapsedMs: number }>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(new Error("idle unauthenticated socket was not closed after handshake timeout"));
+        }, 5_000);
+        ws.once("close", (code, reason) => {
+          clearTimeout(timer);
+          resolve({ code, reason: reason.toString(), elapsedMs: Date.now() - startedAt });
         });
       });
+      const nonce = await readConnectChallengeNonce(ws);
+      expect(nonce).toBeTruthy();
+      const close = await closePromise;
       expect(close.code).toBe(1000);
+      expect(close.reason).toBe("handshake timeout");
       expect(close.elapsedMs).toBeGreaterThan(0);
       expect(close.elapsedMs).toBeLessThan(1_000);
     } finally {
