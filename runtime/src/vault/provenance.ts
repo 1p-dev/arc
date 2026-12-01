@@ -1,4 +1,6 @@
 import { LEGACY_CONFIG_VAULT_SOURCE_TYPE } from "../canon/legacy-names.js";
+import { PLAYER_ONE_PLAN_SOURCE_TYPE } from "../canon/player-one-plans.js";
+import { isPlatformManagedVaultItem, MANAGED_INFRASTRUCTURE_SOURCE_TYPE } from "./managed-items.js";
 import type { VaultItemExposure, VaultItemMetadata, VaultItemProvenance, VaultItemProvenanceSource } from "./types.js";
 
 function normalizedSource(source: VaultItemProvenanceSource): VaultItemProvenanceSource | undefined {
@@ -177,6 +179,12 @@ export function vaultItemExposureOf(metadata: VaultItemMetadata): VaultItemExpos
     : "secure-only";
 }
 
+/** Where an item came from when that makes it the platform's (`managed-items.ts`). */
+const PLATFORM_SOURCE_TYPES: ReadonlySet<string> = new Set([
+  PLAYER_ONE_PLAN_SOURCE_TYPE,
+  MANAGED_INFRASTRUCTURE_SOURCE_TYPE,
+]);
+
 /** Where an item came from when that makes it a provider's own: its card on Accounts, or a link to it there. */
 export const PROVIDER_OWN_SOURCE_TYPES: ReadonlySet<string> = new Set(["provider-ui-capture", "provider-connect"]);
 
@@ -187,7 +195,9 @@ export const PROVIDER_OWN_SOURCE_TYPES: ReadonlySet<string> = new Set(["provider
  *
  * - `provider`: naming a provider where the item named none, or a different one;
  * - `source`: saying the item was typed on a provider's card or linked to it on Accounts, or typed into a user_prompt
- *   capture form (the proof the connection setups read, `hasUserPromptCaptureSource`);
+ *   capture form (the proof the connection setups read, `hasUserPromptCaptureSource`); or saying, or ceasing to say,
+ *   that the platform owns it (a Player One AI plan's key, an infrastructure key: `isPlatformManagedVaultItem`), which
+ *   keeps it out of backups and the fresh check and away from every account link;
  * - `tag`: adding a capture tag (`USER_PROMPT_CAPTURE_TAGS`) to an item that is not a capture;
  * - `exposure`: changing whether a model may have read it (the default an import gets included).
  *
@@ -209,8 +219,13 @@ export function operatorOnlyMetadataChange(
     sourceAfter !== sourceBefore &&
     (PROVIDER_OWN_SOURCE_TYPES.has(sourceAfter ?? "") ||
       sourceAfter?.trim() === USER_PROMPT_CAPTURE_SOURCE_TYPE ||
-      sourceAfter?.trim() === CUSTOM_OAUTH_BOUND_SOURCE_TYPE)
+      sourceAfter?.trim() === CUSTOM_OAUTH_BOUND_SOURCE_TYPE ||
+      PLATFORM_SOURCE_TYPES.has(sourceAfter?.trim() ?? "") ||
+      PLATFORM_SOURCE_TYPES.has(sourceBefore?.trim() ?? ""))
   ) {
+    return "source";
+  }
+  if (isPlatformManagedVaultItem(before) !== isPlatformManagedVaultItem(after)) {
     return "source";
   }
   if (!hasUserPromptCaptureSource(after)) {
