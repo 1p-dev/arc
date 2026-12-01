@@ -91,6 +91,8 @@ interface RunningApp {
   pid?: number;
   startedAtMs: number;
   intentionalStop: boolean;
+  /** True when the runtime itself received a shutdown signal (SIGTERM/SIGINT/etc.). */
+  gatewayShuttingDown: boolean;
   restartsInWindow: number;
   windowStartedAtMs: number;
   logBuffer: string[];
@@ -260,7 +262,7 @@ async function spawnAndWire(
   const onShutdownSignal = () => {
     shutdownSignaled = true;
     if (entryRef) {
-      entryRef.intentionalStop = true;
+      entryRef.gatewayShuttingDown = true;
     }
   };
   try {
@@ -303,7 +305,8 @@ async function spawnAndWire(
     child,
     pid: child.pid,
     startedAtMs: deps.now(),
-    intentionalStop: shutdownSignaled,
+    intentionalStop: false,
+    gatewayShuttingDown: shutdownSignaled,
     restartsInWindow: seedRestarts,
     windowStartedAtMs: seedWindow,
     logBuffer: [],
@@ -388,6 +391,15 @@ async function handleExit(
   // Identity guard: if a newer live process has already replaced `entry` for
   // this id, this stale exit must never delete it or clobber the registry.
   if (running().get(entry.id) !== entry) {
+    return;
+  }
+
+  // Runtime shutdown (SIGTERM/SIGINT/etc. forwarded by child-bridge): never
+  // count as a crash, never respawn during shutdown, and NEVER overwrite the
+  // durable `running` status to `stopped`, or the next boot/container restart
+  // would skip autostarting the app.
+  if (entry.gatewayShuttingDown && !entry.intentionalStop) {
+    running().delete(entry.id);
     return;
   }
 

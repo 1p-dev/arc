@@ -495,7 +495,7 @@ describe("host-app supervisor", () => {
     expect(h.states.length).toBe(statesBefore);
   });
 
-  it("marks gateway shutdown signals as intentional stops so shutdown never counts as a crash", async () => {
+  it("treats gateway shutdown signals as non-crash without writing stopped so next boot autostarts", async () => {
     const child = new FakeChild();
     const h = harness([child]);
     let triggerShutdown: (() => void) | undefined;
@@ -506,12 +506,17 @@ describe("host-app supervisor", () => {
     };
 
     await launchApp(appMount({ id: "shutdown-app" }), h.deps);
+    expect(h.states.at(-1)?.status).toBe("running");
+
     triggerShutdown?.();
     child.emit("exit", null, "SIGTERM");
     await vi.runAllTimersAsync();
 
     expect(h.spawnCount()).toBe(1);
-    expect(h.states.at(-1)?.status).toBe("stopped");
+    expect(appRuntime("shutdown-app").running).toBe(false);
+    // Durable status stays "running" (never "stopped", "crashed", or "failed")
+    // so a container or systemd restart brings the app right back on boot.
+    expect(h.states.at(-1)?.status).toBe("running");
     expect(h.states.at(-1)?.restartsInWindow ?? 0).toBe(0);
   });
 });
