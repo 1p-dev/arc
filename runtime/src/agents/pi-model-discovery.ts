@@ -37,7 +37,11 @@ import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
 import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
-import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import {
+  clearDiscoveredModelMetadata,
+  retainDiscoveredModelMetadataFor,
+  setDiscoveredModelMetadata,
+} from "./providers/router-feature-carry.js";
 import { getRouterManagementView } from "./providers/router-management-view.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
 import {
@@ -580,6 +584,7 @@ export function sanitizeEnrichedRouterModels(params: {
       // A ceiling only means something on a matched row, whose canonical ladder it cuts.
       ...(canonicalRef && isRouterEffortCeiling(model.effortCeiling) ? { effortCeiling: model.effortCeiling } : {}),
       ...(canonicalRef && model.effortWithoutOff === true ? { effortWithoutOff: true } : {}),
+      ...(canonicalRef && model.variant === true ? { variant: true } : {}),
       // Capabilities come strictly from the signed curated catalogue; hooks can never self-promote.
       ...(canonicalRow?.capabilities ? { capabilities: canonicalRow.capabilities } : {}),
       ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
@@ -599,6 +604,18 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
   }
   // Every pass reads every router afresh, so a disabled or removed router keeps no declaration.
   clearRouterUpstreams();
+  // ...and no rows: whatever router this pass does not record again is dropped after it (review P1-4).
+  // A pass that throws part way drops nothing: the routers it never reached are not known to be gone.
+  const recorded = new Set<string>();
+  registerEachDiscoveredProvider(registry, providers, recorded);
+  retainDiscoveredModelMetadataFor(recorded);
+}
+
+function registerEachDiscoveredProvider(
+  registry: Pick<ModelRegistry, "registerProvider">,
+  providers: ReturnType<typeof readProviders>,
+  recorded: Set<string>,
+): void {
   for (const rec of providers) {
     if (!rec.discovery || !rec.enabled || !rec.baseUrl) {
       continue;
@@ -664,6 +681,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
           })
         : undefined;
     clearDiscoveredModelMetadata(rec.id);
+    recorded.add(rec.id);
     // What is behind the router (plan-v2 B0), checked and kept with discovery;
     // each row's upstreams and its tag come from it, never from the row hook.
     // A declaration that throws costs only this router's declaration.
@@ -714,6 +732,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
             ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
             ...(model.effortCeiling ? { effortCeiling: model.effortCeiling } : {}),
             ...(model.effortWithoutOff ? { effortWithoutOff: true } : {}),
+            ...(model.variant ? { variant: true } : {}),
             ...(servedBy.length > 0 ? { upstreams: servedBy } : {}),
             ...(upstreamTag ? { upstream: upstreamTag } : {}),
             ...(model.capabilities ? { capabilities: model.capabilities } : {}),
