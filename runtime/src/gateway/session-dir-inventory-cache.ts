@@ -233,13 +233,19 @@ export function getSessionDirInventory(directoryValue: string): SessionDirInvent
     }
   }
   for (const list of entry.namesBySessionId.values()) {
-    if (list.length > 1) list.sort(compareNames);
+    if (list.length > 1) {
+      list.sort(compareNames);
+    }
   }
   for (const list of entry.namesByCandidateBase.values()) {
-    if (list.length > 1) list.sort(compareNames);
+    if (list.length > 1) {
+      list.sort(compareNames);
+    }
   }
   for (const list of entry.resetNamesByTimestamp.values()) {
-    if (list.length > 1) list.sort(compareNames);
+    if (list.length > 1) {
+      list.sort(compareNames);
+    }
   }
   lruSet(directory, entry);
   return {

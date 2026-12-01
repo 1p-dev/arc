@@ -548,20 +548,7 @@ function indexInventoryName(build: InventoryBuild, name: string): void {
 }
 
 /**
- * Name order for a list filled from readdirSync. Until #10 the whole listing
- * was sorted with this and the lists filled from it; sorting each list on its
- * own gives the same lists, ties included, because the sort is stable and a
- * stable sort leaves any subset of the listing in the order a stable sort of
- * that subset alone gives. On a passthrough directory of 107,000 entries
- * nearly every list holds one name, so a few short lists are sorted instead
- * of the whole directory.
- */
-function compareNames(left: string, right: string): number {
-  return left.localeCompare(right);
-}
-
-/**
- * The same order for a list filled in any listing order. readdirSync's
+ * Name order for a list filled in any listing order. readdirSync's
  * listing comes back in byte order (libuv sorts it with strcmp), so names the
  * collation ties stay in byte order, and this breaks ties the same way. A
  * name's UTF-8 is its bytes on disk unless they were not valid UTF-8, which

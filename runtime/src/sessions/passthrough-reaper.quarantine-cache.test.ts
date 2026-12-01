@@ -62,12 +62,11 @@ describe("passthrough-reaper quarantine manifest index (rollback-safe in-place)"
     const stat = fs.lstatSync(livePath);
     const proof: ChatTrashProofSnapshotV1 = {
       version: 1,
+      capturedAt: new Date(now).toISOString(),
       sessionKey,
       agentId: "passthrough",
       currentSessionId: sessionId,
-      storePath,
-      parentKey: null,
-      parentRelation: null,
+      parent: null,
       lineageStatus: "complete",
       generationIds: [sessionId],
       generations: [
