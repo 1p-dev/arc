@@ -61,7 +61,6 @@ import {
   chatRoutabilityOfProfile,
   isPlaceStepOpen,
 } from "./routability.js";
-import { routerAccountBillingDigest } from "./router-billing-digest.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 import type {
@@ -487,8 +486,6 @@ export type ProviderInfo = {
     disabledInRouter?: true;
     /** The router connection's own account it comes from (`metadata.routerDerivedFrom`). */
     from: string;
-    /** Its billing as this row shows it (`routerAccountBillingDigest`): the router's In your plan confirm sends it back. */
-    billingDigest: string;
   };
 };
 
@@ -1115,7 +1112,6 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     const account = listed.find((candidate) => candidate.profileId === row.id);
     const link = {
       from: readRouterDerivedFrom(derivedProfiles[row.id]),
-      billingDigest: routerAccountBillingDigest(row.id, row.ownerBilling),
     };
     row.routerAccount = account
       ? {
