@@ -560,13 +560,6 @@ export const ALLOWLISTED_SCAN_SITES = [
     pendingPr: "#742",
   },
   {
-    file: "src/sessions/harness-subagent-root-repair.ts",
-    rule: "loop-expensive-load",
-    why: "reads config inside boot repair loop (slice I #742)",
-    bound: "gated by done-marker in PR #742",
-    pendingPr: "#742",
-  },
-  {
     file: "src/gateway/chat-trash-proof.ts",
     rule: "recursive-or-loop-readdir",
     why: "verifies session files on delete/restore (slice G2 #747)",
@@ -963,7 +956,7 @@ const TRANSCRIPT_ARG = /transcript|sessionfile|sessionpath|jsonl/i;
 const CONFIG_READ_ARG = /1p\.json|configpath|resolveplayeroneconfigpath|getconfigpath/i;
 
 const SCAN_PREFILTER =
-  /readdir|opendir|\bglob(?:Sync)?\b|fastGlob|\bfg\s*\(|\bSessionStore\.forEach\b|loadSessionStore|loadCombinedSessionStoreForGateway|loadSessionStoreSummary|readSessionStoreReadOnly|importLegacySessionStoreJsonFile|dbReadAllEntries|ensureAuthProfileStore|readDisplayAuthStore|loadAuthProfileStoreForSecretsRuntime|\bloadConfig\b|readTranscriptFile|SessionManager\.open|1p\.json|configPath|resolvePlayerOneConfigPath|\bFROM\s+(?:sessions|session_index|session_locator_state)\b/i;
+  /readdir|opendir|\bglob(?:Sync)?\b|fastGlob|\bfg\s*\(|\bSessionStore\.forEach\b|loadSessionStore|loadCombinedSessionStoreForGateway|loadSessionStoreSummary|readSessionStoreReadOnly|importLegacySessionStoreJsonFile|dbReadAllEntries|ensureAuthProfileStore|readDisplayAuthStore|loadAuthProfileStoreForSecretsRuntime|\bloadConfig\b|readTranscriptFile|SessionManager\.open|readFile(?:Sync)?\s*\([\s\S]{0,120}?(?:transcript|sessionfile|sessionpath|jsonl)|1p\.json|configPath|resolvePlayerOneConfigPath|\bFROM\s+(?:sessions|session_index|session_locator_state)\b/i;
 
 const PERIODIC_REG_PREFILTER = /\b(startPeriodicTask|registerMaintenanceJob)\s*\(/;
 
@@ -1161,11 +1154,14 @@ export function findViolations(content, fileName = "probe.ts") {
         if (/\bSELECT\b/i.test(sql) && /\bFROM\s+(sessions|session_index|session_locator_state)\b/i.test(sql)) {
           const hasLimit = /\bLIMIT\b/i.test(sql);
           const hasAggregate = /\b(COUNT|MAX|MIN|SUM)\s*\(/i.test(sql) || /\bSELECT\s+1\b/i.test(sql);
-          const hasPointWhere = /\bWHERE\b[^;]*(\b(sessionKey|session_key|id|agentId|agent_id)\s*(=|IN\s*\()|=\s*\?)/i.test(
-            sql,
-          );
+          const hasPointWhere =
+            /\bWHERE\b[^;]*(\b(sessionKey|session_key|id|agentId|agent_id)\s*(=|IN\s*\()|=\s*\?)/i.test(sql);
           if (!hasLimit && !hasAggregate && !hasPointWhere) {
-            record(node, "unbounded-session-sql", `unbounded SQL select over session table without LIMIT: ${sql.slice(0, 90)}`);
+            record(
+              node,
+              "unbounded-session-sql",
+              `unbounded SQL select over session table without LIMIT: ${sql.slice(0, 90)}`,
+            );
           }
         }
       }
@@ -1271,7 +1267,7 @@ function importChainFor(reachedFrom, file, root) {
     chain.push(path.relative(root, cursor).split(path.sep).join("/"));
     cursor = reachedFrom.get(cursor) ?? null;
   }
-  return chain.reverse();
+  return chain.toReversed();
 }
 
 /**
@@ -1394,7 +1390,9 @@ export function scanPeriodicJobs(options = {}) {
         if (arg0 && ts.isObjectLiteralExpression(arg0)) {
           for (const prop of arg0.properties) {
             if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && prop.name.text === "name") {
-              jobName = ts.isStringLiteral(prop.initializer) ? prop.initializer.text : prop.initializer.getText(sourceFile);
+              jobName = ts.isStringLiteral(prop.initializer)
+                ? prop.initializer.text
+                : prop.initializer.getText(sourceFile);
             }
           }
         }

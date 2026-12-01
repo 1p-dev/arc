@@ -118,11 +118,9 @@ describe("each whole-scan rule, proven by its own isolated fixture", () => {
     expect(rules("const sm = SessionManager.open(file);")).toEqual(["whole-transcript-read"]);
     expect(
       rules(
-        [
-          "for (const transcriptPath of list) {",
-          '  const raw = await fs.readFile(transcriptPath, "utf8");',
-          "}",
-        ].join("\n"),
+        ["for (const transcriptPath of list) {", '  const raw = await fs.readFile(transcriptPath, "utf8");', "}"].join(
+          "\n",
+        ),
       ),
     ).toEqual(["whole-transcript-read"]);
   });
@@ -193,15 +191,7 @@ describe("cry-wolf controls: bounded shapes must pass", () => {
 
   it("allows single-load expressions in loop iterables and .map receivers", () => {
     expect(rules("const profiles = readRoutingProfiles({ cfg: loadConfig() }).map((p) => p.id);")).toEqual([]);
-    expect(
-      rules(
-        [
-          "for (const p of resolvePaths(loadConfig())) {",
-          "  inspect(p);",
-          "}",
-        ].join("\n"),
-      ),
-    ).toEqual([]);
+    expect(rules(["for (const p of resolvePaths(loadConfig())) {", "  inspect(p);", "}"].join("\n"))).toEqual([]);
   });
 
   it("allows single-folder non-root readdir outside loops and non-deep globs", () => {
