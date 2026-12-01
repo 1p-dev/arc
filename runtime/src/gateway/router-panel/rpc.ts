@@ -199,8 +199,8 @@ async function computeRouterPanelStatus(
     return {
       ...status,
       reason: "router_origin_not_configured",
-      reasonDetail:
-        "Set PLAYER_ONE_ROUTER_URL to a dedicated isolated origin (separate from Arc UI and content origins) to open the router panel.",
+      // Shown to the operator (/admin/routers/<id>) and agents: what they get, never setup steps or env names.
+      reasonDetail: "The built-in panel is off here; Open management opens the router's own management page.",
     };
   }
   if (!status.managementKeyLinked) {

@@ -81,7 +81,7 @@ The registrations are in `devices/push-registrations.json` under the state direc
 
 Every notification carries the custom fields a tap needs: `instance`, this instance's public origin (left out when none is configured); `chatId`, the chat's session key; `requestId`, for an operator request; and `kind`, one of `reply`, `request`, `notice` and `test`.
 
-On APNs the payload is `aps.alert.title` and `aps.alert.body`, `aps.sound` `default`, `aps.thread-id` the chat (or `requests` for a request from no chat), `aps.badge` the number of the person's chats with an unread reply when it is above zero, and the custom fields beside `aps`. The request carries `apns-push-type: alert`, priority 10, an `apns-collapse-id` and an expiry a day ahead, so Apple keeps it for a phone that is off.
+On APNs the payload is `aps.alert.title` and `aps.alert.body`, `aps.sound` `default`, `aps.thread-id` the chat (or `requests` for a request from no chat), `aps.badge` the number of the person's chats with an unread reply when it is above zero, `aps.content-available` 1 (iOS wakes the app for a moment in the background as the banner shows, so its home and lock screen widgets catch up while it is closed), and the custom fields beside `aps`. The request carries `apns-push-type: alert`, priority 10, an `apns-collapse-id` and an expiry a day ahead, so Apple keeps it for a phone that is off.
 
 On FCM it is an HTTP v1 message with a `notification` (title, body), `data` holding the custom fields as strings, and `android` with `collapse_key`, `priority` `HIGH`, a `ttl` of a day and a `notification` naming the channel and a `tag`. The channel id is `messages` for a reply and a test, `requests` for a request and a notice; the app creates both.
 
@@ -141,7 +141,7 @@ A hosted instance holds neither Apple's key nor Google's, so it sends through a 
   "priority": 10,
   "collapseId": "<32 hex characters>",
   "expiresAtSec": 1700086400,
-  "payload": { "aps": { "alert": { "title": "Ready", "body": "New message" }, "sound": "default", "thread-id": "<chatId>" }, "instance": "https://arc.example.com", "chatId": "<chatId>", "kind": "reply" }
+  "payload": { "aps": { "alert": { "title": "Ready", "body": "New message" }, "sound": "default", "thread-id": "<chatId>", "content-available": 1 }, "instance": "https://arc.example.com", "chatId": "<chatId>", "kind": "reply" }
 }
 ```
 

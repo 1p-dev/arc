@@ -405,6 +405,14 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
       ON session_index(rootKey, leadKey, sessionKey);
     CREATE INDEX IF NOT EXISTS idx_session_index_kind_recency
       ON session_index(chatKind, lastTextAt DESC, sessionKey);
+    -- The sidebar orders by COALESCE(lastTextAt, updatedAt) (sidebar/store.ts,
+    -- written there the same way, which is what lets SQLite match these), in
+    -- one Project or across all of them. Without them every page sorted every
+    -- chat in a temp b-tree.
+    CREATE INDEX IF NOT EXISTS idx_session_index_project_sort_recency
+      ON session_index(projectId, COALESCE(lastTextAt, updatedAt) DESC, sessionKey);
+    CREATE INDEX IF NOT EXISTS idx_session_index_sort_recency
+      ON session_index(COALESCE(lastTextAt, updatedAt) DESC, sessionKey);
     -- Retired after #214 (chat-catalog/agent-scope.ts no longer widens agent views by harnessMode + rootKey; T-6ba319d295fe).
     DROP INDEX IF EXISTS idx_session_index_harness_root;
   `);
@@ -1091,6 +1099,10 @@ function ensureSessionReportRepairColumns(db: DatabaseSync): void {
   ensureColumn("reportLastError", "TEXT");
   ensureColumn("reportPruneSessionId", "TEXT");
   ensureColumn("reportPruneThroughRowId", "INTEGER");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_session_locator_state_report_pruning
+      ON session_locator_state(sessionKey) WHERE reportState = 'pruning'
+  `);
 }
 
 function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
@@ -1555,6 +1567,47 @@ export function renameLegacyPlayerOneDbNames(db: DatabaseSync): LegacyDbRenameRe
   return report;
 }
 
+/** The UI preference key prefix that holds a Project's chat folders (chat-folders/store.ts). */
+const CHAT_FOLDERS_PREF_PREFIX = "chatFolders:";
+
+/**
+ * One preference row's assignments into chat_folder_assignments, read the way
+ * the sidebar always read them: only string folder ids under an `assign`
+ * object. `row` is the alias that holds `key` and `value_json`.
+ */
+function chatFolderAssignmentsInsertSql(row: "NEW" | "pref"): string {
+  // In a trigger NEW is in scope; the rebuild reads every preference row.
+  const source = row === "pref" ? "ui_preferences pref, " : "";
+  return `INSERT OR REPLACE INTO chat_folder_assignments (project_id, session_key, folder_id)
+      SELECT substr(${row}.key, ${CHAT_FOLDERS_PREF_PREFIX.length + 1}), assignment.key, assignment.value
+        FROM ${source}json_each(
+               CASE
+                 WHEN json_type(${row}.value_json, '$.assign') = 'object'
+                 THEN json_extract(${row}.value_json, '$.assign')
+                 ELSE '{}'
+               END
+             ) assignment
+       WHERE substr(${row}.key, 1, ${CHAT_FOLDERS_PREF_PREFIX.length}) = '${CHAT_FOLDERS_PREF_PREFIX}'
+         AND assignment.type = 'text';`;
+}
+
+/**
+ * Rebuild the derived folder assignments from the preferences at every open.
+ * It costs the number of assignments, not chats, and it heals a database the
+ * triggers did not see being written (a file restored from before them).
+ */
+function rebuildChatFolderAssignments(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec("DELETE FROM chat_folder_assignments");
+    db.exec(chatFolderAssignmentsInsertSql("pref"));
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 export function migratePlayerOneDb(db: DatabaseSync): void {
   renameLegacyPlayerOneDbNames(db);
   db.exec(`
@@ -1568,6 +1621,51 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       value_json TEXT NOT NULL CHECK (json_valid(value_json)),
       updated_at TEXT NOT NULL
     );
+
+    -- Sidebar chat-folder assignments, derived from each Project's
+    -- 'chatFolders:<projectId>' preference ($.assign: sessionKey -> folderId),
+    -- which stays the authority. The triggers below keep it in step with every
+    -- writer of that preference, and rebuildChatFolderAssignments rebuilds it
+    -- from the JSON at every open. sidebar/store.ts reads it so a folder's
+    -- chats are found by key, not by a json_each joined to every chat.
+    CREATE TABLE IF NOT EXISTS chat_folder_assignments (
+      project_id  TEXT NOT NULL,
+      session_key TEXT NOT NULL,
+      folder_id   TEXT NOT NULL,
+      PRIMARY KEY (project_id, session_key)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS idx_chat_folder_assignments_folder
+      ON chat_folder_assignments(project_id, folder_id, session_key);
+
+    CREATE TRIGGER IF NOT EXISTS trg_chat_folder_assignments_pref_insert
+    AFTER INSERT ON ui_preferences
+    WHEN substr(NEW.key, 1, ${CHAT_FOLDERS_PREF_PREFIX.length}) = '${CHAT_FOLDERS_PREF_PREFIX}'
+    BEGIN
+      DELETE FROM chat_folder_assignments
+       WHERE project_id = substr(NEW.key, ${CHAT_FOLDERS_PREF_PREFIX.length + 1});
+      ${chatFolderAssignmentsInsertSql("NEW")}
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_chat_folder_assignments_pref_update
+    AFTER UPDATE ON ui_preferences
+    WHEN substr(OLD.key, 1, ${CHAT_FOLDERS_PREF_PREFIX.length}) = '${CHAT_FOLDERS_PREF_PREFIX}'
+      OR substr(NEW.key, 1, ${CHAT_FOLDERS_PREF_PREFIX.length}) = '${CHAT_FOLDERS_PREF_PREFIX}'
+    BEGIN
+      DELETE FROM chat_folder_assignments
+       WHERE project_id IN (
+         substr(OLD.key, ${CHAT_FOLDERS_PREF_PREFIX.length + 1}),
+         substr(NEW.key, ${CHAT_FOLDERS_PREF_PREFIX.length + 1})
+       );
+      ${chatFolderAssignmentsInsertSql("NEW")}
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_chat_folder_assignments_pref_delete
+    AFTER DELETE ON ui_preferences
+    WHEN substr(OLD.key, 1, ${CHAT_FOLDERS_PREF_PREFIX.length}) = '${CHAT_FOLDERS_PREF_PREFIX}'
+    BEGIN
+      DELETE FROM chat_folder_assignments
+       WHERE project_id = substr(OLD.key, ${CHAT_FOLDERS_PREF_PREFIX.length + 1});
+    END;
 
     CREATE TABLE IF NOT EXISTS projects (
       id          TEXT PRIMARY KEY,
@@ -2102,6 +2200,14 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
     -- whole table into an index probe per wanted state.
     CREATE INDEX IF NOT EXISTS idx_session_locator_state_state
       ON session_locator_state(state);
+    -- The background loop's idle picks (gateway/chat-history-index.ts,
+    -- gateway/compaction-reports-store.ts) run every minute whatever the
+    -- session count. These two let each pick read only the rows in the state it
+    -- wants, in the order it wants them, instead of the whole table.
+    -- The report prune pick's partial index is made in
+    -- ensureSessionReportRepairColumns, once its column is sure to exist.
+    CREATE INDEX IF NOT EXISTS idx_session_locator_state_pick
+      ON session_locator_state(state, updatedAt, sessionKey);
 
     CREATE TABLE IF NOT EXISTS compaction_reports (
       sessionKey        TEXT NOT NULL,
@@ -2676,6 +2782,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);
+  rebuildChatFolderAssignments(db);
   ensureFoldSourceIdentityColumns(db);
   ensureFoldSourceAvailabilityColumns(db);
   ensureEngramTargetBindingColumns(db);
