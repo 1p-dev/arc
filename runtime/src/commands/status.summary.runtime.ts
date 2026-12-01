@@ -261,8 +261,7 @@ function createStatusModelResolver(cfg: PlayerOneConfig): {
   };
   return {
     routedDefault: lookups.routedDefault,
-    resolveSessionModelRef: (entry, agentId) =>
-      resolveSessionModelRefWith(lookups, resolveConfigured, entry, agentId),
+    resolveSessionModelRef: (entry, agentId) => resolveSessionModelRefWith(lookups, resolveConfigured, entry, agentId),
   };
 }
 

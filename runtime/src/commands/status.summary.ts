@@ -137,7 +137,10 @@ export async function getStatusSessionTotals(options: { config?: PlayerOneConfig
   const models = createStatusModelResolver(cfg);
   const defaultModel = resolveStatusDefaultModelRef(cfg, models.routedDefault)?.model ?? null;
   const paths = listStatusStorePaths(cfg, listGatewayAgentsBasic(cfg).agents);
-  const count = sumSessionCounts(paths, (storePath) => readSessionStoreOverviewReadOnly(storePath, { recentLimit: 0 }).count);
+  const count = sumSessionCounts(
+    paths,
+    (storePath) => readSessionStoreOverviewReadOnly(storePath, { recentLimit: 0 }).count,
+  );
   return { count, defaultModel };
 }
 
