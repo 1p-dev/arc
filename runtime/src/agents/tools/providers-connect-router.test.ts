@@ -15,6 +15,8 @@ vi.mock("../confirm/record.js", () => ({
 
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
 const { executeConnectRouter } = await import("./providers-connect-router.js");
+type ConnectRouterDeps = NonNullable<Parameters<typeof executeConnectRouter>[2]>;
+const { addRouterClientKey } = await import("../../gateway/router-panel/client-key.js");
 const { readRouterManagementKeySecret, validateRouterManagementKeyVaultItem } = await import(
   "../../gateway/router-panel/vault-key.js"
 );
@@ -65,10 +67,7 @@ function harness(
         facts: { kind: "api-key", sourceType: "agent-import", version: 1, materialFingerprint: "fp-1" },
       };
     },
-    readManagementKey: async () => {
-      log.push("read-mgmt");
-      return { ok: true as const, secret: FAKE_MGMT };
-    },
+
     makeKey: () => FAKE_CLIENT,
     store: (async (input: Record<string, unknown>) => {
       log.push("store");
@@ -82,8 +81,8 @@ function harness(
       }
     },
     mintedKeyExists: async () => over.minted === true,
-    addKey: async (params: { clientKey: string; managementKey: string; routerRoot: string }) => {
-      log.push(`add ${params.routerRoot} ${params.clientKey === FAKE_CLIENT} ${params.managementKey === FAKE_MGMT}`);
+    addKey: async (params: { clientKey: string; managementKeyItemId: string; routerRoot: string }) => {
+      log.push(`add ${params.routerRoot} ${params.clientKey === FAKE_CLIENT} ${params.managementKeyItemId}`);
       return over.addOk === false ? { ok: false as const, message: "the router refused" } : { ok: true as const };
     },
     removeKey: async (params: { clientKey: string }) => {
@@ -121,7 +120,7 @@ function harness(
   return { deps, log, checks, connects, stores };
 }
 
-async function confirmed(deps: ReturnType<typeof harness>["deps"], call: Record<string, unknown> = CALL) {
+async function confirmed(deps: ConnectRouterDeps, call: Record<string, unknown> = CALL) {
   const first = (await executeConnectRouter(call, CTX, deps)) as Record<string, unknown>;
   expect(first).toMatchObject({ status: "error", error: "confirm_required" });
   return (await executeConnectRouter(
@@ -155,9 +154,8 @@ describe("providers connect_router", () => {
     const done = await confirmed(deps);
     expect(done).toMatchObject({ status: "ok", profile: "cliproxy:default", baseUrl: ENDPOINT });
     expect(log).toEqual([
-      "read-mgmt",
       "store",
-      "add https://router.example.test true true",
+      "add https://router.example.test true mgmt-1",
       "connect",
       "link mgmt-1 agent:main",
     ]);
@@ -306,7 +304,7 @@ describe("providers connect_router", () => {
     const { deps, log } = harness({ addOk: false });
     const done = await confirmed(deps);
     expect(done).toMatchObject({ status: "error", error: "router_refused" });
-    expect(log).toEqual(["read-mgmt", "store", "add https://router.example.test true true", "discard"]);
+    expect(log).toEqual(["store", "add https://router.example.test true mgmt-1", "discard"]);
   });
 
   it("takes the key off the router and out of the Vault when the connect fails", async () => {
@@ -356,7 +354,7 @@ describe("providers connect_router", () => {
       readManagedMaterialForValidation: async () => Buffer.from(FAKE_MGMT),
     } as never;
     const { deps, log } = harness();
-    const realDeps = {
+    const realDeps: ConnectRouterDeps = {
       ...deps,
       validate: (id: string, check: RouterManagementKeyCheck) =>
         validateRouterManagementKeyVaultItem(id, { getService: async () => vault }, check),
@@ -366,7 +364,18 @@ describe("providers connect_router", () => {
         return read;
       },
     };
+    // The real client-key write, against a router stub: the key it sends is the one the read returned.
+    const sent: string[] = [];
+    realDeps.addKey = (params) =>
+      addRouterClientKey({
+        ...params,
+        fetchFn: (async (_url: string | URL | Request, init?: RequestInit) => {
+          sent.push(String((init?.headers as Record<string, string>).Authorization));
+          return new Response("{}", { status: 200 });
+        }) as typeof fetch,
+      });
     const done = await confirmed(realDeps);
+    expect(sent).toEqual([`Bearer ${FAKE_MGMT}`]);
     expect(done).toMatchObject({ status: "ok", managementKeyLinked: true });
     expect(log).toContain("read true");
     // An expiring capture stays refused.

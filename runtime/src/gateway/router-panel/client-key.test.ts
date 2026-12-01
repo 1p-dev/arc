@@ -30,7 +30,8 @@ function stubRouter(answers: Array<{ status: number; body?: unknown }>) {
 const params = (fetchFn: typeof fetch, routerRoot = "https://router.example.test") => ({
   provider: "cliproxy",
   routerRoot,
-  managementKey: FAKE_MGMT,
+  managementKeyItemId: "mgmt-1",
+  readManagementKey: async () => ({ ok: true as const, secret: FAKE_MGMT }),
   clientKey: FAKE_CLIENT,
   fetchFn,
 });
@@ -108,5 +109,15 @@ describe("router client keys", () => {
     const second = await addRouterClientKey(params(fetchFn));
     expect(second.ok).toBe(false);
     expect(calls).toHaveLength(1);
+  });
+
+  it("sends nothing when the management key can't be read", async () => {
+    const { calls, fetchFn } = stubRouter([{ status: 200 }]);
+    const result = await addRouterClientKey({
+      ...params(fetchFn),
+      readManagementKey: async () => ({ ok: false as const, code: "locked" as const, message: "Vault is locked" }),
+    });
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("Vault is locked") });
+    expect(calls).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import type { GatewayClient } from "./types.js";
 
 const mocks = vi.hoisted(() => ({

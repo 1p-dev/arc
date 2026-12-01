@@ -30,7 +30,6 @@ import {
   type RouterManagementKeyCheck,
   type RouterVaultReadResult,
   type RouterVaultValidationResult,
-  readRouterManagementKeySecret,
   validateRouterManagementKeyVaultItem,
 } from "../../gateway/router-panel/vault-key.js";
 import { getSessionProjectId } from "../../projects/store.js";
@@ -56,9 +55,6 @@ import { getProvider as getProviderDefault, type ProviderRecord } from "../provi
 
 export const CONNECT_ROUTER_CONFIRM_KIND = "providers:connect-router";
 
-/** The Vault's audit line for the management-key read. */
-export const CONNECT_ROUTER_READ_PURPOSE = "add a client key Arc made to the router";
-
 const SANDBOXED = "providers action=connect_router is not available to a sandboxed session.";
 
 export type ConnectRouterToolContext = { sessionKey: string; runId: string; agentId: string; sandboxed?: boolean };
@@ -68,6 +64,7 @@ type Result = { status: string; [key: string]: unknown };
 export type ConnectRouterDeps = {
   getProvider?: (id: string) => ProviderRecord | undefined;
   validate?: (itemId: string, check: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
+  /** Test seam for the management-key read `client-key.ts` makes; this file never holds the value. */
   readManagementKey?: (itemId: string) => Promise<RouterVaultReadResult>;
   projectOf?: (sessionKey: string) => string;
   makeKey?: () => string;
@@ -223,13 +220,6 @@ export async function executeConnectRouter(
     return err(verdict.error, verdict.message);
   }
 
-  const managementKey = await (
-    deps.readManagementKey ??
-    ((id: string) => readRouterManagementKeySecret(id, { purpose: CONNECT_ROUTER_READ_PURPOSE }))
-  )(validated.item.id);
-  if (!managementKey.ok) {
-    return err("vault_unavailable", managementKey.message);
-  }
   const clientKey = (deps.makeKey ?? (() => generateVaultSecretValue({ length: 48, format: "hex" })))();
   let stored: StoredProviderVaultCredential;
   try {
@@ -255,8 +245,9 @@ export async function executeConnectRouter(
   const routerParams = {
     provider,
     routerRoot,
-    managementKey: managementKey.secret,
+    managementKeyItemId: validated.item.id,
     clientKey,
+    ...(deps.readManagementKey ? { readManagementKey: deps.readManagementKey } : {}),
   };
   const added = await (deps.addKey ?? addRouterClientKey)(routerParams);
   if (!added.ok) {

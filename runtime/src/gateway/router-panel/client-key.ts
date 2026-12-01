@@ -5,6 +5,8 @@
  * - The key goes to the router root alone: https, or http to a loopback address; no credentials, query or fragment.
  *   A redirect is an error, never followed. This is the rule the cliproxy plugin's reads keep
  *   (`extensions/cliproxy/src/management-api.ts`).
+ * - The management key is read from the Vault here, server-side, and goes nowhere but the router root: the agent tool
+ *   hands over the item's id, never the value.
  * - Every request goes through `guardRouterManagementFetch`, so a management key the router refused recently sends
  *   nothing.
  * - The client key travels in a request body only, never in a URL: CLIProxyAPI's `DELETE ?value=` would put it there,
@@ -16,6 +18,10 @@
 
 import { isLoopbackHost } from "../net.js";
 import { guardRouterManagementFetch } from "./management-hold.js";
+import { readRouterManagementKeySecret, type RouterVaultReadResult } from "./vault-key.js";
+
+/** The Vault's audit line for the management-key read behind a client-key write. */
+export const CLIENT_KEY_WRITE_READ_PURPOSE = "add or remove a client key Arc made on the router";
 
 const API_KEYS_PATH = "/v0/management/api-keys";
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -27,10 +33,20 @@ export type RouterClientKeyParams = {
   provider: string;
   /** The router root (`normalizeRouterUpstreamRootUrl`). */
   routerRoot: string;
-  managementKey: string;
+  /** The Vault item holding the management key: read here, server-side, and sent to the router root alone. */
+  managementKeyItemId: string;
   clientKey: string;
   fetchFn?: typeof fetch;
+  readManagementKey?: (itemId: string) => Promise<RouterVaultReadResult>;
 };
+
+async function managementKeyOf(params: RouterClientKeyParams): Promise<string | RouterClientKeyResult> {
+  const read = await (
+    params.readManagementKey ??
+    ((itemId: string) => readRouterManagementKeySecret(itemId, { purpose: CLIENT_KEY_WRITE_READ_PURPOSE }))
+  )(params.managementKeyItemId);
+  return read.ok ? read.secret : { ok: false, message: `the management key could not be read (${read.message})` };
+}
 
 /** The root a management write may go to, or undefined: https, or http to a loopback address, nothing else in it. */
 export function routerManagementWriteRoot(routerRoot: string | undefined): URL | undefined {
@@ -57,6 +73,7 @@ export function routerManagementWriteRoot(routerRoot: string | undefined): URL |
 
 async function managementRequest(
   params: RouterClientKeyParams,
+  managementKey: string,
   request: { method: "GET" | "PATCH" | "DELETE"; index?: number; body?: Record<string, string> },
 ): Promise<Response | string> {
   const root = routerManagementWriteRoot(params.routerRoot);
@@ -73,14 +90,14 @@ async function managementRequest(
   }
   const { fetchFn } = guardRouterManagementFetch({
     provider: params.provider,
-    managementKey: params.managementKey,
+    managementKey,
     fetchFn: params.fetchFn ?? fetch,
   });
   try {
     const res = await fetchFn(url.href, {
       method: request.method,
       headers: {
-        Authorization: `Bearer ${params.managementKey}`,
+        Authorization: `Bearer ${managementKey}`,
         Accept: "application/json",
         ...(request.body ? { "Content-Type": "application/json" } : {}),
       },
@@ -109,7 +126,11 @@ function refusal(res: Response, what: string): string {
 
 /** Add `clientKey` to the router's client keys (idempotent). */
 export async function addRouterClientKey(params: RouterClientKeyParams): Promise<RouterClientKeyResult> {
-  const res = await managementRequest(params, {
+  const managementKey = await managementKeyOf(params);
+  if (typeof managementKey !== "string") {
+    return managementKey;
+  }
+  const res = await managementRequest(params, managementKey, {
     method: "PATCH",
     body: { old: params.clientKey, new: params.clientKey },
   });
@@ -124,7 +145,11 @@ export async function addRouterClientKey(params: RouterClientKeyParams): Promise
 
 /** Remove `clientKey` from the router's client keys, by its index; a key that is not there is already removed. */
 export async function removeRouterClientKey(params: RouterClientKeyParams): Promise<RouterClientKeyResult> {
-  const listed = await managementRequest(params, { method: "GET" });
+  const managementKey = await managementKeyOf(params);
+  if (typeof managementKey !== "string") {
+    return managementKey;
+  }
+  const listed = await managementRequest(params, managementKey, { method: "GET" });
   if (typeof listed === "string") {
     return { ok: false, message: listed };
   }
@@ -140,7 +165,7 @@ export async function removeRouterClientKey(params: RouterClientKeyParams): Prom
   if (index < 0) {
     return { ok: true };
   }
-  const res = await managementRequest(params, { method: "DELETE", index });
+  const res = await managementRequest(params, managementKey, { method: "DELETE", index });
   if (typeof res === "string") {
     return { ok: false, message: res };
   }
