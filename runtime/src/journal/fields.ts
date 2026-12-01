@@ -18,6 +18,7 @@
  * review of lane C, finding 3).
  */
 
+import { readLockResource } from "../locks/validate.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import type { ArcRole } from "../sessions/session-role.js";
 import { hasJournalControlCharacter } from "./control-characters.js";
@@ -46,6 +47,26 @@ export type JournalScale = (typeof JOURNAL_SCALES)[number];
 export const JOURNAL_URGENCIES = ["routine", "notable", "major", "emergency"] as const;
 export type JournalUrgency = (typeof JOURNAL_URGENCIES)[number];
 
+/**
+ * What a `waiting` or `blocked` status entry waits on (`waitsOn`), so the
+ * runtime can wake its writer when that thing produces its result or ends,
+ * and can tell an open wait that names nothing (arc-arc,
+ * arc-000000000000/plans/open-work-surfaces/plan.md; Frank, 1 Dec 2026: "the
+ * stall recorder's report sat unread for hours"). `session`: a session key;
+ * `task`: another session's journal task id; `run`: a run-notice endpoint id;
+ * `question`: an operator question id; `lock`: a lock name; `time`: an ISO
+ * time; `report`: a diagnostic report's name (`JOURNAL_WAIT_REPORTS`).
+ */
+export const JOURNAL_WAIT_KINDS = ["session", "task", "run", "question", "lock", "time", "report"] as const;
+export type JournalWaitKind = (typeof JOURNAL_WAIT_KINDS)[number];
+export type JournalWait = { kind: JournalWaitKind; ref: string };
+
+/** The reports a wait may name: the steady-state block recorder's (`infra/steady-block-profiler.ts`). */
+export const JOURNAL_WAIT_REPORTS = ["steady-block"] as const;
+
+/** The statuses a wait may be named on: the two that say the writer waits. */
+const WAITING_STATUSES: ReadonlySet<string> = new Set(["waiting", "blocked"]);
+
 export const JOURNAL_SCOPES = ["branch", "tree", "all"] as const;
 export type JournalScope = (typeof JOURNAL_SCOPES)[number];
 
@@ -61,6 +82,10 @@ export const JOURNAL_LIMITS = {
   files: 20,
   pathChars: 512,
   taskIdChars: 128,
+  /** A wait's ref: a session key, a task id, an endpoint, question or lock id, an ISO time or a report name. */
+  waitRefChars: 256,
+  /** How far ahead a `time` wait may name: a week, past which a wait is not one but a plan. */
+  waitAheadMs: 7 * 24 * 60 * 60_000,
   whoChars: 256,
   /** A team id (`sessions/arc-team.ts`). */
   teamChars: 64,
@@ -89,6 +114,8 @@ export type JournalWriteFields = {
   warning: string | null;
   /** The entry's short human line (`shared/headline.ts`); absent when none was given. */
   headline?: string;
+  /** What a `waiting` or `blocked` status waits on; absent when none was named. */
+  waitsOn?: JournalWait;
 };
 
 export type JournalCursor = { at: number; id: number };
@@ -212,7 +239,10 @@ const UNDER_WAY_STATUSES: ReadonlySet<string> = new Set(["active", "waiting", "b
  * except on a status entry that is active, waiting or blocked. The system's
  * own task events fill every field themselves.
  */
-export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalWriteFields> {
+export function parseJournalWrite(
+  raw: Record<string, unknown>,
+  options: { nowMs?: number } = {},
+): Parsed<JournalWriteFields> {
   const kind = required(raw.kind, "kind", JOURNAL_KINDS);
   if (!kind.ok) {
     return kind;
@@ -272,6 +302,14 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
   if (!parsedHeadline.ok) {
     return parsedHeadline;
   }
+  const parsedWait = parseWaitsOn(raw.waitsOn, {
+    kind: kind.value,
+    status: parsedStatus.value,
+    nowMs: options.nowMs ?? Date.now(),
+  });
+  if (!parsedWait.ok) {
+    return parsedWait;
+  }
   const warnings = [fitted.warning, parsedHeadline.value.warning].filter((line): line is string => line !== null);
   return {
     ok: true,
@@ -286,8 +324,109 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
       files: parsedFiles.value,
       warning: warnings.length > 0 ? warnings.join(" ") : null,
       ...(parsedHeadline.value.headline ? { headline: parsedHeadline.value.headline } : {}),
+      ...(parsedWait.value ? { waitsOn: parsedWait.value } : {}),
     },
   };
+}
+
+/**
+ * `waitsOn`: what a waiting or blocked status waits on, checked for its shape
+ * here. Whether the thing it names is there and still open is read where the
+ * runtime acts on the wait, at the run's end, since a ref valid now may end a
+ * minute later. Only a `time`, which needs no read, is held to the future
+ * (and at most `waitAheadMs` ahead), and a `report` to the names known.
+ */
+function parseWaitsOn(
+  raw: unknown,
+  entry: { kind: JournalKind; status: JournalStatus; nowMs: number },
+): Parsed<JournalWait | null> {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: null };
+  }
+  if (entry.kind !== "status" || !WAITING_STATUSES.has(entry.status)) {
+    return refuse("waitsOn", "waitsOn goes only on a status entry that is waiting or blocked.");
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return refuse("waitsOn", `waitsOn must be an object: { kind, ref }, kind one of ${JOURNAL_WAIT_KINDS.join(", ")}.`);
+  }
+  const fields = raw as Record<string, unknown>;
+  const extra = Object.keys(fields).filter((key) => key !== "kind" && key !== "ref");
+  if (extra.length > 0) {
+    return refuse("waitsOn", "waitsOn takes only kind and ref.");
+  }
+  const waitKind = required(fields.kind, "waitsOn.kind", JOURNAL_WAIT_KINDS);
+  if (!waitKind.ok) {
+    return waitKind;
+  }
+  const max = waitKind.value === "task" ? JOURNAL_LIMITS.taskIdChars : JOURNAL_LIMITS.waitRefChars;
+  const ref = optionalText(fields.ref, "waitsOn.ref", max);
+  if (!ref.ok) {
+    return ref;
+  }
+  if (ref.value === null) {
+    return refuse("waitsOn.ref", `waitsOn.ref is required: ${WAIT_REF_SHAPES[waitKind.value]}.`);
+  }
+  // Never stored if it looks like a secret, as a note's secret is masked: a run_notice URL, or its path segment, is
+  // the credential that posts a result (review of #722, P1).
+  if (redactSensitiveText(ref.value) !== ref.value) {
+    return refuse(
+      "waitsOn.ref",
+      "waitsOn.ref looks like a secret, which is never stored: for a run, send the id run_notice gives you, never its URL.",
+    );
+  }
+  if (waitKind.value === "lock") {
+    // As the lock tool stores the name (lowercased), so the check and a later lookup match the lock's rows.
+    const resource = readLockResource(ref.value);
+    return typeof resource === "string"
+      ? { ok: true, value: { kind: "lock", ref: resource } }
+      : refuse("waitsOn.ref", `a lock wait names a lock: ${resource.error}.`);
+  }
+  if (waitKind.value === "run" && !RUN_ENDPOINT_ID.test(ref.value)) {
+    return refuse(
+      "waitsOn.ref",
+      `a run wait names the id run_notice gives you (${RUN_ENDPOINT_ID_EXAMPLE}), never its URL.`,
+    );
+  }
+  if (waitKind.value === "time") {
+    return parseWaitTime(ref.value, entry.nowMs);
+  }
+  if (waitKind.value === "report" && !(JOURNAL_WAIT_REPORTS as readonly string[]).includes(ref.value)) {
+    return refuse("waitsOn.ref", `a report wait names one of ${JOURNAL_WAIT_REPORTS.join(", ")}.`);
+  }
+  return { ok: true, value: { kind: waitKind.value, ref: ref.value } };
+}
+
+/** A run-notice endpoint's id (`infra/webhook-endpoints.ts` `mintEndpointId`): never its name, which is the URL's secret part. */
+const RUN_ENDPOINT_ID = /^whk_[0-9a-f]{8,64}$/;
+const RUN_ENDPOINT_ID_EXAMPLE = "whk_ followed by hex";
+
+/** An ISO 8601 time with its zone said: `Z` or an offset. Without one, `Date.parse` reads it in the gateway's zone. */
+const ISO_TIME_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** What each kind's ref is, for a refusal that says what to send. */
+const WAIT_REF_SHAPES: Record<JournalWaitKind, string> = {
+  session: "the session key you wait on",
+  task: "the taskId of the other session's task you wait on",
+  run: "the id run_notice gave you (never its URL)",
+  question: "the id of the operator question you asked",
+  lock: "the lock's name",
+  time: "an ISO 8601 time",
+  report: `one of ${JOURNAL_WAIT_REPORTS.join(", ")}`,
+};
+
+/** A `time` wait: a real time, after now and at most `waitAheadMs` ahead, stored as ISO in UTC. */
+function parseWaitTime(ref: string, nowMs: number): Parsed<JournalWait> {
+  const atMs = ISO_TIME_WITH_ZONE.test(ref) ? Date.parse(ref) : Number.NaN;
+  if (!Number.isFinite(atMs)) {
+    return refuse("waitsOn.ref", "a time wait names an ISO 8601 time with its zone, such as 2026-12-01T18:00:00Z.");
+  }
+  if (atMs <= nowMs) {
+    return refuse("waitsOn.ref", "a time wait names a time still to come.");
+  }
+  if (atMs - nowMs > JOURNAL_LIMITS.waitAheadMs) {
+    return refuse("waitsOn.ref", "a time wait names a time at most 7 days ahead.");
+  }
+  return { ok: true, value: { kind: "time", ref: new Date(atMs).toISOString() } };
 }
 
 /**

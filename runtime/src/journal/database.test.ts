@@ -23,6 +23,7 @@ const JOURNAL_INDEXES = [
   "idx_journal_entries_session",
   "idx_journal_entries_status",
   "idx_journal_entries_task",
+  "idx_journal_entries_wait",
   "idx_journal_entries_who",
   "idx_journal_files_name",
 ];

@@ -46,6 +46,7 @@ import {
   deleteRun,
   getJob,
   countActiveRuns,
+  listActiveJobs,
   listJobs,
   listJobsPaged,
   saveJob,
@@ -1321,7 +1322,7 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
   api.registerGatewayMethod("job.healthCheck", async ({ respond }: any) => {
     const healthLog = createTaggedLogger(api.logger, "health-check");
-    const jobs = await listJobs();
+    const jobs = await listActiveJobs();
     // Sent after the loop, once every job's nudges are off its row: a send
     // awaited inside the loop would hold this snapshot open while a second
     // tab's poll reads the later jobs with their nudges still queued, and both

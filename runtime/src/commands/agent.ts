@@ -12,6 +12,7 @@ import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
 import { buildHarnessInputText } from "../acp/harness-input-text.js";
 import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
+import { isArcMcpMissingMessage } from "../acp/runtime/arc-mcp-missing.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { RESUME_HELD_LEAD } from "../acp/runtime/resume-held.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
@@ -200,6 +201,7 @@ import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
+import { pickedRowOfMovedPin, withPickedRowNext } from "../sessions/moved-pin-fallbacks.js";
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
@@ -1674,9 +1676,10 @@ async function agentCommandInternalAdmitted(
             log.warn(`failed to persist ACP user turn before terminal event: ${String(persistError)}`);
           }
         }
-        // A turn that failed held (its own session could not be resumed) is told to the message's sender and the
-        // harness's lead, who would otherwise hear nothing (`acp/harness-held-notice.ts`).
-        if (acpError.message.startsWith(RESUME_HELD_LEAD)) {
+        // A turn that failed held (its own session could not be resumed) or stopped because Player One's MCP never
+        // attached is told to the message's sender and the harness's lead, who would otherwise hear nothing
+        // (`acp/harness-held-notice.ts`).
+        if (acpError.message.startsWith(RESUME_HELD_LEAD) || isArcMcpMissingMessage(acpError.message)) {
           void import("../acp/harness-held-notice.js")
             .then(({ tellOfHeldHarnessTurn }) =>
               tellOfHeldHarnessTurn({
@@ -2529,7 +2532,11 @@ async function agentCommandInternalAdmitted(
       // Fallbacks come from the resolved route (runContext/messageChannel were
       // computed alongside it above) -- one centralized resolution path for
       // session overrides, rules, per-chat routes, and the default chain.
-      const effectiveFallbacksOverride = route.fallbacks;
+      // A pin moved to a plan falls through to the row it was picked as next (sessions/moved-pin-fallbacks.ts).
+      const effectiveFallbacksOverride = withPickedRowNext(
+        pickedRowOfMovedPin(sessionEntry, { provider, model }),
+        route.fallbacks,
+      );
 
       // Track whether the failed candidate reached session.prompt(). A
       // post-prompt fallback continues the stored turn; a pre-prompt fallback
@@ -2590,6 +2597,8 @@ async function agentCommandInternalAdmitted(
         cfg,
         provider,
         model,
+        // The chat's own pin rotates through every account that serves it before another model (T-15b94974f8f3).
+        ...(pinRan ? { pickedModel: true } : {}),
         runId,
         agentDir,
         includeFallbackTransition: true,

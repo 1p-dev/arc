@@ -1,5 +1,6 @@
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
 import { autoHasRoutableChoice } from "../../agents/auto-model/available.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import {
@@ -550,7 +551,17 @@ function imageGenerationAccess(
 /** What a use on the provider access seam runs on: an API-key account, whatever the provider's chat accounts are. */
 const API_KEY_ACCOUNT = { type: "api_key" } as const;
 
-export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps()): ModelPurposesPayload {
+/**
+ * Synchronous, and it asks the accounts store per purpose, provider and kind:
+ * open a read scope here so every caller (`models.purposes`, `kind-positions`,
+ * `provider-readd-notice`, `needs-ok-boot-check`) loads the accounts store once
+ * per payload (reentrant when a caller already holds an outer scope).
+ */
+export function modelPurposesPayload(deps?: ModelPurposesDeps): ModelPurposesPayload {
+  return withAuthProfileStoreReadScope(() => buildModelPurposesPayload(deps ?? productionDeps()));
+}
+
+function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayload {
   const { cfg } = deps;
   // The providers a call and Fast voice run on, so each voice list's row says what it is used for.
   const voiceCalls = { calls: deps.voiceProviders(), fastVoice: deps.voiceProviders("realtime-voice") };
@@ -1094,7 +1105,12 @@ function autoAnswer(deps: ModelPurposesDeps): Pick<ModelPurposesPayload, "auto">
 export const modelPurposesHandlers: GatewayRequestHandlers = {
   "models.purposes": ({ respond }) => {
     try {
-      respond(true, modelPurposesPayload());
+      // Synchronous, and it asks the accounts store per purpose, provider and kind: one store for the whole answer
+      // (whole-scan audit, row 14).
+      respond(
+        true,
+        withAuthProfileStoreReadScope(() => modelPurposesPayload()),
+      );
     } catch (error) {
       respond(false, undefined, {
         code: "models_purposes_error",

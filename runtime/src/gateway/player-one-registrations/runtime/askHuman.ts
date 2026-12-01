@@ -25,6 +25,7 @@ import { randomUUID } from "node:crypto";
 import { claimConversationForRun } from "../../../channels/flow-conversation-locks.js";
 import {
   askOperator as askOperatorRegistry,
+  cancelOperatorRequest,
   notifyOperator as notifyOperatorRegistry,
   registerOperatorSourceCallback,
   type OperatorRequest,
@@ -33,8 +34,12 @@ import {
 import { sendRuntimeChannelMessage } from "../../../channels/runtime-channel-send.js";
 import { completeAskWithReply } from "../../../flowdown/runtime/ask-reply.js";
 import { DEFAULT_CONTACTS_WORKSPACE_ID, getPrimaryContact, MAIN_LIST_ID } from "../../../flowdown/runtime/contacts.js";
-import { createAsk, getAskByCorrelationId } from "../../../flowdown/runtime/pending-asks.js";
-import type { AskHumanTarget } from "../../../flowdown/runtime/types.js";
+import {
+  createAsk,
+  getAskByCorrelationId,
+  registerPendingAskTerminalHook,
+} from "../../../flowdown/runtime/pending-asks.js";
+import type { AskHumanTarget, PendingAsk } from "../../../flowdown/runtime/types.js";
 import { appendRuntimeEvent, getRun } from "../../../flowdown/store/runs.js";
 import {
   formatTextWithUrgentReason,
@@ -77,8 +82,26 @@ async function handleFlowOperatorAnswer(
   return { handled: true };
 }
 
+function handleFlowAskTerminal(ask: PendingAsk): void {
+  if (ask.status !== "cancelled" && ask.status !== "failed" && ask.status !== "timed_out") {
+    return;
+  }
+  const operatorRequestId =
+    typeof (ask.metadata as { operatorRequestId?: unknown } | null)?.operatorRequestId === "string"
+      ? (ask.metadata as { operatorRequestId: string }).operatorRequestId.trim()
+      : "";
+  if (!operatorRequestId) {
+    return;
+  }
+  const reason = ask.failureReason ? `flow_ask_${ask.status}:${ask.failureReason}` : `flow_ask_${ask.status}`;
+  void cancelOperatorRequest({ requestId: operatorRequestId, reason }).catch(() => {
+    // Best-effort cleanup: the linked inbox row may already be answered, cancelled, or timed out.
+  });
+}
+
 function ensureFlowOperatorCallbackRegistered(): void {
   registerOperatorSourceCallback("flow", handleFlowOperatorAnswer);
+  registerPendingAskTerminalHook("operator-inbox-floor", handleFlowAskTerminal);
 }
 
 /**

@@ -53,3 +53,43 @@ export function billingCanCost(phrase: BillingPhrase | undefined): boolean {
 export function billingTitle(phrase: BillingPhrase): string {
   return `${BILLING_LABELS[phrase]}: ${BILLING_MEANINGS[phrase]}`;
 }
+
+/**
+ * The label for how the model a turn is served on bills, when that use can add to a bill ("Pay per use"); undefined
+ * when it cannot, or when the list does not carry the model. `ref` is `provider/model`; `models` is the `models.list`
+ * rows the client holds. Read where a fallback is shown, so a turn that left a plan for a pay-per-use account says so
+ * (T-01ba3cb8b672).
+ */
+export function servedBillingNote(
+  ref: string,
+  models: readonly { provider: string; id: string; billing?: unknown }[],
+): string | undefined {
+  const slash = ref.indexOf("/");
+  if (slash <= 0) return undefined;
+  const provider = ref.slice(0, slash);
+  const id = ref.slice(slash + 1);
+  return billingCostLabel(models.find((m) => m.provider === provider && m.id === id)?.billing);
+}
+
+/** The label for a wire billing phrase when that use can add to a bill ("Pay per use"); undefined otherwise. */
+export function billingCostLabel(value: unknown): string | undefined {
+  const phrase = billingPhraseFromWire(value);
+  return phrase && billingCanCost(phrase) ? BILLING_LABELS[phrase] : undefined;
+}
+
+/**
+ * The billing phrase of the chat's own accounts for the model `provider/modelId` (chat.activity `accountBilling`), or
+ * undefined when the chat names none for it. A row with a `model` (a router's per-model billing) speaks for that model
+ * only.
+ */
+export function servedAccountBilling(
+  provider: string | null | undefined,
+  modelId: string | null | undefined,
+  rows: readonly { provider: string; model?: string; billing: string }[] | null | undefined,
+): string | undefined {
+  const target = provider?.trim().toLowerCase();
+  if (!target || !rows) return undefined;
+  return rows.find(
+    (row) => row.provider.trim().toLowerCase() === target && (!row.model || row.model === modelId),
+  )?.billing;
+}

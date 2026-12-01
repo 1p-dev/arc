@@ -25,6 +25,72 @@ function md5(text: string): string {
  */
 export const SCAN_MAX_CANDIDATES_PER_ROOT = 300;
 export const SCAN_MAX_SKILL_FILE_BYTES = 256_000;
+const ROOT_STAMP_RACY_WINDOW_MS = 2_000;
+
+/** Filesystem work counters for skill-catalog scan tests and probes. */
+export const skillCatalogScanCounters = {
+  rootStats: 0,
+  rootReads: 0,
+  fileStats: 0,
+  fileReads: 0,
+};
+
+export function resetSkillCatalogScanCountersForTests(): void {
+  skillCatalogScanCounters.rootStats = 0;
+  skillCatalogScanCounters.rootReads = 0;
+  skillCatalogScanCounters.fileStats = 0;
+  skillCatalogScanCounters.fileReads = 0;
+}
+
+export type RootDirStamp =
+  | { exists: false }
+  | { exists: true; dev: number; ino: number; mtimeMs: number; ctimeMs: number; readAt: number };
+
+/** Stat one skill source root without reading its directory entries. */
+export async function statSourceRoot(rootDir: string): Promise<RootDirStamp> {
+  skillCatalogScanCounters.rootStats += 1;
+  try {
+    const st = await fsp.stat(rootDir);
+    if (!st.isDirectory()) {
+      return { exists: false };
+    }
+    return {
+      exists: true,
+      dev: st.dev,
+      ino: st.ino,
+      mtimeMs: st.mtimeMs,
+      ctimeMs: st.ctimeMs,
+      readAt: Date.now(),
+    };
+  } catch {
+    return { exists: false };
+  }
+}
+
+export function sameRootDirStamp(
+  previous: RootDirStamp | null,
+  current: RootDirStamp,
+  racyWindowMs = ROOT_STAMP_RACY_WINDOW_MS,
+): boolean {
+  if (!previous) {
+    return false;
+  }
+  if (!previous.exists && !current.exists) {
+    return true;
+  }
+  if (!previous.exists || !current.exists) {
+    return false;
+  }
+  if (previous.readAt - current.mtimeMs < racyWindowMs) {
+    return false;
+  }
+  return (
+    previous.dev === current.dev &&
+    previous.ino === current.ino &&
+    previous.mtimeMs === current.mtimeMs &&
+    previous.ctimeMs === current.ctimeMs
+  );
+}
 
 /** Realpath containment: the resolved file must stay inside the root. */
 async function containedRealPath(rootReal: string, candidate: string): Promise<string | null> {
@@ -52,6 +118,7 @@ export function normalizeTagList(raw: string | undefined): string[] {
 }
 
 async function statOrNull(p: string): Promise<{ mtimeMs: number; size: number } | null> {
+  skillCatalogScanCounters.fileStats += 1;
   try {
     const st = await fsp.stat(p);
     return st.isFile() ? { mtimeMs: st.mtimeMs, size: st.size } : null;
@@ -67,6 +134,7 @@ async function statOrNull(p: string): Promise<{ mtimeMs: number; size: number } 
  */
 export async function computeSourceSignature(rootDir: string): Promise<string> {
   let names: string[];
+  skillCatalogScanCounters.rootReads += 1;
   try {
     const dirents = await fsp.readdir(rootDir, { withFileTypes: true });
     names = dirents
@@ -97,6 +165,7 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
   const entries: CatalogEntry[] = [];
   const noteHomes = new Map<string, NoteHome>();
   let names: string[] = [];
+  skillCatalogScanCounters.rootReads += 1;
   try {
     const dirents = await fsp.readdir(rootDir, { withFileTypes: true });
     names = dirents
@@ -135,6 +204,7 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
     }
     if (admitted) {
       let content: string;
+      skillCatalogScanCounters.fileReads += 1;
       try {
         content = await fsp.readFile(skillFile, "utf8");
       } catch {

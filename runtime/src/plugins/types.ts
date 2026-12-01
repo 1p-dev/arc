@@ -130,6 +130,8 @@ export type PlayerOnePluginToolContext = {
   modelProvider?: string;
   /** Model serving the current attempt. */
   modelId?: string;
+  /** The provider account (auth profile id) serving the current attempt, when the runner chose one. */
+  authProfileId?: string;
   /** Ephemeral session UUID, regenerated when the chat is reset. Use for per-conversation isolation. */
   sessionId?: string;
   /** The run this tool set serves: one turn, the same across its attempts. Use for per-turn state. */

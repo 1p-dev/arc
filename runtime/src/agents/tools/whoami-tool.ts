@@ -82,10 +82,13 @@ function findProviderById(status: OnboardStatus, profileId: string | null): Prov
   return status.providers.find((x) => x.id === profileId);
 }
 
+/** The fields of the plugin tool context (`PlayerOnePluginToolContext`) whoami reads; it is handed the whole context. */
 export type WhoamiRegistrationContext = {
   sessionKey?: string;
   modelProvider?: string;
   modelId?: string;
+  /** The account serving the attempt that built this tool: authoritative during a fallback or an account move. */
+  authProfileId?: string;
 };
 
 function cleanText(value: unknown): string | null {
@@ -115,6 +118,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
   const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   const registrationModelProvider = cleanText(registrationCtx?.modelProvider);
   const registrationModelId = cleanText(registrationCtx?.modelId);
+  const registrationAuthProfileId = cleanText(registrationCtx?.authProfileId);
   return {
     name: "whoami",
     label: "Who am I (model + account)",
@@ -200,6 +204,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
         // Which ACCOUNT (auth profile) under this provider is live? A provider can
         // hold several accounts (e.g. two Claude subscriptions). Resolve to the
         // specific profile id instead of grabbing the first-listed account:
+        //   0. the account the attempt running this call is served on ("session"), which the runner hands the tool.
         //   1. the session's own account, from its row (sessions/session-account.ts):
         //      its override ("session"), else a harness session's endpoint pin
         //      ("harness-pin"), else the account its last request went out on
@@ -207,20 +212,27 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
         //   2. else the provider's last-good account ("last-served"): the profile
         //      that served the provider's most recent request, for any session.
         //   3. else the first matching provider entry ("first-match"): a guess.
-        const sessionAccount = resolveSessionAccount(meta, provider);
+        // The attempt running this call names its own account: it beats the row, whose override may be a pin the
+        // attempt yielded from at a limit, or another provider's account during a model fallback.
+        const runtimeMatch = findProviderById(status, cleanText(ctx?.authProfileId) ?? registrationAuthProfileId);
+        // With no live account (a call from outside a run's attempt), the account the last turn was served on for this
+        // provider comes before a pin it yielded from, which is shown beside it (`accountOverride`).
+        const sessionAccount = runtimeMatch ? undefined : resolveSessionAccount(meta, provider, { servedFirst: true });
         const lastGoodId = provider ? (status.lastGood?.[provider.toLowerCase()] ?? null) : null;
-        const sessionMatch = findProviderById(status, sessionAccount?.profileId ?? null);
+        const sessionMatch = runtimeMatch ?? findProviderById(status, sessionAccount?.profileId ?? null);
         let match = sessionMatch ?? findProviderById(status, lastGoodId);
         let accountSource: "session" | "harness-pin" | "last-request" | "last-served" | "first-match" | null =
-          sessionMatch && sessionAccount
-            ? sessionAccount.source === "harness-pin"
-              ? "harness-pin"
-              : sessionAccount.source === "last-turn"
-                ? "last-request"
-                : "session"
-            : match
-              ? "last-served"
-              : null;
+          runtimeMatch
+            ? "session"
+            : sessionMatch && sessionAccount
+              ? sessionAccount.source === "harness-pin"
+                ? "harness-pin"
+                : sessionAccount.source === "last-turn"
+                  ? "last-request"
+                  : "session"
+              : match
+                ? "last-served"
+                : null;
         if (!match) {
           match = findProvider(status, provider);
           accountSource = match ? "first-match" : null;
@@ -343,6 +355,9 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // That account's place behind the router: its prefix, type and plan, and whether the router switched it off.
           ...(match?.routerAccount ? { routerAccount: match.routerAccount } : {}),
           accountSource,
+          // The row's override (the user's pin or the placer's account) when the account named above served instead:
+          // the account the next turn tries first.
+          ...(sessionAccount?.override ? { accountOverride: sessionAccount.override } : {}),
           providerAccountCount,
           // Every usage value Arc holds for this account: each window (used share, reset, whether it blocks the
           // whole account), limits reached, extra usage, balance, the reading's age, a refresh issue, the cooldown.
