@@ -317,7 +317,9 @@ export function describeNodeProcessStreamSlots(slots: readonly NodeProcessStream
 
 /** One computer's registered streams; none registered answers a zero count. */
 export function nodeProcessStreamSlotsFor(nodeId: string): NodeProcessStreamSlots {
-  return nodeProcessStreamSlots().find((slots) => slots.nodeId === nodeId) ?? { nodeId, count: 0, owners: [], unnamed: 0 };
+  return (
+    nodeProcessStreamSlots().find((slots) => slots.nodeId === nodeId) ?? { nodeId, count: 0, owners: [], unnamed: 0 }
+  );
 }
 
 /**
@@ -328,7 +330,9 @@ export function reclaimableNodeProcessStream(params: {
   nodeId: string;
   exceptStreamId: string;
   exceptOwner?: string;
-}): { streamId: string; holder: NodeProcessStreamHolder & { reclaim: () => Promise<void> }; idleSince: number } | undefined {
+}):
+  | { streamId: string; holder: NodeProcessStreamHolder & { reclaim: () => Promise<void> }; idleSince: number }
+  | undefined {
   let best: ReturnType<typeof reclaimableNodeProcessStream>;
   for (const [streamId, entry] of entries) {
     const { nodeId, holder } = entry.listener;

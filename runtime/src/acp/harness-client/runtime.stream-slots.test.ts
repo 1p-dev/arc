@@ -194,7 +194,7 @@ async function turn(handle: AcpRuntimeHandle, text = "hello"): Promise<AcpRuntim
 
 function start(cap: number): void {
   sidekick = standInSidekick(cap);
-  const home = path.join(dir, "pc-home");
+  const home = path.join(dir, "pc-home", ".player-one", "agents", "robin");
   fs.mkdirSync(home, { recursive: true });
   runtime = new ArcHarnessRuntime({
     definitionOf: (agent) => (agent === "codex" ? fake(CODEX_HARNESS) : undefined),
@@ -270,7 +270,7 @@ describe("a paired computer's process streams, held by harness sessions", () => 
 
     // Nothing of its work is lost: its next turn resumes the same session on a new process.
     const sessionId = handles[0] ? (await runtime.getStatus({ handle: handles[0] })).backendSessionId : undefined;
-    expect(await turn(handles[0] as AcpRuntimeHandle, "again")).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(await turn(handles[0], "again")).toEqual({ type: "done", stopReason: "end_turn" });
     expect(logged("session/load").map((entry) => entry.params.sessionId)).toEqual([sessionId]);
     expect(nodeProcessStreamCountForNode(NODE)).toBe(1);
   });

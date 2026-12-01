@@ -1503,9 +1503,9 @@ describe("AcpSessionManager", () => {
       runtime: { ...runtimeState.runtime, endProcesses },
     });
     hoisted.readAcpSessionEntryMock.mockReturnValue({
-      sessionKey: "agent:antigravity:acp:session-1",
-      storeSessionKey: "agent:antigravity:acp:session-1",
-      acp: readySessionMeta({ agent: "antigravity" }),
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta({ agent: "codex" }),
     });
     let release: () => void = () => {};
     let entered = false;
@@ -1518,30 +1518,30 @@ describe("AcpSessionManager", () => {
     });
     const manager = new AcpSessionManager();
     // Nothing held for it yet: nothing to end.
-    expect(manager.endSessionProcesses("agent:antigravity:acp:session-1", "halted")).toBe(false);
+    expect(manager.endSessionProcesses("agent:codex:acp:session-1", "halted")).toBe(false);
 
     const running = manager.runTurn({
       cfg: baseCfg,
-      sessionKey: "agent:antigravity:acp:session-1",
+      sessionKey: "agent:codex:acp:session-1",
       text: "work",
       mode: "prompt",
       requestId: "run-1",
     });
     await vi.waitFor(() => expect(entered).toBe(true));
     // A halt while the turn runs waits behind it: the turn is never cut by this.
-    expect(manager.endSessionProcesses("agent:antigravity:acp:session-1", "halted")).toBe(true);
+    expect(manager.endSessionProcesses("agent:codex:acp:session-1", "halted")).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(endProcesses).not.toHaveBeenCalled();
     release();
     await running;
     await vi.waitFor(() => expect(endProcesses).toHaveBeenCalledTimes(1));
     expect(endProcesses.mock.calls[0]?.[0]).toMatchObject({
-      handle: { sessionKey: "agent:antigravity:acp:session-1" },
+      handle: { sessionKey: "agent:codex:acp:session-1" },
       reason: "halted",
     });
 
     // A kill or a stop of the idle session: no turn to cut, and its processes end.
-    expect(manager.cancelTurnForStop("agent:antigravity:acp:session-1")).toBe(false);
+    expect(manager.cancelTurnForStop("agent:codex:acp:session-1")).toBe(false);
     await vi.waitFor(() => expect(endProcesses).toHaveBeenCalledTimes(2));
     expect(endProcesses.mock.calls[1]?.[0]).toMatchObject({ reason: "stopped" });
     // The session stays held, to resume at its manager's next message.
