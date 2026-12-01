@@ -55,7 +55,39 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
 vi.mock("@/components/setup/ProviderSetupScreen", () => ({ ProviderSetupScreen: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
-vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { AccountOwnerBilling } = await import("@/components/settings/owner-billing/AccountOwnerBilling");
+  return {
+    ProviderDetailModal: (props: {
+      profileId?: string;
+      title?: string;
+      defaultName?: string;
+      customName?: string;
+      ownerBilling?: Parameters<typeof AccountOwnerBilling>[0]["ownerBilling"];
+      providerModels?: Parameters<typeof AccountOwnerBilling>[0]["models"];
+      onSetOwnerBilling?: Parameters<typeof AccountOwnerBilling>[0]["onSetConnection"];
+      onSetModelOwnerBilling?: Parameters<typeof AccountOwnerBilling>[0]["onSetModel"];
+      onClearModelOwnerBilling?: Parameters<typeof AccountOwnerBilling>[0]["onClearModelOverrides"];
+      settingOwnerBilling?: boolean;
+      settingOwnerBillingModel?: string | null;
+    }) =>
+      props.ownerBilling && props.profileId ? (
+        <div data-test-modal>
+          <AccountOwnerBilling
+            profileId={props.profileId}
+            accountName={props.customName ?? props.defaultName ?? props.title ?? ""}
+            ownerBilling={props.ownerBilling}
+            models={props.providerModels}
+            busy={props.settingOwnerBilling}
+            busyModel={props.settingOwnerBillingModel}
+            onSetConnection={props.onSetOwnerBilling}
+            onSetModel={props.onSetModelOwnerBilling}
+            onClearModelOverrides={props.onClearModelOwnerBilling}
+          />
+        </div>
+      ) : null,
+  };
+});
 vi.mock("@/components/ModelPickerModal", () => ({
   isModelFresh: () => true,
   modelVersion: () => 1,
@@ -202,6 +234,14 @@ describe("ProvidersSection ownerBilling wiring", () => {
     });
 
     const { container } = render(<ProvidersSection />);
+
+    // Open the configurable router account's modal: owner billing lives inside the unified window.
+    await waitFor(() => expect(container.querySelector('[data-routing-row="openrouter:default"]')).toBeTruthy());
+    fireEvent.click(
+      within(container.querySelector('[data-routing-row="openrouter:default"]') as HTMLElement).getByRole("button", {
+        name: /: details$/,
+      }),
+    );
 
     await waitFor(() => {
       expect(container.querySelector('[data-owner-billing="openrouter:default"]')).toBeTruthy();
