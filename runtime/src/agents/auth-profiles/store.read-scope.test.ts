@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -133,7 +134,7 @@ describe("a read scope", () => {
     withAuthProfileStoreReadScope(() => {
       const before = ensureAuthProfileStore(agentDir(), quiet);
       saveAuthProfileStore(
-        disk({ operatorDisabled: { "openai:default": { at: 1 } } } as unknown as Partial<AuthProfileStore>),
+        disk({ operatorDisabled: { "openai:default": { setAt: 1 } } } as unknown as Partial<AuthProfileStore>),
         agentDir(),
       );
       const after = ensureAuthProfileStore(agentDir(), quiet);
@@ -180,6 +181,25 @@ describe("the live availability overlay over a frozen snapshot", () => {
     vi.useRealTimers();
     saveAuthProfileStore(disk({ usageStats: { "openai:default": { errorCount: 2 } } }), agentDir());
     settle();
+    expect(ensureAuthProfileStore(agentDir(), quiet).usageStats?.["openai:default"]?.errorCount).toBe(2);
+  });
+
+  // An in-place rewrite of the same size with its modification time put back to the nanosecond keeps the inode, the
+  // size and the mtime: only the change time tells the stamp the file moved on (review of #718, P3 #3).
+  it.skipIf(process.platform !== "linux")("sees an in-place same-size rewrite whose mtime was put back", () => {
+    saveAuthProfileStore(disk({ usageStats: { "openai:default": { errorCount: 1 } } }), agentDir());
+    settle();
+    expect(ensureAuthProfileStore(agentDir(), quiet).usageStats?.["openai:default"]?.errorCount).toBe(1);
+    const before = fs.statSync(authPath, { bigint: true });
+    const text = fs.readFileSync(authPath, "utf8");
+    const next = text.replace(/("errorCount":\s*)1/, "$12");
+    expect(next.length).toBe(text.length);
+    fs.writeFileSync(authPath, next);
+    const ns = before.mtimeNs;
+    execFileSync("touch", ["-m", "-d", `@${ns / 1_000_000_000n}.${String(ns % 1_000_000_000n).padStart(9, "0")}`, authPath]);
+    const after = fs.statSync(authPath, { bigint: true });
+    expect([after.ino, after.size, after.mtimeNs]).toEqual([before.ino, before.size, before.mtimeNs]);
+    expect(after.ctimeNs).not.toBe(before.ctimeNs);
     expect(ensureAuthProfileStore(agentDir(), quiet).usageStats?.["openai:default"]?.errorCount).toBe(2);
   });
 
