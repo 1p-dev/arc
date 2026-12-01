@@ -33,9 +33,15 @@ const TASK_END_STATUSES: ReadonlySet<JournalStatus> = new Set(["completed", "sto
 const TASK_WAKE_STATUSES: ReadonlySet<JournalStatus> = new Set(["blocked", "completed", "stopped", "failed"]);
 const MAX_LINE = 160;
 
-/** The one idempotency key for waking a wait entry, shared by live wakes and ledger reloads. */
-export function waitEndedIdempotencyKey(entryId: number): string {
-  return `wait-ended:${entryId}`;
+/**
+ * The idempotency key for waking a wait entry, shared by live wakes and ledger
+ * reloads. Repeatable event sources (such as `report` wakes) pass an
+ * `eventKey` (e.g. the report's basename) so a still-open subscription hears
+ * each distinct report while duplicates of the same report still collapse.
+ */
+export function waitEndedIdempotencyKey(entryId: number, eventKey?: string): string {
+  const suffix = eventKey?.trim();
+  return suffix ? `wait-ended:${entryId}:${suffix}` : `wait-ended:${entryId}`;
 }
 
 /**
@@ -169,11 +175,13 @@ export function buildWaitEndedDelivery(params: {
   wait: OpenWaitSubscriber;
   summary: string;
   data?: Record<string, unknown>;
+  /** Optional per-event suffix for repeatable event sources (`wait-ended:<entryId>:<eventKey>`). */
+  eventKey?: string;
 }): DeliverSessionInputParams {
   const wake = buildWaitEndedLedgerInput(params);
   return {
     sessionKey: params.wait.sessionKey,
-    idempotencyKey: waitEndedIdempotencyKey(params.wait.entryId),
+    idempotencyKey: waitEndedIdempotencyKey(params.wait.entryId, params.eventKey),
     steerMode: "interrupt",
     input: {
       kind: "system",

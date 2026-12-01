@@ -529,7 +529,7 @@ export const FIELD_HELP: Record<string, string> = {
   "diagnostics.stuckSessionWarnMs":
     "Milliseconds a running turn may go without progress (any provider, tool or lifecycle event) before it counts as stuck: the gateway logs a stuck-session warning and the chat shows a notice pointing at Stop. Default 300000 (5 minutes). Runs whether or not diagnostics are enabled, and never stops the turn.",
   "diagnostics.reportOwner":
-    "Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. When unset, reports with no subscriber write only a pointer line to the gateway log; when set, one visible waiting journal entry is written as this owner with the file name, size and block count only (never frames or paths).",
+    "Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. When unset (or when a report records 0 blocks), reports with no subscriber write only a pointer line to the gateway log; when set and at least one block was recorded, one visible waiting journal entry is written as this owner with the file name, size and block count only (never frames or paths).",
   "diagnostics.otel.enabled":
     "Enables OpenTelemetry export pipeline for traces, metrics, and logs based on configured endpoint/protocol settings. Keep disabled unless your collector endpoint and auth are fully configured.",
   "diagnostics.otel.endpoint":
