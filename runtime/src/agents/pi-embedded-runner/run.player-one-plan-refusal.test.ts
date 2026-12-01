@@ -24,7 +24,6 @@ vi.mock("../providers/player-one-plan-refusal.js", () => ({
   readPlayerOnePlanRefusal: plan.read,
   createPlayerOnePlanRefusalHandler: () => ({ onRefusal: plan.onRefusal }),
   playerOnePlanRefusalDeps: () => ({}),
-  playerOnePlanBuyUrl: () => undefined,
   notePlayerOnePlanTurnServed: plan.served,
   reloadPlayerOnePlanAccount: plan.reload,
 }));

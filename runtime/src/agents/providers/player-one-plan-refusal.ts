@@ -24,7 +24,6 @@ import {
   isPlayerOnePlanAccount,
   PLAYER_ONE_PLAN_MODEL_REFUSED_CODE,
   PLAYER_ONE_PLAN_PROVIDER_ID,
-  playerOnePlanIdOfProfile,
 } from "../../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -33,10 +32,10 @@ import { extractLeadingHttpStatus } from "../../shared/assistant-error-format.js
 import { ensureAuthProfileStore } from "../auth-profiles.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { FailoverError } from "../failover-error.js";
+import { playerOnePlanBuyUrl } from "../player-one-plan-resting.js";
 import { PlayerOnePlanUsedUpError } from "../player-one-plan-used-up.js";
 import { notifyPlayerOnePlanUsage } from "./player-one-plan-usage-notice.js";
-import { type PlayerOnePlanCheckResult, readPlayerOnePlanMarker, runPlayerOnePlanCheck } from "./player-one-plans.js";
-import { getProvider } from "./store.js";
+import { type PlayerOnePlanCheckResult, runPlayerOnePlanCheck } from "./player-one-plans.js";
 
 const log = createSubsystemLogger("agents/player-one-plans");
 
@@ -168,13 +167,6 @@ export type PlayerOnePlanRefusalDeps = {
   /** The plan's buy page from the last check's marker, when it has one. */
   buyUrl: (profileId: string) => string | undefined;
 };
-
-/** The plan's buy page as the last check's marker holds it. */
-export function playerOnePlanBuyUrl(profileId: string): string | undefined {
-  const planId = playerOnePlanIdOfProfile(profileId);
-  const marker = readPlayerOnePlanMarker(getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
-  return marker?.plans?.find((plan) => plan.id === planId)?.buyUrl;
-}
 
 /**
  * One run's handler of plan-account refusals: it counts that run's busy retries; the check streak is the account's

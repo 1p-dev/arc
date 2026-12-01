@@ -4,7 +4,7 @@ import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/stat
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
-import { isPlayerOnePlanAccount, PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
+import { PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { clampEffortLevel } from "../../catalog/curated-models.js";
@@ -95,7 +95,7 @@ import {
   type ResolvedProviderAuth,
 } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
-import { PlayerOnePlanUsedUpError } from "../player-one-plan-used-up.js";
+import { playerOnePlanUsedUpWhileResting } from "../player-one-plan-resting.js";
 import { resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
 import {
@@ -126,7 +126,6 @@ import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effo
 import {
   createPlayerOnePlanRefusalHandler,
   notePlayerOnePlanTurnServed,
-  playerOnePlanBuyUrl,
   playerOnePlanRefusalDeps,
   readPlayerOnePlanRefusal,
   reloadPlayerOnePlanAccount,
@@ -1051,26 +1050,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 fallbackMessage;
               // A3: every account is a Player One AI plan resting because its allowance is used up: the turn ends
               // with the used-up card, as the refusal that rested it did.
-              const restingPlanIds = params.allInCooldown
-                ? profileCandidates.filter((id): id is string => typeof id === "string" && id.length > 0)
-                : [];
-              if (
-                restingPlanIds.length > 0 &&
-                restingPlanIds.every(
-                  (id) =>
-                    isPlayerOnePlanAccount(id) &&
-                    isProfileInUsageCooldown(authStore, id) &&
-                    authStore.usageStats?.[id]?.usageCooldownReason === PLAYER_ONE_PLAN_REST_REASON,
-                )
-              ) {
-                const [first] = restingPlanIds;
-                throw new PlayerOnePlanUsedUpError({
-                  model: modelId,
-                  profileId: first,
-                  until: authStore.usageStats?.[first]?.usageCooldownUntil,
-                  now: Date.now(),
-                  buyUrl: playerOnePlanBuyUrl(first),
-                });
+              const planUsedUp = params.allInCooldown
+                ? playerOnePlanUsedUpWhileResting({
+                    store: authStore,
+                    profileIds: profileCandidates,
+                    model: modelId,
+                    now: Date.now(),
+                  })
+                : undefined;
+              if (planUsedUp) {
+                throw planUsedUp;
               }
               const reason = resolveAuthProfileFailoverReason({
                 allInCooldown: params.allInCooldown,
