@@ -132,6 +132,15 @@ export type ProviderUsageKindMeta = {
   displayName: string;
 };
 
+/** Cached upstream family summary behind a linked router, matching B-2/B-3 (`RouterUpstreamInfo`). */
+export type ProviderRouterUpstreamSummary = {
+  id: string;
+  company: string;
+  kind: "subscription" | "api" | "included" | "unknown";
+  label: string;
+  plan?: string;
+};
+
 export type ProviderAccountsMap = {
   byProvider: Record<string, ProviderAccount>;
   byProfile: Record<string, ProviderAccount>;
@@ -140,6 +149,9 @@ export type ProviderAccountsMap = {
   /** Static usage kind and display label declared by configured, enabled providers on onboard.status
    *  (keyed by lowercased provider id), so the header keeps a placeholder tile before usage.status answers. */
   usageKinds?: Record<string, ProviderUsageKindMeta>;
+  /** Cached upstream families behind each enabled linked router (keyed by lowercased provider id),
+   *  from the same `router-upstreams` source as the model picker, for per-family placeholder tiles. */
+  routerUpstreams?: Record<string, ProviderRouterUpstreamSummary[]>;
   /** Every configured AND operator-enabled provider id from onboard.status
    *  (incl. keyless/local ones like `ollama`/`cloud-ollama` and api-key ones
    *  like `xai`), regardless of whether it has a parsed account. Used to decide
@@ -198,6 +210,8 @@ type OnboardProvider = {
   usageKind?: "router-accounts" | "cpa-key-billing";
   /** Display label for that usage tile, attached beside `usageKind`. */
   usageLabel?: string;
+  /** Cached upstream families behind a linked router, attached by onboard.status. */
+  routerUpstreams?: ProviderRouterUpstreamSummary[];
 };
 
 // onboard.status reads from disk (plus a cooldown-guarded backfill), so it's
@@ -239,6 +253,7 @@ const EMPTY_ACCOUNTS: ProviderAccountsMap = {
   byProfile: {},
   profiles: {},
   usageKinds: {},
+  routerUpstreams: {},
   providerIds: [],
   switchedOffProviders: [],
   accountOrder: {},
@@ -275,6 +290,7 @@ export async function loadProviderAccounts(
         const byProfile: Record<string, ProviderAccount> = {};
         const profiles: Record<string, ProviderProfileRow> = {};
         const usageKinds: Record<string, ProviderUsageKindMeta> = {};
+        const routerUpstreams: Record<string, ProviderRouterUpstreamSummary[]> = {};
         const providerIds: string[] = [];
         const catalogueAccounts: Record<string, unknown> = {};
         const catalogueLinks: Record<string, ProviderPageLinks> = {};
@@ -316,6 +332,9 @@ export async function loadProviderAccounts(
             if (!usageKinds[key]) {
               usageKinds[key] = { usageKind: p.usageKind, displayName: p.usageLabel ?? p.provider };
             }
+            if (Array.isArray(p.routerUpstreams) && p.routerUpstreams.length > 0 && !routerUpstreams[key]) {
+              routerUpstreams[key] = p.routerUpstreams;
+            }
           }
           if (!p.account && !p.customName) continue;
           // Tag the account with its profile id (onboard's per-profile entry id)
@@ -339,12 +358,14 @@ export async function loadProviderAccounts(
         }
         for (const off of switchedOff) {
           delete usageKinds[off];
+          delete routerUpstreams[off];
         }
         const data: ProviderAccountsMap = {
           byProvider,
           byProfile,
           profiles,
           usageKinds,
+          routerUpstreams,
           providerIds: providerIds.filter((id) => !switchedOff.has(id.toLowerCase())),
           switchedOffProviders: [...switchedOff],
           accountOrder,

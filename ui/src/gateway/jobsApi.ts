@@ -43,7 +43,7 @@ import {
   type ProviderAccountsMap,
   subscribeProviderAccountsRefresh,
 } from "./providerAccounts";
-export type { ProviderAccount, ProviderAccountsMap } from "./providerAccounts";
+export type { ProviderAccount, ProviderAccountsMap, ProviderRouterUpstreamSummary } from "./providerAccounts";
 
 type ChatContentBlock = {
   type: string;

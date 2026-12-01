@@ -20,7 +20,14 @@ mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
 
-const CASES = [["router", "router", /CLIProxyAPI/]];
+const CASES = [
+  ["router-claude-code", "router", /^Claude Code, via CLIProxyAPI/],
+  ["router-grok", "router", /^Grok, via CLIProxyAPI/],
+  ["router-codex", "router", /^Codex, via CLIProxyAPI/],
+  ["router-antigravity", "router", /^Antigravity, via CLIProxyAPI/],
+  ["router-stale-signed-out-codex", "router-stale-states", /^Codex, via CLIProxyAPI/],
+  ["router-mixed-unavailable-grok", "router-stale-states", /^Grok, via CLIProxyAPI/],
+];
 
 async function shootCase(label, set, tabPattern, theme) {
   const context = await browser.newContext({

@@ -458,6 +458,17 @@ export type ProviderInfo = {
    * type: Accounts shows the router's own controls (`routers.panel.status`) in its window.
    */
   routerType?: "cliproxy";
+  /**
+   * Cached upstream families behind a linked router (same `router-upstreams` source the model picker uses, without
+   * account labels or secrets), so per-family router tiles keep placeholders before `usage.status` answers.
+   */
+  routerUpstreams?: Array<{
+    id: string;
+    company: string;
+    kind: "subscription" | "api" | "included" | "unknown";
+    label: string;
+    plan?: string;
+  }>;
 };
 
 /** What the Accounts row of a sign-in held on a computer shows. */

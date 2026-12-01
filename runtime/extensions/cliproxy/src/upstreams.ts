@@ -242,8 +242,12 @@ function slug(value: string): string {
     .slice(0, 31);
 }
 
+export type CliProxyCredentialUpstream = UpstreamSeed & { company: string };
+
 /** The upstream one account belongs to, by its credential type; an unknown type is its own, kind unknown. */
-function upstreamSeedFor(account: RouterManagementAccount): (UpstreamSeed & { company: string }) | undefined {
+function upstreamSeedFor(
+  account: Pick<RouterManagementAccount, "type" | "signIn">,
+): CliProxyCredentialUpstream | undefined {
   const known = CREDENTIAL_TYPES[account.type];
   if (known) {
     return { ...(account.signIn ? known.signIn : known.key), company: known.company };
@@ -257,6 +261,17 @@ function upstreamSeedFor(account: RouterManagementAccount): (UpstreamSeed & { co
   }
   const name = slug(account.type);
   return name ? { id: name, label: account.type.slice(0, 40), kind: "unknown", company: name } : undefined;
+}
+
+/**
+ * Resolve the canonical upstream family (`id`, `label`, `kind`, `company`) for a CLIProxyAPI credential entry,
+ * sharing the single `CREDENTIAL_TYPES` mapping used by model-picker grouping (`describeCliProxyUpstreamsFromManagement`).
+ */
+export function resolveCliProxyCredentialUpstream(
+  type: string,
+  signIn: boolean,
+): CliProxyCredentialUpstream | undefined {
+  return upstreamSeedFor({ type, signIn });
 }
 
 /** What a person reads for one account: a sign-in's label or email; a key by its plan and number, never itself. */
