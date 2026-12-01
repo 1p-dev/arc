@@ -149,6 +149,31 @@ describe("arc.records.list's tasks by section, id and words, one repo", () => {
       { open: 1, waiting: 0, blocked: 1, done: 0 },
     ]);
   });
+
+  it("includes date-prefixed task files, keeps same-day tasks apart, and filters by their ids", async () => {
+    write(
+      path.join(workspace, "arc-arc", RUNTIME, "tasks", "T-1201-confirm-places-test-mock-missing-store-export.md"),
+      task("Fix confirm-places mock", "2026-12-01", "open"),
+    );
+    write(
+      path.join(workspace, "arc-arc", RUNTIME, "tasks", "T-261201-first.md"),
+      task("First same-day", "2026-12-01", "open"),
+    );
+    write(
+      path.join(workspace, "arc-arc", RUNTIME, "tasks", "T-261201-second.md"),
+      task("Second same-day", "2026-12-01", "open"),
+    );
+    const named = okOf(
+      await ask({
+        ids: ["T-1201-confirm-places-test-mock-missing-store-export", "T-261201-first", "T-261201-second"],
+      }),
+    );
+    expect(named.items.map((item) => item.id).toSorted()).toEqual([
+      "T-1201-confirm-places-test-mock-missing-store-export",
+      "T-261201-first",
+      "T-261201-second",
+    ]);
+  });
 });
 
 describe("arc.records.list's task counts over several repos", () => {
