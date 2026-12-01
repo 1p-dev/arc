@@ -702,6 +702,12 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "ui_preferences", { owner: "instance" }, "The operator's UI preferences."),
   table(
     "1p.db",
+    "chat_folder_assignments",
+    { owner: "rebuild" },
+    "Chat-folder assignments, derived from the chatFolders preferences and rebuilt when the database opens.",
+  ),
+  table(
+    "1p.db",
     "api_keys",
     { owner: "instance", secret: true, filter: API_KEYS_CARRIED },
     "API keys (their digests authorise callers); never the runtime's own service key. They arrive revoked, to be reissued.",
