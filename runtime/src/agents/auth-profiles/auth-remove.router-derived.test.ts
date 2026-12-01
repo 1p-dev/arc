@@ -2,7 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { handleOnboardAuthRemove, ROUTER_DERIVED_REMOVE_REFUSED } from "./auth-remove.js";
+import { handleOnboardAuthRemove, ROUTER_DERIVED_REMOVE_REFUSED, routerDerivedRemoveConfirmText } from "./auth-remove.js";
+import { deleteAuthProfile } from "./profiles.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 
 // Router full integration, S3: a router's derived account goes when the router stops listing it, or with the whole
@@ -66,5 +67,36 @@ describe("removing one account", () => {
     const result = await handleOnboardAuthRemove({ profileId: "cliproxy:a1", stateDir, log: log as never });
     expect(result).toEqual({ ok: false, error: ROUTER_DERIVED_REMOVE_REFUSED });
     expect(profiles().toSorted()).toEqual(["cliproxy:a1", "cliproxy:default", "cliproxy:hand"]);
+  });
+
+  it("asks to remove the connection's own account together with its derived ones, naming how many", async () => {
+    for (const removeDerivedCount of [undefined, 0, 2]) {
+      const result = await handleOnboardAuthRemove({
+        profileId: "cliproxy:default",
+        removeDerivedCount,
+        stateDir,
+        log: log as never,
+      });
+      expect(result, String(removeDerivedCount)).toEqual({
+        ok: false,
+        error: routerDerivedRemoveConfirmText(1),
+        confirm: { derivedCount: 1, derivedProfiles: ["cliproxy:a1"] },
+      });
+    }
+    expect(profiles().toSorted()).toEqual(["cliproxy:a1", "cliproxy:default", "cliproxy:hand"]);
+  });
+
+  it("removes the connection and its derived accounts in one write, only for the confirmed count", async () => {
+    const agentDir = path.dirname(authPath);
+    const unconfirmed = { status: "derived_unconfirmed", derivedProfiles: ["cliproxy:a1"] };
+    expect(await deleteAuthProfile({ profileId: "cliproxy:default", agentDir })).toEqual(unconfirmed);
+    expect(await deleteAuthProfile({ profileId: "cliproxy:default", agentDir, withDerivedCount: 2 })).toEqual(
+      unconfirmed,
+    );
+    expect(profiles().toSorted()).toEqual(["cliproxy:a1", "cliproxy:default", "cliproxy:hand"]);
+    expect(await deleteAuthProfile({ profileId: "cliproxy:default", agentDir, withDerivedCount: 1 })).toMatchObject({
+      status: "deleted",
+    });
+    expect(profiles()).toEqual(["cliproxy:hand"]);
   });
 });

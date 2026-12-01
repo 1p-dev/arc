@@ -112,4 +112,18 @@ describe("lastAccountProvider", () => {
     expect(lastAccountProvider("env:OPENAI_API_KEY", store)).toBeUndefined();
     expect(lastAccountProvider("nope:default", store)).toBeUndefined();
   });
+
+  it("counts a router connection's derived accounts as going with it, but not another key account (router S3)", () => {
+    const derived = (from: string) => ({ provider: "cliproxy", metadata: { routerDerivedFrom: from } });
+    const router = {
+      profiles: {
+        "cliproxy:default": { provider: "cliproxy" },
+        "cliproxy:a1": derived("cliproxy:default"),
+        "cliproxy:a2": derived("cliproxy:default"),
+      },
+    };
+    expect(lastAccountProvider("cliproxy:default", router)).toBe("cliproxy");
+    const withOwnKey = { profiles: { ...router.profiles, "cliproxy:hand": { provider: "cliproxy" } } };
+    expect(lastAccountProvider("cliproxy:default", withOwnKey)).toBeUndefined();
+  });
 });
