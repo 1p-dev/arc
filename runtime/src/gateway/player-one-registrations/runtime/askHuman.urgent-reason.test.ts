@@ -248,7 +248,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
         },
         expectExternalByLevel: {
           urgent: { channel: "email", to: "operator-primary@example.com" },
-          normal: { channel: "email", to: "operator-primary@example.com" },
+          normal: { channel: "telegram", to: "tg-frank" },
           low: null,
         },
       },
@@ -258,7 +258,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
           switchContactMode({ contactId: operator.id, modeId: "sleep" });
         },
         expectExternalByLevel: {
-          urgent: { channel: "email", to: "operator-primary@example.com" },
+          urgent: { channel: "telegram", to: "tg-frank" },
           normal: null,
           low: null,
         },
@@ -269,7 +269,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
           switchContactMode({ contactId: operator.id, modeId: "home" });
         },
         expectExternalByLevel: {
-          urgent: { channel: "email", to: "operator-primary@example.com" },
+          urgent: { channel: "telegram", to: "tg-frank" },
           normal: null,
           low: null,
         },
@@ -280,7 +280,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
           switchContactMode({ contactId: operator.id, modeId: "travelling" });
         },
         expectExternalByLevel: {
-          urgent: { channel: "email", to: "operator-primary@example.com" },
+          urgent: { channel: "telegram", to: "tg-frank" },
           normal: null,
           low: null,
         },
