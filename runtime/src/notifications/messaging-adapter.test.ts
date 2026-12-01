@@ -489,6 +489,79 @@ describe("messaging-plugin notification channel adapter", () => {
     expect(sends[1]?.text).toContain("↩\uFE0E");
   });
 
+  it("prepends the Urgent reason on full-payload messaging channels on deliver and preserves it on settle (N-08)", async () => {
+    const plugin = makePlugin({
+      id: "chat-urgent",
+      capabilities: { chatTypes: ["direct"], reply: true },
+      outbound: {
+        deliveryMode: "direct",
+        chunkerMode: "markdown",
+        sendText: async () => ({ channel: "chat-urgent", messageId: "m-u1" }),
+        sendPayload: async () => ({ channel: "chat-urgent", messageId: "m-u1" }),
+      },
+      actions: {
+        describeMessageTool: () => ({ actions: ["send", "edit"], capabilities: ["buttons"] }),
+      },
+    });
+
+    const sends: MessagingNotificationSendParams[] = [];
+    const edits: Array<{ text: string }> = [];
+    const send = vi.fn(async (params: MessagingNotificationSendParams) => {
+      sends.push(params);
+      return { ok: true as const, messageId: "m-u1", conversationId: params.to };
+    });
+    const editMessage = vi.fn(async (params: { text: string }) => {
+      edits.push({ text: params.text });
+      return true;
+    });
+
+    registerMessagingNotificationChannels({
+      getConfig: () => ({}) as PlayerOneConfig,
+      listPlugins: () => [plugin],
+      send,
+      editMessage,
+    });
+    setOperatorConfigReader(() => ({
+      channels: { "chat-urgent": [{ to: "ops-room" }] },
+      routing: { urgent: ["chat-urgent"], normal: ["chat-urgent"] },
+    }));
+
+    const { requestId } = await askOperator({
+      question: "Roll back?",
+      context: "Canary error rate jumped.",
+      urgency: "urgent",
+      reason: "Error rate at 20%",
+      options: ["Roll back", "Hold"],
+      source: { kind: "agent", agentId: "ops" },
+    });
+
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.text).toBe("Urgent: Error rate at 20%\n\nRoll back?\n\nCanary error rate jumped.");
+
+    await respondToOperatorRequest({ requestId, answer: "Roll back", via: "chat-urgent" });
+    await vi.waitFor(() => {
+      expect(edits).toHaveLength(1);
+    });
+    expect(edits[0]?.text).toContain("Urgent: Error rate at 20%\n\nRoll back?");
+    // Never double-prefixed on settle.
+    expect(edits[0]?.text.match(/Urgent:/g)).toHaveLength(1);
+
+    // Non-urgent deliveries must never emit an Urgent prefix even if a stray reason is passed directly.
+    const channel = getNotificationChannel("chat-urgent")!;
+    await channel.deliver({
+      itemId: "req-normal-1",
+      kind: "notice",
+      level: "normal",
+      tags: ["source:agent", "kind:notice"],
+      senderName: "Ops",
+      text: "Routine update",
+      reason: "Should not appear at normal",
+      expectReply: false,
+      targets: [{ to: "ops-room" }],
+    });
+    expect(sends[1]?.text).toBe("Routine update");
+  });
+
   it("contains no hardcoded messaging channel names in notification adapter, operator setup, or operator registry", () => {
     const channelIdLiteral =
       /["'`](telegram|slack|discord|whatsapp|signal|email|msteams|line|mattermost|matrix|feishu|irc|imessage|bluebubbles)["'`]/;

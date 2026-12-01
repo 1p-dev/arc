@@ -1,3 +1,11 @@
+import {
+  ACCEPTED_NOTIFICATION_LEVELS,
+  isAcceptedNotificationLevel,
+  normalizeNotificationLevel,
+  validateUrgentReason,
+  type AcceptedNotificationLevel,
+  type NotificationLevel,
+} from "../../notifications/index.js";
 import type { WorkspaceCallerContext } from "../../workspaces/access.js";
 import {
   checkOperatorTextWorkspaceLinksAccess,
@@ -22,9 +30,11 @@ import { askOperator, getOperatorRequest } from "./registry.js";
  * open is `own-questions.ts`.
  */
 
-export type QuestionUrgency = "quiet" | "normal" | "urgent";
+export type QuestionUrgency = NotificationLevel;
+export type QuestionUrgencyInput = AcceptedNotificationLevel;
 
-export const QUESTION_URGENCIES: readonly QuestionUrgency[] = ["quiet", "normal", "urgent"];
+/** Canonical levels plus legacy aliases (`quiet`, `critical`, `fyi`) accepted for two releases (A10). */
+export const QUESTION_URGENCIES: readonly QuestionUrgencyInput[] = ACCEPTED_NOTIFICATION_LEVELS;
 
 /** The longest a question may stay open: a month. */
 const MAX_EXPIRY_MS = 30 * 24 * 60 * 60_000;
@@ -37,15 +47,17 @@ export type AskOwnQuestionParams = {
   options?: string[];
   /** The asker's recommended answer: one of the options, or a short line of its own. */
   recommendation?: string;
-  /** Default normal. */
-  urgency?: QuestionUrgency;
+  /** Default normal. Accepts canonical (`urgent`, `normal`, `low`) and legacy (`critical`, `quiet`, `fyi`). */
+  urgency?: QuestionUrgencyInput;
+  /** One-line Urgent reason (required when `urgency` is `"urgent"` / `"critical"`). */
+  reason?: string;
   /** How long it stays open; the default is a day. */
   expiresInMs?: number;
-  /** For a quiet question: how long before it is pushed to the channels. */
+  /** Legacy quiet-question reminder delay (kept until N-07 replaces fan-out with contact modes). */
   remindAfterMs?: number;
   /** A question this ask replaces: it does not count against the chat's open questions. */
   replacing?: string;
-  /** Caller workspace context for checking any `workspace://` links in question/context. */
+  /** Caller workspace context for checking any `workspace://` links in question/context/reason. */
   caller?: WorkspaceCallerContext;
   /** Test seam for workspace link access checks. */
   checkWorkspaceLink?: WorkspaceLinkAccessChecker;
@@ -54,17 +66,16 @@ export type AskOwnQuestionParams = {
 export type AskedQuestion = {
   requestId: string;
   urgency: QuestionUrgency;
+  reason?: string;
   notifiedChannels: string[];
   failedChannels: Array<{ channel: string; error: string }>;
   remindAt?: string;
 };
 
 /**
- * Put a question to the operator from a chat. It is on Now and the bell at
- * once; `quiet` stops there (and is pushed once if still unanswered later),
- * `normal` also goes to the channels the operator set for ordinary questions,
- * and `urgent` to those for urgent ones. An urgent question is a critical one,
- * and a critical question is never quiet.
+ * Put a question to the operator from a chat. Stored urgency is normalized onto
+ * `urgent | normal | low` (`normalizeNotificationLevel`). Legacy `"quiet"` still
+ * uses the reminder-only path until N-07 retires quiet delivery in favour of modes.
  */
 export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQuestionResult<AskedQuestion>> {
   const sessionKey = params.sessionKey.trim();
@@ -75,9 +86,15 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
   if (!question) {
     return { ok: false, error: "missing_question" };
   }
-  const urgency = params.urgency ?? "normal";
-  if (!QUESTION_URGENCIES.includes(urgency)) {
+  const rawUrgency = params.urgency ?? "normal";
+  if (!isAcceptedNotificationLevel(rawUrgency)) {
     return { ok: false, error: "bad_urgency" };
+  }
+  const level = normalizeNotificationLevel(rawUrgency);
+  const legacyQuiet = rawUrgency.trim().toLowerCase() === "quiet";
+  const reasonCheck = validateUrgentReason(level, params.reason);
+  if (!reasonCheck.ok) {
+    return { ok: false, error: reasonCheck.error, message: reasonCheck.message };
   }
   if (params.expiresInMs !== undefined && !(params.expiresInMs > 0 && params.expiresInMs <= MAX_EXPIRY_MS)) {
     return { ok: false, error: "bad_expiry" };
@@ -91,7 +108,7 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
   }
   const caller: WorkspaceCallerContext = params.caller ?? { agentId: params.agentId, sessionKey };
   const workspaceCheck = await checkOperatorTextWorkspaceLinksAccess(
-    [question, params.context],
+    [question, params.context, reasonCheck.reason],
     caller,
     params.checkWorkspaceLink,
   );
@@ -105,15 +122,17 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     ...(options ? { options } : {}),
     ...(params.recommendation?.trim() ? { recommendation: params.recommendation } : {}),
     source: { kind: "agent", agentId: params.agentId, sessionKey },
-    urgency: urgency === "urgent" ? "critical" : "normal",
-    ...(urgency === "quiet" ? { quiet: { remindAfterMs: params.remindAfterMs } } : {}),
+    urgency: level,
+    ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
+    ...(legacyQuiet ? { quiet: { remindAfterMs: params.remindAfterMs } } : {}),
     ...(params.expiresInMs !== undefined ? { timeoutMs: params.expiresInMs } : {}),
   });
-  const remindAt = urgency === "quiet" ? getOperatorRequest(asked.requestId)?.remindAt : undefined;
+  const remindAt = legacyQuiet ? getOperatorRequest(asked.requestId)?.remindAt : undefined;
   return {
     ok: true,
     requestId: asked.requestId,
-    urgency,
+    urgency: level,
+    ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
     notifiedChannels: asked.notifiedChannels,
     failedChannels: asked.failedChannels,
     ...(remindAt ? { remindAt } : {}),

@@ -118,7 +118,7 @@ async function pushNow(requestId: string): Promise<void> {
 describe("a chat asks a question", () => {
   it("quiet: on Now and the bell only, nothing sent, a reminder set", async () => {
     const asked = await ask({ urgency: "quiet", context: "Recommend yes" });
-    expect(asked).toMatchObject({ ok: true, urgency: "quiet", notifiedChannels: ["in-app"], failedChannels: [] });
+    expect(asked).toMatchObject({ ok: true, urgency: "normal", notifiedChannels: ["in-app"], failedChannels: [] });
     expect(sends).toEqual([]);
     expect(getOperatorRequest((asked as { requestId: string }).requestId)).toMatchObject({
       status: "pending",
@@ -135,18 +135,20 @@ describe("a chat asks a question", () => {
     expect(sends.map((entry) => entry.channel)).toEqual(["telegram"]);
   });
 
-  it("urgent: a critical question, to the channels set for urgent ones, and never quiet", async () => {
-    const asked = await ask({ urgency: "urgent" });
+  it("urgent: stores urgent with its reason, routes to urgent channels, and is never quiet", async () => {
+    const asked = await ask({ urgency: "urgent", reason: "Disk is at 99%." });
     expect(sends.map((entry) => entry.channel)).toEqual(["telegram", "slack"]);
+    expect(sends[0]?.text).toContain("Urgent: Disk is at 99%.");
     const request = getOperatorRequest((asked as { requestId: string }).requestId);
-    expect(request).toMatchObject({ urgency: "critical" });
+    expect(request).toMatchObject({ urgency: "urgent", reason: "Disk is at 99%." });
     expect(request).not.toHaveProperty("remindAt");
   });
 
-  it("is refused without a chat, a question, a known urgency or a sensible expiry", async () => {
+  it("is refused without a chat, a question, a known urgency, an urgent reason, or a sensible expiry", async () => {
     expect(await ask({ sessionKey: "  " })).toEqual({ ok: false, error: "no_chat" });
     expect(await ask({ question: "  " })).toEqual({ ok: false, error: "missing_question" });
-    expect(await ask({ urgency: "critical" as never })).toEqual({ ok: false, error: "bad_urgency" });
+    expect(await ask({ urgency: "whenever" as never })).toEqual({ ok: false, error: "bad_urgency" });
+    expect(await ask({ urgency: "urgent" })).toMatchObject({ ok: false, error: "urgent_reason_required" });
     expect(await ask({ expiresInMs: 0 })).toEqual({ ok: false, error: "bad_expiry" });
     expect(await ask({ expiresInMs: Number.NaN })).toEqual({ ok: false, error: "bad_expiry" });
     expect(await ask({ expiresInMs: 365 * 24 * 60 * 60_000 })).toEqual({ ok: false, error: "bad_expiry" });
@@ -499,7 +501,7 @@ describe("a chat replaces a question with a new one", () => {
       urgency: "quiet",
     });
 
-    expect(replaced).toMatchObject({ ok: true, replaced: old, urgency: "quiet" });
+    expect(replaced).toMatchObject({ ok: true, replaced: old, urgency: "normal" });
     const fresh = (replaced as { requestId: string }).requestId;
     expect(fresh).not.toBe(old);
     expect(getOperatorRequest(old)).toMatchObject({

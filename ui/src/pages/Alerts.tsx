@@ -10,6 +10,7 @@ import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { useGateway } from "@/gateway/hooks";
 import { useOperatorRequests, type OperatorRequest } from "@/gateway/jobsApi";
+import { isUrgentNotificationLevel } from "@/lib/notification-level";
 import { QuestionContext, QuestionTitle } from "@/components/operator/QuestionText";
 import { questionPlain } from "@/lib/question-text";
 import { operatorAnswerSource } from "@/lib/operator-answer";
@@ -117,12 +118,12 @@ const CATALOGUE_BY_ID: Record<string, ChannelSpec> = Object.fromEntries(CHANNEL_
 // Urgency tiers -- plain-language labels, backed by the config tier keys.
 // ---------------------------------------------------------------------------
 
-type Tier = { key: "critical" | "normal" | "fyi"; label: string; blurb: string };
+type Tier = { key: "urgent" | "normal" | "low"; legacyKey?: "critical" | "fyi"; label: string; blurb: string };
 
 const TIERS: Tier[] = [
-  { key: "critical", label: "Urgent",   blurb: "Wake me up. Use every channel I have toggled on here." },
-  { key: "normal",   label: "Normal",   blurb: "Work-hours visibility. Most asks land here." },
-  { key: "fyi",      label: "Quiet",    blurb: "Low priority. Usually just the in-app bell." },
+  { key: "urgent", legacyKey: "critical", label: "Urgent", blurb: "Wake me up. Use every channel I have toggled on here." },
+  { key: "normal",                        label: "Normal", blurb: "Work-hours visibility. Most asks land here." },
+  { key: "low",    legacyKey: "fyi",      label: "Low",    blurb: "Low priority. Usually just the in-app bell." },
 ];
 
 // ---------------------------------------------------------------------------
@@ -134,7 +135,28 @@ type ChannelTarget = Record<string, string>;
  * normalised from the runtime.
  */
 type ChannelTargets = Record<string, ChannelTarget[]>;
-type Routing = Partial<Record<"default" | Tier["key"], string[]>>;
+type Routing = Partial<Record<"default" | Tier["key"] | NonNullable<Tier["legacyKey"]>, string[]>>;
+
+function readTierChannels(routing: Routing, tier: Tier): string[] {
+  const canonical = routing[tier.key];
+  if (canonical !== undefined) return canonical;
+  if (tier.legacyKey && routing[tier.legacyKey] !== undefined) return routing[tier.legacyKey] ?? [];
+  return [];
+}
+
+function stripChannelFromRouting(routing: Routing, channelId: string): Routing {
+  const next: Routing = {};
+  for (const tier of TIERS) {
+    const existing = routing[tier.key] ?? (tier.legacyKey ? routing[tier.legacyKey] : undefined);
+    if (Array.isArray(existing)) {
+      next[tier.key] = existing.filter((c) => c !== channelId);
+    }
+  }
+  if (Array.isArray(routing.default)) {
+    next.default = routing.default.filter((c) => c !== channelId);
+  }
+  return next;
+}
 
 const ALERTS_ASSIST_DEF = defineAssist({
   id: "manage-alerts",
@@ -270,10 +292,7 @@ export default function Alerts() {
     if (next.length === 0) {
       // Channel now has no targets -- disable it fully and strip from routing.
       await saveConfig({ channels: { [channelId]: null } as Record<string, null> });
-      const nextRouting: Routing = {};
-      for (const [k, v] of Object.entries(routing)) {
-        if (Array.isArray(v)) nextRouting[k as keyof Routing] = v.filter((c) => c !== channelId);
-      }
+      const nextRouting = stripChannelFromRouting(routing, channelId);
       if (Object.keys(nextRouting).length > 0) await saveConfig({ routing: nextRouting });
     } else {
       await saveConfig({ channels: { [channelId]: next } });
@@ -283,18 +302,15 @@ export default function Alerts() {
   const disableChannel = useCallback(async (id: string) => {
     if (id === "in-app") return;
     await saveConfig({ channels: { [id]: null } as Record<string, null> });
-    const nextRouting: Routing = {};
-    for (const [k, v] of Object.entries(routing)) {
-      if (Array.isArray(v)) nextRouting[k as keyof Routing] = v.filter((c) => c !== id);
-    }
+    const nextRouting = stripChannelFromRouting(routing, id);
     if (Object.keys(nextRouting).length > 0) await saveConfig({ routing: nextRouting });
   }, [routing, saveConfig]);
 
-  const toggleTier = useCallback(async (tier: Tier["key"], channelId: string) => {
-    const current = new Set(routing[tier] ?? []);
+  const toggleTier = useCallback(async (tier: Tier, channelId: string) => {
+    const current = new Set(readTierChannels(routing, tier));
     if (current.has(channelId)) current.delete(channelId);
     else current.add(channelId);
-    await saveConfig({ routing: { [tier]: Array.from(current) } });
+    await saveConfig({ routing: { [tier.key]: Array.from(current) } });
   }, [routing, saveConfig]);
 
   /**
@@ -444,7 +460,7 @@ export default function Alerts() {
               </p>
               <div className="space-y-3">
                 {TIERS.map((tier) => {
-                  const selected = new Set(routing[tier.key] ?? []);
+                  const selected = new Set(readTierChannels(routing, tier));
                   return (
                     <div key={tier.key} className="rounded-lg bg-card shadow-surface p-5">
                       <div className="mb-4">
@@ -459,7 +475,7 @@ export default function Alerts() {
                           return (
                             <button
                               key={id}
-                              onClick={() => { if (!forced) void toggleTier(tier.key, id); }}
+                              onClick={() => { if (!forced) void toggleTier(tier, id); }}
                               disabled={forced}
                               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                                 active
@@ -727,7 +743,14 @@ export default function Alerts() {
                       {history.slice(0, 50).map((r) => (
                         <tr key={r.id} className="border-t border-border hover:bg-muted/30 transition-colors">
                           <td className="px-4 py-3 text-muted-foreground whitespace-nowrap text-xs">{new Date(r.createdAt).toLocaleString()}</td>
-                          <td className="px-4 py-3 text-foreground truncate max-w-[24rem] text-xs" title={questionPlain(r.question)}>{questionPlain(r.question)}</td>
+                          <td className="px-4 py-3 text-foreground max-w-[24rem] text-xs">
+                            <div className="truncate" title={questionPlain(r.question)}>{questionPlain(r.question)}</div>
+                            {isUrgentNotificationLevel(r.urgency) && r.reason?.trim() ? (
+                              <div data-testid="alert-history-reason" className="truncate text-[11px] font-medium text-destructive mt-0.5" title={r.reason.trim()}>
+                                Urgent: {r.reason.trim()}
+                              </div>
+                            ) : null}
+                          </td>
                           <td className="px-4 py-3">
                             <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               r.status === "answered" ? "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]" :
@@ -781,6 +804,11 @@ function PendingRow({
     <div className={cn(noticeClassName({}, false), "px-[14px] py-3")}>
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="min-w-0">
+          {isUrgentNotificationLevel(request.urgency) && request.reason?.trim() ? (
+            <p data-testid="alert-request-reason" className="text-xs font-medium text-destructive mb-1 break-words">
+              Urgent: {request.reason.trim()}
+            </p>
+          ) : null}
           <p className="text-sm text-foreground whitespace-pre-wrap break-words leading-relaxed">
             <QuestionTitle text={request.question} />
           </p>

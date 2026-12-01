@@ -742,6 +742,7 @@ describe("operator-channel: askOperator + in-app mirroring", () => {
     const result = await askOperator({
       question: "URGENT",
       urgency: "critical",
+      reason: "Legacy critical alias routes via critical tier.",
       source: { kind: "agent", agentId: "test" },
     });
     expect(result.notifiedChannels).toContain("in-app");

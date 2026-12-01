@@ -16,19 +16,20 @@ import type { ChannelPlugin } from "../channels/plugins/types.plugin.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ChannelRuntimeSnapshot } from "../gateway/server-channels.js";
 import type { InteractiveReply } from "../interactive/payload.js";
-import type {
-  NotificationAddressField,
-  NotificationAnswerMode,
-  NotificationAvailability,
-  NotificationChannel,
-  NotificationChannelCapabilities,
-  NotificationDeliveryCheckContext,
-  NotificationDeliveryInput,
-  NotificationDeliveryRecord,
-  NotificationDeliveryResult,
-  NotificationTarget,
-  NotificationTargetFailure,
-  NotificationUpdateInput,
+import {
+  formatTextWithUrgentReason,
+  type NotificationAddressField,
+  type NotificationAnswerMode,
+  type NotificationAvailability,
+  type NotificationChannel,
+  type NotificationChannelCapabilities,
+  type NotificationDeliveryCheckContext,
+  type NotificationDeliveryInput,
+  type NotificationDeliveryRecord,
+  type NotificationDeliveryResult,
+  type NotificationTarget,
+  type NotificationTargetFailure,
+  type NotificationUpdateInput,
 } from "./contract.js";
 import { registerNotificationChannelProvider } from "./registry.js";
 
@@ -335,7 +336,7 @@ export function createMessagingNotificationChannel(
         return { ok: false, error: "no_target_configured" };
       }
 
-      const baseText = input.context?.trim() ? `${input.text}\n\n${input.context}` : input.text;
+      const rawBaseText = input.context?.trim() ? `${input.text}\n\n${input.context}` : input.text;
       const hasChoices = operatorChoiceAnswers(input.options, input.recommendation).length > 0;
       const explain = input.expectReply && input.explainable === true;
       const numbered = hasChoices ? numberedOperatorOptions(input.options, input.recommendation) : "";
@@ -362,6 +363,10 @@ export function createMessagingNotificationChannel(
 
         const accountId = target.account?.trim() || target.accountId?.trim() || undefined;
         const declaration = declare({ target, accountId });
+        const baseText =
+          declaration.payload.content === "full"
+            ? formatTextWithUrgentReason(rawBaseText, input.level, input.reason)
+            : rawBaseText;
         const drawsButtons = Boolean(interactive) && declaration.answering.modes.includes("buttons");
         const choiceButtons = hasChoices && drawsButtons;
         const body = hasChoices && !choiceButtons ? `${baseText}\n\n${numbered}` : baseText;

@@ -150,6 +150,8 @@ async function main(rt) {
 }
 ```
 
+Give the level the message deserves, never a channel. An Urgent send carries a one-line reason written in the flow, which the person sees.
+
 The artifact NEVER does:
 
 ```js

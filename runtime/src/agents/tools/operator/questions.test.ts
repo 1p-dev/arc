@@ -85,8 +85,11 @@ describe("the questions tool's contract", () => {
       "answered_here",
       "remind",
     ]);
-    expect(tool.parameters.properties.urgency.enum).toEqual(["quiet", "normal", "urgent"]);
-    expect(tool.parameters.properties.reason.enum).toEqual(["answered_in_chat", "out_of_date"]);
+    expect(tool.parameters.properties.urgency.enum).toEqual(["urgent", "normal", "low", "critical", "quiet", "fyi"]);
+    expect(tool.parameters.properties.reason).toEqual({
+      type: "string",
+      description: expect.stringContaining("answered_in_chat"),
+    });
   });
 
   it("offers no way to switch a reminder off or to name the channels", () => {
@@ -120,7 +123,7 @@ describe("the questions tool, action by action", () => {
       urgency: "quiet",
       remindAfterMinutes: 5,
     });
-    expect(answer).toMatchObject({ ok: true, urgency: "quiet", reachedChannels: [] });
+    expect(answer).toMatchObject({ ok: true, urgency: "normal", reachedChannels: [] });
     expect(answer.hint).toContain("arrives in this chat");
     expect(sends).toEqual([]);
     const request = getOperatorRequest(answer.requestId);
@@ -131,26 +134,70 @@ describe("the questions tool, action by action", () => {
     expect(Date.parse(answer.remindAt) - Date.parse(request?.createdAt ?? "")).toBe(5 * 60_000);
   });
 
-  it("ask: returns at once for a normal question, which goes to the channels, and for an urgent one", async () => {
+  it("ask: returns at once for a normal question, which goes to the channels, and for an urgent one with reason", async () => {
     const tool = createQuestionsTool("main", CHAT);
     expect(await call(tool, { action: "ask", question: "Ship it?" })).toMatchObject({
       ok: true,
       urgency: "normal",
       reachedChannels: ["telegram"],
     });
-    expect(await call(tool, { action: "ask", question: "Disk is full", urgency: "urgent" })).toMatchObject({
+    expect(
+      await call(tool, {
+        action: "ask",
+        question: "Disk is full",
+        urgency: "urgent",
+        reason: "Root disk is at 99% and backups will fail.",
+      }),
+    ).toMatchObject({
       ok: true,
       urgency: "urgent",
+      reason: "Root disk is at 99% and backups will fail.",
     });
   });
 
-  it("ask: a refusal says what to do, in a message", async () => {
-    const answer = await call(createQuestionsTool("main", CHAT), {
+  it("ask: requires a one-line reason at urgent with a helpful missing-field message", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const missing = await call(tool, { action: "ask", question: "Disk is full", urgency: "urgent" });
+    expect(missing).toMatchObject({ ok: false, error: "urgent_reason_required" });
+    expect(missing.message).toContain("reason");
+
+    const legacyMissing = await call(tool, { action: "ask", question: "Disk is full", urgency: "critical" });
+    expect(legacyMissing).toMatchObject({ ok: false, error: "urgent_reason_required" });
+
+    const tooLong = await call(tool, {
+      action: "ask",
+      question: "Disk is full",
+      urgency: "urgent",
+      reason: "x".repeat(201),
+    });
+    expect(tooLong).toMatchObject({ ok: false, error: "urgent_reason_too_long" });
+  });
+
+  it("ask: accepts legacy level aliases and refuses an unknown urgency with a helpful message", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    expect(
+      await call(tool, {
+        action: "ask",
+        question: "Ship it?",
+        urgency: "critical",
+        reason: "Release cutoff is now.",
+      }),
+    ).toMatchObject({ ok: true, urgency: "urgent", reason: "Release cutoff is now." });
+    expect(await call(tool, { action: "ask", question: "FYI check?", urgency: "fyi" })).toMatchObject({
+      ok: true,
+      urgency: "low",
+    });
+
+    const answer = await call(tool, {
       action: "ask",
       question: "Ship it?",
-      urgency: "critical",
+      urgency: "whenever",
     });
-    expect(answer).toMatchObject({ ok: false, error: "bad_urgency", message: "urgency is quiet, normal or urgent." });
+    expect(answer).toMatchObject({
+      ok: false,
+      error: "bad_urgency",
+      message: "urgency is urgent, normal or low (legacy aliases critical, quiet and fyi are also accepted).",
+    });
   });
 
   it("list, update, withdraw: a chat sees and changes only its own", async () => {
@@ -164,7 +211,7 @@ describe("the questions tool, action by action", () => {
       expect.objectContaining({
         requestId: asked.requestId,
         question: "Ship it?",
-        urgency: "quiet",
+        urgency: "normal",
         sentToChannels: false,
       }),
     ]);
@@ -193,14 +240,15 @@ describe("the questions tool, action by action", () => {
     expect((await call(mine, { action: "list" })).questions).toEqual([]);
   });
 
-  it("withdraw: takes the reason it knows and falls back to out of date for one it does not", async () => {
+  it("withdraw: takes the reason it knows and refuses an unknown withdraw reason (N-08 P3-6)", async () => {
     const tool = createQuestionsTool("main", CHAT);
     const first = await call(tool, { action: "ask", question: "One?", urgency: "quiet" });
     const second = await call(tool, { action: "ask", question: "Two?", urgency: "quiet" });
     await call(tool, { action: "withdraw", requestId: first.requestId, reason: "answered_in_chat" });
-    await call(tool, { action: "withdraw", requestId: second.requestId, reason: "because" });
+    const bad = await call(tool, { action: "withdraw", requestId: second.requestId, reason: "because" });
+    expect(bad).toMatchObject({ ok: false, error: "bad_withdraw_reason" });
     expect(getOperatorRequest(first.requestId)?.cancelReason).toContain("answered it in the chat");
-    expect(getOperatorRequest(second.requestId)?.cancelReason).toContain("out of date");
+    expect(getOperatorRequest(second.requestId)?.status).toBe("pending");
   });
 
   it("replace: the new question is on Now and the old one is off", async () => {

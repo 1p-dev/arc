@@ -10,8 +10,23 @@
 export const NOTIFICATION_LEVELS = ["urgent", "normal", "low"] as const;
 export type NotificationLevel = (typeof NOTIFICATION_LEVELS)[number];
 
+/** Legacy priority spellings accepted for two releases (A10). */
+export const LEGACY_NOTIFICATION_LEVEL_ALIASES = ["critical", "quiet", "fyi"] as const;
+export type LegacyNotificationLevelAlias = (typeof LEGACY_NOTIFICATION_LEVEL_ALIASES)[number];
+
+/** Canonical levels plus legacy aliases accepted at write boundaries for two releases (A10). */
+export const ACCEPTED_NOTIFICATION_LEVELS = [...NOTIFICATION_LEVELS, ...LEGACY_NOTIFICATION_LEVEL_ALIASES] as const;
+export type AcceptedNotificationLevel = (typeof ACCEPTED_NOTIFICATION_LEVELS)[number];
+
+const ACCEPTED_LEVEL_SET: ReadonlySet<string> = new Set(ACCEPTED_NOTIFICATION_LEVELS);
+
 export const NOTIFICATION_KINDS = ["question", "approval", "notice", "reply", "test"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+/** True when `raw` names a canonical notification level or a supported legacy alias. */
+export function isAcceptedNotificationLevel(raw: unknown): raw is AcceptedNotificationLevel {
+  return typeof raw === "string" && ACCEPTED_LEVEL_SET.has(raw.trim().toLowerCase());
+}
 
 /**
  * Normalize current and legacy priority words ("critical", "urgent", "normal",
@@ -30,6 +45,165 @@ export function normalizeNotificationLevel(raw: string | undefined): Notificatio
     default:
       return "normal";
   }
+}
+
+/** Maximum character length for a one-line Urgent reason (D7, N-08). */
+export const MAX_URGENT_REASON_LENGTH = 200;
+
+export const URGENT_REASON_REQUIRED_CODE = "urgent_reason_required" as const;
+export const URGENT_REASON_TOO_LONG_CODE = "urgent_reason_too_long" as const;
+
+export const URGENT_REASON_REQUIRED_MESSAGE =
+  'Urgent notifications require a one-line `reason` explaining why this needs the person now (it is shown to them). Pass `reason: "..."` (up to 200 characters) and try again, or use `urgency: "normal"` if it can wait.';
+
+export const URGENT_REASON_TOO_LONG_MESSAGE = `The \`reason\` must be one short line of at most ${MAX_URGENT_REASON_LENGTH} characters (it is shown to the person). Shorten \`reason\` and try again.`;
+
+export type UrgentReasonValidationResult =
+  | { readonly ok: true; readonly reason?: string }
+  | {
+      readonly ok: false;
+      readonly error: typeof URGENT_REASON_REQUIRED_CODE | typeof URGENT_REASON_TOO_LONG_CODE;
+      readonly message: string;
+    };
+
+/** Collapse escaped/literal line breaks, tabs and runs of whitespace into a single trimmed line. */
+export function normalizeUrgentReason(raw: unknown): string | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const normalized = raw
+    .replace(/\\r\\n|\\n|\\r|\\t/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return normalized || undefined;
+}
+
+/**
+ * Validate a notification's one-line `reason` against its normalized level (D7, N-08).
+ * Required when `level === "urgent"`; bounded to `MAX_URGENT_REASON_LENGTH` whenever given.
+ */
+export function validateUrgentReason(level: NotificationLevel, raw: unknown): UrgentReasonValidationResult {
+  const reason = normalizeUrgentReason(raw);
+  if (reason && reason.length > MAX_URGENT_REASON_LENGTH) {
+    return {
+      ok: false,
+      error: URGENT_REASON_TOO_LONG_CODE,
+      message: URGENT_REASON_TOO_LONG_MESSAGE,
+    };
+  }
+  if (level !== "urgent") {
+    return { ok: true };
+  }
+  if (!reason) {
+    return {
+      ok: false,
+      error: URGENT_REASON_REQUIRED_CODE,
+      message: URGENT_REASON_REQUIRED_MESSAGE,
+    };
+  }
+  return { ok: true, reason };
+}
+
+/**
+ * Prefix a full-payload channel message body with the Urgent reason line when present.
+ * Pointer/preview channels (such as phone push) keep `text` clean and carry `reason` separately.
+ */
+export function formatTextWithUrgentReason(text: string, level: NotificationLevel, reason?: string): string {
+  const line = level === "urgent" ? normalizeUrgentReason(reason) : undefined;
+  if (!line) {
+    return text;
+  }
+  return `Urgent: ${line}\n\n${text}`;
+}
+
+/**
+ * Read one level's routing list from an `operator.json` routing map.
+ * Accepts canonical keys (`urgent`, `normal`, `low`) and falls back to legacy
+ * aliases (`critical` for `urgent`, `fyi` for `low`) only when the canonical
+ * key is absent (`undefined`).
+ */
+export function readOperatorRoutingForLevel(
+  routing: Readonly<Record<string, readonly string[] | undefined>> | undefined,
+  level: NotificationLevel,
+): readonly string[] | undefined {
+  if (!routing) {
+    return undefined;
+  }
+  const canonical = routing[level];
+  if (canonical !== undefined) {
+    return canonical;
+  }
+  if (level === "urgent") {
+    return routing.critical;
+  }
+  if (level === "low") {
+    return routing.fyi;
+  }
+  return undefined;
+}
+
+function canonicalRoutingKey(key: string): string {
+  switch (key) {
+    case "critical":
+      return "urgent";
+    case "fyi":
+      return "low";
+    default:
+      return key;
+  }
+}
+
+/**
+ * Return a routing map with at most one canonical key per level (`urgent`,
+ * `normal`, `low`, plus `default` or other non-legacy keys). Legacy `critical`
+ * and `fyi` keys are migrated onto `urgent` / `low` when the canonical key is
+ * absent and always cleared from the output.
+ */
+export function canonicalizeOperatorRouting(
+  routing: Readonly<Record<string, unknown>> | undefined,
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!routing) {
+    return out;
+  }
+  // Apply legacy keys first so canonical keys always win if both are present.
+  for (const [key, value] of Object.entries(routing)) {
+    if (!Array.isArray(value)) {
+      continue;
+    }
+    if (key === "critical" || key === "fyi") {
+      out[canonicalRoutingKey(key)] = value.map(String);
+    }
+  }
+  for (const [key, value] of Object.entries(routing)) {
+    if (!Array.isArray(value)) {
+      continue;
+    }
+    if (key !== "critical" && key !== "fyi") {
+      out[key] = value.map(String);
+    }
+  }
+  return out;
+}
+
+/**
+ * Merge a routing patch onto an existing routing table, writing only canonical
+ * level keys (`urgent`, `normal`, `low`) and clearing legacy `critical`/`fyi`
+ * keys so no level ever has two competing keys.
+ */
+export function mergeOperatorRouting(
+  existing: Readonly<Record<string, unknown>> | undefined,
+  incoming: Readonly<Record<string, unknown>> | undefined,
+): Record<string, string[]> {
+  const merged = canonicalizeOperatorRouting(existing);
+  if (!incoming) {
+    return merged;
+  }
+  const normalizedIncoming = canonicalizeOperatorRouting(incoming);
+  for (const [key, value] of Object.entries(normalizedIncoming)) {
+    merged[key] = value;
+  }
+  return merged;
 }
 
 export type NotificationTarget = Record<string, string>;

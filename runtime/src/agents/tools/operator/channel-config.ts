@@ -32,7 +32,11 @@ import {
   type OperatorChannelTarget,
 } from "../../../channels/operator/registry.js";
 import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../../channels/operator/store.js";
-import { readNotificationChannelDeclaration } from "../../../notifications/index.js";
+import {
+  canonicalizeOperatorRouting,
+  mergeOperatorRouting,
+  readNotificationChannelDeclaration,
+} from "../../../notifications/index.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 
 const OperatorChannelConfigInput = {
@@ -54,11 +58,13 @@ const OperatorChannelConfigInput = {
     routing: {
       type: "object",
       description:
-        "For action=set. Per-urgency routing arrays, e.g. { default: ['telegram','in-app'], critical: ['telegram','slack','in-app'] }.",
+        "For action=set. Per-level routing arrays, e.g. { default: ['telegram','in-app'], urgent: ['telegram','slack','in-app'], low: ['in-app'] } (legacy keys critical and fyi are also accepted).",
       properties: {
         default: { type: "array", items: { type: "string" } },
+        urgent: { type: "array", items: { type: "string" } },
         critical: { type: "array", items: { type: "string" } },
         normal: { type: "array", items: { type: "string" } },
+        low: { type: "array", items: { type: "string" } },
         fyi: { type: "array", items: { type: "string" } },
       },
     },
@@ -119,7 +125,7 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
             }
           }
 
-          const newRouting = { ...config.routing, ...incomingRouting };
+          const newRouting = mergeOperatorRouting(config.routing, incomingRouting);
           const next: ConfigShape = { channels: merged, routing: newRouting };
           await writeConfig(next);
           return ok({ ...next, message: "Operator channel config updated." });
@@ -133,10 +139,8 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
           const newChannels = { ...config.channels };
           delete newChannels[channelId];
           const newRouting: Record<string, string[]> = {};
-          for (const [k, v] of Object.entries(config.routing)) {
-            if (Array.isArray(v)) {
-              newRouting[k] = v.filter((c) => c !== channelId);
-            }
+          for (const [k, v] of Object.entries(canonicalizeOperatorRouting(config.routing))) {
+            newRouting[k] = v.filter((c) => c !== channelId);
           }
           const next: ConfigShape = { channels: newChannels, routing: newRouting };
           await writeConfig(next);
@@ -161,7 +165,7 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
           const { requestId, notifiedChannels, failedChannels } = await askOperator({
             question: `Test notification from operator_channel_config at ${ts}`,
             source: { kind: "agent", agentId: agentId ?? "unknown", ...(sessionKey ? { sessionKey } : {}) },
-            urgency: "fyi",
+            urgency: "low",
             channels: [channelId],
             expectReply: false,
             kind: "test",

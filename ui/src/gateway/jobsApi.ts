@@ -12,6 +12,7 @@ import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
 import { describeCooldownReason } from "@/lib/cooldown-copy";
 import { explainRequest, type ExplainResult } from "@/lib/operator-explain";
+import type { NotificationLevel } from "@/lib/notification-level";
 import { toast } from "sonner";
 import {
   clearAccountCooldown,
@@ -2205,7 +2206,9 @@ export type OperatorRequest = {
   question: string;
   context?: string;
   source: { kind: string; [k: string]: unknown };
-  urgency: "critical" | "normal" | "fyi";
+  urgency: NotificationLevel | "critical" | "fyi";
+  /** One-line reason why an Urgent item needs the person now (D7, N-08). */
+  reason?: string;
   channels: string[];
   status: "pending" | "answered" | "timed_out" | "cancelled";
   projectId?: string;

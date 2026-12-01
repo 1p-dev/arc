@@ -73,6 +73,7 @@ type Card = {
   division: string;
   since: number;
   urgent: boolean;
+  reason: string | null;
 };
 type AppModel = {
   nameOf: (session?: unknown, entry?: unknown) => string;
@@ -116,7 +117,8 @@ async function bothViews(gw = gateway()) {
           recommendation: n.recommendation,
           explainRequestedAt: n.explainRequestedAt,
           since: n.since,
-          urgent: n.urgency === "critical",
+          urgent: n.urgency === "urgent",
+          reason: n.reason,
         }))
       : null,
     live: read.needs
@@ -131,6 +133,7 @@ async function bothViews(gw = gateway()) {
           explainRequestedAt: c.explainRequestedAt,
           since: c.since,
           urgent: c.urgent,
+          reason: c.reason,
         }))
       : null,
   };
@@ -153,6 +156,7 @@ describe("the two Needs you views over one gateway", () => {
       explainRequestedAt: NEEDS_ANSWER.items[0].explainRequestedAt ?? null,
       since: 1795514460000,
       urgent: true,
+      reason: "Release window closes in 30 minutes.",
     });
     // A question with no recommendation, never pressed: null in both, never a stand-in.
     expect([popup?.[1].recommendation, popup?.[1].explainRequestedAt]).toEqual([null, null]);

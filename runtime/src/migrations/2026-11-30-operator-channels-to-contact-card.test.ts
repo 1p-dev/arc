@@ -424,6 +424,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
             askOperator({
               question: "Urgent question",
               urgency: "critical",
+              reason: "Immediate decision required for parity check.",
               source: { kind: "agent", agentId: "main" },
             }),
         },
@@ -451,6 +452,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
             notifyOperator({
               message: "Urgent notice",
               urgency: "critical",
+              reason: "Immediate outage alert for parity check.",
               source: { kind: "agent", agentId: "main" },
             }),
         },
@@ -477,7 +479,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
           fn: () =>
             askOperator({
               question: "Default fallback",
-              // Exercise fallback to `routing.default` when an unknown tier has no explicit list.
+              // Unknown urgency strings normalize onto `normal` under N-08; verify parity before and after migration.
               urgency: "unknown_tier" as never,
               source: { kind: "agent", agentId: "main" },
             }),
@@ -560,8 +562,8 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
       pushed: 0,
     });
     expect(afterWithoutPhone["ask:default_fallback"]).toEqual({
-      notified: ["in-app"],
-      outbound: [],
+      notified: ["telegram", "in-app"],
+      outbound: [{ channel: "telegram", address: "100000001" }],
       pushed: 0,
     });
   });
@@ -878,6 +880,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
       message: "Critical alert during corrupt operator.json",
       source: { kind: "agent", agentId: "main" },
       urgency: "critical",
+      reason: "Config file unreadable during urgent alert.",
     });
     expect(notified.notifiedChannels).toContain("in-app");
     expect(getOperatorRequest(notified.requestId)).not.toBeNull();
@@ -886,6 +889,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
       question: "Should we proceed?",
       source: { kind: "agent", agentId: "main" },
       urgency: "critical",
+      reason: "Operator decision required despite corrupt config.",
       expectReply: true,
     });
     expect(asked.notifiedChannels).toContain("in-app");

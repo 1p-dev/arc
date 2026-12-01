@@ -239,6 +239,7 @@ describe("web UI NotificationChannel declaration and gateway wiring", () => {
         question: "Secret question text that must not ride on the broadcast",
         source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-1" },
         urgency: "critical",
+        reason: "Secret urgent reason that must not ride on the broadcast",
         tags: ["billing"],
       });
 

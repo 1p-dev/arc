@@ -107,6 +107,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .ni .k { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: hsl(var(--status-warn) / 0.16); color: hsl(var(--tone-warning-fg)); }
 /* A question and its context are an agent's words, of any length: they wrap, even unbroken, and never leave the card. */
 .ni h3 { font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.ni .need-reason { margin-top: 2px; font-size: 12px; line-height: 17px; font-weight: 500; color: hsl(var(--destructive)); overflow-wrap: anywhere; }
 .ni .ctx { margin-top: 2px; font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
 /* The question read for a little formatting (question.js), as the web UI's QuestionText draws it: paragraphs and short
    lists with a small gap, bold, code on the muted ground, and a link underlined in the primary tone. */

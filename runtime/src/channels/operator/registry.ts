@@ -32,6 +32,7 @@ import {
   canNotificationChannelDeliverNow,
   extractFreeFormNotificationTags,
   extractNotificationKindFromTags,
+  formatTextWithUrgentReason,
   getNotificationChannel,
   listNotificationChannelsWithCapability,
   MAX_NOTIFICATION_TAG_FILTER_TERMS,
@@ -39,10 +40,14 @@ import {
   normalizeNotificationLevel,
   notificationChannelCanUpdate,
   readNotificationChannelDeclaration,
+  readOperatorRoutingForLevel,
   resolveNotificationTargetAddress,
+  validateUrgentReason,
   WEB_UI_NOTIFICATION_CHANNEL_ID,
+  type AcceptedNotificationLevel,
   type NotificationDeliveryInput,
   type NotificationKind,
+  type NotificationLevel,
   type NotificationTagFilter,
 } from "../../notifications/index.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
@@ -79,7 +84,10 @@ import {
 // Types
 // ---------------------------------------------------------------------------
 
-export type Urgency = "critical" | "normal" | "fyi";
+export type Urgency = NotificationLevel;
+
+/** Canonical notification levels plus legacy aliases accepted for two releases (A10). */
+export type UrgencyInput = AcceptedNotificationLevel;
 
 export type OperatorRequestStatus = "pending" | "answered" | "timed_out" | "cancelled";
 
@@ -212,6 +220,11 @@ export type OperatorRequest = {
    * plus validated free-form tags, so every UI list can filter from one inbox store.
    */
   tags?: readonly string[];
+  /**
+   * One-line reason explaining why an Urgent item needs the person now (D7, N-08).
+   * Shown on inbox items and text-carrying channels; privacy-gated on phone push (N-04).
+   */
+  reason?: string;
 };
 
 /**
@@ -255,7 +268,7 @@ export function operatorTargetAddress(channel: string, target: OperatorChannelTa
   );
 }
 
-export type OperatorRouting = Partial<Record<"default" | Urgency, string[]>>;
+export type OperatorRouting = Partial<Record<"default" | Urgency | "critical" | "fyi", string[]>>;
 
 export type OperatorConfig = {
   channels: OperatorChannelTargets;
@@ -600,10 +613,14 @@ function filedText<T extends string | null | undefined>(text: T): T {
 
 /**
  * What a question says on a channel, before it is formatted for one: its
- * words, then its context after a blank line when it has one.
+ * Urgent reason line when urgent, its words, then its context after a blank
+ * line when it has one.
  */
-function operatorRequestChannelText(request: Pick<OperatorRequest, "question" | "context">): string {
-  return request.context?.trim() ? `${request.question}\n\n${request.context}` : request.question;
+function operatorRequestChannelText(
+  request: Pick<OperatorRequest, "question" | "context" | "urgency" | "reason">,
+): string {
+  const body = request.context?.trim() ? `${request.question}\n\n${request.context}` : request.question;
+  return formatTextWithUrgentReason(body, normalizeNotificationLevel(request.urgency), request.reason);
 }
 
 /** Strip the common markdown decorations while keeping the prose intact. */
@@ -654,15 +671,16 @@ export function formatForChannel(text: string, channelId: string): string {
 // Channel resolution
 // ---------------------------------------------------------------------------
 
-function resolveChannelList(urgency: Urgency, override?: string[], expectReply = true): string[] {
+function resolveChannelList(urgency: UrgencyInput, override?: string[], expectReply = true): string[] {
   if (override && override.length > 0) {
     return withInAppMirror(override);
   }
+  const level = normalizeNotificationLevel(urgency);
   const { routing } = readConfig();
-  const urgencyList = routing[urgency];
+  const urgencyList = readOperatorRoutingForLevel(routing, level);
   const defaultList = routing.default;
-  const list = (urgencyList && urgencyList.length > 0 ? urgencyList : defaultList) ?? [];
-  return withInAppMirror(withPhonePush(list, { urgency, expectReply }));
+  const list = (urgencyList && urgencyList.length > 0 ? [...urgencyList] : defaultList) ?? [];
+  return withInAppMirror(withPhonePush(list, { urgency: level, expectReply }));
 }
 
 /**
@@ -673,7 +691,7 @@ function resolveChannelList(urgency: Urgency, override?: string[], expectReply =
  * The built-in urgency rule stays until N-07 replaces it with contact modes;
  * readiness now comes from the phone channel's declaration (`canDeliverNow`).
  */
-function withPhonePush(list: string[], request: { urgency: Urgency; expectReply: boolean }): string[] {
+function withPhonePush(list: string[], request: { urgency: UrgencyInput; expectReply: boolean }): string[] {
   if (list.includes(OPERATOR_PUSH_CHANNEL) || !operatorPushApplies(request)) {
     return list;
   }
@@ -725,6 +743,7 @@ type Row = {
   explainRequestedAt?: string | null;
   pretend?: number | null;
   tags?: string | null;
+  reason?: string | null;
 };
 
 function deriveRequestProjectId(
@@ -798,7 +817,7 @@ function rowToRequest(row: Row): OperatorRequest {
     question: row.question,
     context: row.context ?? undefined,
     source,
-    urgency: row.urgency as Urgency,
+    urgency: normalizeNotificationLevel(row.urgency),
     channels,
     status: row.status as OperatorRequestStatus,
     action,
@@ -821,6 +840,7 @@ function rowToRequest(row: Row): OperatorRequest {
     ...(row.explainRequestedAt ? { explainRequestedAt: row.explainRequestedAt } : {}),
     ...(row.pretend === 1 ? { pretend: true as const } : {}),
     tags,
+    ...(row.reason ? { reason: row.reason } : {}),
   };
 }
 
@@ -922,7 +942,9 @@ export type AskOperatorParams = {
   question: string;
   context?: string;
   source: OperatorRequestSource;
-  urgency?: Urgency;
+  urgency?: UrgencyInput;
+  /** One-line reason why this item is Urgent (required when `urgency` is `"urgent"` / `"critical"`). */
+  reason?: string;
   timeoutMs?: number;
   channels?: string[];
   /**
@@ -988,12 +1010,17 @@ export type AskOperatorResult = {
 };
 
 export async function askOperator(params: AskOperatorParams): Promise<AskOperatorResult> {
-  const urgency = params.urgency ?? "normal";
+  const urgency = normalizeNotificationLevel(params.urgency);
+  const reasonCheck = validateUrgentReason(urgency, params.reason);
+  if (!reasonCheck.ok) {
+    throw new Error(`${reasonCheck.error}: ${reasonCheck.message}`);
+  }
+  const reason = reasonCheck.reason;
   const expectReply = params.expectReply !== false;
   const quiet = expectReply ? params.quiet : undefined;
-  if (quiet && urgency === "critical") {
+  if (quiet && urgency === "urgent") {
     // Enforced here, where the row is made, so no caller can keep an urgent question off the channels.
-    throw new Error("quiet_refused_for_critical: a critical question goes to the operator's channels");
+    throw new Error("quiet_refused_for_critical: an urgent question goes to the operator's channels");
   }
   // A question raised by a chat of a pretend project stays in that project: no channel, whatever its urgency, and no
   // reminder to push it later (`pretend-origin.ts`).
@@ -1050,6 +1077,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     ...(remindAt ? { remindAt } : {}),
     ...(pretend ? { pretend: true as const } : {}),
     tags,
+    ...(reason ? { reason } : {}),
   };
 
   const db = getDb();
@@ -1062,8 +1090,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const insert = db
     .prepare(
       `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, recommendation, pretend, tags)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, recommendation, pretend, tags, reason)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
@@ -1084,6 +1112,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         recommendation ?? null,
         pretend ? 1 : null,
         JSON.stringify(tags),
+        reason ?? null,
       ),
     );
 
@@ -1207,6 +1236,7 @@ async function deliverToChannels(params: {
             channels,
             projectId: deriveRequestProjectId(request.source, request.action),
           }),
+        ...(request.reason ? { reason: request.reason } : {}),
         senderName,
         ...(request.source.kind === "agent" ? { senderAgentId: request.source.agentId } : {}),
         text: request.question,
@@ -1402,11 +1432,13 @@ async function deliverToChannels(params: {
 export type NotifyOperatorParams = {
   message: string;
   source: OperatorRequestSource;
-  urgency?: Urgency;
+  urgency?: UrgencyInput;
   /** Only these channels; the urgency's routing otherwise. */
   channels?: string[];
-  /** Recorded on the closed row. Default `notify_only`. */
+  /** One-line Urgent reason (required when `urgency` is `"urgent"` / `"critical"`). */
   reason?: string;
+  /** Recorded on the closed row as `cancelReason`. Default `notify_only`. */
+  cancelReason?: string;
   /**
    * Show the notice in the in-app bell as unread until the operator reads it
    * (#880). Default true whenever in-app is among the channels, which it
@@ -1446,12 +1478,13 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
     question,
     source: params.source,
     urgency: params.urgency ?? "normal",
+    ...(params.reason !== undefined ? { reason: params.reason } : {}),
     ...(params.channels ? { channels: params.channels } : {}),
     ...(params.kind ? { kind: params.kind } : {}),
     ...(params.tags ? { tags: params.tags } : {}),
     expectReply: false,
   });
-  await cancelOperatorRequest({ requestId, reason: params.reason ?? "notify_only" });
+  await cancelOperatorRequest({ requestId, reason: params.cancelReason ?? "notify_only" });
   // Closed at once, because nothing waits on it; but the bell lists only open
   // questions, so a notice routed to in-app alone reached nobody (#880). It is
   // an unread notice until the operator reads or dismisses it, and stays in
@@ -1505,8 +1538,10 @@ export type NotifyOpenChatParams = {
   buttonLabel?: string;
   /** Who emitted this. Default: a system agent source. */
   source?: OperatorRequestSource;
-  /** Routing hint; only affects the in-app row's styling. Default: "fyi". */
-  urgency?: Urgency;
+  /** Routing hint; only affects the in-app row's styling. Default: "low". */
+  urgency?: UrgencyInput;
+  /** One-line Urgent reason (required when `urgency` is `"urgent"` / `"critical"`). */
+  reason?: string;
   /** Optional stable key that permits only one pending copy of this nudge. */
   dedupeKey?: string;
   /** Project assigned to the fresh chat before its first turn. */
@@ -1539,7 +1574,8 @@ async function notifyInAppAction(
   const { requestId, token, deduplicated } = await askOperator({
     question: params.message ?? params.prompt,
     source: params.source ?? { kind: "agent", agentId: "system" },
-    urgency: params.urgency ?? "fyi",
+    urgency: params.urgency ?? "low",
+    ...(params.reason !== undefined ? { reason: params.reason } : {}),
     channels,
     expectReply: false,
     action,
@@ -2696,7 +2732,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
       continue;
     }
     escalated++;
-    const channels = resolveChannelList(row.urgency as Urgency);
+    const channels = resolveChannelList(normalizeNotificationLevel(row.urgency));
     const existing = rowToRequest(row);
     const itemKind =
       extractNotificationKindFromTags(existing.tags) ??

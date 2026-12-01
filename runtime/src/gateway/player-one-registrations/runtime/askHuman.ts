@@ -28,6 +28,12 @@ import { DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contact
 import { createAsk } from "../../../flowdown/runtime/pending-asks.js";
 import type { AskHumanTarget } from "../../../flowdown/runtime/types.js";
 import { appendRuntimeEvent, getRun } from "../../../flowdown/store/runs.js";
+import {
+  formatTextWithUrgentReason,
+  normalizeNotificationLevel,
+  validateUrgentReason,
+  type NotificationLevel,
+} from "../../../notifications/index.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { isEmailSenderAllowed, injectMessageIntoSession } from "../flowRuntimeGateway.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
@@ -86,6 +92,11 @@ async function askHuman(
   // flow_response completing this ask, not via a channel inbound.
   const deliverMode = params.deliver === "inject" ? "inject" : null;
   const urgency = parseUrgency(params.urgency ?? (metadata as { urgency?: unknown } | null)?.urgency);
+  const reasonCheck = validateUrgentReason(urgency, params.reason ?? (metadata as { reason?: unknown } | null)?.reason);
+  if (!reasonCheck.ok) {
+    return { error: reasonCheck.error, message: reasonCheck.message };
+  }
+  const urgentReason = reasonCheck.reason;
 
   // Sanity check: ask_human is always called from inside a run.
   const run = getRun(ownerRunId);
@@ -157,7 +168,7 @@ async function askHuman(
       schema,
       idleTimeoutMs,
       hardTimeoutMs,
-      metadata: { ...metadata, urgency, delivery: "inject" },
+      metadata: { ...metadata, urgency, ...(urgentReason ? { reason: urgentReason } : {}), delivery: "inject" },
     });
     api.logger?.info?.(
       `[runtime ask_human] injected question into session ${sessionKey} correlationId=${correlationId}`,
@@ -177,10 +188,11 @@ async function askHuman(
     return { error: resolution.code, message: resolution.message };
   }
 
-  // Carry urgency into metadata so the prompt renderer can sort/style.
+  // Carry urgency and Urgent reason into metadata so the prompt renderer can sort/style.
   const askMetadata = {
     ...metadata,
     urgency,
+    ...(urgentReason ? { reason: urgentReason } : {}),
   };
 
   const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
@@ -269,7 +281,7 @@ async function askHuman(
   // is set to "Question from <agent>"; channel adapters render plain
   // text for other channels.
   const subject = (askMetadata as { subject?: unknown }).subject;
-  const renderedQuestion = renderQuestionMessage({ goal, schema });
+  const renderedQuestion = formatTextWithUrgentReason(renderQuestionMessage({ goal, schema }), urgency, urgentReason);
   // In the build acceptance smoke, do NOT actually send (no real human, and the
   // box must not email anyone during a build) — just register the ask below so the
   // run suspends and the live-resume check can drive the scripted reply.
@@ -418,6 +430,11 @@ async function notifyHuman(
   const message = requiredString(params.message, "message");
   const target = requireTarget(params.target);
   const urgency = parseUrgency(params.urgency);
+  const reasonCheck = validateUrgentReason(urgency, params.reason);
+  if (!reasonCheck.ok) {
+    return { error: reasonCheck.error, message: reasonCheck.message };
+  }
+  const urgentReason = reasonCheck.reason;
   // Email subject line (ignored by non-email channels). Flows pass this via
   // notify_human({subject}); without it the email send falls back to a
   // body-derived subject rather than an empty one.
@@ -455,7 +472,7 @@ async function notifyHuman(
     const send = await sendRuntimeChannelMessage(api, {
       channel: dest.channel,
       to: dest.address,
-      text: message,
+      text: formatTextWithUrgentReason(message, urgency, urgentReason),
       accountId: dest.accountId,
       ...(subject ? { subject } : {}),
       idempotencyKey:
@@ -553,8 +570,8 @@ function numberOrDefault(value: unknown, fallback: number): number {
   return value;
 }
 
-function parseUrgency(value: unknown): "critical" | "normal" | "fyi" {
-  return value === "critical" || value === "fyi" ? value : "normal";
+function parseUrgency(value: unknown): NotificationLevel {
+  return normalizeNotificationLevel(typeof value === "string" ? value : undefined);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

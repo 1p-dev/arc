@@ -176,11 +176,19 @@ describe("notify_operator", () => {
     const { ctx, call } = fakeContext({ notified: true, channels: ["in-app", "telegram"] });
 
     const result = await definition.run(ctx, args(definition, { text: "CI is red on main" }));
-    await definition.run(ctx, args(definition, { text: "CI is red on main", urgency: "critical" }));
+    await definition.run(
+      ctx,
+      args(definition, { text: "CI is red on main", urgency: "critical", reason: "Main is red." }),
+    );
+    await definition.run(
+      ctx,
+      args(definition, { text: "Deploy blocked", urgency: "urgent", reason: "Need approval." }),
+    );
 
     expect(call.mock.calls).toEqual([
       ["operator.notify", { message: "CI is red on main", urgency: "normal" }],
-      ["operator.notify", { message: "CI is red on main", urgency: "critical" }],
+      ["operator.notify", { message: "CI is red on main", urgency: "critical", reason: "Main is red." }],
+      ["operator.notify", { message: "Deploy blocked", urgency: "urgent", reason: "Need approval." }],
     ]);
     expect(result.text).toBe("Notified the operator on in-app, telegram.");
     expect(() => args(definition, { text: "x", urgency: "whenever" })).toThrow();

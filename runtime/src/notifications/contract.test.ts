@@ -30,19 +30,25 @@ import {
 import { createProject, DEFAULT_PROJECT_ID, setSessionProjectId } from "../projects/store.js";
 import {
   buildNotificationTags,
+  canonicalizeOperatorRouting,
   canNotificationChannelDeliverNow,
   clearNotificationChannelsForTests,
   extractFreeFormNotificationTags,
   extractNotificationKindFromTags,
+  formatTextWithUrgentReason,
   getNotificationChannel,
+  isAcceptedNotificationLevel,
   isNotificationChannelTestable,
   listNotificationChannelDeclarations,
   listNotificationChannels,
   listNotificationChannelsWithCapability,
   matchesNotificationTagFilter,
   MAX_NOTIFICATION_TAG_FILTER_TERMS,
+  mergeOperatorRouting,
+  MAX_URGENT_REASON_LENGTH,
   normalizeNotificationLevel,
   normalizeNotificationTagFilter,
+  normalizeUrgentReason,
   notificationChannelCanUpdate,
   notificationChannelPrimaryAddressKey,
   notificationChannelSupportsButtons,
@@ -51,8 +57,10 @@ import {
   parseFreeFormNotificationTag,
   parseFreeFormNotificationTags,
   readNotificationChannelDeclaration,
+  readOperatorRoutingForLevel,
   registerNotificationChannel,
   registerNotificationChannelProvider,
+  validateUrgentReason,
   type NotificationChannel,
   type NotificationDeliveryInput,
   type NotificationUpdateInput,
@@ -323,12 +331,13 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
     expect(canNotificationChannelDeliverNow("pager")).toEqual({ ok: false, reason: "pager_offline" });
     pagerOnline = true;
 
-    // Delivered to via askOperator with tags and normalized level.
+    // Delivered to via askOperator with tags, normalized level, and Urgent reason.
     const asked = await askOperator({
       question: "Deploy 4.0.45?",
       context: "All checks green.",
       source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-1" },
       urgency: "critical",
+      reason: "Release window closes in 15 minutes.",
       channels: ["pager"],
       options: ["Yes", "No"],
       tags: ["release-4-0-45"],
@@ -340,6 +349,7 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
       itemId: asked.requestId,
       kind: "question",
       level: "urgent",
+      reason: "Release window closes in 15 minutes.",
       text: "Deploy 4.0.45?",
       context: "All checks green.",
       chatId: "agent:main:aa:chat-1",
@@ -758,5 +768,149 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
     expect(afterEsc?.tags).not.toContain("kind:question");
     expect(delivered).toHaveLength(1);
     expect(delivered[0]).toMatchObject({ itemId: approval.requestId, kind: "approval" });
+  });
+});
+
+describe("N-08: three notification levels and required Urgent reason", () => {
+  it("recognizes canonical levels and legacy aliases while rejecting unknown strings", () => {
+    for (const value of ["urgent", "normal", "low", "critical", "quiet", "fyi", " URGENT ", "Critical"]) {
+      expect(isAcceptedNotificationLevel(value)).toBe(true);
+    }
+    for (const bad of ["", "high", "whenever", null, undefined, 42]) {
+      expect(isAcceptedNotificationLevel(bad)).toBe(false);
+    }
+  });
+
+  it("normalizes and validates the one-line Urgent reason", () => {
+    expect(normalizeUrgentReason("  Line one\n\tline two\\nline three  ")).toBe("Line one line two line three");
+    expect(normalizeUrgentReason("   \n\t ")).toBeUndefined();
+
+    const missing = validateUrgentReason("urgent", "   ");
+    expect(missing).toMatchObject({ ok: false, error: "urgent_reason_required" });
+    if (!missing.ok) {
+      expect(missing.message).toContain("reason");
+    }
+
+    const tooLong = validateUrgentReason("urgent", "a".repeat(MAX_URGENT_REASON_LENGTH + 1));
+    expect(tooLong).toMatchObject({ ok: false, error: "urgent_reason_too_long" });
+
+    expect(validateUrgentReason("urgent", "Disk at 99%\nBackups failing")).toEqual({
+      ok: true,
+      reason: "Disk at 99% Backups failing",
+    });
+    expect(validateUrgentReason("normal", undefined)).toEqual({ ok: true });
+    expect(validateUrgentReason("low", "Optional note")).toEqual({ ok: true });
+    expect(formatTextWithUrgentReason("Approve?", "urgent", "Release cutoff in 5m.")).toBe(
+      "Urgent: Release cutoff in 5m.\n\nApprove?",
+    );
+    expect(formatTextWithUrgentReason("Approve?", "normal", "Ignored for non-urgent")).toBe("Approve?");
+  });
+
+  it("refuses direct askOperator calls at urgent or critical without a reason (N-08 S1)", async () => {
+    setOperatorConfigReader(() => ({ channels: {}, routing: {} }));
+    await expect(
+      askOperator({
+        question: "Emergency failover?",
+        source: { kind: "agent", agentId: "ops" },
+        urgency: "critical",
+      }),
+    ).rejects.toThrow(/urgent_reason_required/);
+
+    await expect(
+      askOperator({
+        question: "Emergency failover?",
+        source: { kind: "agent", agentId: "ops" },
+        urgency: "urgent",
+        reason: "   ",
+      }),
+    ).rejects.toThrow(/urgent_reason_required/);
+
+    // Stray reason below urgent is dropped rather than stored on the row.
+    const normalAsked = await askOperator({
+      question: "Routine check?",
+      source: { kind: "agent", agentId: "ops" },
+      urgency: "normal",
+      reason: "Stray reason",
+    });
+    expect(getOperatorRequest(normalAsked.requestId)?.reason).toBeUndefined();
+  });
+
+  it("reads legacy DB rows (critical, fyi, quiet) as canonical levels and routes canonical and legacy config keys", async () => {
+    const db = getOrchestrationDb();
+    const nowIso = new Date(START).toISOString();
+    for (const [id, legacyUrgency] of [
+      ["op_legacy_crit", "critical"],
+      ["op_legacy_fyi", "fyi"],
+      ["op_legacy_quiet", "quiet"],
+    ] as const) {
+      db.prepare(
+        `INSERT INTO operator_requests (id, token, question, source, urgency, channels, status, createdAt)
+         VALUES (?, ?, ?, ?, ?, '["in-app"]', 'pending', ?)`,
+      ).run(
+        id,
+        `tok_${id}`,
+        `Question ${id}`,
+        JSON.stringify({ kind: "agent", agentId: "main" }),
+        legacyUrgency,
+        nowIso,
+      );
+    }
+
+    expect(getOperatorRequest("op_legacy_crit")?.urgency).toBe("urgent");
+    expect(getOperatorRequest("op_legacy_fyi")?.urgency).toBe("low");
+    expect(getOperatorRequest("op_legacy_quiet")?.urgency).toBe("normal");
+
+    const sent: Array<{ channel: string; text: string }> = [];
+    setOperatorOutboundSender(async ({ channel, text }) => {
+      sent.push({ channel, text });
+      return { ok: true, messageId: `msg_${sent.length}` };
+    });
+    setOperatorConfigReader(() => ({
+      channels: { telegram: [{ chat_id: "1" }], slack: [{ user_id: "u1" }] },
+      routing: { urgent: ["telegram"], fyi: ["slack"] },
+    }));
+
+    const urgentAsked = await askOperator({
+      question: "Approve emergency rollback?",
+      source: { kind: "agent", agentId: "main" },
+      urgency: "critical",
+      reason: "Error rate exceeded 20% after deploy.",
+    });
+    expect(getOperatorRequest(urgentAsked.requestId)).toMatchObject({
+      urgency: "urgent",
+      reason: "Error rate exceeded 20% after deploy.",
+    });
+    expect(sent[0]).toEqual({
+      channel: "telegram",
+      text: "Urgent: Error rate exceeded 20% after deploy.\n\nApprove emergency rollback?",
+    });
+
+    await notifyOperator({
+      message: "Daily digest ready.",
+      source: { kind: "agent", agentId: "main" },
+      urgency: "low",
+    });
+    expect(sent[1]).toEqual({ channel: "slack", text: "Daily digest ready." });
+  });
+
+  it("canonicalizes routing keys on write while falling back to legacy keys on read (N-08 P2-2)", () => {
+    expect(readOperatorRoutingForLevel({ critical: ["telegram"], fyi: ["slack"] }, "urgent")).toEqual(["telegram"]);
+    expect(readOperatorRoutingForLevel({ critical: ["telegram"], fyi: ["slack"] }, "low")).toEqual(["slack"]);
+    // An explicit empty canonical array overrides a stale legacy key so runtime and UI agree.
+    expect(readOperatorRoutingForLevel({ urgent: [], critical: ["telegram"] }, "urgent")).toEqual([]);
+
+    expect(canonicalizeOperatorRouting({ critical: ["telegram"], fyi: ["in-app"], normal: ["telegram"] })).toEqual({
+      urgent: ["telegram"],
+      low: ["in-app"],
+      normal: ["telegram"],
+    });
+
+    expect(
+      mergeOperatorRouting({ critical: ["telegram"], fyi: ["in-app"], default: [] }, { urgent: ["telegram", "slack"] }),
+    ).toEqual({
+      urgent: ["telegram", "slack"],
+      low: ["in-app"],
+      default: [],
+    });
   });
 });
