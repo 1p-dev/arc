@@ -28,6 +28,12 @@ vi.mock("../providers/player-one-plan-refusal.js", () => ({
   reloadPlayerOnePlanAccount: plan.reload,
 }));
 
+// The cost of a run that hands its turn over is booked on the way out; the harness's usage double has no reader for it.
+vi.mock("../../sessions/run-cost.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/run-cost.js")>()),
+  addHandedOverRunCost: vi.fn(async () => {}),
+}));
+
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
 
 const FORBIDDEN =

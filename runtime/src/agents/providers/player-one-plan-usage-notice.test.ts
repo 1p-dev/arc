@@ -99,14 +99,14 @@ describe("telling the chat", () => {
     expect(first).toMatchObject({ usedPercent: 82 });
     expect(d.record).toHaveBeenCalledWith("trial", `weekly@${RESET}`);
     expect(d.deliver).toHaveBeenCalledTimes(1);
-    expect(d.deliver.mock.calls[0]?.[0]).toMatchObject({
+    expect(vi.mocked(d.deliver).mock.calls[0]?.[0]).toMatchObject({
       sessionKey: "agent:main:chat",
       type: "usage-notice",
       severity: "warn",
       idempotencyKey: `player-one-plan-usage:trial:weekly@${RESET}`,
       data: { provider: "player-one-provider", planId: "trial", usedPercent: 82, window: "weekly" },
     });
-    expect(String(d.deliver.mock.calls[0]?.[0]?.text)).toContain("82%");
+    expect(String(vi.mocked(d.deliver).mock.calls[0]?.[0]?.text)).toContain("82%");
 
     expect(await maybeNotifyPlayerOnePlanUsage({ sessionKey: "agent:main:other", profileId: PLAN }, d)).toBeUndefined();
     expect(d.deliver).toHaveBeenCalledTimes(1);
