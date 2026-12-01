@@ -24,6 +24,7 @@ import { withEndpointKeyHeader } from "./endpoint-key-header.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
 import { withPlayerOnePlanWireModel } from "./providers/player-one-plan-models.js";
 import { providerDispatchModel } from "./providers/provider-dispatch.js";
+import { wrapPlayerOneServedModel } from "./providers/served-model-capture.js";
 import { withRequestContract } from "./request-contract.js";
 
 export type ApiStreamFunction = (
@@ -82,7 +83,12 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
       model,
       withEndpointKeyHeader(model, withRequestContract(model, options)),
     ) as TOptions;
-    return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
+    const inner = wrapPlayerOneServedModel(
+      model,
+      () => streamFn(model as Model<TApi>, context, sendOptions),
+      { signal: options?.signal },
+    );
+    return wrapAssistantStreamSpecialTokens(inner, model);
   };
 }
 
@@ -99,7 +105,12 @@ function wrapStreamSimple<TApi extends Api>(
       model,
       withEndpointKeyHeader(model, withRequestContract(model, options)),
     );
-    return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
+    const inner = wrapPlayerOneServedModel(
+      model,
+      () => streamFn(model as Model<TApi>, context, sendOptions),
+      { signal: options?.signal },
+    );
+    return wrapAssistantStreamSpecialTokens(inner, model);
   };
 }
 
@@ -170,14 +181,23 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
   return {
     stream: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
-      return streams.stream(model, context, withPlayerOnePlanWireModel(model, withEndpointKeyHeader(model, options)));
+      return wrapPlayerOneServedModel(
+        model,
+        () => streams.stream(model, context, withPlayerOnePlanWireModel(model, withEndpointKeyHeader(model, options))),
+        { signal: options?.signal },
+      );
     },
     streamSimple: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
-      return streams.streamSimple(
+      return wrapPlayerOneServedModel(
         model,
-        context,
-        withPlayerOnePlanWireModel(model, withEndpointKeyHeader(model, options)),
+        () =>
+          streams.streamSimple(
+            model,
+            context,
+            withPlayerOnePlanWireModel(model, withEndpointKeyHeader(model, options)),
+          ),
+        { signal: options?.signal },
       );
     },
   };
