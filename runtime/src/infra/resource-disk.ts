@@ -777,8 +777,8 @@ interface TargetWalk {
   completedTotals: UnitTotals | null;
 }
 
-function isAttributionDirRacy(readAt: number, mtimeMs: number, ctimeMs: number, racyWindowMs: number): boolean {
-  return readAt - Math.max(mtimeMs, ctimeMs) < racyWindowMs;
+function isAttributionDirRacy(readAt: number, mtimeMs: number, racyWindowMs: number): boolean {
+  return readAt - mtimeMs < racyWindowMs;
 }
 
 /**
@@ -939,7 +939,7 @@ async function stepWalk(walk: TargetWalk, budget: WalkBudget): Promise<void> {
     cached.ino === stat.ino &&
     cached.mtimeMs === stat.mtimeMs &&
     cached.ctimeMs === stat.ctimeMs &&
-    !isAttributionDirRacy(cached.readAt, stat.mtimeMs, stat.ctimeMs, budget.racyWindowMs);
+    !isAttributionDirRacy(cached.readAt, stat.mtimeMs, budget.racyWindowMs);
   const needsReverify =
     cacheMatches &&
     budget.reverifyRemaining > 0 &&

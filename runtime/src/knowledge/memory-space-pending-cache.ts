@@ -124,8 +124,8 @@ export function resetMemorySpacePendingCacheForTests(): void {
   resetMemorySpacePendingCacheCountersForTests();
 }
 
-export function isRacyPendingStamp(readAt: number, stats: Pick<Stats, "mtimeMs" | "ctimeMs">): boolean {
-  return readAt - Math.max(stats.mtimeMs, stats.ctimeMs) < PENDING_CACHE_RACY_WINDOW_MS;
+export function isRacyPendingStamp(readAt: number, stats: Pick<Stats, "mtimeMs">): boolean {
+  return readAt - stats.mtimeMs < PENDING_CACHE_RACY_WINDOW_MS;
 }
 
 export function matchesDirStamp(cached: DirStamp, stats: Stats): boolean {

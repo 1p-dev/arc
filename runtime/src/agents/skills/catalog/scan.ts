@@ -81,7 +81,7 @@ export function sameRootDirStamp(
   if (!previous.exists || !current.exists) {
     return false;
   }
-  if (previous.readAt - Math.max(current.mtimeMs, current.ctimeMs) < racyWindowMs) {
+  if (previous.readAt - current.mtimeMs < racyWindowMs) {
     return false;
   }
   return (

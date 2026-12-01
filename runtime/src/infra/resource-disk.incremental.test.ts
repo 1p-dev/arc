@@ -147,10 +147,8 @@ describe("createDiskAttributionSampler incremental walk and folder mtime cache",
     const first = await sampler.sample({ nowMs: baseNow });
     expect(first.find((entry) => entry.label === "media")?.bytes).toBe(500);
 
-    // Grow file in place without moving media/ dir mtime.
-    const dirStatBefore = await fs.stat(media);
+    // Grow file in place without moving media/ dir mtime or ctime.
     await fs.writeFile(file, Buffer.alloc(2_500));
-    await fs.utimes(media, dirStatBefore.atime, dirStatBefore.mtime);
 
     // Before reverify interval: cache hit.
     resetDiskAttributionCountersForTests();
