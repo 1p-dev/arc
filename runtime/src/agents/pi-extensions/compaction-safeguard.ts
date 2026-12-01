@@ -49,6 +49,7 @@ import { collectTextContentBlocks } from "../content-blocks.js";
 import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import { persistSessionAccountMove } from "../pi-embedded-runner/run/session-last-turn-store.js";
+import { resolveRouterAccountRouteForAgent } from "../providers/router-account-route.js";
 import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {
@@ -129,6 +130,7 @@ const POLICY_OFF_EXACT_IDENTIFIERS_INSTRUCTION =
 const compactionSafeguardDeps = {
   summarizeInStagesV2,
   persistSessionAccountMove,
+  resolveRouterAccountRoute: resolveRouterAccountRouteForAgent,
 };
 
 type ToolFailure = {
@@ -1534,7 +1536,16 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         },
         attempt: (binding) => {
           servedOn = binding.profileId;
+          // A derived router account (cliproxy:a1) compacts on the same account: the call names its prefix too, so
+          // the account Arc books it to (servedOn, the price below) is the one that served it (full-integration S5).
+          const routerAccount = compactionSafeguardDeps.resolveRouterAccountRoute({
+            provider: model.provider,
+            profileId: binding.profileId,
+            modelId: model.id,
+            agentDir: runtime?.agentDir,
+          });
           return compactionSafeguardDeps.summarizeInStagesV2({
+            ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
             messages: summaryMessages,
             // Priced as THIS binding's account, from the listed price: a
             // rotation off a plan account onto a per-token one records the
@@ -1633,6 +1644,9 @@ export const __testing = {
   },
   setPersistSessionAccountMoveForTest(next?: typeof persistSessionAccountMove) {
     compactionSafeguardDeps.persistSessionAccountMove = next ?? persistSessionAccountMove;
+  },
+  setResolveRouterAccountRouteForTest(next?: typeof resolveRouterAccountRouteForAgent) {
+    compactionSafeguardDeps.resolveRouterAccountRoute = next ?? resolveRouterAccountRouteForAgent;
   },
   buildMarkedCompactionSource,
   buildRetainedTrailContinuityHint,

@@ -38,6 +38,7 @@ const cases: Array<{
       wireBaseUrls?: true;
       enrichDiscoveredModels?: true;
       probeRouterCapabilities?: true;
+      describeUpstreams?: true;
     };
   }>;
 }> = [];
@@ -69,6 +70,7 @@ for (const manifest of manifests) {
           ...(typeof provider.wireBaseUrls === "function" ? { wireBaseUrls: true as const } : {}),
           ...(typeof provider.enrichDiscoveredModels === "function" ? { enrichDiscoveredModels: true as const } : {}),
           ...(typeof provider.probeRouterCapabilities === "function" ? { probeRouterCapabilities: true as const } : {}),
+          ...(typeof provider.describeUpstreams === "function" ? { describeUpstreams: true as const } : {}),
         };
         return {
           id: provider.id,

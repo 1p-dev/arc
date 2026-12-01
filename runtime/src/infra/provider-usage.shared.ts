@@ -6,6 +6,7 @@ export const DEFAULT_TIMEOUT_MS = 5000;
 
 export const usageProviders: UsageProviderId[] = [
   "anthropic",
+  "cliproxy",
   "github-copilot",
   "google-gemini-cli",
   "kimi",

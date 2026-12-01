@@ -3,6 +3,8 @@ import { APPS_CHANGED_EVENT } from "../apps/events.js";
 import { appConnectionOf, appHearsEvent, appHearsPayload, type AppProjectLookup } from "../apps/permissions/index.js";
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import { countWsFrameOut, recordWsFanout } from "../infra/ws-metrics.js";
+import { CONTACTS_MODES_CHANGED_EVENT } from "../notifications/modes-events.js";
+import { WEB_UI_ALERT_EVENT } from "../notifications/web-ui.js";
 import { appProjectLookup } from "./app-project-lookup.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
@@ -24,6 +26,9 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // Contact ids only; what they are now is `contacts.list`, which asks the
   // write scope, so a connection that cannot read contacts is not told.
   "contacts.changed": [WRITE_SCOPE],
+  // Contact mode change metadata only (`contactId`, `activeModeId`, `modeName`,
+  // `setAt`, `endsAt`); matches `contacts.changed` and `contacts.modes.*`.
+  [CONTACTS_MODES_CHANGED_EVENT]: [WRITE_SCOPE],
   // An agent's voice changed; its id only. What it is now is `voice.config.get`,
   // which asks the write scope, so the event asks the same.
   "voice.config.changed": [WRITE_SCOPE],
@@ -55,6 +60,10 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // `instance.overview`); node watchers receive updates via the explicit
   // per-watcher fan-out in `server-maintenance.ts`.
   "instance.overview.changed": [READ_SCOPE],
+  // Web UI notification channel alert (`notifications/web-ui.ts`): metadata
+  // only (itemId, kind, level, tags). Matches `operator.listRequests` (WRITE)
+  // so only operator browsers with write scope hear it.
+  [WEB_UI_ALERT_EVENT]: [WRITE_SCOPE],
   // The control plane's upgrade status for this instance moved. The READ scope
   // matches the method: an operator who may call `platform.upgrade.status` may
   // hear that its answer changed, and the role check keeps it off node-role

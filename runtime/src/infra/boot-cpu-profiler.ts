@@ -123,6 +123,7 @@
 import fs from "node:fs";
 import * as inspector from "node:inspector";
 import path from "node:path";
+import { PLAYER_ONE_PACKAGE_NAME } from "../canon/package-name.js";
 import { playerOneStatePath } from "../canon/paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
@@ -175,6 +176,9 @@ const TOP_FRAMES = 3;
 
 /** How many leaf categories the second line names. */
 const TOP_OTHER_FRAMES = 3;
+
+/** How many caller frames a `callers` entry carries above its self frame. */
+export const CALLER_DEPTH = 2;
 
 /**
  * How far a block's sampled time may fall short of its lag before the line says
@@ -383,6 +387,14 @@ export type BootBlockSummary = {
    * which is the line a fix is made on.
    */
   owners: BootBlockFrame[];
+  /**
+   * The application frame each sample was charged to, with the nearest
+   * `CALLER_DEPTH` repository frames above it (`self <- caller <- caller's
+   * caller`), by self time. A self frame alone says what burned the time, not
+   * who called it: on mai (30 Nov 2026) every block named the accounts store's
+   * clone, from a loop nothing could name.
+   */
+  callers: BootBlockFrame[];
   /** The leaf categories that were skipped to get there: node internals, GC, the VM. */
   other: BootBlockFrame[];
   otherMs: number;
@@ -465,7 +477,15 @@ export function shortenScriptUrl(url: string): string {
   const scriptPath = url.replace(/^file:\/\//, "");
   const nodeModules = scriptPath.lastIndexOf("/node_modules/");
   if (nodeModules >= 0) {
-    return `nm:${scriptPath.slice(nodeModules + "/node_modules/".length)}`;
+    const installed = scriptPath.slice(nodeModules + "/node_modules/".length);
+    // Our own package, installed: an npm-installed gateway (mai) runs from node_modules/player-one/dist, and those
+    // frames are this repository's code. Read as dist/ so they count as ours (callers, owners) and carry the same
+    // names as a checkout's. Without this the steady report on mai named no caller at all (T-1480b818ebe6).
+    const ownDist = `${PLAYER_ONE_PACKAGE_NAME}/dist/`;
+    if (installed.startsWith(ownDist)) {
+      return `dist/${stripChunkHash(installed.slice(ownDist.length))}`;
+    }
+    return `nm:${installed}`;
   }
   const dist = scriptPath.lastIndexOf("/dist/");
   if (dist >= 0) {
@@ -580,7 +600,40 @@ export function summariseSampleWindow(profile: CpuProfile, fromEndUs: number, to
     return owners;
   };
 
+  // The self frame and up to CALLER_DEPTH repository frames above it, as one label.
+  const callerChains = new Map<number, string | null>();
+  const resolveCallers = (leafId: number): string | null => {
+    const cached = callerChains.get(leafId);
+    if (cached !== undefined) {
+      return cached;
+    }
+    // A caller counts only from a file other than the frame below it: a module's own layers (the accounts store's
+    // clone <- resolve <- ensure, all in store.js) would otherwise use up the depth before the loop that called them
+    // (review of #699). Still bounded: at most CALLER_DEPTH callers, each from a new file.
+    const labels: string[] = [];
+    let lastFile = "";
+    const guard = new Set<number>();
+    let cursor: number | undefined = leafId;
+    while (cursor !== undefined && !guard.has(cursor) && labels.length < CALLER_DEPTH + 1) {
+      guard.add(cursor);
+      const node = byId.get(cursor);
+      const frame = node?.callFrame;
+      if (frame && (labels.length === 0 ? isApplicationFrame(frame) : isRepositoryFrame(frame))) {
+        const file = shortenScriptUrl(frame.url);
+        if (labels.length === 0 || file !== lastFile) {
+          labels.push(describeCallFrame(frame));
+          lastFile = file;
+        }
+      }
+      cursor = parentOf.get(cursor);
+    }
+    const chain = labels.length > 0 ? labels.join(" <- ") : null;
+    callerChains.set(leafId, chain);
+    return chain;
+  };
+
   const appTotals = new Map<string, number>();
+  const callerTotals = new Map<string, number>();
   const ownerTotals = new Map<string, number>();
   const otherTotals = new Map<string, number>();
   let coveredUs = 0;
@@ -613,6 +666,10 @@ export function summariseSampleWindow(profile: CpuProfile, fromEndUs: number, to
       }
       const applicationLabel = resolveNearest(leafId) ?? "(no application frame on the stack)";
       appTotals.set(applicationLabel, (appTotals.get(applicationLabel) ?? 0) + deltaUs);
+      const chain = resolveCallers(leafId);
+      if (chain) {
+        callerTotals.set(chain, (callerTotals.get(chain) ?? 0) + deltaUs);
+      }
       for (const owner of resolveOwners(leafId)) {
         ownerTotals.set(owner, (ownerTotals.get(owner) ?? 0) + deltaUs);
       }
@@ -624,6 +681,7 @@ export function summariseSampleWindow(profile: CpuProfile, fromEndUs: number, to
   return {
     app: rank(appTotals),
     owners: rank(ownerTotals),
+    callers: rank(callerTotals),
     other,
     otherMs: other.reduce((sum, frame) => sum + frame.ms, 0),
     coveredMs: Math.round(coveredUs / 1000),
@@ -822,6 +880,11 @@ export function observeBootLoopLag(lagMs: number, blocked: boolean): string {
   }
   const last = state.previous ? `last boot max block ${state.previous.maxBootBlockMs}ms` : "no record of the last boot";
   return `${steps}; boot cpu block #${block.index}, boot cpu profiler not armed (${last})`;
+}
+
+/** Whether the boot window is open (profiled or not). The steady-state profiler waits until it has closed. */
+export function isBootCpuWindowOpen(): boolean {
+  return state.windowOpen;
 }
 
 /** Whether the boot profile is live. One null check; the monitor's fast path. */

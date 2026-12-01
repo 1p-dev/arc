@@ -130,6 +130,11 @@ export interface KnownProviderCard {
    * caller-supplied `baseUrl` on `providers connect`.
    */
   baseUrlField?: { label?: string; placeholder: string; hint?: string };
+  /**
+   * Hide this card from the Add an account chooser while keeping its metadata
+   * intact for reconnecting/editing existing accounts and agent tool connects.
+   */
+  hiddenFromAdd?: true;
 }
 
 export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
@@ -1165,11 +1170,13 @@ export const USER_ADDRESS_PROVIDER_CARDS: Readonly<Record<string, KnownProviderC
     auth: "api_key",
     description: "Connect your own CLIProxyAPI router with its address and client key",
     keyPlaceholder: "CLIProxyAPI client key",
+    logo: "cliproxy.png",
     baseUrlField: {
       label: "Router address",
       placeholder: "https://router.example.com",
       hint: "Your CLIProxyAPI router URL (with or without /v1).",
     },
+    hiddenFromAdd: true,
   },
 };
 

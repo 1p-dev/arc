@@ -61,6 +61,8 @@
  *   (security review of lane O3, finding 3).
  * - `arc-live/records/caller.ts`: `appConnectionOf`, so `arc.records.list` answers an app only for its own
  *   project's chats (the installation's own app for the chat's project), before it reads a record repo off the host.
+ * - `notifications/web-ui.ts`: `appConnectionOf`, so an Arc app's connection is never counted as a web UI browser
+ *   for live browser presence or web alert fan-out.
  *
  * The operator-only judgements, each the existing central answer for its kind of consent, ask `appIsTheOperator`
  * first: yes for an app that acts as the owner, which then passes as the operator's own page does, and no for any

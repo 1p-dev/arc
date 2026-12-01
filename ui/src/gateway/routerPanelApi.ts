@@ -46,6 +46,73 @@ export interface RouterPanelStatus {
   ready: boolean;
   reason?: RouterPanelUnavailableReason;
   reasonDetail?: string;
+  /** Links to the router's own Management Center and its priority list, built server-side from the stored address. */
+  links?: RouterManagementLinks;
+  /** The accounts behind the router, by the service each signs in to (router full integration S6). */
+  accounts?: RouterAccountsView;
+}
+
+export type RouterAccountStatus = "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
+
+export type RouterAccountUsage = {
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  costUsd: number;
+};
+
+export type RouterAccountView = {
+  ref: string;
+  label: string;
+  status: RouterAccountStatus;
+  retryAt?: number;
+  /** The Arc account derived from it; absent when the router gives it no prefix ("not named yet"). */
+  profileId?: string;
+  usage?: RouterAccountUsage;
+};
+
+export type RouterUpstreamView = {
+  id: string;
+  company: string;
+  kind: string;
+  label: string;
+  plan?: string;
+  source: string;
+  modelCount: number;
+  accounts: RouterAccountView[];
+};
+
+export type RouterAccountsView = {
+  usageDays: number;
+  upstreams: RouterUpstreamView[];
+};
+
+export interface RouterManagementLinks {
+  management: string;
+  priorityList: string;
+}
+
+/** A link from the server is shown only when it is http(s) and ends at the router's own Management Center page. */
+export function isRouterManagementLink(url: string | undefined, hash: "" | "#/routing"): url is string {
+  if (typeof url !== "string") {
+    return false;
+  }
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.search &&
+      parsed.pathname.endsWith("/management.html") &&
+      parsed.hash === hash
+    );
+  } catch {
+    return false;
+  }
 }
 
 export interface RouterPanelSigninResult {

@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
+import { buildNotificationTags } from "../notifications/tags.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 
 export const MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES = 15;
@@ -762,7 +763,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       escalatedAt   TEXT,
       recommendation TEXT,
       explainRequestedAt TEXT,
-      pretend       INTEGER
+      pretend       INTEGER,
+      tags          TEXT,
+      reason        TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1402,6 +1405,17 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // cards say so. NULL until they press it, and again once the asker updates
   // the question.
   migrateAddColumn(db, "operator_requests", "explainRequestedAt", "TEXT");
+  // Fixed system tags (`source:*`, `kind:*`, `recipient:*`, `channel:*`, `project:*`)
+  // plus validated free-form tags, stored as a JSON array so every inbox view can
+  // filter from one store (A1, 30 Nov 2026). Existing NULL rows are backfilled once.
+  migrateAddColumnChecked(db, "operator_requests", "tags", "TEXT");
+  backfillOperatorRequestTags(db);
+  // One-line reason required for Urgent items, shown on inbox items and
+  // text-carrying channel notifications (D7, N-08). NULL when not given.
+  migrateAddColumnChecked(db, "operator_requests", "reason", "TEXT");
+  // 0-based step index persisted for one-after-another mode escalation (N-07)
+  // so gateway restarts never reset or repeat already-delivered steps.
+  migrateAddColumnChecked(db, "operator_requests", "escalationStep", "INTEGER");
   // The bell asks for these every few seconds; only a handful are ever unread.
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_operator_requests_unread_notices ON operator_requests(createdAt) WHERE noticeUnread = 1",
@@ -1652,6 +1666,40 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_contact_channels_contact ON contact_channels(contactId);
     CREATE INDEX IF NOT EXISTS idx_contact_channels_lookup  ON contact_channels(channel, address);
+
+    -- contact_modes & contact_active_modes (notifications plan Round 2, N-06):
+    -- Named per-contact notification routing modes and the mode currently in force
+    -- (supporting both named modes and one-off overrides with optional timed expiry).
+    -- Composite PK (contactId, id) scopes built-in mode ids ("current", "work", ...)
+    -- per contact so multiple contacts can each hold their own built-in set.
+    CREATE TABLE IF NOT EXISTS contact_modes (
+      id           TEXT NOT NULL,
+      contactId    TEXT NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+      name         TEXT NOT NULL,
+      builtIn      INTEGER NOT NULL DEFAULT 0,
+      routing      TEXT NOT NULL,
+      instructions TEXT NOT NULL DEFAULT '',
+      createdAt    TEXT NOT NULL,
+      updatedAt    TEXT NOT NULL,
+      PRIMARY KEY (contactId, id),
+      UNIQUE(contactId, name COLLATE NOCASE)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_contact_modes_contact ON contact_modes(contactId);
+
+    CREATE TABLE IF NOT EXISTS contact_active_modes (
+      contactId            TEXT PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+      modeId               TEXT,
+      modeName             TEXT NOT NULL,
+      overrideRouting      TEXT,
+      overrideInstructions TEXT,
+      setBy                TEXT NOT NULL,
+      setAt                TEXT NOT NULL,
+      endsAt               TEXT,
+      previousModeId       TEXT,
+      previousEndsAt       TEXT,
+      updatedAt            TEXT NOT NULL
+    );
   `);
 
   // The channel conversation a delivered message was copied into, and when a
@@ -1791,6 +1839,30 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // the app ask gravatar.com for a picture when the operator's name is an
   // email. Null or 0 is off, the default: nothing reaches Gravatar.
   migrateAddColumn(db, "contacts", "gravatar", "INTEGER");
+
+  // Contact card channel ordering and target metadata (N-05, D1/D10).
+  // Additive only: existing `urgencies` and `priority` columns stay for
+  // rollback compatibility; routing ignores them.
+  migrateAddColumn(db, "contact_channels", "position", "INTEGER");
+  migrateAddColumn(db, "contact_channels", "label", "TEXT");
+  migrateAddColumn(db, "contact_channels", "targetMetadata", "TEXT");
+  backfillContactChannelPositions(db);
+
+  // Operator channel routing migrated once from operator.json (N-05).
+  // Kept beside contacts until N-06 reads it to seed the Current mode, so
+  // nothing reads operator.json for routing after migration.
+  // Intentionally omits `ON DELETE CASCADE` on `contacts(id)`: this table is
+  // instance-owned (not part of the contact-list backup bundle), so a
+  // selective Main-list import (`DELETE` / `INSERT OR REPLACE` on `contacts`)
+  // must never cascade the migrated routing row away.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS operator_channel_routing (
+      contactId  TEXT PRIMARY KEY,
+      routing    TEXT NOT NULL,
+      migratedAt TEXT NOT NULL,
+      updatedAt  TEXT NOT NULL
+    );
+  `);
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);
@@ -1981,6 +2053,120 @@ function backfillMemorySystemIdentity(db: DatabaseSync): void {
     if (memoryId !== row.memory_id || bindingVersion !== parsedVersion) {
       update.run(memoryId, bindingVersion, row.rowid);
     }
+  }
+}
+
+/**
+ * Populate fixed system tags for operator_requests rows created before the
+ * `tags` column existed. Runs the read and updates inside one `BEGIN IMMEDIATE`
+ * transaction (one fsync regardless of row count) and touches only `tags IS NULL` rows.
+ */
+function backfillOperatorRequestTags(db: DatabaseSync): void {
+  const hasUntagged = db.prepare("SELECT 1 FROM operator_requests WHERE tags IS NULL LIMIT 1").get();
+  if (!hasUntagged) {
+    return;
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = db
+      .prepare("SELECT id, source, expectsReply, action, channels FROM operator_requests WHERE tags IS NULL")
+      .all() as Array<{
+      id: string;
+      source: string;
+      expectsReply: number | null;
+      action: string | null;
+      channels: string;
+    }>;
+    const update = db.prepare("UPDATE operator_requests SET tags = ? WHERE id = ? AND tags IS NULL");
+    for (const row of rows) {
+      let sourceKind = "agent";
+      try {
+        const parsed = JSON.parse(row.source) as { kind?: unknown };
+        if (typeof parsed?.kind === "string" && parsed.kind.trim()) {
+          sourceKind = parsed.kind;
+        }
+      } catch {
+        // Keep default sourceKind when legacy row JSON is malformed.
+      }
+      let channels: string[] = [];
+      try {
+        const parsed = JSON.parse(row.channels) as unknown;
+        if (Array.isArray(parsed)) {
+          channels = parsed.filter((c): c is string => typeof c === "string");
+        }
+      } catch {
+        channels = [];
+      }
+      let projectId: string | undefined;
+      if (row.action) {
+        try {
+          const parsedAction = JSON.parse(row.action) as { kind?: unknown; projectId?: unknown };
+          if (parsedAction?.kind === "open_chat" && typeof parsedAction.projectId === "string") {
+            projectId = parsedAction.projectId;
+          }
+        } catch {
+          // Ignore malformed legacy action JSON.
+        }
+      }
+      const kind = row.expectsReply === 0 || Boolean(row.action) ? "notice" : "question";
+      const tags = buildNotificationTags({
+        sourceKind,
+        kind,
+        recipientRole: "operator",
+        channels,
+        projectId,
+      });
+      update.run(JSON.stringify(tags), row.id);
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
+ * Assign 0-based `position` values per contact for pre-N-05 `contact_channels`
+ * rows (`position IS NULL`), preserving existing `priority DESC, createdAt ASC`
+ * order inside a single `BEGIN IMMEDIATE` transaction. Idempotent on re-open.
+ */
+function backfillContactChannelPositions(db: DatabaseSync): void {
+  const hasUnpositioned = db.prepare("SELECT 1 FROM contact_channels WHERE position IS NULL LIMIT 1").get();
+  if (!hasUnpositioned) {
+    return;
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const contactRows = db
+      .prepare("SELECT DISTINCT contactId FROM contact_channels WHERE position IS NULL")
+      .all() as Array<{ contactId: string }>;
+    const selectForContact = db.prepare(
+      `SELECT id, position FROM contact_channels
+        WHERE contactId = ?
+        ORDER BY (position IS NULL) ASC, position ASC, priority DESC, createdAt ASC, id ASC`,
+    );
+    const updatePosition = db.prepare("UPDATE contact_channels SET position = ? WHERE id = ? AND position IS NULL");
+    for (const { contactId } of contactRows) {
+      const rows = selectForContact.all(contactId) as Array<{
+        id: string;
+        position: number | null;
+      }>;
+      let nextPos = 0;
+      for (const row of rows) {
+        if (row.position !== null && Number.isFinite(Number(row.position))) {
+          const existing = Number(row.position);
+          if (existing >= nextPos) {
+            nextPos = existing + 1;
+          }
+          continue;
+        }
+        updatePosition.run(nextPos++, row.id);
+      }
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
   }
 }
 

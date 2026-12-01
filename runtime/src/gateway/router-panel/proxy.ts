@@ -18,12 +18,7 @@ import {
   renderSigninBounceHtml,
   sha256Hex,
 } from "./bootstrap-html.js";
-import {
-  isCliProxyProviderRecord,
-  isValidRouterInstanceId,
-  normalizeRouterUpstreamRootUrl,
-  readRouterPanelMeta,
-} from "./config.js";
+import { isValidRouterInstanceId, resolveEnabledRouterTarget } from "./config.js";
 import {
   matchesSessionCsrfToken,
   redeemRouterSigninCode,
@@ -132,29 +127,6 @@ function sendHtml(res: ServerResponse, status: number, csp: string, html: string
   res.setHeader("Content-Security-Policy", csp);
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.end(html);
-}
-
-function resolveEnabledRouterTarget(
-  instanceId: string,
-  getProviderFn: (id: string) => ProviderRecord | undefined,
-): { upstreamRoot: string; managementKeyVaultItemId: string; pinnedSha256?: string } | null {
-  const record = getProviderFn(instanceId);
-  if (!record || !isCliProxyProviderRecord(record) || !record.enabled) {
-    return null;
-  }
-  const upstreamRoot = normalizeRouterUpstreamRootUrl(record.baseUrl);
-  if (!upstreamRoot) {
-    return null;
-  }
-  const meta = readRouterPanelMeta(record.meta);
-  if (!meta?.managementKeyVaultItemId) {
-    return null;
-  }
-  return {
-    upstreamRoot,
-    managementKeyVaultItemId: meta.managementKeyVaultItemId,
-    pinnedSha256: meta.pinnedSha256,
-  };
 }
 
 function isAllowedUpstreamApiPath(method: string, subpath: string): boolean {

@@ -4,6 +4,7 @@ import {
   type AssistantMessage,
   type AssistantMessageEvent,
 } from "@earendil-works/pi-ai";
+import { routerTraceOf } from "../providers/cliproxy-trace.js";
 
 export const DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS = 180_000;
 
@@ -170,7 +171,15 @@ export function wrapStreamFnFirstContentTimeout(
       parentSignal?.removeEventListener("abort", onParentAbort);
     };
 
-    const buildErrorMessage = (error: unknown, stopReason: "error" | "aborted"): AssistantMessage => ({
+    // Which router account answered (`routerTrace`, router plan B-5c) is kept
+    // when the upstream message carried one: the router did answer, and a turn
+    // that still bills tokens should name the account that served it.
+    const buildErrorMessage = (
+      error: unknown,
+      stopReason: "error" | "aborted",
+      source: AssistantMessage | undefined = latestPartial,
+    ): AssistantMessage => ({
+      ...routerTraceOf(source),
       role: "assistant",
       content: latestPartial?.content ?? [],
       api: model.api,
@@ -189,7 +198,7 @@ export function wrapStreamFnFirstContentTimeout(
       timestamp: Date.now(),
     });
 
-    const finishWithError = (error: unknown, stopReason: "error" | "aborted") => {
+    const finishWithError = (error: unknown, stopReason: "error" | "aborted", source?: AssistantMessage) => {
       if (settled) {
         return;
       }
@@ -198,7 +207,7 @@ export function wrapStreamFnFirstContentTimeout(
       output.push({
         type: "error",
         reason: stopReason,
-        error: buildErrorMessage(error, stopReason),
+        error: buildErrorMessage(error, stopReason, source ?? latestPartial),
       });
       output.end();
     };
@@ -266,7 +275,7 @@ export function wrapStreamFnFirstContentTimeout(
             clearFirstContentDeadline();
           }
           if (event.type === "done" && isEmptyProviderResponse(event.message)) {
-            finishWithError(new Error(formatEmptyProviderResponseMessage(model.provider)), "error");
+            finishWithError(new Error(formatEmptyProviderResponseMessage(model.provider)), "error", event.message);
             return;
           }
           output.push(event);

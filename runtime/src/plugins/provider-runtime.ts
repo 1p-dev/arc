@@ -3,9 +3,13 @@ import { normalizeProviderId } from "../agents/provider-id.js";
 import { filterSameOriginWireBaseUrls } from "../agents/providers/router-origin-guard.js";
 import type {
   EnrichedRouterModel,
+  ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
+  ProviderReadRouterManagementContext,
   RouterCapabilityReport,
+  RouterManagementRead,
+  RouterUpstream,
 } from "../agents/providers/router-provider.types.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { isMachineSignInProvider } from "../canon/machine-sign-in.js";
@@ -740,6 +744,50 @@ export async function resolveProviderUsageSnapshotWithPlugin(params: {
   context: ProviderFetchUsageSnapshotContext;
 }) {
   return await resolveProviderUsagePlugin(params)?.fetchUsageSnapshot?.(params.context);
+}
+
+/**
+ * A `"router-management"` usage read: the named bundled plugin's own `fetchUsageSnapshot`, loaded alone, never the
+ * composed provider an operator attachment could override. `pluginId` comes from `resolveRouterManagementUsageOwner`,
+ * so the management key in `context.token` reaches only that bundled plugin's usage hook.
+ */
+export async function resolveRouterManagementUsageSnapshotWithPlugin(params: {
+  pluginId: string;
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderFetchUsageSnapshotContext;
+}) {
+  const plugin = resolveBundledProviderPluginsForceEnabled({
+    bundledPluginIds: [params.pluginId],
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  }).find((candidate) => candidate.pluginId === params.pluginId && matchesProviderId(candidate, params.provider));
+  return await plugin?.fetchUsageSnapshot?.(params.context);
+}
+
+/**
+ * The declaration read (router plan v2, B-2): the named bundled plugin's own `readRouterManagement`, loaded alone like
+ * the `"router-management"` usage read above, so the management key in `context.token` reaches only that bundled
+ * plugin, never an operator attachment's hooks. `pluginId` comes from `resolveRouterManagementUsageOwner`.
+ */
+export async function readRouterManagementWithPlugin(params: {
+  pluginId: string;
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderReadRouterManagementContext;
+}): Promise<RouterManagementRead | undefined> {
+  const plugin = resolveBundledProviderPluginsForceEnabled({
+    bundledPluginIds: [params.pluginId],
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  }).find((candidate) => candidate.pluginId === params.pluginId && matchesProviderId(candidate, params.provider));
+  return await plugin?.readRouterManagement?.(params.context);
 }
 
 export function formatProviderAuthProfileApiKeyWithPlugin(params: {
@@ -1635,6 +1683,21 @@ export function enrichProviderDiscoveredModels(params: {
 }): EnrichedRouterModel[] | undefined {
   const plugin = resolveRouterProviderPlugin({ ...params, capability: "enrichDiscoveredModels" });
   return plugin?.enrichDiscoveredModels?.(params.context) ?? undefined;
+}
+
+/**
+ * The router's own declaration of what is behind it (`describeUpstreams`), raw:
+ * callers sanitise it through `sanitizeRouterUpstreams` before anyone reads it.
+ */
+export function describeProviderRouterUpstreams(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderDescribeUpstreamsContext;
+}): RouterUpstream[] | undefined {
+  const plugin = resolveRouterProviderPlugin({ ...params, capability: "describeUpstreams" });
+  return plugin?.describeUpstreams?.(params.context) ?? undefined;
 }
 
 export async function probeProviderRouterCapabilities(params: {

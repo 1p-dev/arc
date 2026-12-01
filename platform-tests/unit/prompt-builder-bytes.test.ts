@@ -758,7 +758,7 @@ const PENDING_ASKS = [
   "`complete_ask({correlationId, payload})`. To give up cleanly, call",
   "`fail_ask({correlationId, reason})`.",
   "",
-  "  [ask-crit] urgency=critical",
+  "  [ask-crit] urgency=urgent",
   "    Goal: Approve the invoice",
   '    Schema (return shape via complete_ask): {"type":"object"}',
   "    Idle deadline: 2026-08-30T08:00:00.000Z",

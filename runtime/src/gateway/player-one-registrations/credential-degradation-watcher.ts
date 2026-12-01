@@ -40,7 +40,8 @@ async function notifyOnly(question: string): Promise<void> {
   const result = await askOperator({
     question,
     source: SOURCE,
-    urgency: "critical",
+    urgency: "urgent",
+    reason: "Configured credentials failed to resolve and their consumers were disabled.",
     expectReply: false,
   });
   await cancelOperatorRequest({ requestId: result.requestId, reason: "notify_only" });

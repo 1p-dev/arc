@@ -30,7 +30,7 @@ export function detailFlag(account: ProviderAccount, key: string): boolean {
 
 /** Marketed ChatGPT plan tiers, mirroring the runtime's onboard-auth
  *  CODEX_PLAN_LABELS table so the UI shows the same names. */
-const CHATGPT_PLAN_TIERS: Record<string, string> = {
+export const CHATGPT_PLAN_TIERS: Record<string, string> = {
   free: "Free",
   plus: "Plus",
   pro: "Pro",

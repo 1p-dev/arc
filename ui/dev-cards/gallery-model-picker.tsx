@@ -2,6 +2,7 @@
  * The model picker gallery: the real chat composer, whose model picker opens as the big modal with its sticky Use bar,
  * over the shell gallery's fake gateway and a small catalogue (gallery-model-picker-runtime.ts). Served by `vite` from
  * `ui/` at `/dev-cards/gallery-model-picker.html`; `gallery-model-picker.shoot.mjs` shoots it. `?theme=dark` for dark.
+ * `?modal=1` opens the full-screen picker (the one routing, cron and harness settings use) over the chat instead.
  * Nothing here ships; it sits outside the app's entry graph.
  */
 /* eslint-disable react-refresh/only-export-components */
@@ -33,6 +34,8 @@ import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
 import { SidebarCollapseProvider, SIDEBAR_HIDDEN_STORAGE_KEY } from "../src/contexts/SidebarCollapseContext";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { chatPathForSessionKey } from "../src/lib/chat-routes";
+import { ModelPickerModal } from "../src/components/ModelPickerModal";
+import { useConnectedModels } from "../src/monitors/hooks";
 import { createShellGateway } from "./gallery-shell-gateway";
 import { PINNED_CHOSEN_BY, installModelsRuntime } from "./gallery-model-picker-runtime";
 import { GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
@@ -63,6 +66,14 @@ const CHOSEN = params.get("chosen") ?? "";
 const PIN_PARAM = params.get("pin");
 const PIN = PIN_PARAM || "openai-codex/gpt-6-sol";
 const LIVE = params.get("live") === "1";
+const MODAL = params.get("modal") === "1";
+
+/** The full-screen picker on the shared connected-models store, as its callers open it. */
+function GalleryFullPicker() {
+  const { models, providers } = useConnectedModels();
+  if (models.length === 0) return null;
+  return <ModelPickerModal models={models} connectedProviders={providers} onSelect={noop} onClose={noop} />;
+}
 
 function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) => void }) {
   const { restoreModel, restoreChatChoice, restoreSettings } = useChatModel();
@@ -146,6 +157,7 @@ function Shell() {
           <ChatPage />
         </div>
       </main>
+      {MODAL && <GalleryFullPicker />}
       <Toaster />
     </div>
   );

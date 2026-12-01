@@ -62,3 +62,94 @@ export function clampEffortLevel(level: EffortLevel, spec: EffortSpec): EffortLe
   }
   return best;
 }
+
+/**
+ * A row's ladder cut to what one router id takes: with a `ceiling`, the levels
+ * above it go, and so does `adaptive` (a channel that tops out at a named level
+ * takes no self-calibrated mode); with `withoutOff`, `off` goes (a channel that
+ * cannot switch thinking off). Used where a router id serves a model only so far,
+ * such as an upstream channel's own `-high` id. The default and native levels
+ * snap onto what is left. A ceiling that is not a rung, or a cut that would leave
+ * no rung, returns the spec unchanged.
+ */
+export function capEffortSpec(
+  spec: EffortSpec,
+  ceiling: EffortLevel | undefined,
+  opts?: { withoutOff?: boolean },
+): EffortSpec {
+  if (ceiling !== undefined && !isEffortRung(ceiling)) {
+    return spec;
+  }
+  const top = ceiling === undefined ? Number.POSITIVE_INFINITY : EFFORT_LEVEL_ORDER.indexOf(ceiling);
+  const levels = spec.levels.filter((level) => {
+    if (level === "off") {
+      return opts?.withoutOff !== true;
+    }
+    if (level === "adaptive") {
+      return ceiling === undefined;
+    }
+    return EFFORT_LEVEL_ORDER.indexOf(level) <= top;
+  });
+  if (!levels.some(isEffortRung)) {
+    return spec;
+  }
+  if (levels.length === spec.levels.length) {
+    return spec;
+  }
+  const capped: EffortSpec = { ...spec, levels };
+  if (!levels.includes("adaptive")) {
+    delete capped.adaptive;
+  }
+  capped.default = clampEffortLevel(spec.default, capped);
+  capped.native = clampEffortLevel(spec.native, capped);
+  return capped;
+}
+
+/**
+ * A row's ladder held to one level: a router id that pins its effort in the id itself (CLIProxyAPI's `model(high)`)
+ * runs at that level whatever a request asks, so it offers that level alone (the picker's fixed shape). The level
+ * snaps onto the row's ladder first (a model that tops out at high runs `model(max)` at high); `off` pins no thinking.
+ */
+export function pinEffortSpec(spec: EffortSpec, level: EffortLevel): EffortSpec {
+  const pinned = clampEffortLevel(level, spec);
+  const held: EffortSpec = { ...spec, levels: [pinned], native: pinned, default: pinned };
+  if (pinned !== "adaptive") {
+    delete held.adaptive;
+  }
+  delete held.binary;
+  return held;
+}
+
+/** What one router id changes about its canonical model's ladder: a pinned level, else a ceiling and Off. */
+export type RouterEffortLimits = {
+  pinnedEffort?: string;
+  effortCeiling?: EffortLevel;
+  effortWithoutOff?: boolean;
+};
+
+const PINNABLE: ReadonlySet<string> = new Set<EffortLevel>([...EFFORT_LEVEL_ORDER, "adaptive"]);
+
+/** The pinned level, when it is one a ladder can hold. */
+export function routerPinnedEffort(limits: RouterEffortLimits | undefined): EffortLevel | undefined {
+  const level = limits?.pinnedEffort?.trim().toLowerCase();
+  return level && PINNABLE.has(level) ? (level as EffortLevel) : undefined;
+}
+
+/** Whether a router id changes its canonical ladder at all. */
+export function hasRouterEffortLimits(limits: RouterEffortLimits | undefined): boolean {
+  return Boolean(routerPinnedEffort(limits) || limits?.effortCeiling || limits?.effortWithoutOff);
+}
+
+/**
+ * The canonical ladder as one router id serves it: held to its pinned level (`model(high)`), else cut at its ceiling
+ * and without Off where the router says so. The one place the picker, the defaults and the request contract read it.
+ */
+export function limitEffortSpecForRouterId(spec: EffortSpec, limits: RouterEffortLimits | undefined): EffortSpec {
+  const pinned = routerPinnedEffort(limits);
+  if (pinned) {
+    return pinEffortSpec(spec, pinned);
+  }
+  return limits?.effortCeiling || limits?.effortWithoutOff
+    ? capEffortSpec(spec, limits.effortCeiling, { withoutOff: limits.effortWithoutOff === true })
+    : spec;
+}

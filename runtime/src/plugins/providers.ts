@@ -1073,6 +1073,95 @@ export function resolveProviderUsageMetadataFromManifests(params: {
   return undefined;
 }
 
+/**
+ * The bundled plugin id allowed to read `provider`'s usage with the router's management key, or undefined.
+ *
+ * Only the effective usage owner may claim `"router-management"`, and only when it is a bundled plugin: an operator
+ * pack or a tenant plugin declaring the mode (for its own provider, or over a bundled one) gets no key. The key reader
+ * in `infra/provider-usage.auth.ts` also requires the provider's row to be a CLIProxyAPI router.
+ */
+export function resolveRouterManagementUsageOwner(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): string | undefined {
+  return resolveRouterManagementOwner(params)?.pluginId;
+}
+
+/** The bundled plugin that may read a router's management API, and the provider id it owns (see below). */
+export type RouterManagementOwner = { pluginId: string; provider: string };
+
+/**
+ * `resolveRouterManagementUsageOwner`, also naming the provider id the owner's hooks answer for. That is the provider
+ * itself, or, for a named router instance (old F8: a second CLIProxyAPI connection stored as `cliproxy-2` with type
+ * `cliproxy`), its stored type. The instance falls back to its type only when its own id is neither curated nor
+ * owned by any manifest, the type's owner is bundled and declares the `"router-management"` usage mode, and no
+ * operator pack targets the instance or the type; anything else fails closed, as `resolveRouterPluginScopeForCapability`
+ * does for the other router hooks.
+ */
+export function resolveRouterManagementOwner(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): RouterManagementOwner | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+  const { orderedActive } = selectActiveProviderManifests(params);
+  const direct = routerManagementOwnerAmong(normalizedProvider, orderedActive);
+  if (direct !== "none") {
+    return direct === "refused" ? undefined : { pluginId: direct.owner, provider: normalizedProvider };
+  }
+  // A named instance: its own id must belong to nobody (no manifest owns or targets it, not curated).
+  const claimed =
+    curatedProviderFileId(normalizedProvider) !== undefined ||
+    orderedActive.some(
+      (plugin) => pluginOwnsProvider(plugin, normalizedProvider) || pluginTargetsProvider(plugin, normalizedProvider),
+    );
+  if (claimed) {
+    return undefined;
+  }
+  const storedType = readStoredProviderTypeFailClosed(params.provider);
+  const normalizedType = storedType ? normalizeProviderId(storedType) : undefined;
+  if (!normalizedType || normalizedType === normalizedProvider) {
+    return undefined;
+  }
+  const byType = routerManagementOwnerAmong(normalizedType, orderedActive);
+  return typeof byType === "object" ? { pluginId: byType.owner, provider: normalizedType } : undefined;
+}
+
+/**
+ * The bundled owner declaring `"router-management"` usage for `normalizedProvider`; "refused" when the provider is
+ * declared some other way or an operator pack touches it (fail closed); "none" when no manifest owns or targets it.
+ */
+type RouterManagementOwnerAnswer = { owner: string } | "refused" | "none";
+
+function routerManagementOwnerAmong(
+  normalizedProvider: string,
+  orderedActive: readonly PluginManifestRecord[],
+): RouterManagementOwnerAnswer {
+  const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
+  // An operator pack that owns, replaces or attaches to the provider could compose its own usage hooks over the
+  // bundled ones, so the key is never handed out while one does.
+  if (effective.some((plugin) => plugin.operatorExtension === true)) {
+    return "refused";
+  }
+  for (const plugin of effective) {
+    const entry = Object.entries(plugin.providerUsage ?? {}).find(
+      ([providerId]) => normalizeProviderId(providerId) === normalizedProvider,
+    );
+    if (!entry) {
+      continue;
+    }
+    // The first manifest declaring usage is the effective owner (resolveProviderUsageMetadataFromManifests).
+    return plugin.origin === "bundled" && entry[1].authMode === "router-management" ? { owner: plugin.id } : "refused";
+  }
+  return effective.length === 0 ? "none" : "refused";
+}
+
 export type MessagesForwardPluginScope = {
   /** All plugin ids owning or attaching to `provider` that may carry a `messagesForward` hook. */
   pluginIds: string[];
@@ -1172,7 +1261,11 @@ export function resolveNonBundledProviderPluginIds(params: {
  * neither hook (`catalogue-hook-owners.contract.test.ts`), so the catalogue
  * build no longer loads every bundled provider plugin to ask them.
  */
-export type ProviderRouterCapability = "wireBaseUrls" | "enrichDiscoveredModels" | "probeRouterCapabilities";
+export type ProviderRouterCapability =
+  | "wireBaseUrls"
+  | "enrichDiscoveredModels"
+  | "probeRouterCapabilities"
+  | "describeUpstreams";
 
 export type RouterPluginScope = {
   /** All plugin ids owning `provider` that may carry the requested router hook. */

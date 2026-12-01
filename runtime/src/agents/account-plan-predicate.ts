@@ -11,39 +11,61 @@
 
 import { type AccountKind, accountKindOf } from "../canon/account-kind.js";
 import { credentialPlanFacts } from "../canon/account-plan.js";
+import {
+  type OwnerBillingSetting,
+  ownerBillingToAccountKind,
+  ownerBillingZeroesCost,
+  resolveOwnerBilling,
+} from "../canon/owner-billing.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 
 /**
  * True when turns this credential serves on this provider cost nothing per
- * token: the account's kind (canon/account-kind.ts) is "subscription". The
- * provider's catalogue says every account is on a plan (unless this one
- * declined it, where accounts may); or that a sign-in is one, and this
- * credential is a sign-in (OAuth, or a static sign-in token such as a Claude
- * setup token); or it declares the per-account switch, and the operator marked
- * this account on. The credential's type is read trimmed and lower-cased, as
- * the subscription lookups read it.
+ * token: the account's kind (canon/account-kind.ts) is "subscription", or the
+ * operator set this router/custom connection (or model) to Flat rate or Free
+ * (`canon/owner-billing.ts`).
  */
 export function accountPlanZeroesCost(
   provider: string,
   credential: { type?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+  ownerBilling?: OwnerBillingSetting,
+  modelId?: string,
 ): boolean {
-  return accountKindForCredential(provider, credential) === "subscription";
+  if (ownerBilling) {
+    const resolved = resolveOwnerBilling(ownerBilling, modelId);
+    if (resolved.mode !== "not_set") {
+      return ownerBillingZeroesCost(resolved.mode);
+    }
+  }
+  return accountKindForCredential(provider, credential, ownerBilling, modelId) === "subscription";
 }
 
 /**
  * The kind of ONE account of a provider ("api", "subscription" or
  * "included", canon/account-kind.ts): the account a providers row, a card or
- * a pick names. Undefined when the catalogue has no file for the provider.
- * `credential` undefined is an account that states nothing (an env key).
+ * a pick names. Undefined when the catalogue has no file for the provider and
+ * no API key or owner-billing setting decides it.
  */
 export function accountKindForCredential(
   provider: string,
   credential: { type?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+  ownerBilling?: OwnerBillingSetting,
+  modelId?: string,
 ): AccountKind | undefined {
   // A sign-in held on a computer (canon `machine-sign-in.ts`) is the person's own plan, used only by its own harness:
   // it is a subscription whatever its provider's catalogue says, and never bills.
   if (credential?.type === "machine") {
     return "subscription";
   }
-  return accountKindOf(curatedProviderBillingFacts(provider), credential ? credentialPlanFacts(credential) : undefined);
+  const base = accountKindOf(
+    curatedProviderBillingFacts(provider),
+    credential ? credentialPlanFacts(credential) : undefined,
+  );
+  if (ownerBilling) {
+    const resolved = resolveOwnerBilling(ownerBilling, modelId);
+    if (resolved.mode !== "not_set") {
+      return ownerBillingToAccountKind(resolved.mode, base);
+    }
+  }
+  return base;
 }

@@ -13,6 +13,8 @@ import { mapThinkingLevel } from "../pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import { resolveEffectiveEffortDefault } from "./delegated-effort.js";
+import { withRouterAccountPrefix } from "./router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "./router-account-route.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
 
@@ -211,6 +213,13 @@ export async function probeProviderAccount(params: {
     };
 
     const reasoning = resolveGoogleProbeReasoning(effectiveModel);
+    // Testing a derived router account (cliproxy:a1) tests that account, not the pool (full-integration S5).
+    const routerAccount = resolveRouterAccountRouteForAgent({
+      provider: params.provider,
+      profileId: resolved.profileId ?? params.profileId,
+      modelId: effectiveModel.id,
+      agentDir,
+    });
     const message = await attemptProviderDispatch({
       provider: params.provider,
       modelId: params.model,
@@ -223,6 +232,7 @@ export async function probeProviderAccount(params: {
           signal,
           maxRetries: 0,
           ...(reasoning ? { reasoning } : {}),
+          ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
         }),
       onAssessed: (seamAssessment) => {
         assessment = seamAssessment;

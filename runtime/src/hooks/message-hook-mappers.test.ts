@@ -108,6 +108,29 @@ describe("message hook mappers", () => {
       const canonical = deriveInboundMessageHookContext(makeInboundCtx());
       expect(canonical.conversationId).toBe("telegram:chat:456");
     });
+
+    it("uses the correspondent (not our mailbox) on inbound_claim contexts and events", () => {
+      const canonical = deriveInboundMessageHookContext(
+        makeEmailCtx({
+          To: "assistant@example.org",
+          OriginatingTo: "assistant@example.org",
+          BodyForCommands: "Subject: Re: Deploy?\nFrom: Alice <alice@example.com>\nAuth: dmarc=pass\n\n1",
+          PlainBody: "1",
+          ReplyToId: "alert-1@mail.example.org",
+        }),
+      );
+
+      expect(toPluginInboundClaimContext(canonical).conversationId).toBe("alice@example.com");
+      const claimEvent = toPluginInboundClaimEvent(canonical);
+      expect(claimEvent.conversationId).toBe("alice@example.com");
+      expect(claimEvent.conversationId).not.toBe("assistant@example.org");
+      expect(claimEvent.plainBody).toBe("1");
+      expect(claimEvent.content).toContain("Subject: Re: Deploy?");
+      expect(claimEvent.metadata).toMatchObject({
+        to: "assistant@example.org",
+        replyToMessageId: "alert-1@mail.example.org",
+      });
+    });
   });
 
   // A button press arrives as an inbound whose text is the button's value. The

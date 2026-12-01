@@ -78,7 +78,7 @@ export type PluginManifest = {
   providerAgentUse?: Record<string, AgentUseProviderFacts>;
   /**
    * Cheap router-provider capability flags keyed by provider id (`wireBaseUrls`,
-   * `enrichDiscoveredModels`, `probeRouterCapabilities`) so core skips bundled
+   * `enrichDiscoveredModels`, `probeRouterCapabilities`, `describeUpstreams`) so core skips bundled
    * plugins without router hooks from manifests alone without cold-loading JS.
    */
   providerRouter?: Record<string, ProviderRouterCapabilities>;
@@ -181,7 +181,11 @@ function normalizeStringRecord(value: unknown): Record<string, string> | undefin
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
-const PROVIDER_USAGE_AUTH_MODES: ReadonlySet<string> = new Set<ProviderUsageAuthMode>(["oauth-accounts", "api-key"]);
+const PROVIDER_USAGE_AUTH_MODES: ReadonlySet<string> = new Set<ProviderUsageAuthMode>([
+  "oauth-accounts",
+  "api-key",
+  "router-management",
+]);
 
 function isProviderUsageAuthMode(value: string): value is ProviderUsageAuthMode {
   return PROVIDER_USAGE_AUTH_MODES.has(value);
@@ -202,10 +206,13 @@ function normalizeProviderUsage(value: unknown): Record<string, ProviderUsageMet
     if (!authMode) {
       continue;
     }
+    const usageKind =
+      entry.usageKind === "router-accounts" || entry.usageKind === "cpa-key-billing" ? entry.usageKind : undefined;
     normalized[providerId] = {
       authMode,
       ...(entry.cooldownMeter === false ? { cooldownMeter: false } : {}),
       ...(entry.signInOnlyMeter === true ? { signInOnlyMeter: true } : {}),
+      ...(usageKind ? { usageKind } : {}),
     };
   }
   return Object.keys(normalized).length > 0 ? normalized : undefined;
@@ -284,6 +291,7 @@ function normalizeProviderRouter(value: unknown): Record<string, ProviderRouterC
       ...(entry.wireBaseUrls === true ? { wireBaseUrls: true } : {}),
       ...(entry.enrichDiscoveredModels === true ? { enrichDiscoveredModels: true } : {}),
       ...(entry.probeRouterCapabilities === true ? { probeRouterCapabilities: true } : {}),
+      ...(entry.describeUpstreams === true ? { describeUpstreams: true } : {}),
     };
     if (Object.keys(caps).length > 0) {
       normalized[providerId] = caps;

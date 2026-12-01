@@ -4,6 +4,8 @@ import {
   requestPluginConversationBinding,
 } from "./conversation-binding.js";
 import type {
+  CoreButtonPress,
+  CoreButtonPressHandlerRegistration,
   PluginConversationBindingRequestParams,
   PluginInteractiveDiscordHandlerContext,
   PluginInteractiveDiscordHandlerRegistration,
@@ -12,6 +14,9 @@ import type {
   PluginInteractiveTelegramHandlerContext,
   PluginInteractiveTelegramHandlerRegistration,
 } from "./types.js";
+
+/** Telegram shows at most 200 characters over the chat; the mark and a space take two. */
+export const TELEGRAM_NOTICE_ANSWER_LIMIT = 190;
 
 type RegisteredInteractiveMetadata = {
   pluginId: string;
@@ -208,4 +213,91 @@ export function dispatchSlackInteractiveHandler(params: {
       },
     }),
   });
+}
+
+/** Normalize a Telegram callback into the channel-agnostic button press shape. */
+export function toTelegramCoreButtonPress(params: {
+  data: string;
+  namespace: string;
+  payload: string;
+  ctx: TelegramInteractiveDispatchContext;
+  respond: PluginInteractiveTelegramHandlerContext["respond"];
+}): CoreButtonPress {
+  return {
+    channel: "telegram",
+    data: params.data,
+    namespace: params.namespace,
+    payload: params.payload,
+    conversationId: params.ctx.conversationId,
+    accountId: params.ctx.accountId,
+    senderId: params.ctx.senderId,
+    isGroup: params.ctx.isGroup,
+    ...(params.respond.acknowledge
+      ? { notice: async (text: string) => await params.respond.acknowledge?.({ text }) }
+      : {}),
+    noticeAnswerLimit: TELEGRAM_NOTICE_ANSWER_LIMIT,
+  };
+}
+
+/**
+ * Normalize a Slack block-action press into the channel-agnostic button press
+ * shape. A direct message (a `D` channel id) is named by its user id, matching
+ * Slack's inbound messages so only the user's presses in their own direct
+ * message match their configured address. A settled press clears blocks
+ * because Slack keeps blocks through a text-only edit.
+ */
+export function toSlackCoreButtonPress(params: {
+  data: string;
+  namespace: string;
+  payload: string;
+  ctx: SlackInteractiveDispatchContext;
+  respond: PluginInteractiveSlackHandlerContext["respond"];
+}): CoreButtonPress {
+  const direct = params.ctx.conversationId.startsWith("D");
+  return {
+    channel: "slack",
+    data: params.data,
+    namespace: params.namespace,
+    payload: params.payload,
+    conversationId: direct && params.ctx.senderId ? params.ctx.senderId : params.ctx.conversationId,
+    accountId: params.ctx.accountId,
+    senderId: params.ctx.senderId,
+    isGroup: !direct,
+    notice: async (text: string) => await params.respond.reply({ text, responseType: "ephemeral" }),
+    settle: async (text: string) => await params.respond.editMessage({ text, blocks: [] }),
+  };
+}
+
+/**
+ * Normalize a Discord component interaction into the channel-agnostic button
+ * press shape. Direct messages arrive as `user:<id>` and guild channels as
+ * `channel:<id>`. The press is acknowledged before dispatch, so notices use an
+ * ephemeral follow-up and settling clears components.
+ */
+export function toDiscordCoreButtonPress(params: {
+  data: string;
+  namespace: string;
+  payload: string;
+  ctx: DiscordInteractiveDispatchContext;
+  respond: PluginInteractiveDiscordHandlerContext["respond"];
+}): CoreButtonPress {
+  return {
+    channel: "discord",
+    data: params.data,
+    namespace: params.namespace,
+    payload: params.payload,
+    conversationId: params.ctx.conversationId,
+    accountId: params.ctx.accountId,
+    senderId: params.ctx.senderId,
+    isGroup: !params.ctx.conversationId.startsWith("user:"),
+    notice: async (text: string) => await params.respond.followUp({ text, ephemeral: true }),
+    settle: async (text: string) => await params.respond.clearComponents({ text }),
+  };
+}
+
+export function dispatchCoreButtonPressHandler(params: {
+  registration: CoreButtonPressHandlerRegistration;
+  press: CoreButtonPress;
+}) {
+  return params.registration.handler(params.press);
 }

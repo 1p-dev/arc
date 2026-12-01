@@ -7,6 +7,7 @@ import {
   coerceAccountYes,
   coerceAccountYesSince,
   coerceAgentUse,
+  coerceOwnerBilling,
   collectForeignStoreKeys,
   readAuthStoreFileStrict,
   withAuthProfileStoreLock,
@@ -40,6 +41,7 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
   const accountYes = coerceAccountYes(record.accountYes);
   const accountYesSince = coerceAccountYesSince(record.accountYesSince);
   const agentUse = coerceAgentUse(record.agentUse);
+  const ownerBilling = coerceOwnerBilling(record.ownerBilling);
 
   return {
     // Plugin-owned keys (e.g. `accounts`) ride along so the upsert save
@@ -57,6 +59,7 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
     ...(accountYes ? { accountYes } : {}),
     ...(accountYesSince !== undefined ? { accountYesSince } : {}),
     ...(agentUse ? { agentUse } : {}),
+    ...(ownerBilling ? { ownerBilling } : {}),
   };
 }
 

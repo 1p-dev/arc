@@ -20,6 +20,11 @@
 // (re-homed from chunk 17 by the coordinator's ruling R1, 2026-08-30), body
 // verbatim; its bytes are pinned in platform-tests/unit/pending-asks-prompt-section.test.ts.
 
+import {
+  normalizeNotificationLevel,
+  normalizeUrgentReason,
+  type NotificationLevel,
+} from "../../notifications/index.js";
 import { listOpenAsksForMediator } from "./pending-asks.js";
 import type { PendingAsk } from "./types.js";
 
@@ -38,13 +43,13 @@ export function renderPendingAsksSection(sessionKey: string | null | undefined):
     return "";
   }
 
-  // Sort: critical first, then normal, then fyi; within each bucket the
+  // Sort: urgent first, then normal, then low; within each bucket the
   // oldest (most-deadline-pressured) first.
-  const urgencyRank: Record<string, number> = { critical: 0, normal: 1, fyi: 2 };
+  const urgencyRank: Record<NotificationLevel, number> = { urgent: 0, normal: 1, low: 2 };
   const sorted = [...asks].toSorted((a, b) => {
     const ua = urgencyOf(a);
     const ub = urgencyOf(b);
-    const rankDelta = (urgencyRank[ua] ?? 1) - (urgencyRank[ub] ?? 1);
+    const rankDelta = urgencyRank[ua] - urgencyRank[ub];
     if (rankDelta !== 0) {
       return rankDelta;
     }
@@ -70,8 +75,12 @@ export function renderPendingAsksSection(sessionKey: string | null | undefined):
 
 function renderAskBlock(ask: PendingAsk): string {
   const urgency = urgencyOf(ask);
+  const urgentReason = urgentReasonOf(ask);
   const lines: string[] = [];
   lines.push(`  [${ask.correlationId}] urgency=${urgency}`);
+  if (urgency === "urgent" && urgentReason) {
+    lines.push(`    Reason: ${urgentReason}`);
+  }
   if (ask.goal) {
     lines.push(`    Goal: ${ask.goal}`);
   }
@@ -96,11 +105,13 @@ function renderAskBlock(ask: PendingAsk): string {
   return lines.join("\n");
 }
 
-function urgencyOf(ask: PendingAsk): string {
+function urgencyOf(ask: PendingAsk): NotificationLevel {
   const meta = ask.metadata ?? {};
   const u = (meta as { urgency?: unknown }).urgency;
-  if (u === "critical" || u === "normal" || u === "fyi") {
-    return u;
-  }
-  return "normal";
+  return normalizeNotificationLevel(typeof u === "string" ? u : undefined);
+}
+
+function urgentReasonOf(ask: PendingAsk): string | undefined {
+  const meta = ask.metadata ?? {};
+  return normalizeUrgentReason((meta as { reason?: unknown }).reason);
 }

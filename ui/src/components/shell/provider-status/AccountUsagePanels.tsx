@@ -12,11 +12,10 @@ import {
 import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { cn } from "@/lib/utils";
-import { formatTokenCount, type SessionTokenUsage } from "./header-chips";
+import { formatTokenCount, isCpaKeyBillingUsage, type SessionTokenUsage } from "./header-chips";
 import { MACHINE_SIGN_IN_NO_QUOTA_LINE } from "@/lib/machineSignIn";
 
-const PLAYER_ONE_PROVIDER_ID = "player-one-provider";
-const PLAYER_ONE_PER_KEY_NOTE = "Plan limits apply per key, not as a shared team budget.";
+const CPA_KEY_BILLING_PER_KEY_NOTE = "Plan limits apply per key, not as a shared team budget.";
 
 function formatDimensionAmount(raw: string, currency?: string): string {
   const num = Number(raw);
@@ -109,7 +108,7 @@ export function TokenUsagePanel({ name, tokenUsage }: { name: string; tokenUsage
 export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
   const actionableIssue = providerUsageAccountIssue(provider);
   const legacyError = provider.refreshIssue ? null : provider.error;
-  const isPlayerOne = provider.provider === PLAYER_ONE_PROVIDER_ID;
+  const isCpaKeyBilling = isCpaKeyBillingUsage(provider);
   if (provider.windows.length === 0 && !provider.balance) {
     // A sign-in held on a computer (Google Antigravity) has no reading to wait for: Google shares none.
     if (provider.signIn) {
@@ -120,7 +119,7 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
       );
     }
     const hasFailure = Boolean(provider.refreshIssue || actionableIssue || legacyError);
-    if (!hasFailure && isPlayerOne && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
+    if (!hasFailure && isCpaKeyBilling && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
       return (
         <div className="space-y-2 px-4 py-3" data-player-one-no-plan>
           <p className="text-[13px] text-muted-foreground">
@@ -128,7 +127,7 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
               ? "Unlimited plan assigned to this key (no usage limits)."
               : "No plan assigned to this key (no usage limits)."}
           </p>
-          <p className="text-xs text-muted-foreground/80">{PLAYER_ONE_PER_KEY_NOTE}</p>
+          <p className="text-xs text-muted-foreground/80">{CPA_KEY_BILLING_PER_KEY_NOTE}</p>
         </div>
       );
     }
@@ -160,7 +159,7 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
           label={w.label}
           percent={w.usedPercent}
           resetAt={w.resetAt}
-          reads={isPlayerOne ? "left" : "used"}
+          reads={isCpaKeyBilling ? "left" : "used"}
           blocked={w.blocked}
           retryAt={w.retryAt}
         />
@@ -194,9 +193,9 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
           <span className="text-[13px] font-semibold tabular-nums text-foreground">{formatProviderUsageBalance(provider.balance)}</span>
         </div>
       ) : null}
-      {isPlayerOne ? (
+      {isCpaKeyBilling ? (
         <p className="border-t border-border pb-2 pt-2 text-xs text-muted-foreground" data-player-one-per-key-note>
-          {PLAYER_ONE_PER_KEY_NOTE}
+          {CPA_KEY_BILLING_PER_KEY_NOTE}
         </p>
       ) : null}
     </div>

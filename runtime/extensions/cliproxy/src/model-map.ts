@@ -18,6 +18,7 @@ import {
 } from "player-one/plugin-sdk/router-provider";
 import defaultModelMapJson from "../model-map.json" with { type: "json" };
 import { createCuratedRouterCatalogueLookup } from "./catalogue-lookup.js";
+import { readCliProxyUpstreamChannel } from "./upstreams.js";
 import { buildCliProxyWireBaseUrls } from "./wires.js";
 
 export type CliProxyCostModeInput = RouterCostMode | "plan";
@@ -387,6 +388,69 @@ function resolveEffectiveWire(params: {
   return { api: validatedChosenApi, ...(chosenBase ? { baseUrl: chosenBase } : {}) };
 }
 
+/**
+ * An upstream channel's own id keeps the maker's identity but says which
+ * channel serves it, stops its effort where the channel does, and never takes
+ * Claude's native wire: the channel's handling of Claude-only fields (1 h
+ * cache) is unverified, so it goes on the router's OpenAI wire.
+ *
+ * Its name (B-4): a variant (`-tiered`) always says so after the maker's name.
+ * A ceiling id (`-high`) takes the router's own name when the router gives one
+ * that extends the maker's ("Claude Opus 5.5 (High)"); else, when the bare id is
+ * listed too, the suffix's ("(High)"), so the two never read the same. A ceiling
+ * id with no bare id beside it keeps the maker's name ("Gemini 4 Argon"), as the
+ * router itself names it.
+ */
+function applyUpstreamChannel(
+  mapped: EnrichedRouterModel,
+  channel: NonNullable<ReturnType<typeof readCliProxyUpstreamChannel>>,
+  naming: { routerName?: string; bareListed: boolean },
+): EnrichedRouterModel {
+  const matched = Boolean(mapped.canonicalRef);
+  const routerName =
+    naming.routerName && naming.routerName !== mapped.name && naming.routerName.startsWith(`${mapped.name} `)
+      ? naming.routerName
+      : undefined;
+  const name = !matched
+    ? undefined
+    : channel.variantName
+      ? `${mapped.name} (${channel.variantName})`
+      : (routerName ??
+        (channel.ceilingName && naming.bareListed ? `${mapped.name} (${channel.ceilingName})` : undefined));
+  return {
+    ...mapped,
+    ...(matched && channel.effortCeiling ? { effortCeiling: channel.effortCeiling } : {}),
+    ...(matched && channel.withoutOff ? { effortWithoutOff: true } : {}),
+    ...(name ? { name } : {}),
+    ...(mapped.api === "anthropic-messages" ? { api: "openai-completions" as const } : {}),
+  };
+}
+
+const EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+/**
+ * The router's own effort definition for an id only one channel serves (B-4, read with the management key): its top
+ * level is the ceiling and Off goes where a zero budget doesn't run. It replaces what the channel suffix suggested,
+ * and only cuts a matched row's canonical ladder.
+ */
+function applyRouterEffort(
+  mapped: EnrichedRouterModel,
+  definition: NonNullable<ProviderEnrichDiscoveredModelsContext["routerEffort"]>[string] | undefined,
+): EnrichedRouterModel {
+  if (!definition || !mapped.canonicalRef) {
+    return mapped;
+  }
+  const top = EFFORT_ORDER.filter((level) => definition.levels.includes(level)).at(-1);
+  const rest: EnrichedRouterModel = { ...mapped };
+  delete rest.effortCeiling;
+  delete rest.effortWithoutOff;
+  return {
+    ...rest,
+    ...(top ? { effortCeiling: top } : {}),
+    ...(definition.zeroAllowed ? {} : { effortWithoutOff: true }),
+  };
+}
+
 function applyPostureCost(params: {
   enriched: EnrichedRouterModel;
   rawHasCost: boolean;
@@ -456,7 +520,9 @@ function applyPostureCost(params: {
 
   if (fallbackCostMode === "canonical" && enriched.canonicalRef) {
     const parts = splitCanonicalRef(enriched.canonicalRef);
-    const canonicalRow = parts ? catalogLookup.findRow(parts.provider, parts.modelId) : undefined;
+    const canonicalRow = parts
+      ? catalogLookup.findRow(parts.provider, parts.modelId, { followSupersession: false })
+      : undefined;
     if (canonicalRow?.cost) {
       return {
         ...enriched,
@@ -505,9 +571,12 @@ export function enrichCliProxyDiscoveredModels(
     operatorEntriesById.set(entry.routerId.trim().toLowerCase(), entry);
   }
 
+  const listedIds = new Set(ctx.models.map((raw) => raw.id.trim().toLowerCase()));
+
   return ctx.models.map((rawModel) => {
     const safeDefaultApi = parseCliProxyWire(ctx.defaultApi) ?? "openai-completions";
-    const mapped = resolveRouterModelMapping({
+    const channel = readCliProxyUpstreamChannel(rawModel);
+    const mappedRaw = resolveRouterModelMapping({
       rawModel,
       defaultApi: safeDefaultApi,
       wireBaseUrls,
@@ -515,7 +584,19 @@ export function enrichCliProxyDiscoveredModels(
       operatorOverride: operatorMap?.config,
       catalogLookup,
       routerCapabilities: ctx.routerCapabilities,
+      ...(channel?.identityHint ? { identityHint: channel.identityHint } : {}),
     });
+    const routerName = ctx.routerNames?.[rawModel.id];
+    const bareId = channel?.baseId;
+    const withChannel = channel
+      ? applyUpstreamChannel(mappedRaw, channel, {
+          ...(routerName ? { routerName } : {}),
+          bareListed: Boolean(bareId && listedIds.has(bareId.toLowerCase())),
+        })
+      : mappedRaw;
+    const withEffort = applyRouterEffort(withChannel, ctx.routerEffort?.[rawModel.id]);
+    // A row the catalogue doesn't know takes the router's own name for it (core checked it fits the id), else its id.
+    const mapped = !withEffort.canonicalRef && routerName ? { ...withEffort, name: routerName } : withEffort;
 
     const key = rawModel.id.trim().toLowerCase();
     const baseKey = stripRouterThinkingSuffix(rawModel.id).baseId.toLowerCase();
@@ -524,7 +605,11 @@ export function enrichCliProxyDiscoveredModels(
       ? undefined
       : (operatorMap?.unmappedOverrides.get(key) ?? operatorMap?.unmappedOverrides.get(baseKey));
     const operatorPinnedWire = parseCliProxyWire(matchedOpEntry?.wire ?? unmappedOp?.wire);
-    const chosenApi = operatorPinnedWire ?? parseCliProxyWire(mapped.api) ?? safeDefaultApi;
+    // An upstream channel's own id never takes Claude's native wire, whatever an
+    // operator map pins: the channel's handling of Claude-only fields is
+    // unverified, so the rule is applied last, after the operator's choice.
+    const pickedApi = operatorPinnedWire ?? parseCliProxyWire(mapped.api) ?? safeDefaultApi;
+    const chosenApi = channel && pickedApi === "anthropic-messages" ? "openai-completions" : pickedApi;
 
     const resolvedWire = resolveEffectiveWire({
       chosenApi,

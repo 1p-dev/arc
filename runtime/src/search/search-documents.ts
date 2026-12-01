@@ -1,6 +1,7 @@
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import { isWithin } from "../canon/paths.js";
 import { listActivities } from "../jobs/store/activities.js";
 import { getJob } from "../jobs/store/jobs.js";
 import { listRuns } from "../jobs/store/runs.js";
@@ -140,7 +141,26 @@ export type WorkspaceFileScope = {
  * workspace name, slug and description all appear in the body, so renaming a
  * workspace without touching a file still forces the rebuild it needs.
  */
-export async function buildWorkspaceFileSearchScope(workspaceId: string): Promise<WorkspaceFileScope> {
+/**
+ * What the caller knows changed since the last crawl of this workspace.
+ *
+ * `changedPaths` are paths relative to the workspace root, as the workspace
+ * watcher reports them, and must be the whole of what changed. With them a
+ * crawl checks only those paths (their folders, their parents, the files at or
+ * below them) and trusts the rest of what it kept. Without them it sweeps:
+ * one stat per folder and per kept file, and a listing only of a folder whose
+ * mtime moved. That is what a sync, a tool write or any event that does not
+ * name its paths needs, and what a crawl does at least every
+ * FULL_RESTAT_EVERY_MS whatever it is told.
+ */
+export type WorkspaceCrawlHint = {
+  changedPaths?: readonly string[];
+};
+
+export async function buildWorkspaceFileSearchScope(
+  workspaceId: string,
+  hint: WorkspaceCrawlHint = {},
+): Promise<WorkspaceFileScope> {
   const documentId = (relativePath: string): string => truncateId(`workspace_file:${workspaceId}:${relativePath}`);
   const absent: WorkspaceFileScope = {
     fingerprint: ABSENT_WORKSPACE_FINGERPRINT,
@@ -155,20 +175,19 @@ export async function buildWorkspaceFileSearchScope(workspaceId: string): Promis
 
   const workspace = await workspaceGet(workspaceId);
   if (!workspace) {
+    forgetWorkspaceCrawl(workspaceId);
     return absent;
   }
   if (!workspace.localPath || !fs.existsSync(workspace.localPath)) {
+    forgetWorkspaceCrawl(workspaceId);
     return absent;
   }
 
-  const entries = await crawlWorkspaceFiles(workspace.localPath);
+  const entries = await crawlWorkspaceFiles(workspaceId, workspace.localPath, hint);
 
-  // crawlWorkspaceFiles walks a stack, so its order depends on directory
-  // iteration and is not stable between runs. Sort before hashing or an
-  // unchanged tree would fingerprint differently each pass.
-  const ordered = [...entries].toSorted((a, b) =>
-    a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0,
-  );
+  // crawlWorkspaceFiles returns its entries sorted by path (it sorts before
+  // truncating, #544), so the hash below is stable for an unchanged tree.
+  const ordered = entries;
   const metaLine = `${workspace.name ?? ""}\u0000${workspace.slug ?? ""}\u0000${workspace.description ?? ""}\n`;
   const hash = crypto.createHash("sha256");
   hash.update(metaLine);
@@ -371,71 +390,234 @@ function isTextFile(name: string): boolean {
  */
 const YIELD_EVERY_ENTRIES = 256;
 
-async function crawlWorkspaceFiles(root: string): Promise<
-  Array<{
-    relativePath: string;
-    name: string;
-    extension: string;
-    modifiedAt: string;
-    size: number;
-  }>
-> {
-  const results: Array<{
-    relativePath: string;
-    name: string;
-    extension: string;
-    modifiedAt: string;
-    size: number;
-  }> = [];
-  // Paths first, stats second: see the note above the sort below.
-  const candidates: Array<{ relativePath: string; name: string; abs: string }> = [];
-  const stack = [root];
+/**
+ * A listing read this close after its folder's mtime may share that mtime with
+ * a later change (coarse mtimes on some filesystems and mounts, two changes in
+ * one tick), so it is read again on the next crawl. The same rule as git's
+ * "racily clean" index entries. Files kept on the same terms.
+ */
+const RACY_WINDOW_MS = 2_000;
+
+/**
+ * However complete the hints look, a crawl sweeps at least this often. The
+ * workspace watcher holds one entry budget for the whole workspace base
+ * (`WATCH_MAX_ENTRIES`, 50,000), and an install whose workspaces hold more
+ * than that (mai: 337k files) raises no event for most of them. A change
+ * there is seen by the next crawl that sweeps: the next event that names
+ * nothing, or this.
+ */
+const FULL_RESTAT_EVERY_MS = 10 * 60_000;
+
+/** At most this many workspaces keep a crawl between events (least recently crawled goes first). */
+const MAX_KEPT_CRAWLS = 64;
+
+type CrawledFile = {
+  relativePath: string;
+  name: string;
+  extension: string;
+  modifiedAt: string;
+  size: number;
+};
+
+/** A text file a crawl may index: its path below the root, its name, and where it is on disk. */
+type Candidate = { relativePath: string; name: string; abs: string; dir: string };
+
+type KeptFolder = {
+  ino: number;
+  mtimeMs: number;
+  readAt: number;
+  /** Text files directly in this folder. */
+  textFiles: Candidate[];
+  subfolders: string[];
+};
+
+type KeptFileStat = { ino: number; size: number; mtimeMs: number; ctimeMs: number; readAt: number; modifiedAt: string };
+
+type KeptCrawl = {
+  root: string;
+  folders: Map<string, KeptFolder>;
+  /** Stats of the files the last crawl kept (at most MAX_WORKSPACE_FILES), by relative path. */
+  stats: Map<string, KeptFileStat>;
+  /** Every text file found, sorted by path: patched, not re-sorted, when a folder moves. */
+  candidates: Candidate[];
+  fullRestatAt: number;
+};
+
+const keptCrawls = new Map<string, KeptCrawl>();
+
+/** Filesystem work done by workspace crawls, for tests and probes that hold it to what changed. */
+export const workspaceCrawlCounters = { folderReads: 0, folderStats: 0, fileStats: 0 };
+
+/** Drop what is kept for a workspace's crawl (it was deleted, or its folder is gone). */
+export function forgetWorkspaceCrawl(workspaceId: string): void {
+  keptCrawls.delete(workspaceId);
+}
+
+/** Forget every kept crawl and zero the counters (tests). */
+export function resetWorkspaceCrawlsForTests(): void {
+  keptCrawls.clear();
+  workspaceCrawlCounters.folderReads = 0;
+  workspaceCrawlCounters.folderStats = 0;
+  workspaceCrawlCounters.fileStats = 0;
+}
+
+function isRacy(readAt: number, mtimeMs: number): boolean {
+  return readAt - mtimeMs < RACY_WINDOW_MS;
+}
+
+function byRelativePath(a: { relativePath: string }, b: { relativePath: string }): number {
+  return a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0;
+}
+
+/** Two lists sorted by path, as one. */
+function mergeSorted(a: Candidate[], b: Candidate[]): Candidate[] {
+  if (b.length === 0) {
+    return a;
+  }
+  const out: Candidate[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    out.push(byRelativePath(a[i], b[j]) <= 0 ? a[i++] : b[j++]);
+  }
+  while (i < a.length) {
+    out.push(a[i++]);
+  }
+  while (j < b.length) {
+    out.push(b[j++]);
+  }
+  return out;
+}
+
+/** Whether `relativePath` is a hinted path or sits below one. */
+function isHinted(relativePath: string, hinted: ReadonlySet<string>): boolean {
+  if (hinted.has(relativePath)) {
+    return true;
+  }
+  for (let cut = relativePath.lastIndexOf("/"); cut > 0; cut = relativePath.lastIndexOf("/", cut - 1)) {
+    if (hinted.has(relativePath.slice(0, cut))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The workspace's text files, sorted by path and capped at MAX_WORKSPACE_FILES,
+ * with their size and mtime.
+ *
+ * The first crawl of a workspace reads every folder. Later crawls keep what the
+ * disk says is unchanged: a folder is listed again only when its inode or mtime
+ * moved (an entry was added, removed or renamed in it), and a kept file is
+ * stat'ed again only when its folder was listed again or it was checked
+ * (`WorkspaceCrawlHint` says what is checked). A crawl after a watcher event
+ * therefore costs the paths it named; a sweep costs one stat per folder and per
+ * kept file, never a listing of an unchanged folder.
+ */
+async function crawlWorkspaceFiles(
+  workspaceId: string,
+  workspaceRoot: string,
+  hint: WorkspaceCrawlHint,
+): Promise<CrawledFile[]> {
+  // One spelling for every folder key, so a file's folder is found by dirname.
+  const root = path.resolve(workspaceRoot);
+  const previous = keptCrawls.get(workspaceId);
+  const kept = previous && previous.root === root ? previous : undefined;
+  const now = Date.now();
+  // A sweep checks every folder and every kept file. Without one, only what
+  // the hint names is checked: a named path's own folder and its parent (which
+  // gained, lost or renamed it), and every file at or below a named path.
+  const sweep = !kept || !hint.changedPaths || now - kept.fullRestatAt >= FULL_RESTAT_EVERY_MS;
+  const hinted = new Set(
+    (hint.changedPaths ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "")).filter(Boolean),
+  );
+  const foldersToCheck = new Set<string>();
+  for (const relativePath of hinted) {
+    const abs = path.resolve(root, relativePath);
+    if (isWithin(root, abs)) {
+      foldersToCheck.add(abs);
+      foldersToCheck.add(path.dirname(abs));
+    }
+  }
+  const folders = new Map<string, KeptFolder>();
+  const changedFolders = new Set<string>();
   let scanned = 0;
 
+  const stack = [root];
   while (stack.length > 0) {
     const current = stack.pop();
-    if (!current) {
+    if (current === undefined) {
       break;
     }
 
-    let dirents: fs.Dirent[];
-    try {
-      dirents = await fs.promises.readdir(current, { withFileTypes: true });
-    } catch {
-      continue; // unreadable directory -- skip rather than abort the whole crawl
-    }
-
-    for (const entry of dirents) {
-      // Yield periodically so a huge directory (e.g. a media dump with no
-      // text files, hence no stat await to break up this loop) can't hold
-      // the event loop.
+    let folder = kept?.folders.get(current);
+    if (folder && !sweep && !foldersToCheck.has(current) && !isRacy(folder.readAt, folder.mtimeMs)) {
+      // Trusted without a stat: nothing named it, and the next sweep checks it.
+      folders.set(current, folder);
+      for (const name of folder.subfolders) {
+        stack.push(path.join(current, name));
+      }
       if (++scanned % YIELD_EVERY_ENTRIES === 0) {
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
-
-      if (entry.name.startsWith(".")) {
-        continue;
+      continue;
+    }
+    let stat: fs.Stats | undefined;
+    try {
+      stat = await fs.promises.stat(current);
+      workspaceCrawlCounters.folderStats++;
+    } catch {
+      continue; // gone or unreadable -- skip rather than abort the whole crawl
+    }
+    if (
+      !folder ||
+      folder.ino !== stat.ino ||
+      folder.mtimeMs !== stat.mtimeMs ||
+      isRacy(folder.readAt, folder.mtimeMs)
+    ) {
+      const readAt = Date.now();
+      let dirents: fs.Dirent[];
+      try {
+        dirents = await fs.promises.readdir(current, { withFileTypes: true });
+      } catch {
+        continue; // unreadable directory -- skip rather than abort the whole crawl
       }
-      const abs = path.join(current, entry.name);
-      if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name)) {
+      workspaceCrawlCounters.folderReads++;
+      folder = { ino: stat.ino, mtimeMs: stat.mtimeMs, readAt, textFiles: [], subfolders: [] };
+      for (const entry of dirents) {
+        // Yield periodically so a huge directory (e.g. a media dump with no
+        // text files, hence no stat await to break up this loop) can't hold
+        // the event loop.
+        if (++scanned % YIELD_EVERY_ENTRIES === 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+        if (entry.name.startsWith(".")) {
           continue;
         }
-        stack.push(abs);
-        continue;
+        if (entry.isDirectory()) {
+          if (!SKIP_DIRS.has(entry.name)) {
+            folder.subfolders.push(entry.name);
+          }
+          continue;
+        }
+        if (!entry.isFile() || !isTextFile(entry.name)) {
+          continue;
+        }
+        const abs = path.join(current, entry.name);
+        folder.textFiles.push({
+          name: entry.name,
+          relativePath: path.relative(root, abs).replace(/\\/g, "/"),
+          abs,
+          dir: current,
+        });
       }
-      if (!entry.isFile()) {
-        continue;
-      }
-      if (!isTextFile(entry.name)) {
-        continue;
-      }
-
-      candidates.push({
-        relativePath: path.relative(root, abs).replace(/\\/g, "/"),
-        name: entry.name,
-        abs,
-      });
+      changedFolders.add(current);
+    } else if (++scanned % YIELD_EVERY_ENTRIES === 0) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    folders.set(current, folder);
+    for (const name of folder.subfolders) {
+      stack.push(path.join(current, name));
     }
   }
 
@@ -449,35 +631,107 @@ async function crawlWorkspaceFiles(root: string): Promise<
   // disagree about what a workspace contains -- the #522 failure in a different
   // pair of producers. Sorting first makes membership a property of the tree.
   //
-  // What this does NOT fix: the skip rate. The defect was filed on mai numbers
-  // (a capped workspace with rebuilds and no skips) that do not in fact
-  // discriminate -- below-cap workspaces never skipped either, because a
-  // workspace is only poked when something in it actually changed. Read the
-  // determinism argument above as the whole of the case.
-  //
   // Only paths are collected during the walk, so the truncation is deterministic
   // without paying a stat for every file in a huge tree: the cap still bounds the
-  // stats to MAX_WORKSPACE_FILES. The cost is holding the full path listing before
-  // truncating, which is strings rather than stats and is the price of a subset
-  // that is defined by the tree rather than by the walk.
-  candidates.sort((a, b) => (a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0));
-
-  for (const candidate of candidates.slice(0, MAX_WORKSPACE_FILES)) {
-    let stat: fs.Stats;
-    try {
-      stat = await fs.promises.stat(candidate.abs);
-    } catch {
-      continue; // file vanished between readdir and stat -- skip
+  // stats to MAX_WORKSPACE_FILES. While no folder moved (and none vanished), the
+  // last list stands; when some did, their files are taken out of it and their
+  // new files merged in, so a crawl after one change sorts that folder's files,
+  // not the workspace's (a re-sort of 50k paths held the loop for 160 ms).
+  let candidates: Candidate[];
+  if (!kept) {
+    candidates = [];
+    for (const folder of folders.values()) {
+      for (const file of folder.textFiles) {
+        candidates.push(file);
+      }
     }
+    candidates.sort(byRelativePath);
+  } else if (changedFolders.size === 0 && folders.size === kept.folders.size) {
+    candidates = kept.candidates;
+  } else {
+    const moved = new Set(changedFolders);
+    for (const dir of kept.folders.keys()) {
+      if (!folders.has(dir)) {
+        moved.add(dir);
+      }
+    }
+    const added: Candidate[] = [];
+    for (const dir of changedFolders) {
+      for (const file of folders.get(dir)?.textFiles ?? []) {
+        added.push(file);
+      }
+    }
+    added.sort(byRelativePath);
+    candidates = mergeSorted(
+      kept.candidates.filter((candidate) => !moved.has(candidate.dir)),
+      added,
+    );
+  }
+  const selected = candidates.slice(0, MAX_WORKSPACE_FILES);
+
+  const stats = new Map<string, KeptFileStat>();
+  const results: CrawledFile[] = [];
+  for (const candidate of selected) {
+    const keptStat = kept?.stats.get(candidate.relativePath);
+    const mustStat =
+      sweep ||
+      !keptStat ||
+      isRacy(keptStat.readAt, keptStat.mtimeMs) ||
+      changedFolders.has(candidate.dir) ||
+      isHinted(candidate.relativePath, hinted);
+    let fileStat = keptStat;
+    if (mustStat) {
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.stat(candidate.abs);
+        workspaceCrawlCounters.fileStats++;
+      } catch {
+        continue; // file vanished between readdir and stat -- skip
+      }
+      fileStat =
+        keptStat &&
+        keptStat.ino === stat.ino &&
+        keptStat.size === stat.size &&
+        keptStat.mtimeMs === stat.mtimeMs &&
+        keptStat.ctimeMs === stat.ctimeMs
+          ? keptStat
+          : {
+              ino: stat.ino,
+              size: stat.size,
+              mtimeMs: stat.mtimeMs,
+              ctimeMs: stat.ctimeMs,
+              readAt: Date.now(),
+              modifiedAt: stat.mtime.toISOString(),
+            };
+    }
+    if (!fileStat) {
+      continue;
+    }
+    stats.set(candidate.relativePath, fileStat);
     results.push({
       relativePath: candidate.relativePath,
       name: candidate.name,
       extension: path.extname(candidate.name).replace(/^\./, "").toLowerCase(),
-      modifiedAt: stat.mtime.toISOString(),
+      modifiedAt: fileStat.modifiedAt,
       // Carried for the scope fingerprint: mtime alone misses a same-second
       // rewrite, and the stat is already paid for here.
-      size: stat.size,
+      size: fileStat.size,
     });
+  }
+
+  keptCrawls.delete(workspaceId);
+  keptCrawls.set(workspaceId, {
+    root,
+    folders,
+    stats,
+    candidates,
+    fullRestatAt: sweep ? now : (kept?.fullRestatAt ?? now),
+  });
+  if (keptCrawls.size > MAX_KEPT_CRAWLS) {
+    const oldest = keptCrawls.keys().next().value;
+    if (oldest !== undefined) {
+      keptCrawls.delete(oldest);
+    }
   }
 
   return results;

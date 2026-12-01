@@ -218,9 +218,9 @@ describe("sendRuntimeChannelMessage: email (H3)", () => {
     "Outbound not configured for channel: email",
     'Channel "email" is not loaded',
     "email channel runtime not initialised",
-  ])("falls back to the legacy email runtime on %s", async (message) => {
-    const send = vi.fn().mockResolvedValue({ ok: true });
-    (globalThis as Record<string, unknown>)[EMAIL_GLOBAL_KEY] = { runtimeSingleton: { send } };
+  ])("returns gateway error directly on %s without invoking retired legacy email globals (N-07)", async (message) => {
+    const legacySend = vi.fn().mockResolvedValue({ ok: true });
+    (globalThis as Record<string, unknown>)[EMAIL_GLOBAL_KEY] = { runtimeSingleton: { send: legacySend } };
 
     const result = await sendRuntimeChannelMessage(
       apiWithSender(vi.fn().mockRejectedValue(new Error(message))),
@@ -234,30 +234,8 @@ describe("sendRuntimeChannelMessage: email (H3)", () => {
       },
     );
 
-    expect(send).toHaveBeenCalledWith("acct-1", {
-      sessionKey: "operator:k",
-      to: [{ address: "her@example.com" }],
-      subject: "line one",
-      body: "line one\nline two",
-    });
-    expect(result).toEqual({
-      ok: true,
-      channel: "email",
-      to: "her@example.com",
-      accountId: "acct-1",
-      conversationId: "her@example.com",
-    });
-  });
-
-  it("defaults the legacy session-key prefix to `flow`", async () => {
-    const send = vi.fn().mockResolvedValue({ ok: true });
-    (globalThis as Record<string, unknown>)[EMAIL_GLOBAL_KEY] = { runtimeSingleton: { send } };
-
-    await sendRuntimeChannelMessage(
-      apiWithSender(vi.fn().mockRejectedValue(new Error("email channel runtime not initialised"))),
-      { channel: "email", to: "her@example.com", text: "x", accountId: "a", idempotencyKey: "k" },
-    );
-    expect(send.mock.calls[0][1].sessionKey).toBe("flow:k");
+    expect(legacySend).not.toHaveBeenCalled();
+    expect(result).toEqual({ ok: false, error: message });
   });
 
   it("does NOT fall back for an unrelated email error", async () => {
@@ -271,53 +249,6 @@ describe("sendRuntimeChannelMessage: email (H3)", () => {
 
     expect(send).not.toHaveBeenCalled();
     expect(result).toEqual({ ok: false, error: "SMTP 535 auth failed" });
-  });
-
-  it("refuses the legacy path with no resolvable account id", async () => {
-    writeConfig({ channels: { email: { accounts: { a: {}, b: {} } } } });
-    const result = await sendRuntimeChannelMessage(
-      apiWithSender(vi.fn().mockRejectedValue(new Error("email channel runtime not initialised"))),
-      { channel: "email", to: "her@example.com", text: "x", idempotencyKey: "k" },
-    );
-    expect(result).toEqual({
-      ok: false,
-      error:
-        "email send requires accountId (none given and no single default email account is configured)",
-    });
-  });
-
-  it("reports a missing legacy runtime rather than pretending to send", async () => {
-    const result = await sendRuntimeChannelMessage(
-      apiWithSender(vi.fn().mockRejectedValue(new Error("email channel runtime not initialised"))),
-      { channel: "email", to: "her@example.com", text: "x", accountId: "a", idempotencyKey: "k" },
-    );
-    expect(result).toEqual({
-      ok: false,
-      error:
-        "email channel runtime not initialised — is the email plugin loaded and an account configured?",
-    });
-  });
-
-  it("reports a legacy send that answers ok:false, and one that throws", async () => {
-    (globalThis as Record<string, unknown>)[EMAIL_GLOBAL_KEY] = {
-      runtimeSingleton: { send: vi.fn().mockResolvedValue({ ok: false, error: "quota" }) },
-    };
-    await expect(
-      sendRuntimeChannelMessage(
-        apiWithSender(vi.fn().mockRejectedValue(new Error("email channel runtime not initialised"))),
-        { channel: "email", to: "a@b.c", text: "x", accountId: "a", idempotencyKey: "k" },
-      ),
-    ).resolves.toEqual({ ok: false, error: "email send failed: quota" });
-
-    (globalThis as Record<string, unknown>)[EMAIL_GLOBAL_KEY] = {
-      runtimeSingleton: { send: vi.fn().mockRejectedValue(new Error("socket closed")) },
-    };
-    await expect(
-      sendRuntimeChannelMessage(
-        apiWithSender(vi.fn().mockRejectedValue(new Error("email channel runtime not initialised"))),
-        { channel: "email", to: "a@b.c", text: "x", accountId: "a", idempotencyKey: "k" },
-      ),
-    ).resolves.toEqual({ ok: false, error: "email send threw: socket closed" });
   });
 });
 
