@@ -479,6 +479,26 @@ describe("the check at a run's end", () => {
   });
 });
 
+describe("journal.db version 8", () => {
+  it("adds the marks table to a version 7 file, keeping its entries", () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "open-wait-v7-"));
+    const file = path.join(directory, "journal.db");
+    const made = openJournalDb(file);
+    made.exec(`
+      DROP TABLE journal_wait_checks;
+      INSERT INTO journal_entries (id, at, who, session_key, root_key, status, task_id, note, project)
+        VALUES (7, 1, 'worker-one', '${WORKER}', 'agent:main:main', 'waiting', 'T-7', 'old', 'proj-build');
+      PRAGMA user_version = 7;
+    `);
+    made.close();
+    stores.db = openJournalDb(file);
+    expect(stores.db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 8 });
+    expect(stores.db.prepare("SELECT id, note FROM journal_entries").all()).toEqual([{ id: 7, note: "old" }]);
+    inWriteTransaction(stores.db, (db) => markOpenWaitsTold(db, { sessionKey: WORKER, entryIds: [7], at: 5 }));
+    expect(readOpenWaitMarks(stores.db, [7]).get(7)).toEqual({ toldAt: 5, escalatedAt: null });
+  });
+});
+
 describe("the words", () => {
   it("quote what a model wrote, cut to a line, and name the runtime as the sender", () => {
     const text = buildOpenWaitText([
