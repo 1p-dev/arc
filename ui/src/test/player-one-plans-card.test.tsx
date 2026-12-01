@@ -137,10 +137,12 @@ describe("the Player One Provider card", () => {
   it("checks on open: a spinner and its line, Check again waiting, Done", async () => {
     checkAnswers = [() => new Promise<never>(() => {})];
     await openCard();
-    expect(screen.getByRole("heading", { name: "Player One Provider" })).toBeInTheDocument();
-    // The card's subtitle, under its title (the connect step's header says the same line).
-    const section = screen.getByRole("heading", { name: "Player One Provider" }).closest("section") as HTMLElement;
-    expect(within(section).getByText("AI that comes with your Player One plan.")).toBeInTheDocument();
+    // The connect step's header names the provider and says the line once; the card has no title of its own.
+    expect(screen.getByRole("heading", { name: "Connect Player One Provider" })).toBeInTheDocument();
+    expect(screen.getAllByText("AI that comes with your Player One plan.")).toHaveLength(1);
+    const section = document.querySelector("[data-player-one-plans] section") as HTMLElement;
+    expect(within(section).queryByRole("heading")).toBeNull();
+    expect(section.textContent).toBe("Checking your Player One plans…");
     expect(cardState()).toBe("checking");
     expect(screen.getByRole("status")).toHaveTextContent("Checking your Player One plans…");
     expect(within(footer()).getByRole("button", { name: "Check again" })).toBeDisabled();

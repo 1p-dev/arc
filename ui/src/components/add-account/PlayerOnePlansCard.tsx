@@ -63,9 +63,8 @@ export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; o
   return (
     <div className="flex min-h-full flex-col" data-player-one-plans={state.kind}>
       <section className="rounded-xl bg-card p-5 shadow-surface">
-        <h3 className="text-base font-semibold leading-6 text-foreground">Player One Provider</h3>
-        <p className="mt-1 text-sm text-muted-foreground">AI that comes with your Player One plan.</p>
-        <div className="mt-5">
+        {/* The connect step's header above names the provider and says Frank's line: the card starts at its state. */}
+        <div>
           {state.kind === "checking" ? (
             <p role="status" className="flex items-center gap-2.5 py-3 text-sm text-muted-foreground">
               <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
