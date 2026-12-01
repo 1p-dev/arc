@@ -419,12 +419,15 @@ type CrawledFile = {
   size: number;
 };
 
+/** A text file a crawl may index: its path below the root, its name, and where it is on disk. */
+type Candidate = { relativePath: string; name: string; abs: string; dir: string };
+
 type KeptFolder = {
   ino: number;
   mtimeMs: number;
   readAt: number;
-  /** Text files directly in this folder, with their paths below the root. */
-  textFiles: Array<{ name: string; relativePath: string }>;
+  /** Text files directly in this folder. */
+  textFiles: Candidate[];
   subfolders: string[];
 };
 
@@ -435,8 +438,8 @@ type KeptCrawl = {
   folders: Map<string, KeptFolder>;
   /** Stats of the files the last crawl kept (at most MAX_WORKSPACE_FILES), by relative path. */
   stats: Map<string, KeptFileStat>;
-  /** The sorted, capped selection the last crawl made, reused while no folder moved. */
-  selected: Array<{ relativePath: string; name: string; abs: string }>;
+  /** Every text file found, sorted by path: patched, not re-sorted, when a folder moves. */
+  candidates: Candidate[];
   fullRestatAt: number;
 };
 
@@ -464,6 +467,26 @@ function isRacy(readAt: number, mtimeMs: number): boolean {
 
 function byRelativePath(a: { relativePath: string }, b: { relativePath: string }): number {
   return a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0;
+}
+
+/** Two lists sorted by path, as one. */
+function mergeSorted(a: Candidate[], b: Candidate[]): Candidate[] {
+  if (b.length === 0) {
+    return a;
+  }
+  const out: Candidate[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    out.push(byRelativePath(a[i], b[j]) <= 0 ? a[i++] : b[j++]);
+  }
+  while (i < a.length) {
+    out.push(a[i++]);
+  }
+  while (j < b.length) {
+    out.push(b[j++]);
+  }
+  return out;
 }
 
 /** Whether `relativePath` is a hinted path or sits below one. */
@@ -580,9 +603,12 @@ async function crawlWorkspaceFiles(
         if (!entry.isFile() || !isTextFile(entry.name)) {
           continue;
         }
+        const abs = path.join(current, entry.name);
         folder.textFiles.push({
           name: entry.name,
-          relativePath: path.relative(root, path.join(current, entry.name)).replace(/\\/g, "/"),
+          relativePath: path.relative(root, abs).replace(/\\/g, "/"),
+          abs,
+          dir: current,
         });
       }
       changedFolders.add(current);
@@ -608,20 +634,40 @@ async function crawlWorkspaceFiles(
   // Only paths are collected during the walk, so the truncation is deterministic
   // without paying a stat for every file in a huge tree: the cap still bounds the
   // stats to MAX_WORKSPACE_FILES. While no folder moved (and none vanished), the
-  // last selection stands and nothing is sorted.
-  let selected: KeptCrawl["selected"];
-  if (kept && changedFolders.size === 0 && folders.size === kept.folders.size) {
-    selected = kept.selected;
-  } else {
-    const candidates: KeptCrawl["selected"] = [];
-    for (const [dir, folder] of folders) {
+  // last list stands; when some did, their files are taken out of it and their
+  // new files merged in, so a crawl after one change sorts that folder's files,
+  // not the workspace's (a re-sort of 50k paths held the loop for 160 ms).
+  let candidates: Candidate[];
+  if (!kept) {
+    candidates = [];
+    for (const folder of folders.values()) {
       for (const file of folder.textFiles) {
-        candidates.push({ relativePath: file.relativePath, name: file.name, abs: path.join(dir, file.name) });
+        candidates.push(file);
       }
     }
     candidates.sort(byRelativePath);
-    selected = candidates.slice(0, MAX_WORKSPACE_FILES);
+  } else if (changedFolders.size === 0 && folders.size === kept.folders.size) {
+    candidates = kept.candidates;
+  } else {
+    const moved = new Set(changedFolders);
+    for (const dir of kept.folders.keys()) {
+      if (!folders.has(dir)) {
+        moved.add(dir);
+      }
+    }
+    const added: Candidate[] = [];
+    for (const dir of changedFolders) {
+      for (const file of folders.get(dir)?.textFiles ?? []) {
+        added.push(file);
+      }
+    }
+    added.sort(byRelativePath);
+    candidates = mergeSorted(
+      kept.candidates.filter((candidate) => !moved.has(candidate.dir)),
+      added,
+    );
   }
+  const selected = candidates.slice(0, MAX_WORKSPACE_FILES);
 
   const stats = new Map<string, KeptFileStat>();
   const results: CrawledFile[] = [];
@@ -631,7 +677,7 @@ async function crawlWorkspaceFiles(
       sweep ||
       !keptStat ||
       isRacy(keptStat.readAt, keptStat.mtimeMs) ||
-      changedFolders.has(path.dirname(candidate.abs)) ||
+      changedFolders.has(candidate.dir) ||
       isHinted(candidate.relativePath, hinted);
     let fileStat = keptStat;
     if (mustStat) {
@@ -678,7 +724,7 @@ async function crawlWorkspaceFiles(
     root,
     folders,
     stats,
-    selected,
+    candidates,
     fullRestatAt: sweep ? now : (kept?.fullRestatAt ?? now),
   });
   if (keptCrawls.size > MAX_KEPT_CRAWLS) {
