@@ -86,7 +86,20 @@ const sessionsDir = path.join(agentHome, "sessions");
 const channelFile = path.join(sessionsDir, "idle-channel.jsonl");
 const quietFile = path.join(sessionsDir, "idle-quiet.jsonl");
 const CASE_BUDGET_MS = scaleTestTimeout(300_000);
-const rawConfig = { agents: { list: [{ id: AGENT_ID }], defaults: { workspace: workspaceDir } } };
+const rawConfig = {
+  agents: { list: [{ id: AGENT_ID }], defaults: { workspace: workspaceDir } },
+  // Disabled skill with an unresolved SecretRef (as collectSkillAssignments leaves
+  // enabled: false entries in the active runtime snapshot): idle compaction without
+  // a skillsSnapshot must skip it rather than crashing with unresolved SecretRef.
+  skills: {
+    entries: {
+      "disabled-secret-skill": {
+        enabled: false,
+        apiKey: { source: "file", provider: "default", id: "/skills/entries/disabled-secret-skill/apiKey" },
+      },
+    },
+  },
+};
 
 type WireBody = { messages?: Array<{ role?: string; content?: unknown }>; model?: string };
 type Line = { type?: string; message?: unknown };
@@ -189,6 +202,20 @@ describe("idle compaction on a real Pi session", () => {
   beforeAll(async () => {
     setSessionsDbPathForTests(path.join(tempHome, "sessions.db"));
     fs.mkdirSync(workspaceDir, { recursive: true });
+    fs.mkdirSync(path.join(workspaceDir, "skills", "disabled-secret-skill"), { recursive: true });
+    fs.writeFileSync(
+      path.join(workspaceDir, "skills", "disabled-secret-skill", "SKILL.md"),
+      [
+        "---",
+        "name: disabled-secret-skill",
+        "description: Disabled skill with unresolved SecretRef",
+        `metadata: '{"player-one":{"primaryEnv":"DISABLED_SECRET_SKILL_KEY"}}'`,
+        "---",
+        "",
+        "Disabled skill.",
+        "",
+      ].join("\n"),
+    );
     fs.mkdirSync(sessionsDir, { recursive: true });
     fs.writeFileSync(path.join(process.env.PLAYER_ONE_STATE_DIR ?? "", "1p.json"), JSON.stringify(rawConfig));
     const workerConfig = getDefaultConfig("worker");

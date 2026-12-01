@@ -180,6 +180,12 @@ function applySkillConfigEnvOverrides(params: {
   skillKey: string;
 }) {
   const { updates, skillConfig, primaryEnv, requiredEnv, skillKey } = params;
+  // Disabled skills are skipped by collectSkillAssignments, leaving their
+  // SecretRefs intentionally unresolved in the active runtime snapshot, and
+  // must not inject process.env overrides.
+  if (skillConfig.enabled === false) {
+    return;
+  }
   const allowedSensitiveKeys = new Set<string>();
   const normalizedPrimaryEnv = primaryEnv?.trim();
   if (normalizedPrimaryEnv) {

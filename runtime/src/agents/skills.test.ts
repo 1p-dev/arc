@@ -417,6 +417,65 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
+  it("skips disabled skills with unresolved SecretRefs or env overrides", async () => {
+    const workspaceDir = await makeWorkspace();
+    await writeEnvSkill(workspaceDir);
+
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const unresolvedRefConfig: PlayerOneConfig = {
+      skills: {
+        entries: {
+          "env-skill": {
+            enabled: false,
+            apiKey: {
+              source: "file",
+              provider: "default",
+              id: "/skills/entries/env-skill/apiKey",
+            },
+            env: {
+              ENV_KEY: {
+                source: "file",
+                provider: "default",
+                id: "/skills/entries/env-skill/env/ENV_KEY",
+              },
+            },
+          },
+        },
+      },
+    };
+    const plaintextDisabledConfig: PlayerOneConfig = {
+      skills: {
+        entries: {
+          "env-skill": {
+            enabled: false,
+            apiKey: "disabled-key", // secret-scan-ok -- synthetic test fixture
+            env: { ENV_KEY: "disabled-env" },
+          },
+        },
+      },
+    };
+    const snapshot = buildWorkspaceSkillSnapshot(workspaceDir, {
+      ...resolveTestSkillDirs(workspaceDir),
+      config: { skills: { entries: { "env-skill": { apiKey: "snap-key" } } } }, // pragma: allowlist secret
+    });
+
+    withClearedEnv(["ENV_KEY"], () => {
+      const restoreEntries = applySkillEnvOverrides({ skills: entries, config: unresolvedRefConfig });
+      const restorePlain = applySkillEnvOverrides({ skills: entries, config: plaintextDisabledConfig });
+      const restoreSnap = applySkillEnvOverridesFromSnapshot({ snapshot, config: unresolvedRefConfig });
+      const restoreSnapPlain = applySkillEnvOverridesFromSnapshot({ snapshot, config: plaintextDisabledConfig });
+      try {
+        expect(process.env.ENV_KEY).toBeUndefined();
+        expect(getActiveSkillEnvKeys().has("ENV_KEY")).toBe(false);
+      } finally {
+        restoreSnapPlain();
+        restoreSnap();
+        restorePlain();
+        restoreEntries();
+      }
+    });
+  });
+
   it("blocks unsafe env overrides but allows declared secrets", async () => {
     const workspaceDir = await makeWorkspace();
     const skillDir = path.join(workspaceDir, "skills", "unsafe-env-skill");
