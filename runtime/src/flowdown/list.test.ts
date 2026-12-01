@@ -20,6 +20,7 @@ vi.mock("../workspaces/manager.js", async (importOriginal) => ({
 }));
 
 const { flowListingCounters, listFlows, resetFlowListingCacheForTests } = await import("./list.js");
+const { setFlowTriggerState } = await import("./store/trigger-registry.js");
 
 const OLD = 1_700_000_000_000;
 let root = "";
@@ -61,10 +62,11 @@ function ageFolders(dir = root): void {
   fs.utimesSync(dir, new Date(OLD), new Date(OLD));
 }
 
-function work(before: { folderReads: number; fileParses: number }) {
+function work(before: { folderReads: number; fileParses: number; triggerBuilds: number }) {
   return {
     folderReads: flowListingCounters.folderReads - before.folderReads,
     fileParses: flowListingCounters.fileParses - before.fileParses,
+    triggerBuilds: flowListingCounters.triggerBuilds - before.triggerBuilds,
   };
 }
 
@@ -117,7 +119,7 @@ describe("listFlows keeps what the disk says is unchanged", () => {
     const before = { ...flowListingCounters };
     const again = await listFlows();
 
-    expect(work(before)).toEqual({ folderReads: 0, fileParses: 0 });
+    expect(work(before)).toEqual({ folderReads: 0, fileParses: 0, triggerBuilds: 0 });
     expect(view(again)).toEqual(view(first));
   });
 
@@ -128,7 +130,7 @@ describe("listFlows keeps what the disk says is unchanged", () => {
     const before = { ...flowListingCounters };
     const flows = await listFlows();
 
-    expect(work(before)).toEqual({ folderReads: 0, fileParses: 1 });
+    expect(work(before)).toEqual({ folderReads: 0, fileParses: 1, triggerBuilds: 1 });
     expect(flows.find((flow) => flow.name === "flow-1-2")?.description).toBe("Rewritten in place");
     expect(view(flows)).toEqual(await freshListing());
   });
@@ -192,6 +194,33 @@ describe("listFlows keeps what the disk says is unchanged", () => {
 
     const again = await listFlows({ workspaceId: "ws-2", includeUnregisteredTriggers: true });
     expect(again[0]?.triggers[0]?.declaration).not.toHaveProperty("event", "edited by a caller");
+  });
+
+  it("rebuilds trigger rows once the flow tables are written, and not before", async () => {
+    writeFlow(
+      "ws-2",
+      "watched",
+      flowText("watched", "Has a declared trigger", '```json\n[{ "type": "event", "event": "channel.message" }]\n```'),
+    );
+    const options = { workspaceId: "ws-2", includeUnregisteredTriggers: true };
+    await listFlows(options);
+    // Building may itself adopt or stage a row; the call after that is the steady state.
+    const settled = await listFlows(options);
+    const row = settled[0]?.triggers[0];
+    expect(row).toBeDefined();
+    // "active" would be staged back to disabled for a flow with no accepted build.
+    const target = row?.state === "draft" ? "disabled" : "draft";
+
+    const before = { ...flowListingCounters };
+    await listFlows(options);
+    expect(work(before).triggerBuilds).toBe(0);
+
+    if (row) {
+      setFlowTriggerState({ subscription: row, state: target });
+    }
+    const after = await listFlows(options);
+    expect(after[0]?.triggers[0]?.state).toBe(target);
+    expect(work(before).triggerBuilds).toBe(1);
   });
 
   it("starts afresh for a workspace that moved", async () => {
