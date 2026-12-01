@@ -385,7 +385,9 @@ describe("1p.db schema", () => {
     );
     expect(
       db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_locator_state_report_pruning'")
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_locator_state_report_pruning'",
+        )
         .get(),
     ).toEqual({ name: "idx_session_locator_state_report_pruning" });
     expect(db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get()).toEqual({
