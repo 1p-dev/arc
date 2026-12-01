@@ -89,7 +89,7 @@ One line, neutral, once: each vendor's terms apply to how its accounts are used 
 
 ## 8. Prefixes
 
-Give each account without a prefix the next free opaque one, `a1`, `a2` and so on: `PATCH /v8/management/credentials/fields {"name": <file>, "prefix": "aN"}`. Never reuse a prefix, never use an email or a plan name, and never set `force-model-prefix`. *Why: the prefix is how Arc routes to one account, every client of the router can list prefixed model ids, and plain ids must keep reaching the whole pool.*
+Arc names them: connect_router does it inside its confirm, or run providers name_router_accounts (it asks first). Tell the operator other apps on the router will see the names. Never PATCH prefixes by hand. *Why: the prefix is how Arc routes to one account, every client of the router can list prefixed model ids, and plain ids must keep reaching the whole pool.*
 
 ## 9. Billing
 

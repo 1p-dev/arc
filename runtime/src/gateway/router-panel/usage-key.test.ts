@@ -130,12 +130,13 @@ describe("the management key leaves core only for the panel proxy and the two ma
     ]);
   });
 
-  it("only the usage auth resolver and the declaration read read the key, and only they hand it on", () => {
+  it("only the usage auth resolver, the declaration read and the naming run read the key, and only they hand it on", () => {
     const users = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /resolveRouterManagementUsageKey\b/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
     expect(users).toEqual([
+      "src/agents/providers/router-account-naming.ts",
       "src/agents/providers/router-management-read.ts",
       "src/gateway/router-panel/usage-key.ts",
       "src/infra/provider-usage.auth.ts",
@@ -144,16 +145,50 @@ describe("the management key leaves core only for the panel proxy and the two ma
       .filter((file) => /routerRoot: router\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
     expect(handers).toEqual(["src/infra/provider-usage.load.ts"]);
-    // The usage auth and the declaration read pass the key's root on; the declaration read only to the bundled
-    // owner's own read hook.
+    // The usage auth, the declaration read and the naming run (A-1201-12) pass the key's root on; the declaration read
+    // and the naming run only to the bundled owner's own hooks.
     const rootHanders = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /routerRoot: key\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
-    expect(rootHanders).toEqual(["src/agents/providers/router-management-read.ts", "src/infra/provider-usage.auth.ts"]);
+    expect(rootHanders).toEqual([
+      "src/agents/providers/router-account-naming.ts",
+      "src/agents/providers/router-management-read.ts",
+      "src/infra/provider-usage.auth.ts",
+    ]);
     const readHookCallers = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /\.readRouterManagement\?\.\(/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
     expect(readHookCallers).toEqual(["src/plugins/provider-runtime.ts"]);
+    // The one management write (A-1201-12): only provider-runtime calls the bundled owner's naming hook, and only the
+    // naming run asks it to; extensions included, with or without `?.` (review-773 P3-3).
+    const writeHookCallers = [
+      ...sourceFiles(path.join(runtimeRoot, "src")),
+      ...sourceFiles(path.join(runtimeRoot, "extensions")),
+    ]
+      .filter((file) => /\.assignRouterAccountPrefixes(?:\?\.)?\(/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
+    expect(writeHookCallers).toEqual(["src/plugins/provider-runtime.ts"]);
+    const writeCallers = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /assignRouterAccountPrefixesWithPlugin\b/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(writeCallers).toEqual(["src/agents/providers/router-account-naming.ts", "src/plugins/provider-runtime.ts"]);
+    // And only the three confirmed triggers start a naming run: connect_router, name_router_accounts and the
+    // operator's routers.panel.nameAccounts (through the lazy runtime wrapper).
+    const runStarters = [
+      ...sourceFiles(path.join(runtimeRoot, "src")),
+      ...sourceFiles(path.join(runtimeRoot, "extensions")),
+    ]
+      .filter((file) => /\bnameRouterAccounts\b/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(runStarters).toEqual([
+      "src/agents/providers/router-account-naming.runtime.ts",
+      "src/agents/providers/router-account-naming.ts",
+      "src/agents/tools/providers-connect-router.ts",
+      "src/agents/tools/providers-name-router-accounts.ts",
+      "src/gateway/router-panel/rpc.ts",
+    ]);
   });
 });
