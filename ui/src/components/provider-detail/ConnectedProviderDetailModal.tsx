@@ -48,7 +48,7 @@ interface StatusAccountRow {
   needsAddress?: boolean;
   baseUrl?: string;
   routerType?: "cliproxy";
-  routerAccount?: { from: string; name: string; disabledInRouter?: boolean };
+  routerAccount?: { from: string; name: string; disabledInRouter?: boolean; type?: string; ref?: string };
   agentUse?: AgentUseView;
   ownerBilling?: OwnerBillingView;
   machineSignIn?: { nodeId: string; status: string };
@@ -154,7 +154,7 @@ export function ConnectedProviderDetailModal({
             needsAddress?: boolean;
             baseUrl?: string;
             routerType?: "cliproxy";
-            routerAccount?: { from: string; name: string; disabledInRouter?: boolean };
+            routerAccount?: { from: string; name: string; disabledInRouter?: boolean; type?: string; ref?: string };
             agentUse?: AgentUseView;
             ownerBilling?: OwnerBillingView;
             machineSignIn?: { nodeId: string; status: string };
@@ -548,6 +548,7 @@ export function ConnectedProviderDetailModal({
         onOpenChange={onOpenChange}
         providerId={providerId}
         profileId={profileId}
+        {...(row?.routerAccount ? { routerAccount: { type: row.routerAccount.type, ref: row.routerAccount.ref } } : {})}
         title={displayTitle}
         defaultName={effectiveAccount?.email || displayTitle}
         account={effectiveAccount}
