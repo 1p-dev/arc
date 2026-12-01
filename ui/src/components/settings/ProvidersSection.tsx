@@ -81,7 +81,13 @@ import { parseOwnerBillingView, type OwnerBillingMode, type OwnerBillingView } f
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import { routerDerivedRemoveAskOf, type RouterDerivedRemoveAsk } from "@/gateway/routerDerivedRemove";
 import { RouterDerivedRemoveDialog } from "@/components/settings/RouterDerivedRemoveDialog";
-import { parseRouterAccount, routerAccountTitle, type RouterAccountFacts } from "@/lib/routerDerivedAccount";
+import { RouterBillingSuggestion } from "@/components/settings/owner-billing/RouterBillingSuggestion";
+import {
+  parseRouterAccount,
+  routerAccountTitle,
+  routerBillingPlan,
+  type RouterAccountFacts,
+} from "@/lib/routerDerivedAccount";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1359,6 +1365,35 @@ export function ProvidersSection({
     [gw, applyOwnerBillingLocally, loadProviders],
   );
 
+  // The router connection's own account window offers the accounts behind the router that are subscription
+  // sign-ins In your plan at once (router full integration S6): each is written in turn, then the page reads again.
+  const applyRouterBilling = useCallback(
+    async (profileIds: readonly string[]) => {
+      let failed = 0;
+      for (const profileId of profileIds) {
+        try {
+          const next = await setConnectionOwnerBilling(gw, profileId, { mode: "flat_rate" });
+          applyOwnerBillingLocally(profileId, next);
+        } catch {
+          failed += 1;
+        }
+      }
+      if (failed > 0) {
+        toast.error(`Couldn't set ${failed === 1 ? "1 account" : `${failed} accounts`} to In your plan.`);
+      } else {
+        toast.success(`${profileIds.length === 1 ? "1 account" : `${profileIds.length} accounts`} set to In your plan.`);
+      }
+      await loadProviders();
+    },
+    [gw, applyOwnerBillingLocally, loadProviders],
+  );
+  // The accounts derived from a router, when `row` is that router's own account (one of its key accounts not itself
+  // derived) and it has a billing setting; nothing otherwise.
+  const routerDerivedOf = (row: ProviderInfo): ProviderInfo[] =>
+    row.source === "profile" && !row.routerAccount && row.ownerBilling
+      ? providers.filter((other) => other.provider === row.provider && other.source === "profile" && other.routerAccount)
+      : [];
+
   const handleDisableAccount = useCallback(
     async (p: ProviderInfo, durationMs?: number) => {
       setDisableMenuFor(null);
@@ -2449,6 +2484,24 @@ export function ProvidersSection({
           }
           settingOwnerBilling={settingOwnerBilling === detailProvider.id}
           settingOwnerBillingModel={settingOwnerBillingModel}
+          routerBilling={(() => {
+            const derived = routerDerivedOf(detailProvider);
+            if (derived.length === 0) return undefined;
+            const plan = routerBillingPlan(
+              derived.map((row) => ({
+                profileId: row.id,
+                name: accountName(row),
+                routerAccount: row.routerAccount,
+                ...(row.ownerBilling ? { ownerBilling: row.ownerBilling } : {}),
+              })),
+            );
+            return (
+              <RouterBillingSuggestion
+                plan={plan}
+                onApply={() => applyRouterBilling(plan.flat.map((account) => account.profileId))}
+              />
+            );
+          })()}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
           showRouterPanelControls={
             detailProvider.routerType === "cliproxy" ||
