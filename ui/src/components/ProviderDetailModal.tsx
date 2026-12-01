@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { RouterAccountStatusLine } from "@/components/provider-detail/RouterAccountStatusLine";
+import { routerAccountLogoId } from "@/lib/routerDerivedAccount";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
@@ -148,6 +150,7 @@ export function ProviderDetailModal({
   routerType,
   address,
   statusBadge,
+  routerAccount,
   actions,
   usedFor,
   focusSection,
@@ -209,6 +212,8 @@ export function ProviderDetailModal({
   address?: AddressFact;
   /** Active abnormal status pill (Cooling, Off until ..., Signed out, Needs address, issue) shown in the subtitle. */
   statusBadge?: ReactNode;
+  /** An account behind a router (`cliproxy:a1`): its credential type picks the logo, and its router ref its state. */
+  routerAccount?: { type?: string; ref?: string };
   /** Unified header action strip (Clear cooldown, Turn back on, Sign in again, Migrate, Test, Refresh, Turn off, Remove). */
   actions?: AccountDetailActions;
   /** Interactive Used for section inside the modal; replaces the read-only CapabilitiesSection when present. */
@@ -315,7 +320,11 @@ export function ProviderDetailModal({
         data-provider-detail
       >
         <div className="group/header flex shrink-0 items-start gap-3.5 px-5 pb-3 pt-5 sm:px-6">
-          <ProviderLogo providerId={providerId} name={title} className="mt-0.5 h-11 w-11 rounded-xl" />
+          <ProviderLogo
+            providerId={routerAccountLogoId(routerAccount?.type) ?? providerId}
+            name={title}
+            className="mt-0.5 h-11 w-11 rounded-xl"
+          />
           <div className="min-w-0 flex-1">
             <ConnectionTitle
               name={resolvedCustomName ?? defaultName ?? title}
@@ -335,6 +344,7 @@ export function ProviderDetailModal({
               <AccountKindLabel kind={accountKind} />
               <PlanTag plan={badge} />
               {statusBadge}
+              {routerAccount?.ref ? <RouterAccountStatusLine provider={providerId} accountRef={routerAccount.ref} /> : null}
               {subtitle.length === 0 && !accountKind && !badge && !statusBadge ? (
                 <span>{credential?.authType ?? "Provider details"}</span>
               ) : null}

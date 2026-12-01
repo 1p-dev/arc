@@ -124,6 +124,7 @@ import {
   shouldAllowSilentLocalPairing,
   shouldSkipBackendSelfPairing,
 } from "./handshake-auth-helpers.js";
+import { resolveHelloOnboardingSnapshot, scheduleHelloAccountProfileBackfill } from "./hello-onboarding.js";
 import {
   platformTokenAuthState,
   platformTokenRefusalResponse,
@@ -1405,6 +1406,15 @@ export function attachGatewayWsMessageHandler(params: {
           snapshot.health = cachedHealth;
           snapshot.stateVersion.health = getHealthVersion();
         }
+        const helloOnboarding = await resolveHelloOnboardingSnapshot({
+          role,
+          scopes,
+          isAppSession: Boolean(appSession),
+          isLocalRuntimeCapability: Boolean(localRuntimeCapability),
+        });
+        if (helloOnboarding) {
+          snapshot.onboarding = helloOnboarding;
+        }
         const canvasCapability = role === "node" && canvasHostUrl ? mintCanvasCapabilityToken() : undefined;
         const canvasCapabilityExpiresAtMs = canvasCapability ? Date.now() + CANVAS_CAPABILITY_TTL_MS : undefined;
         const scopedCanvasHostUrl =
@@ -1603,6 +1613,9 @@ export function attachGatewayWsMessageHandler(params: {
         });
 
         send({ type: "res", id: frame.id, ok: true, payload: helloOk });
+        if (helloOnboarding) {
+          scheduleHelloAccountProfileBackfill(logGateway);
+        }
         void refreshGatewayHealthSnapshot({ probe: true }).catch((err) =>
           logHealth.error(`post-connect health refresh failed: ${formatError(err)}`),
         );
