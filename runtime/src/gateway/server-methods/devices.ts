@@ -268,7 +268,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
     );
     respond(true, rejected, undefined);
   },
-  "device.pair.remove": async ({ params, respond, context }) => {
+  "device.pair.remove": async ({ params, respond, context, client }) => {
     if (!validateDevicePairRemoveParams(params)) {
       respond(
         false,
@@ -285,7 +285,11 @@ export const deviceHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, RESERVED_DEVICE_MUTATION_DENIED_MESSAGE));
       return;
     }
-    const revokes = revoke !== false;
+    // A phone signed in to the platform that removes itself is signing out of this instance: its record is forgotten,
+    // never revoked, so it comes back with its next instance token (contract v1.1). Revoking would denylist its
+    // platform device here for good, which is the operator's call on the Devices page, not the phone's.
+    const signsItselfOut = client?.internal?.platformToken !== undefined && client.connect.device?.id === deviceId;
+    const revokes = revoke !== false && !signsItselfOut;
     const removed = await removePairedDevice(deviceId, undefined, { revoke: revokes });
     if (!removed) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId"));

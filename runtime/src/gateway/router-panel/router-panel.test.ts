@@ -223,12 +223,13 @@ describe("router-panel signin store", () => {
 });
 
 describe("routers.panel.* RPCs & scopes", () => {
-  it("registers all four methods under ADMIN_SCOPE", () => {
+  it("registers all five methods under ADMIN_SCOPE", () => {
     for (const method of [
       "routers.panel.status",
       "routers.panel.setManagementKey",
       "routers.panel.clearManagementKey",
       "routers.panel.signin",
+      "routers.panel.nameAccounts",
     ]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe("operator.admin");
       expect(isAdminOnlyMethod(method), method).toBe(true);
@@ -254,7 +255,12 @@ describe("routers.panel.* RPCs & scopes", () => {
       },
     };
     let routerOrigin: string | undefined = undefined;
+    const namings: string[] = [];
     const handlers = createRouterPanelRpcHandlers({
+      nameAccounts: async (provider) => {
+        namings.push(provider);
+        return { ok: true, named: [], unverified: [], skipped: [], unknown: [] };
+      },
       resolveRouterOrigin: () => routerOrigin,
       getProvider: (id) => stored[id],
       upsertProvider: (rec) => {
@@ -291,6 +297,13 @@ describe("routers.panel.* RPCs & scopes", () => {
     const fromAgent = await call("routers.panel.signin", { instanceId: "cliproxy" }, makeAgentToolClient());
     expect(fromAgent.ok).toBe(false);
     expect(fromAgent.error?.message).toContain("operator-only");
+    // Naming the router's accounts is the operator's dialog alone (A-1201-12): an agent names them with its own confirm.
+    const namingFromAgent = await call("routers.panel.nameAccounts", { instanceId: "cliproxy" }, makeAgentToolClient());
+    expect(namingFromAgent.ok).toBe(false);
+    expect(namingFromAgent.error?.message).toContain("operator-only");
+    const namingNonRouter = await call("routers.panel.nameAccounts", { instanceId: "openai" });
+    expect(namingNonRouter.ok).toBe(false);
+    expect(namings).toEqual([]);
 
     // Non-cliproxy provider is refused.
     const nonRouter = await call("routers.panel.setManagementKey", {

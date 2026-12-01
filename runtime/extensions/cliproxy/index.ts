@@ -3,6 +3,7 @@ import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-a
 import { applyProviderConfigWithDefaultModels, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { probeRouterCapabilitiesDefault } from "player-one/plugin-sdk/router-provider";
 import { readCliProxyManagement } from "./src/management-read.js";
+import { assignCliProxyAccountPrefixes } from "./src/management-write.js";
 import {
   enrichCliProxyDiscoveredModels,
   generateCliProxyModelAliasesYaml,
@@ -129,6 +130,9 @@ export default definePluginEntry({
       // What is behind the router from its management API (router plan v2, B-2): core calls this only on the bundled
       // owner of the `"router-management"` usage below, with the key it resolved and a fetch it guards.
       readRouterManagement: async (ctx) => await readCliProxyManagement(ctx),
+      // The one management write (A-1201-12): names unnamed accounts once, after the owner's confirm, on the same
+      // terms as the read.
+      assignRouterAccountPrefixes: async (ctx) => await assignCliProxyAccountPrefixes(ctx),
       probeRouterCapabilities: (ctx) =>
         probeRouterCapabilitiesDefault({
           ...ctx,

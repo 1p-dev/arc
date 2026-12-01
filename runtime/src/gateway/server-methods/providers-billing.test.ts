@@ -91,6 +91,7 @@ describe("providers.setBilling & providers.setModelBilling (owner-only)", () => 
       "routers.panel.setManagementKey",
       "routers.panel.clearManagementKey",
       "routers.panel.signin",
+      "routers.panel.nameAccounts",
     ]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe("operator.admin");
       expect(isAdminOnlyMethod(method), method).toBe(true);

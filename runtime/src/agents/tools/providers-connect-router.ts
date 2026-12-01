@@ -11,7 +11,11 @@
  *    or send it anywhere; the destination rule sends it to that endpoint alone.
  * 4. It is added to the router's client keys with the management key (`gateway/router-panel/client-key.ts`), the
  *    account is connected through `providers.connect`, and the management key is linked on the row.
- * A failure after the key is made undoes what came before it: the key leaves the router and the Vault.
+ * 5. The same confirm names each unnamed account behind the router `a1`, `a2`… (A-1201-12,
+ *    `agents/providers/router-account-naming.ts`), and says other apps using the router will see the names. A
+ *    reconnect that asks no confirm names nothing: `name_router_accounts` asks its own.
+ * A failure after the key is made undoes what came before it: the key leaves the router and the Vault. A naming run
+ * that fails leaves the connection as it is and every account as it was.
  */
 
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
@@ -51,6 +55,7 @@ import { cleanConfirmReason } from "../confirm/reason.js";
 import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
+import type { RouterNamingResult } from "../providers/router-account-naming.js";
 import { getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
 
 export const CONNECT_ROUTER_CONFIRM_KIND = "providers:connect-router";
@@ -76,8 +81,41 @@ export type ConnectRouterDeps = {
   /** `providers.connect` through the loopback gateway; resolves with the account's profile id. */
   connect?: (request: Record<string, unknown>) => Promise<{ profileId?: string }>;
   link?: typeof linkRouterManagementKey;
+  /** The naming run after a confirmed connect (A-1201-12). */
+  nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
   now?: () => number;
 };
+
+/** What every naming confirm says, agent's and operator's alike (D-1201-router-accounts-named-at-connect). */
+export const ROUTER_NAMING_CONFIRM_LINE =
+  "use the management key to name each account behind the router that has no name yet: a1, a2, and so on. Other apps that use this router will see these names too: its model list will also show each model as a1/<model>, a2/<model>. Accounts that already have a name keep it, and the router still decides their order";
+
+async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
+  const { nameRouterAccounts } = await import("../providers/router-account-naming.runtime.js");
+  return await nameRouterAccounts(provider, params);
+}
+
+/** One line on what a naming run did, for an agent's answer. */
+export function describeRouterNaming(result: RouterNamingResult): string {
+  if (!result.ok) {
+    return `Naming the router's accounts did not finish: ${result.message}`;
+  }
+  const named = [...result.named, ...result.unverified];
+  const parts = [
+    named.length === 0
+      ? "No account behind the router needed a name."
+      : `Named ${named.length} account${named.length === 1 ? "" : "s"} behind the router (${named.map((n) => n.prefix).join(", ")}); each is now an account here, switched off for every use until it is offered.`,
+  ];
+  if (result.unverified.length > 0) {
+    parts.push(`${result.unverified.map((n) => n.prefix).join(", ")} will show as accounts on the router's next read.`);
+  }
+  if (result.unknown.length > 0) {
+    parts.push(
+      `${result.unknown.length} account${result.unknown.length === 1 ? "" : "s"} were left as they are: the router lists no plain models for ${result.unknown.length === 1 ? "it" : "them"}, so Arc can't tell whether ${result.unknown.length === 1 ? "it has" : "they have"} a name.`,
+    );
+  }
+  return parts.join(" ");
+}
 
 function err(code: string, message: string): Result {
   return { status: "error", error: code, message };
@@ -297,6 +335,22 @@ export async function executeConnectRouter(
   const linkedLine = linkProblem
     ? `The management key was not linked (${linkProblem}): link it with providers link_router_key.`
     : `${validated.item.name} is the router's management key.`;
+  // Naming rides this call's confirm only; a reconnect that asked none names nothing.
+  const naming =
+    linkProblem || alreadyThere
+      ? undefined
+      : await (deps.nameAccounts ?? nameThroughRuntime)(provider, { by: `agent:${ctx.agentId}` }).catch(
+          (error: unknown): RouterNamingResult => ({
+            ok: false,
+            code: "write_failed",
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
+  const namingLine = naming
+    ? ` ${describeRouterNaming(naming)}`
+    : alreadyThere
+      ? " Accounts behind the router that have no name yet stay read-only here: providers name_router_accounts names them (it asks first)."
+      : "";
   return {
     status: "ok",
     provider,
@@ -305,7 +359,8 @@ export async function executeConnectRouter(
     managementKey: validated.item,
     managementKeyLinked: !linkProblem,
     clientKey: { ref: stored.ref, boundTo: endpoint },
-    note: `Connected: Arc made a client key, added it to the router at ${host} and connected it as ${profileId}. That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${linkedLine} Every use that can bill starts off: offer use_for for the ones the operator wants.`,
+    ...(naming ? { naming } : {}),
+    note: `Connected: Arc made a client key, added it to the router at ${host} and connected it as ${profileId}. That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${linkedLine}${namingLine} Every use that can bill starts off: offer use_for for the ones the operator wants.`,
   };
 }
 
@@ -341,7 +396,7 @@ function connectRouterConfirm(params: {
     parts: { tool: confirm.tool, call: confirm.call },
     fingerprint: facts.fingerprint,
   };
-  const what = `send the Vault ${facts.itemKind} item "${facts.itemName}" (${facts.itemId}) to the router at ${facts.host} as its management key, have Arc make a new client key there and connect it as ${facts.provider}:${facts.label}`;
+  const what = `send the Vault ${facts.itemKind} item "${facts.itemName}" (${facts.itemId}) to the router at ${facts.host} as its management key, have Arc make a new client key there and connect it as ${facts.provider}:${facts.label}, and then ${ROUTER_NAMING_CONFIRM_LINE}`;
   let refused: ConfirmRefusal | undefined;
   if (confirm.presented) {
     const reason = cleanConfirmReason(confirm.presented.reason);

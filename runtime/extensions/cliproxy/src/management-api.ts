@@ -4,7 +4,7 @@
  * The management key can reset quotas, cooldowns and usage counts (`POST /v0/management/quota/reset`, `DELETE` and
  * `POST .../plugins/:id/quota/reset`, `POST /v8/management/routing/cooldown/reset`; cpa-key-billing declares
  * `supports_reset`), and `GET .../observability/usage/queue` pops and destroys the usage queue. So a request names a
- * route from this table, never a path, and the table holds four reads:
+ * route from this table, never a path, and the table holds four reads and one write:
  * - `GET /v8/management/credentials`: every account behind the router, its health, cooldowns, request counts and the
  *   vendor's own rate-limit headers from its last answer (`quota.signals`).
  * - `GET /v8/management/credentials/models?name=`: the models one account serves (B-2 reads it).
@@ -14,6 +14,9 @@
  *   refetches the catalogue and is never called.
  * - `POST /v0/management/quota/fetch {auth_index}`: one account's windows from the router's quota plugin. A POST only
  *   because the route takes a body; it changes nothing (CLIProxyAPI v8.0.52, `plugin_quota.go` FetchCredentialQuota).
+ * - `PATCH /v8/management/credentials/fields {name, prefix}`: the one write (A-1201-12). It gives one account the
+ *   model prefix Arc names it by (`a1`), once, after the owner's confirm; `management-write.ts` sends only `name` and
+ *   `prefix`, never another field (CLIProxyAPI v8.0.52, `auth_files_fields.go` PatchAuthFileFields).
  *
  * The key goes only to the router root core handed over (the row it was linked on), over https or to a loopback
  * address, and a redirect is an error, never followed.
@@ -27,6 +30,7 @@ export const CLIPROXY_MANAGEMENT_ROUTES = Object.freeze({
     path: "/v8/management/routing/model-definitions/antigravity",
   }),
   quotaFetch: Object.freeze({ method: "POST", path: "/v0/management/quota/fetch" }),
+  credentialPrefix: Object.freeze({ method: "PATCH", path: "/v8/management/credentials/fields" }),
 } as const);
 
 export type CliProxyManagementRoute = keyof typeof CLIPROXY_MANAGEMENT_ROUTES;
