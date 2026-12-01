@@ -348,6 +348,6 @@ describe("the report's caller chains", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(lines.some((line) => line.includes("steady cpu report written privately:"))).toBe(true);
-    expect(lines.some((line) => line.includes("steady cpu report notify failed: listener boom"))).toBe(true);
+    expect(lines.some((line) => line.includes("steady cpu report notify failed: Error: listener boom"))).toBe(true);
   });
 });
