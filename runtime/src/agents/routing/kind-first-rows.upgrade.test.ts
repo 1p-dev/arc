@@ -8,6 +8,9 @@
  * no answer. It ran green on the build before the change.
  *
  * Reading PDFs is not here: it is the one kind the upgrade changes on purpose.
+ * Describing images also changed on purpose for `openai-codex` mixes without
+ * `anthropic` once `openai-codex` gained its bundled image-description adapter
+ * (T-1201).
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
