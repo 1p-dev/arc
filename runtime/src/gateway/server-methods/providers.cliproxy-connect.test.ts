@@ -569,9 +569,7 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
         resolveApiKeys: () => ({}),
         discover: {
           ollama: async () => [],
-          openaiCompat: async () => [
-            discoveredModelFromRaw({ id: "claude-haiku-5-5", ownedBy: "anthropic" }),
-          ],
+          openaiCompat: async () => [discoveredModelFromRaw({ id: "claude-haiku-5-5", ownedBy: "anthropic" })],
         },
       });
       expect(getDiscoveredModels("cliproxy").map((m) => m.id)).toContain("claude-haiku-5-5");
