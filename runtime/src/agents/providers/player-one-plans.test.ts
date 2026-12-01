@@ -17,11 +17,13 @@ import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
 import type { AuthProfileStore } from "../auth-profiles.js";
 import {
+  clearRemovedPlayerOnePlan,
   readPlayerOnePlanMarker,
   recordRemovedPlayerOnePlan,
   runClaimPlayerOnePlanCheck,
   runNudgedPlayerOnePlanCheck,
   runPlayerOnePlanCheck,
+  usePlayerOnePlan,
   type PlayerOnePlanDeps,
 } from "./player-one-plans.js";
 import type { ProviderRecord } from "./store.js";
@@ -228,6 +230,74 @@ describe("Player One AI plan check", () => {
     answer = async () => ({ status: "ok", plans: [{ id: "pro", name: "Pro", key: PRO_KEY }] });
     await runPlayerOnePlanCheck({ trigger: "request" }, deps);
     expect(marker()?.removedPlanIds).toBeUndefined();
+  });
+
+  it("Use this plan brings back a plan the operator removed: one check writes its account and key again", async () => {
+    answer = async () => ({ status: "ok", plans: [trial(), { id: "pro", name: "Pro", key: PRO_KEY }] });
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    delete authStore.profiles["player-one-provider:plan-trial"];
+    delete authStore.profiles["player-one-provider:plan-pro"];
+    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+    recordRemovedPlayerOnePlan("player-one-provider:plan-pro", deps);
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(await planItems()).toHaveLength(0);
+    const checks = vi.mocked(source!.check).mock.calls.length;
+
+    const result = await usePlayerOnePlan("trial", deps);
+    expect(source!.check).toHaveBeenCalledTimes(checks + 1);
+    expect(result).toMatchObject({
+      status: "ok",
+      added: ["trial"],
+      plans: [
+        { id: "trial", account: "connected" },
+        { id: "pro", account: "removed" },
+      ],
+    });
+    expect(authStore.profiles["player-one-provider:plan-trial"]).toBeDefined();
+    expect(authStore.profiles["player-one-provider:plan-pro"]).toBeUndefined();
+    expect(await planItems()).toHaveLength(1);
+    expect(marker()).toMatchObject({ trigger: "request", removedPlanIds: ["pro"] });
+  });
+
+  it("Use this plan waits for a check already running, so that check cannot write the removal back", async () => {
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    delete authStore.profiles["player-one-provider:plan-trial"];
+    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+    let release: () => void = () => {};
+    answer = () =>
+      new Promise<PlayerOnePlanCheck>((resolve) => {
+        release = () => resolve({ status: "ok", plans: [trial()] });
+      });
+    const running = runPlayerOnePlanCheck({ trigger: "claim" }, deps);
+    await vi.waitFor(() => expect(source!.check).toHaveBeenCalledTimes(2));
+    const used = usePlayerOnePlan("trial", deps);
+    expect(marker()?.removedPlanIds).toEqual(["trial"]);
+    answer = async () => ({ status: "ok", plans: [trial()] });
+    release();
+    expect(await running).toMatchObject({ plans: [{ id: "trial", account: "removed" }] });
+    expect(await used).toMatchObject({ status: "ok", added: ["trial"], plans: [{ id: "trial", account: "connected" }] });
+    expect(source!.check).toHaveBeenCalledTimes(3);
+    expect(marker()?.removedPlanIds).toBeUndefined();
+    expect(authStore.profiles["player-one-provider:plan-trial"]).toBeDefined();
+  });
+
+  it("clearing a removal that was never made writes nothing", () => {
+    rows.set(PLAYER_ONE_PLAN_PROVIDER_ID, {
+      id: PLAYER_ONE_PLAN_PROVIDER_ID,
+      type: PLAYER_ONE_PLAN_PROVIDER_ID,
+      enabled: true,
+      discovery: false,
+      position: 0,
+      meta: { planCheck: { at: 1, outcome: "ok", trigger: "claim" } },
+    } as ProviderRecord);
+    clearRemovedPlayerOnePlan("trial", deps);
+    expect(deps.upsertProvider).not.toHaveBeenCalled();
+  });
+
+  it("Use this plan with no plan source asks nothing and answers no-source", async () => {
+    source = undefined;
+    expect(await usePlayerOnePlan("trial", deps)).toEqual({ status: "no-source" });
+    expect(deps.upsertProvider).not.toHaveBeenCalled();
   });
 
   it("drops plans with an id it cannot use, and plans without a key get no account", async () => {

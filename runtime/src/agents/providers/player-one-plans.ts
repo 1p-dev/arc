@@ -6,7 +6,8 @@
  * - once, when the install is claimed: its first platform sign-in (`runClaimPlayerOnePlanCheck`, called by
  *   `gateway/player-one-auth-http.ts` after the sign-in completes), in the background (Frank, 1 Dec 17:42);
  * - after that only when someone asks: the Add an account card and the providers tool, through
- *   `providers.plans.check` (`runPlayerOnePlanCheck`). Nothing retries by itself.
+ *   `providers.plans.check` (`runPlayerOnePlanCheck`), and the card's "Use this plan" (`providers.plans.use`,
+ *   `usePlayerOnePlan`). Nothing retries by itself.
  *
  * With no source registered (a self-hosted install) nothing is called, written or logged above debug.
  *
@@ -670,6 +671,45 @@ export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partia
     },
     d,
   );
+}
+
+/**
+ * Forget the operator's removal of a plan, so checks add its account again. Writes nothing when the plan was not
+ * removed. The counterpart of `recordRemovedPlayerOnePlan`; `usePlayerOnePlan` calls it.
+ */
+export function clearRemovedPlayerOnePlan(planId: string, overrides?: Partial<PlayerOnePlanDeps>): void {
+  const d = deps(overrides);
+  const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+  if (!previous?.removedPlanIds?.includes(planId)) {
+    return;
+  }
+  const { removedPlanIds: _removed, ...rest } = previous;
+  const left = previous.removedPlanIds.filter((id) => id !== planId);
+  writeMarker({ ...rest, ...(left.length > 0 ? { removedPlanIds: left } : {}) }, d);
+}
+
+/**
+ * The card's "Use this plan" (`providers.plans.use`): bring back a plan the operator removed and run one check, which
+ * writes its account again while the platform still lists it. A check already running read the removal before it was
+ * cleared and would write it back, so this waits for it (and any rerun waiting behind it) before clearing.
+ */
+export async function usePlayerOnePlan(
+  planId: string,
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanCheckResult> {
+  for (;;) {
+    const running = current?.promise ?? queued?.promise;
+    if (running) {
+      await running.catch(() => undefined);
+    } else if (queued) {
+      // A rerun is about to start once the check before it settled.
+      await Promise.resolve();
+    } else {
+      break;
+    }
+  }
+  clearRemovedPlayerOnePlan(planId, overrides);
+  return await runPlayerOnePlanCheck({ trigger: "request" }, overrides);
 }
 
 /** The plan accounts in the store, for the removal confirm. */

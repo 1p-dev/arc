@@ -44,6 +44,7 @@ import {
   heldPlayerOnePlanProfileIds,
   recordRemovedPlayerOnePlan,
   runPlayerOnePlanCheck,
+  usePlayerOnePlan,
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
@@ -62,6 +63,7 @@ import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   hasProtectedPlanCheckMetaKey,
+  isValidPlayerOnePlanId,
   mergePreservingPlanCheckMeta,
   PLAYER_ONE_PLAN_PROVIDER_ID,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
@@ -943,6 +945,26 @@ export const providersHandlers: GatewayRequestHandlers = {
     try {
       const result = await runPlayerOnePlanCheck({ trigger: "request" });
       respond(true, result, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, err instanceof Error ? err.message : String(err)));
+    }
+  },
+
+  // The card's "Use this plan" (A-1201-11): bring back a plan the operator removed, then one check as above, whose
+  // answer it returns. Admin like providers.plans.check: it writes the plan's account.
+  "providers.plans.use": async ({ params, respond }) => {
+    const planId = (params as { planId?: unknown } | undefined)?.planId;
+    const keys = params && typeof params === "object" ? Object.keys(params) : [];
+    if (!isValidPlayerOnePlanId(planId) || keys.some((key) => key !== "planId")) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "invalid providers.plans.use params: planId must be a plan id"),
+      );
+      return;
+    }
+    try {
+      respond(true, await usePlayerOnePlan(planId), undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, err instanceof Error ? err.message : String(err)));
     }
