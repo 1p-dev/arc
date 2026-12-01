@@ -28,6 +28,9 @@ export const MANAGED_GROQ_ENV_NAME = "GROQ_API_KEY";
  */
 export { LEGACY_MANAGED_GROQ_PROFILE_ID } from "../canon/legacy-names.js";
 
+/** Why a platform-managed key never becomes the key of an account (`provider-credentials.ts`). */
+export const PLATFORM_MANAGED_KEY_LINK_REFUSAL = "This key belongs to Player One and cannot be linked to an account.";
+
 /** Every environment variable whose value the platform owns and reconciles into the vault. */
 export const MANAGED_INFRASTRUCTURE_ENV_NAMES: readonly string[] = [MANAGED_GROQ_ENV_NAME];
 

@@ -1,3 +1,4 @@
+import { PLATFORM_MANAGED_KEY_LINK_REFUSAL, isPlatformManagedVaultItem } from "./managed-items.js";
 import { PROVIDER_OWN_SOURCE_TYPES } from "./provenance.js";
 import type { VaultStoredItem } from "./types.js";
 
@@ -262,6 +263,10 @@ export function otherProviderKeyLink(params: {
   destination: ProviderCredentialDestination;
 }): { facts: KeyLinkConfirmFacts } | { problem: string } {
   const { provider, originalProvider, item, destination } = params;
+  // A key the platform owns is no one's to move to another provider, so there is nothing to confirm.
+  if (isPlatformManagedVaultItem(item.metadata)) {
+    return { problem: PLATFORM_MANAGED_KEY_LINK_REFUSAL };
+  }
   const refused = `credentialRef provenance belongs to a different provider (${originalProvider})`;
   if (destination.attributedOnly) {
     return {

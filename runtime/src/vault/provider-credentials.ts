@@ -1,3 +1,5 @@
+import { PLAYER_ONE_PLAN_SOURCE_TYPE, playerOnePlanIdOfProfile } from "../canon/player-one-plans.js";
+import { PLATFORM_MANAGED_KEY_LINK_REFUSAL, isPlatformManagedVaultItem } from "./managed-items.js";
 import { oauthVaultSourceId } from "./oauth-credentials.js";
 import {
   type KeyLinkConfirmFacts,
@@ -147,6 +149,11 @@ async function inspectProviderVaultCredential(input: {
   }
   if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
     throw new ProviderVaultCredentialInputError("credentialRef must reference an API key or captured secret item");
+  }
+  // A key the platform owns (a Player One AI plan's, Player One Voice's) is Player One's, not the operator's: no
+  // account takes it, for any provider, confirmed or not. Its own sync writes its account directly, never through here.
+  if (isPlatformManagedVaultItem(item.metadata)) {
+    throw new ProviderVaultCredentialInputError(PLATFORM_MANAGED_KEY_LINK_REFUSAL);
   }
   const provenanceProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
   if (provenanceProvider && provenanceProvider !== input.provider) {
@@ -445,6 +452,13 @@ export async function deleteProviderVaultCredentials(
   for (const profileId of input.profileIds ?? []) {
     if (profileId.trim()) {
       sourceIds.add(oauthVaultSourceId(profileId));
+    }
+  }
+  // A Player One AI plan account's key is its plan's item (`player-one-plan:<planId>`): it goes with the account.
+  for (const profileId of [...(input.profileIds ?? []), ...[...accountAliases]]) {
+    const planId = playerOnePlanIdOfProfile(profileId.trim());
+    if (planId) {
+      sourceIds.add(`${PLAYER_ONE_PLAN_SOURCE_TYPE}:${planId}`);
     }
   }
   for (const sourceId of sourceIds) {
