@@ -166,12 +166,12 @@ type StatusSessionModelEntry =
   | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">;
 
 function resolveSessionModelRefWith(
+  cfg: PlayerOneConfig,
   lookups: StatusModelLookups,
-  resolveConfigured: (agentId: string | undefined) => { provider: string; model: string } | undefined,
   entry?: StatusSessionModelEntry,
   agentId?: string,
 ): { provider?: string; model?: string } {
-  const resolved = resolveConfigured(agentId);
+  const resolved = resolveConfiguredStatusModelRef({ cfg, agentId, lookups });
 
   let provider = resolved?.provider;
   let model = resolved?.model;
@@ -211,21 +211,15 @@ function resolveSessionModelRef(
   entry?: StatusSessionModelEntry,
   agentId?: string,
 ): { provider?: string; model?: string } {
-  const lookups = uncachedLookups(cfg);
-  return resolveSessionModelRefWith(
-    lookups,
-    (id) => resolveConfiguredStatusModelRef({ cfg, agentId: id, lookups }),
-    entry,
-    agentId,
-  );
+  return resolveSessionModelRefWith(cfg, uncachedLookups(cfg), entry, agentId);
 }
 
 /**
- * Model resolution for ONE status summary. The router's default, each bare
- * catalogue lookup and each agent's configured default are read once and
- * reused for every session row: they depend only on the config, which is
- * fixed for the summary, while the per-row facts (the session's own model,
- * provider and override) are still read row by row. Without this a summary
+ * Model resolution for ONE status summary. The router's default and each bare
+ * catalogue lookup are read once and reused for every session row: they depend
+ * only on the config, which is fixed for the summary, while everything else
+ * (the agent's configured model, the session's own model, provider and
+ * override) is still read row by row. Without this a summary
  * ran the router once per recent row -- about a thousand times on a 10k-session
  * instance with no configured default, each one an accounts-store clone and a
  * curated-row walk, which held the event loop for 4-6 s every health refresh.
@@ -239,7 +233,6 @@ function createStatusModelResolver(cfg: PlayerOneConfig): {
 } {
   let routed: { value: ModelRef | undefined } | undefined;
   const bare = new Map<string, ModelRef | null>();
-  const configured = new Map<string, { provider: string; model: string } | undefined>();
   const lookups: StatusModelLookups = {
     routedDefault: () => {
       routed ??= { value: resolveConfiguredModelRef({ cfg }) };
@@ -252,16 +245,9 @@ function createStatusModelResolver(cfg: PlayerOneConfig): {
       return bare.get(trimmed) ?? null;
     },
   };
-  const resolveConfigured = (agentId: string | undefined) => {
-    const key = agentId ?? "";
-    if (!configured.has(key)) {
-      configured.set(key, resolveConfiguredStatusModelRef({ cfg, agentId, lookups }));
-    }
-    return configured.get(key);
-  };
   return {
     routedDefault: lookups.routedDefault,
-    resolveSessionModelRef: (entry, agentId) => resolveSessionModelRefWith(lookups, resolveConfigured, entry, agentId),
+    resolveSessionModelRef: (entry, agentId) => resolveSessionModelRefWith(cfg, lookups, entry, agentId),
   };
 }
 
