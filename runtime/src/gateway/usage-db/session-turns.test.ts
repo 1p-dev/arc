@@ -221,6 +221,23 @@ describe("recordSessionTurn with a router trace", () => {
     expect(turnRollups()).toMatchObject([{ calls: 1, inputTokens: 100, costUsd: 0.02 }]);
   });
 
+  it("records which router the trace belongs to, from the message's provider (full-integration S6)", () => {
+    recordSessionTurn({
+      sessionKey: "agent:main:main",
+      messageId: "msg-routed-2",
+      message: assistantMessage({ routerTrace: trace, provider: "CLIProxy-2" }),
+    });
+    recordSessionTurn({ sessionKey: "agent:main:main", messageId: "msg-plain-2", message: assistantMessage({ provider: "cliproxy" }) });
+    const rows = getUsageDb()
+      .prepare("SELECT event_key, router_provider FROM usage_events ORDER BY id")
+      .all() as Array<{ event_key: string; router_provider: string | null }>;
+    // Lower-cased; and a turn without a trace records no router.
+    expect(rows).toEqual([
+      { event_key: "turn:msg-routed-2", router_provider: "cliproxy-2" },
+      { event_key: "turn:msg-plain-2", router_provider: null },
+    ]);
+  });
+
   it("leaves both null on a turn without one", () => {
     recordSessionTurn({ sessionKey: "agent:main:main", messageId: "msg-plain", message: assistantMessage() });
     expect(traceColumns()).toEqual([{ event_key: "turn:msg-plain", router_auth_index: null, router_request_id: null }]);

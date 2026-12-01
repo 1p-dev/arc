@@ -50,7 +50,12 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function turn(ref: string | undefined, at: number, input: number, opts: { key: string; outcome?: "ok" | "error" }) {
+function turn(
+  ref: string | undefined,
+  at: number,
+  input: number,
+  opts: { key: string; outcome?: "ok" | "error"; router?: string },
+) {
   recordUsageEvent({
     source: "session-turn",
     subjectId: "main",
@@ -58,7 +63,7 @@ function turn(ref: string | undefined, at: number, input: number, opts: { key: s
     tokens: { input, output: 10, cacheRead: 5, cacheWrite: 1, costUsd: 0.5 },
     eventKey: `turn:${opts.key}`,
     ...(opts.outcome ? { outcome: opts.outcome } : {}),
-    ...(ref ? { routerTrace: { authIndex: ref, requestId: `req-${opts.key}` } } : {}),
+    ...(ref ? { routerTrace: { authIndex: ref, requestId: `req-${opts.key}` }, routerProvider: opts.router ?? "cliproxy" } : {}),
     now: at,
   });
 }
@@ -71,6 +76,8 @@ describe("readRouterAccounts", () => {
     turn("8640a1b2c3d4e5f6", NOW - 31 * DAY_MS, 1_000, { key: "old" });
     turn("8640a1b2c3d4e5f6", NOW - DAY_MS, 1_000, { key: "failed", outcome: "error" });
     turn("ffffffffffffffff", NOW - DAY_MS, 1_000, { key: "elsewhere" });
+    // The same auth index behind another router laid out alike (full-integration S6): not this router's.
+    turn("8640a1b2c3d4e5f6", NOW - DAY_MS, 1_000, { key: "other-router", router: "cliproxy-2" });
     turn(undefined, NOW - DAY_MS, 1_000, { key: "direct" });
 
     const view = readRouterAccounts("cliproxy", { getUpstreams: () => UPSTREAMS, now: () => NOW });

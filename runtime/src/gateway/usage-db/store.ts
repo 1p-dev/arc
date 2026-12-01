@@ -439,12 +439,15 @@ export type RouterAccountUsage = {
  * `USAGE_EVENT_RETENTION_DAYS` are pruned, and no rollup keeps the account.
  */
 export function readRouterAccountUsage(params: {
+  /** The router connection (provider id) the accounts are behind: an auth index is only unique within one router. */
+  provider: string;
   refs: readonly string[];
   sinceMs: number;
 }): Map<string, RouterAccountUsage> {
+  const provider = params.provider.trim().toLowerCase();
   const refs = [...new Set(params.refs.map((ref) => ref.trim()).filter((ref) => ref.length > 0))];
   const out = new Map<string, RouterAccountUsage>();
-  if (refs.length === 0) {
+  if (refs.length === 0 || !provider) {
     return out;
   }
   const rows = getUsageDb()
@@ -455,10 +458,10 @@ export function readRouterAccountUsage(params: {
               SUM(cost_usd) AS cost
          FROM usage_events
         WHERE router_auth_index IN (${refs.map(() => "?").join(", ")})
-          AND ts >= ? AND outcome = 'ok'
+          AND router_provider = ? AND ts >= ? AND outcome = 'ok'
         GROUP BY router_auth_index`,
     )
-    .all(...refs, params.sinceMs) as Array<Record<string, unknown>>;
+    .all(...refs, provider, params.sinceMs) as Array<Record<string, unknown>>;
   for (const row of rows) {
     const input = Number(row.input ?? 0);
     const output = Number(row.output ?? 0);

@@ -56,6 +56,7 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
   let usage = new Map<string, RouterAccountUsage>();
   try {
     usage = (deps.readUsage ?? readRouterAccountUsage)({
+      provider,
       refs,
       sinceMs: now - USAGE_EVENT_RETENTION_DAYS * DAY_MS,
     });
