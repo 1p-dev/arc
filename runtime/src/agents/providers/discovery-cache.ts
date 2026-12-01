@@ -12,11 +12,12 @@ import {
 } from "../models-config.providers.discovery.js";
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
-import { isCuratedKnownProvider } from "./known-providers.js";
+import { isDiscoverableProvider } from "./discoverable-routers.js";
 import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
 import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
 import type { RouterClaudeListedName } from "./router-model-names.js";
 import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
+import { retainDiscoveredModelIds } from "./router-feature-carry.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
@@ -353,9 +354,7 @@ export async function resolveProviderApiKeyFromAuthStore(providerId: string): Pr
  */
 function discoverableProviders(): ProviderRecord[] {
   try {
-    return readProviders().filter(
-      (p) => p.discovery && p.enabled && Boolean(p.baseUrl) && !isCuratedKnownProvider(p.id),
-    );
+    return readProviders().filter(isDiscoverableProvider);
   } catch {
     return [];
   }
@@ -494,6 +493,8 @@ export function refreshProviderDiscovery(opts?: {
           cliproxy && discovered.rawModels ? dropRouterPrefixedCopies(discovered.rawModels) : discovered.rawModels;
         if (models.length > 0) {
           cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: stamp });
+          // A model the router stopped listing loses its recorded row now, not at the next registry pass (P1-4).
+          retainDiscoveredModelIds(rec.id, [...models, ...(rawModels ?? [])].map((model) => model.id));
           backoff.delete(rec.id);
           changed = true;
           if (isCliProxyRecord(rec)) {
