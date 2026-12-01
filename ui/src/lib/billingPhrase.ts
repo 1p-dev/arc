@@ -76,3 +76,16 @@ export function billingCostLabel(value: unknown): string | undefined {
   const phrase = billingPhraseFromWire(value);
   return phrase && billingCanCost(phrase) ? BILLING_LABELS[phrase] : undefined;
 }
+
+/**
+ * The billing phrase of the chat's own account for `provider` (chat.activity `accountBilling`: the account the next
+ * turn runs on first, then the one the last turn ran on), or undefined when the chat names none for that provider.
+ */
+export function servedAccountBilling(
+  provider: string | null | undefined,
+  rows: readonly { provider: string; billing: string }[] | null | undefined,
+): string | undefined {
+  const target = provider?.trim().toLowerCase();
+  if (!target || !rows) return undefined;
+  return rows.find((row) => row.provider.trim().toLowerCase() === target)?.billing;
+}

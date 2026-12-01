@@ -481,6 +481,8 @@ export interface UseChatSyncResult {
   /** Transient fallback in effect: the selected model could not answer and
    *  runs are landing on `active`. Null when selection and runtime agree. */
   sessionModelFallback: SessionModelFallback | null;
+  /** How the chat's own accounts bill, per provider (chat.activity); empty when not known. */
+  sessionAccountBilling: SessionAccountBilling[];
   /** True when older history exists before the oldest currently-loaded message. */
   hasMoreOlder: boolean;
   /** Fetch and prepend the next older page via chat.history.page. Resolves to
@@ -580,6 +582,35 @@ const SETTINGS_REREAD_DELAY_MS = 1000;
 
 /** "Selected X, running on Y" — the runtime's transient-fallback notice state
  *  (chat.activity `modelFallback`). Both refs are "provider/model" strings. */
+/** How one of the chat's own accounts bills, for its provider (chat.activity `accountBilling`): the account its next
+ *  turn runs on, then the one its last turn ran on. The chip's "Pay per use" note reads the row for the provider of the
+ *  model it shows, so a turn that moved from a plan sign-in onto the same provider's key says so (T-cbf778d4a8f4). */
+export interface SessionAccountBilling {
+  provider: string;
+  billing: string;
+}
+
+const NO_ACCOUNT_BILLING: SessionAccountBilling[] = [];
+
+/** The accounts' billing rows off a chat.activity payload; malformed rows are dropped. */
+export function normalizeAccountBilling(value: unknown): SessionAccountBilling[] {
+  if (!Array.isArray(value)) return NO_ACCOUNT_BILLING;
+  const rows = value.flatMap((row): SessionAccountBilling[] => {
+    const r = row && typeof row === "object" ? (row as Record<string, unknown>) : null;
+    return r && typeof r.provider === "string" && r.provider && typeof r.billing === "string" && r.billing
+      ? [{ provider: r.provider, billing: r.billing }]
+      : [];
+  });
+  return rows.length > 0 ? rows : NO_ACCOUNT_BILLING;
+}
+
+function sameAccountBilling(left: SessionAccountBilling[], right: SessionAccountBilling[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((row, i) => row.provider === right[i]?.provider && row.billing === right[i]?.billing)
+  );
+}
+
 export interface SessionModelFallback {
   selected: string;
   active: string;
@@ -647,6 +678,8 @@ interface FetchHistoryResult {
   a2aRepliesAllowedUntil: number | null;
   /** Transient fallback notice ("selected X, running on Y"); null when none. */
   modelFallback: SessionModelFallback | null;
+  /** How the chat's own accounts bill, per provider; empty when the read carried none. */
+  accountBilling: SessionAccountBilling[];
   /** Server-side marker that the current turn is between tools_load and its automatic follow-up. */
   autoContinuationPending: AutoContinuationPendingInfo | null;
   /** Runtime-owned summary of the current user-visible session state. */
@@ -1191,6 +1224,7 @@ type ChatActivityPayload = {
   fastMode?: boolean;
   a2aRepliesAllowedUntil?: unknown;
   modelFallback?: unknown;
+  accountBilling?: unknown;
   autoContinuationPending?: unknown;
   sessionActivity?: unknown;
   activity?: unknown;
@@ -1212,6 +1246,7 @@ export interface SessionSettingsSnapshot {
   routeThinking: Record<string, string> | null;
   fastMode: boolean | null;
   modelFallback: SessionModelFallback | null;
+  accountBilling: SessionAccountBilling[];
 }
 
 export function sessionSettingsFromActivity(payload: unknown): SessionSettingsSnapshot {
@@ -1231,6 +1266,7 @@ export function sessionSettingsFromActivity(payload: unknown): SessionSettingsSn
     routeThinking: normalizeRouteThinking(act?.routeThinking),
     fastMode: typeof act?.fastMode === "boolean" ? act.fastMode : null,
     modelFallback: normalizeModelFallback(act?.modelFallback),
+    accountBilling: normalizeAccountBilling(act?.accountBilling),
   };
 }
 
@@ -1279,6 +1315,7 @@ function historyResultFromPage(
     routeThinking,
     fastMode,
     modelFallback,
+    accountBilling,
   } = sessionSettingsFromActivity(act);
   const a2aRepliesAllowedUntil = readA2aRepliesAllowedUntil(act?.a2aRepliesAllowedUntil);
   const autoContinuationPending = normalizeAutoContinuationPending(act?.autoContinuationPending);
@@ -1300,6 +1337,7 @@ function historyResultFromPage(
     fastMode,
     a2aRepliesAllowedUntil,
     modelFallback,
+    accountBilling,
     autoContinuationPending,
     sessionActivity,
     ...(act ? {} : { settingsUnknown: true as const }),
@@ -1386,6 +1424,7 @@ async function fetchOpenedHistory(
       fastMode: null,
       a2aRepliesAllowedUntil: null,
       modelFallback: null,
+      accountBilling: NO_ACCOUNT_BILLING,
       autoContinuationPending: null,
       sessionActivity: null,
     };
@@ -1460,6 +1499,7 @@ async function fetchHistoryLegacy(
       fastMode: null,
       a2aRepliesAllowedUntil: null,
       modelFallback: null,
+      accountBilling: NO_ACCOUNT_BILLING,
       autoContinuationPending: null,
       sessionActivity: null,
     };
@@ -1532,6 +1572,7 @@ async function fetchHistoryLegacy(
     ),
     // Legacy chat.history predates the fallback notice field.
     modelFallback: null,
+    accountBilling: NO_ACCOUNT_BILLING,
     autoContinuationPending,
     sessionActivity,
   };
@@ -3063,6 +3104,7 @@ export function useChatSync(
   // the refresh itself (wired once it exists).
   const sessionModelFallbackRef = useRef<SessionModelFallback | null>(null);
   sessionModelFallbackRef.current = sessionModelFallback;
+  const [sessionAccountBilling, setSessionAccountBilling] = useState<SessionAccountBilling[]>(NO_ACCOUNT_BILLING);
   const lastFallbackRunIdRef = useRef<string | null>(null);
   const refreshSessionSettingsRef = useRef<
     ((key: string, options?: SessionSettingsRefreshOptions) => Promise<void>) | null
@@ -3848,6 +3890,7 @@ export function useChatSync(
     entryWindowFlightsRef.current.clear();
     entryWindowRequestSequenceRef.current += 1;
     setSessionModelFallback(null);
+    setSessionAccountBilling(NO_ACCOUNT_BILLING);
     pushedTranscriptMessagesRef.current.clear();
     liveToolFramesRef.current.clear();
     pushedTranscriptVersionRef.current = 0;
@@ -4127,6 +4170,7 @@ export function useChatSync(
         setSessionFastMode(result.fastMode);
         setA2aRepliesAllowedUntil(result.a2aRepliesAllowedUntil);
         setSessionModelFallback(result.modelFallback);
+        setSessionAccountBilling((current) => sameAccountBilling(current, result.accountBilling) ? current : result.accountBilling);
       }
       if (settingsCurrent && result.settingsUnknown) {
         // Read them once more shortly, so the picker shows the server's value
@@ -5990,6 +6034,9 @@ export function useChatSync(
       setSessionThinkingLevelSource(settings.thinkingLevelSource);
       setSessionRouteThinking(settings.routeThinking);
       setSessionFastMode(settings.fastMode);
+      setSessionAccountBilling((current) =>
+        sameAccountBilling(current, settings.accountBilling) ? current : settings.accountBilling,
+      );
       const replaceFallback = replaceFallbackOnReadRef.current;
       replaceFallbackOnReadRef.current = false;
       if (replaceFallback || settings.modelFallback) {
@@ -8480,6 +8527,7 @@ export function useChatSync(
     sessionFastMode,
     a2aRepliesAllowedUntil,
     sessionModelFallback,
+    sessionAccountBilling,
     hasMoreOlder,
     loadOlder,
     loadEntryWindow,

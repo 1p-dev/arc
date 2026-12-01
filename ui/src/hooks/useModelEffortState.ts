@@ -22,7 +22,7 @@ import {
   triggerEffortText,
   type EffortShape,
 } from "@/lib/effort";
-import { billingCostLabel } from "@/lib/billingPhrase";
+import { billingCostLabel, servedAccountBilling } from "@/lib/billingPhrase";
 
 /**
  * Everything the composer's model and effort picker shows about the chat's
@@ -451,7 +451,10 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     fast: ctx.activeFast === true && spec?.toggles?.fast === true,
     pendingApply: ctx.pendingApply,
     fallback,
-    ...servedBillingField(fallback ? fallbackLookup.model : lookup.model),
+    ...servedBillingField(
+      fallback ? fallbackLookup.model : lookup.model,
+      servedAccountBilling(fallback ? fbProvider : provider, ctx.accountBilling),
+    ),
     routeLevelFor,
     levelOn,
     pickModel,
@@ -471,7 +474,16 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
   };
 }
 
-function servedBillingField(model: { billing?: unknown } | null | undefined): { servedBilling?: string } {
-  const servedBilling = billingCostLabel(model?.billing);
+/**
+ * The chip's note: how the account serving the chat bills when the chat names one for the model's provider
+ * (chat.activity `accountBilling`), else how the model bills on its provider (`models.get`). A provider with a plan
+ * sign-in and a key reads as in-plan on its own, so a turn that moved onto the key is told by its account
+ * (T-cbf778d4a8f4).
+ */
+function servedBillingField(
+  model: { billing?: unknown } | null | undefined,
+  accountBilling: string | undefined,
+): { servedBilling?: string } {
+  const servedBilling = billingCostLabel(accountBilling ?? model?.billing);
   return servedBilling ? { servedBilling } : {};
 }
