@@ -34,12 +34,15 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+import { toast } from "sonner";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
-import { RouterPanelSection } from "@/components/provider-detail/RouterPanelSection";
+import { RouterPanelSection, namingToast } from "@/components/provider-detail/RouterPanelSection";
 
 beforeEach(() => {
   h.request.mockReset();
   h.captureVaultMaterial.mockReset();
+  vi.mocked(toast.success).mockReset();
+  vi.mocked(toast.error).mockReset();
 });
 
 afterEach(() => {
@@ -429,40 +432,158 @@ describe("RouterPanelSection: links that are not the router's own page", () => {
   });
 });
 
-describe("RouterPanelSection: automatic naming removes manual Name accounts UI", () => {
-  it("renders no Not named yet list and no Name accounts button even if status includes unnamed accounts", async () => {
+describe("RouterPanelSection: one-time automatic naming prompt (option a)", () => {
+  const baseStatus = {
+    instanceId: "cliproxy",
+    supported: true,
+    enabled: true,
+    hasBaseUrl: true,
+    routerOriginConfigured: false,
+    managementKeyLinked: true,
+    defaultPinnedSha256: [],
+    ready: false,
+  };
+
+  it.each([undefined, false])(
+    "renders no naming prompt when needsAutoNamingConsent is %s (even if status includes legacy unnamed accounts)",
+    async (needsAutoNamingConsent) => {
+      h.request.mockResolvedValue({
+        ok: true,
+        payload: {
+          ...baseStatus,
+          ...(needsAutoNamingConsent !== undefined ? { needsAutoNamingConsent } : {}),
+          accounts: {
+            usageDays: 30,
+            upstreams: [
+              {
+                id: "claude",
+                company: "Anthropic",
+                kind: "sign-in",
+                label: "Claude",
+                source: "management",
+                modelCount: 3,
+                accounts: [{ ref: "1", label: "label-a1", status: "active", nameState: "unnamed" }],
+              },
+            ],
+          },
+        },
+      });
+      const { container } = render(<RouterPanelSection instanceId="cliproxy" />);
+      await screen.findByText(/Router management panel/i);
+      expect(screen.queryByText("Not named yet")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Name accounts" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Enable automatic naming" })).not.toBeInTheDocument();
+      expect(container.querySelector("[data-router-unnamed-accounts]")).toBeNull();
+      expect(container.querySelector("[data-router-auto-naming-consent]")).toBeNull();
+    },
+  );
+
+  it("hides the one-time prompt when the management key is unlinked or locked even if needsAutoNamingConsent is true", async () => {
     h.request.mockResolvedValue({
       ok: true,
       payload: {
-        instanceId: "cliproxy",
-        supported: true,
-        enabled: true,
-        hasBaseUrl: true,
-        routerOriginConfigured: false,
+        ...baseStatus,
         managementKeyLinked: true,
-        defaultPinnedSha256: [],
-        ready: false,
-        accounts: {
-          usageDays: 30,
-          upstreams: [
-            {
-              id: "claude",
-              company: "Anthropic",
-              kind: "sign-in",
-              label: "Claude",
-              source: "management",
-              modelCount: 3,
-              accounts: [{ ref: "1", label: "label-a1", status: "active", nameState: "unnamed" }],
-            },
-          ],
-        },
+        reason: "vault_unavailable",
+        reasonDetail: "Vault is locked.",
+        needsAutoNamingConsent: true,
       },
     });
     const { container } = render(<RouterPanelSection instanceId="cliproxy" />);
     await screen.findByText(/Router management panel/i);
+    expect(container.querySelector("[data-router-auto-naming-consent]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Enable automatic naming" })).not.toBeInTheDocument();
+  });
+
+  it("shows a single one-time Enable automatic naming button when needsAutoNamingConsent is true, writes nothing before confirm, and disappears after confirm", async () => {
+    const initial = { ...baseStatus, needsAutoNamingConsent: true };
+    const afterConsent = { ...baseStatus, needsAutoNamingConsent: false };
+    h.request
+      .mockResolvedValueOnce({ ok: true, payload: initial })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          naming: {
+            ok: true,
+            named: [
+              { ref: "idx-claude-1", prefix: "a1" },
+              { ref: "idx-codex-1", prefix: "a2" },
+            ],
+            unverified: [],
+            skipped: [],
+            unknown: [],
+          },
+          status: afterConsent,
+        },
+      });
+
+    render(<RouterPanelSection instanceId="cliproxy" />);
+
+    const trigger = await screen.findByRole("button", { name: "Enable automatic naming" });
     expect(screen.queryByText("Not named yet")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Name accounts" })).not.toBeInTheDocument();
-    expect(container.querySelector("[data-router-unnamed-accounts]")).toBeNull();
+
+    // Opening the confirm dialog writes nothing yet; Cancel leaves state untouched.
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.querySelector("[data-router-auto-naming-shared]")).toHaveTextContent(/Other apps that use this router/i);
+    expect(h.request).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(h.request).toHaveBeenCalledTimes(1);
+
+    // Re-open and confirm -> calls routers.panel.nameAccounts once, toasts, and hides the one-time prompt.
+    fireEvent.click(screen.getByRole("button", { name: "Enable automatic naming" }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    const confirmButton = Array.from(confirmDialog.querySelectorAll("button")).find(
+      (b) => b.textContent === "Enable automatic naming",
+    );
+    expect(confirmButton).toBeDefined();
+    fireEvent.click(confirmButton!);
+
+    await waitFor(() =>
+      expect(h.request).toHaveBeenCalledWith("routers.panel.nameAccounts", { instanceId: "cliproxy" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Enable automatic naming" })).not.toBeInTheDocument(),
+    );
+    expect(toast.success).toHaveBeenCalledWith(
+      "Named 2 accounts: a1, a2. Each starts switched off for every use.",
+    );
+  });
+
+  it("surfaces an error and keeps the button available if enabling automatic naming fails", async () => {
+    const initial = { ...baseStatus, needsAutoNamingConsent: true };
+    h.request
+      .mockResolvedValueOnce({ ok: true, payload: initial })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          naming: { ok: false, code: "read_failed", message: "cliproxy's accounts could not be read." },
+          status: initial,
+        },
+      });
+
+    render(<RouterPanelSection instanceId="cliproxy" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enable automatic naming" }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    const confirmButton = Array.from(confirmDialog.querySelectorAll("button")).find(
+      (b) => b.textContent === "Enable automatic naming",
+    );
+    fireEvent.click(confirmButton!);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("cliproxy's accounts could not be read.");
+    expect(screen.getByRole("button", { name: "Enable automatic naming" })).toBeInTheDocument();
+  });
+
+  it("formats namingToast for single, empty, and error outcomes", () => {
+    expect(namingToast({ ok: true, named: [{ ref: "r1", prefix: "a1" }] })).toBe(
+      "Named 1 account: a1. Each starts switched off for every use.",
+    );
+    expect(namingToast({ ok: true, named: [], unverified: [] })).toBe(
+      "Automatic naming enabled. No account needed a name.",
+    );
+    expect(namingToast({ ok: false, message: "Router refused key." })).toBe("Router refused key.");
   });
 });
 

@@ -48,6 +48,11 @@ export interface RouterPanelStatus {
   reasonDetail?: string;
   /** Links to the router's own Management Center and its priority list, built server-side from the stored address. */
   links?: RouterManagementLinks;
+  /**
+   * True only when a pre-existing router has a linked management key, unnamed accounts, and neither saved nor carried
+   * automatic-naming consent (option a). Absent or false on consented routers (including mai).
+   */
+  needsAutoNamingConsent?: boolean;
 }
 
 export interface RouterManagementLinks {
@@ -150,4 +155,31 @@ export async function mintRouterPanelSignin(
     throw new Error("Gateway returned an invalid router sign-in URL.");
   }
   return result;
+}
+
+/**
+ * What a naming run did (runtime `RouterNamingResult`), flat: ui/ has strictNullChecks off, so a union on `ok` would
+ * not narrow. With `ok`, the name lists; without, `code` and `message`.
+ */
+export type RouterNamingResult = {
+  ok: boolean;
+  named?: Array<{ ref: string; prefix: string }>;
+  unverified?: Array<{ ref: string; prefix: string }>;
+  skipped?: Array<{ ref: string; reason: string }>;
+  unknown?: string[];
+  code?: string;
+  message?: string;
+  leftNamed?: Array<{ ref: string; prefix: string }>;
+};
+
+/** Enables automatic naming and names unnamed accounts behind a pre-existing router after operator confirmation. */
+export async function nameRouterPanelAccounts(
+  gateway: RouterPanelGateway,
+  instanceId: string,
+): Promise<{ naming: RouterNamingResult; status: RouterPanelStatus }> {
+  return requestOrThrow<{ naming: RouterNamingResult; status: RouterPanelStatus }>(
+    gateway,
+    "routers.panel.nameAccounts",
+    { instanceId },
+  );
 }
