@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { JournalStatus, JournalWait, JournalWaitKind } from "./fields.js";
+import { JOURNAL_SCALES, type JournalStatus, type JournalWait, type JournalWaitKind } from "./fields.js";
 import { createTaskLatestReader } from "./task-status.js";
 
 /**
@@ -160,10 +160,14 @@ export function readOpenWaitByEntryId(db: DatabaseSync, entryId: number): OpenWa
   return latestOf(candidate.taskId, candidate.project)?.id === candidate.entryId ? candidate : null;
 }
 
+const TASK_END_SCALES = JOURNAL_SCALES.slice(JOURNAL_SCALES.indexOf("task"));
+
 /**
- * The status of the non-runtime entry immediately preceding `beforeId` for
- * `(taskId, project)`, or null when `beforeId` is the task's first entry.
- * Uses `idx_journal_entries_task` so a write can tell whether it changed status.
+ * The status of the non-runtime entry at task scale or above immediately
+ * preceding `beforeId` for `(taskId, project)`, or null when none exists.
+ * Ignores `step` rows (whose completion is progress within a task, matching
+ * `task-status.ts`) so a preceding `step` completion cannot mask a real task
+ * completion. Uses `idx_journal_entries_task`.
  */
 export function previousTaskStatusBefore(
   db: DatabaseSync,
@@ -174,10 +178,11 @@ export function previousTaskStatusBefore(
       `SELECT status
          FROM journal_entries INDEXED BY idx_journal_entries_task
         WHERE task_id = ? AND project IS ? AND runtime = 0 AND id < ?
+          AND scale IN (${TASK_END_SCALES.map(() => "?").join(", ")})
         ORDER BY id DESC
         LIMIT 1`,
     )
-    .get(params.taskId, params.project, params.beforeId) as { status: string } | undefined;
+    .get(params.taskId, params.project, params.beforeId, ...TASK_END_SCALES) as { status: string } | undefined;
   // The table's CHECK constrains `status` to the six JournalStatus values.
   return (row?.status as JournalStatus | undefined) ?? null;
 }
