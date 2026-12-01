@@ -60,8 +60,6 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
   run("plugin-manifest-registry", clearPluginManifestRegistryCache);
   run("model-pricing", clearGatewayModelPricingCache);
   run("image-model-discovery", clearImageModelDiscoveryCache);
-  // Router rows recorded by the last discovery pass, for routing: a router no longer discoverable keeps none (#758).
-  run("discovered-router-rows", pruneDiscoveredRowsToLiveRouters);
   // Not a cache: the providers store's fail-open latch (#561). One failed open
   // -- a lock held for a second, a disk that recovered -- otherwise served
   // provider data from 1p.json for the life of the process, because
@@ -77,6 +75,9 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
     // else would fill it before the next restart.
     seedProvidersStoreAfterRecovery();
   });
+  // Router rows recorded by the last discovery pass, for routing: a router no longer discoverable keeps none (#758).
+  // After the store's latch is reset above, so it reads the store and not a latched-off view.
+  run("discovered-router-rows", pruneDiscoveredRowsToLiveRouters);
 
   // The model/provider lists the UI pickers read just changed -- tell connected
   // clients to refetch without a page reload. Covers the models.flushCaches RPC +

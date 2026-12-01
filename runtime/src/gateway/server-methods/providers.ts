@@ -28,6 +28,7 @@ import { discoverProviderModels } from "../../agents/providers/discover.js";
 import { pruneDiscoveredRowsToLiveRouters } from "../../agents/providers/discoverable-routers.js";
 import {
   clearProviderDiscoveryBackoff,
+  forgetProviderDiscovery,
   refreshProviderDiscovery,
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";
@@ -40,7 +41,6 @@ import {
   knownProvidersWithoutPlugin,
 } from "../../agents/providers/known-providers.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
-import { clearDiscoveredModelMetadata } from "../../agents/providers/router-feature-carry.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import {
@@ -763,7 +763,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // Rows recorded from another endpoint are not this one's, and a router taken off discovery or switched off
       // keeps none: routing must not offer them before the next discovery pass (#758 review P1-4).
       if (existing && change.endpointOrTypeChanged) {
-        clearDiscoveredModelMetadata(parsed.value.id);
+        forgetProviderDiscovery(parsed.value.id);
       }
       pruneDiscoveredRowsToLiveRouters();
       // P2-3 (A-1129-01): when a non-operator changes a connection's endpoint or
@@ -845,7 +845,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // succeeded. Otherwise the UI reports a disconnect while the credential
       // remains live and can reappear after a restart.
       deleteProvider(id);
-      clearDiscoveredModelMetadata(id);
+      forgetProviderDiscovery(id);
       forgetRouterPanelSessions(id);
       const removedProfiles = authRemoval.removedProfiles;
       // A router's derived accounts share the connection's key and own no Vault item: their labels name none.
@@ -1419,6 +1419,11 @@ export const providersHandlers: GatewayRequestHandlers = {
           forgetRouterPanelSessions(providerId);
         }
       }
+      // As providers.set: the old endpoint's list and rows go, and a router switched off or off discovery keeps none.
+      if (existing && change.endpointOrTypeChanged) {
+        forgetProviderDiscovery(parsed.value.id);
+      }
+      pruneDiscoveredRowsToLiveRouters();
       if (discovery) {
         // A connect writes the credential, which is exactly the event a refused
         // key was backed off waiting for. Clear the back-off so the new key is
