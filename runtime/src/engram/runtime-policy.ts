@@ -57,6 +57,10 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // to name what the session waits on or close the task, or, for a manager, to
   // nudge the session below.
   "open-wait",
+  // A named wait's subject ended or arrived (`gateway/wait-wakes.ts`,
+  // `gateway/journal-wait-wake.ts`): the turn exists to carry on with the work
+  // that waited for it.
+  "wait-ended",
   "browser-handback",
   "browser-control-request",
   "connection-status",

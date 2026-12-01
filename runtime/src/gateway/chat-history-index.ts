@@ -2702,6 +2702,7 @@ const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "run-result",
   "harness-work-lost",
   "open-wait",
+  "wait-ended",
   "job-completion",
   "job-cancelled",
   "job-cancelled-stop",
