@@ -14,7 +14,9 @@
  * - `ok`: one account per plan that carries a key, `player-one-provider:plan-<id>` (`canon/player-one-plans.ts`),
  *   its key an operator-managed Vault item granted only to `provider:player-one-provider`; a rotated key replaces
  *   the item's material in place; a plan no longer listed loses its account and item. A plan the operator removed
- *   is not added back (`removedPlanIds`): the card offers it again.
+ *   is not added back (`removedPlanIds`): the card offers it again. While an own chat account is routable for chat
+ *   (`hasRoutableOwnChatAccount`), no plan account is ADDED (plans already held are kept in step); the plans are still
+ *   listed as available, and only the plan a check names in `usePlanId` ("Use this plan") is added.
  * - `none`: every plan account goes.
  * - `unreachable`: nothing changes (a trial survives a platform outage).
  * Every outcome, `unreachable` included, writes the marker `meta.planCheck = {at, outcome, ...}` on the
@@ -51,6 +53,7 @@ import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profile
 import type { AuthProfileCredential } from "../auth-profiles/types.js";
 import { emitCatalogChanged } from "./events.js";
 import { getKnownProvider } from "./known-providers.js";
+import { hasRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
 import {
   parsePendingPlanEvents,
   PLAYER_ONE_PLAN_NOTIFY_TIMEOUT_MS,
@@ -84,8 +87,17 @@ const managementContext: VaultAuthorizationContext = {
 export type PlayerOnePlanOutcome = "ok" | "none" | "unreachable";
 export type PlayerOnePlanTrigger = "nudge" | "claim" | "request" | "provider-refusal";
 
-/** What a check was asked with: why, and for a platform nudge its id and revision. */
-export type PlayerOnePlanCheckInput = { trigger: PlayerOnePlanTrigger; revision?: number; nudgeId?: string };
+/**
+ * What a check was asked with: why, and for a platform nudge its id and revision. `usePlanId` is the plan the operator
+ * asked for ("Use this plan"): it is added even while an own chat account is routable, which keeps every other
+ * listed plan out (see the module comment).
+ */
+export type PlayerOnePlanCheckInput = {
+  trigger: PlayerOnePlanTrigger;
+  revision?: number;
+  nudgeId?: string;
+  usePlanId?: string;
+};
 
 /** The marker on the `player-one-provider` row: present means a start never checks again. */
 export type PlayerOnePlanCheckMarker = {
@@ -119,7 +131,10 @@ export type PlayerOnePlanCheckResult =
   | { status: "no-source" }
   | {
       status: PlayerOnePlanOutcome;
-      plans: Array<PlayerOnePlanSummary & { profileId: string; account: "connected" | "removed" | "no-key" }>;
+      /** `available`: listed with a key but not added, because an own chat account is routable. */
+      plans: Array<
+        PlayerOnePlanSummary & { profileId: string; account: "connected" | "removed" | "no-key" | "available" }
+      >;
       plansUrl?: string;
       added: string[];
       removed: string[];
@@ -525,6 +540,11 @@ export async function runPlayerOnePlanCheck(
   if (!running) {
     return await startRun(input, overrides);
   }
+  if (input.usePlanId !== undefined) {
+    // "Use this plan" needs a check that saw its plan named: never one already under way without it.
+    await running.promise.catch(() => undefined);
+    return await runPlayerOnePlanCheck(input, overrides);
+  }
   const revision = input.revision;
   if (revision === undefined || revision <= (running.input.revision ?? -1)) {
     return await running.promise;
@@ -570,14 +590,21 @@ async function checkOnce(
   let summaries: PlayerOnePlanSummary[] = [];
   let plansUrl: string | undefined;
   let keyed = new Set<string>();
+  const available = new Set<string>();
 
   if (answer.status === "ok") {
+    // The operator's own AI for chat keeps new plan accounts out; "Use this plan" names the one it lets in.
+    const ownChat = hasRoutableOwnChatAccount(store);
     const service = await d.getVaultService();
     summaries = answer.plans.flatMap((plan) => summaryOf(plan as unknown as Record<string, unknown>));
     const listed = new Set(answer.plans.map((plan) => plan.id));
     for (const plan of answer.plans) {
       const key = text(plan.key);
       if (!key || key.length > MAX_KEY_LENGTH || removedPlanIds.has(plan.id)) {
+        continue;
+      }
+      if (ownChat && !heldPlanIds.includes(plan.id) && plan.id !== input.usePlanId) {
+        available.add(plan.id);
         continue;
       }
       let outcome: { created: boolean; rotated: boolean };
@@ -661,7 +688,13 @@ async function checkOnce(
     plans: summaries.map((plan) => ({
       ...plan,
       profileId: playerOnePlanProfileId(plan.id),
-      account: removedPlanIds.has(plan.id) ? "removed" : keyed.has(plan.id) ? "connected" : "no-key",
+      account: removedPlanIds.has(plan.id)
+        ? "removed"
+        : keyed.has(plan.id)
+          ? "connected"
+          : available.has(plan.id)
+            ? "available"
+            : "no-key",
     })),
     ...(plansUrl ? { plansUrl } : {}),
     added,

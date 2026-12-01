@@ -11,7 +11,8 @@ import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles.js";
-import { isOwnChatAccount, removePlayerOnePlansForOwnAccount } from "./player-one-plans-own-account.js";
+import { removePlayerOnePlansForOwnAccount } from "./player-one-plans-own-account.js";
+import { hasRoutableOwnChatAccount, isOwnChatAccount, isRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
 import { readPlayerOnePlanMarker, runPlayerOnePlanCheck, type PlayerOnePlanDeps } from "./player-one-plans.js";
 import type { ProviderRecord } from "./store.js";
 
@@ -209,7 +210,7 @@ describe("own account connected: Player One AI removed", () => {
       ["google-antigravity:node-1", { type: "oauth", provider: "google-antigravity" } as never],
     ];
     for (const [profileId, credential] of cases) {
-      expect(await connect(profileId, credential)).toEqual({ status: "not-own-chat-account" });
+      expect(await connect(profileId, credential)).toEqual({ status: "not-routable-own-chat-account" });
     }
     expect(planProfiles()).toHaveLength(2);
     expect(await planItems()).toHaveLength(2);
@@ -230,6 +231,69 @@ describe("own account connected: Player One AI removed", () => {
     expect(isOwnChatAccount(s, "player-one-provider:plan-trial")).toBe(false);
     expect(isOwnChatAccount(s, "player-one-voice:default")).toBe(false);
     expect(isOwnChatAccount(s, "missing:default")).toBe(false);
+    expect(isRoutableOwnChatAccount(s, "openai:default")).toBe(true);
+    expect(hasRoutableOwnChatAccount(s)).toBe(true);
+    s.accountPlace = { "openai:default": "not_routable", "player-one-provider:default": "not_routable" };
+    expect(isOwnChatAccount(s, "openai:default")).toBe(true);
+    expect(isRoutableOwnChatAccount(s, "openai:default")).toBe(false);
+    expect(hasRoutableOwnChatAccount(s)).toBe(false);
+  });
+
+  it("removes nothing for a pay-per-use key whose chat use is held, and removes the plans once it is switched on", async () => {
+    await withPlans();
+    // As the last step of adding holds it: chat off until the operator confirms.
+    authStore.accountPlace = { "openai:default": "not_routable" };
+    expect(await connect("openai:default", keyAccount("openai"))).toEqual({
+      status: "not-routable-own-chat-account",
+    });
+    expect(planProfiles()).toHaveLength(2);
+    expect(notify).not.toHaveBeenCalled();
+
+    // The last step (or use_for, or the Used for switch) puts it in place for chat.
+    authStore.accountPlace = { "openai:default": "routable" };
+    expect(await removePlayerOnePlansForOwnAccount("openai:default", deps)).toMatchObject({
+      status: "removed",
+      planIds: ["pro", "trial"],
+    });
+    expect(planProfiles()).toEqual([]);
+    expect(await planItems()).toHaveLength(0);
+  });
+
+  it("while an own chat account is routable, a check lists new plans but adds none, except the one usePlanId names", async () => {
+    authStore.profiles["openai:default"] = keyAccount("openai");
+    const first = await runPlayerOnePlanCheck({ trigger: "nudge", revision: 1, nudgeId: "n1" }, deps);
+    expect(first).toMatchObject({
+      status: "ok",
+      added: [],
+      plans: [
+        { id: "trial", account: "available" },
+        { id: "pro", account: "available" },
+      ],
+    });
+    expect(planProfiles()).toEqual([]);
+    expect(await planItems()).toHaveLength(0);
+
+    // "Use this plan": only the plan named comes in.
+    const used = await runPlayerOnePlanCheck({ trigger: "request", usePlanId: "pro" }, deps);
+    expect(used).toMatchObject({
+      added: ["pro"],
+      plans: [
+        { id: "trial", account: "available" },
+        { id: "pro", account: "connected" },
+      ],
+    });
+    expect(planProfiles()).toEqual(["player-one-provider:plan-pro"]);
+
+    // A plan already held is kept in step by a later check, and still nothing new is added.
+    const again = await runPlayerOnePlanCheck({ trigger: "nudge", revision: 2, nudgeId: "n2" }, deps);
+    expect(again).toMatchObject({ added: [], removed: [] });
+    expect(planProfiles()).toEqual(["player-one-provider:plan-pro"]);
+
+    // With no own chat account routable, a nudge adds the rest.
+    authStore.accountPlace = { "openai:default": "not_routable" };
+    const after = await runPlayerOnePlanCheck({ trigger: "nudge", revision: 3, nudgeId: "n3" }, deps);
+    expect(after).toMatchObject({ added: ["trial"] });
+    expect(planProfiles().toSorted()).toEqual(["player-one-provider:plan-pro", "player-one-provider:plan-trial"]);
   });
 
   it("waits for a running check, so the check cannot add back what the removal took", async () => {
