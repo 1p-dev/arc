@@ -27,10 +27,10 @@ import { resetMcpRateLimitsForTests } from "./request-budget.js";
 
 const SESSION = "agent:claude:acp:33333333-3333-4333-8333-333333333333";
 
-/** The standalone 7-tool short list ceiling, in characters of the `tools` JSON (B2 option b: teammate_send at startup). */
-const SHORT_LIST_7_MAX_CHARS = 16_000;
-/** The live 8-tool short list ceiling (including `save_memory`), in characters of the `tools` JSON. */
-const SHORT_LIST_8_MAX_CHARS = 19_000;
+/** The standalone 7-tool short list ceiling, in characters of the `tools` JSON (13,217 on 1 Dec 2026 under B2 option b). */
+const SHORT_LIST_7_MAX_CHARS = 15_000;
+/** The live 8-tool short list ceiling (including `save_memory`), in characters of the `tools` JSON (16,274 on 1 Dec 2026). */
+const SHORT_LIST_8_MAX_CHARS = 18_000;
 
 const loaded = vi.hoisted(() => new Map<string, string[]>());
 
