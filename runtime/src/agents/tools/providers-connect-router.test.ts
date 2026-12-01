@@ -15,6 +15,7 @@ vi.mock("../confirm/record.js", () => ({
 
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
 const { executeConnectRouter } = await import("./providers-connect-router.js");
+const { verifyRouterConnectionThroughTurnPath } = await import("./providers-connect-router.verify.js");
 type ConnectRouterDeps = NonNullable<Parameters<typeof executeConnectRouter>[2]>;
 const { addRouterClientKey } = await import("../../gateway/router-panel/client-key.js");
 const { readRouterManagementKeySecret, validateRouterManagementKeyVaultItem } =
@@ -39,6 +40,7 @@ function harness(
   over: {
     record?: ProviderRecord;
     addOk?: boolean;
+    verifyOk?: boolean;
     connectThrows?: boolean;
     itemProject?: string;
     minted?: boolean;
@@ -111,6 +113,22 @@ function harness(
       };
       return { profileId: "cliproxy:default" };
     },
+    verifyLive: async (params: { provider: string; profileId: string; expectedRouterRoot: string }) => {
+      log.push(`verify ${params.provider} ${params.profileId} ${params.expectedRouterRoot}`);
+      return over.verifyOk === false
+        ? {
+            ok: false as const,
+            message: "the router refused the new client key on GET /v1/models (HTTP 401)",
+          }
+        : { ok: true as const };
+    },
+    rollbackConnect: async (params: { provider: string; profileId: string; hadExistingProvider: boolean }) => {
+      log.push(`rollback ${params.provider} ${params.profileId} ${params.hadExistingProvider}`);
+      if (!params.hadExistingProvider) {
+        row = undefined;
+      }
+      return undefined;
+    },
     link: (params: { vaultItemId: string; by: string }) => {
       log.push(`link ${params.vaultItemId} ${params.by}`);
       if (over.linkThrows) {
@@ -174,7 +192,13 @@ describe("providers connect_router", () => {
     expect(String(done.note)).toContain("Named 1 account behind the router (a1)");
     expect(String(done.note)).toContain("1 account were left as they are");
     expect(done).toMatchObject({ status: "ok", profile: "cliproxy:default", baseUrl: ENDPOINT });
-    expect(log).toEqual(["store", "add https://router.example.test true mgmt-1", "connect", "link mgmt-1 agent:main"]);
+    expect(log).toEqual([
+      "store",
+      "add https://router.example.test true mgmt-1",
+      "connect",
+      "verify cliproxy cliproxy:default https://router.example.test",
+      "link mgmt-1 agent:main",
+    ]);
     expect(stores).toEqual([
       { provider: "cliproxy", label: "default", value: FAKE_CLIENT, boundEndpoint: ENDPOINT, projectId: "project-a" },
     ]);
@@ -424,5 +448,94 @@ describe("providers connect_router", () => {
         ),
     })) as Record<string, unknown>;
     expect(refused).toMatchObject({ status: "error", error: "refused" });
+  });
+
+  it("never reports Connected when the live turn-path check fails, and undoes the connection and key", async () => {
+    const { deps, log, namings } = harness({ verifyOk: false });
+    const done = await confirmed(deps as ConnectRouterDeps);
+    expect(done).toMatchObject({ status: "error", error: "client_key_not_live" });
+    expect(String(done.message)).not.toContain("Connected");
+    expect(String(done.message)).toContain("HTTP 401");
+    expect(String(done.message)).toContain("taken off the router");
+    expect(String(done.message)).toContain("taken out of the Vault");
+    expect(log).toEqual([
+      "store",
+      "add https://router.example.test true mgmt-1",
+      "connect",
+      "verify cliproxy cliproxy:default https://router.example.test",
+      "rollback cliproxy cliproxy:default false",
+      "remove true",
+      "discard",
+    ]);
+    expect(namings).toEqual([]);
+    expect(recorded.calls).toEqual([]);
+  });
+
+  it("turn-path verification refuses to send the client key when turn resolution points at another host", async () => {
+    const fetchCalls: string[] = [];
+    const result = await verifyRouterConnectionThroughTurnPath(
+      {
+        provider: "cliproxy",
+        profileId: "cliproxy:default",
+        expectedRouterRoot: "http://127.0.0.1:8317",
+      },
+      {
+        agentDir: "/tmp/test-agent",
+        loadConfig: () => ({}),
+        ensureModelsJson: async () => ({ agentDir: "/tmp/test-agent", wrote: false }),
+        discoverAuthStorage: () => ({}) as never,
+        discoverModels: async () => ({ getAll: () => [] }) as never,
+        resolveModelWithRegistry: () =>
+          ({
+            provider: "cliproxy",
+            id: "__connect_check__",
+            api: "openai-completions",
+            baseUrl: "https://providers.1p.dev/v1",
+          }) as never,
+        getApiKeyForModel: async () => ({ apiKey: FAKE_CLIENT, mode: "api-key", source: "test" }), // secret-scan-ok: test fake
+        fetchFn: (async (input: string | URL | Request) => {
+          const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+          fetchCalls.push(url);
+          return new Response("{}", { status: 200 });
+        }) as typeof fetch,
+      },
+    );
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("instead of http://127.0.0.1:8317") });
+    expect(fetchCalls).toEqual([]);
+  });
+
+  it("turn-path verification sends GET /v1/models to the resolved router address with the turn-resolved key", async () => {
+    const sent: Array<{ url: string; auth?: string }> = [];
+    const result = await verifyRouterConnectionThroughTurnPath(
+      {
+        provider: "cliproxy",
+        profileId: "cliproxy:default",
+        expectedRouterRoot: "http://127.0.0.1:8317",
+      },
+      {
+        agentDir: "/tmp/test-agent",
+        loadConfig: () => ({}),
+        ensureModelsJson: async () => ({ agentDir: "/tmp/test-agent", wrote: true }),
+        discoverAuthStorage: () => ({}) as never,
+        discoverModels: async () => ({ getAll: () => [] }) as never,
+        resolveModelWithRegistry: () =>
+          ({
+            provider: "cliproxy",
+            id: "__connect_check__",
+            api: "openai-completions",
+            baseUrl: "http://127.0.0.1:8317/v1",
+          }) as never,
+        getApiKeyForModel: async () => ({ apiKey: FAKE_CLIENT, mode: "api-key", source: "test" }), // secret-scan-ok: test fake
+        fetchFn: (async (input: string | URL | Request, init?: RequestInit) => {
+          const headers = (init?.headers ?? {}) as Record<string, string>;
+          const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+          sent.push({ url, auth: headers.Authorization });
+          return new Response('{"data":[]}', { status: 200 });
+        }) as typeof fetch,
+        retryDelaysMs: [],
+      },
+    );
+    expect(result).toEqual({ ok: true });
+    expect(sent).toEqual([{ url: "http://127.0.0.1:8317/v1/models", auth: `Bearer ${FAKE_CLIENT}` }]);
   });
 });
