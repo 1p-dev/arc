@@ -337,14 +337,14 @@ describe("task wakes", () => {
       taskId: "T-worker",
       status: "waiting",
       note: "waiting on runner",
-      waitsOn: { kind: "run", ref: "run-123" },
+      waitsOn: { kind: "run", ref: "whk_000000000000000000000001" },
     });
     await ctx.write(SESSION_B, { taskId: "T-worker", status: "active", note: "runner passed" });
     await ctx.write(SESSION_B, {
       taskId: "T-worker",
       status: "waiting",
       note: "waiting on second runner",
-      waitsOn: { kind: "run", ref: "run-456" },
+      waitsOn: { kind: "run", ref: "whk_000000000000000000000002" },
     });
     expect(ctx.delivered).toHaveLength(0);
 
