@@ -28,12 +28,9 @@ export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; o
   gwRef.current = gw;
   const [state, setState] = useState<PlansState>({ kind: "checking" });
   const [using, setUsing] = useState<string | null>(null);
-  // Only the latest ask's answer is shown; an older one that lands later is dropped.
-  const askRef = useRef(0);
   const { data: usage } = useProviderUsage();
 
   const ask = useCallback(async (method: string, params: Record<string, unknown>): Promise<void> => {
-    const id = ++askRef.current;
     let next: PlansState;
     try {
       const res = await gwRef.current.request(method, params);
@@ -41,7 +38,7 @@ export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; o
     } catch {
       next = { kind: "unreachable" };
     }
-    if (id === askRef.current) setState(next);
+    setState(next);
   }, []);
 
   const check = useCallback(() => {
@@ -58,13 +55,7 @@ export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; o
     [ask],
   );
 
-  useEffect(() => {
-    check();
-    // A close while a check runs leaves its answer unread.
-    return () => {
-      askRef.current += 1;
-    };
-  }, [check]);
+  useEffect(() => check(), [check]);
 
   const snapshotOf = (profileId: string): ProviderUsageSnapshot | undefined =>
     usage?.providers.find((snapshot) => snapshot.profileId === profileId);
