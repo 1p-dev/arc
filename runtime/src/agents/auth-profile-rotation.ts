@@ -278,7 +278,12 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
   // exactly as it does an account this run has already burned.
   // A router's derived account serves only its own models (router full integration, S3).
   const tried = new Set<string>(
-    profilesPassedOverForModel({ provider, modelId: params.model.id, profileIds: candidates }),
+    profilesPassedOverForModel({
+      provider,
+      modelId: params.model.id,
+      profileIds: candidates,
+      storedProfiles: store.profiles as Record<string, unknown>,
+    }),
   );
   if (tried.size >= candidates.length) {
     // Every account has refused: asking again would spend a live request per

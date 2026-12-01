@@ -275,7 +275,6 @@ export function ProviderStatusTileFace({
         className="alert-dot-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-red-700 [corner-shape:round] dark:bg-red-400"
       />
     ) : null;
-  const viaRouter = tab.chip.routerFamily?.routerLabel ?? tab.chip.routerAccount?.routerLabel;
   return (
     <StatusTileRows
       glyph={
@@ -287,7 +286,7 @@ export function ProviderStatusTileFace({
         />
       }
       name={tab.label}
-      via={viaRouter ? `via ${viaRouter}` : undefined}
+      // No "via CLIProxyAPI" line on the small tile (Frank, 1 Dec 16:26): the detail says where the account comes from.
       selected={selected}
       mark={mark}
       value={tileValueText(state)}
