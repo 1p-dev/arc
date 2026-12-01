@@ -146,7 +146,7 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       note: "Traced: EVERY `1p` CLI invocation opens this file read-write (models, agents, cron, projects, skills, trash, workspaces, onboarding, vault, sessions). On a fresh store it also writes the schema. Its own writers are per-request operator actions, not a hot path, so they are listed rather than converted.",
     },
     {
-      file: "a full restore's staged copy of providers.db (and the live providers.db, read-only)",
+      file: "a full restore's staged copy of providers.db",
       busyTimeoutMs: null,
       writable: true,
       contention: "gateway-only",
