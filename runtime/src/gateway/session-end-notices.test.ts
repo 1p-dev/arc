@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   deliver: vi.fn(async (_params: Record<string, unknown>) => ({ deliveryId: "d1", status: "queued" })),
   append: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true }) as { ok: boolean; error?: string }),
   lifecycle: vi.fn(async () => {}),
+  wakeSessionEnd: vi.fn(async (_params: Record<string, unknown>) => ({ matched: 0, woken: 0 })),
   trashed: new Set<string>(),
 }));
 
@@ -29,6 +30,7 @@ vi.mock("../agents/subagent-registry.js", () => ({
 vi.mock("../agents/session-input/system-delivery.runtime.js", () => ({ deliverSystemSessionInput: mocks.deliver }));
 vi.mock("./system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.append }));
 vi.mock("../journal/lifecycle-events.js", () => ({ writeLifecycleTaskEvent: mocks.lifecycle }));
+vi.mock("./wait-wakes.runtime.js", () => ({ wakeSessionEndWaiters: mocks.wakeSessionEnd }));
 vi.mock("../trash/store.js", () => ({
   isChatGenerationTrashed: (key: string) => mocks.trashed.has(key),
 }));
@@ -412,5 +414,62 @@ describe("a coding harness's run that ends without a resume", () => {
     );
 
     expect(mocks.deliver).not.toHaveBeenCalled();
+  });
+});
+
+describe("waking sessions waiting on a session (S3)", () => {
+  it("calls wakeSessionEndWaiters for died and closed, and not for ended, stopped or resumed", async () => {
+    await noticeGatewaySessionEnd(
+      { sessionKey: WORKER, outcome: "ended", at: 200, runId: nextRun(), row: ROW },
+      deps(),
+    );
+    await noticeGatewaySessionEnd(
+      { sessionKey: WORKER, outcome: "stopped", stoppedBy: "operator", at: 201, runId: nextRun(), row: ROW },
+      deps(),
+    );
+    await noticeGatewaySessionEnd(
+      { sessionKey: WORKER, outcome: "resumed", resumed: "orphan", at: 202, runId: nextRun(), row: ROW },
+      deps(),
+    );
+    expect(mocks.wakeSessionEnd).not.toHaveBeenCalled();
+
+    await noticeGatewaySessionEnd(
+      { sessionKey: WORKER, outcome: "died", died: "run-failed", at: 203, runId: nextRun(), row: ROW },
+      deps(),
+    );
+    expect(mocks.wakeSessionEnd).toHaveBeenCalledTimes(1);
+    expect(mocks.wakeSessionEnd).toHaveBeenLastCalledWith({
+      sessionKey: WORKER,
+      outcome: "died",
+      label: "w1",
+      died: "run-failed",
+    });
+
+    await noticeGatewaySessionEnd({ sessionKey: WORKER, outcome: "closed", at: 204, row: ROW }, deps());
+    expect(mocks.wakeSessionEnd).toHaveBeenCalledTimes(2);
+    expect(mocks.wakeSessionEnd).toHaveBeenLastCalledWith({
+      sessionKey: WORKER,
+      outcome: "closed",
+      label: "w1",
+    });
+  });
+
+  it("wakes waiters for every session moved to the Trash, including ones moved alongside their lead", async () => {
+    const BELOW = "agent:writer:subagent:a2a-below";
+    mocks.rows = { [LEAD]: {}, [WORKER]: ROW, [BELOW]: { parentSessionKey: WORKER, label: "below" } };
+
+    await noticeSessionsClosed([WORKER, BELOW]);
+
+    expect(mocks.wakeSessionEnd).toHaveBeenCalledTimes(2);
+    expect(mocks.wakeSessionEnd).toHaveBeenNthCalledWith(1, {
+      sessionKey: WORKER,
+      outcome: "closed",
+      label: "w1",
+    });
+    expect(mocks.wakeSessionEnd).toHaveBeenNthCalledWith(2, {
+      sessionKey: BELOW,
+      outcome: "closed",
+      label: "below",
+    });
   });
 });
