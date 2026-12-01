@@ -123,9 +123,11 @@ describe("subagent run relationship index", () => {
     getSubagentRunRelationshipIndex();
 
     addSubagentRunForTests(run({ runId: "fresh", child, controller: "agent:main:lead-a", createdAt: 10_000 }));
-    expect(getSubagentRunRelationshipIndex().runsByController.get("agent:main:lead-a")?.map((r) => r.runId)).toEqual([
-      "fresh",
-    ]);
+    expect(
+      getSubagentRunRelationshipIndex()
+        .runsByController.get("agent:main:lead-a")
+        ?.map((r) => r.runId),
+    ).toEqual(["fresh"]);
     expect(getSubagentRunByChildSessionKey(child)?.runId).toBe("fresh");
 
     expect(repointSubagentRunsToManager(child, "agent:main:lead-b")).toBe(1);

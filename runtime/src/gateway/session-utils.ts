@@ -19,6 +19,7 @@ import {
 } from "../agents/model-selection.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
+import type { SubagentRunLookup, SubagentRunRelationshipIndex } from "../agents/subagent-registry-state.js";
 import {
   getSubagentRunByChildSessionKey,
   getSubagentRunRelationshipIndex,
@@ -27,7 +28,6 @@ import {
   listSubagentRunsForController,
   resolveSubagentSessionStatus,
 } from "../agents/subagent-registry.js";
-import type { SubagentRunLookup, SubagentRunRelationshipIndex } from "../agents/subagent-registry-state.js";
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
 import { type AgentExecutionKind, DEFAULT_AGENT_EXECUTION_KIND } from "../canon/agent-execution-kind.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";

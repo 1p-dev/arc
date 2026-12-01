@@ -1,4 +1,8 @@
-import { indexRunsByChildSessionFromRuns, indexRunsByControllerFromRuns, pickLatestRunForChildSession } from "./subagent-registry-queries.js";
+import {
+  indexRunsByChildSessionFromRuns,
+  indexRunsByControllerFromRuns,
+  pickLatestRunForChildSession,
+} from "./subagent-registry-queries.js";
 import {
   loadSubagentRegistryFromDisk,
   loadSubagentRegistryFromDiskShared,
