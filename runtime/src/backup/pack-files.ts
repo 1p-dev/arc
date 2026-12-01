@@ -145,6 +145,8 @@ const SECRET_FILE_PATHS = [
   "devices/device-codes.json",
   // The phone apps' notification tokens, each bound to a pairing that does not travel either.
   "devices/push-registrations.json",
+  // The iPhones' PushKit VoIP tokens (incoming calls), bound to the same pairings.
+  "devices/push-voip-tokens.json",
   "nodes/pending.json",
   "nodes/paired.json",
   "nodes/revoked.json",
