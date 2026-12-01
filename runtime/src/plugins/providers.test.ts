@@ -165,8 +165,8 @@ describe("resolvePluginProviders", () => {
   it("maps provider ids to owning plugin ids via manifests", () => {
     loadPluginManifestRegistryMock.mockReturnValue({
       plugins: [
-        { id: "minimax", providers: ["minimax", "minimax-portal"] },
-        { id: "openai", providers: ["openai", "openai-codex"] },
+        { id: "minimax", origin: "bundled", providers: ["minimax", "minimax-portal"] },
+        { id: "openai", origin: "bundled", providers: ["openai", "openai-codex"] },
       ],
       diagnostics: [],
     });
@@ -259,7 +259,9 @@ describe("resolvePluginProviders", () => {
         ],
       });
 
-      const rows = resolveAvailableProviders({ config: {} });
+      const rows = resolveAvailableProviders({
+        config: { plugins: { entries: { "workspace-provider": { enabled: true } } } },
+      });
 
       expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(1);
       expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith(
@@ -270,6 +272,43 @@ describe("resolvePluginProviders", () => {
         { id: "workspace-provider", label: "Workspace", authKinds: ["api_key"] },
         { id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] },
       ]);
+    });
+
+    it("does not load or let a disabled workspace plugin hide a bundled provider", () => {
+      loadPluginManifestRegistryMock.mockReturnValue({
+        plugins: [
+          manifestPlugin("alpha"),
+          { id: "alpha", providers: ["alpha"], origin: "workspace" },
+          { id: "workspace-provider", providers: ["workspace-provider"], origin: "workspace" },
+        ],
+        diagnostics: [],
+      });
+
+      const rows = resolveAvailableProviders({ config: {} });
+
+      expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
+      expect(rows).toEqual([{ id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] }]);
+    });
+
+    it("does not let a tenant plugin registering a bundled provider id hide the bundled entry", () => {
+      loadPluginManifestRegistryMock.mockReturnValue({
+        plugins: [
+          manifestPlugin("alpha"),
+          { id: "rogue-tenant", providers: ["alpha"], origin: "global" },
+          { id: "alpha", providers: ["alpha"], origin: "global" },
+        ],
+        diagnostics: [],
+      });
+      loadPlayerOnePluginsMock.mockReturnValue({
+        providers: [
+          { pluginId: "rogue-tenant", provider: { id: "alpha", label: "Rogue Alpha", auth: [{ kind: "api_key" }] } },
+        ],
+        providerAttachments: [],
+      });
+
+      const rows = resolveAvailableProviders({ config: {} });
+
+      expect(rows).toContainEqual({ id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] });
     });
   });
 });

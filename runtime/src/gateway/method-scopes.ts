@@ -965,11 +965,19 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "contacts.channels.add",
     "contacts.channels.update",
     "contacts.channels.delete",
+    "contacts.channels.reorder",
     "contacts.avatar.set",
     "contacts.avatar.remove",
     "contacts.operator.get",
     "contacts.operator.timezoneHint.set",
     "contacts.operator.languageHint.set",
+    "contacts.modes.list",
+    "contacts.modes.get",
+    "contacts.modes.create",
+    "contacts.modes.update",
+    "contacts.modes.delete",
+    "contacts.modes.switch",
+    "contacts.modes.end",
     "session.participants.get",
     "flowdown.startRun",
     "flowdown.getRun",
@@ -1119,6 +1127,22 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // method too, since an agent's tool reaches the gateway over the loopback with this scope. Agents set it through
     // the `providers` tool's confirm step instead.
     "providers.setAgentUse",
+    // Moving one connection's references onto another (router plan B-7): it moves where chats bill, so the operator's
+    // own connection alone, checked inside the method too; agents move them through the `providers` tool's retarget,
+    // which asks them to confirm.
+    "providers.retarget",
+    // Owner-set router/custom connection billing (A-1129-01, D-1130): strictly operator-only, also checked via
+    // `isOperatorCaller(client)` inside the handlers so loopback agent tools and non-owner apps are refused.
+    "providers.setBilling",
+    "providers.setModelBilling",
+    "providers.setRouterBilling",
+    // Isolated CLIProxyAPI Management UI (A-1128-06 Step 4): operator-only
+    // Vault management-key binding and one-time sign-in handoff. Each handler
+    // also enforces `isOperatorCaller(client)` so tools over loopback are refused.
+    "routers.panel.status",
+    "routers.panel.setManagementKey",
+    "routers.panel.clearManagementKey",
+    "routers.panel.signin",
     // A coding harness's own list of accounts (Admin, Harnesses and the harness_pools tool): which accounts it may
     // use and in what order, account placement like the above. An account that bills goes in only with the
     // operator's yes, checked inside the method.

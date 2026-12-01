@@ -9,6 +9,10 @@ import {
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
 import { streamSimple } from "../pi-api-registry.js";
+import {
+  createRouterAccountTraceCheckWrapper,
+  type ResolvedRouterAccount,
+} from "../providers/router-account-trace-check.js";
 import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
 import {
   createAnthropicBetaHeadersWrapper,
@@ -31,11 +35,12 @@ import {
 } from "./moonshot-stream-wrappers.js";
 import {
   createOpenAIAttributionHeadersWrapper,
+  createOpenAICodexDeveloperInstructionsWrapper,
+  createOpenAICodexEffortWrapper,
   createOpenAIDefaultTransportWrapper,
   createOpenAIResponsesContextManagementWrapper,
   createOpenAIServiceTierWrapper,
   resolveOpenAIServiceTier,
-  createOpenAICodexEffortWrapper,
 } from "./openai-stream-wrappers.js";
 import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
 import {
@@ -242,6 +247,11 @@ export function applyExtraParamsToAgent(
   workspaceDir?: string,
   toolPlan?: RunToolPlan,
   onToolPlanDrift?: (drift: RunToolPlanDrift) => void,
+  /**
+   * The turn's account, when it is one derived from an account behind a router (full-integration S5): the provider's
+   * wrapper sends `<prefix>/<model>`, and the router's trace is checked against the account after the turn.
+   */
+  routerAccount?: ResolvedRouterAccount,
 ): Record<string, unknown> | undefined {
   const resolvedExtraParams = resolveExtraParams({
     cfg,
@@ -313,9 +323,18 @@ export function applyExtraParamsToAgent(
       extraParams: effectiveExtraParams,
       thinkingLevel,
       streamFn: providerStreamBase,
+      ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
     },
   });
   agent.streamFn = pluginWrappedStreamFn ?? providerStreamBase;
+  if (routerAccount && pluginWrappedStreamFn) {
+    // Outside the provider's own wrapper, which puts the router's trace on the finished message.
+    agent.streamFn = createRouterAccountTraceCheckWrapper(agent.streamFn, {
+      provider,
+      profileId: routerAccount.route.profileId,
+      ref: routerAccount.ref,
+    });
+  }
   const providerWrapperHandled = pluginWrappedStreamFn !== undefined && pluginWrappedStreamFn !== providerStreamBase;
 
   if (appliesAnthropicNativeCacheControl(provider, modelId)) {
@@ -369,7 +388,7 @@ export function applyExtraParamsToAgent(
   // pi-ai only speaks adaptive thinking to 4.6-generation ids; Opus 4.7/4.8,
   // Fable 5 and Sonnet 5 reject its legacy budget shape and were silently
   // failing over to thinking-off (private-repo/1p/plans/models/sections/07-effort-control.md §6.1).
-  agent.streamFn = createAnthropicEffortWrapper(agent.streamFn, thinkingLevel);
+  agent.streamFn = createAnthropicEffortWrapper(agent.streamFn, thinkingLevel, { cfg });
 
   // Re-emit typed system transcript entries as mid-conversation
   // `role: "system"` messages on Anthropic models that support them (Opus
@@ -391,6 +410,11 @@ export function applyExtraParamsToAgent(
   // OpenAI-Codex: rewrite reasoning.effort for the levels pi-core cannot
   // express (max), clamped to the curated ladder.
   agent.streamFn = createOpenAICodexEffortWrapper(agent.streamFn, thinkingLevel);
+
+  // OpenAI-Codex: move the standing system prompt out of top-level
+  // `instructions` into `input[0]` as a `developer` message so GPT-6.2 prefix
+  // caching covers it across growing turns.
+  agent.streamFn = createOpenAICodexDeveloperInstructionsWrapper(agent.streamFn);
 
   // Z.AI GLM-5.2: reasoning_effort high/max on top of pi-ai's binary
   // enable_thinking compat; binary GLMs pass through untouched.

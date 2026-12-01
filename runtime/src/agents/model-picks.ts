@@ -27,6 +27,7 @@ import { formatChainEntry, splitTrailingThinkingLevel } from "../canon/chain-ent
 import { curatedPicksForNeed, curatedProviderAccount, type RankedModelNeed } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { accountPlanZeroesCost } from "./account-plan-predicate.js";
+import { accountOwnerBillingSetting } from "./auth-profiles/owner-billing-read.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import { normalizeProviderId } from "./provider-id.js";
 import { isSubscriptionServedByStore } from "./subscription-served.js";
@@ -88,7 +89,10 @@ const PLAN_ANSWER_TTL_MS = 10_000;
 
 const planAnswers = new Map<string, { onPlan: boolean; at: number }>();
 
-function authProfileStore(): { profiles?: Record<string, unknown> } {
+function authProfileStore(): {
+  profiles?: Record<string, unknown>;
+  ownerBilling?: Record<string, import("../canon/owner-billing.js").OwnerBillingSetting>;
+} {
   try {
     return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
   } catch {
@@ -113,7 +117,11 @@ function accountServedOnPlan(account: NeedAccount, now: number): boolean {
   const credential = account.profileId ? store.profiles?.[account.profileId] : undefined;
   const onPlan =
     credential && typeof credential === "object"
-      ? accountPlanZeroesCost(account.provider, credential as { type?: unknown })
+      ? accountPlanZeroesCost(
+          account.provider,
+          credential as { type?: unknown },
+          account.profileId ? accountOwnerBillingSetting(store, account.profileId) : undefined,
+        )
       : isSubscriptionServedByStore(account.provider, store);
   planAnswers.set(key, { onPlan, at: now });
   return onPlan;
@@ -272,6 +280,11 @@ export class BackgroundUseRefusedError extends Error {
 
 export function isBackgroundUseRefused(err: unknown): err is BackgroundUseRefusedError {
   return err instanceof BackgroundUseRefusedError;
+}
+
+/** Drop cached plan answers immediately when the operator changes account billing. */
+export function clearModelPicksPlanCache(): void {
+  planAnswers.clear();
 }
 
 /** @internal -- unit tests only */

@@ -22,6 +22,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
+import { RUN_NOTICE_ENDPOINT_PREFIX } from "../run-notice/redact.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -101,8 +102,9 @@ export function deriveEndpointId(source: WebhookEndpointSource, key: string): st
   return `whk_${createHash("sha256").update(`${source}:${key}`, "utf-8").digest("hex").slice(0, 24)}`;
 }
 
-export function mintEndpointName(): string {
-  return randomBytes(16).toString("base64url");
+export function mintEndpointName(kind?: WebhookEndpointKind): string {
+  const randomSlug = randomBytes(16).toString("base64url");
+  return kind === "session_notice" ? `${RUN_NOTICE_ENDPOINT_PREFIX}${randomSlug}` : randomSlug;
 }
 
 function normalizeAuth(auth: WebhookAuth | undefined): WebhookAuth {
@@ -118,7 +120,7 @@ function normalizeAuth(auth: WebhookAuth | undefined): WebhookAuth {
 
 export function createEndpoint(input: CreateEndpointInput): WebhookEndpoint {
   const id = input.id ?? mintEndpointId();
-  const name = input.name && input.name.trim() ? input.name.trim() : mintEndpointName();
+  const name = input.name && input.name.trim() ? input.name.trim() : mintEndpointName(input.kind);
   const now = Date.now();
   const auth = normalizeAuth(input.auth);
   const contentTypes = Array.isArray(input.contentTypes) ? input.contentTypes : [];
@@ -169,7 +171,7 @@ export function createEndpoint(input: CreateEndpointInput): WebhookEndpoint {
 export function upsertEndpoint(input: CreateEndpointInput & { id: string }): WebhookEndpoint {
   const now = Date.now();
   const auth = normalizeAuth(input.auth);
-  const name = input.name && input.name.trim() ? input.name.trim() : mintEndpointName();
+  const name = input.name && input.name.trim() ? input.name.trim() : mintEndpointName(input.kind);
   const contentTypes = Array.isArray(input.contentTypes) ? input.contentTypes : [];
   const maxBytes =
     Number.isFinite(input.maxBytes) && (input.maxBytes as number) > 0

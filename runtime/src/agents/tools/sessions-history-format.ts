@@ -1,4 +1,5 @@
 import { redactSensitiveText } from "../../logging/redact.js";
+import { redactRunNoticeMessage } from "../../run-notice/redact.js";
 import { externalSenderLabel } from "../../sessions/chat-row-speaker.js";
 import {
   OPERATOR_SPEAKER_LABEL,
@@ -224,6 +225,51 @@ function truncateHistoryText(text: string): {
   return { text: `${cut}\n…(truncated)…`, truncated: true, redacted };
 }
 
+const HISTORY_VALUE_MAX_DEPTH = 8;
+
+function sanitizeHistoryStructuredValue(
+  value: unknown,
+  depth: number,
+): { value: unknown; truncated: boolean; redacted: boolean } {
+  if (typeof value === "string") {
+    const res = truncateHistoryText(value);
+    return { value: res.text, truncated: res.truncated, redacted: res.redacted };
+  }
+  if (depth >= HISTORY_VALUE_MAX_DEPTH || !value || typeof value !== "object") {
+    return { value, truncated: false, redacted: false };
+  }
+  if (Array.isArray(value)) {
+    let truncated = false;
+    let redacted = false;
+    let changed = false;
+    const next = value.map((item) => {
+      const res = sanitizeHistoryStructuredValue(item, depth + 1);
+      truncated ||= res.truncated;
+      redacted ||= res.redacted;
+      changed ||= res.value !== item;
+      return res.value;
+    });
+    return { value: changed ? next : value, truncated, redacted };
+  }
+  const proto = Object.getPrototypeOf(value) as unknown;
+  if (proto !== Object.prototype && proto !== null) {
+    return { value, truncated: false, redacted: false };
+  }
+  let truncated = false;
+  let redacted = false;
+  let next: Record<string, unknown> | undefined;
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    const res = sanitizeHistoryStructuredValue(item, depth + 1);
+    truncated ||= res.truncated;
+    redacted ||= res.redacted;
+    if (res.value !== item) {
+      next ??= { ...(value as Record<string, unknown>) };
+      next[key] = res.value;
+    }
+  }
+  return { value: next ?? value, truncated, redacted };
+}
+
 function sanitizeHistoryContentBlock(block: unknown): {
   block: unknown;
   truncated: boolean;
@@ -261,6 +307,18 @@ function sanitizeHistoryContentBlock(block: unknown): {
     truncated ||= res.truncated;
     redacted ||= res.redacted;
   }
+  if ("arguments" in entry && entry.arguments !== undefined) {
+    const res = sanitizeHistoryStructuredValue(entry.arguments, 0);
+    entry.arguments = res.value;
+    truncated ||= res.truncated;
+    redacted ||= res.redacted;
+  }
+  if ("input" in entry && entry.input !== undefined) {
+    const res = sanitizeHistoryStructuredValue(entry.input, 0);
+    entry.input = res.value;
+    truncated ||= res.truncated;
+    redacted ||= res.redacted;
+  }
   if (type === "image") {
     const data = typeof entry.data === "string" ? entry.data : undefined;
     const bytes = data ? data.length : undefined;
@@ -288,9 +346,10 @@ export function sanitizeHistoryMessage(
   if (!message || typeof message !== "object") {
     return { message, truncated: false, redacted: false, drop: false };
   }
-  const entry = { ...(message as Record<string, unknown>) };
+  const runNoticeRedacted = redactRunNoticeMessage(message);
+  const entry = { ...(runNoticeRedacted as Record<string, unknown>) };
   let truncated = false;
-  let redacted = false;
+  let redacted = runNoticeRedacted !== message;
   let drop = false;
   // Tool result details often contain very large nested payloads.
   if ("details" in entry) {

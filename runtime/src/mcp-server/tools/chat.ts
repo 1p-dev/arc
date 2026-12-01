@@ -134,14 +134,24 @@ const notifyOperator = defineMcpTool({
   inputSchema: {
     text: z.string().trim().min(1).max(4000).describe("The message."),
     urgency: z
-      .enum(["critical", "normal", "fyi"])
+      .enum(["urgent", "normal", "low", "critical", "quiet", "fyi"])
       .optional()
-      .describe("How it is routed: critical, normal (the default) or fyi."),
+      .describe(
+        "How important this is: urgent (requires a one-line reason), normal (default) or low. Legacy aliases critical, quiet and fyi are also accepted.",
+      ),
+    reason: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe("Required when urgency is urgent (or legacy critical): one-line reason shown to the operator."),
   },
   async run(ctx, args) {
     const result = await ctx.call<{ notified?: boolean; channels?: string[] }>("operator.notify", {
       message: args.text,
       urgency: args.urgency ?? "normal",
+      ...(args.reason ? { reason: args.reason } : {}),
     });
     const channels = Array.isArray(result.channels) ? result.channels : [];
     return {

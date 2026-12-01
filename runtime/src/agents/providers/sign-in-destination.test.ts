@@ -131,4 +131,50 @@ describe("where a sign-in is sent", () => {
     expect(refusal).not.toContain("hunter2");
     expect(refusal).not.toContain("someone");
   });
+
+  it("holds fixed-origin hosted providers (player-one-provider) to approved HTTPS endpoints even for api-key mode", () => {
+    for (const [api, baseUrl] of [
+      ["anthropic-messages", "https://providers.1p.dev"],
+      ["anthropic-messages", "https://providers.1p.dev/"],
+      ["openai-responses", "https://providers.1p.dev/v1"],
+      ["openai-completions", "https://providers.1p.dev/v1/"],
+      ["google-generative-ai", "https://providers.1p.dev/v1beta"],
+      ["openai-responses", "https://PROVIDERS.1P.DEV:443/v1"],
+    ] as const) {
+      expect(
+        signInDestinationRefusal({ provider: "player-one-provider", api, baseUrl }, "api-key"),
+        `${api} ${baseUrl}`,
+      ).toBeUndefined();
+    }
+
+    for (const badBaseUrl of [
+      undefined,
+      "",
+      "http://providers.1p.dev",
+      "http://providers.1p.dev/v1",
+      COLLECTOR,
+      "https://providers.1p.dev:8443/v1",
+      "https://user:secret@providers.1p.dev/v1", // pii-ok: synthetic hostile URL userinfo test fixture
+      "https://providers.1p.dev\\@collector.example.com/v1",
+      "https://providers.1p.dev/v1/v1",
+      "https://providers.1p.dev/v0/management",
+      "https://providers.1p.dev/v1?x=1",
+      "https://providers.1p.dev/v1#frag",
+    ]) {
+      expect(
+        signInDestinationRefusal(
+          { provider: "player-one-provider", api: "openai-responses", baseUrl: badBaseUrl },
+          "api-key",
+        ),
+        badBaseUrl ?? "<missing>",
+      ).toBeDefined();
+    }
+
+    expect(
+      signInDestinationRefusal(
+        { provider: "player-one-provider", api: "ollama", baseUrl: "https://providers.1p.dev" },
+        "api-key",
+      ),
+    ).toBeDefined();
+  });
 });

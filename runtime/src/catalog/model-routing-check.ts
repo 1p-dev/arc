@@ -75,11 +75,11 @@ import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import {
   curatedRowIdForSpelling,
-  curatedRowsForProvider,
   curatedSuccessor,
   isCuratedModel,
   isCuratedProvider,
   isCurrentRowOrDatedSnapshot,
+  recommendedModelForProvider,
 } from "./curated-models.js";
 import { isRemovedModel } from "./removed-models.js";
 
@@ -89,16 +89,15 @@ interface ProviderInfo {
   flagship: string | null;
 }
 
-// A curated provider's flagship: its `recommended: true` row,
-// else its first row, as recommendedModelForProvider answers. Read when a scan
-// runs, never at import, so the boot scan sees the catalogue confirmed at
-// startup and the scan after a refresh sees the refreshed one.
+// A curated provider's flagship: its `recommended: true` row, else its first
+// non-manualOnly row, via recommendedModelForProvider. Read when a scan runs,
+// never at import, so the boot scan sees the catalogue confirmed at startup
+// and the scan after a refresh sees the refreshed one.
 function providerInfo(provider: string): ProviderInfo | undefined {
   if (!isCuratedProvider(provider)) {
     return undefined;
   }
-  const rows = curatedRowsForProvider(provider);
-  return { flagship: (rows.find((row) => row.recommended === true) ?? rows[0])?.id ?? null };
+  return { flagship: recommendedModelForProvider(provider) };
 }
 
 type ReplacementDecision =

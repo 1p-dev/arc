@@ -8,7 +8,7 @@ describe("player-one-provider usage hook contract", () => {
       models: {
         providers: {
           "player-one-provider": {
-            baseUrl: "https://providers.example.test",
+            baseUrl: "https://providers.1p.dev/v1",
             api: "openai-completions" as const,
             models: [],
           },
@@ -84,12 +84,13 @@ describe("player-one-provider usage hook contract", () => {
     });
 
     expect(fetchFn).toHaveBeenCalledWith(
-      "https://providers.example.test/v0/resource/plugins/cpa-key-billing/subscription",
+      "https://providers.1p.dev/v0/resource/plugins/cpa-key-billing/subscription",
       expect.objectContaining({ redirect: "error" }),
     );
     expect(snapshot).toEqual({
       provider: "player-one-provider",
       displayName: "Player One",
+      usageKind: "cpa-key-billing",
       plan: "Pro",
       windows: [
         {
@@ -99,5 +100,50 @@ describe("player-one-provider usage hook contract", () => {
         },
       ],
     });
+  });
+
+  it("refuses off-origin, non-443 port, and userinfo usage baseUrls without fetching under plugins.enabled=false", async () => {
+    const fetchFn = vi.fn<typeof fetch>();
+    for (const badBaseUrl of [
+      "https://providers.example.test",
+      "https://providers.1p.dev:8443/v1",
+      "https://user:secret@providers.1p.dev/v1", // pii-ok: synthetic hostile URL userinfo test fixture
+      "http://providers.1p.dev",
+    ]) {
+      const config = {
+        plugins: { enabled: false },
+        models: {
+          providers: {
+            "player-one-provider": {
+              baseUrl: badBaseUrl,
+              api: "openai-completions" as const,
+              models: [],
+            },
+          },
+        },
+      };
+
+      const snapshot = await resolveProviderUsageSnapshotWithPlugin({
+        provider: "player-one-provider",
+        config,
+        env: {},
+        context: {
+          config,
+          env: {},
+          provider: "player-one-provider",
+          token: "sk-synth-usage-never-sent", // secret-scan-ok: synthetic test credential
+          timeoutMs: 5000,
+          fetchFn,
+        },
+      });
+
+      expect(snapshot, badBaseUrl).toEqual({
+        provider: "player-one-provider",
+        displayName: "Player One",
+        usageKind: "cpa-key-billing",
+        windows: [],
+      });
+    }
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 });

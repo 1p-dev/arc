@@ -431,11 +431,121 @@ describe("memory_search", () => {
 
     const plain = await run(harness(), "memory_search", { query: "how do we deploy" });
     expect(searchedProjects.toSorted()).toEqual([OPS_PROJECT_ID, RESEARCH_PROJECT_ID].toSorted());
-    expect(plain.text).toContain(`Arc (${ref}) (searched only when named`);
+    expect(plain.text).toContain("1 named-only memory space (call memory_spaces for refs, then pass in `sources`)");
+    expect(plain.text).not.toContain(ref);
 
     searchedProjects = [];
     await run(harness(), "memory_search", { query: "how do we deploy", sources: [ref] });
     expect(searchedProjects).toEqual([REPO_PROJECT_ID]);
+  });
+
+  it("compacts repeated memory_search results across many named-only spaces, directs to memory_spaces, and keeps warnings", async () => {
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO memory_accounts (id, provider, name, url, place, confirmed_at, created_at, updated_at)
+         VALUES ('fold-community:1', 'fold-community', 'Our Fold', 'https://fold.example.com', 'automatic', 1, 1, 1)`,
+      )
+      .run();
+    const repoCount = 25;
+    const refs: string[] = [];
+    for (let index = 0; index < repoCount; index++) {
+      const id = `0b6f0c1e-5d52-4f7a-9d1c-1000000000${String(index).padStart(2, "0")}`;
+      const slug = `repo-${String(index).padStart(2, "0")}`;
+      upsertSource({
+        id: `manual-fold:${slug}`,
+        type: "fold",
+        name: slug,
+        config: { slug, projectId: id },
+      });
+      saveConnectedMemorySpace({
+        provider: "fold-community",
+        spaceId: id,
+        title: `Service repo ${index}`,
+        account: "fold-community:1",
+        indexSource: `manual-fold:${slug}`,
+        repository: { owner: "example-org", repo: slug, branch: "main" },
+      });
+      refs.push(`fold-community://fold.example.com/${id}`);
+    }
+
+    // Repeated unranked calls never emit the 25-space UUID directory.
+    const ctx = harness();
+    const firstRaw = await run(ctx, "memory_search", { query: "how do we charge customers", limit: 1 });
+    const secondRaw = await run(ctx, "memory_search", { query: "how do we restart", limit: 1 });
+    const expectedSummary = `${repoCount} named-only memory spaces (call memory_spaces for refs, then pass in \`sources\`)`;
+    for (const answer of [firstRaw, secondRaw]) {
+      expect(answer.text).toContain(`Skipped: ${expectedSummary}`);
+      expect(answer.text).not.toContain("context_connections");
+      expect(answer.text).not.toContain("named_sources");
+      expect(answer.text).not.toContain('action: "sources"');
+      for (const ref of refs) {
+        expect(answer.text).not.toContain(ref);
+      }
+    }
+
+    // Repeated ranked calls (via `brief`) and hits-only RPC also emit the compact Not searched line.
+    foldSpies.get("search")!.mockImplementation(async (project: string) => {
+      searchedProjects.push(project);
+      if (project === `0b6f0c1e-5d52-4f7a-9d1c-100000000012`) {
+        return { query: "q", results: [foldHit("README.md", 1, 5, 0.91, "Service 12 deploy runbook.")] };
+      }
+      return { query: "q", results: [] };
+    });
+    const firstRanked = await run(ctx, "memory_search", {
+      query: "deploy runbook",
+      brief: "Looking for deployment steps.",
+      limit: 1,
+    });
+    const secondRanked = await run(ctx, "memory_search", {
+      query: "another question",
+      brief: "Checking follow-up steps.",
+      limit: 1,
+    });
+    for (const answer of [firstRanked, secondRanked]) {
+      expect(answer.text).toContain(`Not searched: ${expectedSummary}`);
+      for (const ref of refs) {
+        expect(answer.text).not.toContain(ref);
+      }
+    }
+    const hitsOnly = await ctx.call<Record<string, unknown>>("memory_systems.context_search", {
+      query: "deploy runbook",
+      format: "hits",
+    });
+    expect(hitsOnly.not_searched).toBe(`Not searched: ${expectedSummary}`);
+
+    // The discovery hint works: `memory_spaces` lists the named-only repository space with a usable ref.
+    const listed = await run(ctx, "memory_spaces", {});
+    const targetSpace = (listed.structured?.spaces as Array<{ title: string; ref: string }>).find(
+      (space) => space.title === "Service repo 12",
+    );
+    expect(targetSpace?.ref).toBe(refs[12]);
+
+    searchedProjects = [];
+    const targeted = await run(ctx, "memory_search", {
+      query: "deploy runbook",
+      sources: [targetSpace!.ref],
+    });
+    expect(searchedProjects).toEqual(["0b6f0c1e-5d52-4f7a-9d1c-100000000012"]);
+    expect(targeted.text).toContain("Service 12 deploy runbook.");
+    expect(targeted.text).not.toContain("named-only memory space");
+
+    // Actionable non-directory warnings remain intact beside the compact summary.
+    getDb().prepare("UPDATE memory_systems SET fold_project = NULL, fold_project_id = NULL WHERE slug = 'ops'").run();
+    foldSpies.get("search")!.mockImplementation(async (project: string) => {
+      searchedProjects.push(project);
+      if (project === RESEARCH_PROJECT_ID) {
+        throw new Error("Fold API POST /projects/research/search failed (500)");
+      }
+      return { query: "q", results: [] };
+    });
+    const withWarnings = await run(ctx, "memory_search", {
+      query: "restart order",
+      brief: "Need restart order.",
+      limit: 1,
+    });
+    expect(withWarnings.text).toContain(expectedSummary);
+    expect(withWarnings.text).toContain(`ops (${arcRef("ops")}) (no search index here`);
+    expect(withWarnings.text).toContain("failed (500)");
   });
 
   it("refuses a named space that has no search index, with the step, rather than reading it as empty", async () => {

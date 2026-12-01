@@ -59,6 +59,28 @@ async function listProductionCodeFiles(root: string): Promise<string[]> {
   return files;
 }
 
+type ProductionSource = { filePath: string; source: string };
+
+// The sweeps below walk the same trees (src/ and extensions/ four times over), so each tree is listed and read once
+// per run of this file rather than once per sweep.
+const productionSourcesByRoot = new Map<string, Promise<ProductionSource[]>>();
+
+function productionSources(root: string): Promise<ProductionSource[]> {
+  let sources = productionSourcesByRoot.get(root);
+  if (!sources) {
+    sources = (async () => {
+      const read: ProductionSource[] = [];
+      // One at a time: thousands of files read at once would open as many descriptors.
+      for (const filePath of await listProductionCodeFiles(root)) {
+        read.push({ filePath, source: await fs.readFile(filePath, "utf8") });
+      }
+      return read;
+    })();
+    productionSourcesByRoot.set(root, sources);
+  }
+  return sources;
+}
+
 function handlerBlock(source: string, method: "config.set" | "config.patch" | "config.apply") {
   const start = source.indexOf(`  "${method}":`);
   if (start < 0) {
@@ -89,6 +111,43 @@ const RAW_FS_MUTATION_NAMES = new Set([
   "writeConfigAtomicSync",
   "writeConfigFileAtomic",
 ]);
+
+const RAW_FS_MUTATION_NAME_IN_TEXT = new RegExp(`\\b(?:${[...RAW_FS_MUTATION_NAMES].join("|")})\\b`, "u");
+
+// The escapes through which source text spells a name the parser reads as that name: `\u{...}` and `\uXXXX` in
+// identifiers and strings, and `\xHH`, legacy octal, a line continuation and an identity escape (`\i` is `i`) in
+// strings (callName reads `fs["\x77riteFile"]` as writeFile).
+const SOURCE_ESCAPE =
+  /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([0-7]{1,3})|(\r\n|[\n\r\u2028\u2029])|([^]))/gu;
+
+function decodeSourceEscapes(source: string): string {
+  return source.replace(SOURCE_ESCAPE, (escape: string, ...groups: Array<string | undefined>): string => {
+    const [braced, unicode, hex, octal, lineBreak, identity] = groups;
+    if (lineBreak !== undefined) {
+      return "";
+    }
+    if (identity !== undefined) {
+      return identity;
+    }
+    const codePoint = Number.parseInt(braced ?? unicode ?? hex ?? octal ?? "", octal === undefined ? 16 : 8);
+    return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : escape;
+  });
+}
+
+/**
+ * Whether findRawCanonicalConfigWrites (without additionalRawWriterNames) could
+ * report anything for `source`. It reports only calls to a raw writer name, and
+ * every such name is one of RAW_FS_MUTATION_NAMES, an import that names one, or
+ * a local function whose body calls one: each puts a raw name in the text, as
+ * written or behind an escape. So a file that names none, either way, is skipped
+ * without parsing it, which is most files.
+ */
+function mayHoldRawWriter(source: string): boolean {
+  return (
+    RAW_FS_MUTATION_NAME_IN_TEXT.test(source) ||
+    (source.includes("\\") && RAW_FS_MUTATION_NAME_IN_TEXT.test(decodeSourceEscapes(source)))
+  );
+}
 
 function identifierLooksCanonicalConfig(name: string): boolean {
   return /^(?:CONFIG_FILE|canonicalConfigPath|configFile|configPath|liveConfigPath)$/u.test(name);
@@ -456,11 +515,10 @@ describe("production config writer boundary", () => {
     const roots = [path.join(RUNTIME_ROOT, "src"), path.join(RUNTIME_ROOT, "extensions")];
     const offenders: string[] = [];
     for (const root of roots) {
-      for (const filePath of await listProductionCodeFiles(root)) {
+      for (const { filePath, source } of await productionSources(root)) {
         if (filePath === path.join(RUNTIME_ROOT, "src", "config", "agent-files.ts")) {
           continue;
         }
-        const source = await fs.readFile(filePath, "utf8");
         if (/\b(?:deleteAgentEntryFile|clearAgentDeletionTombstone)\b/u.test(source)) {
           offenders.push(path.relative(REPO_ROOT, filePath));
         }
@@ -586,8 +644,7 @@ describe("production config writer boundary", () => {
     // cannot ride back in through a future edit there.
     const pluginRoot = path.join(RUNTIME_ROOT, "src", "gateway", "player-one-registrations");
     const rawWriterCallers: string[] = [];
-    for (const filePath of await listProductionCodeFiles(pluginRoot)) {
-      const source = await fs.readFile(filePath, "utf8");
+    for (const { filePath, source } of await productionSources(pluginRoot)) {
       if (/\bwriteConfigAtomic(?:Sync)?\s*\(/u.test(source)) {
         rawWriterCallers.push(path.relative(REPO_ROOT, filePath));
       }
@@ -641,9 +698,8 @@ describe("production config writer boundary", () => {
     // rule, which is the thing this whole boundary exists to prevent.
     const authRoot = path.join(REPO_ROOT, "runtime", "src", "agents", "auth-profiles");
     const rawInAuth: string[] = [];
-    for (const filePath of await listProductionCodeFiles(authRoot)) {
-      const text = await fs.readFile(filePath, "utf8");
-      if (/\bwriteLegacyConfigCopySync\s*\(/u.test(text)) {
+    for (const { filePath, source } of await productionSources(authRoot)) {
+      if (/\bwriteLegacyConfigCopySync\s*\(/u.test(source)) {
         rawInAuth.push(path.relative(REPO_ROOT, filePath));
       }
     }
@@ -708,6 +764,56 @@ describe("production config writer boundary", () => {
     ).toEqual(["4:renamedImport"]);
   });
 
+  // Control for the sweep's shortcut: a file it skips unparsed is one the finder could never flag, and the files it
+  // must not skip (an imported alias, a local wrapper, the central writers themselves) are kept.
+  it("skips unparsed only the files that name no raw writer", async () => {
+    const importedAlias = `
+      import { writeFile as persist } from "node:fs/promises";
+      await persist(getConfigPath(), "{}");
+    `;
+    const localWrapper = `
+      function renamedWriter(target, body) { fs.writeFileSync(target, body); }
+      renamedWriter(CONFIG_FILE, "{}");
+    `;
+    expect(mayHoldRawWriter(importedAlias)).toBe(true);
+    expect(mayHoldRawWriter(localWrapper)).toBe(true);
+    // A name spelled through an escape is the name to the parser, so the shortcut must not skip it either.
+    const escaped = {
+      unicodeIdentifier: 'import fs from "node:fs";\nfs.wr\\u0069teFileSync(getConfigPath(), "{}");',
+      bracedIdentifier: 'import fs from "node:fs";\nfs.wr\\u{69}teFileSync(getConfigPath(), "{}");',
+      hexString: 'import fs from "node:fs";\nfs["\\x77riteFileSync"](getConfigPath(), "{}");',
+      octalString: 'import fs from "node:fs";\nfs["\\167riteFileSync"](getConfigPath(), "{}");',
+      lineContinuation: 'import fs from "node:fs";\nfs["write\\\nFileSync"](getConfigPath(), "{}");',
+      identityString: 'import fs from "node:fs";\nfs["wr\\iteFileSync"](getConfigPath(), "{}");',
+    };
+    for (const [form, source] of Object.entries(escaped)) {
+      expect(findRawCanonicalConfigWrites(source), form).toEqual(["2:writeFileSync"]);
+      expect(mayHoldRawWriter(source), form).toBe(true);
+    }
+    // The #690 review's case B: both spellings in one file, no raw name written plainly anywhere in it.
+    const caseB = [
+      'import fs from "node:fs";',
+      'fs.wr\\u0069teFileSync(getConfigPath(), "{}");',
+      'fs["wr\\x69teFileSync"](getConfigPath(), "{}");',
+    ].join("\n");
+    expect(RAW_FS_MUTATION_NAME_IN_TEXT.test(caseB)).toBe(false);
+    expect(findRawCanonicalConfigWrites(caseB)).toEqual(["2:writeFileSync", "3:writeFileSync"]);
+    expect(mayHoldRawWriter(caseB)).toBe(true);
+    for (const central of ["src/config/io.ts", "src/config/io-recovery.ts", "src/config/legacy-config-copy.ts"]) {
+      expect(mayHoldRawWriter(await readRuntimeSource(central)), central).toBe(true);
+    }
+
+    const noRawName = `
+      const CONFIG_FILE = getConfigPath();
+      persistConfig(CONFIG_FILE, "{}");
+      const note = "rmdir and writeFiles are other names";
+    `;
+    expect(mayHoldRawWriter(noRawName)).toBe(false);
+    expect(
+      findRawCanonicalConfigWrites(noRawName, { assumeConfigNamesCanonical: true, traceLocalWrappers: true }),
+    ).toEqual([]);
+  });
+
   it("allows only the reviewed missing-only helper at Docker's two canonical publication sites", async () => {
     const dockerSetup = await readRepoSource("ops/deploy/docker-setup.mjs");
     // The helper moved to the runtime in plugin-migration chunk 11
@@ -756,11 +862,10 @@ describe("production config writer boundary", () => {
     const offenders: string[] = [];
     const scriptRoots = [path.join(RUNTIME_ROOT, "scripts"), path.join(REPO_ROOT, "ops", "deploy")];
     for (const root of roots) {
-      for (const filePath of await listProductionCodeFiles(root)) {
-        if (approvedCentralFiles.has(filePath)) {
+      for (const { filePath, source } of await productionSources(root)) {
+        if (approvedCentralFiles.has(filePath) || !mayHoldRawWriter(source)) {
           continue;
         }
-        const source = await fs.readFile(filePath, "utf8");
         const isScript = scriptRoots.some(
           (scriptRoot) => filePath === scriptRoot || filePath.startsWith(`${scriptRoot}${path.sep}`),
         );
@@ -844,8 +949,7 @@ describe("production config writer boundary", () => {
   it("names the writer on every central config mutation", async () => {
     const offenders: string[] = [];
     for (const root of [path.join(RUNTIME_ROOT, "src"), path.join(RUNTIME_ROOT, "extensions")]) {
-      for (const filePath of await listProductionCodeFiles(root)) {
-        const source = await fs.readFile(filePath, "utf8");
+      for (const { filePath, source } of await productionSources(root)) {
         if (!source.includes("mutateConfigFile")) {
           continue;
         }

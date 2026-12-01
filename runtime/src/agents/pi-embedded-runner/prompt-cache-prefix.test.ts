@@ -11,6 +11,7 @@ import { __testing as providerCapabilitiesTesting } from "../provider-capabiliti
 import { resolveTranscriptPolicy, type TranscriptPolicy } from "../transcript-policy.js";
 import { __testing as extraParamsTesting, applyExtraParamsToAgent } from "./extra-params.js";
 import { sanitizeSessionHistory } from "./google.js";
+import { OPENAI_CODEX_STUB_INSTRUCTIONS } from "./openai-stream-wrappers.js";
 import { agentPromptCacheKey } from "./prompt-cache-key.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "./run/attempt.js";
 import { buildAgentTurnContextEntry, withTrailingModelContext } from "./trailing-model-context.js";
@@ -538,6 +539,17 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
     const chatB = await capture({ shape: codex, sessionId: "chat-b", messages: firstTurn("Hello.") });
     expect(chatA.headers["x-client-request-id"]).toBe("chat-a");
     expect(chatB.headers["x-client-request-id"]).toBe("chat-b");
+  });
+
+  it("moves Codex standing instructions to input[0] as a developer message so GPT-6.2 caches them", async () => {
+    const codex = SHAPES[0];
+    const chatA = await capture({ shape: codex, sessionId: "chat-a", messages: firstTurn("Hello.") });
+    expect(chatA.payload.instructions).toBe(OPENAI_CODEX_STUB_INSTRUCTIONS);
+    const input = chatA.payload.input as Array<{ role?: string; content?: Array<{ type?: string; text?: string }> }>;
+    expect(input[0]).toEqual({
+      role: "developer",
+      content: [{ type: "input_text", text: SYSTEM_PROMPT }],
+    });
   });
 
   // The Codex backend's cache follows the session-id header as well as the body

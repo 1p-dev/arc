@@ -226,6 +226,14 @@ import {
   ProvidersConfirmPlacesParamsSchema,
   type ProvidersSetAgentUseParams,
   ProvidersSetAgentUseParamsSchema,
+  type ProvidersRetargetParams,
+  ProvidersRetargetParamsSchema,
+  type ProvidersSetBillingParams,
+  ProvidersSetBillingParamsSchema,
+  type ProvidersSetModelBillingParams,
+  ProvidersSetModelBillingParamsSchema,
+  type ProvidersSetRouterBillingParams,
+  ProvidersSetRouterBillingParamsSchema,
   type ProvidersRedeemPlaceGrantParams,
   ProvidersRedeemPlaceGrantParamsSchema,
   type ProvidersTestParams,
@@ -574,6 +582,16 @@ export const validateProvidersConfirmPlacesParams = compileLazily<ProvidersConfi
 );
 export const validateProvidersSetAgentUseParams = compileLazily<ProvidersSetAgentUseParams>(
   ProvidersSetAgentUseParamsSchema,
+);
+export const validateProvidersRetargetParams = compileLazily<ProvidersRetargetParams>(ProvidersRetargetParamsSchema);
+export const validateProvidersSetBillingParams = compileLazily<ProvidersSetBillingParams>(
+  ProvidersSetBillingParamsSchema,
+);
+export const validateProvidersSetModelBillingParams = compileLazily<ProvidersSetModelBillingParams>(
+  ProvidersSetModelBillingParamsSchema,
+);
+export const validateProvidersSetRouterBillingParams = compileLazily<ProvidersSetRouterBillingParams>(
+  ProvidersSetRouterBillingParamsSchema,
 );
 export const validateProvidersRedeemPlaceGrantParams = compileLazily<ProvidersRedeemPlaceGrantParams>(
   ProvidersRedeemPlaceGrantParamsSchema,

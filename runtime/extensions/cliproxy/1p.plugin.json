@@ -4,11 +4,19 @@
   "providerLabels": {
     "cliproxy": "CLIProxyAPI"
   },
+  "providerUsage": {
+    "cliproxy": {
+      "authMode": "router-management",
+      "cooldownMeter": false,
+      "usageKind": "router-accounts"
+    }
+  },
   "providerRouter": {
     "cliproxy": {
       "wireBaseUrls": true,
       "enrichDiscoveredModels": true,
-      "probeRouterCapabilities": true
+      "probeRouterCapabilities": true,
+      "describeUpstreams": true
     }
   },
   "providerAuthChoices": [

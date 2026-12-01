@@ -30,17 +30,28 @@ export type {
   UsageDisplayLevel,
   VerboseLevel,
 } from "./thinking.shared.js";
-import { clampEffortLevel, curatedEffortSpec } from "../catalog/curated-models.js";
+import { resolveEffectiveEffortSpec } from "../agents/providers/delegated-effort.js";
+import { clampEffortLevel } from "../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   resolveActiveProviderBinaryThinking,
   resolveActiveProviderDefaultThinkingLevel,
   resolveActiveProviderXHighThinking,
 } from "../plugins/provider-thinking.js";
 
-export function isBinaryThinkingProvider(provider?: string | null, model?: string | null): boolean {
-  // Curated models: the catalogue effort spec is authoritative — e.g. zai is a
-  // binary PROVIDER by fallback, but glm-5.3 has real effort tiers.
-  const spec = curatedEffortSpec(normalizeProviderId(provider), model?.trim() ?? "");
+export function isBinaryThinkingProvider(
+  provider?: string | null,
+  model?: string | null,
+  cfg?: PlayerOneConfig,
+): boolean {
+  // Curated models (and delegated router/configured rows): the catalogue effort
+  // spec is authoritative — e.g. zai is a binary PROVIDER by fallback, but
+  // glm-5.3 has real effort tiers.
+  const spec = resolveEffectiveEffortSpec({
+    provider: normalizeProviderId(provider),
+    modelId: model?.trim() ?? "",
+    cfg,
+  });
   if (spec) {
     return spec.binary === true;
   }
@@ -65,12 +76,12 @@ export function isBinaryThinkingProvider(provider?: string | null, model?: strin
   return isBinaryThinkingProviderFallback(provider);
 }
 
-export function supportsXHighThinking(provider?: string | null, model?: string | null): boolean {
+export function supportsXHighThinking(provider?: string | null, model?: string | null, cfg?: PlayerOneConfig): boolean {
   const modelKey = model?.trim().toLowerCase();
   if (!modelKey) {
     return false;
   }
-  if (supportsBuiltInXHighThinking(provider, modelKey)) {
+  if (supportsBuiltInXHighThinking(provider, modelKey, cfg)) {
     return true;
   }
   const providerKey = normalizeProviderId(provider);
@@ -89,21 +100,29 @@ export function supportsXHighThinking(provider?: string | null, model?: string |
   return false;
 }
 
-export function listThinkingLevels(provider?: string | null, model?: string | null): ThinkLevel[] {
-  const levels = listThinkingLevelsFallback(provider, model);
+export function listThinkingLevels(
+  provider?: string | null,
+  model?: string | null,
+  cfg?: PlayerOneConfig,
+): ThinkLevel[] {
+  const levels = listThinkingLevelsFallback(provider, model, cfg);
   // Curated models carry xhigh in their catalogue spec already; the splice only
   // augments the generic base list for plugin-declared uncurated support.
-  if (!levels.includes("xhigh") && supportsXHighThinking(provider, model)) {
+  if (!levels.includes("xhigh") && supportsXHighThinking(provider, model, cfg)) {
     levels.splice(levels.length - 1, 0, "xhigh");
   }
   return levels;
 }
 
-export function listThinkingLevelLabels(provider?: string | null, model?: string | null): string[] {
-  if (isBinaryThinkingProvider(provider, model)) {
+export function listThinkingLevelLabels(
+  provider?: string | null,
+  model?: string | null,
+  cfg?: PlayerOneConfig,
+): string[] {
+  if (isBinaryThinkingProvider(provider, model, cfg)) {
     return ["off", "on"];
   }
-  return listThinkingLevelLabelsFallback(provider, model);
+  return listThinkingLevelLabelsFallback(provider, model, cfg);
 }
 
 export function formatThinkingLevels(provider?: string | null, model?: string | null, separator = ", "): string {
@@ -120,16 +139,25 @@ export function formatThinkingLevels(provider?: string | null, model?: string | 
  * inherited levels. Generalizes the old xhigh-only downgrade to every level
  * (incl. "max", and e.g. "off" on always-on models).
  */
-export function reconcileThinkLevel(params: { level: ThinkLevel; provider?: string | null; model?: string | null }): {
+export function reconcileThinkLevel(params: {
+  level: ThinkLevel;
+  provider?: string | null;
+  model?: string | null;
+  cfg?: PlayerOneConfig;
+}): {
   level: ThinkLevel;
   changed: boolean;
   allowed: ThinkLevel[];
 } {
-  const allowed = listThinkingLevels(params.provider, params.model);
+  const allowed = listThinkingLevels(params.provider, params.model, params.cfg);
   if (allowed.includes(params.level)) {
     return { level: params.level, changed: false, allowed };
   }
-  const spec = curatedEffortSpec(normalizeProviderId(params.provider), params.model?.trim() ?? "");
+  const spec = resolveEffectiveEffortSpec({
+    provider: normalizeProviderId(params.provider),
+    modelId: params.model?.trim() ?? "",
+    cfg: params.cfg,
+  });
   const clamped = clampEffortLevel(
     params.level,
     spec ?? {
@@ -145,6 +173,7 @@ export function resolveThinkingDefaultForModel(params: {
   provider: string;
   model: string;
   catalog?: ThinkingCatalogEntry[];
+  cfg?: PlayerOneConfig;
 }): ThinkLevel {
   const normalizedProvider = normalizeProviderId(params.provider);
   const candidate = params.catalog?.find((entry) => entry.provider === params.provider && entry.id === params.model);

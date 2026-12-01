@@ -60,6 +60,7 @@ export function resolveCompactionWarningRuntimeState(params: {
       params.boundaries.warningBoundaryTokens -
         Math.floor(params.boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO),
     ),
+    triggerBoundaryTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok -- token count
   });
   const latest = scan.latestWarning;
   const resolvedCompactionMarker =
@@ -103,7 +104,10 @@ export function resolveCompactionWarningRuntimeState(params: {
   return result({ armed: true, emitted: false, authoritativeRearmPending: false });
 }
 
-type FillBoundaries = Pick<CompactionBoundaries, "contextWindowTokens" | "compactionTriggerTokens">;
+type FillBoundaries = Pick<
+  CompactionBoundaries,
+  "contextWindowTokens" | "compactionTriggerTokens" | "contextWindowEstimated"
+>;
 
 /**
  * Where automatic compaction starts: the model's window, unless an early
@@ -123,10 +127,15 @@ export const formatTokens = (value: number): string => Math.round(value).toLocal
 export function describeContextFill(usedTokens: number, boundaries: FillBoundaries): string {
   const limit = compactionPoint(boundaries);
   const pct = limit > 0 ? Math.min(100, Math.floor((usedTokens * 100) / limit)) : 100;
+  const windowLabel = boundaries.contextWindowEstimated
+    ? `estimated ${formatTokens(boundaries.contextWindowTokens)}`
+    : formatTokens(boundaries.contextWindowTokens);
   const lower =
     limit < boundaries.contextWindowTokens
-      ? `, the point set for automatic compaction (the model's window is ${formatTokens(boundaries.contextWindowTokens)})`
-      : "";
+      ? `, the point set for automatic compaction (the model's window is ${windowLabel})`
+      : boundaries.contextWindowEstimated
+        ? " (estimated model window)"
+        : "";
   return `context is ${pct}% full, about ${formatTokens(usedTokens)} of ${formatTokens(limit)} tokens${lower}`;
 }
 
@@ -206,6 +215,7 @@ export function emitCompactionWarning(params: {
         data: {
           projectedTokens,
           contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok
+          ...(params.boundaries.contextWindowEstimated ? { contextWindowEstimated: true } : {}),
           warningBoundaryTokens: params.boundaries.warningBoundaryTokens, // secret-scan-ok
           compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
           ...(params.boundaries.diagnostics

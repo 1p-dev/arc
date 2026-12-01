@@ -1,8 +1,9 @@
 import {
   CURATED,
   type EffortSpec,
-  effortSpecForModel,
   type GlobalGrades,
+  isCuratedManualOnly,
+  isCuratedProvider,
   type ProjectedGrades,
   type ProviderGrades,
   toModelEntry,
@@ -13,9 +14,20 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
-import { getDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import { normalizeProviderId } from "./provider-id.js";
+import { resolveEffectiveEffortSpecOrDerived } from "./providers/delegated-effort.js";
+import {
+  clearConfiguredModelMetadata,
+  getDiscoveredModelMetadata,
+  normalizeVerifiedCanonicalRef,
+  syncConfiguredModelMetadata,
+} from "./providers/router-feature-carry.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
-import type { RouterModelBilling, RouterModelMappingStatus } from "./providers/router-provider.types.js";
+import type {
+  RouterModelBilling,
+  RouterModelMappingStatus,
+  RouterModelUpstream,
+} from "./providers/router-provider.types.js";
 import { testHarnessCatalogEntries } from "./test-harness/catalog.js";
 import { hasAuthForProvider } from "./tools/model-config.helpers.js";
 
@@ -71,6 +83,8 @@ export type ModelCatalogEntry = {
   description?: string;
   /** The provider's default pick (one per provider); leads the implicit routing default. */
   recommended?: boolean;
+  /** Opt-in manual selection only: excluded from Auto, role, need, and implicit-default chains. */
+  manualOnly?: boolean;
   /** Most tokens one reply can write, from the curated catalogue; display
    *  only (the picker's "N out"). Never the registry's discovery default. */
   maxTokens?: number;
@@ -107,6 +121,13 @@ export type ModelCatalogEntry = {
   mappingStatus?: RouterModelMappingStatus;
   /** Billing posture reported directly by a router (never invented). */
   billing?: RouterModelBilling;
+  /**
+   * The "via" tag: the one upstream serving this router id, when the router names its plan and it is not the maker's
+   * own company (Antigravity serving Claude). `kind` carries the upstream's id in the router's declaration.
+   */
+  upstream?: RouterModelUpstream;
+  /** Ids of the router's upstreams that serve this id (`models.list` sends the declarations in `routers`). */
+  upstreams?: string[];
   /** Per-model effort surface. Stamped once at catalog assembly from the
    *  curated EffortSpec (uncurated models get the derived generic surface),
    *  so pickers and validators share one truth over the wire. */
@@ -299,10 +320,16 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
       const description = normalizeConfiguredText((configuredModel as { description?: unknown }).description);
       const recommendedRaw = (configuredModel as { recommended?: unknown }).recommended;
       const recommended = recommendedRaw === true ? true : undefined;
+      const manualOnly =
+        (configuredModel as { manualOnly?: unknown }).manualOnly === true || isCuratedManualOnly(provider, id)
+          ? true
+          : undefined;
       const api = normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
       const costUnknown = (configuredModel as { costUnknown?: unknown }).costUnknown === true ? true : undefined;
       const cost = costUnknown ? undefined : normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
-      const canonicalRef = normalizeConfiguredText((configuredModel as { canonicalRef?: unknown }).canonicalRef);
+      const canonicalRef = isCuratedProvider(normalizeProviderId(provider) || provider)
+        ? undefined
+        : normalizeVerifiedCanonicalRef((configuredModel as { canonicalRef?: unknown }).canonicalRef);
       const faultInjection =
         (configuredModel as { faultInjection?: unknown }).faultInjection === true ? true : undefined;
       out.push({
@@ -318,6 +345,7 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
         tagline,
         description,
         recommended,
+        ...(manualOnly ? { manualOnly } : {}),
         faultInjection,
         cost,
         ...(costUnknown ? { costUnknown } : {}),
@@ -371,6 +399,7 @@ export function resetModelCatalogCacheForTest() {
   hasLoggedModelCatalogError = false;
   importPiSdk = defaultImportPiSdk;
   augmentCatalog = augmentModelCatalogWithProviderPlugins;
+  clearConfiguredModelMetadata();
 }
 
 // Test seam for the provider-plugin augmentation boundary. vi.mock cannot
@@ -389,6 +418,7 @@ export function __setModelCatalogAugmentForTest(fn?: typeof augmentModelCatalogW
 export function resetModelCatalogCache() {
   modelCatalogPromise = null;
   hasLoggedModelCatalogError = false;
+  clearConfiguredModelMetadata();
 }
 
 // Test-only escape hatch: allow mocking the dynamic import to simulate transient failures.
@@ -430,6 +460,7 @@ export async function loadModelCatalog(params?: {
       });
     try {
       const cfg = params?.config ?? loadConfig();
+      syncConfiguredModelMetadata(cfg);
       await ensurePlayerOneModelsJson(cfg);
       logStage("models-json-ready");
       // IMPORTANT: keep the dynamic import *inside* the try/catch.
@@ -495,6 +526,7 @@ export async function loadModelCatalog(params?: {
             tagline: projected.tagline,
             description: projected.description,
             recommended: projected.recommended,
+            ...(projected.manualOnly ? { manualOnly: true } : {}),
             maxTokens: projected.maxTokens,
             knowledgeCutoff: projected.knowledgeCutoff,
             retiresOn: projected.retiresOn,
@@ -554,7 +586,10 @@ export async function loadModelCatalog(params?: {
         }
         const curated = metaByKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
         const discoveredMeta = getDiscoveredModelMetadata(provider, id);
-        const canonicalRef = curated?.canonicalRef ?? discoveredMeta?.canonicalRef;
+        const canonicalRef = isCuratedProvider(normalizeProviderId(provider) || provider)
+          ? normalizeVerifiedCanonicalRef(curated?.canonicalRef)
+          : (normalizeVerifiedCanonicalRef(curated?.canonicalRef) ??
+            normalizeVerifiedCanonicalRef(discoveredMeta?.canonicalRef));
         const canonicalParts = canonicalRef ? splitCanonicalRef(canonicalRef) : undefined;
         const canonicalMeta = canonicalParts
           ? metaByKey.get(`${canonicalParts.provider.toLowerCase()}::${canonicalParts.modelId.toLowerCase()}`)
@@ -624,6 +659,7 @@ export async function loadModelCatalog(params?: {
           tagline: curated?.tagline ?? canonicalMeta?.tagline,
           description: curated?.description ?? canonicalMeta?.description,
           recommended: curated?.recommended,
+          ...(curated?.manualOnly || isCuratedManualOnly(provider, id) ? { manualOnly: true } : {}),
           // From the catalogue (or explicitly reported by a router), never a discovery fallback.
           maxTokens,
           knowledgeCutoff: curated?.knowledgeCutoff ?? canonicalMeta?.knowledgeCutoff,
@@ -635,6 +671,8 @@ export async function loadModelCatalog(params?: {
           ...(canonicalRef ? { canonicalRef } : {}),
           ...(discoveredMeta?.mappingStatus ? { mappingStatus: discoveredMeta.mappingStatus } : {}),
           ...(discoveredMeta?.billing ? { billing: discoveredMeta.billing } : {}),
+          ...(discoveredMeta?.upstream ? { upstream: discoveredMeta.upstream } : {}),
+          ...(discoveredMeta?.upstreams?.length ? { upstreams: discoveredMeta.upstreams } : {}),
           tokenizerFamily: curated?.tokenizerFamily ?? canonicalMeta?.tokenizerFamily,
         });
       }
@@ -694,6 +732,7 @@ export async function loadModelCatalog(params?: {
             existing.tagline ??= entry.tagline;
             existing.description ??= entry.description;
             existing.recommended ??= entry.recommended;
+            existing.manualOnly ??= entry.manualOnly;
             existing.grades ??= entry.grades;
             existing.cost ??= entry.cost;
             existing.contextWindow ??= entry.contextWindow;
@@ -712,14 +751,17 @@ export async function loadModelCatalog(params?: {
 
       // Stamp the per-model effort surface once, at the end, so every entry —
       // curated, discovered or configured — carries it over the wire (curated
-      // rows get their spec, dated snapshots resolve fuzzily, everything else
-      // derives a generic surface from `reasoning`).
+      // rows get their spec, delegated router and configured anthropic-messages
+      // Claude rows follow their canonical spec, dated snapshots resolve fuzzily,
+      // everything else derives a generic surface from `reasoning`).
       for (const entry of models) {
-        const canonicalParts = entry.canonicalRef ? splitCanonicalRef(entry.canonicalRef) : undefined;
-        entry.effort ??= effortSpecForModel({
-          provider: canonicalParts?.provider ?? entry.provider,
-          id: canonicalParts?.modelId ?? entry.id,
+        entry.effort ??= resolveEffectiveEffortSpecOrDerived({
+          provider: entry.provider,
+          modelId: entry.id,
+          api: entry.api,
+          canonicalRef: entry.canonicalRef,
           reasoning: entry.reasoning,
+          cfg,
         });
       }
 

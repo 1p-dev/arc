@@ -1,3 +1,6 @@
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
 /**
  * Characterisation of the session_digest tool: how it resolves the transcript
  * (self, a pasted lane id, a direct file, the deleted-archive fallback) and
@@ -5,9 +8,6 @@
  * chunk 09).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as nodeFs from "node:fs";
-import * as nodeOs from "node:os";
-import * as nodePath from "node:path";
 
 const files = vi.hoisted(() => ({
   loadSessionMeta: vi.fn(),
@@ -86,9 +86,7 @@ describe("session_digest resolution", () => {
 
   it("forgives a pasted 'session:' lane id and reads the transcript through the store", async () => {
     const tool = createSessionDigestTool(undefined, "main");
-    files.readTranscript.mockResolvedValue(
-      entries({ message: { role: "user", content: "Hello there" } }),
-    );
+    files.readTranscript.mockResolvedValue(entries({ message: { role: "user", content: "Hello there" } }));
     await tool.execute("3", { sessionKey: "session:agent:main:aa:pasted" });
     expect(files.loadSessionMeta).toHaveBeenCalledWith("agent:main:aa:pasted");
     expect(files.resolveSessionFile).toHaveBeenCalledWith({ sessionId: "sid-1" }, "agent:main:aa:pasted");
@@ -198,7 +196,10 @@ describe("session_digest content", () => {
   it("never puts a typed system entry under Operator, and keeps only the durable ones", async () => {
     const tool = createSessionDigestTool(undefined, "main");
     const messages = typedEntryChatMessages();
-    files.readTranscript.mockResolvedValue({ entries: messages.map((message) => ({ message })), total: messages.length });
+    files.readTranscript.mockResolvedValue({
+      entries: messages.map((message) => ({ message })),
+      total: messages.length,
+    });
     const digest = text(await tool.execute("12", { sessionKey: "agent:main:aa:x" }));
     expect(digest).toBe(
       [
@@ -228,9 +229,14 @@ describe("session_digest content", () => {
   it("puts only the operator's words under Operator and names every other speaker", async () => {
     const tool = createSessionDigestTool(undefined, "main");
     const messages = otherSpeakerChatMessages();
-    files.readTranscript.mockResolvedValue({ entries: messages.map((message) => ({ message })), total: messages.length });
+    files.readTranscript.mockResolvedValue({
+      entries: messages.map((message) => ({ message })),
+      total: messages.length,
+    });
     const digest = text(await tool.execute("13", { sessionKey: "agent:main:aa:x" }));
-    expect(digest.startsWith(`# Session Digest\n\nMessages: ${messages.length} of ${messages.length} (conversation only)\n`)).toBe(true);
+    expect(
+      digest.startsWith(`# Session Digest\n\nMessages: ${messages.length} of ${messages.length} (conversation only)\n`),
+    ).toBe(true);
     expect([...digest.matchAll(/^### (.+)$/gm)].map((match) => match[1])).toEqual([
       "Operator",
       "Assistant",
@@ -241,7 +247,9 @@ describe("session_digest content", () => {
     // A connected instance's, a harness's and an app's words keep their name
     // and come fenced, as search fences them (review of A3, round 2, S3).
     const unfenced = digest.replace(FENCE, "[fenced]");
-    const fenced = OTHER_SPEAKERS.filter((speaker) => STRANGER_USER_SPEAKER_KINDS.has(userSpeakerKind(speaker.message)));
+    const fenced = OTHER_SPEAKERS.filter((speaker) =>
+      STRANGER_USER_SPEAKER_KINDS.has(userSpeakerKind(speaker.message)),
+    );
     expect(fenced.map((speaker) => speaker.label)).toHaveLength(3);
     for (const speaker of OTHER_SPEAKERS) {
       expect(digest).toContain(speaker.text);
@@ -260,5 +268,28 @@ describe("session_digest content", () => {
     expect(text(await tool.execute("11", { sessionKey: "agent:main:aa:x" }))).toBe(
       "No conversation content found in this session.",
     );
+  });
+
+  it("redacts run_notice callback URLs and NOTIFY_URL assignments while keeping legitimate webhooks intact", async () => {
+    const syntheticSlug = "rn_DigestSynth0123456789ab"; // secret-scan-ok: synthetic fixture
+    const syntheticUrl = `https://arc.example.com/webhooks/${syntheticSlug}`;
+    const telephonyUrl = "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa";
+    const tool = createSessionDigestTool(undefined, "main");
+    files.readTranscript.mockResolvedValue(
+      entries(
+        { message: { role: "user", content: "Run tests on cmt" } },
+        {
+          message: {
+            role: "assistant",
+            content: `Started with RUN_ON_NOTIFY_URL=${syntheticUrl} (${syntheticUrl}); telephony stays ${telephonyUrl}`,
+          },
+        },
+      ),
+    );
+    const digest = text(await tool.execute("14", { sessionKey: "agent:main:aa:x" }));
+    expect(digest).not.toContain(syntheticSlug);
+    expect(digest).toContain("RUN_ON_NOTIFY_URL=***");
+    expect(digest).toContain("https://arc.example.com/webhooks/***");
+    expect(digest).toContain(telephonyUrl);
   });
 });

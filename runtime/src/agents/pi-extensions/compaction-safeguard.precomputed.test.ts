@@ -242,4 +242,44 @@ describe("the safeguard's minimum kept part", () => {
 
     expect(result.compaction?.firstKeptEntryId).toBe("a-2");
   });
+
+  it("redacts run_notice callback URLs from precomputed and fallback compaction summaries", async () => {
+    const syntheticSlug = "rn_SafeguardSynth0123456789"; // secret-scan-ok: synthetic fixture
+    const syntheticUrl = `https://arc.example.com/webhooks/${syntheticSlug}`;
+    const telephonyUrl = "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa";
+
+    const sessionManager = {};
+    setCompactionSafeguardRuntime(sessionManager, {
+      activeOperationId: "op-redact-precomputed",
+      forcedFirstKeptEntryId: "a-2",
+      precomputedSummary: `Waiting on ${syntheticUrl} with RUN_ON_NOTIFY_URL=${syntheticUrl} beside ${telephonyUrl}`,
+    });
+    const { ctx } = context(sessionManager);
+
+    const precomputed = (await registerHandler()(event(branch()), ctx)) as Written;
+    expect(precomputed.compaction?.summary).not.toContain(syntheticSlug);
+    expect(precomputed.compaction?.summary).toContain("https://arc.example.com/webhooks/***");
+    expect(precomputed.compaction?.summary).toContain("RUN_ON_NOTIFY_URL=***");
+    expect(precomputed.compaction?.summary).toContain(telephonyUrl);
+
+    const fallbackEvent = {
+      preparation: {
+        messagesToSummarize: [] as unknown as AgentMessage[],
+        turnPrefixMessages: [] as AgentMessage[],
+        firstKeptEntryId: "a-1",
+        isSplitTurn: false,
+        tokensBefore: 100, // secret-scan-ok -- token count
+        previousSummary: `Previous ${syntheticUrl} and ${telephonyUrl}`,
+        fileOps: { read: new Set<string>(), edited: new Set<string>(), written: new Set<string>() },
+        settings: {},
+      },
+      branchEntries: [],
+      customInstructions: "",
+      signal: new AbortController().signal,
+    };
+    const fallback = (await registerHandler()(fallbackEvent, context({}).ctx)) as Written;
+    expect(fallback.compaction?.summary).not.toContain(syntheticSlug);
+    expect(fallback.compaction?.summary).toContain("https://arc.example.com/webhooks/***");
+    expect(fallback.compaction?.summary).toContain(telephonyUrl);
+  });
 });

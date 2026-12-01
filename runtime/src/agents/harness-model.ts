@@ -124,6 +124,31 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
 }
 
 /**
+ * The thinking level written on the chain entry naming `ref` (`provider/model`) in the operator's `harness:<name>`
+ * rule, for any entry in the chain (primary or fallback). Best-effort: never throws.
+ */
+export function resolveHarnessRuleThinking(
+  harness: string,
+  ref: string,
+  opts?: { cfg?: PlayerOneConfig },
+): ThinkLevel | undefined {
+  const slash = ref.indexOf("/");
+  if (slash <= 0 || slash >= ref.length - 1) {
+    return undefined;
+  }
+  try {
+    const route = resolveRoute({ cfg: opts?.cfg, context: { scope: harnessRoutingScope(harness) } });
+    if (route.source !== "rule" || !route.thinking) {
+      return undefined;
+    }
+    const key = modelKey(ref.slice(0, slash), ref.slice(slash + 1));
+    return route.thinking[key];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Arc's own models for a harness with no rule of the operator's: its family's coding rows, flagship first, that the one
  * rule lets run by themselves for chat (their account not kept out, or the model allowed; the model not blocked), as
  * `<provider>/<id>` refs. Empty for a harness with no family (OpenCode), and for one whose family bills per token: a

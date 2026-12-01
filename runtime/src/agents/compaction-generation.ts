@@ -22,12 +22,17 @@ export type CompactionGenerationScan = {
   notices: Array<{ generation: string; mark: number }>;
   /** The provider's prompt count of this generation's first reply on `model`. */
   firstPromptTokens?: number;
-  /**
-   * The provider's prompt count of the newest reply since the latest
+  /** The provider's prompt count of the newest reply since the latest
    * compaction, on any model: how full the chat stood when its last turn
    * ended. The warning compares it with where its point stands now.
    */
   latestPromptTokens?: number;
+  /** A reply on `model` in this generation measured below `triggerBoundaryTokens`. */
+  observedBelowTrigger: boolean;
+  /** Whole-prompt token estimate recorded by the latest completed compaction, if any. */
+  latestCompactionTokensAfter?: number;
+  /** True when the latest completed compaction failed to meet minimum savings. */
+  latestCompactionNonReductive: boolean;
   /** The compaction that began this generation was the agent's own request. */
   startedByAgent: boolean;
   /** When it was: the highest notice mark the generation before gave on `model`. */
@@ -78,9 +83,13 @@ export function scanCompactionGeneration(params: {
   /** `provider/model` the attempt runs on. */
   model: string;
   rearmBoundaryTokens: number;
+  /** Optional trigger boundary to check whether any reply since compaction measured under it. */
+  triggerBoundaryTokens?: number;
 }): CompactionGenerationScan {
   const scan: CompactionGenerationScan = {
     observedBelowRearm: false,
+    observedBelowTrigger: false,
+    latestCompactionNonReductive: false,
     notices: [],
     startedByAgent: false,
     previousHighestMark: 0,
@@ -108,6 +117,13 @@ export function scanCompactionGeneration(params: {
       if (inGeneration && reply.model === params.model && reply.promptTokens !== undefined) {
         if (reply.promptTokens < params.rearmBoundaryTokens) {
           scan.observedBelowRearm = true;
+        }
+        if (
+          typeof params.triggerBoundaryTokens === "number" &&
+          params.triggerBoundaryTokens > 0 &&
+          reply.promptTokens < params.triggerBoundaryTokens
+        ) {
+          scan.observedBelowTrigger = true;
         }
         if (noticesOpen) {
           scan.firstPromptTokens = reply.promptTokens; // secret-scan-ok -- token count
@@ -139,6 +155,28 @@ export function scanCompactionGeneration(params: {
     const completed = readCompletedCompactionOperationId(entry.message);
     if (completed && inGeneration) {
       scan.compactionMarker = completed;
+      const details =
+        typed?.type === "compaction" && typed.data.details && typeof typed.data.details === "object"
+          ? (typed.data.details as Record<string, unknown>)
+          : undefined;
+      if (
+        typeof details?.tokensAfter === "number" &&
+        Number.isFinite(details.tokensAfter) &&
+        details.tokensAfter >= 0
+      ) {
+        scan.latestCompactionTokensAfter = Math.floor(details.tokensAfter); // secret-scan-ok -- token count
+      }
+      const reductiveness =
+        details?.reductiveness && typeof details.reductiveness === "object"
+          ? (details.reductiveness as Record<string, unknown>)
+          : undefined;
+      if (
+        typeof reductiveness?.savingsTokens === "number" &&
+        typeof reductiveness?.minimumSavingsTokens === "number" &&
+        reductiveness.savingsTokens < reductiveness.minimumSavingsTokens
+      ) {
+        scan.latestCompactionNonReductive = true;
+      }
       inGeneration = false;
       noticesOpen = false;
       phase = "request";

@@ -24,7 +24,6 @@
 // no part calls a provider on a key from the environment.
 
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { profilesRefusingModel } from "../canon/model-account-refusal.js";
 import {
   attemptProviderDispatch,
   type ProviderResultAssessment,
@@ -45,6 +44,7 @@ import {
 } from "./cooldown/provider-account-failure.js";
 import { describeFailoverError, FailoverError } from "./failover-error.js";
 import { getApiKeyForModel } from "./model-auth.js";
+import { profilesPassedOverForModel } from "./providers/router-derived-models.js";
 
 // Injected rather than imported directly at each call site, matching
 // auth-profiles/usage.ts: the store read and the credential resolution both
@@ -276,7 +276,10 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
   // #732: accounts that already refused THIS model are not knocked on again
   // while the memo stands. Seeded into `tried` so selection passes over them
   // exactly as it does an account this run has already burned.
-  const tried = new Set<string>(profilesRefusingModel({ provider, modelId: params.model.id, profileIds: candidates }));
+  // A router's derived account serves only its own models (router full integration, S3).
+  const tried = new Set<string>(
+    profilesPassedOverForModel({ provider, modelId: params.model.id, profileIds: candidates }),
+  );
   if (tried.size >= candidates.length) {
     // Every account has refused: asking again would spend a live request per
     // account to be told the same thing. Raise the verdict the model chain

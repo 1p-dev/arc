@@ -73,8 +73,9 @@ function createRegistry(entries: Array<{ provider: string; modelId: string; mode
 // assert the opposite. The one dispatch path (a033b462b) resolves an explicit
 // id or fails, and failing honestly beats silently swapping in a model the
 // operator never chose -- the misreport class this round has been closing.
-// claude-sonnet-4-6 is parked in DISABLED and claude-opus-4-6 is not curated at
-// all, so neither has a row to resolve to.
+// claude-sonnet-4-6 is parked in DISABLED and claude-opus-4-7 is superseded
+// (not curated; claude-opus-4-6 was restored as a manual-only row on
+// 2026-11-29), so neither has a current row to resolve to.
 //
 // The forward-compat guarantee did not vanish, it MOVED: the boot scan in
 // catalog/model-routing-check.ts rewrites a stale PERSISTED pin to the provider
@@ -83,19 +84,30 @@ function createRegistry(entries: Array<{ provider: string; modelId: string; mode
 // duplicated. What is lost, knowingly, is the request-time mapping for an API
 // caller passing an old id: it now gets an honest miss.
 function expectNoSiblingSynthesis(params: { modelId: string; templateId: string; template: Record<string, unknown> }) {
+  const modelRegistry = createRegistry([
+    {
+      provider: "anthropic",
+      modelId: params.templateId,
+      model: params.template,
+    },
+  ]);
+  const runtimeHooks = createRuntimeHooks();
+  // Prove the test is non-vacuous: the mock dynamic hook would synthesise this
+  // id from its sibling template if curated suppression did not block it first.
+  expect(
+    runtimeHooks.runProviderDynamicModel({
+      provider: "anthropic",
+      context: { modelId: params.modelId, modelRegistry },
+    }),
+    `mock dynamic hook should be able to synthesise anthropic/${params.modelId} from ${params.templateId}`,
+  ).toMatchObject({ provider: "anthropic", id: params.modelId });
   expect(
     resolveModelWithRegistry({
       provider: "anthropic",
       modelId: params.modelId,
       agentDir: "/tmp/agent",
-      modelRegistry: createRegistry([
-        {
-          provider: "anthropic",
-          modelId: params.templateId,
-          model: params.template,
-        },
-      ]),
-      runtimeHooks: createRuntimeHooks(),
+      modelRegistry,
+      runtimeHooks,
     }),
     `anthropic/${params.modelId} must not be synthesised from ${params.templateId}`,
   ).toBeUndefined();
@@ -122,9 +134,9 @@ function runDynamicForwardCompatFallback() {
 }
 
 describe("resolveModel forward-compat tail", () => {
-  it("does not synthesise a retired claude-opus-4-6 from its 4-5 sibling", () => {
+  it("does not synthesise a retired claude-opus-4-7 from its 4-5 sibling", () => {
     expectNoSiblingSynthesis({
-      modelId: "claude-opus-4-6",
+      modelId: "claude-opus-4-7",
       templateId: "claude-opus-4-5",
       template: ANTHROPIC_OPUS_TEMPLATE,
     });

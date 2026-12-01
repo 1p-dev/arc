@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { extendsAnotherRow } from "../../test/helpers/catalogue-source.js";
+import { extendsAnotherRow, inheritedTargetsInFiles } from "../../test/helpers/catalogue-source.js";
 import {
   __resetMaintenanceRegistrationsForTest,
   type MaintenanceScheduler,
@@ -56,6 +56,7 @@ function sourcesAt(revision: number): Sources {
 
 /** Drops one row nothing depends on from `provider` (or the first provider that has one); returns the row id. */
 function dropRow(sources: Sources, only?: string): { provider: string; id: string } {
+  const inheritedTargets = inheritedTargetsInFiles(sources.files);
   for (const provider of only ? [only] : sources.index.providers) {
     const file = sources.files.get(provider) as {
       models: Array<{ id: string; recommended?: boolean }>;
@@ -66,7 +67,8 @@ function dropRow(sources: Sources, only?: string): { provider: string; id: strin
       (candidate) =>
         candidate.recommended !== true &&
         !successors.has(candidate.id) &&
-        !extendsAnotherRow(candidate.id, file.models),
+        !extendsAnotherRow(candidate.id, file.models) &&
+        !inheritedTargets.has(`${provider}/${candidate.id}`),
     );
     if (row) {
       sources.files.set(provider, { ...file, models: file.models.filter((candidate) => candidate !== row) });

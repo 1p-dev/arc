@@ -354,6 +354,17 @@ export const discordPlugin: ChannelPlugin<ResolvedDiscordAccount, DiscordProbe> 
     },
     messaging: {
       normalizeTarget: normalizeDiscordMessagingTarget,
+      notificationAddressFields: [{ key: "user_id", label: "User ID", placeholder: "123456789012345678" }],
+      resolveNotificationTarget: (target) => {
+        if (target.chat_id) {
+          return target.chat_id;
+        }
+        const userId = target.user_id?.trim();
+        if (userId) {
+          return /^\d+$/.test(userId) ? `user:${userId}` : userId;
+        }
+        return undefined;
+      },
       resolveSessionTarget: ({ id }) => normalizeDiscordMessagingTarget(`channel:${id}`),
       parseExplicitTarget: ({ raw }) => parseDiscordExplicitTarget(raw),
       inferTargetChatType: ({ to }) => parseDiscordExplicitTarget(to)?.chatType,

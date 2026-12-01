@@ -10,7 +10,10 @@
 
 import { HARNESS_EFFORT_CATEGORY, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import type { ModelInitiatedBy, SessionEntry } from "../../config/sessions/types.js";
-import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
+import {
+  applyModelOverrideToSessionEntry,
+  applyModelRefOverrideToSessionEntry,
+} from "../../sessions/model-overrides.js";
 import type { AgentNotRoutablePinRefusal } from "../model-pin-approval.js";
 import { harnessChatEffortRefusal, sessionEffortOf } from "./chat-efforts.js";
 import { harnessChatModelRef, harnessChatModelRefusal } from "./chat-model-check.js";
@@ -30,26 +33,33 @@ function setSessionModel(entry: SessionEntry, ref: string | undefined): void {
 }
 
 /** The session's own effort, where the ACP control plane reads it; none leaves the harness on its own. */
-function setSessionEffort(entry: SessionEntry, level: string | undefined): void {
+function setSessionEffort(entry: SessionEntry, level: string | undefined, fromAgentDefault?: boolean): void {
   const acp = entry.acp;
   if (!acp) {
     return;
   }
-  const { runtimeOptions: options, ...meta } = acp;
+  const { runtimeOptions: options, effortFromAgentDefault: _previousDefault, ...meta } = acp;
   const { backendExtras, ...rest } = options ?? {};
   const { [HARNESS_EFFORT_CATEGORY]: _previous, ...extras } = backendExtras ?? {};
   const nextExtras = level ? { ...extras, [HARNESS_EFFORT_CATEGORY]: level } : extras;
   const runtimeOptions = Object.keys(nextExtras).length > 0 ? { ...rest, backendExtras: nextExtras } : rest;
-  entry.acp = Object.keys(runtimeOptions).length > 0 ? { ...meta, runtimeOptions } : meta;
+  entry.acp = {
+    ...meta,
+    ...(Object.keys(runtimeOptions).length > 0 ? { runtimeOptions } : {}),
+    ...(level && fromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+  };
 }
 
 type Refused = { kind: "refused"; message: string } | { kind: "pin-refused"; refusal: AgentNotRoutablePinRefusal };
 
 /**
  * What a change sets, checked: `ref` the model (null back to the agent's default), `effort` the level (null for none
- * of the chat's own); a field left out is unchanged.
+ * of the chat's own), and `effortFromAgentDefault` when `effort` was seeded from `harness.effort` rather than picked
+ * explicitly; a field left out is unchanged.
  */
-export type HarnessChatChoice = { kind: "chosen"; ref?: string | null; effort?: string | null } | Refused;
+export type HarnessChatChoice =
+  | { kind: "chosen"; ref?: string | null; effort?: string | null; effortFromAgentDefault?: true }
+  | Refused;
 
 /** The agent's default effort for `ref`, when the model takes it; otherwise the chat has none of its own. */
 function defaultEffortFor(models: HarnessChatModels, ref: string | undefined): string | null {
@@ -98,6 +108,7 @@ export function chooseHarnessChatSettings(params: {
       : (ref ?? (params.current && models.efforts?.[params.current] ? params.current : undefined));
   const modelMoves = ref !== undefined && (ref ?? models.agentDefault) !== params.current;
   let effort: string | null | undefined;
+  let effortFromAgentDefault: true | undefined;
   if (typeof params.effort === "string") {
     const refusal = harnessChatEffortRefusal(models, params.effort, runs);
     if (refusal) {
@@ -106,6 +117,9 @@ export function chooseHarnessChatSettings(params: {
     effort = params.effort;
   } else if (params.effort === null || (modelMoves && models.efforts)) {
     effort = defaultEffortFor(models, runs ?? models.running ?? models.agentDefault);
+    if (effort) {
+      effortFromAgentDefault = true;
+    }
   }
   // An agent's choice meets the operator's rules on models kept out of automatic use (`pin-gate.ts`): the model it
   // names, or for a start (`gateEffective`) the model the session will run whether it names one or not, so a default
@@ -129,6 +143,7 @@ export function chooseHarnessChatSettings(params: {
     kind: "chosen",
     ...(ref !== undefined ? { ref } : {}),
     ...(effort !== undefined ? { effort } : {}),
+    ...(effortFromAgentDefault ? { effortFromAgentDefault } : {}),
   };
 }
 
@@ -151,6 +166,7 @@ export function writeHarnessChatModel(params: {
   const { next, models } = params;
   const beforeModel = next.acp?.runtimeOptions?.model;
   const beforeEffort = sessionEffortOf(next.acp);
+  const beforeFromAgentDefault = next.acp?.effortFromAgentDefault === true;
   const choice = chooseHarnessChatSettings({
     models,
     ...(params.model !== undefined ? { model: params.model } : {}),
@@ -167,19 +183,19 @@ export function writeHarnessChatModel(params: {
     applyModelOverrideToSessionEntry({ entry: next, selection: { isDefault: true }, ...actor });
     setSessionModel(next, models.agentDefault);
   } else if (choice.ref !== undefined) {
-    const slash = choice.ref.indexOf("/");
-    const selection = { provider: choice.ref.slice(0, slash), model: choice.ref.slice(slash + 1) };
-    applyModelOverrideToSessionEntry({ entry: next, selection, ...actor });
+    applyModelRefOverrideToSessionEntry({ entry: next, ref: choice.ref, ...actor });
     setSessionModel(next, choice.ref);
   }
   if (choice.effort !== undefined) {
-    setSessionEffort(next, choice.effort ?? undefined);
+    setSessionEffort(next, choice.effort ?? undefined, choice.effortFromAgentDefault);
   }
   return {
     kind: "applied",
     ...(typeof choice.ref === "string" ? { ref: choice.ref } : {}),
     ...(choice.effort !== undefined ? { effort: choice.effort } : {}),
     modelChanged: next.acp?.runtimeOptions?.model !== beforeModel,
-    effortChanged: sessionEffortOf(next.acp) !== beforeEffort,
+    effortChanged:
+      sessionEffortOf(next.acp) !== beforeEffort ||
+      (beforeFromAgentDefault !== (next.acp?.effortFromAgentDefault === true) && choice.effort !== undefined),
   };
 }

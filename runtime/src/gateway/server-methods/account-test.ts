@@ -8,6 +8,7 @@ import { accountProviderFamily, testChatAccount } from "../../agents/providers/a
 import { ACCOUNT_TEST_DEADLINE_MS, type AccountTestResult } from "../../agents/providers/account-test/contract.js";
 import { findProviderOwnTest } from "../../agents/providers/account-test/own-tests.js";
 import { runAccountTest } from "../../agents/providers/account-test/run.js";
+import { getKnownProvider, officialProviderEndpoints } from "../../agents/providers/known-providers.js";
 import {
   providerAccessStatus,
   providerEndpoint,
@@ -15,6 +16,7 @@ import {
 } from "../../agents/providers/provider-access.js";
 import { setCachedRouterCapabilities } from "../../agents/providers/router-capabilities.js";
 import { filterSameOriginWireBaseUrls } from "../../agents/providers/router-origin-guard.js";
+import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
 import { curatedProviderFileId } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
@@ -164,14 +166,30 @@ export const accountTestHandlers: GatewayRequestHandlers = {
               ? await resolveAccountConnection({ provider: id, profileId: accountId, cfg, agentDir })
               : undefined;
             const resolvedBaseUrl = (access?.ok ? access.baseUrl : undefined) ?? baseUrl;
+            const known = getKnownProvider(id);
+            const anchorBaseUrl = known?.fixedOrigin ? known.baseUrl : resolvedBaseUrl;
+            if (known?.fixedOrigin) {
+              const allowed = new Set(
+                officialProviderEndpoints(known.id)
+                  .map((url) => fixedOriginUrlKey(url))
+                  .filter((entry): entry is string => entry !== undefined),
+              );
+              const resolvedKey = fixedOriginUrlKey(resolvedBaseUrl.trim());
+              if (!resolvedKey || !allowed.has(resolvedKey)) {
+                return undefined;
+              }
+            }
             const wireBaseUrls = filterSameOriginWireBaseUrls(
-              resolvedBaseUrl,
+              anchorBaseUrl,
               resolveProviderWireBaseUrls({
                 provider: id,
                 baseUrl: resolvedBaseUrl,
                 config: cfg,
               }),
             );
+            if (known?.fixedOrigin && (!wireBaseUrls || Object.keys(wireBaseUrls).length === 0)) {
+              return undefined;
+            }
             const report = await probeProviderRouterCapabilities({
               provider: id,
               config: cfg,

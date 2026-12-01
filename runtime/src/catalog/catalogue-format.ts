@@ -95,9 +95,19 @@ export const JUDGEMENT_API_MIN_RUNTIME = "4.0.25";
 /**
  * The first release that resolves row-level `inheritsFrom` pointers (`<provider>/<modelId>`).
  * Every row declaring `inheritsFrom` must carry `minRuntimeVersion` at or above this version
- * so older runtimes (`<= 4.0.43`) drop the row before validation rather than failing the catalogue.
+ * so older runtimes (`<= 4.0.44`, including the v4.0.44 Beta hotfix) drop the row before
+ * validation rather than failing the catalogue.
  */
-export const INHERITS_FROM_MIN_RUNTIME = "4.0.44";
+export const INHERITS_FROM_MIN_RUNTIME = "4.0.45";
+
+/**
+ * First runtime release that honours `manualOnly: true` on a catalogue row.
+ * An older runtime ignores unknown fields on lenient reads and would treat the
+ * row as automatic (entering Auto, role chains, need picks and implicit-default
+ * ranking). v4.0.44 is the Codex-only Beta hotfix (without main features), so
+ * `manualOnly` rows gate at 4.0.45+.
+ */
+export const MANUAL_ONLY_MIN_RUNTIME = "4.0.45";
 
 /**
  * Where a speed comes from (`speedSource.basis` on a provider, `speedBasis` on
@@ -754,6 +764,15 @@ export interface CuratedModel extends CuratedModelMeta {
    * it (then falls back to the first-non-specialised scan).
    */
   recommended?: boolean;
+  /**
+   * Opt-in manual selection only. Keeps truthful capability grades and explicit
+   * selection/pinning under all existing account, billing and operator controls,
+   * while excluding the row from every automatic selector (Auto candidates,
+   * capability role chains, need picks/fallbacks, media/image/judgement chains,
+   * and implicit-default provider ranking). Cannot be combined with `recommended`
+   * and requires `minRuntimeVersion >= MANUAL_ONLY_MIN_RUNTIME`.
+   */
+  manualOnly?: boolean;
   /**
    * The oldest runtime release that understands this row. An older runtime
    * drops the row before validating the file, so a row that needs a new field
@@ -1445,18 +1464,31 @@ function versionCore(version: string): [number, number, number] | undefined {
 }
 
 /**
+ * The stamp a bare-metal host build carries: `<base>-dev.<YYYYMMDDHHMM>.<sha>`
+ * (`scripts/deploy/remote/build-on-host.sh`). Its base is a nearby release
+ * tag, not what the build holds: mai on main stamped 4.0.43-dev while its code
+ * served rows floored at 4.0.45 (T-3b8e6c1d4f27).
+ */
+const DEPLOY_DEV_STAMP = /-dev\.\d{12}\.[0-9a-f]{7,40}$/;
+
+/**
  * Whether a runtime at `running` understands a row that needs `minimum`.
  *
- * A development build (core version 0.0.0, which is every unstamped build and
- * every `0.0.0-dev.*` stamp) satisfies every minimum: it runs main, which is
- * never older than a published row. An unreadable running version is treated
- * the same way, since refusing rows on a version we cannot read would drop
- * models from a working instance.
+ * A development build satisfies every minimum: it runs main, which is never
+ * older than a published row, and main's floors name the next release, often
+ * not tagged yet. That is core version 0.0.0 (every unstamped build and every
+ * `0.0.0-dev.*` image stamp) and every deploy dev stamp, whatever its base. A
+ * release stamp (no `-dev.<UTC>.<sha>`) compares numerically. An unreadable
+ * running version is treated as a development build, since refusing rows on a
+ * version we cannot read would drop models from a working instance.
+ *
+ * The accepted cost: a host build of a lane commit off older main also passes
+ * every floor. Dev lanes are recent main plus a PR, so that is acceptable.
  */
 export function runtimeSatisfiesMinimum(running: string, minimum: string): boolean {
   const have = versionCore(running);
   const need = versionCore(minimum);
-  if (!have || (have[0] === 0 && have[1] === 0 && have[2] === 0)) {
+  if (!have || (have[0] === 0 && have[1] === 0 && have[2] === 0) || DEPLOY_DEV_STAMP.test(running.trim())) {
     return true;
   }
   if (!need) {
@@ -1566,6 +1598,7 @@ const ROW_FIELDS = [
   "harnessNames",
   "imageGeometry",
   "recommended",
+  "manualOnly",
   "minRuntimeVersion",
   "inheritsFrom",
   "api",
@@ -2098,6 +2131,22 @@ function checkRow(
   checkNamingFields(value, label, errors);
   if (value.recommended !== undefined) {
     checkBoolean(value.recommended, `${label}.recommended`, errors);
+  }
+  if (value.manualOnly !== undefined) {
+    checkBoolean(value.manualOnly, `${label}.manualOnly`, errors);
+    if (value.manualOnly === true) {
+      if (value.recommended === true) {
+        errors.push(`${label} cannot be both recommended and manualOnly`);
+      }
+      if (
+        typeof value.minRuntimeVersion !== "string" ||
+        !runtimeSatisfiesMinimum(value.minRuntimeVersion, MANUAL_ONLY_MIN_RUNTIME)
+      ) {
+        errors.push(
+          `${label}.manualOnly needs minRuntimeVersion ${MANUAL_ONLY_MIN_RUNTIME} or later: an older runtime ignores unknown fields and would route the row automatically`,
+        );
+      }
+    }
   }
   if (value.minRuntimeVersion !== undefined) {
     if (typeof value.minRuntimeVersion !== "string" || !RELEASE_VERSION.test(value.minRuntimeVersion)) {
@@ -2985,9 +3034,22 @@ function checkProviderRules(
   }
   for (const row of recommended) {
     if (row.minRuntimeVersion !== undefined) {
-      errors.push(
-        `${at}/${row.id} is recommended, so it cannot carry minRuntimeVersion (an older runtime would drop it)`,
-      );
+      // A provider whose EVERY chat row is gated at or above the recommended
+      // row's minRuntimeVersion (such as a brand-new `inheritsFrom`-only file
+      // like `player-one-provider.jsonc`) drops cleanly to zero chat rows on
+      // older runtimes instead of leaving chat rows without a recommended row.
+      const allChatRowsGatedAtOrAbove =
+        chatRows.length > 0 &&
+        chatRows.every(
+          (candidate) =>
+            candidate.minRuntimeVersion !== undefined &&
+            runtimeSatisfiesMinimum(candidate.minRuntimeVersion, row.minRuntimeVersion!),
+        );
+      if (!allChatRowsGatedAtOrAbove) {
+        errors.push(
+          `${at}/${row.id} is recommended, so it cannot carry minRuntimeVersion (an older runtime would drop it)`,
+        );
+      }
     }
   }
   checkSuccessorRules(at, file, errors);
@@ -3170,6 +3232,7 @@ export function checkCatalogueRules(files: CatalogueRulesInput): string[] {
 
 const INHERITABLE_ROW_FIELDS = [
   "family",
+  "manualOnly",
   "api",
   "reasoning",
   "input",
@@ -3209,13 +3272,25 @@ function cloneInheritedValue<T>(value: T): T {
   return value;
 }
 
-function mergeInheritedRow(target: CatalogueRow, child: CatalogueRow): CatalogueRow {
+function mergeInheritedRow(
+  target: CatalogueRow,
+  child: CatalogueRow,
+  options: { inheritJudgement: boolean },
+): CatalogueRow {
   const merged: Record<string, unknown> = {};
   for (const field of INHERITABLE_ROW_FIELDS) {
+    if (!options.inheritJudgement && field === "judgementLimits") {
+      continue;
+    }
     const inherited = (target as unknown as Record<string, unknown>)[field];
     if (inherited !== undefined) {
       merged[field] = cloneInheritedValue(inherited);
     }
+  }
+  if (!options.inheritJudgement && child.capabilities === undefined && isObject(merged.capabilities)) {
+    // A chat router without its own `judgementApi` cannot serve decision calls
+    // just because a maker row (such as `openai/gpt-6-luna`) also judges.
+    delete merged.capabilities.judgement;
   }
   if (child.grades === undefined && target.grades !== undefined) {
     const clonedGrades = cloneInheritedValue(target.grades) as unknown as Record<string, unknown>;
@@ -3248,7 +3323,12 @@ export function resolveCatalogueInheritance(files: readonly ProviderFile[]): For
   }
 
   const errors: string[] = [];
-  const resolveList = (provider: string, field: "models" | "disabled", rows: readonly CatalogueRow[]): CatalogueRow[] =>
+  const resolveList = (
+    provider: string,
+    field: "models" | "disabled",
+    rows: readonly CatalogueRow[],
+    inheritJudgement: boolean,
+  ): CatalogueRow[] =>
     rows.map((row, index) => {
       if (row.inheritsFrom === undefined) {
         return row;
@@ -3283,7 +3363,7 @@ export function resolveCatalogueInheritance(files: readonly ProviderFile[]): For
           return row;
         }
       }
-      const resolved = mergeInheritedRow(target.row, row);
+      const resolved = mergeInheritedRow(target.row, row, { inheritJudgement });
       checkRow(resolved, at, errors, { allowPartialInherited: false });
       if (resolved.capabilities?.chat !== "unsupported" && resolved.contextWindow === undefined) {
         errors.push(`${at} is a chat model with no contextWindow after resolving inheritsFrom`);
@@ -3291,11 +3371,14 @@ export function resolveCatalogueInheritance(files: readonly ProviderFile[]): For
       return resolved;
     });
 
-  const resolvedFiles = files.map((file) => ({
-    ...file,
-    models: resolveList(file.provider, "models", file.models),
-    disabled: resolveList(file.provider, "disabled", file.disabled),
-  }));
+  const resolvedFiles = files.map((file) => {
+    const inheritJudgement = file.judgementApi !== undefined;
+    return {
+      ...file,
+      models: resolveList(file.provider, "models", file.models, inheritJudgement),
+      disabled: resolveList(file.provider, "disabled", file.disabled, inheritJudgement),
+    };
+  });
 
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: resolvedFiles };
 }

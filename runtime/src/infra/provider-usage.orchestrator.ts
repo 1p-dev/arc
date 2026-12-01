@@ -1,5 +1,5 @@
 import type { ProviderAuth } from "./provider-usage.auth.js";
-import { PROVIDER_LABELS } from "./provider-usage.shared.js";
+import { resolveUsageProviderLabel } from "./provider-usage.shared.js";
 import type {
   ProviderUsageRefreshIssue,
   ProviderUsageSnapshot,
@@ -43,6 +43,12 @@ const DEFAULT_USAGE_POLICY: ProviderUsagePolicy = {
 export type ProviderUsagePolicy = {
   enabled: boolean;
   scheduled: boolean;
+  /**
+   * Read only when someone asks for usage (`usage.status`, a status command), never in the background for account
+   * placement. A router's one snapshot carries no account, so placement can't use it anyway, and its reads reach
+   * the vendors through the router (router plan v2, question 6).
+   */
+  onDemandOnly?: true;
   concurrency: number;
   minimumIntervalMs: number;
   normalIntervalMs: number;
@@ -63,6 +69,17 @@ export const PROVIDER_USAGE_POLICIES: Record<UsageProviderId, ProviderUsagePolic
     scheduled: true,
     concurrency: 2,
     minimumIntervalMs: MINUTE_MS,
+    normalIntervalMs: 2 * MINUTE_MS,
+    rateLimitBackoffMs: 5 * MINUTE_MS,
+  },
+  // A CLIProxyAPI router: one management read of its accounts, plus a quota fetch per account its quota plugin
+  // covers. Read only when someone asks (usage.status), at most every 2 minutes (router plan v2, question 6).
+  cliproxy: {
+    enabled: true,
+    scheduled: true,
+    onDemandOnly: true,
+    concurrency: 1,
+    minimumIntervalMs: 2 * MINUTE_MS,
     normalIntervalMs: 2 * MINUTE_MS,
     rateLimitBackoffMs: 5 * MINUTE_MS,
   },
@@ -226,12 +243,13 @@ function stripCoordinatorMetadata(snapshot: ProviderUsageSnapshot): ProviderUsag
 function placeholderSnapshot(state: AccountState): ProviderUsageSnapshot {
   return {
     provider: state.auth.provider,
-    displayName: PROVIDER_LABELS[state.auth.provider],
+    displayName: resolveUsageProviderLabel(state.auth.provider),
     windows: [],
     profileId: state.auth.profileId,
     accountId: state.auth.accountId,
     accountLabel: state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name,
     plan: state.auth.account?.planLabel ?? state.auth.account?.plan,
+    ...(state.auth.usageKind ? { usageKind: state.auth.usageKind } : {}),
   };
 }
 

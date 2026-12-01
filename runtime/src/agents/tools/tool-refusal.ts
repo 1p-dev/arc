@@ -496,6 +496,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "unauthorized",
   "address_in_use",
   "artifact_unavailable",
+  // operator_ask / operator_notify / questions: urgency outside urgent/normal/low and legacy aliases (N-08).
+  "bad_urgency",
+  // questions withdraw: reason outside answered_in_chat / out_of_date (N-08).
+  "bad_withdraw_reason",
   "flowdown_build_caller_inactive",
   "flowdown_build_caller_invalid",
   "flowdown_build_scope_mismatch",
@@ -540,7 +544,12 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "recommendation_too_long",
   "rejected_placeholder_artifact",
   "resource_pressure",
+  // Contact card channels: self-registered channels (`in-app`, `push`) are managed by the device/browser and cannot be added, edited, or deleted manually.
+  "self_registered_channel_managed_by_device",
   "unknown_code",
+  // operator_ask / operator_notify / questions / flow Urgent sends: required one-line reason at Urgent (D7, N-08).
+  "urgent_reason_required",
+  "urgent_reason_too_long",
   "use_flow_step",
   "worker_retired",
   "workspace_access_denied",

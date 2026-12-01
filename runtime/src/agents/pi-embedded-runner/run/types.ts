@@ -26,6 +26,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   contextEngine?: ContextEngine;
   /** Resolved model context window in tokens for assemble/compact budgeting. */
   contextTokenBudget?: number;
+  /** True when the resolved context window is an estimated default rather than a known limit. */
+  contextWindowEstimated?: boolean;
   /**
    * The trigger's own compaction paused this turn: in the attempt that resumes
    * it, the trigger waits for a reply measured under the threshold before it

@@ -6,6 +6,7 @@ import type {
   TranscriptRewriteResult,
 } from "../../context-engine/types.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
+import { redactRunNoticeUrlInText } from "../../run-notice/redact.js";
 import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { publishSessionTranscriptEntryRemap } from "../../sessions/transcript-mutations.js";
@@ -42,7 +43,7 @@ function appendBranchEntry(params: {
   }
   if (entry.type === "compaction") {
     return sessionManager.appendCompaction(
-      entry.summary,
+      redactRunNoticeUrlInText(entry.summary),
       remapEntryId(entry.firstKeptEntryId, rewrittenEntryIds) ?? entry.firstKeptEntryId,
       entry.tokensBefore,
       entry.details,

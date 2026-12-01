@@ -287,8 +287,17 @@ export type ContactChannel = {
   channel: string;
   account: string | null;
   address: string;
-  /** Empty array means "any urgency". */
+  /** Optional human target label (e.g. "work", "personal"). */
+  label: string | null;
+  /** Optional extra addressing fields beyond primary address/account/label (e.g. Discord guild_id). */
+  targetMetadata: Record<string, string> | null;
+  /** Explicit 0-based order on the contact card (N-05, D10). */
+  position: number;
+  /** True for self-registered channels (`in-app`, `push`, etc.) managed by the device/browser. */
+  selfRegistered?: boolean;
+  /** Legacy urgency filter; kept active for flow targetResolver until N-07 replaces it with contact modes. */
   urgencies: string[];
+  /** Legacy priority order; kept active for flow targetResolver until N-07 replaces it with contact modes. */
   priority: number;
   verified: boolean;
   /**

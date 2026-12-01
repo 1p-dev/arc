@@ -52,6 +52,8 @@ async function resolveAdapterConnection(params: {
   onPurpose: boolean;
   /** The operator allowed the model, which the list chose: a kept-out account serves it only if it cannot bill. */
   allowed?: boolean;
+  /** Model id on `provider` for per-model owner billing resolution. */
+  modelId?: string;
 }): Promise<{ ok: true; connection?: ImageGenerationConnection } | { ok: false; error: string }> {
   if ((params.provider.auth ?? "connection") !== "connection") {
     // An adapter on a sign-in or on no credential takes no key from the seam, but the provider's switch holds for it,
@@ -66,7 +68,7 @@ async function resolveAdapterConnection(params: {
       provider: params.provider.id,
       cfg: params.cfg,
       agentDir: params.agentDir,
-      ...rowUse("image-generation", { named: params.onPurpose, allowed: params.allowed }),
+      ...rowUse("image-generation", { named: params.onPurpose, allowed: params.allowed, modelId: params.modelId }),
     },
     accessDeps(params.authStore),
   );
@@ -510,6 +512,7 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
       authStore: params.authStore,
       onPurpose: namedKey !== undefined && namedKey === imageModelKey(candidate),
       allowed: onPurpose.has(imageModelKey(candidate)),
+      modelId: candidate.model,
     });
     if (!resolved.ok) {
       attempts.push({ provider: candidate.provider, model: candidate.model, error: resolved.error });

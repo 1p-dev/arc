@@ -153,6 +153,12 @@ export type SessionAcpMeta = {
   handOverHash?: string;
   /** The next turn leads with the hand-over: it has not reached the harness yet, or it changed since it did. */
   handOverPending?: true;
+  /**
+   * The stored effort (`runtimeOptions.backendExtras.thought_level`) was seeded from the agent's default
+   * (`harness.effort`), not picked explicitly for this session, so a `[level]` on the landed routing-profile chain
+   * entry beats it while an explicit user pick beats both (`manager.runtime-controls.ts`). Absent for an explicit pick.
+   */
+  effortFromAgentDefault?: true;
 };
 
 export type AcpSessionRuntimeOptions = {

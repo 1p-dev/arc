@@ -248,6 +248,7 @@ export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
   "providers.",
   "push.",
   "queue.",
+  "routers.",
   "routing.",
   "search.",
   "secrets.",

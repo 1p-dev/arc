@@ -60,7 +60,13 @@ function adapter(options: { close: boolean; answerClose: boolean }) {
     },
   };
   const transport: AcpTransport = { open: async () => channel };
-  return { transport, events };
+  const closeStdoutOnly = async () => {
+    await clientWriter.close().catch(() => {});
+  };
+  const exitChannelOnly = (code: number | null = 0) => {
+    resolveExit(code);
+  };
+  return { transport, events, closeStdoutOnly, exitChannelOnly };
 }
 
 async function connect(transport: AcpTransport, closeGraceMs?: number) {
@@ -116,5 +122,27 @@ describe("a harness connection replaced for the same session", () => {
     await connection.request("session/new", { cwd: "/", mcpServers: [] });
     await connection.stop({ replaced: true });
     expect(events).toEqual(["initialize", "session/new", "stop"]);
+  });
+});
+
+describe("a harness connection whose RPC peer closes before the process exits", () => {
+  it("stops the underlying channel immediately rather than waiting for lease expiry", async () => {
+    const { transport, events, closeStdoutOnly } = adapter({ close: true, answerClose: true });
+    const connection = await connect(transport);
+    await closeStdoutOnly();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(connection.alive).toBe(false);
+    expect(events).toEqual(["initialize", "stop"]);
+  });
+
+  it("does not call channel.stop when the channel already exited first", async () => {
+    const { transport, events, closeStdoutOnly, exitChannelOnly } = adapter({ close: true, answerClose: true });
+    const connection = await connect(transport);
+    exitChannelOnly(0);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await closeStdoutOnly();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(connection.alive).toBe(false);
+    expect(events).toEqual(["initialize"]);
   });
 });

@@ -2,7 +2,7 @@ import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../..
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { orderSubscriptionsFirst } from "../../canon/provider-preference.js";
-import { curatedModelsForRole } from "../../catalog/curated-models.js";
+import { curatedModelsForRole, isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
@@ -26,7 +26,12 @@ import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
-import { type KeptOutProviders, resetKeptOutProviderCache, resolveKeptOutProviders } from "./kept-out-providers.js";
+import {
+  type KeptOutProviders,
+  resetKeptOutProviderCache,
+  resolveKeptOutForModel,
+  resolveKeptOutProviders,
+} from "./kept-out-providers.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { builtInJob } from "./needs.js";
 import {
@@ -368,6 +373,8 @@ type PrimedCatalog = {
   gradedKeys?: Set<string>;
   /** Keys whose price is unknown (must not rank ahead of graded, priced generalists). */
   costUnknownKeys?: Set<string>;
+  /** Keys marked `manualOnly` in the catalogue (explicit selection only; excluded from implicit defaults). */
+  manualOnlyKeys?: Set<string>;
   signature: string;
 };
 
@@ -442,6 +449,7 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
     const firstModelByProvider = new Map<string, string>();
     const gradedKeys = new Set<string>();
     const costUnknownKeys = new Set<string>();
+    const manualOnlyKeys = new Set<string>();
     // Flagship pick per provider, best tier wins: recommended (0) beats
     // graded generalist (1) beats ungraded/unpriced (2) beats specialist (3);
     // ties keep the earlier entry.
@@ -465,6 +473,10 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       const contextWindow = entry.contextWindow;
       if (typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0) {
         contextWindows.set(key, Math.floor(contextWindow));
+      }
+      if (entry.manualOnly === true || isCuratedManualOnly(entry.provider, entry.id)) {
+        manualOnlyKeys.add(key);
+        continue;
       }
       const tier = flagshipTier({
         recommended: entry.recommended,
@@ -501,6 +513,7 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       ),
       gradedKeys,
       costUnknownKeys,
+      manualOnlyKeys,
       signature,
     };
     if (changed) {
@@ -1331,10 +1344,18 @@ export function orderConnectedProviders(connectedIds: string[], providerOrder?: 
  */
 function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProviders): ChatRowJudge {
   const named = readChatAccountFacts();
+  const keptOutFor = (row: { provider: string; model: string }) => {
+    if (row.model) {
+      const perModel = resolveKeptOutForModel({ provider: row.provider, modelId: row.model, kind: "chat" });
+      if (perModel.hasModelOverride) {
+        return perModel.keptOut;
+      }
+    }
+    return keptOut().get(row.provider);
+  };
   return chatRowJudge({
-    accountReason: (row) => (row.profileId ? named.accountReason(row) : keptOut().get(row.provider)?.reason),
-    accountCanBill: (row) =>
-      row.profileId ? named.accountCanBill(row) : (keptOut().get(row.provider)?.canBill ?? true),
+    accountReason: (row) => (row.profileId ? named.accountReason(row) : keptOutFor(row)?.reason),
+    accountCanBill: (row) => (row.profileId ? named.accountCanBill(row) : (keptOutFor(row)?.canBill ?? true)),
     allowed: compiled.allowedModels,
     blocked: compiled.notRoutableModels,
     noteNeedsOk: noteChatNeedsOk,
@@ -1437,6 +1458,13 @@ function flagshipForProvider(
         continue;
       }
       const key = modelKey(providerId, id);
+      if (
+        (m as { manualOnly?: boolean }).manualOnly === true ||
+        primedCatalog?.manualOnlyKeys?.has(key) === true ||
+        isCuratedManualOnly(providerId, id)
+      ) {
+        continue;
+      }
       const caps =
         (m as { capabilities?: Record<string, ModelCapabilityGrade> }).capabilities ??
         primedCatalog?.capabilities.get(key);
@@ -1460,12 +1488,17 @@ function flagshipForProvider(
       return bestId;
     }
   }
+  const isManualOnly = (id: string) =>
+    primedCatalog?.manualOnlyKeys?.has(modelKey(providerId, id)) === true || isCuratedManualOnly(providerId, id);
   const ranked = primedCatalog?.rankedModelsByProvider?.get(providerId);
-  if (exclude && ranked) {
-    return ranked.find((id) => !exclude(id));
+  if (ranked) {
+    const eligible = ranked.filter((id) => !isManualOnly(id) && (!exclude || !exclude(id)));
+    if (eligible.length > 0) {
+      return eligible[0];
+    }
   }
   const catalogueFirst = primedCatalog?.firstModelByProvider.get(providerId);
-  return catalogueFirst && exclude?.(catalogueFirst) ? undefined : catalogueFirst;
+  return catalogueFirst && !isManualOnly(catalogueFirst) && !exclude?.(catalogueFirst) ? catalogueFirst : undefined;
 }
 
 /**

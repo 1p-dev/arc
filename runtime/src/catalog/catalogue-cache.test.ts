@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { extendsAnotherRow } from "../../test/helpers/catalogue-source.js";
+import { extendsAnotherRow, inheritedTargetsInFiles } from "../../test/helpers/catalogue-source.js";
 import {
   CATALOGUE_ETAG_FILE,
   CATALOGUE_INDEX_FILE,
@@ -61,6 +61,7 @@ function sourcesAt(revision: number, options: { dropRow?: boolean } = {}): Sourc
   if (!options.dropRow) {
     return sources;
   }
+  const inheritedTargets = inheritedTargetsInFiles(sources.files);
   for (const provider of sources.index.providers) {
     const file = sources.files.get(provider) as {
       models: Array<{ id: string; recommended?: boolean }>;
@@ -71,7 +72,8 @@ function sourcesAt(revision: number, options: { dropRow?: boolean } = {}): Sourc
       (candidate) =>
         candidate.recommended !== true &&
         !successors.has(candidate.id) &&
-        !extendsAnotherRow(candidate.id, file.models),
+        !extendsAnotherRow(candidate.id, file.models) &&
+        !inheritedTargets.has(`${provider}/${candidate.id}`),
     );
     if (row) {
       sources.files.set(provider, { ...file, models: file.models.filter((candidate) => candidate !== row) });

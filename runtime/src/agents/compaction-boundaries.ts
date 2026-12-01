@@ -2,6 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { DEFAULT_COMPACTION_SUMMARY_TOKENS } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
+import { normalizeProviderId } from "./provider-id.js";
 
 /**
  * The pre-compaction warning comes max(3% of the compaction point, min(10,000
@@ -39,6 +40,8 @@ export type CompactionTriggerPolicyDiagnostics = {
 export type CompactionBoundaries = {
   /** The uncapped provider-surface context window. */
   contextWindowTokens: number;
+  /** True when the window is an estimated default (neither config, provider discovery, nor catalogue knew it). */
+  contextWindowEstimated?: boolean;
   warningBoundaryTokens: number;
   compactionTriggerTokens: number;
   suppression?: CompactionBoundarySuppression;
@@ -56,6 +59,8 @@ export type ResolveCompactionBoundariesParams = {
   modelContextWindow?: number;
   /** The effective window after the agent context cap has been applied. */
   effectiveContextWindowTokens: number;
+  /** True when the effective window came from an estimated default rather than a known window. */
+  contextWindowEstimated?: boolean;
   compactionReserveTokens: number;
   /** Estimated non-compactable ordinary prompt, including offered tool schemas. */
   estimatedImmutablePromptTokens?: number;
@@ -200,13 +205,33 @@ function resolveConfiguredModelWindow(params: {
   model: string;
 }): number | undefined {
   const providers = params.cfg?.models?.providers as
-    | Record<string, { models?: Array<{ id?: string; contextWindow?: number }> }>
+    | Record<string, { models?: Array<{ id?: string; contextWindow?: number; contextWindowKnown?: boolean }> }>
     | undefined;
-  const models = providers?.[params.provider]?.models;
-  if (!Array.isArray(models)) {
+  if (!providers || !params.provider.trim()) {
     return undefined;
   }
-  return normalizePositiveInteger(models.find((candidate) => candidate?.id === params.model)?.contextWindow);
+  const findInProviders = (matchesProvider: (id: string) => boolean): number | undefined => {
+    for (const [providerId, providerEntry] of Object.entries(providers)) {
+      if (!matchesProvider(providerId) || !Array.isArray(providerEntry?.models)) {
+        continue;
+      }
+      const match = providerEntry.models.find((candidate) => candidate?.id === params.model);
+      if (match?.contextWindowKnown === false) {
+        continue;
+      }
+      const tokens = normalizePositiveInteger(match?.contextWindow); // secret-scan-ok -- token count
+      if (tokens !== undefined) {
+        return tokens;
+      }
+    }
+    return undefined;
+  };
+  const exact = findInProviders((id) => id.trim().toLowerCase() === params.provider.trim().toLowerCase());
+  if (exact !== undefined) {
+    return exact;
+  }
+  const normalized = normalizeProviderId(params.provider);
+  return findInProviders((id) => normalizeProviderId(id) === normalized);
 }
 
 export function resolveCompactionBoundaries(params: ResolveCompactionBoundariesParams): CompactionBoundaries {
@@ -270,12 +295,15 @@ export function resolveCompactionBoundaries(params: ResolveCompactionBoundariesP
   ); // secret-scan-ok -- token count
   const warningBoundaryTokens = warningTargetTokens - Math.max(warningLeadShareTokens, warningLeadFloorTokens); // secret-scan-ok -- token count
 
+  const contextWindowEstimated = params.contextWindowEstimated === true && configuredContextWindowTokens === undefined;
   const reasons = [
     configuredContextWindowTokens
       ? "context_window:models_config"
-      : modelContextWindowTokens
-        ? "context_window:model"
-        : "context_window:effective_fallback",
+      : contextWindowEstimated
+        ? "context_window:estimated_default"
+        : modelContextWindowTokens
+          ? "context_window:model"
+          : "context_window:effective_fallback",
     managedCompaction
       ? configuredTriggerTokens === undefined
         ? "compaction_trigger:managed_physical_window"
@@ -312,6 +340,7 @@ export function resolveCompactionBoundaries(params: ResolveCompactionBoundariesP
 
   return {
     contextWindowTokens,
+    ...(contextWindowEstimated ? { contextWindowEstimated: true } : {}),
     warningBoundaryTokens,
     compactionTriggerTokens,
     ...(impossibleFitReason ? { impossibleFitReason } : {}),

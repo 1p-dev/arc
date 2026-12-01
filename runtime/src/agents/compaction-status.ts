@@ -133,6 +133,8 @@ export type CompactionStatusTriggerPolicyDiagnostics = CompactionTriggerPolicyDi
 export type CompactionStatusDetails = {
   triggerPolicy?: CompactionStatusTriggerPolicyDiagnostics;
   reductiveness?: CompactionStatusReductivenessDiagnostics;
+  /** Whole-prompt token count estimated after compaction (immutable prompt + remaining transcript). */
+  tokensAfter?: number;
 };
 
 export type CompactionStatusCompletedDiagnostics = {

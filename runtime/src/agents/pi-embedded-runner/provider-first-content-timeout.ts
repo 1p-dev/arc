@@ -4,6 +4,7 @@ import {
   type AssistantMessage,
   type AssistantMessageEvent,
 } from "@earendil-works/pi-ai";
+import { routerTraceOf } from "../providers/cliproxy-trace.js";
 
 export const DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS = 180_000;
 
@@ -52,6 +53,17 @@ export function formatProviderStreamStallMessage(timeoutMs: number): string {
   // Same rule as the first-content text: no "timeout" here, so Pi does not
   // retry the silent model before Player One's fallback can move on.
   return `Provider response stalled mid-stream (no events for ${seconds}s).`;
+}
+
+const PROVIDER_STALL_GUARD_MESSAGE_RE = /provider response stalled (?:before first content|mid-stream)/i;
+
+/**
+ * Matches either of this module's long stall guards: the 180s first-content
+ * deadline or the 5-minute mid-stream silence deadline. Kept here so callers
+ * (such as fast pre-content timeout retry) never restate the stall phrasing.
+ */
+export function isProviderStallGuardErrorMessage(raw: string | undefined): boolean {
+  return typeof raw === "string" && PROVIDER_STALL_GUARD_MESSAGE_RE.test(raw);
 }
 
 // pi 0.61.1 turned an instantly-closed empty 200 stream into an error ("...
@@ -159,7 +171,15 @@ export function wrapStreamFnFirstContentTimeout(
       parentSignal?.removeEventListener("abort", onParentAbort);
     };
 
-    const buildErrorMessage = (error: unknown, stopReason: "error" | "aborted"): AssistantMessage => ({
+    // Which router account answered (`routerTrace`, router plan B-5c) is kept
+    // when the upstream message carried one: the router did answer, and a turn
+    // that still bills tokens should name the account that served it.
+    const buildErrorMessage = (
+      error: unknown,
+      stopReason: "error" | "aborted",
+      source: AssistantMessage | undefined = latestPartial,
+    ): AssistantMessage => ({
+      ...routerTraceOf(source),
       role: "assistant",
       content: latestPartial?.content ?? [],
       api: model.api,
@@ -178,7 +198,7 @@ export function wrapStreamFnFirstContentTimeout(
       timestamp: Date.now(),
     });
 
-    const finishWithError = (error: unknown, stopReason: "error" | "aborted") => {
+    const finishWithError = (error: unknown, stopReason: "error" | "aborted", source?: AssistantMessage) => {
       if (settled) {
         return;
       }
@@ -187,7 +207,7 @@ export function wrapStreamFnFirstContentTimeout(
       output.push({
         type: "error",
         reason: stopReason,
-        error: buildErrorMessage(error, stopReason),
+        error: buildErrorMessage(error, stopReason, source ?? latestPartial),
       });
       output.end();
     };
@@ -255,7 +275,7 @@ export function wrapStreamFnFirstContentTimeout(
             clearFirstContentDeadline();
           }
           if (event.type === "done" && isEmptyProviderResponse(event.message)) {
-            finishWithError(new Error(formatEmptyProviderResponseMessage(model.provider)), "error");
+            finishWithError(new Error(formatEmptyProviderResponseMessage(model.provider)), "error", event.message);
             return;
           }
           output.push(event);

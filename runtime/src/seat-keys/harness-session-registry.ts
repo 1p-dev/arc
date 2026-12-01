@@ -12,6 +12,7 @@
  * that exports the reader is loaded by every ACP backend.
  */
 
+import type { EffortLevel } from "../catalog/catalogue-format.js";
 import type { ProtocolProxyId } from "../gateway/protocol-proxy-endpoints.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
@@ -45,6 +46,11 @@ export type HarnessEndpointModels = {
    * harness that names models by their qualified ids qualifies a model with no provider of its own with it.
    */
   provider?: string;
+  /**
+   * The thinking level written on the profile chain entry that `main` landed on (`provider/model[level]`), when that
+   * entry named one (`gateway/harness-pool/served-models.ts`).
+   */
+  thinking?: EffortLevel;
   /** Every model the endpoint serves from the providers of the session's profile, each with its provider. */
   served: HarnessEndpointModel[];
   /** The routing profile the session reads (`agents/routing/profiles.ts`), bound to its key and named in its address. */

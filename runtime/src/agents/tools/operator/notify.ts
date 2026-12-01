@@ -1,8 +1,8 @@
 /**
  * Tool: operator_notify
  *
- * One-way. Sends a message to the operator across every configured channel
- * (in-app always mirrored). Does not wait for or expect a reply. If a reply
+ * One-way. Sends a message to the operator according to their active mode
+ * (inbox always records; the mode picks which channels deliver). Does not wait for or expect a reply. If a reply
  * is wanted, operator_ask is the two-way tool -- but it is a main/coordinator
  * grant, not a floor name like this one, so the description below points at it
  * conditionally. A worker, support or sandboxed agent reading an unconditional
@@ -14,7 +14,13 @@
  * registrar.
  */
 
-import { notifyOperator, type Urgency } from "../../../channels/operator/registry.js";
+import { notifyOperator } from "../../../channels/operator/registry.js";
+import {
+  ACCEPTED_NOTIFICATION_LEVELS,
+  isAcceptedNotificationLevel,
+  normalizeNotificationLevel,
+  validateUrgentReason,
+} from "../../../notifications/index.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import {
   checkOperatorTextWorkspaceLinksAccess,
@@ -33,8 +39,14 @@ const OperatorNotifyInput = {
     },
     urgency: {
       type: "string",
-      enum: ["critical", "normal", "fyi"],
-      description: "Routing hint. Default: normal.",
+      enum: [...ACCEPTED_NOTIFICATION_LEVELS],
+      description:
+        "How important this is: 'urgent' (requires a one-line reason), 'normal' (default), or 'low'. Legacy aliases ('critical', 'quiet', 'fyi') are still accepted for two releases.",
+    },
+    reason: {
+      type: "string",
+      description:
+        "Required when urgency is 'urgent' (or legacy 'critical'): a one-line reason explaining why this needs the operator now (shown to them, max 200 characters).",
     },
   },
 } as const;
@@ -61,9 +73,40 @@ export function createOperatorNotifyTool(
           "operator_notify is not available to a sandboxed agent. Record what the owner should know with suggestion_record.",
         );
       }
-      const input = params as { message: string; urgency?: Urgency };
+      const input = params as { message: string; urgency?: unknown; reason?: unknown };
+      if (input.urgency !== undefined && !isAcceptedNotificationLevel(input.urgency)) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                ok: false,
+                error: "bad_urgency",
+                message:
+                  "urgency must be 'urgent', 'normal', or 'low' (legacy aliases 'critical', 'quiet', 'fyi' are also accepted).",
+              }),
+            },
+          ],
+        };
+      }
+      const level = normalizeNotificationLevel(typeof input.urgency === "string" ? input.urgency : undefined);
+      const reasonCheck = validateUrgentReason(level, input.reason);
+      if (!reasonCheck.ok) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                ok: false,
+                error: reasonCheck.error,
+                message: reasonCheck.message,
+              }),
+            },
+          ],
+        };
+      }
       const wsCheck = await checkOperatorTextWorkspaceLinksAccess(
-        [input.message],
+        [input.message, reasonCheck.reason],
         caller ?? { agentId, sessionKey },
         checkWorkspaceLink,
       );
@@ -75,7 +118,8 @@ export function createOperatorNotifyTool(
       const { notifiedChannels, failedChannels } = await notifyOperator({
         message: input.message,
         source: { kind: "agent", agentId: agentId ?? "unknown", ...(sessionKey ? { sessionKey } : {}) },
-        urgency: input.urgency ?? "normal",
+        urgency: level,
+        ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
       });
 
       return {

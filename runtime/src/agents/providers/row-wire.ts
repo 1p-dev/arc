@@ -4,6 +4,7 @@ import { resolveProviderWireBaseUrls } from "../../plugins/provider-runtime.js";
 import { findNormalizedProviderValue } from "../provider-id.js";
 import { getKnownProvider } from "./known-providers.js";
 import { filterSameOriginWireBaseUrls, getOwnWireBaseUrl, resolveSameOriginUrl } from "./router-origin-guard.js";
+import { fixedOriginUrlKey } from "./sign-in-destination.js";
 
 /** The API and base URL a model is sent on, or a connection names (`models.providers.<id>`). */
 export interface Wire {
@@ -124,6 +125,30 @@ export function rowWire(params: {
   const wirePath =
     api && known.baseUrlByApi && Object.hasOwn(known.baseUrlByApi, api) ? known.baseUrlByApi[api] : undefined;
   if (!connection.baseUrl) {
+    return { api, baseUrl: wirePath ?? row.baseUrl };
+  }
+  if (known.fixedOrigin) {
+    // Fixed-origin hosted providers (such as player-one-provider) normalize valid root and /v1
+    // base forms via their wireBaseUrls hook anchored strictly to the official HTTPS origin.
+    // Off-origin, plaintext http:, userinfo, or unapproved bases are never rewritten or
+    // double-prefixed so credential and stream guards fail closed.
+    const trimmedBaseUrl = connection.baseUrl.trim();
+    const candidateKey = fixedOriginUrlKey(trimmedBaseUrl);
+    const knownRootKey = fixedOriginUrlKey(known.baseUrl);
+    if (
+      !candidateKey ||
+      !knownRootKey ||
+      (candidateKey !== knownRootKey && candidateKey.toLowerCase() !== `${knownRootKey}/v1`)
+    ) {
+      return { api, baseUrl: trimmedBaseUrl };
+    }
+    const rawWireBaseUrls =
+      params.wireBaseUrls ?? resolveProviderWireBaseUrls({ provider: params.provider, baseUrl: trimmedBaseUrl });
+    const approvedWireBaseUrls = filterSameOriginWireBaseUrls(known.baseUrl, rawWireBaseUrls);
+    const wireBase = getOwnWireBaseUrl(approvedWireBaseUrls, api);
+    if (wireBase && wireBase.startsWith("https://")) {
+      return { api, baseUrl: wireBase };
+    }
     return { api, baseUrl: wirePath ?? row.baseUrl };
   }
   if (!wirePath) {

@@ -22,10 +22,12 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Model, StreamOptions } from "@earendil-works/pi-ai";
 import { curatedRequestContract } from "../catalog/curated-models.js";
+import { hasRouterEffortLimits, limitEffortSpecForRouterId } from "../catalog/effort-ladder.js";
 import { type ContractChange, holdOptions, holdRequest, type RequestContract } from "../catalog/request-contract.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js";
-import { resolveEffectiveModelIdentity } from "./providers/router-feature-carry.js";
+import { resolveEffectiveAnthropicThinkingTarget } from "./providers/delegated-effort.js";
+import { getDiscoveredModelMetadata, resolveEffectiveModelIdentity } from "./providers/router-feature-carry.js";
 
 /** A model as the contract reads it: its row is found by provider and id, its wire by api. */
 export type ModelRef = Pick<Model<Api>, "api" | "provider" | "id">;
@@ -64,10 +66,30 @@ function resolveContractForModel(model: ModelRef): RequestContract | undefined {
     return direct;
   }
   const identity = resolveEffectiveModelIdentity({ provider: model.provider, modelId: model.id });
-  if (!identity.isDelegated) {
+  if (identity.isDelegated) {
+    if (
+      identity.routerCapabilities?.thinking === "dropped" ||
+      (model.api === "anthropic-messages" && identity.routerCapabilities?.nativeAnthropicWire === "dropped")
+    ) {
+      return undefined;
+    }
+    const contract = curatedRequestContract(identity.effectiveProvider, identity.effectiveModelId, model.api);
+    // A router id that serves its model only up to a level (an upstream channel's
+    // own id) is held to the canonical ladder cut there, and one that pins its
+    // level in the id (`model(high)`) to that level, as the picker offers it.
+    const meta = getDiscoveredModelMetadata(model.provider, model.id);
+    return contract && hasRouterEffortLimits(meta)
+      ? { ...contract, effort: limitEffortSpecForRouterId(contract.effort, meta) }
+      : contract;
+  }
+  if (model.api !== "anthropic-messages") {
     return undefined;
   }
-  return curatedRequestContract(identity.effectiveProvider, identity.effectiveModelId, model.api);
+  const target = resolveEffectiveAnthropicThinkingTarget({ provider: model.provider, modelId: model.id });
+  if (!target) {
+    return undefined;
+  }
+  return curatedRequestContract(target.provider, target.modelId, model.api);
 }
 
 /**

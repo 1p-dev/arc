@@ -4,6 +4,7 @@ import type { Api, Credential, CredentialInfo, CredentialStore, Provider } from 
 import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import {
+  curatedCanonicalContextWindowMatch,
   curatedProviderApi,
   curatedRowIdForSpelling,
   curatedRowsForProvider,
@@ -16,13 +17,18 @@ import {
   type CuratedRegistryProvider,
 } from "../catalog/register-curated-providers.js";
 import type { ModelApi, ModelDefinitionConfig } from "../config/types.models.js";
-import { enrichProviderDiscoveredModels, resolveProviderWireBaseUrls } from "../plugins/provider-runtime.js";
+import {
+  describeProviderRouterUpstreams,
+  enrichProviderDiscoveredModels,
+  resolveProviderWireBaseUrls,
+} from "../plugins/provider-runtime.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
 import { loadPiNativeRuntimeProviders, loadPiRadiusProviderFactory } from "./pi-native-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import {
+  getDiscoveredClaudeListedNames,
   getDiscoveredModels,
   getDiscoveredRawModels,
   maybeRefreshProviderDiscovery,
@@ -32,7 +38,14 @@ import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
 import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import { getRouterManagementView } from "./providers/router-management-view.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
+import {
+  buildRouterEffortDefinitions,
+  buildRouterModelNames,
+  checkRouterListedNames,
+  uniqueRouterRowNames,
+} from "./providers/router-model-names.js";
 import {
   filterSameOriginWireBaseUrls,
   getOwnWireBaseUrl,
@@ -40,6 +53,15 @@ import {
   resolveSameOriginUrl,
 } from "./providers/router-origin-guard.js";
 import type { DiscoveredRouterModelRaw, EnrichedRouterModel } from "./providers/router-provider.types.js";
+import {
+  clearRouterUpstreams,
+  makerCompanyOfCanonicalRef,
+  makerCompanyOfOwnedBy,
+  sanitizeRouterUpstreams,
+  setRouterUpstreams,
+  upstreamIdsForModel,
+  upstreamTagForModel,
+} from "./providers/router-upstreams.js";
 import { isCredentialKey } from "./providers/schema.js";
 import { readProviders } from "./providers/store.js";
 import { registerTestHarnessProvider } from "./test-harness/registry.js";
@@ -392,6 +414,12 @@ export function sanitizeEnrichedModelHeaders(
   return count > 0 ? safe : undefined;
 }
 
+const ROUTER_EFFORT_CEILINGS: ReadonlySet<string> = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
+
+function isRouterEffortCeiling(value: unknown): value is NonNullable<EnrichedRouterModel["effortCeiling"]> {
+  return typeof value === "string" && ROUTER_EFFORT_CEILINGS.has(value);
+}
+
 function lookupVerifiedCuratedRow(
   canonicalRef: string | undefined,
 ): { canonicalRef: string; row: CuratedModel } | undefined {
@@ -459,12 +487,18 @@ export function sanitizeEnrichedRouterModels(params: {
     const mappingStatus = canonicalRef ? model.mappingStatus : "unmapped";
 
     const rawContext = isPositiveFinite(rawModel.contextWindow) ? rawModel.contextWindow : undefined;
-    const canonicalContext = isPositiveFinite(canonicalRow?.contextWindow) ? canonicalRow.contextWindow : undefined;
+    const canonicalContext =
+      (isPositiveFinite(canonicalRow?.contextWindow) ? canonicalRow.contextWindow : undefined) ??
+      (rawContext === undefined
+        ? curatedCanonicalContextWindowMatch(rawModel.id, { ownedBy: rawModel.ownedBy })?.contextWindow
+        : undefined);
     const maxAllowedContext = Math.max(rawContext ?? 0, canonicalContext ?? 0);
     const contextWindowKnown = maxAllowedContext > 0;
+    const extensionReportedContext =
+      model.contextWindowKnown !== false && isPositiveFinite(model.contextWindow) ? model.contextWindow : undefined;
     const contextWindow = contextWindowKnown
-      ? isPositiveFinite(model.contextWindow) && model.contextWindow <= maxAllowedContext
-        ? model.contextWindow
+      ? extensionReportedContext !== undefined && extensionReportedContext <= maxAllowedContext
+        ? extensionReportedContext
         : (rawContext ?? canonicalContext ?? DISCOVERED_FALLBACK_CONTEXT_WINDOW)
       : DISCOVERED_FALLBACK_CONTEXT_WINDOW;
 
@@ -543,6 +577,9 @@ export function sanitizeEnrichedRouterModels(params: {
       ...(costMode ? { costMode } : {}),
       ...(model.billing ? { billing: model.billing } : {}),
       ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
+      // A ceiling only means something on a matched row, whose canonical ladder it cuts.
+      ...(canonicalRef && isRouterEffortCeiling(model.effortCeiling) ? { effortCeiling: model.effortCeiling } : {}),
+      ...(canonicalRef && model.effortWithoutOff === true ? { effortWithoutOff: true } : {}),
       // Capabilities come strictly from the signed curated catalogue; hooks can never self-promote.
       ...(canonicalRow?.capabilities ? { capabilities: canonicalRow.capabilities } : {}),
       ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
@@ -560,6 +597,8 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
   } catch {
     return;
   }
+  // Every pass reads every router afresh, so a disabled or removed router keeps no declaration.
+  clearRouterUpstreams();
   for (const rec of providers) {
     if (!rec.discovery || !rec.enabled || !rec.baseUrl) {
       continue;
@@ -584,7 +623,18 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
         baseUrl: rec.baseUrl,
       }),
     );
-    const rawModels = getDiscoveredRawModels(rec.id);
+    // Any name the router's own `/models` answer carries is checked like every router name before anyone reads it (B-4).
+    const rawModels = checkRouterListedNames(getDiscoveredRawModels(rec.id));
+    // Core's stripped view of the router's management API, when a key is linked and the last read succeeded (B-2).
+    const management = getRouterManagementView(rec.id);
+    // What the router says about its own ids, checked here before the hook sees it (B-4): names that fit their ids,
+    // and the effort a channel defines for ids only it serves.
+    const routerNames = buildRouterModelNames({
+      listed: rawModels,
+      ...(management ? { management } : {}),
+      ...(management ? {} : { claudeListed: getDiscoveredClaudeListedNames(rec.id) }),
+    });
+    const routerEffort = buildRouterEffortDefinitions(management);
     const rawEnriched =
       rawModels.length > 0
         ? enrichProviderDiscoveredModels({
@@ -598,10 +648,12 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
               ...(getCachedRouterCapabilities(rec.id)
                 ? { routerCapabilities: getCachedRouterCapabilities(rec.id) }
                 : {}),
+              ...(Object.keys(routerNames).length > 0 ? { routerNames } : {}),
+              ...(Object.keys(routerEffort).length > 0 ? { routerEffort } : {}),
             },
           })
         : undefined;
-    const enriched =
+    const sanitized =
       rawEnriched && rawEnriched.length > 0
         ? sanitizeEnrichedRouterModels({
             anchorBaseUrl: rec.baseUrl,
@@ -612,9 +664,45 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
           })
         : undefined;
     clearDiscoveredModelMetadata(rec.id);
+    // What is behind the router (plan-v2 B0), checked and kept with discovery;
+    // each row's upstreams and its tag come from it, never from the row hook.
+    // A declaration that throws costs only this router's declaration.
+    let upstreams: ReturnType<typeof sanitizeRouterUpstreams> = [];
+    try {
+      upstreams =
+        rawModels.length > 0
+          ? sanitizeRouterUpstreams(
+              describeProviderRouterUpstreams({
+                provider: rec.id,
+                context: {
+                  provider: rec.id,
+                  baseUrl: rec.baseUrl,
+                  models: rawModels,
+                  ...(management ? { management } : {}),
+                },
+              }),
+              rawModels.map((raw) => raw.id),
+            )
+          : [];
+    } catch {
+      upstreams = [];
+    }
+    setRouterUpstreams(rec.id, upstreams);
+    // No two rows of one group read the same (B-4): the pickers group a router's rows by upstream.
+    const enriched = sanitized
+      ? uniqueRouterRowNames(sanitized, (id) => upstreamIdsForModel(upstreams, id))
+      : undefined;
+    const ownedByById = new Map(rawModels.map((raw) => [raw.id, raw.ownedBy] as const));
     try {
       if (enriched && enriched.length > 0) {
         for (const model of enriched) {
+          const servedBy = upstreamIdsForModel(upstreams, model.id);
+          // The maker from the catalogue, else from the router's own `owned_by` for a row the catalogue doesn't know.
+          const upstreamTag = upstreamTagForModel(
+            upstreams,
+            model.id,
+            makerCompanyOfCanonicalRef(model.canonicalRef) ?? makerCompanyOfOwnedBy(ownedByById.get(model.id)),
+          );
           setDiscoveredModelMetadata(rec.id, model.id, {
             ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
             ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),
@@ -624,6 +712,10 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
             ...(model.costMode ? { costMode: model.costMode } : {}),
             ...(model.billing ? { billing: model.billing } : {}),
             ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
+            ...(model.effortCeiling ? { effortCeiling: model.effortCeiling } : {}),
+            ...(model.effortWithoutOff ? { effortWithoutOff: true } : {}),
+            ...(servedBy.length > 0 ? { upstreams: servedBy } : {}),
+            ...(upstreamTag ? { upstream: upstreamTag } : {}),
             ...(model.capabilities ? { capabilities: model.capabilities } : {}),
             ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
           });
@@ -656,10 +748,32 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
           }) as NonNullable<DiscoveredProviderConfigInput["models"]>,
         });
       } else {
-        for (const model of discovered) {
+        const rawById = new Map<string, DiscoveredRouterModelRaw>();
+        for (const raw of rawModels) {
+          const id = typeof raw.id === "string" ? raw.id.trim().toLowerCase() : "";
+          if (id && !rawById.has(id)) {
+            rawById.set(id, raw);
+          }
+        }
+        const resolvedDiscovered = discovered.map((model) => {
+          if (model.contextWindowKnown !== false) {
+            return model;
+          }
+          const raw = rawById.get(model.id.trim().toLowerCase());
+          const matched = curatedCanonicalContextWindowMatch(model.id, { ownedBy: raw?.ownedBy });
+          if (!matched) {
+            return model;
+          }
+          return {
+            ...model,
+            contextWindow: matched.contextWindow,
+            contextWindowKnown: true,
+          };
+        });
+        for (const model of resolvedDiscovered) {
           if (
             model.canonicalRef ||
-            model.contextWindowKnown === false ||
+            model.contextWindowKnown !== undefined ||
             model.maxTokensKnown === false ||
             model.costUnknown === true
           ) {
@@ -675,7 +789,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
           baseUrl: rec.baseUrl,
           api: defaultApi as DiscoveredProviderConfigInput["api"],
           apiKey: DISCOVERED_REGISTRATION_API_KEY, // secret-scan-ok: inert registration marker
-          models: discovered.map((model) => {
+          models: resolvedDiscovered.map((model) => {
             const api: ModelApi | undefined = isSupportedModelApi(model.api)
               ? model.api
               : isSupportedModelApi(rec.api)

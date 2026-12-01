@@ -314,6 +314,7 @@ export async function startHarnessTeammate(
         ...(readText(args.description) ? { description: readText(args.description) } : {}),
         ...(settings.model ? { model: settings.model } : {}),
         ...(settings.effort ? { effort: settings.effort } : {}),
+        ...(settings.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
         ...(filing.projectId ? { projectId: filing.projectId } : {}),
       },
       {
@@ -392,7 +393,9 @@ export async function startHarnessTeammate(
 async function chooseStartSettings(
   params: { subject: HarnessStartSubject; cfg: PlayerOneConfig; model: string; effort: string },
   deps: StartHarnessDeps,
-): Promise<{ ok: true; model?: string; effort?: string } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; model?: string; effort?: string; effortFromAgentDefault?: true } | { ok: false; error: string }
+> {
   const sessionKey = `agent:${params.subject.agentId}:acp:start`;
   const models = await (deps.models ?? harnessChatModels)({ cfg: params.cfg, sessionKey });
   if (!models) {
@@ -419,5 +422,6 @@ async function chooseStartSettings(
     ok: true,
     ...(typeof choice.ref === "string" ? { model: choice.ref } : {}),
     ...(choice.effort ? { effort: choice.effort } : {}),
+    ...(choice.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
   };
 }

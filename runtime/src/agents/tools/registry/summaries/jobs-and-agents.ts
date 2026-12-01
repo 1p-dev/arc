@@ -83,15 +83,15 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   operator_ask:
     "Asks the human operator a question across their configured channels and waits about a minute; a late answer arrives in this chat. Use it when the work is blocked on a decision; operator_notify is for one-way news.",
   questions:
-    "Manages the questions you put to the operator from this chat: ask one (quiet, normal or urgent), list, update, replace or withdraw your open ones, record an answer they gave you here, and move a quiet question's reminder. Your own questions only.",
+    "Manages the questions you put to the operator from this chat: ask one (normal or urgent), list, update, replace or withdraw your open ones, record an answer they gave you here, and move a reminder. Your own questions only.",
   operator_answer:
     "Relays the operator's reply to an open question that another chat sent them and that was delivered into this conversation. Only when their message here clearly answers it; otherwise ask them first.",
   operator_notify:
-    "Sends the operator a one-way notification (critical, normal or fyi) on every configured channel without waiting. News, not questions: needing a reply is operator_ask. A sandboxed agent uses suggestion_record instead.",
+    "Sends the operator a one-way notification (urgent, normal or low) on every configured channel without waiting. News, not questions: needing a reply is operator_ask. A sandboxed agent uses suggestion_record instead.",
   operator_open_chat:
     "Drops a one-click notification in the operator's in-app bell that opens a fresh chat with a chosen agent and a starting prompt. For handing the operator a task to start, not for urgent alerts.",
   operator_channel_config:
-    "Reads and sets how the operator wants to be reached: their Telegram, Slack and email targets and which channels get critical, normal or fyi alerts. Configuration only; sending a message is operator_notify.",
+    "Reads and sets how the operator wants to be reached: their Telegram, Slack and email targets and which channels get urgent, normal or low alerts. Configuration only; sending a message is operator_notify.",
   operator_notes:
     "Reads and keeps the notes about the operator that every agent is given, and sets their name, time zone and language. Use it when they share a preference or personal detail, and to check the notes before acting for them.",
   team_chat_display:

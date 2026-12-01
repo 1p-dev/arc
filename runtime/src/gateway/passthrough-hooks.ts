@@ -87,7 +87,8 @@ export function installPassthroughHook(api: PlayerOnePluginApi): void {
           agentId: PASSTHROUGH_AGENT_ID,
           sessionKey: sessionKey || undefined,
         },
-        urgency: "critical",
+        urgency: "urgent",
+        reason: "Background services model is unavailable.",
       });
     } catch (error) {
       api.logger.error(`passthrough: failed to create missing-model alert: ${String(error)}`);
