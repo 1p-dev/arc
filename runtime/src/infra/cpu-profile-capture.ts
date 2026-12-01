@@ -128,7 +128,23 @@ function ensurePrivateDir(dir: string): void {
 /** The per-capture file names, which retention rotates. */
 const ROTATING_PREFIXES = ["cpu-profile-", "steady-blocks-"] as const;
 
+/** A temporary file older than this was left by a crash mid-write; prune removes it. */
+const STALE_TEMPORARY_MS = 10 * 60_000;
+
 function pruneOldest(dir: string, keep: number): void {
+  try {
+    const now = Date.now();
+    for (const name of fs.readdirSync(dir)) {
+      if (name.startsWith(".") && name.endsWith(".tmp")) {
+        const at = fs.lstatSync(path.join(dir, name)).mtimeMs;
+        if (now - at > STALE_TEMPORARY_MS) {
+          fs.rmSync(path.join(dir, name), { force: true });
+        }
+      }
+    }
+  } catch {
+    // best effort, as below
+  }
   try {
     const files = fs
       .readdirSync(dir)
@@ -189,6 +205,7 @@ export function replacePrivateDiagnosticFile(basename: string, content: string):
     fs.writeSync(fd, content);
     fs.closeSync(fd);
     fs.renameSync(temporary, target);
+    pruneOldest(dir, CPU_PROFILE_KEEP_FILES);
   } catch (error) {
     try {
       fs.closeSync(fd);

@@ -299,7 +299,7 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn" | "info">):
       log,
       now,
       () =>
-        observeSteadyLoopLag(lag, blocked, log, now, {
+        observeSteadyLoopLag(lag, blocked, log, performance.now(), {
           periodic: periodicTasks,
           ...(busiestHolder ? { holder: busiestHolder.name } : {}),
         }),

@@ -196,7 +196,6 @@ export function takePeriodicTasksSinceLastRead(): string[] {
   return [...names].toSorted();
 }
 
-/** Drop all accounting. Tests only: a leaked in-flight name would leak into the next case. */
 /** Each task that has ticked, and how long ago its last tick started, most recent first. Reads, never drains. */
 export function periodicTaskLastStarts(nowMs = Date.now()): Array<{ name: string; sinceMs: number }> {
   return [...(state.lastStartedAt ?? new Map<string, number>())]
@@ -204,6 +203,7 @@ export function periodicTaskLastStarts(nowMs = Date.now()): Array<{ name: string
     .toSorted((a, b) => a.sinceMs - b.sinceMs);
 }
 
+/** Drop all accounting. Tests only: a leaked in-flight name would leak into the next case. */
 export function __resetPeriodicTasksForTest(): void {
   state.ran.clear();
   state.inFlight.clear();

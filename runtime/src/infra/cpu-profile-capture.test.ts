@@ -172,6 +172,20 @@ describe("the private sink", () => {
     expect(fs.readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 
+  it("removes a temporary file a crash left behind, once it is stale", () => {
+    writePrivateDiagnosticFile("first.txt", "x");
+    const stale = path.join(dir, ".context.txt.1.abcd.tmp");
+    const fresh = path.join(dir, ".context.txt.2.efgh.tmp");
+    fs.writeFileSync(stale, "half");
+    fs.writeFileSync(fresh, "half");
+    const old = new Date(Date.now() - 60 * 60_000);
+    fs.utimesSync(stale, old, old);
+    replacePrivateDiagnosticFile("context.txt", "whole");
+    expect(fs.existsSync(stale)).toBe(false);
+    // One still being written by a live writer is left alone.
+    expect(fs.existsSync(fresh)).toBe(true);
+  });
+
   it("refuses a name that is not a plain file name", () => {
     expect(() => writePrivateDiagnosticFile("../escape.txt", "x")).toThrow(/plain file name/);
     expect(() => writePrivateDiagnosticFile(".hidden", "x")).toThrow(/plain file name/);

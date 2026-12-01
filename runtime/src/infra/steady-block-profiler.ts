@@ -178,14 +178,14 @@ export type SteadyBlockContext = { periodic?: readonly string[]; holder?: string
  * itself over a few blocks, before any capture lands. Names and durations only.
  */
 function recordContext(nowMs: number, lagMs: number, context: SteadyBlockContext | undefined): void {
-  const since = periodicTaskLastStarts(nowMs)
+  const since = periodicTaskLastStarts()
     .slice(0, STEADY_CONTEXT_TASKS)
     .map((task) => `${task.name} ${Math.round(task.sinceMs / 1000)}s ago`)
     .join(", ");
   const gap =
     state.lastLongBlockAtMs === null ? "" : `, ${Math.round((nowMs - state.lastLongBlockAtMs) / 1000)}s after the last`;
   const line =
-    `${new Date(nowMs).toISOString()} blocked ${lagMs}ms${gap}` +
+    `${new Date().toISOString()} blocked ${lagMs}ms${gap}` +
     `; periodic in window: ${context?.periodic?.length ? context.periodic.join(", ") : "none"}` +
     `; busiest holder: ${context?.holder ?? "none"}` +
     `; periodic last ticked: ${since || "none"}`;
@@ -226,7 +226,11 @@ export function observeSteadyLoopLag(
   lagMs: number,
   blocked: boolean,
   log?: SteadyLogger,
-  nowMs = Date.now(),
+  /**
+   * A MONOTONIC clock (performance.now() by default) for the hourly gate and the cadence, so a wall-clock step back
+   * cannot stretch the gate (review of #710). Block records and the context line use the wall clock.
+   */
+  nowMs = performance.now(),
   context?: SteadyBlockContext,
 ): string {
   if (isBootCpuWindowOpen()) {
@@ -239,6 +243,7 @@ export function observeSteadyLoopLag(
   if (long) {
     recordContext(nowMs, lagMs, context);
   }
+  const wallMs = Date.now();
   const gapMs = long && state.lastLongBlockAtMs !== null ? nowMs - state.lastLongBlockAtMs : null;
   if (long) {
     state.lastLongBlockAtMs = nowMs;
@@ -249,7 +254,7 @@ export function observeSteadyLoopLag(
       state.blocksSeen += 1;
       state.blocks.push({
         index: state.blocksSeen,
-        endedAtMs: nowMs,
+        endedAtMs: wallMs,
         endedAtUptimeS: Math.round(process.uptime() * 10) / 10,
         lagMs,
         openSteps: [],
@@ -280,16 +285,22 @@ export function observeSteadyLoopLag(
     state.pendingStart = null;
     return startCapture(nowMs) ? "; steady cpu capture started (report to the private diagnostics directory)" : "";
   }
+  if (gapMs === null) {
+    // The first long block since boot: no cadence yet, so start nothing and spend no hour. A capture started now
+    // would run its 120 s straight after a block, the shape that caught nothing on mai, and use up the hour
+    // (review of #710). The next long block aims or starts.
+    return "";
+  }
   if (state.lastStartedAtMs !== null && nowMs - state.lastStartedAtMs < STEADY_PROFILE_MIN_INTERVAL_MS) {
     return state.lastReportPath ? `; last steady cpu report: ${state.lastReportPath}` : "";
   }
-  if (gapMs !== null && gapMs >= STEADY_AIM_MIN_GAP_MS && gapMs <= STEADY_CADENCE_MAX_GAP_MS) {
+  if (gapMs >= STEADY_AIM_MIN_GAP_MS && gapMs <= STEADY_CADENCE_MAX_GAP_MS) {
     // Aim: the next block is due about `gapMs` from now; start `STEADY_AIM_LEAD_MS` before it, held open until it ends.
     const delayMs = gapMs - STEADY_AIM_LEAD_MS;
     state.lastStartedAtMs = nowMs;
     const timer = setTimeout(() => {
       state.pendingStart = null;
-      startCapture(Date.now());
+      startCapture(performance.now());
     }, delayMs);
     timer.unref?.();
     state.pendingStart = timer;

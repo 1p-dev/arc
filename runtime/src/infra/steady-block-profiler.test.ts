@@ -9,10 +9,12 @@ import {
   setCpuProfilesDirForTests,
   startCpuProfileCapture,
   stopCpuProfileCapture,
+  writePrivateDiagnosticFile,
 } from "./cpu-profile-capture.js";
 import { __resetPeriodicTasksForTest, runPeriodicTask } from "./periodic-tasks.js";
 import {
   STEADY_AIM_LEAD_MS,
+  STEADY_AIM_MIN_GAP_MS,
   STEADY_BLOCK_TRIGGER_MS,
   STEADY_CONTEXT_FILE,
   STEADY_STOP_AFTER_BLOCK_MS,
@@ -47,17 +49,21 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+const LONG = STEADY_BLOCK_TRIGGER_MS;
+
 describe("the steady-state block profiler", () => {
-  it("arms on a long block, writes its report privately, and logs only a pointer", () => {
+  it("starts nothing on the first long block, and arms on the next; the report is private, the log a pointer", () => {
     const t0 = 1_000_000;
-    expect(observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS - 1, true, log, t0)).toBe("");
+    expect(observeSteadyLoopLag(LONG - 1, true, log, t0)).toBe("");
+    // The first long block since boot: no cadence yet, no capture, and the hour is not spent (review of #710).
+    expect(observeSteadyLoopLag(LONG, true, log, t0)).toBe("");
     expect(runningCpuProfileCapture()).toBeNull();
-    const clause = observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS, true, log, t0);
+    const clause = observeSteadyLoopLag(LONG, true, log, t0 + 30_000);
     expect(clause).toMatch(/steady cpu capture started/);
     const running = runningCpuProfileCapture();
     expect(running?.owner).toBe("steady-block");
     // A block inside the capture is recorded; the line carries no frame.
-    expect(observeSteadyLoopLag(1500, true, log, t0 + 1000)).toMatch(/capture running/);
+    expect(observeSteadyLoopLag(1500, true, log, t0 + 31_000)).toMatch(/capture running/);
     expect(stopCpuProfileCapture(running?.id ?? "").ok).toBe(true);
 
     const reports = fs.readdirSync(dir).filter((name) => name.startsWith("steady-blocks-"));
@@ -73,20 +79,28 @@ describe("the steady-state block profiler", () => {
 
   it("profiles at most once per interval", () => {
     const t0 = 2_000_000;
-    observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS, true, log, t0);
+    observeSteadyLoopLag(LONG, true, log, t0);
+    observeSteadyLoopLag(LONG, true, log, t0 + 30_000);
     stopCpuProfileCapture(runningCpuProfileCapture()?.id ?? "");
-    expect(observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS * 2, true, log, t0 + 60_000)).not.toMatch(/started/);
+    expect(observeSteadyLoopLag(LONG * 2, true, log, t0 + 60_000)).not.toMatch(/started/);
     expect(runningCpuProfileCapture()).toBeNull();
-    expect(observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS, true, log, t0 + STEADY_PROFILE_MIN_INTERVAL_MS)).toMatch(
-      /started/,
-    );
+    // An hour after the start, past the cadence's reach (more than 10 min since the last long block): at once.
+    expect(observeSteadyLoopLag(LONG, true, log, t0 + 30_000 + STEADY_PROFILE_MIN_INTERVAL_MS)).toMatch(/started/);
   });
 
-  it("never stacks with a capture already running", () => {
+  it("never stacks with a capture already running, and gives the hour back when refused", () => {
+    const t0 = 3_000_000;
     const operator = startCpuProfileCapture({ owner: "operator", onEnd: () => {} });
     expect(operator.ok).toBe(true);
-    expect(observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS * 2, true, log, 3_000_000)).toBe("");
+    observeSteadyLoopLag(LONG, true, log, t0);
+    expect(observeSteadyLoopLag(LONG * 2, true, log, t0 + 30_000)).toBe("");
     expect(runningCpuProfileCapture()?.owner).toBe("operator");
+    if (operator.ok) {
+      stopCpuProfileCapture(operator.id);
+    }
+    // The refused start did not spend the hour: the next long block starts one.
+    expect(observeSteadyLoopLag(LONG, true, log, t0 + 60_000)).toMatch(/started/);
+    expect(runningCpuProfileCapture()?.owner).toBe("steady-block");
   });
 });
 
@@ -94,13 +108,14 @@ describe("the steady-state block profiler", () => {
 describe("aiming a capture at a block", () => {
   it("holds the capture open until a long block ends inside it, then stops shortly after", async () => {
     const t0 = 5_000_000;
-    expect(observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS, true, log, t0)).toMatch(/started/);
+    observeSteadyLoopLag(LONG, true, log, t0);
+    expect(observeSteadyLoopLag(LONG, true, log, t0 + 30_000)).toMatch(/started/);
     const id = runningCpuProfileCapture()?.id;
     // A short block does not end it.
-    observeSteadyLoopLag(1500, true, log, t0 + 10_000);
+    observeSteadyLoopLag(1500, true, log, t0 + 40_000);
     expect(runningCpuProfileCapture()?.id).toBe(id);
     // A long one does, STEADY_STOP_AFTER_BLOCK_MS later.
-    observeSteadyLoopLag(4200, true, log, t0 + 40_000);
+    observeSteadyLoopLag(4200, true, log, t0 + 70_000);
     expect(runningCpuProfileCapture()?.id).toBe(id);
     await new Promise((resolve) => setTimeout(resolve, STEADY_STOP_AFTER_BLOCK_MS + 300));
     expect(runningCpuProfileCapture()).toBeNull();
@@ -113,16 +128,10 @@ describe("aiming a capture at a block", () => {
   it("starts the capture where the last two blocks' cadence predicts the next, not straight away", () => {
     vi.useFakeTimers();
     const t0 = 6_000_000;
-    // The first long block finds another capture running: nothing starts, but the block's time is kept.
-    const operator = startCpuProfileCapture({ owner: "operator", onEnd: () => {} });
-    expect(operator.ok).toBe(true);
-    expect(observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS, true, log, t0)).toBe("");
-    if (operator.ok) {
-      stopCpuProfileCapture(operator.id);
-    }
+    observeSteadyLoopLag(LONG, true, log, t0);
     // Two minutes later: the next is due in about two minutes, so the capture starts STEADY_AIM_LEAD_MS before it.
     const gap = 120_000;
-    expect(observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS, true, log, t0 + gap)).toMatch(
+    expect(observeSteadyLoopLag(LONG, true, log, t0 + gap)).toMatch(
       new RegExp(`scheduled in ${(gap - STEADY_AIM_LEAD_MS) / 1000}s`),
     );
     expect(runningCpuProfileCapture()).toBeNull();
@@ -130,21 +139,48 @@ describe("aiming a capture at a block", () => {
     expect(runningCpuProfileCapture()?.owner).toBe("steady-block");
   });
 
-  it("starts at once when a long block comes before the predicted one", () => {
+  it("gives the hour back when the scheduled start finds another capture running", () => {
     vi.useFakeTimers();
-    const t0 = 7_000_000;
+    const t0 = 10_000_000;
+    observeSteadyLoopLag(LONG, true, log, t0);
+    expect(observeSteadyLoopLag(LONG, true, log, t0 + 120_000)).toMatch(/scheduled in 60s/);
+    // The operator starts a capture before the scheduled start comes due: the start is refused.
     const operator = startCpuProfileCapture({ owner: "operator", onEnd: () => {} });
-    observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS, true, log, t0);
+    vi.advanceTimersByTime(60_000);
+    expect(runningCpuProfileCapture()?.owner).toBe("operator");
     if (operator.ok) {
       stopCpuProfileCapture(operator.id);
     }
-    expect(observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS, true, log, t0 + 150_000)).toMatch(/scheduled/);
-    expect(observeSteadyLoopLag(STEADY_BLOCK_TRIGGER_MS, true, log, t0 + 180_000)).toMatch(/started/);
+    // The hour was given back: the next long block (40 s on, below the aiming gap) starts at once.
+    expect(observeSteadyLoopLag(LONG, true, log, t0 + 160_000)).toMatch(/started/);
+  });
+
+  it("aims at a gap of exactly STEADY_AIM_MIN_GAP_MS, and starts at once just below it", () => {
+    vi.useFakeTimers();
+    observeSteadyLoopLag(LONG, true, log, 8_000_000);
+    expect(observeSteadyLoopLag(LONG, true, log, 8_000_000 + STEADY_AIM_MIN_GAP_MS)).toMatch(/scheduled/);
+    resetSteadyBlockProfilerForTests();
+    observeSteadyLoopLag(LONG, true, log, 9_000_000);
+    expect(observeSteadyLoopLag(LONG, true, log, 9_000_000 + STEADY_AIM_MIN_GAP_MS - 1)).toMatch(/started/);
+  });
+
+  it("starts at once when a long block comes before the predicted one, and the cancelled start never runs", () => {
+    vi.useFakeTimers();
+    const t0 = 7_000_000;
+    observeSteadyLoopLag(LONG, true, log, t0);
+    // A 150 s gap: the start is scheduled 90 s out.
+    expect(observeSteadyLoopLag(LONG, true, log, t0 + 150_000)).toMatch(/scheduled in 90s/);
+    // A long block 30 s later starts the capture at once.
+    expect(observeSteadyLoopLag(LONG, true, log, t0 + 180_000)).toMatch(/started/);
     const started = runningCpuProfileCapture();
     expect(started?.owner).toBe("steady-block");
-    // The scheduled start is gone: when its time comes, the same capture is still the one running.
-    vi.advanceTimersByTime(60_000);
+    // Past the time the cancelled start was due (60 s from now), the same single capture is the one running.
+    vi.advanceTimersByTime(70_000);
     expect(runningCpuProfileCapture()?.id).toBe(started?.id);
+    expect(stopCpuProfileCapture(started?.id ?? "").ok).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    expect(runningCpuProfileCapture()).toBeNull();
+    expect(fs.readdirSync(dir).filter((name) => name.startsWith("steady-blocks-"))).toHaveLength(1);
   });
 });
 
@@ -164,6 +200,17 @@ describe("the private block context", () => {
     expect(text).toMatch(/periodic last ticked: engram-memory-scan \d+s ago/);
     // Nothing of it reaches the shared log.
     expect(lines.join("\n")).not.toContain("engram-memory-scan");
+  });
+
+  it("is never pruned by the reports' retention", () => {
+    observeSteadyLoopLag(3600, true, log, 1_000);
+    const file = path.join(dir, STEADY_CONTEXT_FILE);
+    expect(fs.existsSync(file)).toBe(true);
+    for (let i = 0; i < 9; i += 1) {
+      writePrivateDiagnosticFile(`steady-blocks-fixture-${i}.txt`, "x");
+    }
+    expect(fs.existsSync(file)).toBe(true);
+    expect(fs.readdirSync(dir).filter((name) => name.startsWith("steady-blocks-"))).toHaveLength(6);
   });
 });
 
