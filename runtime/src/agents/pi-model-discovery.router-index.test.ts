@@ -23,7 +23,7 @@ vi.mock("./providers/discovery-cache.js", async (importOriginal) => ({
   getDiscoveredModels: (providerId: string) => inputs.discovered.get(providerId) ?? [],
 }));
 
-const { registerDiscoveredProviders } = await import("./pi-model-discovery.js");
+const { registerDiscoveredProviders, sanitizeEnrichedRouterModels } = await import("./pi-model-discovery.js");
 const { clearDiscoveredModelMetadata, discoveredRowsServingCanonical, getDiscoveredModelMetadata } =
   await import("./providers/router-feature-carry.js");
 
@@ -99,5 +99,35 @@ describe("a discovery pass keeps no rows of a router it does not record again", 
     inputs.unreadable = true;
     pass();
     expect(serving()).toEqual(["router-a/claude-opus-5-5", "router-b/claude-opus-5-5"]);
+  });
+});
+
+describe("the router hook's variant mark", () => {
+  const enriched = (canonicalRef?: string) => ({
+    id: "gemini-3.8-flash-tiered",
+    name: "Gemini 3.8 Flash (Tiered)",
+    api: "openai-completions" as const,
+    reasoning: true,
+    input: ["text" as const],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128_000,
+    maxTokens: 8_192,
+    variant: true,
+    ...(canonicalRef ? { canonicalRef, mappingStatus: "catalogue-match" as const } : { mappingStatus: "unmapped" as const }),
+  });
+  const sanitize = (canonicalRef?: string) =>
+    sanitizeEnrichedRouterModels({
+      anchorBaseUrl: "https://router.invalid/v1",
+      defaultApi: "openai-completions",
+      rawModels: [{ id: "gemini-3.8-flash-tiered", ownedBy: "antigravity" }],
+      enriched: [enriched(canonicalRef)],
+    })[0];
+
+  it("is kept on a matched row, so the index can leave the variant out", () => {
+    expect(sanitize("google/gemini-3.8-flash")?.variant).toBe(true);
+  });
+
+  it("means nothing on a row the catalogue does not know", () => {
+    expect(sanitize()?.variant).toBeUndefined();
   });
 });
