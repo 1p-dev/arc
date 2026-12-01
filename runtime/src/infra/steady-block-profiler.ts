@@ -86,6 +86,21 @@ export const STEADY_TOP_CHAINS = 3;
 
 type SteadyLogger = { warn?: (msg: string) => void; info?: (msg: string) => void };
 
+/**
+ * Pointer metadata handed to a registered report listener after `writeReport`
+ * writes a private steady-block report. Strictly the file's basename, byte
+ * size, block count and capture stop timestamp -- never a directory path and
+ * never a frame label. Reading the private file stays a host-side act.
+ */
+export type SteadyReportNotice = {
+  fileName: string;
+  bytes: number;
+  blocks: number;
+  atMs: number;
+};
+
+export type SteadyReportListener = (notice: SteadyReportNotice) => void | Promise<void>;
+
 type SteadyState = {
   captureId: string | null;
   /** The stop scheduled after a long block landed inside the capture. */
@@ -101,6 +116,7 @@ type SteadyState = {
   lastStartedAtMs: number | null;
   lastReportPath: string | null;
   log: SteadyLogger | null;
+  reportListener: SteadyReportListener | null;
 };
 
 const state = resolveGlobalSingleton<SteadyState>(
@@ -116,8 +132,18 @@ const state = resolveGlobalSingleton<SteadyState>(
     lastStartedAtMs: null,
     lastReportPath: null,
     log: null,
+    reportListener: null,
   }),
 );
+
+/**
+ * Register the gateway-side listener notified after `writeReport` writes a
+ * private steady-block report (idempotent across SIGUSR1 reloads). Passing
+ * `null` clears it.
+ */
+export function registerSteadyReportListener(listener: SteadyReportListener | null): void {
+  state.reportListener = listener;
+}
 
 function chainsLine(chains: readonly { label: string; ms: number }[]): string {
   return chains
@@ -164,10 +190,22 @@ function writeReport(ended: EndedCapture): void {
     const report = formatSteadyReport(ended, blocks);
     const written = writePrivateDiagnosticFile(`steady-blocks-${stamp}.txt`, report);
     state.lastReportPath = written;
+    const fileName = path.basename(written);
+    const bytes = Buffer.byteLength(report);
+    const blockCount = blocks.length;
     // A pointer, nothing else: the file's name, its size and how many blocks it holds. The frames stay in the file.
     state.log?.warn?.(
-      `[event-loop] steady cpu report written privately: ${path.basename(written)}, ${Buffer.byteLength(report)} bytes, ${blocks.length} block(s), in the private diagnostics directory`,
+      `[event-loop] steady cpu report written privately: ${fileName}, ${bytes} bytes, ${blockCount} block(s), in the private diagnostics directory`,
     );
+    const listener = state.reportListener;
+    if (listener) {
+      const notice: SteadyReportNotice = { fileName, bytes, blocks: blockCount, atMs: ended.stoppedAtMs };
+      void Promise.resolve()
+        .then(() => listener(notice))
+        .catch((error) => {
+          state.log?.warn?.(`[event-loop] steady cpu report notify failed: ${textFromUnknown(error).slice(0, 200)}`);
+        });
+    }
   } catch (error) {
     state.log?.warn?.(`[event-loop] steady cpu report not written: ${textFromUnknown(error).slice(0, 200)}`);
   }
@@ -330,4 +368,5 @@ export function resetSteadyBlockProfilerForTests(): void {
   state.lastStartedAtMs = null;
   state.lastReportPath = null;
   state.log = null;
+  state.reportListener = null;
 }

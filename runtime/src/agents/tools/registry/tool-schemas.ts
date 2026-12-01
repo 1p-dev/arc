@@ -406,12 +406,16 @@ export const JobRunInput = {
         "Replace the sealed Flowdown workflow on a run that is STILL LIVE. Only needed when the correction was discovered after the job stopped awaiting operator input, which is the one case job_provide_input cannot serve. The in-flight compile stage is rebound to the new seal and its worker and finished work are kept. Omit for a terminal run: that path clears the stages instead, because their workers are already gone.",
     },
     workflow: {
-      ...JobCreateInput.properties.workflow,
+      type: "object",
       description:
-        "Re-sealed workflow for a Flowdown correction on this job. Before the first accepted build, use operation compile without baseBuildId. After acceptance, use operation revise with the latest accepted baseBuildId. The server replaces the verified workflow before resuming the original coordinator.",
-      required: ["kind", "operation", "flowPath", "operatorPreflight", "dispatchPermit"],
+        "Re-sealed Flowdown workflow for a correction on this job. Pass the same permit shape as job_create.workflow (flowPath, credentials, workspaceId, operatorPreflight, readiness when required, and dispatchPermit from flowdown_check_capabilities), plus operation ('compile' before the first accepted build without baseBuildId, or 'revise' after acceptance with the latest accepted baseBuildId). Verified server-side before resuming the original coordinator.",
+      required: ["kind", "operation"],
       properties: {
-        ...JobCreateInput.properties.workflow.properties,
+        kind: {
+          type: "string",
+          enum: ["flowdown-compile"],
+          description: "Identifies this as a managed Flowdown compile job.",
+        },
         operation: {
           type: "string",
           enum: ["compile", "revise"],

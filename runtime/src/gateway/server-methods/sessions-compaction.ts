@@ -42,13 +42,26 @@ export const sessionsCompactionHandlers: GatewayRequestHandlers = {
       const { cfg, entry, canonicalKey, legacyKey } = loadSessionEntry(requestedKey);
       const agentId = resolveSessionStoreAgentId(cfg, canonicalKey);
       const read = readSessionCompactionSettings({ cfg, sessionKey: canonicalKey, entry, agentId });
+      const runtimeChecks = readIdleCompactionChecks(legacyKey ? [canonicalKey, legacyKey] : [canonicalKey]);
+      const persistedFailure =
+        !runtimeChecks.lastCheck &&
+        entry?.idleCompactionFailure &&
+        entry.lastTurn?.request.startedAt === entry.idleCompactionFailure.lastRequestStartedAt
+          ? {
+              lastCheck: {
+                at: entry.idleCompactionFailure.at,
+                outcome: "skipped" as const,
+                reason: entry.idleCompactionFailure.reason,
+              },
+            }
+          : {};
       const answer: SessionsCompactionGetAnswer = {
         ok: true,
         key: canonicalKey,
         ...(entry?.sessionId ? { sessionId: entry.sessionId } : {}),
         ...read,
-        // The idle timer's next and last check, kept in memory by the gateway.
-        idle: { ...read.idle, ...readIdleCompactionChecks(legacyKey ? [canonicalKey, legacyKey] : [canonicalKey]) },
+        // The idle timer's next and last check, falling back to a persisted failure across restarts.
+        idle: { ...read.idle, ...persistedFailure, ...runtimeChecks },
       };
       respond(true, answer);
     } catch (error) {

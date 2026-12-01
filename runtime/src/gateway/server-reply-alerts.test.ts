@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { sessionIndexSetLineage } from "../chat-catalog/session-index.js";
+import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { setProcessPlayerOneAuthServiceForTest } from "./player-one-auth-process.js";
 import type { PlayerOneAuthService } from "./player-one-auth-service.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
@@ -49,6 +51,8 @@ function viewers(connections: ReplyAlertGatewayConnection[], subscribed: string[
 
 afterEach(() => {
   setProcessPlayerOneAuthServiceForTest(undefined);
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
 });
 
 describe("who is looking at a chat", () => {
@@ -122,5 +126,29 @@ describe("what kind of chat a reply finished in", () => {
 
   it("always has a name to put in the title", () => {
     expect(readReplyChatFacts("agent:main:webchat:6f0c2d5e").agentName.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["an ACP harness worker (agy-pc)", "agent:agy-pc:acp:e44ad7d7-9951-42fa-89c9-b5cd3a5fe57b"],
+    ["an ACP harness worker (arc-coder)", "agent:arc-coder:acp:5d06abdb"],
+    ["a subagent session", "agent:arc-manager:subagent:a2a-c43eb3df"],
+    ["a nested subagent session", "agent:main:aa:x:subagent:y"],
+    ["an agent-to-agent session", "agent:main:a2a:digest-1"],
+  ])("marks %s as a worker session", (_name, sessionKey) => {
+    expect(readReplyChatFacts(sessionKey).workerSession).toBe(true);
+  });
+
+  it("marks sessions with a parent in the index as worker sessions and keeps root operator chats clear", () => {
+    setChatCatalogDbPathForTests(":memory:");
+    const rootChat = "agent:main:aa:operator-root";
+    const childChat = "agent:main:aa:spawned-child";
+    const leadOnlyChat = "agent:main:aa:lead-linked";
+    sessionIndexSetLineage(rootChat, { leadKey: null, rootKey: rootChat, depth: 0 });
+    sessionIndexSetLineage(childChat, { leadKey: rootChat, rootKey: rootChat, depth: 1 });
+    sessionIndexSetLineage(leadOnlyChat, { leadKey: rootChat, rootKey: rootChat, depth: 0 });
+
+    expect(readReplyChatFacts(rootChat).workerSession).toBeUndefined();
+    expect(readReplyChatFacts(childChat).workerSession).toBe(true);
+    expect(readReplyChatFacts(leadOnlyChat).workerSession).toBe(true);
   });
 });

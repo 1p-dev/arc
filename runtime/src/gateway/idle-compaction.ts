@@ -13,7 +13,8 @@ import type { IdleCompactionTurn, IdleCompactionTurnObserver } from "../agents/c
 import type { IdleLastCheck, IdleNextCheck } from "../agents/compaction-idle.js";
 import type { SessionCompactionOutcome, SessionCompactionRequest } from "../agents/compaction-request.js";
 import { LONGEST_PROMPT_CACHE_LIFETIME_MS } from "../agents/pi-embedded-runner/prompt-cache-lifetime.js";
-import type { SessionLastRequest } from "../config/sessions/types.js";
+import type { SessionLastRequest, StoredIdleCompactionFailure } from "../config/sessions/types.js";
+import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
 /**
@@ -41,6 +42,24 @@ const log = createSubsystemLogger("compaction/idle");
 /** Sessions whose last check is kept for the read; the oldest goes first. */
 export const IDLE_LAST_CHECK_LIMIT = 512;
 
+/** Which step of an idle compaction check failed. */
+export type IdleCompactionFailureStep = "read_session" | "compacted_since" | "judge" | "compact" | "compact_run";
+
+/** A session whose last idle compaction check failed and is held from retrying until its next turn. */
+export type IdleCompactionFailure = {
+  sessionKey: string;
+  /** Epoch milliseconds when the check failed. */
+  at: number;
+  /** The `lastRequest.startedAt` that failed; held until a newer request replaces it. */
+  lastRequestStartedAt: number;
+  step: IdleCompactionFailureStep;
+  reason: string;
+  /** Redacted single-line error summary. */
+  error: string;
+  route?: string;
+  episodeId?: string;
+};
+
 /** What the timer reads about a session when it arms and when it fires. */
 export type IdleSessionSnapshot = {
   /** The row's current transcript. */
@@ -52,6 +71,8 @@ export type IdleSessionSnapshot = {
   lastRequest?: SessionLastRequest;
   /** The session's current account for that request's provider (`sessions/session-account.ts`). */
   account?: string;
+  /** A persisted failure for the current `lastRequest`, if an earlier attempt failed before a restart. */
+  failedCheck?: StoredIdleCompactionFailure;
 };
 
 export type IdleCompactionTimerDeps = {
@@ -65,6 +86,8 @@ export type IdleCompactionTimerDeps = {
   compact: (request: SessionCompactionRequest) => Promise<SessionCompactionOutcome>;
   /** The sessions with a stored last turn whose rows changed at or after `since`, for the re-arm after a restart. */
   listRecentSessions: (since: number) => Promise<IdleCompactionTurn[]>;
+  /** Optional persistence hook called once when a check fails, so restarts remember the failure. */
+  onFailure?: (failure: IdleCompactionFailure) => Promise<void> | void;
 };
 
 export type IdleCompactionChecks = { nextCheck?: IdleNextCheck; lastCheck?: IdleLastCheck };
@@ -87,6 +110,8 @@ export type IdleCompactionTimer = {
    */
   rearmAll: (cause?: IdleRearmCause) => Promise<IdleRearmSummary>;
   checks: (sessionKey: string) => IdleCompactionChecks;
+  /** Sessions currently held from retrying after a failed idle compaction check, newest last. */
+  failures: () => IdleCompactionFailure[];
   /** Resolves once every check that has fired has finished. */
   settled: () => Promise<void>;
   stop: () => void;
@@ -98,9 +123,41 @@ function errorKind(error: unknown): string {
   return error instanceof Error ? error.name : typeof error;
 }
 
+function summarizeIdleError(error: unknown): string {
+  const sanitized = formatErrorMessage(error)
+    .replace(/SecretRef\s+"[^"]*"/g, "SecretRef")
+    .replace(/\s+/g, " ")
+    .trim();
+  const base = sanitized || errorKind(error);
+  return base.length > 240 ? `${base.slice(0, 239)}…` : base;
+}
+
+function isFailureStep(value: string): value is IdleCompactionFailureStep {
+  return (
+    value === "read_session" ||
+    value === "compacted_since" ||
+    value === "judge" ||
+    value === "compact" ||
+    value === "compact_run"
+  );
+}
+
+function putBounded<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > IDLE_LAST_CHECK_LIMIT) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    map.delete(oldest);
+  }
+}
+
 export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCompactionTimer {
   const armed = new Map<string, Armed>();
   const lastChecks = new Map<string, IdleLastCheck>();
+  const failed = new Map<string, IdleCompactionFailure>();
   const inFlight = new Set<Promise<void>>();
   let stopped = false;
 
@@ -114,15 +171,7 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
   };
 
   const record = (key: string, check: IdleLastCheck, route: string | undefined, detail = ""): void => {
-    lastChecks.delete(key);
-    lastChecks.set(key, check);
-    while (lastChecks.size > IDLE_LAST_CHECK_LIMIT) {
-      const oldest = lastChecks.keys().next().value;
-      if (oldest === undefined) {
-        break;
-      }
-      lastChecks.delete(oldest);
-    }
+    putBounded(lastChecks, key, check);
     log.info(
       `evt=compaction_idle_check outcome=${check.outcome}` +
         (check.reason ? ` reason=${check.reason}` : "") +
@@ -132,9 +181,35 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
     );
   };
 
+  const recordFailure = (failure: IdleCompactionFailure): void => {
+    putBounded(failed, failure.sessionKey, failure);
+    putBounded(lastChecks, failure.sessionKey, {
+      at: failure.at,
+      outcome: "skipped",
+      reason: failure.reason,
+    });
+    // Tagged format so `logs_query` matches by component (`idle-compaction` or
+    // `compaction/idle`), event (`idle-compaction-failed`), or level (`warn`).
+    log.warn(
+      `[idle-compaction] lvl=warn evt=idle-compaction-failed session=${failure.sessionKey}` +
+        ` step=${failure.step} reason=${failure.reason}` +
+        (failure.route ? ` route=${failure.route}` : "") +
+        (failure.episodeId ? ` episode=${failure.episodeId}` : "") +
+        ` error=${JSON.stringify(failure.error)}`,
+    );
+    if (deps.onFailure) {
+      try {
+        void Promise.resolve(deps.onFailure(failure)).catch(() => {});
+      } catch {
+        // Persistence errors must never escape the scheduler.
+      }
+    }
+  };
+
   const runCheck = async (key: string, target: IdleCompactionTurn, next: IdleNextCheck): Promise<void> => {
     const at = deps.now();
     let route: string | undefined;
+    let step: IdleCompactionFailureStep = "read_session";
     try {
       const snapshot = deps.readSession(target);
       if (!snapshot) {
@@ -143,10 +218,12 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
       }
       const request = snapshot.lastRequest;
       route = request ? `${request.provider}/${request.model}` : undefined;
+      step = "compacted_since";
       const compactedSince: CompactedSince =
         request?.startedAt === next.lastRequestStartedAt
           ? deps.compactedSince({ transcriptPath: snapshot.transcriptPath, startedAt: request.startedAt })
           : "unknown";
+      step = "judge";
       const decision = judgeIdleCheck({
         now: at,
         armedFor: next.lastRequestStartedAt,
@@ -161,9 +238,26 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
         record(key, { at, outcome: "skipped", reason: "account_changed" }, route);
         return;
       }
+      step = "compact";
       const outcome = await deps.compact(
         idleCompactionRequest({ sessionKey: key, sessionId: snapshot.sessionId, request }),
       );
+      if (outcome.status === "not_compacted" && outcome.reason === "run_failed") {
+        recordFailure({
+          sessionKey: key,
+          at,
+          lastRequestStartedAt: next.lastRequestStartedAt,
+          step: "compact_run",
+          reason: "run_failed",
+          error: outcome.error ?? "run_failed",
+          ...(route ? { route } : {}),
+          ...(outcome.episodeId ? { episodeId: outcome.episodeId } : {}),
+        });
+        return;
+      }
+      if (outcome.status === "compacted") {
+        failed.delete(key);
+      }
       record(
         key,
         idleCheckFromOutcome(outcome, at),
@@ -171,26 +265,84 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
         "episodeId" in outcome && outcome.episodeId ? ` episode=${outcome.episodeId}` : "",
       );
     } catch (error) {
-      record(key, { at, outcome: "skipped", reason: "check_failed" }, route, ` error=${errorKind(error)}`);
+      recordFailure({
+        sessionKey: key,
+        at,
+        lastRequestStartedAt: next.lastRequestStartedAt,
+        step,
+        reason: "check_failed",
+        error: summarizeIdleError(error),
+        ...(route ? { route } : {}),
+      });
     }
   };
 
   const fire = (key: string, target: IdleCompactionTurn, next: IdleNextCheck): void => {
-    const current = armed.get(key);
-    // Cancelled, or armed again for another request, since it was scheduled.
-    if (!current || current.next !== next || stopped) {
-      return;
+    try {
+      const current = armed.get(key);
+      // Cancelled, or armed again for another request, since it was scheduled.
+      if (!current || current.next !== next || stopped) {
+        return;
+      }
+      armed.delete(key);
+      const run: Promise<void> = runCheck(key, target, next)
+        .catch((error) => {
+          recordFailure({
+            sessionKey: key,
+            at: deps.now(),
+            lastRequestStartedAt: next.lastRequestStartedAt,
+            step: "compact",
+            reason: "check_failed",
+            error: summarizeIdleError(error),
+          });
+        })
+        .finally(() => {
+          inFlight.delete(run);
+        });
+      inFlight.add(run);
+    } catch (error) {
+      recordFailure({
+        sessionKey: key,
+        at: deps.now(),
+        lastRequestStartedAt: next.lastRequestStartedAt,
+        step: "read_session",
+        reason: "check_failed",
+        error: summarizeIdleError(error),
+      });
     }
-    armed.delete(key);
-    const run: Promise<void> = runCheck(key, target, next).finally(() => {
-      inFlight.delete(run);
-    });
-    inFlight.add(run);
   };
 
   const planFor = (key: string, target: IdleCompactionTurn, now: number): IdleCheckPlan => {
     const snapshot = stopped ? undefined : deps.readSession({ ...target, sessionKey: key });
-    return snapshot ? planIdleCheck(snapshot.facts, now) : { arm: false, reason: "no_last_request" };
+    if (!snapshot) {
+      return { arm: false, reason: "no_last_request" };
+    }
+    const requestStartedAt = snapshot.lastRequest?.startedAt;
+    if (requestStartedAt !== undefined) {
+      const recordedFailure = failed.get(key);
+      if (recordedFailure) {
+        if (recordedFailure.lastRequestStartedAt === requestStartedAt) {
+          return { arm: false, reason: "previous_attempt_failed" };
+        }
+        // A newer turn replaced the request that failed: clear the hold.
+        failed.delete(key);
+      }
+      const persistedFailure = snapshot.failedCheck;
+      if (persistedFailure && persistedFailure.lastRequestStartedAt === requestStartedAt) {
+        putBounded(failed, key, {
+          sessionKey: key,
+          at: persistedFailure.at,
+          lastRequestStartedAt: persistedFailure.lastRequestStartedAt,
+          step: isFailureStep(persistedFailure.step) ? persistedFailure.step : "compact_run",
+          reason: persistedFailure.reason,
+          error: persistedFailure.error ?? persistedFailure.reason,
+          ...(persistedFailure.route ? { route: persistedFailure.route } : {}),
+          ...(persistedFailure.episodeId ? { episodeId: persistedFailure.episodeId } : {}),
+        });
+        return { arm: false, reason: "previous_attempt_failed" };
+      }
+    }
+    return planIdleCheck(snapshot.facts, now);
   };
 
   const scheduleCheck = (key: string, target: IdleCompactionTurn, next: IdleNextCheck, now: number): void => {
@@ -279,6 +431,7 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
       const last = lastChecks.get(key);
       return { ...(next ? { nextCheck: next } : {}), ...(last ? { lastCheck: last } : {}) };
     },
+    failures: () => Array.from(failed.values(), (entry) => ({ ...entry })),
     settled: async () => {
       while (inFlight.size > 0) {
         await Promise.allSettled(inFlight);
