@@ -922,4 +922,94 @@ describe("review-788 regressions: fetch tap, plan authProfileId, error scrubbing
       { event_key: "turn:backup-turn-1", model: PLAYER_ONE_AI_MODEL_ID, served_model: secretServed },
     ]);
   });
+
+  it("second-look P3: does not stack wrappers when code saves and restores an earlier wrapped fetch", async () => {
+    const base1 = vi.fn(async () => sseResponseForWire("openai-completions", "served-base-1", "resp-wrap-1"));
+    const base2 = vi.fn(async () => sseResponseForWire("openai-completions", "served-base-2", "resp-wrap-2"));
+    vi.stubGlobal("fetch", base1);
+
+    const runOne = async () => {
+      const stream = getApiProvider("openai-completions")!.stream(
+        buildModel(P1, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
+        CONTEXT,
+        { apiKey: KEY },
+      );
+      return await stream.result();
+    };
+
+    const m1 = await runOne();
+    expect(readInternalServedModel(m1)).toBe("served-base-1");
+    const savedW1 = globalThis.fetch;
+
+    // Another caller replaces fetch, a plan call wraps base2, then the first wrapper is restored.
+    globalThis.fetch = base2 as unknown as typeof fetch;
+    const m2 = await runOne();
+    expect(readInternalServedModel(m2)).toBe("served-base-2");
+    expect(globalThis.fetch).not.toBe(savedW1);
+
+    globalThis.fetch = savedW1;
+    const m3 = await runOne();
+    expect(readInternalServedModel(m3)).toBe("served-base-1");
+    expect(globalThis.fetch).toBe(savedW1);
+  });
+
+  it("second-look P3: a retry after a caller branch cancel still captures served_model on the retry", async () => {
+    let attempt = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        attempt += 1;
+        if (attempt === 1) {
+          const stalled = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('data: {"type":"ping"}\n\n'));
+            },
+          });
+          return new Response(stalled, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          });
+        }
+        return sseResponseForWire("openai-completions", "real-retry-model", "resp-retry-2");
+      }),
+    );
+
+    let resolve!: (msg: AssistantMessage) => void;
+    const done = new Promise<AssistantMessage>((r) => {
+      resolve = r;
+    });
+    const fakeStream = {
+      result: () => done,
+      [Symbol.asyncIterator]: async function* () {
+        yield { type: "done", message: await done };
+      },
+    };
+
+    const wrapped = wrapPlayerOneServedModel(
+      { provider: P1, id: PLAYER_ONE_AI_MODEL_ID, api: "openai-completions" },
+      () => {
+        void (async () => {
+          // Attempt 1: caller cancels its stalled body branch (triggering that peek's bounded abort).
+          const res1 = await fetch("https://providers.1p.dev/v1/chat/completions");
+          await res1.body?.cancel();
+          // Attempt 2 (retry in the same call): must get a fresh, non-aborted peek controller.
+          const res2 = await fetch("https://providers.1p.dev/v1/chat/completions");
+          await res2.text();
+          resolve({
+            role: "assistant",
+            provider: P1,
+            model: PLAYER_ONE_AI_MODEL_ID,
+            content: [],
+          } as unknown as AssistantMessage);
+        })();
+        return fakeStream as unknown as AssistantMessageEventStream;
+      },
+      { peekSettleTimeoutMs: 40 },
+    );
+
+    const msg = await wrapped.result();
+    expect(attempt).toBe(2);
+    expect("responseModel" in msg).toBe(false);
+    expect(readInternalServedModel(msg)).toBe("real-retry-model");
+  });
 });

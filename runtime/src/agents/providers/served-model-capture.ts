@@ -340,13 +340,15 @@ async function peekServedModelFromStream(
   }
 }
 
+const FETCH_TAP_MARKER = Symbol.for("player-one.servedModelFetchTapWrapper");
+
 type CaptureSlot = {
   api: string;
   model: { provider: string; id: string };
   authProfileId?: string | null;
-  signal?: AbortSignal;
+  callSignal?: AbortSignal;
   peekSettleTimeoutMs: number;
-  abortPeeks: () => void;
+  peekAborts: Set<AbortController>;
   servedModel?: string;
   peeks: Promise<void>[];
 };
@@ -365,8 +367,9 @@ const tap = resolveGlobalSingleton<FetchTapState>(Symbol.for("player-one.servedM
  * Wraps the caller's branch of `res.body.tee()` so cancelling the caller
  * branch cannot deadlock waiting for a stalled peek branch: per the Streams
  * spec, `tee()` resolves branch-1 `cancel()` only once branch-2 cancels too.
- * Scheduling a bounded unref'd abort of the peek branch on caller cancel lets
- * any already-buffered first event finish peeking, then releases both branches.
+ * Scheduling a bounded unref'd abort of that peek's own controller on caller
+ * cancel lets any already-buffered first event finish peeking, then releases
+ * both branches without aborting later retry peeks in the same call.
  */
 function createCallerBranch(branch: ReadableStream<Uint8Array>, onCancel: () => void): ReadableStream<Uint8Array> {
   const reader = branch.getReader();
@@ -402,9 +405,12 @@ async function tapAndPeekResponse(
   const contentType = res.headers.get("content-type") ?? "";
   // Reset before peeking so a later successful retry overrides any earlier attempt.
   slot.servedModel = undefined;
+  const peekAbort = new AbortController();
+  slot.peekAborts.add(peekAbort);
+  const peekSignal = slot.callSignal ? AbortSignal.any([slot.callSignal, peekAbort.signal]) : peekAbort.signal;
   let peekDone = false;
   let cancelTimer: NodeJS.Timeout | undefined;
-  const peek = peekServedModelFromStream(forPeek, slot.api, contentType, slot.signal)
+  const peek = peekServedModelFromStream(forPeek, slot.api, contentType, peekSignal)
     .then((found) => {
       if (found) {
         slot.servedModel = found;
@@ -412,6 +418,7 @@ async function tapAndPeekResponse(
     })
     .finally(() => {
       peekDone = true;
+      slot.peekAborts.delete(peekAbort);
       if (cancelTimer) {
         clearTimeout(cancelTimer);
         cancelTimer = undefined;
@@ -424,7 +431,7 @@ async function tapAndPeekResponse(
     }
     cancelTimer = setTimeout(() => {
       cancelTimer = undefined;
-      slot.abortPeeks();
+      peekAbort.abort();
     }, slot.peekSettleTimeoutMs);
     cancelTimer.unref?.();
   });
@@ -439,6 +446,10 @@ async function tapAndPeekResponse(
   return forwarded;
 }
 
+function isWrappedFetch(fn: unknown): boolean {
+  return typeof fn === "function" && Boolean((fn as unknown as Record<symbol, unknown>)[FETCH_TAP_MARKER]);
+}
+
 function makeWrappedFetch(base: typeof globalThis.fetch): typeof globalThis.fetch {
   const wrapped = (
     input: Parameters<typeof globalThis.fetch>[0],
@@ -450,7 +461,10 @@ function makeWrappedFetch(base: typeof globalThis.fetch): typeof globalThis.fetc
     }
     return tapAndPeekResponse(base, input, init, slot);
   };
-  return Object.assign(wrapped, base);
+  const assigned = Object.assign(wrapped, base);
+  // Non-enumerable so Object.assign on another wrapper never copies our marker.
+  Object.defineProperty(assigned, FETCH_TAP_MARKER, { value: true });
+  return assigned;
 }
 
 /**
@@ -458,13 +472,16 @@ function makeWrappedFetch(base: typeof globalThis.fetch): typeof globalThis.fetc
  * Code that keeps a reference to `globalThis.fetch` while a Player One call is
  * open (SDK clients, gaxios compat, OAuth adapters) continues calling its
  * captured base directly whenever no ALS store is active, never throwing.
+ * Marking our wrappers with a non-enumerable symbol also keeps install
+ * idempotent if code saves and restores an earlier wrapper across swaps.
  */
 function ensureFetchTap(): void {
   const current = globalThis.fetch;
   if (typeof current !== "function") {
     return;
   }
-  if (current === tap.installedFetch) {
+  if (current === tap.installedFetch || isWrappedFetch(current)) {
+    tap.installedFetch = current;
     return;
   }
   const wrapped = makeWrappedFetch(current);
@@ -726,29 +743,31 @@ export function wrapPlayerOneServedModel<TStream extends AssistantMessageEventSt
   if (!capture) {
     return invoke();
   }
-  const peekAbort = new AbortController();
-  const signal = opts?.signal ? AbortSignal.any([opts.signal, peekAbort.signal]) : peekAbort.signal;
   const peekSettleTimeoutMs =
     typeof opts?.peekSettleTimeoutMs === "number" &&
     Number.isFinite(opts.peekSettleTimeoutMs) &&
     opts.peekSettleTimeoutMs >= 0
       ? opts.peekSettleTimeoutMs
       : DEFAULT_PEEK_SETTLE_TIMEOUT_MS;
+  const peekAborts = new Set<AbortController>();
   let released = false;
   const release = () => {
     if (released) {
       return;
     }
     released = true;
-    peekAbort.abort();
+    for (const controller of peekAborts) {
+      controller.abort();
+    }
+    peekAborts.clear();
   };
   const slot: CaptureSlot = {
     api: model.api,
     model: { provider: model.provider, id: model.id },
     authProfileId: opts?.authProfileId,
-    signal,
+    callSignal: opts?.signal,
     peekSettleTimeoutMs,
-    abortPeeks: release,
+    peekAborts,
     peeks: [],
   };
   ensureFetchTap();
