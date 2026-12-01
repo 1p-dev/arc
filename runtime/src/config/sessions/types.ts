@@ -261,6 +261,13 @@ export type MeasuredBasePrompt = {
   model: string;
 };
 
+export type SessionPair = {
+  /** Canonical session key of the paired partner (for example, an author paired with a reviewer). */
+  sessionKey: string;
+  /** Canonical session key of the lead that created the pairing. */
+  pairedBy: string;
+};
+
 export type SessionEntry = {
   /**
    * Last delivered heartbeat payload (used to suppress duplicate heartbeat notifications).
@@ -333,6 +340,13 @@ export type SessionEntry = {
   operatorDeviceDenial?: string;
   /** Explicit parent session linkage for dashboard-created child sessions. */
   parentSessionKey?: string;
+  /**
+   * Optional one-job peer pairing set by `teammate(action="start", pairWith=...)`
+   * (`sessions/paired-session.ts`). Stored only on the started worker's row; its
+   * lead stays `leadKeyOf`. Written via partial update before the first turn, so
+   * the live row owns it (`merge-load-state.ts`).
+   */
+  pairedWith?: SessionPair;
   /**
    * Forward index of the child sessions this session spawned (sub-agents),
    * kept on the spawner's own record so a session's children can be read in one

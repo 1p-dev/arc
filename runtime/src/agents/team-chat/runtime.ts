@@ -17,6 +17,7 @@ import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
 import { turnProvenanceStamp, type TurnOrigin } from "../../sessions/message-origin.js";
+import { writePairedWith } from "../../sessions/paired-session.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
@@ -52,6 +53,7 @@ import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, takeOnCardWaiting } from ".
 import { harnessDeliveryFields, harnessReuseAdviceFor } from "./harness-delivery.js";
 import { keepHeadlineHere, postHeadlineWarning } from "./headline-warnings.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
+import { type ResolvedPairTarget, resolvePairWithTarget } from "./pair-with.js";
 import { claimLabelFromHolder } from "./label-claim.js";
 import { planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
 import {
@@ -107,7 +109,8 @@ const NON_START_FIELD_REFUSALS: Record<
   | "role"
   | "team"
   | "among"
-  | "project",
+  | "project"
+  | "pairWith",
   (action: string) => string
 > = {
   pinnedFiles: (action) =>
@@ -140,6 +143,8 @@ const NON_START_FIELD_REFUSALS: Record<
   among: (action) => `${action} does not accept among. among says whom action=start considers when it names no agent.`,
   project: (action) =>
     `${action} does not accept project. project files the chat action=start creates under a project; a live session stays in its own.`,
+  pairWith: (action) =>
+    `${action} does not accept pairWith. pairWith pairs a new worker created by action=start with an existing worker below you.`,
 };
 
 // Resolved on first use, never at module scope. `plugins/runtime/index.ts` reaches this
@@ -242,6 +247,7 @@ export function createAgentChatRuntime(
     },
     teams: overrides?.teams ?? START_TEAM_DEPS,
     ...(overrides?.takeOnCard ? { takeOnCard: overrides.takeOnCard } : {}),
+    pairWith: overrides?.pairWith ?? { write: writePairedWith },
   };
   // `approved` is the operator's yes on a take-on card for this very send (below), passed only by this runtime when
   // the card is answered: never an argument the agent can give.
@@ -353,6 +359,8 @@ export function createAgentChatRuntime(
     let arcPlace: { team?: string; role?: string } = {};
     // The project `start` named for its new chat, when it is not the starter's (`start-project.ts`).
     let startProjectId: string | undefined;
+    // Optional paired partner (`pairWith`), validated before creating the session.
+    let pairWith: ResolvedPairTarget | undefined;
     if (action === "start") {
       // A team and a placement are resolved inside a project, the starter's; refused beside a project of its own.
       if (
@@ -484,6 +492,14 @@ export function createAgentChatRuntime(
       }
       startTeam = resolvedTeam.value;
       args = { ...args, agentId: startTeam.agentId };
+      const paired = resolvePairWithTarget(
+        { raw: args.pairWith, starterKey: context.requesterSessionKey },
+        deps.pairWith?.resolve,
+      );
+      if (!paired.ok) {
+        return jsonResult({ status: paired.status, error: paired.error });
+      }
+      pairWith = paired.pair;
     }
 
     const resolved = await resolveTeamChatThread({
@@ -699,6 +715,7 @@ export function createAgentChatRuntime(
         "team",
         "among",
         "project",
+        "pairWith",
       ] as const) {
         if (args[key] !== undefined) {
           // Named where it cannot apply. Refuse with the alternative in the
@@ -752,6 +769,7 @@ export function createAgentChatRuntime(
       ...(headline.value.headline ? { headline: headline.value.headline } : {}),
       pin,
       ...(compaction ? { compaction } : {}),
+      ...(pairWith ? { pairWith } : {}),
     });
     if (!started.ok) {
       return started.result;
@@ -820,6 +838,7 @@ export function createAgentChatRuntime(
         ...(exchange.pins ? { pins: exchange.pins } : {}),
         ...(exchange.team ? { arcDivision: exchange.team } : {}),
         ...(exchange.role ? { role: exchange.role } : {}),
+        ...(exchange.pairedWith ? { pairedWith: exchange.pairedWith } : {}),
         // The core team it works in, and what placement did when it chose the agent.
         ...(exchange.coreTeam ? { team: exchange.coreTeam } : {}),
         ...(startTeam?.placement ? { placement: startTeam.placement } : {}),
