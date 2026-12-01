@@ -15,6 +15,9 @@ vi.mock("../confirm/record.js", () => ({
 
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
 const { executeConnectRouter } = await import("./providers-connect-router.js");
+const { readRouterManagementKeySecret, validateRouterManagementKeyVaultItem } = await import(
+  "../../gateway/router-panel/vault-key.js"
+);
 
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 const CALL = {
@@ -32,7 +35,16 @@ function tokenOf(answer: { message?: string }): string {
 }
 
 function harness(
-  over: { record?: ProviderRecord; addOk?: boolean; connectThrows?: boolean; itemProject?: string } = {},
+  over: {
+    record?: ProviderRecord;
+    addOk?: boolean;
+    connectThrows?: boolean;
+    itemProject?: string;
+    minted?: boolean;
+    discardThrows?: boolean;
+    linkThrows?: boolean;
+    rowGoneAfterConnect?: boolean;
+  } = {},
 ) {
   const log: string[] = [];
   const checks: RouterManagementKeyCheck[] = [];
@@ -65,7 +77,11 @@ function harness(
     }) as never,
     discard: async () => {
       log.push("discard");
+      if (over.discardThrows) {
+        throw new Error("Vault is locked");
+      }
     },
+    mintedKeyExists: async () => over.minted === true,
     addKey: async (params: { clientKey: string; managementKey: string; routerRoot: string }) => {
       log.push(`add ${params.routerRoot} ${params.clientKey === FAKE_CLIENT} ${params.managementKey === FAKE_MGMT}`);
       return over.addOk === false ? { ok: false as const, message: "the router refused" } : { ok: true as const };
@@ -81,6 +97,9 @@ function harness(
         throw new Error("providers_failed");
       }
       // providers.connect keeps the row's router-panel meta (mergePreservingRouterPanelMeta).
+      if (over.rowGoneAfterConnect) {
+        return { profileId: "cliproxy:default" };
+      }
       row = {
         id: "cliproxy",
         type: "cliproxy",
@@ -94,6 +113,9 @@ function harness(
     },
     link: (params: { vaultItemId: string; by: string }) => {
       log.push(`link ${params.vaultItemId} ${params.by}`);
+      if (over.linkThrows) {
+        throw new Error("store write failed");
+      }
     },
   };
   return { deps, log, checks, connects, stores };
@@ -170,7 +192,7 @@ describe("providers connect_router", () => {
     expect(log).not.toContain("link mgmt-1 agent:main");
   });
 
-  it("still asks when the row's router is at another address", async () => {
+  it("never moves an existing connection to another router, and touches nothing before saying so", async () => {
     const record: ProviderRecord = {
       id: "cliproxy",
       type: "cliproxy",
@@ -180,9 +202,55 @@ describe("providers connect_router", () => {
       position: 0,
       meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
     };
-    const { deps } = harness({ record });
+    const { deps, log, checks } = harness({ record });
     const answer = (await executeConnectRouter(CALL, CTX, deps)) as Record<string, unknown>;
-    expect(answer).toMatchObject({ error: "confirm_required" });
+    expect(answer).toMatchObject({ status: "error", error: "router_elsewhere" });
+    expect(String(answer.message)).toContain("other-router.example.test");
+    expect(String(answer.message)).toContain("run connect_router again");
+    expect(log).toEqual([]);
+    expect(checks).toEqual([]);
+  });
+
+  it("refuses a second key for the same account before reading the management key", async () => {
+    const { deps, log, checks } = harness({ minted: true });
+    const answer = (await executeConnectRouter(CALL, CTX, deps)) as Record<string, unknown>;
+    expect(answer).toMatchObject({ status: "error", error: "refused" });
+    expect(String(answer.message)).toContain("disconnect that account first");
+    expect(log).toEqual([]);
+    expect(checks).toEqual([]);
+  });
+
+  it("says so when the key it made can't be taken out of the Vault", async () => {
+    const { deps } = harness({ addOk: false, discardThrows: true });
+    const done = await confirmed(deps);
+    expect(done).toMatchObject({ status: "error", error: "router_refused" });
+    expect(String(done.message)).toContain("could not be taken out of the Vault (Vault is locked)");
+    expect(String(done.message)).toContain("minted-1");
+  });
+
+  it("says so after a failed connect when the Vault keeps the key", async () => {
+    const { deps } = harness({ connectThrows: true, discardThrows: true });
+    const done = await confirmed(deps);
+    expect(done).toMatchObject({ status: "error", error: "connect_failed" });
+    expect(String(done.message)).toContain("taken off the router");
+    expect(String(done.message)).toContain("could not be taken out of the Vault");
+    expect(String(done.message)).not.toContain("It was taken out of the Vault");
+  });
+
+  it("reports a management-key link that failed after the connect, and still records the confirm", async () => {
+    const { deps } = harness({ linkThrows: true });
+    const done = await confirmed(deps);
+    expect(done).toMatchObject({ status: "ok", managementKeyLinked: false });
+    expect(String(done.note)).toContain("was not linked (store write failed)");
+    expect(String(done.note)).toContain("link_router_key");
+    expect(recorded.calls).toEqual([expect.objectContaining({ kind: "providers:connect-router" })]);
+  });
+
+  it("never claims the management key is linked when the row is gone", async () => {
+    const { deps, log } = harness({ rowGoneAfterConnect: true });
+    const done = await confirmed(deps);
+    expect(done).toMatchObject({ status: "ok", managementKeyLinked: false });
+    expect(log.some((line) => line.startsWith("link "))).toBe(false);
   });
 
   it("still asks when the row's router has another management key linked", async () => {
@@ -259,5 +327,63 @@ describe("providers connect_router", () => {
     )) as Record<string, unknown>;
     expect(moved).toMatchObject({ error: "confirm_required" });
     expect(log).toEqual([]);
+  });
+
+  // review-750 P1-2: the operator's own permanent secret-field capture is the management key cliproxy-setup asks for.
+  it("takes the operator's permanent secret-field capture as the management key, and reads it", async () => {
+    const capture = {
+      id: "mgmt-1",
+      projectId: "project-a",
+      accessMode: "owner-managed",
+      creator: { principalType: "operator", principalId: "operator-ui" },
+      status: "active",
+      currentVersion: 1,
+      materialFingerprint: "fp-1",
+      policyEpoch: 1,
+      createdAt: 1_000,
+      updatedAt: 1_000,
+      metadata: {
+        kind: "api-key",
+        exposure: "secure-only",
+        title: "router management key",
+        tags: [],
+        aliases: [],
+        provenance: { sourceType: "user-prompt", consumers: ["main"] },
+      },
+    };
+    const vault = {
+      getManagedItem: async () => capture,
+      readManagedMaterialForValidation: async () => Buffer.from(FAKE_MGMT),
+    } as never;
+    const { deps, log } = harness();
+    const realDeps = {
+      ...deps,
+      validate: (id: string, check: RouterManagementKeyCheck) =>
+        validateRouterManagementKeyVaultItem(id, { getService: async () => vault }, check),
+      readManagementKey: async (id: string) => {
+        const read = await readRouterManagementKeySecret(id, { getService: async () => vault });
+        log.push(`read ${read.ok && read.secret === FAKE_MGMT}`);
+        return read;
+      },
+    };
+    const done = await confirmed(realDeps);
+    expect(done).toMatchObject({ status: "ok", managementKeyLinked: true });
+    expect(log).toContain("read true");
+    // An expiring capture stays refused.
+    const expiring = { ...capture, expiresAt: 9_999_999 };
+    const refused = (await executeConnectRouter(
+      CALL,
+      CTX,
+      {
+        ...deps,
+        validate: (id: string, check: RouterManagementKeyCheck) =>
+          validateRouterManagementKeyVaultItem(
+            id,
+            { getService: async () => ({ getManagedItem: async () => expiring }) as never },
+            check,
+          ),
+      },
+    )) as Record<string, unknown>;
+    expect(refused).toMatchObject({ status: "error", error: "refused" });
   });
 });

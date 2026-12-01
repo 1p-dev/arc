@@ -56,8 +56,9 @@ export type RouterVaultValidationResult =
  *   chat's own project: the Vault keeps its per-project approvals.
  * - `linked`: an item already linked, checked again for the panel and the usage read. Its provenance was checked when
  *   it was linked (`meta.routerPanel` is server-owned), so only what can change since is checked again.
- * Every mode refuses: an inactive, expiring or unsupported-kind item, a legacy-exposed one, one captured from a chat
- * prompt, a provider inference key, and an item named for another provider.
+ * Every mode refuses: an inactive, expiring or unsupported-kind item, a legacy-exposed one, a provider inference key,
+ * and an item named for another provider. `operator-link` also refuses a secret-field capture (its own source list);
+ * `owner-held` and `linked` take the operator's permanent one (review-750 P1-2).
  */
 export type RouterManagementKeyCheck =
   | { mode: "operator-link" }
@@ -204,7 +205,10 @@ export async function validateRouterManagementKeyVaultItem(
       message: "Legacy-exposed Vault items cannot be used as a router management key; store a fresh Vault secret",
     };
   }
-  if (isUserPromptCapturedVaultItem(item.metadata)) {
+  // The operator's own secret-field capture is their key, typed by them: an owner-held link (after its confirm) and the
+  // reads of a linked key take it (review-750 P1-2, cliproxy-setup's remote router). The operator's Accounts link keeps
+  // its own list of sources. Expiring, legacy-exposed, inference and other projects' items stay refused above and below.
+  if (isUserPromptCapturedVaultItem(item.metadata) && check.mode === "operator-link") {
     return {
       ok: false,
       code: "unsafe_provenance",

@@ -154,6 +154,16 @@ export function providerCredentialDestinationProblem(params: {
     return `credentialRef was not entered for ${provider}: a token stored for something else does not become a ${provider} account. Enter it for ${provider} (its card on Accounts, or a secret field asked for it)`;
   }
   const target = destination.baseUrl?.trim() ? trimSlash(destination.baseUrl) : undefined;
+  // A key Arc made for one router goes to the endpoint it was made for and nowhere else: no other rule below (a known
+  // endpoint, the row's stored address, a fresh capture) may send it on (review-750 P1-1).
+  const boundTo = routerMintedEndpoint(item);
+  if (boundTo !== undefined || item.metadata.provenance?.sourceType?.trim() === ROUTER_MINTED_SOURCE_TYPE) {
+    const namedProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
+    if (namedProvider === provider && target !== undefined && boundTo === target) {
+      return undefined;
+    }
+    return `credentialRef is a client key Arc made for ${namedProvider ?? "a router"} at ${item.metadata.provenance?.boundEndpoint ?? "one address"}, and it goes only there. To connect a router at another address, run providers connect_router with that address: it makes a key for it`;
+  }
   if (destination.ownEndpoint || (target && destination.official.map(trimSlash).includes(target))) {
     return undefined;
   }
@@ -170,10 +180,6 @@ export function providerCredentialDestinationProblem(params: {
     destination.storedBaseUrl &&
     trimSlash(destination.storedBaseUrl) === target
   ) {
-    return undefined;
-  }
-  // A key the gateway made for one router goes to the one endpoint it was made for, under its own provider.
-  if (namedProvider === provider && target && routerMintedEndpoint(item) === target) {
     return undefined;
   }
   return "credentialRef is a key already in the Vault, and a custom endpoint takes only a key entered for it: enter the key for this endpoint (the Accounts page, or a secret field)";

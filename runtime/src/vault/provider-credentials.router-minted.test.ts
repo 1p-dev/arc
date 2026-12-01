@@ -13,6 +13,7 @@ import {
   deleteProviderVaultCredentials,
   linkProviderVaultCredential,
   ProviderVaultCredentialInputError,
+  routerMintedClientKeyExists,
   routerMintedVaultSourceId,
   storeRouterMintedClientKey,
 } from "./provider-credentials.js";
@@ -125,7 +126,45 @@ describe("router-minted client keys", () => {
     ["plain http to the same host", "http://router.example.com/v1"],
   ])("refuses %s", async (_name, baseUrl) => {
     const { item } = await mint();
-    await expect(link(item.id, "cliproxy", { baseUrl })).rejects.toThrow(/custom endpoint takes only a key entered/);
+    await expect(link(item.id, "cliproxy", { baseUrl })).rejects.toThrow(/it goes only there/);
+  });
+
+  // review-750 P1-1: no other rule (the row's stored address, a known endpoint, no endpoint named) sends it on.
+  it.each([
+    ["the row's stored address is the new one", { baseUrl: "https://router-b.example/v1", storedBaseUrl: "https://router-b.example/v1" }],
+    ["the new one is an official endpoint", { baseUrl: "https://router-b.example/v1", official: ["https://router-b.example/v1"] }],
+    ["no endpoint is named", { ownEndpoint: true, knownProvider: true, ownBaseUrl: "https://router-b.example/v1" }],
+  ])("refuses another endpoint when %s", async (_name, destination) => {
+    const { item } = await mint();
+    await expect(link(item.id, "cliproxy", destination)).rejects.toThrow(/Arc made for cliproxy at .* and it goes only there/);
+  });
+
+  it("refuses a stale binding left after a locked disconnect, at the router the row now names", async () => {
+    const { item } = await mint();
+    await expect(
+      link(item.id, "cliproxy", { baseUrl: "https://router-b.example/v1", storedBaseUrl: "https://router-b.example/v1" }),
+    ).rejects.toThrow(/run providers connect_router with that address/);
+  });
+
+  it("takes its item back out when the integration grant fails, so the account's next key is not blocked", async () => {
+    // The real service for every call but the grant (its private fields rule out a subclass or a proxy).
+    const failing = {
+      findImportedItem: (...args: Parameters<VaultService["findImportedItem"]>) => service.findImportedItem(...args),
+      createItem: (...args: Parameters<VaultService["createItem"]>) => service.createItem(...args),
+      listItemGrants: (...args: Parameters<VaultService["listItemGrants"]>) => service.listItemGrants(...args),
+      deleteItem: (...args: Parameters<VaultService["deleteItem"]>) => service.deleteItem(...args),
+      grantItem: async () => {
+        throw new Error("grant failed");
+      },
+    } as unknown as VaultService;
+    await expect(
+      storeRouterMintedClientKey(
+        { provider: "cliproxy", label: "default", value: FAKE_CLIENT_KEY, boundEndpoint: ROUTER, projectId: "project-a" },
+        { service: failing, context: { ...operator, projectId: "project-a" } },
+      ),
+    ).rejects.toThrow("grant failed");
+    await expect(routerMintedClientKeyExists("cliproxy", "default", { service, context: operator })).resolves.toBe(false);
+    await expect(mint()).resolves.toBeTruthy();
   });
 
   it("never crosses to another provider, even at its own endpoint and with a confirm", async () => {
@@ -147,7 +186,7 @@ describe("router-minted client keys", () => {
         requestedBy: "worker-a",
         confirmedLink: { itemId: item.id, host: "https://evil.example" },
       }),
-    ).rejects.toThrow(/custom endpoint takes only a key entered/);
+    ).rejects.toThrow(/it goes only there/);
   });
 
   it("goes with its account when the account is disconnected", async () => {

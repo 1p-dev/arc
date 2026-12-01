@@ -111,6 +111,7 @@ import { isOperatorCaller } from "./agent-config-writer.js";
 import { disconnectGate } from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";
 import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
+import { mintedKeyMoveProblem } from "./providers-minted-binding.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const ROUTER_PANEL_META_PROTECTED_MESSAGE =
@@ -742,6 +743,19 @@ export const providersHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
         return;
       }
+      // A key Arc made for a router never follows the row to another address, whoever moves it (review-750 P2-1).
+      if (existing && change.endpointOrTypeChanged) {
+        const moveProblem = await mintedKeyMoveProblem({
+          provider: parsed.value.id,
+          nextEndpoint:
+            normalizeConnectionBaseUrl(parsed.value.id, parsed.value.type, parsed.value.baseUrl) ??
+            parsed.value.baseUrl,
+        });
+        if (moveProblem) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, moveProblem));
+          return;
+        }
+      }
       const discovery = parsed.value.discovery ?? false;
       upsertProvider(
         {
@@ -1290,6 +1304,18 @@ export const providersHandlers: GatewayRequestHandlers = {
               `Cannot change ${providerId}'s baseUrl while other accounts (${otherProfiles.join(", ")}) use this provider row; only the operator may change a shared provider endpoint.`,
             ),
           );
+          return;
+        }
+      }
+      // A key Arc made for a router never follows the row to another address, whoever moves it (review-750 P2-1).
+      if (baseUrlChanging) {
+        const moveProblem = await mintedKeyMoveProblem({
+          provider: providerId,
+          nextEndpoint: nextComparableBase,
+          exceptProfileId: profileId,
+        });
+        if (moveProblem) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, moveProblem));
           return;
         }
       }

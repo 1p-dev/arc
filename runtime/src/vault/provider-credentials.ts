@@ -555,6 +555,17 @@ export async function storeProviderVaultCredential(
   };
 }
 
+/** Whether Arc already made a client key for `<provider>:<label>` (`router-minted`). */
+export async function routerMintedClientKeyExists(
+  provider: string,
+  label: string,
+  dependencies: { service?: VaultService; context?: VaultAuthorizationContext } = {},
+): Promise<boolean> {
+  const service = dependencies.service ?? (await getVaultService());
+  const context = dependencies.context ?? operatorContext();
+  return Boolean(await service.findImportedItem(context, routerMintedVaultSourceId(provider, normalizeLabel(label))));
+}
+
 /**
  * Store a router client key the gateway made itself (`providers` action=connect_router, T-ed83194ae649) as a new item
  * bound to one provider and one endpoint (`router-minted`, `boundEndpoint`). It is granted to the provider integration
@@ -609,7 +620,13 @@ export async function storeRouterMintedClientKey(
   } finally {
     material.fill(0);
   }
-  await ensureProviderIntegrationGrant({ service, context, itemId: item.id, provider });
+  try {
+    await ensureProviderIntegrationGrant({ service, context, itemId: item.id, provider });
+  } catch (error) {
+    // An item no connection can use would block this account's next key (one per account): take it back out.
+    await service.deleteItem(context, item.id).catch(() => {});
+    throw error;
+  }
   return { sourceId, ref: { source: "vault", provider: "player-one", id: item.id }, item };
 }
 

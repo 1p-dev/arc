@@ -38,6 +38,7 @@ import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { generateVaultSecretValue } from "../../vault/generate.js";
 import {
   discardProviderVaultCredential,
+  routerMintedClientKeyExists,
   type StoredProviderVaultCredential,
   storeRouterMintedClientKey,
 } from "../../vault/provider-credentials.js";
@@ -71,6 +72,7 @@ export type ConnectRouterDeps = {
   projectOf?: (sessionKey: string) => string;
   makeKey?: () => string;
   store?: typeof storeRouterMintedClientKey;
+  mintedKeyExists?: (provider: string, label: string) => Promise<boolean>;
   discard?: (ref: StoredProviderVaultCredential["ref"]) => Promise<void>;
   addKey?: typeof addRouterClientKey;
   removeKey?: typeof removeRouterClientKey;
@@ -155,6 +157,22 @@ export async function executeConnectRouter(
   if (existing && !isCliProxyProviderRecord(existing)) {
     return err("not_router", `"${provider}" is connected, but not as a CLIProxyAPI router.`);
   }
+  // Everything that can refuse is checked before the new router is touched (review-750 P2-1). connect_router never
+  // moves an existing connection: that moves every account on the row, and is the operator's.
+  const existingRoot = existing ? normalizeRouterUpstreamRootUrl(existing.baseUrl) : undefined;
+  if (existing && existingRoot !== routerRoot) {
+    return err(
+      "router_elsewhere",
+      `${provider} is already connected to the router at ${existingRoot ? new URL(existingRoot).host : "another address"}. Moving it to ${writeRoot.host} moves every account on it, which is the operator's (Admin → Accounts, the router's address). Once it is at the new address, run connect_router again with it: that makes a key for it.`,
+    );
+  }
+  // One key per account (T-ca59d142d96f): refused before the management key is read (review-750 P3-1).
+  if (await (deps.mintedKeyExists ?? routerMintedClientKeyExists)(provider, label)) {
+    return err(
+      "refused",
+      `Arc already made a client key for ${provider}:${label}; disconnect that account first to make a new one.`,
+    );
+  }
   const projectId = (deps.projectOf ?? getSessionProjectId)(ctx.sessionKey);
   const validated = await (deps.validate ?? ((id, check) => validateRouterManagementKeyVaultItem(id, {}, check)))(
     managementItemId,
@@ -225,7 +243,15 @@ export async function executeConnectRouter(
   } catch (error) {
     return err("refused", error instanceof Error ? error.message : String(error));
   }
-  const discard = deps.discard ?? ((ref) => discardProviderVaultCredential(ref));
+  const discardOnce = deps.discard ?? ((ref) => discardProviderVaultCredential(ref));
+  const discard = async (ref: StoredProviderVaultCredential["ref"]): Promise<string | undefined> => {
+    try {
+      await discardOnce(ref);
+      return undefined;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
   const routerParams = {
     provider,
     routerRoot,
@@ -234,8 +260,11 @@ export async function executeConnectRouter(
   };
   const added = await (deps.addKey ?? addRouterClientKey)(routerParams);
   if (!added.ok) {
-    await discard(stored.ref).catch(() => {});
-    return err("router_refused", `Nothing was connected: ${added.message}.`);
+    const left = await discard(stored.ref);
+    return err(
+      "router_refused",
+      `Nothing was connected: ${added.message}.${left ? ` The key Arc made could not be taken out of the Vault (${left}); its item is ${stored.ref.id}.` : ""}`,
+    );
   }
   let profileId: string;
   try {
@@ -250,26 +279,42 @@ export async function executeConnectRouter(
     profileId = answer.profileId ?? `${provider}:${label}`;
   } catch (error) {
     const removed = await (deps.removeKey ?? removeRouterClientKey)(routerParams);
-    await discard(stored.ref).catch(() => {});
-    const cleanup = removed.ok
-      ? "The key Arc made was taken off the router and out of the Vault."
-      : `The key Arc made is out of the Vault, but could not be taken off the router (${removed.message}).`;
+    const left = await discard(stored.ref);
+    const cleanup = [
+      removed.ok
+        ? "The key Arc made was taken off the router."
+        : `The key Arc made could not be taken off the router (${removed.message}).`,
+      left
+        ? `It could not be taken out of the Vault (${left}); its item is ${stored.ref.id}.`
+        : "It was taken out of the Vault.",
+    ].join(" ");
     return err("connect_failed", `${error instanceof Error ? error.message : String(error)}. ${cleanup}`);
   }
-  const record = getProvider(provider);
-  const linkedAlready = readRouterPanelMeta(record?.meta)?.managementKeyVaultItemId === validated.item.id;
-  if (record && !linkedAlready) {
-    (deps.link ?? linkRouterManagementKey)({ record, vaultItemId: validated.item.id, by: `agent:${ctx.agentId}` });
-  }
+  // The account is connected: whatever happens to the management-key link, the confirm stands and is recorded.
   verdict.recordConfirmed();
+  const record = getProvider(provider);
+  let linkProblem: string | undefined;
+  if (!record) {
+    linkProblem = `${provider}'s connection was not found after it was connected`;
+  } else if (readRouterPanelMeta(record.meta)?.managementKeyVaultItemId !== validated.item.id) {
+    try {
+      (deps.link ?? linkRouterManagementKey)({ record, vaultItemId: validated.item.id, by: `agent:${ctx.agentId}` });
+    } catch (error) {
+      linkProblem = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const linkedLine = linkProblem
+    ? `The management key was not linked (${linkProblem}): link it with providers link_router_key.`
+    : `${validated.item.name} is the router's management key.`;
   return {
     status: "ok",
     provider,
     profile: profileId,
     baseUrl: endpoint,
     managementKey: validated.item,
+    managementKeyLinked: !linkProblem,
     clientKey: { ref: stored.ref, boundTo: endpoint },
-    note: `Connected: Arc made a client key, added it to the router at ${host} and connected it as ${profileId}. That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${validated.item.name} is the router's management key. Every use that can bill starts off: offer use_for for the ones the operator wants.`,
+    note: `Connected: Arc made a client key, added it to the router at ${host} and connected it as ${profileId}. That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${linkedLine} Every use that can bill starts off: offer use_for for the ones the operator wants.`,
   };
 }
 
