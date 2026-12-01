@@ -1304,7 +1304,7 @@ describe("N-07 planNotificationRoute unit checks", () => {
     const webAlerts: WebUiAlertPayload[] = [];
     const phoneSends: NotificationDeliveryInput[] = [];
     let hangFirstPush = true;
-    let releaseHangingPush: (() => void) | null = null;
+    const hanging = { release: () => {} };
 
     registerNotificationChannel(
       createWebUiNotificationChannel({
@@ -1321,7 +1321,7 @@ describe("N-07 planNotificationRoute unit checks", () => {
           if (hangFirstPush) {
             hangFirstPush = false;
             await new Promise<void>((resolve) => {
-              releaseHangingPush = resolve;
+              hanging.release = resolve;
             });
           }
           return true;
@@ -1359,7 +1359,7 @@ describe("N-07 planNotificationRoute unit checks", () => {
     expect(phoneSends).toHaveLength(1);
 
     // Clean up hanging promise.
-    releaseHangingPush?.();
+    hanging.release();
     await hangingSweep.catch(() => {});
   });
 
@@ -1367,7 +1367,7 @@ describe("N-07 planNotificationRoute unit checks", () => {
     const webAlerts: WebUiAlertPayload[] = [];
     const phoneSends: NotificationDeliveryInput[] = [];
     const tg = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
-    let releaseSlowPush: (() => void) | null = null;
+    const slowPush = { release: () => {} };
 
     registerNotificationChannel(
       createWebUiNotificationChannel({
@@ -1382,7 +1382,7 @@ describe("N-07 planNotificationRoute unit checks", () => {
         notify: async (input) => {
           phoneSends.push(input);
           await new Promise<void>((resolve) => {
-            releaseSlowPush = resolve;
+            slowPush.release = resolve;
           });
           return true;
         },
@@ -1411,7 +1411,7 @@ describe("N-07 planNotificationRoute unit checks", () => {
 
     // Once the slow push finishes at +90s, step 1 finalizes cleanly and schedules step 2 (telegram).
     vi.setSystemTime(step1Due + 90_000);
-    releaseSlowPush?.();
+    slowPush.release();
     await slowSweep;
     expect(phoneSends).toHaveLength(1);
     expect(tg.deliveries).toHaveLength(0);
