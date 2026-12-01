@@ -275,7 +275,11 @@ describe("Player One AI plan check", () => {
     answer = async () => ({ status: "ok", plans: [trial()] });
     release();
     expect(await running).toMatchObject({ plans: [{ id: "trial", account: "removed" }] });
-    expect(await used).toMatchObject({ status: "ok", added: ["trial"], plans: [{ id: "trial", account: "connected" }] });
+    expect(await used).toMatchObject({
+      status: "ok",
+      added: ["trial"],
+      plans: [{ id: "trial", account: "connected" }],
+    });
     expect(source!.check).toHaveBeenCalledTimes(3);
     expect(marker()?.removedPlanIds).toBeUndefined();
     expect(authStore.profiles["player-one-provider:plan-trial"]).toBeDefined();
