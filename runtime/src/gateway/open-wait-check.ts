@@ -94,7 +94,9 @@ export function storeLiveness(sessionKey: string, wait: OpenWait, nowMs: number)
       if (!row) {
         return { alive: false, why: "missing" };
       }
-      return row.sessionId && isChatGenerationTrashed(named.ref, row.sessionId) ? { alive: false, why: "ended" } : ALIVE;
+      return row.sessionId && isChatGenerationTrashed(named.ref, row.sessionId)
+        ? { alive: false, why: "ended" }
+        : ALIVE;
     }
     case "task": {
       const status = readTaskStatus(getJournalDb(), named.ref, wait.project);
