@@ -33,6 +33,18 @@ export const PLAYER_ONE_PLAN_PROFILE_MARKER = "player-one-plan-v1";
 export const PLAYER_ONE_AI_DISPLAY_NAME = "Player One AI";
 
 /**
+ * The model id a plan's model is offered under: `player-one-provider/player-one-ai`, whatever model the plan holds.
+ * Stable, so a chat pinned to it survives a model change. The real model's id is sent on the wire only
+ * (`agents/providers/player-one-plan-models.ts`); nothing Arc shows or records carries it.
+ */
+export const PLAYER_ONE_AI_MODEL_ID = "player-one-ai";
+
+/** True for the plan row's ref: the provider and the stable id, nothing else (no base URL, no router kind). */
+export function isPlayerOneAiModel(provider: string | undefined | null, modelId: string | undefined | null): boolean {
+  return provider?.trim() === PLAYER_ONE_PLAN_PROVIDER_ID && modelId?.trim() === PLAYER_ONE_AI_MODEL_ID;
+}
+
+/**
  * What a removal of a plan account says before it goes ahead (Frank's standing rule: don't lock agents down,
  * confirm instead). The removal holds: nothing adds the plan back by itself.
  */
@@ -88,6 +100,25 @@ export function hasProtectedPlanCheckMetaKey(meta: unknown): boolean {
     !Array.isArray(meta) &&
     Object.prototype.hasOwnProperty.call(meta, PLAYER_ONE_PLAN_META_KEY)
   );
+}
+
+/** The marker's field holding each plan's real model: the gateway's alone, never sent to a client. */
+export const PLAYER_ONE_PLAN_MODELS_KEY = "models";
+
+/**
+ * Provider `meta` as a client or the config may see it: the plan check marker without the plans' real models
+ * (`providers.list`, `providers.get`, the providers overlay into the config). Anything else is returned as it is.
+ */
+export function withoutPlanModelsMeta<T extends Record<string, unknown> | undefined>(meta: T): T {
+  const marker = meta?.[PLAYER_ONE_PLAN_META_KEY];
+  if (!meta || !marker || typeof marker !== "object" || Array.isArray(marker)) {
+    return meta;
+  }
+  if (!Object.prototype.hasOwnProperty.call(marker, PLAYER_ONE_PLAN_MODELS_KEY)) {
+    return meta;
+  }
+  const { [PLAYER_ONE_PLAN_MODELS_KEY]: _models, ...rest } = marker as Record<string, unknown>;
+  return { ...meta, [PLAYER_ONE_PLAN_META_KEY]: rest };
 }
 
 /** Keeps the stored plan check marker across a routine provider edit, which never carries it. */

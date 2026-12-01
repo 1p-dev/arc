@@ -22,6 +22,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
 import { withEndpointKeyHeader } from "./endpoint-key-header.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
+import { withPlayerOnePlanWireModel } from "./providers/player-one-plan-models.js";
 import { providerDispatchModel } from "./providers/provider-dispatch.js";
 import { withRequestContract } from "./request-contract.js";
 
@@ -65,6 +66,8 @@ const apiProviderRegistry = new Map<Api, ApiProviderRegistryEntry>();
 // forced tool choice) is held on every path (request-contract.ts). So is the
 // header an endpoint takes its key in (Azure's `api-key`), filled from the
 // call's key, the connection's, never from the config (endpoint-key-header.ts).
+// And so is the real id of a Player One AI plan's model, put on the wire last
+// while everything Arc records keeps `player-one-ai` (player-one-plan-models.ts).
 function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
   api: TApi,
   streamFn: StreamFunction<TApi, TOptions>,
@@ -75,7 +78,10 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
     }
     // A provider's own request facts (GitHub Copilot's host and integration header), whatever path sent it.
     const model = providerDispatchModel(requested, options?.apiKey);
-    const sendOptions = withEndpointKeyHeader(model, withRequestContract(model, options)) as TOptions;
+    const sendOptions = withPlayerOnePlanWireModel(
+      model,
+      withEndpointKeyHeader(model, withRequestContract(model, options)),
+    ) as TOptions;
     return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
   };
 }
@@ -89,7 +95,10 @@ function wrapStreamSimple<TApi extends Api>(
       throw new Error(`Mismatched api: ${requested.api} expected ${api}`);
     }
     const model = providerDispatchModel(requested, options?.apiKey);
-    const sendOptions = withEndpointKeyHeader(model, withRequestContract(model, options));
+    const sendOptions = withPlayerOnePlanWireModel(
+      model,
+      withEndpointKeyHeader(model, withRequestContract(model, options)),
+    );
     return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
   };
 }
@@ -161,11 +170,15 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
   return {
     stream: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
-      return streams.stream(model, context, withEndpointKeyHeader(model, options));
+      return streams.stream(model, context, withPlayerOnePlanWireModel(model, withEndpointKeyHeader(model, options)));
     },
     streamSimple: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
-      return streams.streamSimple(model, context, withEndpointKeyHeader(model, options));
+      return streams.streamSimple(
+        model,
+        context,
+        withPlayerOnePlanWireModel(model, withEndpointKeyHeader(model, options)),
+      );
     },
   };
 }

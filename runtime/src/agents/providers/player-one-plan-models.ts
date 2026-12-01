@@ -1,0 +1,445 @@
+/**
+ * Player One AI (A-1201-11, plan sections 2, 4 and 7): a plan's real model, offered as one row named "Player One AI".
+ *
+ * A plan account offers exactly one model, `player-one-provider/player-one-ai`. It runs the plan's real model on that
+ * model's own wire, with the real model's limits and request facts, at the plan's fixed effort. Nothing Arc shows or
+ * records names the real model: the row's id and name are the plan's, and the real id is put on the wire only, at the
+ * one seam every provider stream passes (`agents/pi-api-registry.ts`, `withPlayerOnePlanWireModel`).
+ *
+ * How: while a plan holds a model, the catalogue in hand carries one Player One Provider row in place of the
+ * provider's curated rows (a catalogue overlay, `catalog/catalogue-holder.ts`). Every reader of the catalogue then
+ * agrees without a line of its own: the registry the picker and dispatch build (`register-curated-providers.ts`), the
+ * extension's `buildProvider` and onboarding default, the router's implicit default, the need picks of unattended jobs,
+ * the effort ladder (one level, so no choice), the request contract and the Anthropic shaper. The row is the real
+ * row with the plan's own facts over it (`buildPlayerOneAiRow`); a model the catalogue has no row for gets safe
+ * defaults.
+ *
+ * The plan's model is kept on the plan check's marker (`player-one-plans.ts`), which calls `applyPlayerOnePlanModel`
+ * on every write and at gateway start. A later check with another model changes the row and the wire id on the next
+ * read; the ref stays `player-one-provider/player-one-ai`, so a chat pinned to it keeps it.
+ *
+ * Keyed on the provider id and the plan row id only: never on a base URL, a router kind or a header. A customer's
+ * own `cliproxy` router is another provider, and keeps its real names.
+ */
+import {
+  isPlayerOneAiModel,
+  PLAYER_ONE_AI_DISPLAY_NAME,
+  PLAYER_ONE_AI_MODEL_ID,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
+} from "../../canon/player-one-plans.js";
+import {
+  type CuratedModel,
+  EFFORT_LEVEL_ORDER,
+  type EffortLevel,
+  type EffortSpec,
+} from "../../catalog/catalogue-format.js";
+import {
+  type CatalogueOverlay,
+  type CatalogueSnapshot,
+  heldCatalogue,
+  setCatalogueOverlay,
+} from "../../catalog/catalogue-holder.js";
+import { clampEffortLevel } from "../../catalog/effort-ladder.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+
+const log = createSubsystemLogger("agents/player-one-plan-models");
+
+/** The wires a plan's model may name: the four Player One Provider serves (`known-providers.ts` baseUrlByApi). */
+export const PLAYER_ONE_PLAN_WIRES = [
+  "anthropic-messages",
+  "openai-responses",
+  "openai-completions",
+  "google-generative-ai",
+] as const;
+export type PlayerOnePlanWire = (typeof PLAYER_ONE_PLAN_WIRES)[number];
+
+/** A plan's model as Arc keeps it, checked (`normalisePlayerOnePlanModel`). The ref never leaves the gateway. */
+export type PlayerOnePlanModelFacts = {
+  ref: string;
+  wire?: PlayerOnePlanWire;
+  contextWindow?: number;
+  maxOutput?: number;
+  input?: Array<"text" | "image">;
+  reasoning?: boolean;
+  effortLevels?: EffortLevel[];
+  effort?: EffortLevel;
+  /** Server tools the plan includes (`[]` for a trial). */
+  tools: string[];
+};
+
+/** The plan whose model the install offers, and the name its row shows. */
+export type PlayerOnePlanModelInUse = { planId: string; displayName: string; model: PlayerOnePlanModelFacts };
+
+/** A ref: a catalogue reference (`<maker>/<model>`) or the provider's own id; short and plain. */
+const MODEL_REF = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/u;
+const TOOL_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/u;
+const MAX_CONTEXT_WINDOW = 10_000_000;
+const MIN_CONTEXT_WINDOW = 1_024;
+const MAX_OUTPUT = 1_000_000;
+const MAX_TOOLS = 20;
+const EFFORT_LEVELS: readonly string[] = [...EFFORT_LEVEL_ORDER, "adaptive"];
+
+/** What a model the catalogue has no row for runs with (plan section "What Arc needs", row 3). */
+export const PLAYER_ONE_PLAN_DEFAULT_CONTEXT_WINDOW = 128_000;
+export const PLAYER_ONE_PLAN_DEFAULT_MAX_OUTPUT = 8_192;
+const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+/** The Anthropic server tool types each plan tool stands for: a type of a tool the plan lacks is refused on the row. */
+const ANTHROPIC_SERVER_TOOL_TYPES: Readonly<Record<string, readonly string[]>> = {
+  web_search: ["web_search_20250305", "web_search_20260209"],
+  web_fetch: ["web_fetch_20250910"],
+  code_execution: ["code_execution_20250825"],
+};
+
+const ROW_TAGLINE = "Included with your Player One plan";
+const ROW_DESCRIPTION =
+  "The AI included with your Player One plan. Player One chooses the model behind it and keeps it up to date.";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function boundedInt(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max ? value : undefined;
+}
+
+function isEffortLevel(value: unknown): value is EffortLevel {
+  return typeof value === "string" && EFFORT_LEVELS.includes(value);
+}
+
+/**
+ * A plan's model and tools as the platform sent them, checked: undefined unless the ref is a short plain string. Every
+ * other field is kept only when it is valid (a wire of the four, whole numbers in bounds, inputs of text and image
+ * with text among them, known effort levels), so one bad fact falls back to the catalogue's rather than spoiling the
+ * rest.
+ */
+export function normalisePlayerOnePlanModel(model: unknown, tools: unknown): PlayerOnePlanModelFacts | undefined {
+  if (!isRecord(model) || typeof model.ref !== "string") {
+    return undefined;
+  }
+  const ref = model.ref.trim();
+  if (!MODEL_REF.test(ref) || ref.includes("//") || ref.endsWith("/")) {
+    return undefined;
+  }
+  const wire = PLAYER_ONE_PLAN_WIRES.find((candidate) => candidate === model.wire);
+  const contextWindow = boundedInt(model.contextWindow, MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW);
+  const maxOutput = boundedInt(model.maxOutput, 1, MAX_OUTPUT);
+  const input =
+    Array.isArray(model.input) &&
+    model.input.length > 0 &&
+    model.input.every((kind) => kind === "text" || kind === "image") &&
+    model.input.includes("text")
+      ? [...new Set(model.input as Array<"text" | "image">)]
+      : undefined;
+  const effortLevels = Array.isArray(model.effortLevels)
+    ? [...new Set(model.effortLevels.filter(isEffortLevel))].slice(0, EFFORT_LEVELS.length)
+    : [];
+  const effort = isEffortLevel(model.effort) ? model.effort : undefined;
+  const toolNames = Array.isArray(tools)
+    ? [...new Set(tools.filter((tool): tool is string => typeof tool === "string" && TOOL_NAME.test(tool)))]
+    : [];
+  return {
+    ref,
+    ...(wire ? { wire } : {}),
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(maxOutput !== undefined ? { maxOutput } : {}),
+    ...(input ? { input } : {}),
+    ...(typeof model.reasoning === "boolean" ? { reasoning: model.reasoning } : {}),
+    ...(effortLevels.length > 0 ? { effortLevels } : {}),
+    ...(effort ? { effort } : {}),
+    tools: toolNames.slice(0, MAX_TOOLS).toSorted(),
+  };
+}
+
+function namesOf(row: CuratedModel): string[] {
+  return [row.id, ...(row.otherIds ?? [])].map((name) => name.toLowerCase());
+}
+
+/**
+ * The catalogue row a ref names, and the id Player One Provider is sent for it, in `base` (the catalogue as loaded,
+ * never the overlaid one):
+ *   1. one of Player One Provider's own rows, by id or other id (bare, or as `player-one-provider/<id>`);
+ *   2. the Player One Provider row that inherits from the ref (`<maker>/<model>`): sent under that row's id;
+ *   3. the maker's own row (`<provider>/<id>`, a provider the catalogue has): sent under that row's id;
+ *   4. nothing: the ref is the provider's own id, sent as written, with `<curated provider>/` dropped.
+ */
+export function findPlayerOnePlanModelRow(
+  base: CatalogueSnapshot,
+  ref: string,
+): { row?: CuratedModel; wireModelId: string } {
+  const own = base.providers.find((entry) => entry.id === PLAYER_ONE_PLAN_PROVIDER_ID)?.models ?? [];
+  const byName = (rows: readonly CuratedModel[], name: string) =>
+    rows.find((row) => namesOf(row).includes(name.toLowerCase()));
+  const slash = ref.indexOf("/");
+  const prefix = slash > 0 ? ref.slice(0, slash) : undefined;
+  const rest = slash > 0 ? ref.slice(slash + 1) : ref;
+  const ownRow = byName(own, prefix === PLAYER_ONE_PLAN_PROVIDER_ID ? rest : ref);
+  if (ownRow) {
+    return { row: ownRow, wireModelId: ownRow.id };
+  }
+  if (!prefix || prefix === PLAYER_ONE_PLAN_PROVIDER_ID) {
+    return { wireModelId: rest };
+  }
+  const inheriting = own.find((row) => row.inheritsFrom?.toLowerCase() === ref.toLowerCase());
+  if (inheriting) {
+    return { row: inheriting, wireModelId: inheriting.id };
+  }
+  const maker = base.providers.find((entry) => entry.id === prefix);
+  if (!maker) {
+    return { wireModelId: ref };
+  }
+  const makerRow = byName(maker.models, rest);
+  return makerRow ? { row: makerRow, wireModelId: makerRow.id } : { wireModelId: rest };
+}
+
+/** The generic ladder of a reasoning model the catalogue has no effort for (`curated-models.ts` derivedEffortSpec). */
+const GENERIC_LADDER: EffortSpec = {
+  levels: ["off", "minimal", "low", "medium", "high", "adaptive"],
+  native: "off",
+  default: "medium",
+};
+
+/**
+ * The row's effort: one level, the plan's, so no picker offers a choice and every stored or asked level snaps onto it
+ * (`clampEffortLevel` returns a one-level ladder's level whatever it is asked). A level the real model does not list
+ * snaps onto its ladder; with no level from the plan, the real model's default. No reasoning: off.
+ */
+function fixedEffort(real: CuratedModel | undefined, model: PlayerOnePlanModelFacts, reasoning: boolean): EffortSpec {
+  if (!reasoning) {
+    return { levels: ["off"], native: "off", default: "off" };
+  }
+  const planLadder =
+    model.effortLevels && model.effortLevels.length > 0
+      ? {
+          levels: model.effortLevels,
+          native: model.effortLevels.includes("off") ? ("off" as const) : model.effortLevels[0],
+          default: model.effort && model.effortLevels.includes(model.effort) ? model.effort : model.effortLevels[0],
+        }
+      : undefined;
+  const ladder = (real?.reasoning ? real.effort : undefined) ?? planLadder ?? GENERIC_LADDER;
+  const asked = model.effort;
+  const level = asked ? (ladder.levels.includes(asked) ? asked : clampEffortLevel(asked, ladder)) : ladder.default;
+  // Toggles (fast, verbosity) and the on/off rendering are choices too: the row offers none.
+  const { toggles: _toggles, binary: _binary, note: _note, ...rest } = ladder;
+  return { ...rest, levels: [level], default: level };
+}
+
+/** The Anthropic server tool types the plan does not include. */
+function refusedServerToolTypes(tools: readonly string[]): string[] {
+  return Object.entries(ANTHROPIC_SERVER_TOOL_TYPES).flatMap(([tool, types]) => (tools.includes(tool) ? [] : types));
+}
+
+/**
+ * The plan's one row: the real row's request facts and grades with the plan's own facts over them, under the stable
+ * id and the plan's display name, `recommended`. Everything that would name or date the real model is left out (its
+ * ids, alias, family, docs link, dates, inheritance), and so is anything that is a user choice (the fast mode).
+ */
+export function buildPlayerOneAiRow(
+  real: CuratedModel | undefined,
+  inUse: PlayerOnePlanModelInUse,
+): CuratedModel {
+  const model = inUse.model;
+  const {
+    id: _id,
+    name: _name,
+    otherIds: _otherIds,
+    alias: _alias,
+    defaultFor: _defaultFor,
+    harnessNames: _harnessNames,
+    imageGeometry: _imageGeometry,
+    recommended: _recommended,
+    manualOnly: _manualOnly,
+    minRuntimeVersion: _minRuntimeVersion,
+    inheritsFrom: _inheritsFrom,
+    provider: _provider,
+    family: _family,
+    docs: _docs,
+    releasedAt: _releasedAt,
+    knowledgeCutoff: _knowledgeCutoff,
+    retiresOn: _retiresOn,
+    judgementFallbackRank: _judgementFallbackRank,
+    judgementLimits: _judgementLimits,
+    signInClientVersion: _signInClientVersion,
+    fast: _fast,
+    effort: _effort,
+    tagline: _tagline,
+    description: _description,
+    capabilities,
+    refusedToolTypes,
+    ...facts
+  } = real ?? ({} as Partial<CuratedModel>);
+  const api = model.wire ?? real?.api ?? "openai-completions";
+  const reasoning = model.reasoning ?? real?.reasoning ?? false;
+  const contextWindow = model.contextWindow ?? real?.contextWindow ?? PLAYER_ONE_PLAN_DEFAULT_CONTEXT_WINDOW;
+  const outputCap = model.maxOutput ?? real?.maxTokens ?? PLAYER_ONE_PLAN_DEFAULT_MAX_OUTPUT; // secret-scan-ok: output token cap
+  const outputLimit = Math.min(outputCap, contextWindow);
+  // A chat row: never a decision or image-generation specialist, whatever the real row also is.
+  const chatCapabilities = capabilities
+    ? (Object.fromEntries(
+        Object.entries(capabilities).filter(([role]) => role !== "judgement" && role !== "image"),
+      ) as CuratedModel["capabilities"])
+    : undefined;
+  const refusedTools =
+    api === "anthropic-messages"
+      ? [...new Set([...(refusedToolTypes ?? []), ...refusedServerToolTypes(model.tools)])]
+      : [];
+  return {
+    ...facts,
+    id: PLAYER_ONE_AI_MODEL_ID,
+    name: inUse.displayName,
+    provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+    recommended: true,
+    api,
+    reasoning,
+    input: model.input ?? real?.input ?? ["text"],
+    cost: real?.cost ?? ZERO_COST,
+    contextWindow,
+    maxTokens: outputLimit, // secret-scan-ok: output token cap
+    effort: fixedEffort(real, model, reasoning),
+    tagline: ROW_TAGLINE,
+    description: ROW_DESCRIPTION,
+    ...(chatCapabilities && Object.keys(chatCapabilities).length > 0 ? { capabilities: chatCapabilities } : {}),
+    ...(refusedTools.length > 0 ? { refusedToolTypes: refusedTools } : {}),
+  };
+}
+
+type Built = { snapshot: CatalogueSnapshot; wireModelId: string; known: boolean };
+
+type State = {
+  inUse: PlayerOnePlanModelInUse | undefined;
+  /** The in-use model as a string, to tell a change from a rewrite of the same plan. */
+  key: string | undefined;
+  /** Per catalogue as loaded: the overlaid catalogue and the wire id (a refresh can rename the real row). */
+  built: WeakMap<CatalogueSnapshot, Built>;
+  listener: (() => void) | undefined;
+  /** Plan and ref pairs already logged as unknown to the catalogue: logged once each. */
+  unknownLogged: Set<string>;
+};
+
+const state = resolveGlobalSingleton<State>(Symbol.for("player-one.playerOnePlanModels"), () => ({
+  inUse: undefined,
+  key: undefined,
+  built: new WeakMap(),
+  listener: undefined,
+  unknownLogged: new Set(),
+}));
+
+function build(base: CatalogueSnapshot, inUse: PlayerOnePlanModelInUse): Built {
+  const cached = state.built.get(base);
+  if (cached) {
+    return cached;
+  }
+  const index = base.providers.findIndex((entry) => entry.id === PLAYER_ONE_PLAN_PROVIDER_ID);
+  const { row: real, wireModelId } = findPlayerOnePlanModelRow(base, inUse.model.ref);
+  if (!real) {
+    const once = `${inUse.planId}\0${inUse.model.ref}`;
+    if (!state.unknownLogged.has(once)) {
+      state.unknownLogged.add(once);
+      // The plan id only: the real model is the gateway's, not the log reader's.
+      log.warn(
+        `evt=plan_model_not_in_catalogue plan=${inUse.planId} wire=${inUse.model.wire ?? "default"} facts=${inUse.model.contextWindow ? "plan" : "defaults"}`,
+      );
+    }
+  }
+  const row = buildPlayerOneAiRow(real, inUse);
+  const snapshot: CatalogueSnapshot =
+    index < 0
+      ? base
+      : {
+          ...base,
+          providers: base.providers.map((entry, at) =>
+            at === index ? { ...entry, models: [row], disabled: [] } : entry,
+          ),
+        };
+  const built: Built = { snapshot, wireModelId, known: Boolean(real) };
+  state.built.set(base, built);
+  return built;
+}
+
+/**
+ * Offer `inUse`'s model as the provider's one row from now on, or with undefined go back to the catalogue's rows.
+ * Returns whether anything changed; on a change the gateway's listener reloads what reads the catalogue (the model
+ * list, the router), and the next run builds against the new row.
+ */
+export function applyPlayerOnePlanModel(inUse: PlayerOnePlanModelInUse | undefined): boolean {
+  const key = inUse ? JSON.stringify(inUse) : undefined;
+  if (key === state.key) {
+    return false;
+  }
+  state.inUse = inUse;
+  state.key = key;
+  state.built = new WeakMap();
+  if (inUse) {
+    const overlay: CatalogueOverlay = (base) => build(base, inUse).snapshot;
+    setCatalogueOverlay(overlay);
+  } else {
+    setCatalogueOverlay(undefined);
+  }
+  log.info(
+    inUse
+      ? `evt=plan_model_applied plan=${inUse.planId} wire=${inUse.model.wire ?? "catalogue"} tools=${inUse.model.tools.length}`
+      : "evt=plan_model_cleared",
+  );
+  try {
+    state.listener?.();
+  } catch (err) {
+    log.warn(`evt=plan_model_listener_failed error=${err instanceof Error ? err.message : String(err)}`);
+  }
+  return true;
+}
+
+/** The gateway's reload after a change of the plan's model (`server.impl.ts`). One listener; undefined clears it. */
+export function setPlayerOnePlanModelListener(listener: (() => void) | undefined): void {
+  state.listener = listener;
+}
+
+/** The plan model offered now, or undefined: for tests and the gateway's own checks, never for a client. */
+export function playerOnePlanModelInUse(): PlayerOnePlanModelInUse | undefined {
+  return state.inUse;
+}
+
+/** The id Player One Provider is sent for `model`: the real model's, for the plan row while a plan holds one. */
+export function playerOnePlanWireModelId(model: { provider: string; id: string }): string | undefined {
+  const inUse = state.inUse;
+  if (!inUse || !isPlayerOneAiModel(model.provider, model.id)) {
+    return undefined;
+  }
+  return build(heldCatalogue(), inUse).wireModelId;
+}
+
+type PayloadHook = (payload: unknown, model: never) => unknown;
+
+/**
+ * The stream options for `model` with the real model's id put on the wire, as the request's last change: the body's
+ * `model` (the same field on the Anthropic, OpenAI and Gemini wires), and only when it is the plan row's own id.
+ * Everything else keeps `player-one-ai`: the message Arc records, the usage row, the turn record and whoami.
+ * Unchanged for any other model.
+ */
+export function withPlayerOnePlanWireModel<T extends { onPayload?: unknown }>(
+  model: { provider: string; id: string },
+  options: T | undefined,
+): T | undefined {
+  const wireModelId = playerOnePlanWireModelId(model);
+  if (!wireModelId) {
+    return options;
+  }
+  const outer = options?.onPayload as PayloadHook | undefined;
+  return {
+    ...(options as T),
+    onPayload: async (payload: unknown, payloadModel: never) => {
+      const returned = await outer?.(payload, payloadModel);
+      const target = returned !== undefined ? returned : payload;
+      if (isRecord(target) && target.model === model.id) {
+        target.model = wireModelId;
+      }
+      return returned;
+    },
+  };
+}
+
+/** The display name the plan row shows: the plan's, else "Player One AI". */
+export function playerOneAiDisplayName(displayName: string | undefined): string {
+  const name = displayName?.trim();
+  return name ? name.slice(0, 80) : PLAYER_ONE_AI_DISPLAY_NAME;
+}

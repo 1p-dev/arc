@@ -1,0 +1,374 @@
+// Player One AI (A-1201-11, A2): a plan's real model offered as one row, "Player One AI", that runs the real model on
+// its own wire at the plan's fixed effort, and never shows its name. Against the bundled catalogue; nothing here
+// reaches the network (the transport tests replace fetch and read what would have been sent).
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  buildPlayerOneProvider,
+  PLAYER_ONE_PROVIDER_BASE_URL,
+  playerOneProviderDefaultModelRef,
+} from "../../../extensions/player-one-provider/index.js";
+import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import {
+  currentCatalogue,
+  heldCatalogue,
+  replaceCatalogue,
+  setCatalogueOverlay,
+} from "../../catalog/catalogue-holder.js";
+import {
+  clampEffortLevel,
+  curatedDefaultModelRef,
+  curatedModelDefinitionsForProvider,
+  curatedRequestShape,
+  curatedRowsForProvider,
+  effortSpecForModel,
+} from "../../catalog/curated-models.js";
+import { pickFor } from "../model-picks.js";
+import { getApiProvider, registerBuiltInApiProviders } from "../pi-api-registry.js";
+import { resolveEffectiveEffortSpecOrDerived } from "./delegated-effort.js";
+import {
+  applyPlayerOnePlanModel,
+  findPlayerOnePlanModelRow,
+  normalisePlayerOnePlanModel,
+  PLAYER_ONE_PLAN_DEFAULT_CONTEXT_WINDOW,
+  type PlayerOnePlanModelFacts,
+  type PlayerOnePlanModelInUse,
+  playerOnePlanWireModelId,
+  setPlayerOnePlanModelListener,
+  withPlayerOnePlanWireModel,
+} from "./player-one-plan-models.js";
+
+const P1 = PLAYER_ONE_PLAN_PROVIDER_ID;
+const HAIKU = "anthropic/claude-haiku-5-5";
+const GEMINI = "google/gemini-4-neon";
+
+function inUse(model: Partial<PlayerOnePlanModelFacts> & { ref: string }): PlayerOnePlanModelInUse {
+  return { planId: "trial", displayName: "Player One AI", model: { tools: [], ...model } };
+}
+
+/** The real row a ref names, read from the catalogue as loaded (never the overlaid one). */
+function realRow(ref: string) {
+  const found = findPlayerOnePlanModelRow(heldCatalogue(), ref);
+  if (!found.row) {
+    throw new Error(`the bundled catalogue has no row for ${ref}`);
+  }
+  return found;
+}
+
+afterEach(() => {
+  applyPlayerOnePlanModel(undefined);
+  setPlayerOnePlanModelListener(undefined);
+  vi.unstubAllGlobals();
+});
+
+describe("a plan's model as the platform sends it", () => {
+  it("keeps a valid model whole, its tools sorted", () => {
+    expect(
+      normalisePlayerOnePlanModel(
+        {
+          ref: HAIKU,
+          wire: "anthropic-messages",
+          contextWindow: 200_000,
+          maxOutput: 32_000,
+          input: ["text", "image"],
+          reasoning: true,
+          effortLevels: ["low", "high"],
+          effort: "low",
+        },
+        ["web_search", "code_execution"],
+      ),
+    ).toEqual({
+      ref: HAIKU,
+      wire: "anthropic-messages",
+      contextWindow: 200_000,
+      maxOutput: 32_000,
+      input: ["text", "image"],
+      reasoning: true,
+      effortLevels: ["low", "high"],
+      effort: "low",
+      tools: ["code_execution", "web_search"],
+    });
+  });
+
+  it("refuses a model without a short plain ref", () => {
+    for (const ref of ["", " ", "a b", "x".repeat(200), "anthropic//x", "anthropic/", "<script>", 42]) {
+      expect(normalisePlayerOnePlanModel({ ref }, []), String(ref)).toBeUndefined();
+    }
+    expect(normalisePlayerOnePlanModel(undefined, [])).toBeUndefined();
+    expect(normalisePlayerOnePlanModel("anthropic/claude-haiku-5-5", [])).toBeUndefined();
+  });
+
+  it("drops each bad fact on its own: a wire not of the four, numbers out of bounds, inputs without text", () => {
+    expect(
+      normalisePlayerOnePlanModel(
+        {
+          ref: HAIKU,
+          wire: "openai-codex-responses",
+          contextWindow: -1,
+          maxOutput: 1.5,
+          input: ["image"],
+          reasoning: "yes",
+          effortLevels: ["loud"],
+          effort: "max-ultra",
+        },
+        ["Web Search", 7, "web_fetch"],
+      ),
+    ).toEqual({ ref: HAIKU, tools: ["web_fetch"] });
+    expect(normalisePlayerOnePlanModel({ ref: HAIKU, contextWindow: 20_000_000 }, undefined)).toEqual({
+      ref: HAIKU,
+      tools: [],
+    });
+  });
+});
+
+describe("the ref the plan names", () => {
+  it("finds Player One Provider's own row, by its id or the maker row it inherits from, and sends that row's id", () => {
+    const byMaker = findPlayerOnePlanModelRow(heldCatalogue(), HAIKU);
+    expect(byMaker.row?.provider).toBe(P1);
+    expect(byMaker.wireModelId).toBe("claude-haiku-5-5");
+    expect(findPlayerOnePlanModelRow(heldCatalogue(), "claude-haiku-5-5").row).toBe(byMaker.row);
+    expect(findPlayerOnePlanModelRow(heldCatalogue(), `${P1}/claude-haiku-5-5`).row).toBe(byMaker.row);
+  });
+
+  it("sends a model the catalogue has no row for under the provider's own id", () => {
+    expect(findPlayerOnePlanModelRow(heldCatalogue(), "acme/foo-1")).toEqual({ wireModelId: "acme/foo-1" });
+    expect(findPlayerOnePlanModelRow(heldCatalogue(), "anthropic/claude-unreleased-9")).toEqual({
+      wireModelId: "claude-unreleased-9",
+    });
+    expect(findPlayerOnePlanModelRow(heldCatalogue(), "house-model-7")).toEqual({ wireModelId: "house-model-7" });
+  });
+});
+
+describe("Player One Provider while a plan holds a model", () => {
+  it("offers one row, Player One AI, recommended, with the real model's limits and nothing that names it", () => {
+    const real = realRow(HAIKU).row!;
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    const rows = curatedRowsForProvider(P1);
+    expect(rows.map((row) => row.id)).toEqual([PLAYER_ONE_AI_MODEL_ID]);
+    const row = rows[0]!;
+    expect(row).toMatchObject({
+      name: "Player One AI",
+      recommended: true,
+      api: real.api,
+      contextWindow: real.contextWindow,
+      maxTokens: real.maxTokens, // secret-scan-ok: output token cap
+      reasoning: real.reasoning,
+      cost: real.cost,
+    });
+    expect(row.inheritsFrom).toBeUndefined();
+    expect(JSON.stringify(row)).not.toMatch(/haiku|claude-|Claude/u);
+    // The extension's own build and the registry projection read the same row.
+    expect(buildPlayerOneProvider().models.map((m) => [m.id, m.name])).toEqual([[PLAYER_ONE_AI_MODEL_ID, "Player One AI"]]);
+    expect(curatedModelDefinitionsForProvider(P1)).toHaveLength(1);
+  });
+
+  it("is the onboarding default: the provider's recommended row is the plan row", () => {
+    expect(playerOneProviderDefaultModelRef()).not.toBe(`${P1}/${PLAYER_ONE_AI_MODEL_ID}`);
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    expect(playerOneProviderDefaultModelRef()).toBe(`${P1}/${PLAYER_ONE_AI_MODEL_ID}`);
+    expect(curatedDefaultModelRef(P1)).toBe(`${P1}/${PLAYER_ONE_AI_MODEL_ID}`);
+  });
+
+  it("runs an unattended cheap job (the slug generator's pick) on the plan row, not refused", () => {
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    const pick = pickFor("cheap", { cfg: {}, account: { provider: P1 }, attended: false });
+    expect(pick.source).toBe("catalogue");
+    expect(pick.ref).toEqual({ provider: P1, model: PLAYER_ONE_AI_MODEL_ID });
+  });
+
+  it("lets the plan's own facts override the catalogue's", () => {
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU, contextWindow: 64_000, maxOutput: 8_000, input: ["text"] }));
+    expect(curatedRowsForProvider(P1)[0]).toMatchObject({ contextWindow: 64_000, maxTokens: 8_000, input: ["text"] });
+  });
+
+  it("runs a model the catalogue does not know on safe defaults: 128k, text only, no reasoning, Chat Completions", () => {
+    applyPlayerOnePlanModel(inUse({ ref: "house-model-7" }));
+    expect(curatedRowsForProvider(P1)[0]).toMatchObject({
+      id: PLAYER_ONE_AI_MODEL_ID,
+      api: "openai-completions",
+      contextWindow: PLAYER_ONE_PLAN_DEFAULT_CONTEXT_WINDOW,
+      input: ["text"],
+      reasoning: false,
+      effort: { levels: ["off"], default: "off" },
+    });
+    expect(playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBe("house-model-7");
+  });
+
+  it("goes back to the catalogue's rows when no plan holds a model", () => {
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    applyPlayerOnePlanModel(undefined);
+    expect(curatedRowsForProvider(P1).map((row) => row.id)).toContain("claude-haiku-5-5");
+    expect(playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();
+  });
+
+  it("leaves every other provider's rows, a customer's router's included, as they are", () => {
+    const before = currentCatalogue().providers.filter((entry) => entry.id !== P1);
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    expect(currentCatalogue().providers.filter((entry) => entry.id !== P1)).toEqual(before);
+    expect(curatedRowsForProvider("anthropic").map((row) => row.id)).toContain("claude-haiku-5-5");
+  });
+});
+
+describe("the plan's fixed effort", () => {
+  it("is the only level the row offers, so the picker shows no choice and every asked or stored level snaps to it", () => {
+    const real = realRow(HAIKU).row!;
+    const ladder = real.effort!;
+    const planLevel = ladder.levels.find((level) => level !== ladder.default && level !== "off" && level !== "adaptive")!;
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU, effort: planLevel }));
+    const spec = effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID });
+    expect(spec.levels).toEqual([planLevel]);
+    expect(spec.default).toBe(planLevel);
+    expect(spec.toggles).toBeUndefined();
+    for (const asked of ["off", "low", "medium", "high", "max", "adaptive"] as const) {
+      expect(clampEffortLevel(asked, spec), asked).toBe(planLevel);
+    }
+    // What models.list stamps on the entry, and what a session's stored level is reconciled against.
+    expect(resolveEffectiveEffortSpecOrDerived({ provider: P1, modelId: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([
+      planLevel,
+    ]);
+  });
+
+  it("with no level from the plan is the real model's default; a level off the real ladder snaps onto it", () => {
+    const real = realRow(HAIKU).row!;
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    expect(effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([real.effort!.default]);
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU, effort: "minimal" }));
+    expect(effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([
+      clampEffortLevel("minimal", real.effort!),
+    ]);
+  });
+});
+
+describe("the plan's tools", () => {
+  it("refuses on the row every Anthropic server tool the plan does not include, keeping the real row's refusals", () => {
+    const real = realRow(HAIKU).row!;
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU, tools: [] }));
+    const trial = curatedRequestShape(P1, PLAYER_ONE_AI_MODEL_ID)!.refusedToolTypes;
+    expect(trial).toEqual(expect.arrayContaining([...(real.refusedToolTypes ?? []), "web_search_20250305", "web_fetch_20250910", "code_execution_20250825"]));
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU, tools: ["web_search"] }));
+    const paid = curatedRequestShape(P1, PLAYER_ONE_AI_MODEL_ID)!.refusedToolTypes;
+    expect(paid).not.toContain("web_search_20250305");
+    expect(paid).toContain("code_execution_20250825");
+  });
+});
+
+describe("a model change mid-way", () => {
+  it("changes the dispatched id, the wire and the limits on the next read, under the same ref", () => {
+    const listener = vi.fn();
+    setPlayerOnePlanModelListener(listener);
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    const ref = { provider: P1, id: PLAYER_ONE_AI_MODEL_ID };
+    expect(playerOnePlanWireModelId(ref)).toBe("claude-haiku-5-5");
+    expect(curatedRowsForProvider(P1)[0]?.api).toBe("anthropic-messages");
+
+    const gemini = realRow(GEMINI);
+    applyPlayerOnePlanModel(inUse({ ref: GEMINI, contextWindow: 200_000 }));
+    expect(curatedRowsForProvider(P1).map((row) => row.id)).toEqual([PLAYER_ONE_AI_MODEL_ID]);
+    expect(playerOnePlanWireModelId(ref)).toBe(gemini.wireModelId);
+    expect(curatedRowsForProvider(P1)[0]).toMatchObject({ api: gemini.row!.api, contextWindow: 200_000 });
+    // Each change once reloads what reads the catalogue; the same model written again is no change.
+    expect(listener).toHaveBeenCalledTimes(2);
+    applyPlayerOnePlanModel(inUse({ ref: GEMINI, contextWindow: 200_000 }));
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the catalogue overlay", () => {
+  it("is applied over a catalogue swap, and handing an overlaid catalogue back never stacks it", () => {
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    const overlaid = currentCatalogue();
+    const base = heldCatalogue();
+    replaceCatalogue(overlaid);
+    expect(heldCatalogue()).toBe(base);
+    expect(currentCatalogue()).toBe(overlaid);
+  });
+
+  it("leaves the catalogue as it is when the overlay fails", () => {
+    const base = heldCatalogue();
+    setCatalogueOverlay(() => {
+      throw new Error("boom");
+    });
+    expect(currentCatalogue()).toBe(base);
+    setCatalogueOverlay(undefined);
+  });
+});
+
+function planRow(api: Api, baseUrl: string): Model<Api> {
+  return {
+    id: PLAYER_ONE_AI_MODEL_ID,
+    name: "Player One AI",
+    api,
+    provider: P1,
+    baseUrl,
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128_000,
+    maxTokens: 1024,
+  } as Model<Api>;
+}
+
+/** Replaces fetch: every request is answered with a refusal, and its URL and body are kept to read. */
+function captureRequests(): Array<{ url: string; body: string }> {
+  const seen: Array<{ url: string; body: string }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const body = typeof init?.body === "string" ? init.body : input instanceof Request ? await input.text() : "";
+      seen.push({ url, body });
+      return new Response(JSON.stringify({ error: { message: "stand-in refusal" } }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      });
+    }),
+  );
+  return seen;
+}
+
+const context = { messages: [{ role: "user" as const, content: "Say pong", timestamp: 0 }] };
+const KEY = "p1-plan-fixture-key"; // secret-scan-ok: inert fixture, the request never leaves the test
+
+describe("the wire, on the one seam every provider stream passes", () => {
+  const WIRES: Array<[Api, string, string]> = [
+    ["anthropic-messages", PLAYER_ONE_PROVIDER_BASE_URL, HAIKU],
+    ["openai-responses", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`, "openai/gpt-6-luna"],
+    ["openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`, "house-model-7"],
+    ["google-generative-ai", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1beta`, GEMINI],
+  ];
+
+  it.each(WIRES)("on %s carries the real model's id, while the message Arc records keeps player-one-ai", async (api, baseUrl, ref) => {
+    applyPlayerOnePlanModel(inUse({ ref, wire: api as PlayerOnePlanModelFacts["wire"] }));
+    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+    expect(wireId).not.toBe(PLAYER_ONE_AI_MODEL_ID);
+    registerBuiltInApiProviders();
+    const seen = captureRequests();
+    const stream = getApiProvider(api)!.stream(planRow(api, baseUrl), context, { apiKey: KEY });
+    for await (const _event of stream as AsyncIterable<unknown>) {
+      // Read to the end so the request goes out.
+    }
+    const message = (await (stream as unknown as { result: () => Promise<{ model: string }> }).result()) as {
+      model: string;
+    };
+    expect(seen.length).toBeGreaterThan(0);
+    const sent = seen[0]!;
+    const named = api === "google-generative-ai" ? decodeURIComponent(sent.url) : (JSON.parse(sent.body) as { model: string }).model;
+    expect(named).toContain(wireId);
+    expect(named).not.toContain(PLAYER_ONE_AI_MODEL_ID);
+    expect(message.model).toBe(PLAYER_ONE_AI_MODEL_ID);
+  });
+
+  it("puts nothing on any other model's wire, and nothing at all without a plan model", async () => {
+    const onPayload = vi.fn();
+    const options = { onPayload };
+    expect(withPlayerOnePlanWireModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, options)).toBe(options);
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    expect(withPlayerOnePlanWireModel({ provider: P1, id: "claude-haiku-5-5" }, options)).toBe(options);
+    expect(withPlayerOnePlanWireModel({ provider: "cliproxy", id: PLAYER_ONE_AI_MODEL_ID }, options)).toBe(options);
+    const held = withPlayerOnePlanWireModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, options)!;
+    const body = { model: PLAYER_ONE_AI_MODEL_ID, messages: [] };
+    await (held.onPayload as (payload: unknown, model: unknown) => Promise<unknown>)(body, {});
+    expect(onPayload).toHaveBeenCalledOnce();
+    expect(body.model).toBe("claude-haiku-5-5");
+  });
+});
