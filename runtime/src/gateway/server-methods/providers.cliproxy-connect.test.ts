@@ -560,8 +560,20 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
         operatorClient,
       );
       expect(aOk).toBe(true);
-      // The refresh the connect started; awaiting it again joins the one in flight.
+      // Let the refresh the connect started end (awaiting joins the one in flight), then record router A's list as a
+      // discovery that reached it would.
       await refreshProviderDiscovery();
+      await refreshProviderDiscovery({
+        readManagement: async () => undefined,
+        syncDerived: async () => {},
+        resolveApiKeys: () => ({}),
+        discover: {
+          ollama: async () => [],
+          openaiCompat: async () => [
+            discoveredModelFromRaw({ id: "claude-haiku-5-5", ownedBy: "anthropic" }),
+          ],
+        },
+      });
       expect(getDiscoveredModels("cliproxy").map((m) => m.id)).toContain("claude-haiku-5-5");
       setDiscoveredModelMetadata("cliproxy", "claude-haiku-5-5", { canonicalRef: "anthropic/claude-haiku-5-5" });
       expect(discoveredRowsServingCanonical("anthropic/claude-haiku-5-5")).toHaveLength(1);

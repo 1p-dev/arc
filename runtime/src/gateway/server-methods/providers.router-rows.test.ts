@@ -10,10 +10,9 @@ import {
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { providersHandlers } from "./providers.js";
 
-const discoveryCache =
-  await vi.importActual<typeof import("../../agents/providers/discovery-cache.js")>(
-    "../../agents/providers/discovery-cache.js",
-  );
+const discoveryCache = await vi.importActual<typeof import("../../agents/providers/discovery-cache.js")>(
+  "../../agents/providers/discovery-cache.js",
+);
 
 // A router removed, switched off, taken off discovery or moved to another address keeps no row for routing from the
 // moment the operator does it, not from the next discovery pass (#758 review P1-4). The store is real (a temp file).
@@ -96,7 +95,14 @@ describe("provider writes drop a router's rows for routing", () => {
         ]),
       },
       providers: [
-        { id: "router-a", type: "openai_compat", baseUrl: "http://router-a/v1", enabled: true, discovery: true, position: 0 },
+        {
+          id: "router-a",
+          type: "openai_compat",
+          baseUrl: "http://router-a/v1",
+          enabled: true,
+          discovery: true,
+          position: 0,
+        },
       ],
       resolveApiKeys: () => ({}),
       now: 1,
