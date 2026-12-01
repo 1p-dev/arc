@@ -556,7 +556,18 @@ export function PreparedDownload({
     };
   }, [pollStatus]);
 
-  useVisiblePolling(pollStatus, !finished, STATUS_POLL_MS);
+  // An active folder/rolling-window download (`download.following`) relies on
+  // fresh exportStatus responses to queue each newly written part (and unblock
+  // the runtime's rolling window), so it must keep polling even while hidden.
+  // Plain progress watching pauses while hidden and catches up on show.
+  const keepPollingHidden = !finished && download.following;
+  useEffect(() => {
+    if (!keepPollingHidden) return;
+    const timer = window.setInterval(pollStatus, STATUS_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [keepPollingHidden, pollStatus]);
+
+  useVisiblePolling(pollStatus, !finished && !download.following, STATUS_POLL_MS);
 
   if (gone !== null) {
     return (

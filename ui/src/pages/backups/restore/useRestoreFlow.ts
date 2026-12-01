@@ -252,10 +252,22 @@ export function useRestoreFlow({
     };
   }, [importId, pollImportStatus, stopped]);
 
+  // While an upload, pull, preview, restore, or restart is actively moving
+  // (`!settled`), `importStatus` drives transitions such as triggering
+  // `previewImport` once the runtime marks the import `staged`. Keep polling
+  // while hidden until settled; once settled (waiting on the operator), pause
+  // while hidden and catch up on show.
+  const keepPollingHidden = Boolean(importId) && !stopped && !settled;
+  useEffect(() => {
+    if (!keepPollingHidden) return;
+    const timer = window.setInterval(pollImportStatus, STATUS_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [keepPollingHidden, pollImportStatus]);
+
   useVisiblePolling(
     pollImportStatus,
-    Boolean(importId) && !stopped,
-    settled ? SETTLED_POLL_MS : STATUS_POLL_MS,
+    Boolean(importId) && !stopped && settled,
+    SETTLED_POLL_MS,
   );
 
   // The one restart: the connection drops while restoring and comes back.

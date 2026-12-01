@@ -298,6 +298,10 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
   const [detail, setDetail] = useState<ExportStatusResponse | null>(null);
   const status = detail?.status ?? item.status;
 
+  // The same ways to take the set as the Backup tab's download area: the
+  // first on the row, the rest in its menu, never the same one twice.
+  const download = useSetDownload(item.exportId, detail);
+
   // A building export is watched on its own, so the list itself never polls;
   // a ready or expanded one is read once, for the ways to take it and its part links.
   const building = status === "building";
@@ -320,11 +324,17 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
     };
   }, [loadDetail, needsDetail]);
 
-  useVisiblePolling(loadDetail, needsDetail && building, 3000);
+  // Keep polling while hidden if the operator started following/saving parts
+  // into a folder from this row; otherwise pause while hidden and catch up on show.
+  const keepPollingHidden = needsDetail && building && download.following;
+  useEffect(() => {
+    if (!keepPollingHidden) return;
+    const timer = window.setInterval(loadDetail, 3000);
+    return () => window.clearInterval(timer);
+  }, [keepPollingHidden, loadDetail]);
 
-  // The same ways to take the set as the Backup tab's download area: the
-  // first on the row, the rest in its menu, never the same one twice.
-  const download = useSetDownload(item.exportId, detail);
+  useVisiblePolling(loadDetail, needsDetail && building && !download.following, 3000);
+
   const choices = setDownloadChoices(item.exportId, detail, download);
   const onRow = choices.find((choice) => choice.primary) ?? null;
   const inMenu = choices.filter((choice) => choice !== onRow);
