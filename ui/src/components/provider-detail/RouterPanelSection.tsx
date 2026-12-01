@@ -13,16 +13,13 @@ import {
   clearRouterPanelManagementKey,
   getRouterPanelStatus,
   isRouterManagementLink,
-  nameRouterPanelAccounts,
   ROUTER_INSTANCE_ID_RE,
-  type RouterNamingResult,
   routerPanelLaunchPath,
   setRouterPanelManagementKey,
   type RouterPanelStatus,
 } from "@/gateway/routerPanelApi";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
 import { DETAIL_CARD } from "./DetailSection";
-import { RouterUnnamedAccounts } from "./RouterUnnamedAccounts";
 
 export function RouterPanelSection({ instanceId }: { instanceId: string }) {
   const gateway = useGateway();
@@ -97,23 +94,6 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
       setError(err instanceof Error ? err.message : "Could not save the management key.");
     } finally {
       setBusy(null);
-    }
-  };
-
-  // The operator confirmed in the dialog: Arc names the router's unnamed accounts (A-1201-12).
-  const handleNameAccounts = async () => {
-    setError(null);
-    try {
-      const { naming, status: updated } = await nameRouterPanelAccounts(gateway, instanceId);
-      setStatus(updated);
-      const message = namingToast(naming);
-      if (naming.ok) {
-        toast.success(message);
-      } else {
-        setError(message);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not name the router's accounts.");
     }
   };
 
@@ -237,24 +217,7 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
           </div>
         ) : null}
 
-        <RouterUnnamedAccounts
-          view={status.accounts}
-          canName={status.managementKeyLinked && !keyProblem}
-          onName={handleNameAccounts}
-        />
-      </div>
-    </section>
-  );
-}
-
-/** One line on what a naming run did. */
-export function namingToast(naming: RouterNamingResult): string {
-  if (!naming.ok) {
-    return naming.message ?? "Could not name the router's accounts.";
+        </div>
+      </section>
+    );
   }
-  const named = [...(naming.named ?? []), ...(naming.unverified ?? [])].map((n) => n.prefix);
-  if (named.length === 0) {
-    return "No account needed a name.";
-  }
-  return `Named ${named.length === 1 ? "1 account" : `${named.length} accounts`}: ${named.join(", ")}. Each starts switched off for every use.`;
-}
