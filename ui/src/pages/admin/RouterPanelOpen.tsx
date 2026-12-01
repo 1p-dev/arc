@@ -35,6 +35,9 @@ export default function RouterPanelOpen() {
   const slow = useDelayedTrue(!errorMessage && !directHref, 300);
 
   useEffect(() => {
+    // A new instance starts clean: no fallback link or error left from the previous one.
+    setDirectHref(null);
+    setErrorMessage(validId ? null : "Invalid router instance identifier.");
     if (!validId || status !== "connected") return;
     let live = true;
     mintRouterPanelSignin(gateway, instanceId)

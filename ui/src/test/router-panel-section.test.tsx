@@ -209,7 +209,7 @@ describe("RouterPanelSection", () => {
     },
   );
 
-  it("preserves linked-key state and disables launch cleanly when Vault is locked", async () => {
+  it("keeps the linked key and the Vault-locked line, and opens only the router's own page", async () => {
     h.request.mockResolvedValue({
       ok: true,
       payload: {
@@ -224,6 +224,11 @@ describe("RouterPanelSection", () => {
         ready: false,
         reason: "vault_unavailable",
         reasonDetail: "Vault is locked. Unlock the Vault before using the router management panel.",
+        // The server fills links from the address before it checks the Vault item.
+        links: {
+          management: "https://providers.1p.dev/management.html",
+          priorityList: "https://providers.1p.dev/management.html#/routing",
+        },
       },
     });
 
@@ -231,7 +236,10 @@ describe("RouterPanelSection", () => {
 
     expect(await screen.findByText("Management key linked in Vault")).toBeInTheDocument();
     expect(screen.getByText(/Vault is locked/i)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Open management/i })).not.toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: /Open management/i });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "https://providers.1p.dev/management.html");
+    expect(links[0]).toHaveAttribute("data-router-link-via", "direct");
     expect(screen.queryAllByRole("button", { name: /Open/i })).toHaveLength(0);
   });
 });
