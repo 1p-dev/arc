@@ -1474,7 +1474,13 @@ function manifestStamp(runNow: number, deps: PassthroughReaperDependencies): num
 async function removeFileBestEffort(filePath: string, deps: PassthroughReaperDependencies): Promise<void> {
   try {
     await deps.unlink(filePath);
-  } catch {
+    if (filePath.endsWith(QUARANTINE_MANIFEST_SUFFIX)) {
+      noteQuarantineManifestRemoved(deps.listDirectory, path.dirname(filePath), path.basename(filePath));
+    }
+  } catch (error) {
+    if (errorCode(error) === "ENOENT" && filePath.endsWith(QUARANTINE_MANIFEST_SUFFIX)) {
+      noteQuarantineManifestRemoved(deps.listDirectory, path.dirname(filePath), path.basename(filePath));
+    }
     // A later sweep can retry material quarantine cleanup.
   }
 }
@@ -1492,8 +1498,11 @@ async function retireQuarantineManifest(manifestPath: string, deps: PassthroughR
   const terminalPath = `${manifestPath}.${stamp}${randomUUID()}.preserved`;
   try {
     await deps.rename(manifestPath, terminalPath);
+    noteQuarantineManifestRemoved(deps.listDirectory, path.dirname(manifestPath), path.basename(manifestPath));
   } catch (error) {
-    if (errorCode(error) !== "ENOENT") {
+    if (errorCode(error) === "ENOENT") {
+      noteQuarantineManifestRemoved(deps.listDirectory, path.dirname(manifestPath), path.basename(manifestPath));
+    } else {
       await removeFileBestEffort(manifestPath, deps);
     }
   }
@@ -1644,6 +1653,7 @@ async function quarantineAndRemoveProofFiles(params: {
     // linked through quarantine. A later sweep removes it only after a full
     // grace period with unchanged identity and another metadata-absence check.
     removed = true;
+    noteQuarantineManifestAdded(params.deps.listDirectory, params.canonicalStoreDirectory, path.basename(manifestPath));
     quarantined.push({ manifest, manifestPath, quarantinePath });
   }
   if (clean && quarantined.length > 0) {
@@ -1806,6 +1816,7 @@ async function drainQuarantineManifest(params: {
     manifest = parsed;
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
+      noteQuarantineManifestRemoved(deps.listDirectory, canonicalStoreDirectory, path.basename(manifestPath));
       return "skipped";
     }
     await retireQuarantineManifest(manifestPath, deps);
@@ -2057,6 +2068,93 @@ async function confirmAbsencesAndDropHistory(params: {
 // walk never reached.
 const quarantineScanCursors = new Map<string, string>();
 
+/**
+ * In-memory index of active `.passthrough-reaper-*.quarantine.json` manifests
+ * per `(listDirectory implementation, canonicalStoreDirectory)`.
+ *
+ * Quarantine files stay directly in the sessions directory so an older build
+ * on rollback still sees and drains every file this build quarantined. Only
+ * this reaper creates those manifests; seeding the set with one directory
+ * listing on first sight per process and updating it on write/drain/retire
+ * (plus refreshing on a 24 h safety interval or when the daily leftover sweep
+ * lists the directory) eliminates the 10-minute full `readdir` of multi-thousand
+ * entry sessions folders while keeping 100% rollback compatibility.
+ */
+const QUARANTINE_INDEX_RECONCILE_MS = 24 * 60 * 60 * 1000;
+
+type KnownQuarantineDir = {
+  manifests: Set<string>;
+  syncedAtMs: number;
+};
+
+type QuarantineIndexStore = {
+  byLister: WeakMap<PassthroughReaperDependencies["listDirectory"], Map<string, KnownQuarantineDir>>;
+  counters: {
+    dirListings: number;
+    cacheHits: number;
+  };
+};
+
+const quarantineIndexStore = resolveGlobalSingleton(
+  Symbol.for("player-one.sessions.passthrough-reaper.quarantine-index"),
+  (): QuarantineIndexStore => ({
+    byLister: new WeakMap(),
+    counters: { dirListings: 0, cacheHits: 0 },
+  }),
+);
+
+/** Filesystem work counters for quarantine-drain tests and probes. */
+export const passthroughReaperQuarantineScanCounters = quarantineIndexStore.counters;
+
+export function resetPassthroughReaperQuarantineCacheForTests(): void {
+  quarantineIndexStore.byLister = new WeakMap();
+  quarantineIndexStore.counters.dirListings = 0;
+  quarantineIndexStore.counters.cacheHits = 0;
+}
+
+function quarantineDirMapFor(lister: PassthroughReaperDependencies["listDirectory"]): Map<string, KnownQuarantineDir> {
+  let map = quarantineIndexStore.byLister.get(lister);
+  if (!map) {
+    map = new Map();
+    quarantineIndexStore.byLister.set(lister, map);
+  }
+  return map;
+}
+
+function noteQuarantineManifestAdded(
+  lister: PassthroughReaperDependencies["listDirectory"],
+  directory: string,
+  manifestName: string,
+): void {
+  const entry = quarantineIndexStore.byLister.get(lister)?.get(path.resolve(directory));
+  if (entry) {
+    entry.manifests.add(manifestName);
+  }
+}
+
+function noteQuarantineManifestRemoved(
+  lister: PassthroughReaperDependencies["listDirectory"],
+  directory: string,
+  manifestName: string,
+): void {
+  const entry = quarantineIndexStore.byLister.get(lister)?.get(path.resolve(directory));
+  if (entry) {
+    entry.manifests.delete(manifestName);
+  }
+}
+
+function syncQuarantineManifestIndex(
+  lister: PassthroughReaperDependencies["listDirectory"],
+  directory: string,
+  manifests: Iterable<string>,
+  nowMs: number,
+): void {
+  quarantineDirMapFor(lister).set(path.resolve(directory), {
+    manifests: new Set(manifests),
+    syncedAtMs: nowMs,
+  });
+}
+
 /** Where in the sorted names a walk starts: the first name after `last`, wrapping round. */
 function walkStart(names: readonly string[], last: string | undefined): number {
   if (last === undefined) {
@@ -2142,21 +2240,36 @@ async function drainMatureQuarantines(params: {
     return;
   }
   if (!run.names) {
+    const resolvedDir = path.resolve(canonicalStoreDirectory);
+    const cachedDir = quarantineIndexStore.byLister.get(params.deps.listDirectory)?.get(resolvedDir);
+    const canUseCachedIndex =
+      cachedDir !== undefined &&
+      Number.isFinite(params.now) &&
+      params.now - cachedDir.syncedAtMs >= 0 &&
+      params.now - cachedDir.syncedAtMs < QUARANTINE_INDEX_RECONCILE_MS;
     let listed: string[];
-    try {
-      listed = (await params.deps.listDirectory(canonicalStoreDirectory))
-        .filter((name) => name.startsWith(".passthrough-reaper-") && name.endsWith(QUARANTINE_MANIFEST_SUFFIX))
-        .toSorted((left, right) => left.localeCompare(right));
-    } catch (error) {
-      // No directory has no quarantines in it. Any other failure leaves the
-      // run unable to say whether any are waiting.
-      if (errorCode(error) === "ENOENT") {
-        run.complete = true;
-      } else {
-        params.log.warn(`[passthrough-reaper] quarantine scan failed: ${errorMessage(error)}`);
-        run.failed = true;
+    if (canUseCachedIndex) {
+      quarantineIndexStore.counters.cacheHits += 1;
+      listed = [...cachedDir.manifests].toSorted((left, right) => left.localeCompare(right));
+    } else {
+      quarantineIndexStore.counters.dirListings += 1;
+      try {
+        listed = (await params.deps.listDirectory(canonicalStoreDirectory))
+          .filter((name) => name.startsWith(".passthrough-reaper-") && name.endsWith(QUARANTINE_MANIFEST_SUFFIX))
+          .toSorted((left, right) => left.localeCompare(right));
+      } catch (error) {
+        // No directory has no quarantines in it. Any other failure leaves the
+        // run unable to say whether any are waiting.
+        if (errorCode(error) === "ENOENT") {
+          syncQuarantineManifestIndex(params.deps.listDirectory, resolvedDir, [], params.now);
+          run.complete = true;
+        } else {
+          params.log.warn(`[passthrough-reaper] quarantine scan failed: ${errorMessage(error)}`);
+          run.failed = true;
+        }
+        return;
       }
-      return;
+      syncQuarantineManifestIndex(params.deps.listDirectory, resolvedDir, listed, params.now);
     }
     if (listed.length === 0) {
       quarantineScanCursors.delete(canonicalStoreDirectory);
@@ -4470,4 +4583,5 @@ export function stopPassthroughReaperForTests(): void {
   reaperState.unregister?.();
   reaperState.unregister = null;
   reaperState.started = false;
+  resetPassthroughReaperQuarantineCacheForTests();
 }
