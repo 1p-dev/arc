@@ -13,7 +13,10 @@ type PayloadHook = (payload: unknown, model: { id: string }) => unknown;
  * One rule for every path that calls a derived account: the agent's own turns (cliproxy's stream wrapper), compaction
  * and one-shot completions. Imports nothing, so plugin code takes it through `plugin-sdk/router-provider`.
  */
-export function withRouterAccountPrefix<T extends { onPayload?: unknown }>(options: T | undefined, route: RouterAccountRoute): T {
+export function withRouterAccountPrefix<T extends { onPayload?: unknown }>(
+  options: T | undefined,
+  route: RouterAccountRoute,
+): T {
   const outer = options?.onPayload as PayloadHook | undefined;
   return {
     ...(options as T),

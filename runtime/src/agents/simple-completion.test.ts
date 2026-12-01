@@ -397,7 +397,9 @@ describe("completeSimpleText on a derived router account", () => {
       timeoutMs: 1000,
       logLabel: "test",
     } as never);
-    const options = completeSimple.mock.calls.at(-1)?.[2] as { onPayload?: (p: unknown, m: unknown) => Promise<unknown> };
+    const options = completeSimple.mock.calls.at(-1)?.[2] as {
+      onPayload?: (p: unknown, m: unknown) => Promise<unknown>;
+    };
     const body: Record<string, unknown> = { model: ANTHROPIC_ROW.id };
     await options?.onPayload?.(body, ANTHROPIC_ROW);
     return body.model;
@@ -407,7 +409,11 @@ describe("completeSimpleText on a derived router account", () => {
     routerRoute.mockReturnValue({ route: { profileId: "cliproxy:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" });
     expect(await sentModel()).toBe(`a1/${ANTHROPIC_ROW.id}`);
     expect(routerRoute).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: ANTHROPIC_ROW.provider, profileId: "cliproxy:a1", modelId: ANTHROPIC_ROW.id }),
+      expect.objectContaining({
+        provider: ANTHROPIC_ROW.provider,
+        profileId: "cliproxy:a1",
+        modelId: ANTHROPIC_ROW.id,
+      }),
     );
   });
 
@@ -416,4 +422,3 @@ describe("completeSimpleText on a derived router account", () => {
     expect(await sentModel()).toBe(ANTHROPIC_ROW.id);
   });
 });
-

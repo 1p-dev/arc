@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import { resolveRouterAccountRouteForAgent } from "../providers/router-account-route.js";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { FileOperations } from "@earendil-works/pi-coding-agent/core/compaction";
@@ -50,6 +49,7 @@ import { collectTextContentBlocks } from "../content-blocks.js";
 import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import { persistSessionAccountMove } from "../pi-embedded-runner/run/session-last-turn-store.js";
+import { resolveRouterAccountRouteForAgent } from "../providers/router-account-route.js";
 import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {

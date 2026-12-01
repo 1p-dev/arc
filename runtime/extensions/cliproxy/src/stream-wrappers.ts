@@ -35,7 +35,10 @@ export function createCliProxyStreamWrapper(
  * names the model on every wire: the Anthropic and OpenAI bodies, and the Gemini SDK's params, which put it in the
  * request path.
  */
-export function createCliProxyAccountPrefixWrapper(baseStreamFn: StreamFn, routerAccount: RouterAccountRoute): StreamFn {
+export function createCliProxyAccountPrefixWrapper(
+  baseStreamFn: StreamFn,
+  routerAccount: RouterAccountRoute,
+): StreamFn {
   return (model, context, options) => {
     const stream = baseStreamFn(model, context, withRouterAccountPrefix(options, routerAccount));
     // A router that echoes the prefixed id leaves it on completions' responseModel: read it as the call's own.

@@ -6,8 +6,6 @@ import type {
   ProviderHeaders,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
-import type { RouterAccountRoute } from "./providers/router-provider.types.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { clampEffortLevel, curatedTokenizerFamily } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -19,6 +17,8 @@ import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
 import { resolveEffectiveEffortSpecOrDerived } from "./providers/delegated-effort.js";
+import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
+import type { RouterAccountRoute } from "./providers/router-provider.types.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 import { reportSystemUsage } from "./usage-sink.js";
 

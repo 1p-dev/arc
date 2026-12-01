@@ -419,4 +419,3 @@ describe("the account walk, on a router with derived accounts", () => {
     expect(seen).toEqual(expect.arrayContaining(["cliproxy:default", "cliproxy:work"]));
   });
 });
-

@@ -28,14 +28,22 @@ describe("withRouterAccountPrefix", () => {
   });
 
   it("leaves a model an outer hook chose alone, and never prefixes twice", async () => {
-    expect((await send({ onPayload: (b: Record<string, unknown>) => void (b.model = "claude-haiku-5-5") }, { model: "claude-opus-5-5" })).payload.model).toBe(
-      "claude-haiku-5-5",
-    );
+    expect(
+      (
+        await send(
+          { onPayload: (b: Record<string, unknown>) => void (b.model = "claude-haiku-5-5") },
+          { model: "claude-opus-5-5" },
+        )
+      ).payload.model,
+    ).toBe("claude-haiku-5-5");
     expect((await send({}, { model: "a1/claude-opus-5-5" })).payload.model).toBe("a1/claude-opus-5-5");
   });
 
   it("keeps the caller's other options", () => {
-    const options = withRouterAccountPrefix({ apiKey: "k", maxTokens: 5 } as { apiKey: string; maxTokens: number; onPayload?: unknown }, route); // secret-scan-ok: fake key
+    const options = withRouterAccountPrefix(
+      { apiKey: "k", maxTokens: 5 } as { apiKey: string; maxTokens: number; onPayload?: unknown },
+      route,
+    ); // secret-scan-ok: fake key
     expect(options.maxTokens).toBe(5);
     expect(typeof options.onPayload).toBe("function");
   });

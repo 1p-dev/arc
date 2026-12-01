@@ -9,7 +9,10 @@ import {
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
 import { streamSimple } from "../pi-api-registry.js";
-import { createRouterAccountTraceCheckWrapper, type ResolvedRouterAccount } from "../providers/router-account-trace-check.js";
+import {
+  createRouterAccountTraceCheckWrapper,
+  type ResolvedRouterAccount,
+} from "../providers/router-account-trace-check.js";
 import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
 import {
   createAnthropicBetaHeadersWrapper,

@@ -250,4 +250,3 @@ describe("a router that echoes the prefixed id", () => {
     expect(message.model).toBe("gpt-6");
   });
 });
-

@@ -5,8 +5,6 @@ import type {
   Message,
   Model,
 } from "@earendil-works/pi-ai";
-import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
-import { resolveRouterAccountRouteForAgent } from "./providers/router-account-route.js";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { ReasoningLevel, ThinkLevel } from "../auto-reply/thinking.js";
 import type { GetReplyOptions, ReplyPayload } from "../auto-reply/types.js";
@@ -28,6 +26,8 @@ import { resolveModelWithRegistry } from "./pi-embedded-runner/model.js";
 import { getActiveEmbeddedRunSnapshot } from "./pi-embedded-runner/runs.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
+import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "./providers/router-account-route.js";
 import { stripToolResultDetails } from "./session-transcript-repair.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 

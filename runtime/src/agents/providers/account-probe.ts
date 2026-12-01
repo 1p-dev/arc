@@ -1,6 +1,4 @@
 import type { Api, Context, Model, ThinkingLevel } from "@earendil-works/pi-ai";
-import { withRouterAccountPrefix } from "./router-account-prefix.js";
-import { resolveRouterAccountRouteForAgent } from "./router-account-route.js";
 import { attemptProviderDispatch, type ProviderResultAssessment } from "../../canon/provider-result.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -15,6 +13,8 @@ import { mapThinkingLevel } from "../pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import { resolveEffectiveEffortDefault } from "./delegated-effort.js";
+import { withRouterAccountPrefix } from "./router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "./router-account-route.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
 

@@ -1,5 +1,4 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { RouterAccountRoute } from "./providers/router-provider.types.js";
 import type { ProviderHeaders } from "@earendil-works/pi-ai";
 import { estimateTokens, serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent/core/extensions/types";
@@ -30,6 +29,7 @@ import {
   runPlayerOneCompactorCall,
 } from "./compactor-call.js";
 import { DEFAULT_CONTEXT_TOKENS } from "./defaults.js";
+import type { RouterAccountRoute } from "./providers/router-provider.types.js";
 import {
   canonicalizeAssistantContent,
   repairToolUseResultPairing,

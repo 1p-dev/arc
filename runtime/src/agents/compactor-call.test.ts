@@ -438,4 +438,3 @@ describe("runPlayerOneCompactorCall on a derived router account", () => {
     expect(await sentModel()).toBe(model.id);
   });
 });
-

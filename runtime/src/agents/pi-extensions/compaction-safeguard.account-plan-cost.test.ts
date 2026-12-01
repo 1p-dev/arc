@@ -351,4 +351,3 @@ describe("the compaction safeguard on a derived router account", () => {
     expect(seenRouterAccounts).toEqual([{ profileId: `${plan.provider}:a1`, prefix: "a1" }, undefined]);
   });
 });
-

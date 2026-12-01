@@ -1,3 +1,24 @@
+import type { TextContent, ThinkingLevel as SimpleThinkingLevel } from "@earendil-works/pi-ai";
+import type { RankedModelNeed } from "../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { logVerbose } from "../globals.js";
+import {
+  createDirectProviderAccountFailureReporter,
+  isAbortLikeError,
+  toDirectProviderError,
+} from "./cooldown/provider-account-failure.js";
+import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
+import { BackgroundUseRefusedError } from "./model-picks.js";
+import {
+  type JobAccount,
+  type ModelRef,
+  resolveDefaultModelForAgent,
+  resolveModelForJob,
+  type ThinkLevel,
+} from "./model-selection.js";
+import { completeSimple } from "./pi-api-registry.js";
+import { resolveModelAsync } from "./pi-embedded-runner/model.js";
+import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 /**
  * One direct model completion, with no agent session behind it.
  *
@@ -20,27 +41,6 @@
  */
 import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
 import { resolveRouterAccountRouteForAgent } from "./providers/router-account-route.js";
-import type { TextContent, ThinkingLevel as SimpleThinkingLevel } from "@earendil-works/pi-ai";
-import type { RankedModelNeed } from "../catalog/curated-models.js";
-import type { PlayerOneConfig } from "../config/config.js";
-import { logVerbose } from "../globals.js";
-import {
-  createDirectProviderAccountFailureReporter,
-  isAbortLikeError,
-  toDirectProviderError,
-} from "./cooldown/provider-account-failure.js";
-import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
-import { BackgroundUseRefusedError } from "./model-picks.js";
-import {
-  type JobAccount,
-  type ModelRef,
-  resolveDefaultModelForAgent,
-  resolveModelForJob,
-  type ThinkLevel,
-} from "./model-selection.js";
-import { completeSimple } from "./pi-api-registry.js";
-import { resolveModelAsync } from "./pi-embedded-runner/model.js";
-import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
 export type SimpleCompletionParams = {

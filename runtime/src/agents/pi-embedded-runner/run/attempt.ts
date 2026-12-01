@@ -1,16 +1,15 @@
 import fs from "node:fs/promises";
-import { routerAccountForAttempt } from "./attempt-router-account.js";
 import os from "node:os";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import {
   resolveTelegramInlineButtonsScope,
   resolveTelegramReactionLevel,
 } from "../../../../extensions/telegram/api.js";
+import { createRemoteSpeakerResolver } from "../../../a2a/conversation/speaker-label.js";
 // The runtime's own prompt hooks register onto the hook runner from here (plugin-migration
 // chunk 22): this is the module that asks the runner for `before_prompt_build`, and no
 // plugin-sdk seam reaches it, so the builder's cone stays out of every plugin's graph.
 import "../../prompt/register-core-hooks.js";
-import { createRemoteSpeakerResolver } from "../../../a2a/conversation/speaker-label.js";
 import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
 import { LEGACY_CUSTOM_TYPES } from "../../../canon/legacy-names.js";
 import { consultDispatchFault } from "../../../canon/provider-result.js";
@@ -262,6 +261,7 @@ import {
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
 } from "./attempt-prompt-isolation.js";
+import { routerAccountForAttempt } from "./attempt-router-account.js";
 import {
   assembleAttemptContextEngine,
   finalizeAttemptContextEngineTurn,

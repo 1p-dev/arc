@@ -1,5 +1,4 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
-import { isRouterDerivedProfile } from "../agents/providers/router-management-view.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
@@ -7,6 +6,7 @@ import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
+import { isRouterDerivedProfile } from "../agents/providers/router-management-view.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
 import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";

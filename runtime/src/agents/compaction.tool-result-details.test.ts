@@ -120,6 +120,9 @@ describe("compaction toolResult details stripping", () => {
         routerAccount: { profileId: "cliproxy:a1", prefix: "a1" },
       }),
     ).rejects.toThrow();
-    expect(runPlayerOneCompactorCall.mock.calls.at(-1)?.[0]?.routerAccount).toEqual({ profileId: "cliproxy:a1", prefix: "a1" });
+    expect(runPlayerOneCompactorCall.mock.calls.at(-1)?.[0]?.routerAccount).toEqual({
+      profileId: "cliproxy:a1",
+      prefix: "a1",
+    });
   });
 });
