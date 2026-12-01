@@ -29,8 +29,8 @@ const SESSION = "agent:claude:acp:33333333-3333-4333-8333-333333333333";
 
 /** The standalone 7-tool short list ceiling, in characters of the `tools` JSON. */
 const SHORT_LIST_7_MAX_CHARS = 24_000;
-/** The live 8-tool short list ceiling (including `save_memory`), in characters of the `tools` JSON. */
-const SHORT_LIST_8_MAX_CHARS = 27_000;
+/** The live 8-tool short list ceiling (including `save_memory`), in characters of the `tools` JSON (24,647 on 1 Dec 2026). */
+const SHORT_LIST_8_MAX_CHARS = 26_000;
 
 const loaded = vi.hoisted(() => new Map<string, string[]>());
 
