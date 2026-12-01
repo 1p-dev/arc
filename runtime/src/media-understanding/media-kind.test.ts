@@ -8,6 +8,7 @@ import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { KindStoredLists } from "../agents/routing/kind-resolver.js";
 import { defaultAudioModelFor, defaultImageModelFor, defaultVideoModelFor } from "./defaults.js";
 import { type MediaListKind, mediaKindOrder } from "./media-kind.js";
+import { buildMediaUnderstandingRegistry } from "./provider-registry.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
 const NONE: KindStoredLists = { routable: [], notRoutable: [] };
@@ -104,6 +105,36 @@ describe("image description's list", () => {
     expect(
       order("image-description", { connected: ["openai"], authStore: placed, stored: allowed }).candidates[0]?.key,
     ).toBe(key);
+  });
+  it("includes openai-codex with its bundled registry and recommended model when ChatGPT sign-in is connected", () => {
+    const store = {
+      version: 1,
+      profiles: {
+        "openai-codex:default": {
+          type: "oauth",
+          provider: "openai-codex",
+          access: "fixture-access",
+          refresh: "fixture-refresh",
+          expires: Date.now() + 3_600_000,
+        }, // secret-scan-ok: inert fixture
+        "openai:default": { type: "api_key", provider: "openai", key: "fixture-key" }, // secret-scan-ok: inert fixture
+      },
+      accountKindPlaces: { "openai:default": { places: { "image-description": "not_routable" } } },
+    } as unknown as AuthProfileStore;
+    const answer = mediaKindOrder("image-description", {
+      cfg: {},
+      agentDir: "/tmp/agent",
+      registry: buildMediaUnderstandingRegistry(),
+      managedProviders: () => [],
+      authStore: store,
+      sources: { stored: () => NONE, providerOrder: () => [], ignored: () => new Set() },
+      blockOf: (provider) => (provider === "openai-codex" || provider === "openai" ? undefined : "not-connected"),
+    });
+    expect(answer.candidates.map((row) => row.key)).toEqual([`openai-codex/${defaultImageModelFor("openai-codex")}`]);
+    expect(answer.notRoutable.some((state) => state.row.provider === "openai-codex")).toBe(true);
+    expect(answer.notRoutable.find((state) => state.row.provider === "openai")?.kept).toEqual({
+      drop: "account_not_routable",
+    });
   });
 });
 
