@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import type { PluginHookBeforeMessageWriteEvent, PluginHookBeforeMessageWriteResult } from "../plugins/types.js";
+import { redactRunNoticeMessage, redactRunNoticeUrlInText } from "../run-notice/redact.js";
 import { readStampedTurnNo } from "../sessions/external-user-input.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { buildTeamChatTranscriptMessage, extractTeamChatMessageDescriptors } from "../sessions/team-chat.js";
@@ -27,10 +28,12 @@ const GUARD_TRUNCATION_SUFFIX =
   "Use offset/limit parameters or request specific sections for large content.]";
 const RAW_APPEND_MESSAGE = Symbol("player-one.session.rawAppendMessage");
 const RAW_APPEND_CUSTOM_MESSAGE = Symbol("player-one.session.rawAppendCustomMessage");
+const RAW_APPEND_COMPACTION = Symbol("player-one.session.rawAppendCompaction");
 
 type SessionManagerWithRawAppend = SessionManager & {
   [RAW_APPEND_MESSAGE]?: SessionManager["appendMessage"];
   [RAW_APPEND_CUSTOM_MESSAGE]?: SessionManager["appendCustomMessageEntry"];
+  [RAW_APPEND_COMPACTION]?: SessionManager["appendCompaction"];
 };
 
 /**
@@ -212,10 +215,12 @@ export function installSessionToolResultGuard(
         }
         return undefined;
       }
+      // Redact any run_notice callback URLs before offloading or persisting tool
+      // call arguments, while leaving the live in-memory message untouched.
       // Store oversized tool call arguments by reference. The tool has already
       // run against the full value; without this the payload is written to the
       // JSONL and replayed on every later turn of the session.
-      nextMessage = capToolCallInputSize(sanitized[0]);
+      nextMessage = capToolCallInputSize(redactRunNoticeMessage(sanitized[0]));
     }
     const nextRole = (nextMessage as { role?: unknown }).role;
 
@@ -230,7 +235,7 @@ export function installSessionToolResultGuard(
       const normalizedToolResult = normalizePersistedToolResultName(nextMessage, toolName);
       // Apply hard size cap before persistence to prevent oversized tool results
       // from consuming the entire context window on subsequent LLM calls.
-      const persistenceSafe = redactSensitiveToolResult(normalizedToolResult);
+      const persistenceSafe = redactRunNoticeMessage(redactSensitiveToolResult(normalizedToolResult));
       const capped = capToolResultSize(persistMessage(persistenceSafe));
       const persisted = applyBeforeWriteHook(
         persistToolResult(capped, {
@@ -305,7 +310,7 @@ export function installSessionToolResultGuard(
       flushPendingToolResults();
     }
 
-    const finalMessage = applyBeforeWriteHook(persistMessage(nextMessage));
+    const finalMessage = applyBeforeWriteHook(persistMessage(redactRunNoticeMessage(nextMessage)));
     if (!finalMessage) {
       return undefined;
     }
@@ -390,6 +395,22 @@ export function installSessionToolResultGuard(
     return messageId;
   };
   sessionManager.appendCustomMessageEntry = appendCustomMessage;
+
+  // Redact run_notice callback URLs before any compaction summary hits disk so
+  // session .jsonl transcripts hold no raw runner notice URLs.
+  const originalAppendCompaction =
+    managerWithRawAppend[RAW_APPEND_COMPACTION] ??
+    (typeof sessionManager.appendCompaction === "function"
+      ? sessionManager.appendCompaction.bind(sessionManager)
+      : undefined);
+  if (originalAppendCompaction) {
+    managerWithRawAppend[RAW_APPEND_COMPACTION] = originalAppendCompaction;
+    sessionManager.appendCompaction = ((summary, ...rest) =>
+      originalAppendCompaction(
+        typeof summary === "string" ? redactRunNoticeUrlInText(summary) : summary,
+        ...rest,
+      )) as SessionManager["appendCompaction"];
+  }
 
   return {
     flushPendingToolResults,

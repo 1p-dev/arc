@@ -5,8 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { accountField } from "../canon/account-kind.js";
 import { accountPlanMetadata } from "../canon/account-plan.js";
+import { PAID_EXTRA_METADATA_KEY } from "../canon/billing-phrase.js";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
-import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "./model-billing.js";
+import { AWS_SDK_CREDENTIALS_MARKER, GCP_VERTEX_CREDENTIALS_MARKER } from "./model-auth-markers.js";
+import {
+  accountKindOfProfile,
+  accountKindServed,
+  billingPhraseServingKind,
+  isSubscriptionServed,
+} from "./model-billing.js";
 import { isSubscriptionServedByStore } from "./subscription-served.js";
 
 /**
@@ -376,5 +383,30 @@ describe("accountKindServed: the provider's account kind, the same answer as isS
     expect(accountField("subscription")).toEqual({ account: "Subscription" });
     expect(accountField("included")).toEqual({ account: "Included" });
     expect(accountField(undefined)).toEqual({});
+  });
+
+  it("keeps existing billingPhraseServingKind behavior unchanged for multi-account paid-extra and marker-key profiles (P2-2)", () => {
+    // Two OAuth sign-ins where one draws paid extra stays "plan_can_cost_extra", not "in_your_plan".
+    writeStore({
+      [`${ALWAYS()}:clean`]: OAUTH(ALWAYS()),
+      [`${ALWAYS()}:extra`]: {
+        ...OAUTH(ALWAYS()),
+        metadata: { [PAID_EXTRA_METADATA_KEY]: "on" },
+      },
+    });
+    expect(billingPhraseServingKind(ALWAYS(), "chat")).toBe("plan_can_cost_extra");
+
+    // Non-secret marker keys (env var name, aws-sdk, gcp-vertex) remain pay_per_use, never free.
+    writeStore({
+      [`${PER_TOKEN()}:env`]: { type: "api_key", provider: PER_TOKEN(), key: "OPENAI_API_KEY" },
+    });
+    expect(billingPhraseServingKind(PER_TOKEN(), "chat")).toBe("pay_per_use");
+
+    writeStore({
+      "custom-aws:default": { type: "api_key", provider: "custom-aws", key: AWS_SDK_CREDENTIALS_MARKER },
+      "custom-gcp:default": { type: "api_key", provider: "custom-gcp", key: GCP_VERTEX_CREDENTIALS_MARKER },
+    });
+    expect(billingPhraseServingKind("custom-aws", "chat")).toBe("pay_per_use");
+    expect(billingPhraseServingKind("custom-gcp", "chat")).toBe("pay_per_use");
   });
 });

@@ -396,9 +396,15 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     ).CommandLaneWithdrawnError,
   }));
 
-  vi.doMock("../../utils/message-channel.js", () => ({
-    isMarkdownCapableMessageChannel: vi.fn(() => true),
-  }));
+  vi.doMock("../../utils/message-channel.js", async () => {
+    const actual = await vi.importActual<typeof import("../../utils/message-channel.js")>(
+      "../../utils/message-channel.js",
+    );
+    return {
+      ...actual,
+      isMarkdownCapableMessageChannel: vi.fn(() => true),
+    };
+  });
 
   vi.doMock("../agent-paths.js", () => ({
     resolvePlayerOneCodingAgentDir: vi.fn(() => "/tmp/agent-dir"),

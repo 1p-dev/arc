@@ -16,6 +16,7 @@
  */
 
 import { accountDisplayName } from "../../canon/account-name.js";
+import { ownerBillingToPhrase, resolveOwnerBilling } from "../../canon/owner-billing.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { getSessionContextUsage, readSessionModelCompactionPolicy } from "../../sessions/context-usage.js";
@@ -283,6 +284,13 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           }
         }
 
+        const resolvedOwnerBilling = match?.ownerBilling
+          ? resolveOwnerBilling(match.ownerBilling, model ?? undefined)
+          : undefined;
+        const effectiveBillingPhrase =
+          resolvedOwnerBilling && resolvedOwnerBilling.mode !== "not_set"
+            ? ownerBillingToPhrase(resolvedOwnerBilling.mode)
+            : match?.billing;
         const display = provider ? resolveProviderDisplay(provider) : null;
         return ok({
           sessionKey: sessionKey || null,
@@ -309,10 +317,13 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           contextBucket,
           providerType: match?.type ?? match?.source ?? null,
           account,
-          // How this account bills, in the words the pages show, as the runtime answers it. Not said for an account
-          // that is only a guess among several of the provider's: the guess could bill differently.
+          // How this model on its account bills, in the words the pages show, as the runtime answers it (including
+          // per-model owner billing overrides on routers/custom connections). Not said for an account that is only a
+          // guess among several of the provider's: the guess could bill differently.
           billing:
-            accountSource === "first-match" && providerAccountCount > 1 ? null : (billingWords(match?.billing) ?? null),
+            accountSource === "first-match" && providerAccountCount > 1
+              ? null
+              : (billingWords(effectiveBillingPhrase) ?? null),
           // The specific account this resolved to, so multi-account providers are
           // unambiguous: the profile id (e.g. "anthropic:default"), its label, and
           // how it was resolved ("session" = this session's account, "last-served"
@@ -320,12 +331,17 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           accountId: match?.id ?? null,
           // The account's name the one way every surface says it: the operator's name, else the email, else the provider's.
           accountLabel: match
-            ? accountDisplayName({
-                accountName: match.customName,
-                email: account?.email,
-                providerName: providerConsumerLabel(match.provider),
-              })
+            ? match.routerAccount && !match.customName
+              ? // An account derived from one behind a router (cliproxy:a1) is named as the router names it.
+                `${match.routerAccount.label ?? `${providerConsumerLabel(match.provider)} ${match.routerAccount.prefix}`} (via ${providerConsumerLabel(match.provider)})`
+              : accountDisplayName({
+                  accountName: match.customName,
+                  email: account?.email,
+                  providerName: providerConsumerLabel(match.provider),
+                })
             : null,
+          // That account's place behind the router: its prefix, type and plan, and whether the router switched it off.
+          ...(match?.routerAccount ? { routerAccount: match.routerAccount } : {}),
           accountSource,
           providerAccountCount,
           // Every usage value Arc holds for this account: each window (used share, reset, whether it blocks the

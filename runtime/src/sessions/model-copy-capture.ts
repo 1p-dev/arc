@@ -34,7 +34,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { sanitizeDiagnosticPayload } from "../agents/payload-redaction.js";
+import { redactSensitiveToolResult } from "../agents/sensitive-tool-result.js";
 import { resolvePlayerOneAgentDir } from "../canon/paths.js";
+import { redactRunNoticeMessage } from "../run-notice/redact.js";
 
 /** Directory under the agent's own state directory holding the captures. */
 export const MODEL_COPY_CAPTURE_DIR = "model-copy";
@@ -205,7 +207,8 @@ function safeLength(value: unknown): number {
  * summary of everything that is not text.
  */
 export function projectModelCopyMessage(message: unknown, index: number): ModelCopyMessage {
-  const raw = (message ?? {}) as {
+  const safeMessage = redactRunNoticeMessage(redactSensitiveToolResult(message));
+  const raw = (safeMessage ?? {}) as {
     role?: unknown;
     content?: unknown;
     timestamp?: unknown;

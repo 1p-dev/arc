@@ -2,6 +2,7 @@ import { isOperatorQuestion } from "../channels/operator/question.js";
 import type { OperatorRequest, Urgency } from "../channels/operator/registry.js";
 import { operatorRequestSourceChat } from "../channels/operator/request-entries.js";
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
+import { normalizeNotificationLevel } from "../notifications/index.js";
 import { humaniseDivisionId, placeRows } from "./divisions.js";
 import { divisionRowOf } from "./tree.js";
 
@@ -36,6 +37,8 @@ export type ArcNeedItem = {
   /** The asker's recommended answer, when it gave one: one of `options`, or a choice of its own. */
   recommendation?: string;
   urgency: Urgency;
+  /** One-line reason why an Urgent question needs the person now (D7, N-08). */
+  reason?: string;
   /** When it was asked (ms). */
   since: number;
   /** When it expires unanswered (ms), when it has a deadline. */
@@ -83,7 +86,8 @@ export function buildNeedItems(params: {
       context: request.context?.trim() ? request.context : null,
       options: Array.isArray(request.options) ? [...request.options] : [],
       ...(request.recommendation ? { recommendation: request.recommendation } : {}),
-      urgency: request.urgency,
+      urgency: normalizeNotificationLevel(request.urgency),
+      ...(request.reason ? { reason: request.reason } : {}),
       since: toMs(request.createdAt) ?? 0,
       deadline: toMs(request.deadline),
       ...(explainRequestedAt !== null ? { explainRequestedAt } : {}),

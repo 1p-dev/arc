@@ -118,7 +118,9 @@ export interface AskHumanOptions {
   /** Silence allowed before the ask times out as idle; default 5 minutes. 0 turns the idle timer off. */
   idleTimeoutMs?: number;
   hardTimeoutMs?: number;
-  urgency?: "fyi" | "normal" | "critical";
+  urgency?: "urgent" | "normal" | "low" | "critical" | "fyi";
+  /** One-line reason required when urgency is urgent/critical (max 200 chars, shown to the person). */
+  reason?: string;
   metadata?: unknown;
   greeting?: string;
   idempotencyKey?: string;
@@ -146,7 +148,9 @@ export interface NotifyHumanOptions {
   message: string;
   /** Email subject line. Ignored by non-email channels. */
   subject?: string;
-  urgency?: "fyi" | "normal" | "critical";
+  urgency?: "urgent" | "normal" | "low" | "critical" | "fyi";
+  /** One-line reason required when urgency is urgent/critical (max 200 chars, shown to the person). */
+  reason?: string;
   idempotencyKey?: string;
 }
 

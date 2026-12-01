@@ -1,6 +1,5 @@
 import type { Api, Context, Model, ThinkingLevel } from "@earendil-works/pi-ai";
 import { attemptProviderDispatch, type ProviderResultAssessment } from "../../canon/provider-result.js";
-import { curatedEffortDefault } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
@@ -13,6 +12,9 @@ import { resolveModelWithRegistry } from "../pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
+import { resolveEffectiveEffortDefault } from "./delegated-effort.js";
+import { withRouterAccountPrefix } from "./router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "./router-account-route.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
 
@@ -68,7 +70,9 @@ function resolveGoogleProbeReasoning(model: Model<Api>): ThinkingLevel | undefin
   if (model.api !== "google-generative-ai" || !model.reasoning) {
     return undefined;
   }
-  return mapThinkingLevel(curatedEffortDefault(model.provider, model.id) ?? "low") as ThinkingLevel;
+  return mapThinkingLevel(
+    resolveEffectiveEffortDefault({ provider: model.provider, modelId: model.id }) ?? "low",
+  ) as ThinkingLevel;
 }
 
 /** Injectable seams so tests drive the probe without models on disk. */
@@ -209,6 +213,13 @@ export async function probeProviderAccount(params: {
     };
 
     const reasoning = resolveGoogleProbeReasoning(effectiveModel);
+    // Testing a derived router account (cliproxy:a1) tests that account, not the pool (full-integration S5).
+    const routerAccount = resolveRouterAccountRouteForAgent({
+      provider: params.provider,
+      profileId: resolved.profileId ?? params.profileId,
+      modelId: effectiveModel.id,
+      agentDir,
+    });
     const message = await attemptProviderDispatch({
       provider: params.provider,
       modelId: params.model,
@@ -221,6 +232,7 @@ export async function probeProviderAccount(params: {
           signal,
           maxRetries: 0,
           ...(reasoning ? { reasoning } : {}),
+          ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
         }),
       onAssessed: (seamAssessment) => {
         assessment = seamAssessment;

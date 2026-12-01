@@ -7,6 +7,15 @@ name: Release tag is on main
 # a tag push and is let through here: the operator chose its ref by hand.
 on:
   workflow_call:
+    inputs:
+      runner:
+        # The caller's own `runner` dispatch input, passed on. Only a dispatch
+        # that asks for hosted moves this job off the box, so a hosted build
+        # never waits on the box; a tag push stays on the box whatever it says.
+        description: 'runner-host (the default) or hosted; honoured only on a workflow_dispatch'
+        type: string
+        required: false
+        default: 'runner-host'
 
 permissions:
   contents: read
@@ -15,7 +24,7 @@ jobs:
   on_main:
     name: tag is on main
     # On our build box: if this workflow ever gains a pull_request trigger, this job needs the own-branch guard (if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository).
-    runs-on: [self-hosted, runner-host]
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
     steps:
       - name: Not a tag push
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}

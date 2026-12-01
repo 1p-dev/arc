@@ -114,6 +114,48 @@ export function mcpToolErrorResult(error: McpToolError): McpCallToolResult {
   };
 }
 
+function stripSymbolKeysValue(value: unknown, seen: WeakSet<object>): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (seen.has(value)) {
+      return [];
+    }
+    seen.add(value);
+    return value.map((item) => stripSymbolKeysValue(item, seen));
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    return value;
+  }
+  if (seen.has(value)) {
+    return {};
+  }
+  seen.add(value);
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    out[key] = stripSymbolKeysValue((value as Record<string, unknown>)[key], seen);
+  }
+  return out;
+}
+
+/**
+ * Returns a plain string-keyed copy of `record` with all Symbol keys stripped
+ * (top-level and nested), without mutating the input. MCP SDK's
+ * `CallToolResultSchema` validates `structuredContent` with
+ * `z.record(z.string(), z.unknown())`, which rejects Symbol-keyed markers such
+ * as `SENSITIVE_TOOL_RESULT` (`T-6a3d8f1c2e95`).
+ */
+export function stripStructuredSymbolKeys(record: Record<string, unknown>): Record<string, unknown> {
+  const seen = new WeakSet<object>([record]);
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(record)) {
+    out[key] = stripSymbolKeysValue(record[key], seen);
+  }
+  return out;
+}
+
 /**
  * Answers one tool call in the MCP result shape. A refusal is a result with
  * `isError` and a structured `{ code, message }`, never a thrown error, so the
@@ -130,7 +172,7 @@ async function answerToolCall(
     const result = await run();
     return {
       content: [{ type: "text", text: result.text }],
-      ...(result.structured ? { structuredContent: result.structured } : {}),
+      ...(result.structured ? { structuredContent: stripStructuredSymbolKeys(result.structured) } : {}),
     };
   } catch (error) {
     if (error instanceof McpToolError) {

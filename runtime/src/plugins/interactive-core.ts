@@ -10,7 +10,7 @@
  */
 
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type { PluginInteractiveHandlerRegistration } from "./types.js";
+import type { CoreButtonPressHandlerRegistration, PluginInteractiveHandlerRegistration } from "./types.js";
 
 export type RegisteredInteractiveHandler = PluginInteractiveHandlerRegistration & {
   pluginId: string;
@@ -18,10 +18,40 @@ export type RegisteredInteractiveHandler = PluginInteractiveHandlerRegistration 
   pluginRoot?: string;
 };
 
+export type RegisteredCoreButtonPressHandler = CoreButtonPressHandlerRegistration & {
+  ownerId: string;
+};
+
 export const coreInteractiveHandlers = resolveGlobalSingleton<Map<string, RegisteredInteractiveHandler>>(
   Symbol.for("player-one.coreInteractiveHandlers"),
   () => new Map<string, RegisteredInteractiveHandler>(),
 );
+
+/**
+ * Channel-agnostic runtime button-press handlers, keyed by trimmed namespace.
+ * Every channel that dispatches interactive button presses resolves into this
+ * table automatically without per-channel registration in notification code.
+ */
+export const coreButtonPressHandlers = resolveGlobalSingleton<Map<string, RegisteredCoreButtonPressHandler>>(
+  Symbol.for("player-one.coreButtonPressHandlers"),
+  () => new Map<string, RegisteredCoreButtonPressHandler>(),
+);
+
+/**
+ * Channels whose interactive button presses are routed through
+ * `dispatchPluginInteractiveHandler`. Core button-press namespaces only match
+ * on these channels so channels without an interactive press dispatcher (e.g.
+ * WhatsApp) continue to report `false` from `hasCoreInteractiveHandler` /
+ * `hasPluginInteractiveHandler`.
+ */
+export const interactivePressDispatchChannels = resolveGlobalSingleton<Set<string>>(
+  Symbol.for("player-one.interactivePressDispatchChannels"),
+  () => new Set<string>(["telegram", "discord", "slack"]),
+);
+
+export function isInteractivePressDispatchChannel(channel: string): boolean {
+  return interactivePressDispatchChannels.has(channel.trim().toLowerCase());
+}
 
 export function toInteractiveRegistryKey(channel: string, namespace: string): string {
   return `${channel.trim().toLowerCase()}:${namespace.trim()}`;
@@ -42,5 +72,11 @@ export function interactiveNamespaceOf(data: string): string {
  */
 export function hasCoreInteractiveHandler(channel: string, data: string): boolean {
   const namespace = interactiveNamespaceOf(data);
-  return namespace.length > 0 && coreInteractiveHandlers.has(toInteractiveRegistryKey(channel, namespace));
+  if (!namespace) {
+    return false;
+  }
+  return (
+    (isInteractivePressDispatchChannel(channel) && coreButtonPressHandlers.has(namespace)) ||
+    coreInteractiveHandlers.has(toInteractiveRegistryKey(channel, namespace))
+  );
 }

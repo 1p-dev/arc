@@ -3,8 +3,7 @@
   "matchers": {
     "stripThinkingSuffix": true,
     "useOwnedByHint": true,
-    "normalizeClaudeDots": true,
-    "followCatalogueSupersession": true
+    "normalizeClaudeDots": true
   },
   "entries": [
     {
@@ -33,11 +32,6 @@
       "wire": "anthropic-messages"
     },
     {
-      "routerId": "claude-sonnet-4-6",
-      "canonical": "anthropic/claude-sonnet-4-6",
-      "wire": "anthropic-messages"
-    },
-    {
       "routerId": "gpt-6.2-astra",
       "canonical": "openai/gpt-6.2-astra",
       "wire": "openai-responses"
@@ -60,11 +54,6 @@
     {
       "routerId": "gpt-6-luna",
       "canonical": "openai/gpt-6-luna",
-      "wire": "openai-responses"
-    },
-    {
-      "routerId": "gpt-5.3",
-      "canonical": "openai/gpt-5.3",
       "wire": "openai-responses"
     },
     {

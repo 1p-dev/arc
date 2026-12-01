@@ -447,11 +447,13 @@ describe("the faults from the live run on mai", () => {
     expect(block(stripped["components.css"], ".ui-card .uc-input {")).toMatch(/font-size:\s*14px/);
   });
 
-  it("sits the chat on the page tone, so a card reads as a white surface lifted off the page", () => {
+  it("sits the chat flat on the page tone, so a card reads as a white surface lifted off the page", () => {
     expect(appLight).toMatch(/--page:\s*60 25% 98%/);
     expect(appDark).toMatch(/--page:\s*60 3% 14%/);
     expect(readFileSync(path.resolve(uiCardsDir, "../../../tailwind.config.ts"), "utf8")).toContain('page: "hsl(var(--page))"');
-    expect(readFileSync(path.resolve(uiCardsDir, "../../pages/Index.tsx"), "utf8")).toMatch(/className="page-backdrop h-full w-full flex flex-col bg-background"/);
+    const indexSrc = readFileSync(path.resolve(uiCardsDir, "../../pages/Index.tsx"), "utf8");
+    expect(indexSrc).toMatch(/className="h-full w-full flex flex-col bg-background"/);
+    expect(indexSrc).not.toContain("page-backdrop");
   });
 });
 

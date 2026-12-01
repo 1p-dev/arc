@@ -16,14 +16,14 @@
  *
  * Nothing here computes a fact of its own. The agent roster is the same slim
  * health snapshot the hello frame carries, the avatar URLs are the ones
- * `agents.list` returns, the counts are `status`'s, and the site fields are the
+ * `agents.list` returns, the counts are `status`'s (getStatusSessionTotals), and the site fields are the
  * ones `/__branding__` serves. A second implementation of any of those would be
  * a second answer to drift from.
  */
 import { readBrandingIndex } from "../../branding/materialise.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import type { SlimHealthSummary } from "../../commands/health.js";
-import { getStatusSummary } from "../../commands/status.js";
+import { getStatusSessionTotals } from "../../commands/status.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
@@ -202,13 +202,15 @@ function resolveConnectionUser(client: GatewayClient | null): InstanceOverviewUs
  */
 export async function buildInstanceOverview(client?: GatewayClient | null): Promise<InstanceOverview> {
   const build = getPlayerOneBuildInfo();
-  // `includeSensitive: true`, then two scalars taken out of it by hand. The
-  // redacting projection blanks `sessions.defaults.model` along with the session
-  // store PATHS and the recent-session detail, and it is the paths and the
-  // detail that made it sensitive -- a default model name is already a READ
-  // through `models.list`. Reading the unredacted summary and copying only the
-  // count and the model name puts nothing on the wire the redaction protects.
-  const status = await getStatusSummary({ includeSensitive: true });
+  // The two scalars this payload takes from `status` -- `sessions.count` and
+  // `sessions.defaults.model` -- read by the helpers that compute them there,
+  // without the rest of the summary. The full summary resolved a model for every
+  // recent session row; on a 10k-session instance that held the event loop
+  // for 4-6 s on every health refresh, since this builder runs on each one.
+  // Neither field is what the redacting projection protects (the store paths
+  // and the recent-session detail are, and neither is read here): a default
+  // model name is already a READ through `models.list`.
+  const totals = await getStatusSessionTotals();
   const overview: InstanceOverview = {
     server: {
       version: resolveRuntimeServiceVersion(process.env),
@@ -217,7 +219,7 @@ export async function buildInstanceOverview(client?: GatewayClient | null): Prom
     },
     site: await buildSite(),
     agents: buildAgentRows(),
-    sessions: { count: status.sessions.count },
+    sessions: { count: totals.count },
   };
   if (build.commit) {
     overview.server.commit = build.commit;
@@ -225,7 +227,7 @@ export async function buildInstanceOverview(client?: GatewayClient | null): Prom
   if (build.builtAt) {
     overview.server.builtAt = build.builtAt;
   }
-  const defaultModel = status.sessions.defaults.model;
+  const defaultModel = totals.defaultModel;
   if (defaultModel) {
     overview.models = { default: defaultModel };
   }

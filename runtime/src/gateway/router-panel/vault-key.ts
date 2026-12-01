@@ -31,9 +31,39 @@ export type RouterVaultFailureCode =
   | "locked"
   | "unavailable";
 
+/** What the item is, for a confirm step's facts and binding. Never the secret. */
+export interface RouterManagementKeyFacts {
+  projectId?: string;
+  /** The item's kind (`api-key`, `secret-text`, `password`), so a confirm shows what was picked. */
+  kind: string;
+  /** The item's provenance source type (`agent-import`, `operator-ui`, ...), when it has one. */
+  sourceType?: string;
+  version: number;
+  /** The Vault's opaque equality token for the item's current material: a new secret is a new token. */
+  materialFingerprint: string;
+}
+
 export type RouterVaultValidationResult =
-  | { ok: true; item: RouterManagementKeySummary }
+  | { ok: true; item: RouterManagementKeySummary; facts?: RouterManagementKeyFacts }
   | { ok: false; code: RouterVaultFailureCode; message: string };
+
+/**
+ * Which items may serve as a router's management key, by who links it:
+ * - `operator-link`: the operator links an item on Admin → Accounts. Only operator and UI provenance (the source types
+ *   below), as before.
+ * - `owner-held`: a trusted agent links an item the owner already holds, after the confirm step (T-4c1e8a7d2b90, "don't
+ *   lock agents down, confirm instead"). Any provenance, an agent's own import included, but only an item of the
+ *   chat's own project: the Vault keeps its per-project approvals.
+ * - `linked`: an item already linked, checked again for the panel and the usage read. Its provenance was checked when
+ *   it was linked (`meta.routerPanel` is server-owned), so only what can change since is checked again.
+ * Every mode refuses: an inactive, expiring or unsupported-kind item, a legacy-exposed one, one captured from a chat
+ * prompt, a provider inference key, and an item named for another provider.
+ */
+export type RouterManagementKeyCheck =
+  | { mode: "operator-link" }
+  /** `noProjectId`: the project an item without one counts as (the default project), so it never passes everywhere. */
+  | { mode: "owner-held"; projectId: string; noProjectId: string }
+  | { mode: "linked" };
 
 export type RouterVaultReadResult =
   | { ok: true; secret: string }
@@ -132,6 +162,7 @@ function hasDisallowedSourceType(item: VaultStoredItem): string | undefined {
 export async function validateRouterManagementKeyVaultItem(
   itemId: string,
   deps: { getService?: () => Promise<VaultService> } = {},
+  check: RouterManagementKeyCheck = { mode: "operator-link" },
 ): Promise<RouterVaultValidationResult> {
   const trimmed = itemId.trim();
   if (!trimmed) {
@@ -188,7 +219,14 @@ export async function validateRouterManagementKeyVaultItem(
         "Provider inference API keys cannot be linked as a router management key; store a dedicated management key",
     };
   }
-  const disallowedSource = hasDisallowedSourceType(item);
+  if (check.mode === "owner-held" && (item.projectId ?? check.noProjectId) !== check.projectId) {
+    return {
+      ok: false,
+      code: "unsafe_provenance",
+      message: "This Vault item belongs to another project; only an item of this chat's project can be linked here",
+    };
+  }
+  const disallowedSource = check.mode === "operator-link" ? hasDisallowedSourceType(item) : undefined;
   if (disallowedSource) {
     return {
       ok: false,
@@ -204,7 +242,18 @@ export async function validateRouterManagementKeyVaultItem(
       message: `Vault item belongs to provider "${namedProvider}" and cannot be linked as a router management key`,
     };
   }
-  return { ok: true, item: summaryOf(item) };
+  const sourceType = item.metadata.provenance?.sourceType?.trim();
+  return {
+    ok: true,
+    item: summaryOf(item),
+    facts: {
+      ...(item.projectId ? { projectId: item.projectId } : {}),
+      kind: item.metadata.kind,
+      ...(sourceType ? { sourceType } : {}),
+      version: item.currentVersion,
+      materialFingerprint: item.materialFingerprint,
+    },
+  };
 }
 
 /**
@@ -214,9 +263,14 @@ export async function validateRouterManagementKeyVaultItem(
  */
 export async function readRouterManagementKeySecret(
   itemId: string,
-  deps: { getService?: () => Promise<VaultService> } = {},
+  deps: {
+    getService?: () => Promise<VaultService>;
+    /** What the read is for, as the Vault's audit records it. Defaults to the panel proxy's request. */
+    purpose?: string;
+  } = {},
 ): Promise<RouterVaultReadResult> {
-  const validation = await validateRouterManagementKeyVaultItem(itemId, deps);
+  // The item was checked for its provenance when it was linked; check what can change since.
+  const validation = await validateRouterManagementKeyVaultItem(itemId, deps, { mode: "linked" });
   if (!validation.ok) {
     return { ok: false, code: validation.code, message: validation.message };
   }
@@ -229,7 +283,7 @@ export async function readRouterManagementKeySecret(
   let material: Buffer;
   try {
     material = await service.readManagedMaterialForValidation(
-      routerPanelOperatorContext("proxy router management UI request"),
+      routerPanelOperatorContext(deps.purpose ?? "proxy router management UI request"),
       validation.item.id,
     );
   } catch (err) {

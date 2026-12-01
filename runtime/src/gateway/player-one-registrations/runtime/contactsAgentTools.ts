@@ -49,6 +49,7 @@ import {
   getContact,
   getContactList,
   getContactListByName,
+  InvalidChannelReorderError,
   listAllContacts,
   listContactLists,
   listContacts,
@@ -56,7 +57,9 @@ import {
   mergeContacts,
   AgentCardFieldRefusal,
   ContactCardProtectedError,
+  reorderChannels,
   resolveContactRef,
+  SelfRegisteredChannelError,
   updateChannel,
   updateContact,
   updateContactList,
@@ -161,6 +164,7 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
             "channel.add",
             "channel.update",
             "channel.delete",
+            "channel.reorder",
             "list",
           ],
           description: "The operation to perform.",
@@ -213,19 +217,29 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
           description: "Free-form labels for ad-hoc filtering within a list (e.g. ['VIP','beta']).",
         },
         // channel-shaped fields
-        contactId: { type: "string", description: "Owning contact id (for channel.add)." },
+        contactId: { type: "string", description: "Owning contact id (for channel.add and channel.reorder)." },
         channel: { type: "string", description: "Channel id like 'telegram', 'email', 'web', 'slack'." },
         account: { type: "string", description: "Our-side account/bot id (which inbox/bot delivers to this contact)." },
         address: {
           type: "string",
           description: "Channel-specific destination: chat_id, email, 'session:<id>', or 'new' (auto-mint).",
         },
+        label: { type: "string", description: "Optional human target label (e.g. 'work', 'personal')." },
+        orderedRowIds: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "For channel.reorder: ordered channel row ids (including 'self:<channel>' on the operator card).",
+        },
         urgencies: {
           type: "array",
           items: { type: "string" },
-          description: "Allowlist of urgencies this channel accepts. Empty = any. Examples: ['normal','critical'].",
+          description: "Deprecated rollback-only field; ignored by routing (use modes instead).",
         },
-        priority: { type: "number", description: "Within-urgency ordering. Higher wins." },
+        priority: {
+          type: "number",
+          description: "Deprecated rollback-only field; ignored by routing (use channel.reorder instead).",
+        },
         verified: {
           type: "boolean",
           description:
@@ -280,6 +294,8 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
           return doChannelUpdate(params, agentVerifier(agentId));
         case "channel.delete":
           return doChannelDelete(params);
+        case "channel.reorder":
+          return doChannelReorder(params);
         case "list":
           return doList(listId, params);
         default:
@@ -611,17 +627,14 @@ function doChannelAdd(params: Record<string, unknown>, verifiedBy: string): Tool
       channel,
       account: optString(params.account) || null,
       address,
-      urgencies: Array.isArray(params.urgencies)
-        ? (params.urgencies as unknown[]).filter((v): v is string => typeof v === "string")
-        : [],
-      priority: typeof params.priority === "number" ? params.priority : 0,
+      label: optString(params.label) || null,
       verified: params.verified === true,
       verifiedBy,
       notifyVia,
     });
     return ok({ channel: presentChannel(ch) });
   } catch (e) {
-    if (e instanceof ContactCardProtectedError) {
+    if (e instanceof ContactCardProtectedError || e instanceof SelfRegisteredChannelError) {
       return err(e.code, e.message);
     }
     if (e instanceof ContactChannelAddressInUseError) {
@@ -640,14 +653,12 @@ function doChannelUpdate(params: Record<string, unknown>, verifiedBy: string): T
     return err("missing_field", "id is required");
   }
   const current = getChannel(id);
-  if (!current) {
-    return err("not_found", `Channel row ${id} not found`);
-  }
-
-  const newAddress = typeof params.address === "string" ? params.address : current.address;
-  const grammarErr = validateAddressForChannel(current.channel, newAddress);
-  if (grammarErr) {
-    return err("invalid_address", grammarErr);
+  if (current) {
+    const newAddress = typeof params.address === "string" ? params.address : current.address;
+    const grammarErr = validateAddressForChannel(current.channel, newAddress);
+    if (grammarErr) {
+      return err("invalid_address", grammarErr);
+    }
   }
 
   const patch: Parameters<typeof updateChannel>[1] = {};
@@ -660,11 +671,11 @@ function doChannelUpdate(params: Record<string, unknown>, verifiedBy: string): T
   if (typeof params.address === "string") {
     patch.address = params.address;
   }
-  if (Array.isArray(params.urgencies)) {
-    patch.urgencies = (params.urgencies as unknown[]).filter((v): v is string => typeof v === "string");
+  if (typeof params.label === "string") {
+    patch.label = params.label;
   }
-  if (typeof params.priority === "number") {
-    patch.priority = params.priority;
+  if (params.label === null) {
+    patch.label = null;
   }
   if (typeof params.verified === "boolean") {
     patch.verified = params.verified;
@@ -684,7 +695,7 @@ function doChannelUpdate(params: Record<string, unknown>, verifiedBy: string): T
     }
     return ok({ channel: presentChannel(updated) });
   } catch (e) {
-    if (e instanceof ContactCardProtectedError) {
+    if (e instanceof ContactCardProtectedError || e instanceof SelfRegisteredChannelError) {
       return err(e.code, e.message);
     }
     if (e instanceof ContactChannelAddressInUseError) {
@@ -706,12 +717,38 @@ function doChannelDelete(params: Record<string, unknown>): ToolResult {
   try {
     removed = deleteChannel(id);
   } catch (e) {
-    if (e instanceof ContactCardProtectedError) {
+    if (e instanceof ContactCardProtectedError || e instanceof SelfRegisteredChannelError) {
       return err(e.code, e.message);
     }
     throw e;
   }
   return removed ? ok({ deletedId: id }) : err("not_found", `Channel row ${id} not found`);
+}
+
+function doChannelReorder(params: Record<string, unknown>): ToolResult {
+  const contactArg = optString(params.contactId) || optString(params.id);
+  if (!contactArg) {
+    return err("missing_field", "contactId is required");
+  }
+  if (!Array.isArray(params.orderedRowIds)) {
+    return err("missing_field", "orderedRowIds array is required");
+  }
+  const resolved = resolveContactArg(contactArg);
+  if (resolved.refusal !== null) {
+    return resolved.refusal;
+  }
+  try {
+    const channels = reorderChannels(resolved.id, params.orderedRowIds as string[]);
+    if (!channels) {
+      return err("not_found", `Contact ${resolved.id} not found`);
+    }
+    return ok({ contactId: resolved.id, channels });
+  } catch (e) {
+    if (e instanceof InvalidChannelReorderError) {
+      return err(e.code, e.message);
+    }
+    return err("db_error", (e as Error).message);
+  }
 }
 
 // ---------------------------------------------------------------------------

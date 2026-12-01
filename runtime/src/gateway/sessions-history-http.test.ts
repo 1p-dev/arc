@@ -1053,4 +1053,57 @@ describe("session history HTTP endpoints", () => {
       await harness.close();
     }
   });
+
+  test("redacts historical run_notice callback URLs over HTTP history while keeping legitimate webhooks intact", async () => {
+    const { storePath, sessionId } = await seedSession({ text: "starting checks" });
+    const transcriptPath = path.join(path.dirname(storePath), `${sessionId}.jsonl`);
+    const syntheticLegacyToken = "HttpLegacySynth0123456789"; // secret-scan-ok: synthetic fixture
+    const syntheticLegacyUrl = `https://arc.example.com/webhooks/${syntheticLegacyToken}`;
+    const syntheticRnToken = "rn_HttpRnSynth0123456789ab"; // secret-scan-ok: synthetic fixture
+    const syntheticRnUrl = `https://arc.example.com/webhooks/${syntheticRnToken}`;
+    const telephonyUrl = "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa";
+    const expiresAt = "2026-11-30T14:00:00.000Z";
+
+    await fs.appendFile(
+      transcriptPath,
+      [
+        JSON.stringify({
+          type: "message",
+          id: "m-rn-http",
+          message: {
+            role: "toolResult",
+            toolCallId: "c-rn-http",
+            toolName: "run_notice",
+            content: [{ type: "text", text: JSON.stringify({ status: "ok", url: syntheticLegacyUrl, expiresAt }) }],
+          },
+        }),
+        JSON.stringify({
+          type: "message",
+          id: "m-echo-http",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: `Notifying ${syntheticRnUrl} beside ${telephonyUrl}` }],
+          },
+        }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history`,
+        { headers: AUTH_HEADER },
+      );
+      expect(res.status).toBe(200);
+      const raw = await res.text();
+      expect(raw).not.toContain(syntheticLegacyToken);
+      expect(raw).not.toContain(syntheticRnToken);
+      expect(raw).toContain("[run_notice callback URL redacted]");
+      expect(raw).toContain("https://arc.example.com/webhooks/***");
+      expect(raw).toContain(telephonyUrl);
+    } finally {
+      await harness.close();
+    }
+  });
 });

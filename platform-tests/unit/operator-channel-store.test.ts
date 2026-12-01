@@ -5,11 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const canon = vi.hoisted(() => ({ statePath: vi.fn(), configHomePath: vi.fn() }));
 
-// The double follows the code: the store reaches the canon resolvers
-// directly now, not through the `player-one-paths` seam, and a mock of the seam
-// would be inert. importOriginal keeps the rest of the canon real. Every case
-// below except the path-resolution block passes its paths explicitly, so the
-// double is inert for them by design -- the block that uses it says so.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   playerOneStatePath: canon.statePath,
@@ -17,11 +12,48 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
 }));
 
 import {
+  migrateOperatorJsonToContactCard,
+  readLegacyOperatorJsonDocument,
+  readMigratedOperatorRouting,
   readOperatorChannelConfig,
   resolveOperatorChannelConfigPaths,
   writeOperatorChannelConfig,
   type OperatorChannelConfigPaths,
 } from "../../runtime/src/channels/operator/store.js";
+import { reorderChannels } from "../../runtime/src/flowdown/runtime/contacts.js";
+import { ensureOperatorCard, listOperatorCardChannelRows } from "../../runtime/src/flowdown/runtime/operator-card.js";
+import {
+  clearNotificationChannelsForTests,
+  createWebUiNotificationChannel,
+  registerNotificationChannel,
+  type NotificationChannel,
+} from "../../runtime/src/notifications/index.js";
+import {
+  closeOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
+
+function makeConfiguredStub(id: string, primaryKey: string): NotificationChannel {
+  return {
+    id,
+    declare: () => ({
+      id,
+      label: id,
+      addressing: {
+        kind: "configured",
+        fields: [{ key: primaryKey, label: primaryKey }],
+        multiple: true,
+      },
+      payload: { content: "full", markdown: true },
+      answering: { modes: ["text-reply"] },
+      canUpdate: false,
+      navigation: { openItem: false, openChat: false, openFreshChat: false },
+      testable: true,
+    }),
+    canDeliverNow: () => ({ ok: true }),
+    deliver: async () => ({ ok: true }),
+  };
+}
 
 let root: string;
 let paths: OperatorChannelConfigPaths;
@@ -32,9 +64,16 @@ beforeEach(() => {
     canonical: path.join(root, "state", "operator.json"),
     legacy: path.join(root, "home", ".1p", "operator.json"),
   };
+  setOrchestrationDbPathForTests(path.join(root, "orchestration.db"));
+  clearNotificationChannelsForTests();
+  registerNotificationChannel(makeConfiguredStub("telegram", "chat_id"));
+  registerNotificationChannel(makeConfiguredStub("slack", "user_id"));
 });
 
 afterEach(() => {
+  clearNotificationChannelsForTests();
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -43,53 +82,89 @@ function writeJson(file: string, value: unknown): void {
   fs.writeFileSync(file, `${JSON.stringify(value)}\n`, "utf8");
 }
 
-describe("operator channel config store", () => {
-  it("recovers a valid historical config into the resolved state path", () => {
-    const legacy = { channels: { telegram: [{ chat_id: "example" }] }, routing: {} };
+describe("operator channel config store (contact-card backed, N-05)", () => {
+  it("reads legacy operator.json strictly read-only, preferring canonical over historical and falling back on malformed JSON", () => {
+    const legacy = { channels: { telegram: [{ chat_id: "example" }] }, routing: { fyi: ["in-app"] } };
     writeJson(paths.legacy, legacy);
 
-    expect(readOperatorChannelConfig(paths)).toEqual(legacy);
-    expect(JSON.parse(fs.readFileSync(paths.canonical, "utf8"))).toEqual(legacy);
-    expect(fs.existsSync(paths.legacy)).toBe(true);
-  });
+    // Fallback to historical copy does NOT write canonical on disk.
+    expect(readLegacyOperatorJsonDocument(paths)).toEqual(legacy);
+    expect(fs.existsSync(paths.canonical)).toBe(false);
 
-  it("keeps a valid canonical config authoritative", () => {
-    const canonical = { channels: { canonical: [{ id: "one" }] }, routing: {} };
-    const legacy = { channels: { legacy: [{ id: "two" }] }, routing: {} };
-    writeJson(paths.canonical, canonical);
-    writeJson(paths.legacy, legacy);
-
-    expect(readOperatorChannelConfig(paths)).toEqual(canonical);
-    expect(JSON.parse(fs.readFileSync(paths.legacy, "utf8"))).toEqual(legacy);
-  });
-
-  it("falls back to the historical config when the canonical file is malformed", () => {
-    const legacy = { channels: {}, routing: { fyi: ["in-app"] } };
-    writeJson(paths.legacy, legacy);
+    // Malformed canonical falls back to historical without touching either file.
     fs.mkdirSync(path.dirname(paths.canonical), { recursive: true });
     fs.writeFileSync(paths.canonical, "{", "utf8");
-
-    expect(readOperatorChannelConfig(paths)).toEqual(legacy);
+    expect(readLegacyOperatorJsonDocument(paths)).toEqual(legacy);
     expect(fs.readFileSync(paths.canonical, "utf8")).toBe("{");
+
+    // Array canonical is rejected and falls back to historical.
+    writeJson(paths.canonical, []);
+    expect(readLegacyOperatorJsonDocument(paths)).toEqual(legacy);
+
+    // Valid canonical takes precedence over historical.
+    const canonical = { channels: { slack: [{ user_id: "u1" }] }, routing: {} };
+    writeJson(paths.canonical, canonical);
+    expect(readLegacyOperatorJsonDocument(paths)).toEqual(canonical);
   });
 
-  it("does not accept an array as an operator config document", () => {
-    const legacy = { channels: {}, routing: { fyi: ["in-app"] } };
+  it("migrates operator.json once onto the operator contact card and never reads or writes operator.json afterwards", () => {
+    const legacy = {
+      channels: { telegram: [{ chat_id: "12345", label: "personal" }] },
+      routing: { critical: ["telegram", "in-app"], normal: ["telegram"] },
+    };
     writeJson(paths.legacy, legacy);
-    writeJson(paths.canonical, []);
+    const rawBefore = fs.readFileSync(paths.legacy, "utf8");
 
     expect(readOperatorChannelConfig(paths)).toEqual(legacy);
-    expect(JSON.parse(fs.readFileSync(paths.canonical, "utf8"))).toEqual([]);
+    // Neither canonical nor legacy operator.json was created or modified.
+    expect(fs.existsSync(paths.canonical)).toBe(false);
+    expect(fs.readFileSync(paths.legacy, "utf8")).toBe(rawBefore);
+
+    // Second migration call is a no-op; mutating operator.json afterwards has no effect.
+    expect(migrateOperatorJsonToContactCard(paths).alreadyMigrated).toBe(true);
+    writeJson(paths.legacy, { channels: { slack: [{ user_id: "ignored" }] }, routing: { fyi: ["slack"] } });
+    expect(readOperatorChannelConfig(paths)).toEqual(legacy);
   });
 
-  it("writes canonical state and mirrors an existing historical file", async () => {
-    writeJson(paths.legacy, { channels: {}, routing: {} });
-    const next = { channels: { slack: [{ user_id: "example" }] }, routing: {} };
+  it("writes channel targets and routing to the operator contact card without touching operator.json, preserving row ids and self-registered markers", async () => {
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => false,
+        emitAlert: () => {},
+      }),
+    );
 
+    const legacyBefore = { channels: { telegram: [{ chat_id: "1" }] }, routing: {} };
+    writeJson(paths.legacy, legacyBefore);
+    const rawLegacyBefore = fs.readFileSync(paths.legacy, "utf8");
+
+    // Trigger migration, then reorder to persist a self-registered marker for in-app.
+    readOperatorChannelConfig(paths);
+    const card = ensureOperatorCard();
+    const initialRows = listOperatorCardChannelRows();
+    const tgRowId = initialRows.find((r) => r.channel === "telegram")!.id;
+    reorderChannels(card.id, ["self:in-app", tgRowId]);
+
+    // Write updated config via writeOperatorChannelConfig: keep telegram unchanged, add slack.
+    const next = {
+      channels: {
+        telegram: [{ chat_id: "1" }],
+        slack: [{ user_id: "u-9", label: "work" }],
+      },
+      routing: { critical: ["telegram", "slack"] },
+    };
     await writeOperatorChannelConfig(next, paths);
 
-    expect(JSON.parse(fs.readFileSync(paths.canonical, "utf8"))).toEqual(next);
-    expect(JSON.parse(fs.readFileSync(paths.legacy, "utf8"))).toEqual(next);
+    // operator.json stays untouched on disk for rollback safety.
+    expect(fs.existsSync(paths.canonical)).toBe(false);
+    expect(fs.readFileSync(paths.legacy, "utf8")).toBe(rawLegacyBefore);
+
+    // Read-back matches what was written, existing telegram row id is preserved, and self-registered marker survived.
+    expect(readOperatorChannelConfig(paths)).toEqual(next);
+    expect(readMigratedOperatorRouting(paths)).toEqual(next.routing);
+    const afterRows = listOperatorCardChannelRows();
+    expect(afterRows.find((r) => r.channel === "telegram")?.id).toBe(tgRowId);
+    expect(afterRows.some((r) => r.channel === "in-app" && r.selfRegistered)).toBe(true);
   });
 });
 
@@ -106,7 +181,7 @@ describe("operator channel config paths (D2)", () => {
     expect(canon.configHomePath).toHaveBeenCalledWith("operator.json");
   });
 
-  it("reads and writes through those resolvers when the caller passes no paths", async () => {
+  it("writes to the operator contact card through default resolvers without creating operator.json on disk", async () => {
     const canonical = path.join(root, "resolved-state", "operator.json");
     const legacy = path.join(root, "resolved-home", "operator.json");
     canon.statePath.mockReturnValue(canonical);
@@ -114,31 +189,10 @@ describe("operator channel config paths (D2)", () => {
 
     await writeOperatorChannelConfig({ channels: { telegram: [{ chat_id: "1" }] }, routing: {} });
 
-    expect(fs.existsSync(canonical)).toBe(true);
+    expect(fs.existsSync(canonical)).toBe(false);
+    expect(fs.existsSync(legacy)).toBe(false);
     expect(readOperatorChannelConfig()).toEqual({
       channels: { telegram: [{ chat_id: "1" }] },
-      routing: {},
-    });
-    // The legacy copy is only mirrored when it already exists.
-    expect(fs.existsSync(legacy)).toBe(false);
-  });
-});
-
-describe("the historical mirror is written only when it already exists (D4)", () => {
-  it("skips a legacy file that is not there, and mirrors one that is", async () => {
-    await writeOperatorChannelConfig({ channels: {}, routing: {} }, paths);
-    expect(fs.existsSync(paths.canonical)).toBe(true);
-    expect(fs.existsSync(paths.legacy)).toBe(false);
-
-    // Control: with the legacy file present, the same write DOES mirror -- so
-    // the absence above is the existsSync guard and not a broken fixture.
-    writeJson(paths.legacy, { channels: {}, routing: {} });
-    await writeOperatorChannelConfig(
-      { channels: { slack: [{ user_id: "u" }] }, routing: {} },
-      paths,
-    );
-    expect(JSON.parse(fs.readFileSync(paths.legacy, "utf8"))).toEqual({
-      channels: { slack: [{ user_id: "u" }] },
       routing: {},
     });
   });

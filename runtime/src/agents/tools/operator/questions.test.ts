@@ -8,6 +8,15 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
 } from "../../../channels/operator/registry.js";
+import { addChannel } from "../../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../../flowdown/runtime/operator-card.js";
+import {
+  clearNotificationChannelsForTests,
+  createContactMode,
+  createWebUiNotificationChannel,
+  registerNotificationChannel,
+  switchContactMode,
+} from "../../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import { createQuestionsTool } from "./questions.js";
 
@@ -23,14 +32,58 @@ const OTHER_CHAT = "agent:main:aa:chat-2";
 
 let sends: string[];
 
+let workModeId = "";
+let currentModeId = "";
+
+function setMode(which: "work-test" | "current-test"): void {
+  switchContactMode({ modeId: which === "work-test" ? workModeId : currentModeId });
+}
+
+function seedOperatorModes(active: "work-test" | "current-test" = "work-test"): void {
+  const card = ensureOperatorCard();
+  addChannel({
+    contactId: card.id,
+    channel: "telegram",
+    address: "c-1",
+    verified: true,
+    verifiedBy: "operator",
+  });
+  workModeId = createContactMode({
+    contactId: card.id,
+    name: "Work Test",
+    routing: {
+      urgent: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      normal: { channels: ["in-app", "telegram"], strategy: "one-after-another", stepWaitMs: 10 * 60_000 },
+      low: { channels: ["in-app"], strategy: "all-at-once" },
+    },
+  }).mode.id;
+  currentModeId = createContactMode({
+    contactId: card.id,
+    name: "Current Test",
+    routing: {
+      urgent: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      normal: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      low: { channels: ["in-app"], strategy: "all-at-once" },
+    },
+  }).mode.id;
+  setMode(active);
+}
+
 beforeEach(() => {
   // A frozen clock, so a reminder's time can be compared with the time it was asked.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse("2026-11-26T10:00:00.000Z"));
   setOrchestrationDbPathForTests(":memory:");
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
   sends = [];
-  setOperatorConfigReader(() => ({ channels: { telegram: [{ chat_id: "c-1" }] }, routing: { normal: ["telegram"] } }));
+  registerNotificationChannel(
+    createWebUiNotificationChannel({
+      hasConnectedBrowser: () => true,
+      emitAlert: () => undefined,
+    }),
+  );
+  seedOperatorModes("work-test");
   setOperatorOutboundSender(async ({ channel }) => {
     sends.push(channel);
     return { ok: true, messageId: `m-${sends.length}`, conversationId: "c-1" };
@@ -44,6 +97,7 @@ afterEach(() => {
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
 });
 
 /** What the tool answers with, for the fields these tests read. */
@@ -85,8 +139,11 @@ describe("the questions tool's contract", () => {
       "answered_here",
       "remind",
     ]);
-    expect(tool.parameters.properties.urgency.enum).toEqual(["quiet", "normal", "urgent"]);
-    expect(tool.parameters.properties.reason.enum).toEqual(["answered_in_chat", "out_of_date"]);
+    expect(tool.parameters.properties.urgency.enum).toEqual(["urgent", "normal", "low", "critical", "quiet", "fyi"]);
+    expect(tool.parameters.properties.reason).toEqual({
+      type: "string",
+      description: expect.stringContaining("answered_in_chat"),
+    });
   });
 
   it("offers no way to switch a reminder off or to name the channels", () => {
@@ -112,15 +169,14 @@ describe("the questions tool's contract", () => {
 });
 
 describe("the questions tool, action by action", () => {
-  it("ask: quiet goes to Now only, and says when it will be pushed and what to do next", async () => {
+  it("ask: in one-after-another mode goes to Now first, sets remindAt from mode stepWaitMs, and aliases legacy quiet to normal", async () => {
     const answer = await call(createQuestionsTool("main", CHAT), {
       action: "ask",
       question: "Ship it?",
       context: "I recommend yes",
       urgency: "quiet",
-      remindAfterMinutes: 5,
     });
-    expect(answer).toMatchObject({ ok: true, urgency: "quiet", reachedChannels: [] });
+    expect(answer).toMatchObject({ ok: true, urgency: "normal", reachedChannels: [] });
     expect(answer.hint).toContain("arrives in this chat");
     expect(sends).toEqual([]);
     const request = getOperatorRequest(answer.requestId);
@@ -128,29 +184,79 @@ describe("the questions tool, action by action", () => {
       context: "I recommend yes",
       source: { kind: "agent", agentId: "main", sessionKey: CHAT },
     });
-    expect(Date.parse(answer.remindAt) - Date.parse(request?.createdAt ?? "")).toBe(5 * 60_000);
+    expect(Date.parse(answer.remindAt) - Date.parse(request?.createdAt ?? "")).toBe(10 * 60_000);
   });
 
-  it("ask: returns at once for a normal question, which goes to the channels, and for an urgent one", async () => {
+  it("ask: in all-at-once mode routes normal (and legacy quiet alias) directly to channels, and urgent with reason", async () => {
+    setMode("current-test");
     const tool = createQuestionsTool("main", CHAT);
     expect(await call(tool, { action: "ask", question: "Ship it?" })).toMatchObject({
       ok: true,
       urgency: "normal",
       reachedChannels: ["telegram"],
     });
-    expect(await call(tool, { action: "ask", question: "Disk is full", urgency: "urgent" })).toMatchObject({
+    expect(await call(tool, { action: "ask", question: "Legacy quiet?", urgency: "quiet" })).toMatchObject({
+      ok: true,
+      urgency: "normal",
+      reachedChannels: ["telegram"],
+    });
+    expect(
+      await call(tool, {
+        action: "ask",
+        question: "Disk is full",
+        urgency: "urgent",
+        reason: "Root disk is at 99% and backups will fail.",
+      }),
+    ).toMatchObject({
       ok: true,
       urgency: "urgent",
+      reason: "Root disk is at 99% and backups will fail.",
     });
   });
 
-  it("ask: a refusal says what to do, in a message", async () => {
-    const answer = await call(createQuestionsTool("main", CHAT), {
+  it("ask: requires a one-line reason at urgent with a helpful missing-field message", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const missing = await call(tool, { action: "ask", question: "Disk is full", urgency: "urgent" });
+    expect(missing).toMatchObject({ ok: false, error: "urgent_reason_required" });
+    expect(missing.message).toContain("reason");
+
+    const legacyMissing = await call(tool, { action: "ask", question: "Disk is full", urgency: "critical" });
+    expect(legacyMissing).toMatchObject({ ok: false, error: "urgent_reason_required" });
+
+    const tooLong = await call(tool, {
+      action: "ask",
+      question: "Disk is full",
+      urgency: "urgent",
+      reason: "x".repeat(201),
+    });
+    expect(tooLong).toMatchObject({ ok: false, error: "urgent_reason_too_long" });
+  });
+
+  it("ask: accepts legacy level aliases and refuses an unknown urgency with a helpful message", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    expect(
+      await call(tool, {
+        action: "ask",
+        question: "Ship it?",
+        urgency: "critical",
+        reason: "Release cutoff is now.",
+      }),
+    ).toMatchObject({ ok: true, urgency: "urgent", reason: "Release cutoff is now." });
+    expect(await call(tool, { action: "ask", question: "FYI check?", urgency: "fyi" })).toMatchObject({
+      ok: true,
+      urgency: "low",
+    });
+
+    const answer = await call(tool, {
       action: "ask",
       question: "Ship it?",
-      urgency: "critical",
+      urgency: "whenever",
     });
-    expect(answer).toMatchObject({ ok: false, error: "bad_urgency", message: "urgency is quiet, normal or urgent." });
+    expect(answer).toMatchObject({
+      ok: false,
+      error: "bad_urgency",
+      message: "urgency is urgent, normal or low (legacy aliases critical, quiet and fyi are also accepted).",
+    });
   });
 
   it("list, update, withdraw: a chat sees and changes only its own", async () => {
@@ -164,7 +270,7 @@ describe("the questions tool, action by action", () => {
       expect.objectContaining({
         requestId: asked.requestId,
         question: "Ship it?",
-        urgency: "quiet",
+        urgency: "normal",
         sentToChannels: false,
       }),
     ]);
@@ -193,14 +299,15 @@ describe("the questions tool, action by action", () => {
     expect((await call(mine, { action: "list" })).questions).toEqual([]);
   });
 
-  it("withdraw: takes the reason it knows and falls back to out of date for one it does not", async () => {
+  it("withdraw: takes the reason it knows and refuses an unknown withdraw reason (N-08 P3-6)", async () => {
     const tool = createQuestionsTool("main", CHAT);
     const first = await call(tool, { action: "ask", question: "One?", urgency: "quiet" });
     const second = await call(tool, { action: "ask", question: "Two?", urgency: "quiet" });
     await call(tool, { action: "withdraw", requestId: first.requestId, reason: "answered_in_chat" });
-    await call(tool, { action: "withdraw", requestId: second.requestId, reason: "because" });
+    const bad = await call(tool, { action: "withdraw", requestId: second.requestId, reason: "because" });
+    expect(bad).toMatchObject({ ok: false, error: "bad_withdraw_reason" });
     expect(getOperatorRequest(first.requestId)?.cancelReason).toContain("answered it in the chat");
-    expect(getOperatorRequest(second.requestId)?.cancelReason).toContain("out of date");
+    expect(getOperatorRequest(second.requestId)?.status).toBe("pending");
   });
 
   it("replace: the new question is on Now and the old one is off", async () => {
@@ -244,17 +351,18 @@ describe("the questions tool, action by action", () => {
     });
   });
 
-  it("remind: moves a quiet question's push, and says plainly when there is none to move", async () => {
+  it("remind: moves a waiting escalation push, and says plainly when an all-at-once question has none to move", async () => {
     const tool = createQuestionsTool("main", CHAT);
-    const quiet = await call(tool, { action: "ask", question: "Ship it?", urgency: "quiet" });
-    const moved = await call(tool, { action: "remind", requestId: quiet.requestId, remindAfterMinutes: 30 });
+    const waiting = await call(tool, { action: "ask", question: "Ship it?" });
+    const moved = await call(tool, { action: "remind", requestId: waiting.requestId, remindAfterMinutes: 30 });
     expect(moved).toMatchObject({ ok: true });
-    expect(Date.parse(moved.remindAt) - Date.parse(getOperatorRequest(quiet.requestId)?.createdAt ?? "")).toBe(
+    expect(Date.parse(moved.remindAt) - Date.parse(getOperatorRequest(waiting.requestId)?.createdAt ?? "")).toBe(
       30 * 60_000,
     );
 
-    const normal = await call(tool, { action: "ask", question: "Deploy?" });
-    const none = await call(tool, { action: "remind", requestId: normal.requestId, remindAfterMinutes: 30 });
+    setMode("current-test");
+    const immediate = await call(tool, { action: "ask", question: "Deploy?" });
+    const none = await call(tool, { action: "remind", requestId: immediate.requestId, remindAfterMinutes: 30 });
     expect(none).toMatchObject({ ok: false, error: "no_reminder_waiting" });
     expect(none.message).toContain("no reminder waiting");
   });

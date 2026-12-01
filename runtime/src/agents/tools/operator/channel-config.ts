@@ -2,15 +2,17 @@
  * Tool: operator_channel_config
  *
  * Lets an agent configure how the operator wants to be reached: which channels
- * (Telegram, Slack, etc.) and per-urgency routing. Reads and writes
- * `operator.json` in the resolved state directory, through the store beside
- * the registry -- NOT a section of `1p.json`, whose root schema is
- * strict and crash-loops the runtime on an unknown key.
+ * (Telegram, Slack, etc.) and per-urgency routing. Reads and writes the
+ * operator's primary contact card (`contact_channels` +
+ * `operator_channel_routing` in `orchestration.db`) through the store beside
+ * the registry (`channels/operator/store.ts`) -- NOT a section of `1p.json`,
+ * whose root schema is strict and crash-loops the runtime on an unknown key,
+ * and never touching `operator.json` after the one-time migration.
  *
  * Operations:
  *   - get: return current operator config
- *   - set: merge channel targets and/or routing into the operator section
- *   - clear: remove a channel
+ *   - set: merge operator-owned channel targets and/or routing
+ *   - clear: remove operator-owned targets and routing for a channel
  *   - test: send a fixed test message on one channel, to check the channel
  *     is configured and delivering. It carries no text of the caller's and is
  *     not a way to message the operator: that is operator_notify or
@@ -30,6 +32,11 @@ import {
   type OperatorChannelTarget,
 } from "../../../channels/operator/registry.js";
 import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../../channels/operator/store.js";
+import {
+  canonicalizeOperatorRouting,
+  mergeOperatorRouting,
+  readNotificationChannelDeclaration,
+} from "../../../notifications/index.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 
 const OperatorChannelConfigInput = {
@@ -51,11 +58,13 @@ const OperatorChannelConfigInput = {
     routing: {
       type: "object",
       description:
-        "For action=set. Per-urgency routing arrays, e.g. { default: ['telegram','in-app'], critical: ['telegram','slack','in-app'] }.",
+        "For action=set. Per-level routing arrays, e.g. { default: ['telegram','in-app'], urgent: ['telegram','slack','in-app'], low: ['in-app'] } (legacy keys critical and fyi are also accepted).",
       properties: {
         default: { type: "array", items: { type: "string" } },
+        urgent: { type: "array", items: { type: "string" } },
         critical: { type: "array", items: { type: "string" } },
         normal: { type: "array", items: { type: "string" } },
+        low: { type: "array", items: { type: "string" } },
         fyi: { type: "array", items: { type: "string" } },
       },
     },
@@ -85,7 +94,7 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
     name: "operator_channel_config",
     label: "Configure Operator Channels",
     description:
-      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and per-urgency routing (which channels get critical alerts vs normal vs fyi). A channel can have multiple targets (e.g. two Telegram chats). In-app is always included as a mirror. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
+      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and Current-mode routing per level (urgent, normal, low; legacy aliases critical/fyi are still accepted). A channel can have multiple targets (e.g. two Telegram chats). The inbox always records every item; the active mode picks which channels (including the in-app bell) deliver it. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
     parameters: OperatorChannelConfigInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as "get" | "set" | "clear" | "test";
@@ -116,7 +125,7 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
             }
           }
 
-          const newRouting = { ...config.routing, ...incomingRouting };
+          const newRouting = mergeOperatorRouting(config.routing, incomingRouting);
           const next: ConfigShape = { channels: merged, routing: newRouting };
           await writeConfig(next);
           return ok({ ...next, message: "Operator channel config updated." });
@@ -130,10 +139,8 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
           const newChannels = { ...config.channels };
           delete newChannels[channelId];
           const newRouting: Record<string, string[]> = {};
-          for (const [k, v] of Object.entries(config.routing)) {
-            if (Array.isArray(v)) {
-              newRouting[k] = v.filter((c) => c !== channelId);
-            }
+          for (const [k, v] of Object.entries(canonicalizeOperatorRouting(config.routing))) {
+            newRouting[k] = v.filter((c) => c !== channelId);
           }
           const next: ConfigShape = { channels: newChannels, routing: newRouting };
           await writeConfig(next);
@@ -145,17 +152,23 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
           if (!channelId) {
             return err("missing_param", "channel is required for action=test");
           }
+          const declaration = readNotificationChannelDeclaration(channelId);
+          if (declaration && !declaration.testable) {
+            return err("not_testable", `Channel '${channelId}' does not support test notifications.`);
+          }
+          const selfRegistered = declaration?.addressing.kind === "self-registered";
           const targets = config.channels[channelId];
-          if (channelId !== "in-app" && (!targets || targets.length === 0)) {
+          if (channelId !== "in-app" && !selfRegistered && (!targets || targets.length === 0)) {
             return err("not_configured", `No targets configured for channel '${channelId}'. Use action=set first.`);
           }
           const ts = new Date().toISOString();
           const { requestId, notifiedChannels, failedChannels } = await askOperator({
             question: `Test notification from operator_channel_config at ${ts}`,
             source: { kind: "agent", agentId: agentId ?? "unknown", ...(sessionKey ? { sessionKey } : {}) },
-            urgency: "fyi",
+            urgency: "low",
             channels: [channelId],
             expectReply: false,
+            kind: "test",
           });
           // Test sends are not real questions -- close immediately.
           await cancelOperatorRequest({ requestId, reason: "test_send" });

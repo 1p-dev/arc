@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   getCompactionReport,
@@ -12,7 +12,9 @@ import {
   parseCompactionReportEntry,
   repairSessionReports,
   resetCompactionReportsStoreForTest,
+  REPORT_SWEEP_LAP_REST_MS_FOR_TESTS,
   REPORT_SWEEP_PAGE_ROWS_FOR_TESTS,
+  runSessionCompactionReportPruneSliceForTests,
   runSessionCompactionReportRepairSliceForTests,
   upsertCompactionReport,
   upsertCompactionReportFromEntry,
@@ -132,6 +134,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   resetCompactionReportsStoreForTest();
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
@@ -570,9 +573,142 @@ describe("compaction reports store", () => {
     expect(readCursor()).toBe("");
 
     // A session that still needs repair inside a page is found before the page
-    // is skipped, so paging never hides work.
+    // is skipped, so paging never hides work: the next lap finds it.
     db.prepare("UPDATE session_locator_state SET reportState = 'unindexed' WHERE sessionKey = ?").run(keys[10]);
     fs.writeFileSync(path.join(tempDir, "page-10.jsonl"), "");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + REPORT_SWEEP_LAP_REST_MS_FOR_TESTS + 1);
     expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({ status: "ready", sessionKey: keys[10] });
+  });
+
+  it("rests after a finished lap instead of starting the next one at once", () => {
+    // Before this, the pick after a lap ended started a new lap from the first
+    // page, and every page counted as work for the background loop, so on a
+    // converged install it never left its 1 s cadence (mai: 10k sessions, a
+    // page read every second for ever).
+    const db = getPlayerOneDb();
+    const now = "2026-08-02T10:00:00.000Z";
+    const total = REPORT_SWEEP_PAGE_ROWS_FOR_TESTS + 1;
+    for (let i = 0; i < total; i += 1) {
+      const key = `agent:main:rest-${String(i).padStart(4, "0")}`;
+      db.prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, lastTextAt, createdAt, updatedAt)
+         VALUES (?, ?, 'main', ?, ?, ?)`,
+      ).run(key, `rest-session-${i}`, now, now, now);
+      db.prepare(
+        `INSERT INTO chat_history_index (sessionId, transcriptPath, schemaVersion, fileSize, mtimeMs, updatedAt)
+         VALUES (?, ?, 7, 0, 0, ?)`,
+      ).run(`rest-session-${i}`, path.join(tempDir, `rest-${i}.jsonl`), now);
+      db.prepare(
+        `INSERT INTO session_locator_state (sessionKey, reportState, reportUpdatedAt) VALUES (?, 'ready', ?)`,
+      ).run(key, now);
+    }
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
+
+    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({ status: "scanned" });
+    expect(runSessionCompactionReportRepairSliceForTests()).toEqual({ status: "idle" });
+    // Resting: the next picks read no page, so the lap does not restart.
+    expect(runSessionCompactionReportRepairSliceForTests()).toEqual({ status: "idle" });
+    vi.setSystemTime(Date.now() + REPORT_SWEEP_LAP_REST_MS_FOR_TESTS - 1_000);
+    expect(runSessionCompactionReportRepairSliceForTests()).toEqual({ status: "idle" });
+    // The rest over, the next lap starts from the first page.
+    vi.setSystemTime(Date.now() + 2_000);
+    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({ status: "scanned" });
+  });
+
+  it("ends the rest early when a prune hands a surviving chat back to the sweep", () => {
+    const db = getPlayerOneDb();
+    const now = "2026-08-02T10:00:00.000Z";
+    const key = "agent:main:returned";
+    db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, lastTextAt, createdAt, updatedAt)
+       VALUES (?, 'returned-session', 'main', ?, ?, ?)`,
+    ).run(key, now, now, now);
+    const transcriptPath = path.join(tempDir, "returned.jsonl");
+    fs.writeFileSync(transcriptPath, "");
+    db.prepare(
+      `INSERT INTO chat_history_index (sessionId, transcriptPath, schemaVersion, fileSize, mtimeMs, updatedAt)
+       VALUES ('returned-session', ?, 7, 0, 0, ?)`,
+    ).run(transcriptPath, now);
+    db.prepare(
+      `INSERT INTO session_locator_state (sessionKey, reportState, reportUpdatedAt) VALUES (?, 'ready', ?)`,
+    ).run(key, now);
+    // One lap over a converged install, and the sweep rests.
+    expect(runSessionCompactionReportRepairSliceForTests()).toEqual({ status: "idle" });
+    expect(runSessionCompactionReportRepairSliceForTests()).toEqual({ status: "idle" });
+
+    // A permanent deletion seeded a prune, but the chat survived it.
+    db.prepare(
+      `UPDATE session_locator_state SET reportState = 'pruning', reportPruneThroughRowId = 0 WHERE sessionKey = ?`,
+    ).run(key);
+    expect(runSessionCompactionReportPruneSliceForTests()).toMatchObject({ status: "pruned", sessionKey: key });
+
+    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({ status: "ready", sessionKey: key });
+  });
+
+  it("redacts run_notice callback URLs before writing rows to compaction_reports (direct, write-through, and repair)", () => {
+    const db = getPlayerOneDb();
+    const syntheticSlug = "rn_SqlReportSynth0123456789"; // secret-scan-ok: synthetic fixture
+    const syntheticUrl = `https://arc.example.com/webhooks/${syntheticSlug}`;
+    const telephonyUrl = "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa";
+    const rawReport = `Waiting on ${syntheticUrl} with RUN_ON_NOTIFY_URL=${syntheticUrl} beside ${telephonyUrl}`;
+    const expectedReport = `Waiting on https://arc.example.com/webhooks/*** with RUN_ON_NOTIFY_URL=*** beside ${telephonyUrl}`;
+
+    const readRawSqlReport = (sessionKey: string, operationId: string): string | undefined =>
+      (
+        db
+          .prepare("SELECT report FROM compaction_reports WHERE sessionKey = ? AND operationId = ?")
+          .get(sessionKey, operationId) as { report?: string } | undefined
+      )?.report;
+
+    // 1. Direct upsertCompactionReport
+    upsertCompactionReport(
+      reportRecord({
+        sessionKey: SESSION_KEY,
+        operationId: "op-direct-redact",
+        report: rawReport,
+      }),
+    );
+    const directRow = readRawSqlReport(SESSION_KEY, "op-direct-redact");
+    expect(directRow).toBe(expectedReport);
+    expect(directRow).not.toContain(syntheticSlug);
+
+    // 2. Write-through from a native compaction entry
+    expect(
+      upsertCompactionReportFromEntry(
+        SESSION_KEY,
+        nativeCompactionEntry({
+          id: "compaction-wt-redact",
+          operationId: "op-wt-redact",
+          summary: rawReport,
+          coveredRange: { firstEntryId: "e1", lastEntryId: "e2", fromTs: 1_000, toTs: 2_000 },
+        }),
+      ),
+    ).toBe(true);
+    const wtRow = readRawSqlReport(SESSION_KEY, "op-wt-redact");
+    expect(wtRow).toBe(expectedReport);
+    expect(wtRow).not.toContain(syntheticSlug);
+
+    // 3. Repair rebuild from a historical .jsonl transcript holding an unredacted summary
+    const repairSessionKey = "agent:main:reports-repair-redact";
+    const { transcriptPath, ranges } = buildTranscriptFixture([
+      nativeCompactionEntry({
+        id: "compaction-repair-redact",
+        operationId: "op-repair-redact",
+        summary: rawReport,
+        coveredRange: { firstEntryId: "e1", lastEntryId: "e2", fromTs: 1_000, toTs: 2_000 },
+      }),
+    ]);
+    seedOffsetsIndex({
+      sessionKey: repairSessionKey,
+      sessionId: "session-repair-redact",
+      transcriptPath,
+      ranges,
+    });
+    repairSessionReports(repairSessionKey, transcriptPath);
+    const repairedRow = readRawSqlReport(repairSessionKey, "op-repair-redact");
+    expect(repairedRow).toBe(expectedReport);
+    expect(repairedRow).not.toContain(syntheticSlug);
   });
 });

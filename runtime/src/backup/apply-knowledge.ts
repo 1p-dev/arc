@@ -210,6 +210,58 @@ function withoutProtectedAgentCards(
   return { contacts, channels, ...(keptCard?.contactId ? { keptCardId: keptCard.contactId } : {}), keptChannelIds };
 }
 
+type TableColumnInfo = {
+  readonly name: string;
+  readonly dflt_value: string | null;
+};
+
+function readContactsTableColumns(db: ReturnType<typeof getDb>): readonly TableColumnInfo[] {
+  const rows = db.prepare("PRAGMA table_info(contacts)").all() as Array<{
+    name?: unknown;
+    dflt_value?: unknown;
+  }>;
+  return rows.map((row) => ({
+    name: textFromUnknown(row.name),
+    dflt_value: row.dflt_value === null || row.dflt_value === undefined ? null : textFromUnknown(row.dflt_value),
+  }));
+}
+
+function quoteColumnName(name: string): string {
+  return name === "order" ? `"order"` : name;
+}
+
+/**
+ * Upsert a contact row in place without firing `ON DELETE CASCADE` on child tables
+ * (`contact_modes`, `contact_active_modes`), while still matching `INSERT OR REPLACE`
+ * semantics for older backups: every column declared on `contacts` that is absent
+ * from the bundle row is explicitly reset to its declared default (or `NULL`).
+ */
+function upsertContactRowPreservingChildren(
+  db: ReturnType<typeof getDb>,
+  row: Record<string, unknown>,
+  tableColumns: readonly TableColumnInfo[],
+): void {
+  const keys = Object.keys(row);
+  if (keys.length === 0) {
+    return;
+  }
+  const keySet = new Set(keys);
+  const quoted = keys.map(quoteColumnName);
+  const placeholders = keys.map(() => "?").join(", ");
+  const updates = tableColumns
+    .filter((col) => col.name !== "id")
+    .map((col) => {
+      const q = quoteColumnName(col.name);
+      return keySet.has(col.name) ? `${q} = excluded.${q}` : `${q} = ${col.dflt_value ?? "NULL"}`;
+    });
+  const values = keys.map((k) => row[k]);
+  db.prepare(
+    `INSERT INTO contacts (${quoted.join(", ")})
+     VALUES (${placeholders})
+     ON CONFLICT(id) DO UPDATE SET ${updates.join(", ")}`,
+  ).run(...sqlParams(...values));
+}
+
 export const contactListApplier: EntityApplier = {
   type: "contactList",
   exists(id) {
@@ -267,25 +319,74 @@ export const contactListApplier: EntityApplier = {
       carried: bundle.pictures,
       targetIdOf: (sourceId) => contactIdMap.get(sourceId) ?? sourceId,
     });
+    const priorPrimaryOperator =
+      targetId === "list_main"
+        ? (db
+            .prepare(
+              "SELECT id FROM contacts WHERE listId = 'list_main' AND kind = 'operator' AND isPrimary = 1 LIMIT 1",
+            )
+            .get() as { id: string } | undefined)
+        : undefined;
     db.prepare("DELETE FROM contact_channels WHERE listId = ? AND contactId != ?").run(
       ...sqlParams(targetId, keptCardId ?? ""),
     );
-    db.prepare("DELETE FROM contacts WHERE listId = ? AND id != ?").run(...sqlParams(targetId, keptCardId ?? ""));
+    // Keep contact rows whose id stays in this list (including the operator card) so
+    // updating them in place via ON CONFLICT(id) DO UPDATE never fires ON DELETE CASCADE
+    // on instance-owned child tables such as contact_modes / contact_active_modes (P3-1).
+    const incomingContactIds = [...new Set(contactIdMap.values())];
+    const survivingContactIds = [...new Set([...incomingContactIds, ...(keptCardId ? [keptCardId] : [])])];
+    if (survivingContactIds.length === 0) {
+      db.prepare("DELETE FROM contacts WHERE listId = ?").run(...sqlParams(targetId));
+    } else {
+      const keepPlaceholders = survivingContactIds.map(() => "?").join(", ");
+      db.prepare(`DELETE FROM contacts WHERE listId = ? AND id NOT IN (${keepPlaceholders})`).run(
+        ...sqlParams(targetId, ...survivingContactIds),
+      );
+    }
+    const updatableIds = incomingContactIds.filter((id) => id !== keptCardId);
+    if (updatableIds.length > 0) {
+      const updatePlaceholders = updatableIds.map(() => "?").join(", ");
+      // Clear unique columns on surviving rows via UPDATE (no cascade) so in-place upserts
+      // cannot collide on (listId, kind) WHERE isPrimary = 1 or on contact handles.
+      db.prepare(
+        `UPDATE contacts SET isPrimary = 0, handle = NULL WHERE listId = ? AND id IN (${updatePlaceholders})`,
+      ).run(...sqlParams(targetId, ...updatableIds));
+    }
     upsertRow("contact_lists", { ...bundle.list, id: targetId });
+    const contactColumns = readContactsTableColumns(db);
     for (const contact of contacts) {
       const sourceId = textFromUnknown(contact.id ?? "");
-      upsertRow("contacts", {
-        ...contact,
-        id: contactIdMap.get(sourceId) ?? sourceId,
-        listId: targetId,
-        handle: adoptRestoredContactHandle(contact.handle),
-        // A merged contact lives in its target's list, so its pointer names a
-        // contact of this same bundle and follows that contact's new id.
-        ...(typeof contact.mergedInto === "string"
-          ? { mergedInto: contactIdMap.get(contact.mergedInto) ?? contact.mergedInto }
-          : {}),
-        ...avatars.get(sourceId),
-      });
+      upsertContactRowPreservingChildren(
+        db,
+        {
+          ...contact,
+          id: contactIdMap.get(sourceId) ?? sourceId,
+          listId: targetId,
+          handle: adoptRestoredContactHandle(contact.handle),
+          // A merged contact lives in its target's list, so its pointer names a
+          // contact of this same bundle and follows that contact's new id.
+          ...(typeof contact.mergedInto === "string"
+            ? { mergedInto: contactIdMap.get(contact.mergedInto) ?? contact.mergedInto }
+            : {}),
+          ...avatars.get(sourceId),
+        },
+        contactColumns,
+      );
+    }
+    if (priorPrimaryOperator) {
+      const restoredPrimaryOperator = db
+        .prepare("SELECT id FROM contacts WHERE listId = 'list_main' AND kind = 'operator' AND isPrimary = 1 LIMIT 1")
+        .get() as { id: string } | undefined;
+      if (restoredPrimaryOperator && restoredPrimaryOperator.id !== priorPrimaryOperator.id) {
+        const existingForRestored = db
+          .prepare("SELECT 1 FROM operator_channel_routing WHERE contactId = ? LIMIT 1")
+          .get(...sqlParams(restoredPrimaryOperator.id));
+        if (!existingForRestored) {
+          db.prepare("UPDATE operator_channel_routing SET contactId = ? WHERE contactId = ?").run(
+            ...sqlParams(restoredPrimaryOperator.id, priorPrimaryOperator.id),
+          );
+        }
+      }
     }
     for (const channel of channels) {
       const sourceId = textFromUnknown(channel.id ?? "");

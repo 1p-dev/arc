@@ -22,6 +22,7 @@ const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"
 
 const CASES = [
   ["player-one-active", "player-one", /Player One/],
+  ["player-one-two-keys", "player-one-two-keys", /Work key/],
   ["player-one-blocked", "player-one-blocked", /Player One/],
   ["player-one-no-plan", "player-one-no-plan", /Player One/],
 ];

@@ -5,11 +5,11 @@ import {
   resolveTelegramInlineButtonsScope,
   resolveTelegramReactionLevel,
 } from "../../../../extensions/telegram/api.js";
+import { createRemoteSpeakerResolver } from "../../../a2a/conversation/speaker-label.js";
 // The runtime's own prompt hooks register onto the hook runner from here (plugin-migration
 // chunk 22): this is the module that asks the runner for `before_prompt_build`, and no
 // plugin-sdk seam reaches it, so the builder's cone stays out of every plugin's graph.
 import "../../prompt/register-core-hooks.js";
-import { createRemoteSpeakerResolver } from "../../../a2a/conversation/speaker-label.js";
 import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
 import { LEGACY_CUSTOM_TYPES } from "../../../canon/legacy-names.js";
 import { consultDispatchFault } from "../../../canon/provider-result.js";
@@ -196,6 +196,11 @@ import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
 import { withoutKnownContextWindow, wrapStreamFnOutputAllowanceGuard } from "../output-allowance-guard.js";
 import { preparePinnedFiles } from "../pinned-files-context.js";
+import {
+  attachRetryBudgetRestore,
+  createAttemptRetryBudgetCoordinator,
+  wrapStreamFnPreContentTimeoutRetry,
+} from "../pre-content-timeout-retry.js";
 import { resolvePromptCacheLifetime } from "../prompt-cache-lifetime.js";
 import { resolveOrdinaryAgentPromptResources } from "../prompt-resource-policy.js";
 import {
@@ -256,6 +261,7 @@ import {
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
 } from "./attempt-prompt-isolation.js";
+import { routerAccountForAttempt } from "./attempt-router-account.js";
 import {
   assembleAttemptContextEngine,
   finalizeAttemptContextEngineTurn,
@@ -2508,6 +2514,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let removeTrailingModelContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     let removeTeamChatRunInputRecord: (() => void) | undefined;
+    let restoreRetryBudget: (() => void) | undefined;
+    let retryBudgetCleanup: (() => void) | undefined;
     /** How the run ended, for the teardown's wait (`resolveTeardownIdleWaitMs`). */
     let teardownRun: { aborted: boolean; timedOut: boolean; abortSignalReason: unknown } | undefined;
     try {
@@ -3282,6 +3290,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               drift,
             }),
           ),
+        // A derived router account (cliproxy:a1) sends its own prefix (full-integration S5).
+        routerAccountForAttempt(params, agentDir),
       );
       // The cache-break warning reads the route's own cache lifetime: a longer gap expired it, and a route that caches
       // nothing never breaks (agents/cache-break-monitor.ts). A diagnostic never fails the run.
@@ -3515,6 +3525,40 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction,
         params.sessionKey,
       );
+      if (!params.compactOnly) {
+        const retryBudget = createAttemptRetryBudgetCoordinator(settingsManager);
+        restoreRetryBudget = () => retryBudget.restore();
+        retryBudgetCleanup = attachRetryBudgetRestore(activeSession, retryBudget);
+        activeSession.agent.streamFunction = wrapStreamFnPreContentTimeoutRetry(activeSession.agent.streamFunction, {
+          maxRetries: retryBudget.maxFastTimeoutRetries,
+          runAbortSignal: runAbortController.signal,
+          onCallStart: () => {
+            retryBudget.restore();
+          },
+          onRetry: ({ provider, model, attempt, maxRetries, delayMs, elapsedMs }) => {
+            log.warn(
+              `evt=fast_timeout_retry runId=${params.runId} sessionId=${params.sessionId} ` +
+                `provider=${provider} model=${model} attempt=${attempt}/${maxRetries} ` +
+                `delayMs=${delayMs} elapsedMs=${elapsedMs}`,
+            );
+          },
+          onRetryExhausted: ({ provider, model, retriesUsed, maxRetries, elapsedMs }) => {
+            retryBudget.suppressPiRetryForCurrentCall();
+            log.warn(
+              `evt=fast_timeout_retry_exhausted runId=${params.runId} sessionId=${params.sessionId} ` +
+                `provider=${provider} model=${model} retriesUsed=${retriesUsed}/${maxRetries} ` +
+                `elapsedMs=${elapsedMs}`,
+            );
+          },
+          onTimeoutAfterOutput: ({ provider, model, elapsedMs }) => {
+            retryBudget.suppressPiRetryForCurrentCall();
+            log.warn(
+              `evt=fast_timeout_after_output_no_retry runId=${params.runId} sessionId=${params.sessionId} ` +
+                `provider=${provider} model=${model} elapsedMs=${elapsedMs}`,
+            );
+          },
+        });
+      }
       activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFunction, {
         timeoutMs: resolveProviderFirstContentTimeoutMs(),
         onTimeout: ({ provider, model, timeoutMs }) => {
@@ -4593,6 +4637,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             promptErrorSource = "prompt";
           }
         } finally {
+          restoreRetryBudget?.();
           // AgentSession queues persistence behind async extension events and
           // prompt() does not drain those writes when no auto-retry is pending.
           // Wait for only the concrete user/assistant writes emitted by this
@@ -5093,6 +5138,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       yieldTriggerCleanup?.();
       modelSwitchCleanup?.();
       agentCompactionCleanup?.();
+      retryBudgetCleanup?.();
+      restoreRetryBudget?.();
       const toolFlushTimeoutMs = resolveTeardownIdleWaitMs({
         yieldDetected,
         yieldSettleTimeoutMs,

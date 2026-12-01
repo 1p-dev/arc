@@ -9,9 +9,10 @@
  */
 
 import { isChainEntryThinkingLevel } from "../../canon/chain-entry.js";
-import { curatedEffortSpec, pickEffort } from "../../catalog/curated-models.js";
+import { pickEffort } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
+import { resolveEffectiveEffortSpec } from "../providers/delegated-effort.js";
 import { completeSimpleText } from "../simple-completion.js";
 import { type HelperAttempt, type HelperChoice, type HelperEntry, helperEntryName } from "./helper-model.js";
 import type { HelperModelContext } from "./helper-model.runtime.js";
@@ -45,7 +46,7 @@ export async function answerWithin<T>(pending: Promise<T>, ms: number, noun: str
 /** The level `pickEffort` runs a catalogued model at; none for a model the
  *  catalogue does not grade, which then runs at its provider's default. */
 function pickedEffort(entry: HelperEntry): string | undefined {
-  const spec = curatedEffortSpec(entry.provider, entry.model);
+  const spec = resolveEffectiveEffortSpec({ provider: entry.provider, modelId: entry.model });
   return spec ? pickEffort(spec) : undefined;
 }
 

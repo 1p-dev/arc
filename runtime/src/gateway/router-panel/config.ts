@@ -50,6 +50,48 @@ export function isCliProxyProviderRecord(record: ProviderRecord | undefined): bo
   return record.id.trim().toLowerCase() === "cliproxy" || record.type.trim().toLowerCase() === "cliproxy";
 }
 
+/** A path segment shown as typed: a word or a version (`v1`, `team`, `api-v2`), never anything that could be a token. */
+const PLAIN_PATH_SEGMENT = /^(?:v\d{1,3}|[a-z]{1,24}(?:[-_.][a-z]{1,24}){0,3}(?:-v\d{1,3})?)$/iu;
+
+/** True for a router address path segment Accounts may show as typed (`displayableRouterAddress`). */
+export function isPlainRouterPathSegment(segment: string): boolean {
+  return PLAIN_PATH_SEGMENT.test(segment);
+}
+
+/** Links to a CLIProxyAPI router's own Management Center, which the operator signs in to with the router's key. */
+export type RouterManagementLinks = {
+  /** `<router root>/management.html` */
+  management: string;
+  /** `<router root>/management.html#/routing`: the router's own priority list, which Arc never shows or edits. */
+  priorityList: string;
+};
+
+/**
+ * The two links to a router's own panel, from its stored address: its router root (the address without its wire
+ * suffix such as `/v1`, as the management reads use), then `/management.html`. None when the address has no root, or
+ * when any root path segment is one Accounts would mask (`isPlainRouterPathSegment`): a link must not carry what the
+ * page hides. Never a key: the router's panel asks for it itself.
+ */
+export function routerManagementLinks(baseUrl: string | undefined): RouterManagementLinks | undefined {
+  const root = normalizeRouterUpstreamRootUrl(baseUrl);
+  if (!root) {
+    return undefined;
+  }
+  let url: URL;
+  try {
+    url = new URL(root);
+  } catch {
+    return undefined;
+  }
+  const segments = url.pathname.split("/").filter((segment) => segment.length > 0);
+  if (!segments.every(isPlainRouterPathSegment)) {
+    return undefined;
+  }
+  const pathname = segments.length > 0 ? `/${segments.join("/")}` : "";
+  const management = `${url.origin}${pathname}/management.html`;
+  return { management, priorityList: `${management}#/routing` };
+}
+
 /**
  * Normalizes a CLIProxyAPI connection `baseUrl` down to its router root
  * (reusing `normalizeCliProxyRootUrl` from core while also refusing any query
@@ -143,4 +185,32 @@ export function isLinkedRouterProvider(record: ProviderRecord | undefined): bool
     return false;
   }
   return Boolean(readRouterPanelMeta(record.meta)?.managementKeyVaultItemId);
+}
+
+/**
+ * The linked router a management-key request may go to: an enabled CLIProxyAPI row with a usable root and a linked
+ * management key. Shared by the panel proxy and the usage read (`usage-key.ts`), so both send the key only to the
+ * root of the row it was linked on.
+ */
+export function resolveEnabledRouterTarget(
+  instanceId: string,
+  getProviderFn: (id: string) => ProviderRecord | undefined,
+): { upstreamRoot: string; managementKeyVaultItemId: string; pinnedSha256?: string } | null {
+  const record = getProviderFn(instanceId);
+  if (!record || !isCliProxyProviderRecord(record) || !record.enabled) {
+    return null;
+  }
+  const upstreamRoot = normalizeRouterUpstreamRootUrl(record.baseUrl);
+  if (!upstreamRoot) {
+    return null;
+  }
+  const meta = readRouterPanelMeta(record.meta);
+  if (!meta?.managementKeyVaultItemId) {
+    return null;
+  }
+  return {
+    upstreamRoot,
+    managementKeyVaultItemId: meta.managementKeyVaultItemId,
+    pinnedSha256: meta.pinnedSha256,
+  };
 }

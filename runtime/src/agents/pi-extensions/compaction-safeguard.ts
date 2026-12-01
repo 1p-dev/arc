@@ -11,6 +11,7 @@ import { extractSections } from "../../auto-reply/reply/post-compaction-context.
 import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { redactRunNoticeUrlInText } from "../../run-notice/redact.js";
 import { extractKeywords, isQueryStopWordToken } from "../../search/query-expansion.js";
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
@@ -48,6 +49,7 @@ import { collectTextContentBlocks } from "../content-blocks.js";
 import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import { persistSessionAccountMove } from "../pi-embedded-runner/run/session-last-turn-store.js";
+import { resolveRouterAccountRouteForAgent } from "../providers/router-account-route.js";
 import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {
@@ -128,6 +130,7 @@ const POLICY_OFF_EXACT_IDENTIFIERS_INSTRUCTION =
 const compactionSafeguardDeps = {
   summarizeInStagesV2,
   persistSessionAccountMove,
+  resolveRouterAccountRoute: resolveRouterAccountRouteForAgent,
 };
 
 type ToolFailure = {
@@ -256,7 +259,7 @@ function buildPrecomputedSummaryResult(params: {
     params.summaryEndEntryId !== undefined && params.summaryEndEntryId !== params.preparation.firstKeptEntryId;
   return {
     compaction: {
-      summary: withPrecomputedSummaryNote(params.summary, keptPartRepeatsItsEnd),
+      summary: redactRunNoticeUrlInText(withPrecomputedSummaryNote(params.summary, keptPartRepeatsItsEnd)),
       firstKeptEntryId: params.preparation.firstKeptEntryId,
       tokensBefore: params.preparation.tokensBefore, // secret-scan-ok -- token count
       details: { readFiles, modifiedFiles, operationId: params.operationId, coveredRange },
@@ -1310,7 +1313,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       log.info(
         "Compaction safeguard: no real conversation messages to summarize; writing compaction boundary to suppress re-trigger loop.",
       );
-      const fallbackSummary = buildStructuredFallbackSummary(preparation.previousSummary);
+      const fallbackSummary = redactRunNoticeUrlInText(buildStructuredFallbackSummary(preparation.previousSummary));
       return {
         compaction: {
           summary: fallbackSummary,
@@ -1533,7 +1536,16 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         },
         attempt: (binding) => {
           servedOn = binding.profileId;
+          // A derived router account (cliproxy:a1) compacts on the same account: the call names its prefix too, so
+          // the account Arc books it to (servedOn, the price below) is the one that served it (full-integration S5).
+          const routerAccount = compactionSafeguardDeps.resolveRouterAccountRoute({
+            provider: model.provider,
+            profileId: binding.profileId,
+            modelId: model.id,
+            agentDir: runtime?.agentDir,
+          });
           return compactionSafeguardDeps.summarizeInStagesV2({
+            ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
             messages: summaryMessages,
             // Priced as THIS binding's account, from the listed price: a
             // rotation off a plan account onto a per-token one records the
@@ -1591,7 +1603,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       }
       return {
         compaction: {
-          summary,
+          summary: redactRunNoticeUrlInText(summary),
           firstKeptEntryId: preparation.firstKeptEntryId,
           tokensBefore: preparation.tokensBefore,
           details: {
@@ -1632,6 +1644,9 @@ export const __testing = {
   },
   setPersistSessionAccountMoveForTest(next?: typeof persistSessionAccountMove) {
     compactionSafeguardDeps.persistSessionAccountMove = next ?? persistSessionAccountMove;
+  },
+  setResolveRouterAccountRouteForTest(next?: typeof resolveRouterAccountRouteForAgent) {
+    compactionSafeguardDeps.resolveRouterAccountRoute = next ?? resolveRouterAccountRouteForAgent;
   },
   buildMarkedCompactionSource,
   buildRetainedTrailContinuityHint,

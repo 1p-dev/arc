@@ -1,9 +1,9 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info } from "lucide-react";
-import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
-import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
+import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info, ChevronRight } from "lucide-react";
+import { useConnectedModels, type ModelChoice, type ModelRouterDeclaration, type ProviderMeta } from "@/monitors/hooks";
+import { groupModelsByFamily, groupNamesRowUpstream, isCataloguedModel, splitUnclassified, UNCLASSIFIED_MODELS, resolveModelFamily, routerPicksAccount, upstreamAccountKind, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
@@ -11,6 +11,7 @@ import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { notRoutablePresentation } from "@/lib/notRoutable";
+import { modelUpstreamTag, ROUTER_PICKS_MARK } from "@/lib/modelUpstream";
 import { useProviderAccounts } from "@/gateway/jobsApi";
 import { allAccountsOperatorDisabled } from "@/gateway/providerAccounts";
 import {
@@ -217,6 +218,7 @@ export function ModelPickerModal({
   onClear,
   onCompactRequest,
   excludeNonChat = true,
+  routers: routersProp,
   onClose,
 }: {
   models: ModelChoice[];
@@ -244,10 +246,18 @@ export function ModelPickerModal({
    *  image/translate/judgement specialists (capabilities.chat === "unsupported")
    *  by default; pass false only for a context that should list them. */
   excludeNonChat?: boolean;
+  /** models.list's `routers` block: a router's rows group by the service behind them. Defaults to the shared
+   *  connected-models store's, which every caller's models come from. */
+  routers?: readonly ModelRouterDeclaration[];
   onClose: () => void;
 }) {
+  // Subscribes to the shared store without fetching: the caller's models came from it.
+  const sharedRouters = useConnectedModels({ autoFetch: false }).routers;
+  const routers = routersProp ?? sharedRouters;
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
+  // Groups whose "More models" fold the operator opened, in memory only (group ids are not stable).
+  const [openMore, setOpenMore] = useState<ReadonlySet<string>>(() => new Set());
   // Row whose full information modal is open (Info button on each row).
   const [infoModel, setInfoModel] = useState<ModelChoice | null>(null);
   // Availability windows expire by read-side derivation with no runtime event,
@@ -337,19 +347,23 @@ export function ModelPickerModal({
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
 
-  // Family labels for the filter chips. Built from the same shared grouping the
+  // The filter chips, one per group. Built from the same shared grouping the
   // columns use (and the chat popover uses), in family order, so chips and
-  // columns line up and the two pickers label providers identically.
+  // columns line up and the two pickers label providers identically. A chip is
+  // keyed on its group's id, never its label: a router's "Antigravity" group
+  // and Arc's own direct Antigravity provider are different accounts.
   const allProviders = useMemo(() => {
-    return groupModelsByFamily(models.filter(isModelFresh), ranking).map((g) => g.family.label);
-  }, [models, ranking]);
+    return groupModelsByFamily(models.filter(isModelFresh), ranking, routers).map((g) => g.family);
+  }, [models, ranking, routers]);
+  // A group can go (a router's upstream ids change with its source): a filter on one that went shows everything.
+  const activeFilter = providerFilter && allProviders.some((f) => f.id === providerFilter) ? providerFilter : null;
 
   // Filtered models (provider filter + search only). No client-side curation --
   // the runtime is the sole curator.
   const filtered = useMemo(() => {
     let list = models.filter(isModelFresh);
-    if (providerFilter) {
-      list = list.filter((m) => resolveProviderFamily(m.provider).label === providerFilter);
+    if (activeFilter) {
+      list = list.filter((m) => resolveModelFamily(m, routers).some((family) => family.id === activeFilter));
     }
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -359,7 +373,9 @@ export function ModelPickerModal({
           m.name.toLowerCase().includes(q) ||
           m.id.toLowerCase().includes(q) ||
           m.provider.toLowerCase().includes(q) ||
-          resolveProviderFamily(m.provider).label.toLowerCase().includes(q),
+          resolveModelFamily(m, routers).some(
+            (family) => family.label.toLowerCase().includes(q) || !!family.router?.label.toLowerCase().includes(q),
+          ),
       );
     }
     if (excludeNonChat) {
@@ -372,7 +388,7 @@ export function ModelPickerModal({
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- matchesCapabilityFilters reads only the filter sets + providerMetaMap below
-  }, [models, search, providerFilter, capabilityFilters, providerMetaMap, excludeNonChat]);
+  }, [models, search, activeFilter, routers, capabilityFilters, providerMetaMap, excludeNonChat]);
 
   // The currently-active model -- used as the cap for `currentSessionTokens`
   // in getModelFitStatus. See the comment on that function for why this
@@ -397,7 +413,9 @@ export function ModelPickerModal({
   // current-session size is known, sink "too small" models below the fitting
   // ones so the user sees viable options first.
   const grouped = useMemo(() => {
-    return groupModelsByFamily(filtered, ranking).map(({ family, models: famModels }) => {
+    // A row two of a router's services serve is in both groups; a chip filters to its own group alone.
+    const groups = groupModelsByFamily(filtered, ranking, routers).filter(({ family }) => !activeFilter || family.id === activeFilter);
+    return groups.map(({ family, models: famModels }) => {
       // Ollama sorts by largest context window first; every other family by
       // release date, newest first.
       const sorted =
@@ -417,7 +435,7 @@ export function ModelPickerModal({
       }
       return { family, models: [...fits, ...tooSmall] };
     });
-  }, [filtered, currentSessionTokens, sourceContextWindow, ranking]);
+  }, [filtered, currentSessionTokens, sourceContextWindow, ranking, routers, activeFilter]);
 
   /*
    * Vibrant Figma mirror for the model picker:
@@ -489,25 +507,28 @@ export function ModelPickerModal({
             type="button"
             onClick={() => setProviderFilter(null)}
             className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
-              !providerFilter
+              !activeFilter
                 ? "bg-primary text-primary-foreground shadow-sm border-transparent"
                 : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border-border"
             }`}
           >
             All
           </button>
-          {allProviders.map((displayName) => (
+          {allProviders.map((family) => (
             <button
-              key={displayName}
+              key={family.id}
               type="button"
-              onClick={() => setProviderFilter(providerFilter === displayName ? null : displayName)}
+              data-provider-filter={family.id}
+              title={family.router ? `${family.label} via ${family.router.label}` : undefined}
+              onClick={() => setProviderFilter(activeFilter === family.id ? null : family.id)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
-                providerFilter === displayName
+                activeFilter === family.id
                   ? "bg-primary text-primary-foreground shadow-sm border-transparent"
                   : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border-border"
               }`}
             >
-              {displayName}
+              {family.label}
+              {family.router && <span className="font-medium opacity-70"> · {family.router.label}</span>}
             </button>
           ))}
         </div>
@@ -597,13 +618,264 @@ export function ModelPickerModal({
               // The kind of account the group's providers share ("API",
               // "Subscription" or "Included"), read off the same rows the
               // group order ranks by; none where they differ.
-              const familyAccountKind = sharedAccountKind(
-                [...new Set(providerModels.map((entry) => entry.provider))].map((provider) =>
-                  accountKindFor(providerRow(providerMetaMap, provider)),
-                ),
+              const familyAccountKind =
+                upstreamAccountKind(family) ??
+                sharedAccountKind(
+                  [...new Set(providerModels.map((entry) => entry.provider))].map((provider) =>
+                    accountKindFor(providerRow(providerMetaMap, provider)),
+                  ),
+                );
+              // Catalogue models first; the ones it does not know behind a "More models" fold, muted (Frank, 30 Nov).
+              // A model in use is never folded, and a search opens every fold so no match is hidden.
+              const { main: mainModels, folded: foldedModels } = splitUnclassified(
+                providerModels,
+                (m) => currentModel === `${m.provider}/${m.id}` || currentModel === m.id,
               );
+              // A search opens every fold and hides its toggle, which could change nothing while it lasts.
+              const searching = search.trim() !== "";
+              const foldOpen = searching || openMore.has(family.id);
+              const foldId = `more-models-${family.id}`;
+              const renderCard = (m: ModelChoice) => {
+                  const qualifiedId = `${m.provider}/${m.id}`;
+                  const selected =
+                    currentModel === qualifiedId ||
+                    currentModel === m.id;
+                  const recommendation = getRecommendation(m);
+                  // The "via" tag is left out inside the group of the very service it names: the heading says it.
+                  const upstreamTag = groupNamesRowUpstream(family.id, m) ? undefined : modelUpstreamTag(m);
+                  const routerPicks = routerPicksAccount(m, routers);
+                  // The row's name replaces its content for a screen reader, so it carries what the chips say.
+                  const spokenMarks = `${upstreamTag ? `, ${upstreamTag.label}` : ""}${routerPicks ? `, ${ROUTER_PICKS_MARK.title.toLowerCase()}` : ""}`;
+                  const fit = getModelFitStatus(
+                    m,
+                    currentSessionTokens,
+                    sourceContextWindow,
+                    activeTokenizerFamily,
+                  );
+                  // Never blocked: we cannot size-check across families,
+                  // so the row stays live and asks for a confirmation.
+                  const crossFamily = fit === "cross-family" && !selected;
+                  const armed = crossFamily && armedCrossFamilyId === qualifiedId;
+                  // Never disable the currently-active model: if the
+                  // thread grew past its window after selection, the user
+                  // still needs the row clickable to switch away or clear.
+                  const tooSmall = fit === "too-small" && !selected;
+                  const effectiveTokens =
+                    currentSessionTokens && sourceContextWindow
+                      ? Math.min(currentSessionTokens, sourceContextWindow)
+                      : currentSessionTokens;
+                  // A "Compaction Needed" row keeps its "+" column live as
+                  // a CTA when the caller wires a compact handler: clicking
+                  // it closes the picker and asks the caller to open the
+                  // confirm dialog. Without a handler the column is
+                  // disabled/greyed (cron config and other screens).
+                  const showCompactCta = tooSmall && !!onCompactRequest;
+                  // Specialists that cannot serve a chat/agent run at all
+                  // (image generators, Live-API models). Selectable rows
+                  // here feed chat sessions and routing chains, so the
+                  // "+" column is disabled -- row click (info) still works.
+                  const notChat = m.capabilities?.chat === "unsupported";
+                  const accountKind = accountKindFor(providerRow(providerMetaMap, m.provider));
+                  const meta = m;
+                  // Ruling 23: this picker NAMES an off state but never
+                  // enforces it. It configures routing chains and admin
+                  // choices, where picking a model whose accounts are
+                  // currently off is legitimate (turning them back on, or
+                  // configuring ahead of time) -- so `unusable` is
+                  // deliberately not consulted here. The chat composer
+                  // picker, which starts a run right now, is the surface
+                  // that blocks.
+                  const avail = availabilityPresentation(m.availability, Date.now());
+                  // Something is standing in the way NOW (off, ignored or
+                  // cooling). The provider intent-off flag alone does not
+                  // count -- that model still serves, and greying it would
+                  // claim otherwise.
+                  const unavailable = !!avail?.chip;
+                  // Marked, never blocked: a model kept out of automatic
+                  // use still serves when it is picked here.
+                  const notRoutable = notRoutablePresentation(m.notRoutable);
+                  return (
+                    <div
+                      key={m.id}
+                      data-unclassified={isCataloguedModel(m) ? undefined : true}
+                      className={`relative group h-full ${isCataloguedModel(m) ? "" : "opacity-70"}`}
+                    >
+                      {/* The WHOLE card selects the model (click = pick,
+                          click-again = clear) — the pattern every picker
+                          uses. Browsing detail moved to a dedicated ⓘ button
+                          so the two never fight. notChat / tooSmall guards
+                          keep unselectable rows inert; a Compaction-Needed
+                          row fires the compact CTA instead. */}
+                      <button
+                        type="button"
+                        disabled={notChat || (tooSmall && !showCompactCta)}
+                        onClick={() => {
+                          if (notChat) return;
+                          if (showCompactCta) {
+                            onClose();
+                            onCompactRequest?.();
+                            return;
+                          }
+                          if (tooSmall) return;
+                          // Cross-family: warn once, then honour the choice.
+                          // Never refuse -- only the provider knows whether
+                          // the thread fits, and compaction handles it if not.
+                          if (crossFamily && !armed) {
+                            setArmedCrossFamilyId(qualifiedId);
+                            return;
+                          }
+                          if (selected && onClear) onClear();
+                          else onSelect(qualifiedId);
+                        }}
+                        title={
+                          notChat
+                            ? `${displayModelName(m)} is a specialist (image, translate or decision model) — it cannot run chats or agents, so it can't be selected here.`
+                            : crossFamily
+                              ? `${displayModelName(m)} counts tokens differently from your current model, so this thread's size can't be checked in advance — it may need compacting on the next turn.${armed ? " Click again to switch." : " Click to continue."}`
+                              : tooSmall && effectiveTokens
+                              ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${displayModelName(m)}'s window is ${formatContextWindow(m.contextWindow)}.${showCompactCta ? " Click to compact this thread." : ""}`
+                              : selected
+                                ? onClear
+                                  ? "Currently selected — click to clear"
+                                  : "Currently selected"
+                                : `Use ${displayModelName(m)}`
+                        }
+                        aria-label={`${selected && !tooSmall ? "Clear" : "Use"} ${displayModelName(m)}${spokenMarks}`}
+                        aria-pressed={selected}
+                        className={`w-full h-full flex flex-col justify-start text-left rounded-xl border px-3.5 py-3 transition-all ${
+                          showCompactCta
+                            ? "border-destructive/30 hover:bg-destructive/5 cursor-pointer"
+                            : tooSmall
+                              ? "opacity-50 border-transparent cursor-not-allowed"
+                              : notChat
+                                ? "opacity-60 border-border/60 cursor-not-allowed"
+                                : selected
+                                  ? "border-2 border-brand-icon bg-brand-icon/10 shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.35)] cursor-pointer"
+                                  : unavailable
+                                    // Greyed but fully selectable: this
+                                    // picker configures chains and admin
+                                    // choices, where choosing a currently
+                                    // -off model is legitimate. The grey
+                                    // says "not serving right now", the
+                                    // chips say why, and neither blocks.
+                                    ? `border-border/40 hover:border-brand-icon/40 hover:shadow-sm cursor-pointer ${UNAVAILABLE_CONFIG_ROW_CLASSES}`
+                                    : "border-border/60 hover:border-brand-icon/40 hover:bg-muted hover:shadow-sm cursor-pointer"
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap pr-7">
+                              {selected && !tooSmall && (
+                                <Check className="w-4 h-4 text-brand-icon shrink-0" strokeWidth={3} aria-label="selected" />
+                              )}
+                              <span className={`text-[14px] truncate ${selected && !tooSmall ? "font-bold text-brand-icon" : unavailable ? "font-semibold" : "font-semibold text-foreground"}`}>
+                                {displayModelName(m)}
+                              </span>
+                              {upstreamTag && (
+                                <span
+                                  title={upstreamTag.title}
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))]"
+                                >
+                                  {upstreamTag.label}
+                                </span>
+                              )}
+                              {routerPicks && (
+                                <span
+                                  title={ROUTER_PICKS_MARK.title}
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))]"
+                                >
+                                  {ROUTER_PICKS_MARK.label}
+                                </span>
+                              )}
+                              {/* Bare triangle only for UNCURATED rows (no
+                                  agentic grade) the gateway flags non-reasoning. */}
+                              {m.reasoning === false && m.capabilities?.agentic === undefined && (
+                                <span title={NON_REASONING_AGENTIC_WARNING} className="inline-flex shrink-0">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500" aria-label="no reasoning mode -- weak for agentic use" strokeWidth={2} />
+                                </span>
+                              )}
+                              {[avail?.chip].map((chip, chipIdx) =>
+                                chip ? (
+                                  <span
+                                    key={chipIdx}
+                                    title={chip.title}
+                                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${availabilityToneClasses(chip.tone)}`}
+                                  >
+                                    {chip.text}
+                                  </span>
+                                ) : null,
+                              )}
+                              {notRoutable && (
+                                <span
+                                  title={notRoutable.title}
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))]"
+                                >
+                                  {notRoutable.chip}
+                                </span>
+                              )}
+                              {recommendation && (
+                                <span
+                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${recommendation.className}`}
+                                  title={recommendation.tooltip}
+                                >
+                                  {recommendation.label}
+                                </span>
+                              )}
+                              <ModelCapabilityBadges
+                                capabilities={m.capabilities}
+                                accountKind={accountKind}
+                                onBadgeClick={() => setInfoModel(m)}
+                              />
+                            </div>
+                            <div className="flex items-center gap-2 mt-1">
+                              {/* Quiet meta: context window + release date.
+                                  Raw id lives in the info (ⓘ) panel. */}
+                              <span
+                                className={`text-[11px] shrink-0 font-medium ${
+                                  tooSmall ? "text-destructive" : "text-muted-foreground/70"
+                                }`}
+                                title={m.contextWindow ? `Context window: ${m.contextWindow.toLocaleString()} tokens` : "Context window unknown"}
+                              >
+                                {formatContextWindow(m.contextWindow)} ctx
+                              </span>
+                              {meta?.releasedAt && (
+                                <>
+                                  <span className="text-muted-foreground/30">·</span>
+                                  <span className="text-[11px] text-muted-foreground/60 shrink-0" title={`Released ${formatReleaseDate(meta.releasedAt, "long")}`}>
+                                    {formatReleaseDate(meta.releasedAt, "short")}
+                                  </span>
+                                </>
+                              )}
+                              {tooSmall && (
+                                <span className="text-[10px] font-semibold text-destructive shrink-0">
+                                  Compaction Needed
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                      {/* Info button — top-right corner; reveals on hover
+                          (desktop) and stays tappable on touch. Sibling of
+                          the select button (never nested) so it can stop
+                          propagation and open details without selecting. */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setInfoModel(m);
+                        }}
+                        title={`${displayModelName(m)} — details`}
+                        aria-label={`${displayModelName(m)} details`}
+                        className="absolute top-2 right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground/50 opacity-0 transition-all hover:bg-muted hover:text-brand-icon focus-visible:opacity-100 group-hover:opacity-100 max-sm:opacity-100"
+                      >
+                        <Info className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+              };
               return (
-                <section key={family.id} className="min-w-0">
+                <section key={family.id} className="min-w-0" data-model-group={family.id}>
                   {/*
                    * Provider header — pulled into its own rounded card
                    * with the brand-icon halo so each provider column
@@ -617,7 +889,7 @@ export function ModelPickerModal({
                         column rendered the same generic icon — Grok, Claude,
                         Gemini all looked identical regardless of selection. */}
                     <ProviderLogo
-                      providerId={firstProvider}
+                      providerId={family.logoId ?? firstProvider}
                       name={family.label}
                       className="h-10 w-10 rounded-full"
                       fallbackClassName={`rounded-full ${providerColor(firstProvider)}`}
@@ -635,6 +907,8 @@ export function ModelPickerModal({
                       <div className="flex items-center gap-1.5 min-w-0">
                         <h3 className="text-[15px] font-bold text-foreground leading-tight truncate">
                           {family.label}
+                          {/* The router's own xAI and a direct xAI key are two groups: a heading names its router. */}
+                          {family.router && <span className="sr-only">{` via ${family.router.label}`}</span>}
                         </h3>
                         <AccountKindLabel kind={familyAccountKind} />
                         {/* Every account of this provider is switched off by
@@ -655,6 +929,11 @@ export function ModelPickerModal({
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
+                        {family.router && (
+                          <span aria-hidden className="text-[11px] text-muted-foreground font-semibold" data-router-via>
+                            via {family.router.label}
+                          </span>
+                        )}
                         {meta && (
                           <span className="text-[11px] text-muted-foreground font-semibold">
                             {credTypeBadge(meta)}
@@ -668,221 +947,40 @@ export function ModelPickerModal({
                   </div>
                   {/* Models flow left-to-right, wrapping by viewport width. */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5">
-                    {providerModels.map((m) => {
-                      const qualifiedId = `${m.provider}/${m.id}`;
-                      const selected =
-                        currentModel === qualifiedId ||
-                        currentModel === m.id;
-                      const recommendation = getRecommendation(m);
-                      const fit = getModelFitStatus(
-                        m,
-                        currentSessionTokens,
-                        sourceContextWindow,
-                        activeTokenizerFamily,
-                      );
-                      // Never blocked: we cannot size-check across families,
-                      // so the row stays live and asks for a confirmation.
-                      const crossFamily = fit === "cross-family" && !selected;
-                      const armed = crossFamily && armedCrossFamilyId === qualifiedId;
-                      // Never disable the currently-active model: if the
-                      // thread grew past its window after selection, the user
-                      // still needs the row clickable to switch away or clear.
-                      const tooSmall = fit === "too-small" && !selected;
-                      const effectiveTokens =
-                        currentSessionTokens && sourceContextWindow
-                          ? Math.min(currentSessionTokens, sourceContextWindow)
-                          : currentSessionTokens;
-                      // A "Compaction Needed" row keeps its "+" column live as
-                      // a CTA when the caller wires a compact handler: clicking
-                      // it closes the picker and asks the caller to open the
-                      // confirm dialog. Without a handler the column is
-                      // disabled/greyed (cron config and other screens).
-                      const showCompactCta = tooSmall && !!onCompactRequest;
-                      // Specialists that cannot serve a chat/agent run at all
-                      // (image generators, Live-API models). Selectable rows
-                      // here feed chat sessions and routing chains, so the
-                      // "+" column is disabled -- row click (info) still works.
-                      const notChat = m.capabilities?.chat === "unsupported";
-                      const accountKind = accountKindFor(providerRow(providerMetaMap, m.provider));
-                      const meta = m;
-                      // Ruling 23: this picker NAMES an off state but never
-                      // enforces it. It configures routing chains and admin
-                      // choices, where picking a model whose accounts are
-                      // currently off is legitimate (turning them back on, or
-                      // configuring ahead of time) -- so `unusable` is
-                      // deliberately not consulted here. The chat composer
-                      // picker, which starts a run right now, is the surface
-                      // that blocks.
-                      const avail = availabilityPresentation(m.availability, Date.now());
-                      // Something is standing in the way NOW (off, ignored or
-                      // cooling). The provider intent-off flag alone does not
-                      // count -- that model still serves, and greying it would
-                      // claim otherwise.
-                      const unavailable = !!avail?.chip;
-                      // Marked, never blocked: a model kept out of automatic
-                      // use still serves when it is picked here.
-                      const notRoutable = notRoutablePresentation(m.notRoutable);
-                      return (
-                        <div key={m.id} className="relative group h-full">
-                          {/* The WHOLE card selects the model (click = pick,
-                              click-again = clear) — the pattern every picker
-                              uses. Browsing detail moved to a dedicated ⓘ button
-                              so the two never fight. notChat / tooSmall guards
-                              keep unselectable rows inert; a Compaction-Needed
-                              row fires the compact CTA instead. */}
-                          <button
-                            type="button"
-                            disabled={notChat || (tooSmall && !showCompactCta)}
-                            onClick={() => {
-                              if (notChat) return;
-                              if (showCompactCta) {
-                                onClose();
-                                onCompactRequest?.();
-                                return;
-                              }
-                              if (tooSmall) return;
-                              // Cross-family: warn once, then honour the choice.
-                              // Never refuse -- only the provider knows whether
-                              // the thread fits, and compaction handles it if not.
-                              if (crossFamily && !armed) {
-                                setArmedCrossFamilyId(qualifiedId);
-                                return;
-                              }
-                              if (selected && onClear) onClear();
-                              else onSelect(qualifiedId);
-                            }}
-                            title={
-                              notChat
-                                ? `${displayModelName(m)} is a specialist (image, translate or decision model) — it cannot run chats or agents, so it can't be selected here.`
-                                : crossFamily
-                                  ? `${displayModelName(m)} counts tokens differently from your current model, so this thread's size can't be checked in advance — it may need compacting on the next turn.${armed ? " Click again to switch." : " Click to continue."}`
-                                  : tooSmall && effectiveTokens
-                                  ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${displayModelName(m)}'s window is ${formatContextWindow(m.contextWindow)}.${showCompactCta ? " Click to compact this thread." : ""}`
-                                  : selected
-                                    ? onClear
-                                      ? "Currently selected — click to clear"
-                                      : "Currently selected"
-                                    : `Use ${displayModelName(m)}`
-                            }
-                            aria-label={selected && !tooSmall ? `Clear ${displayModelName(m)}` : `Use ${displayModelName(m)}`}
-                            aria-pressed={selected}
-                            className={`w-full h-full flex flex-col justify-start text-left rounded-xl border px-3.5 py-3 transition-all ${
-                              showCompactCta
-                                ? "border-destructive/30 hover:bg-destructive/5 cursor-pointer"
-                                : tooSmall
-                                  ? "opacity-50 border-transparent cursor-not-allowed"
-                                  : notChat
-                                    ? "opacity-60 border-border/60 cursor-not-allowed"
-                                    : selected
-                                      ? "border-2 border-brand-icon bg-brand-icon/10 shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.35)] cursor-pointer"
-                                      : unavailable
-                                        // Greyed but fully selectable: this
-                                        // picker configures chains and admin
-                                        // choices, where choosing a currently
-                                        // -off model is legitimate. The grey
-                                        // says "not serving right now", the
-                                        // chips say why, and neither blocks.
-                                        ? `border-border/40 hover:border-brand-icon/40 hover:shadow-sm cursor-pointer ${UNAVAILABLE_CONFIG_ROW_CLASSES}`
-                                        : "border-border/60 hover:border-brand-icon/40 hover:bg-muted hover:shadow-sm cursor-pointer"
-                            }`}
-                          >
-                            <div className="flex items-start gap-3">
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap pr-7">
-                                  {selected && !tooSmall && (
-                                    <Check className="w-4 h-4 text-brand-icon shrink-0" strokeWidth={3} aria-label="selected" />
-                                  )}
-                                  <span className={`text-[14px] truncate ${selected && !tooSmall ? "font-bold text-brand-icon" : unavailable ? "font-semibold" : "font-semibold text-foreground"}`}>
-                                    {displayModelName(m)}
-                                  </span>
-                                  {/* Bare triangle only for UNCURATED rows (no
-                                      agentic grade) the gateway flags non-reasoning. */}
-                                  {m.reasoning === false && m.capabilities?.agentic === undefined && (
-                                    <span title={NON_REASONING_AGENTIC_WARNING} className="inline-flex shrink-0">
-                                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500" aria-label="no reasoning mode -- weak for agentic use" strokeWidth={2} />
-                                    </span>
-                                  )}
-                                  {[avail?.chip].map((chip, chipIdx) =>
-                                    chip ? (
-                                      <span
-                                        key={chipIdx}
-                                        title={chip.title}
-                                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${availabilityToneClasses(chip.tone)}`}
-                                      >
-                                        {chip.text}
-                                      </span>
-                                    ) : null,
-                                  )}
-                                  {notRoutable && (
-                                    <span
-                                      title={notRoutable.title}
-                                      className="text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))]"
-                                    >
-                                      {notRoutable.chip}
-                                    </span>
-                                  )}
-                                  {recommendation && (
-                                    <span
-                                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${recommendation.className}`}
-                                      title={recommendation.tooltip}
-                                    >
-                                      {recommendation.label}
-                                    </span>
-                                  )}
-                                  <ModelCapabilityBadges
-                                    capabilities={m.capabilities}
-                                    accountKind={accountKind}
-                                    onBadgeClick={() => setInfoModel(m)}
-                                  />
-                                </div>
-                                <div className="flex items-center gap-2 mt-1">
-                                  {/* Quiet meta: context window + release date.
-                                      Raw id lives in the info (ⓘ) panel. */}
-                                  <span
-                                    className={`text-[11px] shrink-0 font-medium ${
-                                      tooSmall ? "text-destructive" : "text-muted-foreground/70"
-                                    }`}
-                                    title={m.contextWindow ? `Context window: ${m.contextWindow.toLocaleString()} tokens` : "Context window unknown"}
-                                  >
-                                    {formatContextWindow(m.contextWindow)} ctx
-                                  </span>
-                                  {meta?.releasedAt && (
-                                    <>
-                                      <span className="text-muted-foreground/30">·</span>
-                                      <span className="text-[11px] text-muted-foreground/60 shrink-0" title={`Released ${formatReleaseDate(meta.releasedAt, "long")}`}>
-                                        {formatReleaseDate(meta.releasedAt, "short")}
-                                      </span>
-                                    </>
-                                  )}
-                                  {tooSmall && (
-                                    <span className="text-[10px] font-semibold text-destructive shrink-0">
-                                      Compaction Needed
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </button>
-                          {/* Info button — top-right corner; reveals on hover
-                              (desktop) and stays tappable on touch. Sibling of
-                              the select button (never nested) so it can stop
-                              propagation and open details without selecting. */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setInfoModel(m);
-                            }}
-                            title={`${displayModelName(m)} — details`}
-                            aria-label={`${displayModelName(m)} details`}
-                            className="absolute top-2 right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground/50 opacity-0 transition-all hover:bg-muted hover:text-brand-icon focus-visible:opacity-100 group-hover:opacity-100 max-sm:opacity-100"
-                          >
-                            <Info className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
+                    {mainModels.map(renderCard)}
                   </div>
+                  {foldedModels.length > 0 && !searching && (
+                    <button
+                      type="button"
+                      data-unclassified-toggle
+                      aria-expanded={foldOpen}
+                      aria-controls={foldId}
+                      title={UNCLASSIFIED_MODELS.title}
+                      onClick={() =>
+                        setOpenMore((cur) => {
+                          const next = new Set(cur);
+                          if (next.has(family.id)) next.delete(family.id);
+                          else next.add(family.id);
+                          return next;
+                        })
+                      }
+                      className="mt-3 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-icon/40"
+                    >
+                      <ChevronRight className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${foldOpen ? "rotate-90" : ""}`} aria-hidden />
+                      {UNCLASSIFIED_MODELS.label} ({foldedModels.length})
+                    </button>
+                  )}
+                  {foldedModels.length > 0 && foldOpen && (
+                    <div
+                      id={foldId}
+                      role="group"
+                      aria-label={UNCLASSIFIED_MODELS.label}
+                      data-unclassified-models
+                      className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5"
+                    >
+                      {foldedModels.map(renderCard)}
+                    </div>
+                  )}
                 </section>
               );
             })}

@@ -381,34 +381,74 @@ describe("debug.session.read", () => {
 });
 
 describe("the profiler pair", () => {
-  it("refuses a stop with no active session rather than throwing", async () => {
-    const r = await call("debug.profile.stop");
-    expect(r).toEqual({ ok: false, payload: { message: "No active profiling session" } });
+  // T-e8fd9d525ea9: a capture id, a server-side time limit, and the profile written 0600 under the state dir's
+  // private diagnostics directory, never /tmp (the slot is infra/cpu-profile-capture.ts).
+  let stateDir = "";
+  let previousStateDir: string | undefined;
+  beforeEach(async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "debug-profile-rpc-"));
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  });
+  afterEach(async () => {
+    const { resetCpuProfileCaptureForTests } = await import("../../runtime/src/infra/cpu-profile-capture.js");
+    resetCpuProfileCaptureForTests();
+    if (previousStateDir === undefined) {
+      delete process.env.PLAYER_ONE_STATE_DIR;
+    } else {
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+    }
+    const fs = await import("node:fs");
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  it("refuses a stop that names no capture, and one that names an unknown capture", async () => {
+    expect(await call("debug.profile.stop")).toMatchObject({ ok: false, payload: { code: "capture_id_required" } });
+    expect(await call("debug.profile.stop", { captureId: "nope" })).toMatchObject({
+      ok: false,
+      payload: { code: "no_such_capture" },
+    });
   });
 
   // On mai a start whose stop never came was followed by a second start, which
   // replaced the only reference to the first session: it went on profiling,
   // unreachable, until the gateway restarted.
-  it("refuses a second start while a profile runs, and the first stays stoppable", async () => {
+  it("refuses a second start while a profile runs; only the starter's id stops it; the file is private", async () => {
     const first = await call("debug.profile.start");
     expect(first.ok).toBe(true);
-    const running = (globalThis as Record<string, unknown>).__cpuProfileSession;
+    const captureId = first.payload.captureId as string;
+    expect(captureId).toEqual(expect.any(String));
 
     const second = await call("debug.profile.start");
     expect(second.ok).toBe(false);
     expect(second.payload).toMatchObject({ code: "profile_already_running" });
     expect(second.payload.message).toContain("debug.profile.stop");
-    expect((globalThis as Record<string, unknown>).__cpuProfileSession).toBe(running);
+    expect((await call("debug.profile.stop", { captureId: "someone-else" })).ok).toBe(false);
 
-    const stopped = await call("debug.profile.stop");
+    const stopped = await call("debug.profile.stop", { captureId });
     expect(stopped.ok).toBe(true);
-    const { rmSync } = await import("node:fs");
-    rmSync(stopped.payload.path, { force: true });
-    expect((globalThis as Record<string, unknown>).__cpuProfileSession).toBeUndefined();
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    expect(path.dirname(stopped.payload.path)).toBe(path.join(stateDir, "diagnostics", "cpu-profiles"));
+    expect(fs.statSync(stopped.payload.path).mode & 0o777).toBe(0o600);
+    // A repeated stop answers with the same file rather than failing.
+    expect((await call("debug.profile.stop", { captureId })).payload.path).toBe(stopped.payload.path);
     // And a new profile can start once the old one is stopped.
+    const again = await call("debug.profile.start");
+    expect(again.ok).toBe(true);
+    expect((await call("debug.profile.stop", { captureId: again.payload.captureId })).ok).toBe(true);
+  });
+
+  it("ends a capture on its own when the client never stops it", async () => {
+    const started = await call("debug.profile.start", { maxDurationMs: 50 });
+    expect(started.payload.maxDurationMs).toBe(50);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const late = await call("debug.profile.stop", { captureId: started.payload.captureId });
+    expect(late).toMatchObject({ ok: true, payload: { reason: "time-limit" } });
     expect((await call("debug.profile.start")).ok).toBe(true);
-    const again = await call("debug.profile.stop");
-    rmSync(again.payload.path, { force: true });
   });
 });
 

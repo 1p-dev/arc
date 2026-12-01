@@ -177,6 +177,26 @@ describe("resolveAccountUsageProvider (per-account meter)", () => {
     ]);
   });
 
+  it("marks a stored key of an api-key provider as a key account, and nothing else (B-5b)", async () => {
+    const captured: unknown[] = [];
+    setUsageLoaderForTests(async (opts) => {
+      captured.push((opts as { auth?: unknown[] })?.auth?.[0]);
+      return { updatedAt: 0, providers: [] };
+    });
+    const store = makeStore();
+
+    await resolveAccountUsageProvider({ provider: "kimi", profileId: "kimi:default", store })?.getUsageNow(NOW);
+    // Anthropic meters sign-ins (authMode "oauth-accounts"): its key is not a usage key account.
+    await resolveAccountUsageProvider({ provider: "anthropic", profileId: "anthropic:work", store })?.getUsageNow(NOW);
+    await resolveAccountUsageProvider({ provider: "xai", profileId: "xai:default", store })?.getUsageNow(NOW);
+
+    expect(captured).toEqual([
+      expect.objectContaining({ profileId: "kimi:default", credentialType: "api_key" }),
+      expect.not.objectContaining({ credentialType: expect.anything() }),
+      expect.not.objectContaining({ credentialType: expect.anything() }),
+    ]);
+  });
+
   it("gives each account an independent projection without cross-contamination", async () => {
     const calls: Record<string, number> = {};
     setUsageLoaderForTests(async (opts) => {

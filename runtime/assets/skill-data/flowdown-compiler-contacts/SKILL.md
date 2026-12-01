@@ -11,13 +11,7 @@ metadata:
 
 # Flowdown Compiler — People are first-class contacts
 
-The contacts directory is the canonical, system-wide source of truth
-for *who* the flow can address. It tracks display name, channels (email,
-telegram, sms, etc.), per-channel addresses, urgencies, verification
-status, list/tag membership, primary status, and per-channel quiet
-hours / preferences. The runtime resolves `target:{kind:"contact", id}`
-through this directory at run time, so the flow can send via any of a
-contact's verified channels without baking addresses into the artifact.
+The contacts directory is the canonical, system-wide source of truth for *who* the flow can address. It tracks display name, channels (email, telegram, sms, etc.), per-channel addresses, verification status, list/tag membership, primary status, and the mode that decides which channel is used. The runtime resolves `target:{kind:"contact", id}` through this directory at run time, so the flow can send via any of a contact's verified channels without baking addresses into the artifact.
 
 **The directive**: anyone the flow addresses goes through the contacts
 directory. No ad-hoc `{name, channel, address}` triples. No raw email
@@ -155,6 +149,8 @@ async function main(rt) {
   }
 }
 ```
+
+Give the level the message deserves, never a channel. An Urgent send carries a one-line reason written in the flow, which the person sees.
 
 The artifact NEVER does:
 

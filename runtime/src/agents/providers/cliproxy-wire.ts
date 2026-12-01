@@ -60,6 +60,19 @@ export function normalizeCliProxyRootUrl(baseUrl: string | undefined): string | 
 }
 
 /**
+ * Normalizes a CLIProxyAPI connection URL to its OpenAI-compatible `/v1` base
+ * URL (`<root>/v1`), preserving reverse-proxy path prefixes and failing closed
+ * on non-http(s) URLs or embedded credentials. Storing `<root>/v1` ensures
+ * `/models` discovery and probes reach `<root>/v1/models` while
+ * `buildCliProxyWireBaseUrls` still derives native `<root>`, `<root>/v1`, and
+ * `<root>/v1beta` wires cleanly.
+ */
+export function normalizeCliProxyBaseUrl(baseUrl: string | undefined): string | undefined {
+  const root = normalizeCliProxyRootUrl(baseUrl);
+  return root ? `${root}/v1` : undefined;
+}
+
+/**
  * Maps a CLIProxyAPI connection base URL onto each native wire endpoint
  * CLIProxyAPI v8 serves on that same origin:
  * - `anthropic-messages` -> `<root>` (pi-ai appends `/v1/messages`)

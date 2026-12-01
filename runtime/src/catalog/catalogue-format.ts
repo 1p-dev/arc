@@ -1464,18 +1464,31 @@ function versionCore(version: string): [number, number, number] | undefined {
 }
 
 /**
+ * The stamp a bare-metal host build carries: `<base>-dev.<YYYYMMDDHHMM>.<sha>`
+ * (`scripts/deploy/remote/build-on-host.sh`). Its base is a nearby release
+ * tag, not what the build holds: mai on main stamped 4.0.43-dev while its code
+ * served rows floored at 4.0.45 (T-3b8e6c1d4f27).
+ */
+const DEPLOY_DEV_STAMP = /-dev\.\d{12}\.[0-9a-f]{7,40}$/;
+
+/**
  * Whether a runtime at `running` understands a row that needs `minimum`.
  *
- * A development build (core version 0.0.0, which is every unstamped build and
- * every `0.0.0-dev.*` stamp) satisfies every minimum: it runs main, which is
- * never older than a published row. An unreadable running version is treated
- * the same way, since refusing rows on a version we cannot read would drop
- * models from a working instance.
+ * A development build satisfies every minimum: it runs main, which is never
+ * older than a published row, and main's floors name the next release, often
+ * not tagged yet. That is core version 0.0.0 (every unstamped build and every
+ * `0.0.0-dev.*` image stamp) and every deploy dev stamp, whatever its base. A
+ * release stamp (no `-dev.<UTC>.<sha>`) compares numerically. An unreadable
+ * running version is treated as a development build, since refusing rows on a
+ * version we cannot read would drop models from a working instance.
+ *
+ * The accepted cost: a host build of a lane commit off older main also passes
+ * every floor. Dev lanes are recent main plus a PR, so that is acceptable.
  */
 export function runtimeSatisfiesMinimum(running: string, minimum: string): boolean {
   const have = versionCore(running);
   const need = versionCore(minimum);
-  if (!have || (have[0] === 0 && have[1] === 0 && have[2] === 0)) {
+  if (!have || (have[0] === 0 && have[1] === 0 && have[2] === 0) || DEPLOY_DEV_STAMP.test(running.trim())) {
     return true;
   }
   if (!need) {

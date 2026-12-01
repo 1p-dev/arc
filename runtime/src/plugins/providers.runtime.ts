@@ -1,10 +1,16 @@
+import { normalizeProviderId } from "../agents/provider-id.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { withBundledPluginAllowlistCompat, withBundledPluginEnablementCompat } from "./bundled-compat.js";
 import { normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
 import { loadPlayerOnePlugins, type PluginLoadOptions } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
-import { resolveBundledProviderCompatPluginIds, withBundledProviderVitestCompat } from "./providers.js";
+import { composeEffectiveProviders } from "./provider-composition.js";
+import {
+  isPluginIncludedForManifestRead,
+  resolveBundledProviderCompatPluginIds,
+  withBundledProviderVitestCompat,
+} from "./providers.js";
 import type { ProviderPlugin } from "./types.js";
 
 const log = createSubsystemLogger("plugins");
@@ -86,10 +92,10 @@ export function resolvePluginProviders(
     logger: createPluginLoaderLogger(log),
   });
 
-  return registry.providers.map((entry) => ({
-    ...entry.provider,
-    pluginId: entry.pluginId,
-  }));
+  return composeEffectiveProviders({
+    providers: registry.providers,
+    providerAttachments: registry.providerAttachments,
+  });
 }
 
 /** One connectable provider, as `providers.available` lists it. */
@@ -124,28 +130,92 @@ export function resolveAvailableProviders(params: {
     bundledProviderVitestCompat: true,
   });
   const registry = loadPluginManifestRegistry({ config: params.config, workspaceDir: params.workspaceDir, env });
-  const nonBundledIds = [
-    ...new Set(registry.plugins.filter((plugin) => plugin.origin !== "bundled").map((plugin) => plugin.id)),
-  ];
-  const loaded =
-    nonBundledIds.length > 0
-      ? resolvePluginProviders({
-          ...params,
-          env,
-          onlyPluginIds: nonBundledIds,
-          bundledProviderAllowlistCompat: true,
-          bundledProviderVitestCompat: true,
-        }).map((provider) => ({
-          id: provider.id,
-          label: provider.label ?? provider.id,
-          authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
-        }))
-      : [];
-  const overridden = new Set(nonBundledIds);
+  const rawPluginsConfig = normalizePluginsConfig(params.config?.plugins);
+  const effectiveRawConfig = params.config ?? {};
+  // Only ENABLED non-bundled plugins (plus always-enabled operator extensions)
+  // are loaded or allowed to override a same-id bundled plugin; a disabled
+  // non-bundled copy must never hide a bundled provider from `providers.available`.
+  const activeNonBundled = registry.plugins.filter(
+    (plugin) =>
+      plugin.origin !== "bundled" && isPluginIncludedForManifestRead(plugin, effectiveRawConfig, rawPluginsConfig),
+  );
+  const nonBundledIds = [...new Set(activeNonBundled.map((plugin) => plugin.id))];
+  const operatorReplacedProviders = new Set(
+    activeNonBundled
+      .filter((plugin) => plugin.operatorExtension === true)
+      .flatMap((plugin) => (plugin.providerReplaces ?? []).map((id) => normalizeProviderId(id)))
+      .filter(Boolean),
+  );
+  // Extra auth kinds contributed onto bundled providers by operator attachments
+  // (read from manifest choices and merged with loaded attachment auth methods).
+  const attachmentAuthKindsByProvider = new Map<string, string[]>();
+  const addAttachmentAuthKinds = (providerId: string, kinds: readonly string[]) => {
+    const normalized = normalizeProviderId(providerId);
+    if (!normalized || kinds.length === 0) {
+      return;
+    }
+    const existing = attachmentAuthKindsByProvider.get(normalized) ?? [];
+    for (const kind of kinds) {
+      if (kind && !existing.includes(kind)) {
+        existing.push(kind);
+      }
+    }
+    attachmentAuthKindsByProvider.set(normalized, existing);
+  };
+  for (const plugin of activeNonBundled) {
+    if (plugin.operatorExtension !== true || !plugin.providerAttachments?.length) {
+      continue;
+    }
+    const declaredTargets = new Set(plugin.providerAttachments.map((id) => normalizeProviderId(id)));
+    for (const choice of plugin.providerAuthChoices ?? []) {
+      const normalized = normalizeProviderId(choice.provider);
+      if (normalized && declaredTargets.has(normalized) && choice.kind) {
+        addAttachmentAuthKinds(normalized, [choice.kind]);
+      }
+    }
+  }
+
+  let loaded: AvailableProviderEntry[] = [];
+  if (nonBundledIds.length > 0) {
+    const loadedRegistry = loadPlayerOnePlugins({
+      config: compatConfig,
+      workspaceDir: params.workspaceDir,
+      env,
+      onlyPluginIds: nonBundledIds,
+      cache: false,
+      activate: false,
+      cacheProviderSnapshot: true,
+      logger: createPluginLoaderLogger(log),
+    });
+    for (const attachmentEntry of loadedRegistry.providerAttachments ?? []) {
+      if (attachmentEntry.operatorExtension === true) {
+        addAttachmentAuthKinds(
+          attachmentEntry.attachment.providerId,
+          (attachmentEntry.attachment.auth ?? []).map((method) => method.kind),
+        );
+      }
+    }
+    loaded = composeEffectiveProviders({
+      providers: loadedRegistry.providers,
+      providerAttachments: loadedRegistry.providerAttachments,
+    }).map((provider) => ({
+      id: provider.id,
+      label: provider.label ?? provider.id,
+      authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
+    }));
+  }
+  // Only skip a bundled entry for an explicit operator `providerReplaces` or a
+  // same-id `config` override; a tenant plugin (workspace/global or distinct id)
+  // registering a bundled provider id must never hide the bundled entry.
+  const configOverrideIds = new Set(
+    activeNonBundled
+      .filter((plugin) => plugin.origin === "config" && plugin.operatorExtension !== true)
+      .map((plugin) => plugin.id),
+  );
   const pluginsConfig = normalizePluginsConfig(compatConfig?.plugins);
   const bundled: AvailableProviderEntry[] = [];
   for (const plugin of registry.plugins) {
-    if (plugin.origin !== "bundled" || !plugin.providerLabels || overridden.has(plugin.id)) {
+    if (plugin.origin !== "bundled" || !plugin.providerLabels || configOverrideIds.has(plugin.id)) {
       continue;
     }
     const enabled = resolveEffectiveEnableState({
@@ -159,10 +229,15 @@ export function resolveAvailableProviders(params: {
       continue;
     }
     for (const [providerId, label] of Object.entries(plugin.providerLabels)) {
+      const normalized = normalizeProviderId(providerId);
+      if (operatorReplacedProviders.has(normalized)) {
+        continue;
+      }
       const kinds = (plugin.providerAuthChoices ?? [])
         .filter((choice) => choice.provider === providerId && choice.kind)
         .map((choice) => choice.kind as string);
-      bundled.push({ id: providerId, label, authKinds: [...new Set(kinds)] });
+      const attachedKinds = attachmentAuthKindsByProvider.get(normalized) ?? [];
+      bundled.push({ id: providerId, label, authKinds: [...new Set([...kinds, ...attachedKinds])] });
     }
   }
   return [...loaded, ...bundled];

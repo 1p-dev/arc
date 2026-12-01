@@ -1,8 +1,14 @@
+import { redactRunNoticeUrlInText } from "../../run-notice/redact.js";
 import { isChatUiClient, isGatewayCliClient } from "../../utils/message-channel.js";
 import { withCompactionReportFacts } from "../compaction-report-facts.js";
 import { listCompactionReportsPage, listSessionCompactionReports } from "../compaction-reports-store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayClient, GatewayRequestHandlers } from "./types.js";
+
+function redactCompactionReport<T extends { report: string }>(item: T): T {
+  const redacted = redactRunNoticeUrlInText(item.report);
+  return redacted === item.report ? item : { ...item, report: redacted };
+}
 
 const PARAM_FIELDS = new Set(["sessionKey", "cursor", "limit"]);
 
@@ -45,7 +51,9 @@ export const chatReportsHandlers: GatewayRequestHandlers = {
       // sizes, so the chat settings modal reads one list and not the transcript.
       respond(true, {
         sessionKey,
-        reports: withCompactionReportFacts(sessionKey, listSessionCompactionReports(sessionKey)),
+        reports: withCompactionReportFacts(sessionKey, listSessionCompactionReports(sessionKey)).map(
+          redactCompactionReport,
+        ),
         eventuallyConsistent: true,
       });
       return;
@@ -78,6 +86,10 @@ export const chatReportsHandlers: GatewayRequestHandlers = {
       ...(cursor ? { cursor } : {}),
       ...(typeof limit === "number" ? { limit } : {}),
     });
-    respond(true, { ...page, eventuallyConsistent: true });
+    respond(true, {
+      ...page,
+      reports: page.reports.map(redactCompactionReport),
+      eventuallyConsistent: true,
+    });
   },
 };

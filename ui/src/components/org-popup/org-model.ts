@@ -165,6 +165,8 @@ export type OrgNeed = {
   /** The asker's own words: its recommendation and what happens with no answer. */
   context: string | null;
   urgency: OrgNeedUrgency;
+  /** One-line reason why an Urgent question needs the person now (D7, N-08). */
+  reason: string | null;
   options: string[];
   /** The asker's recommended answer, shown first and highlighted; null when it gave none. */
   recommendation: string | null;
@@ -190,6 +192,7 @@ export function needOf(item: OrgNeedItem, session: OrgSession | undefined, names
     note: question.replace(/\s+/g, " ") === headline ? "" : question,
     context: filled(item.context) ? item.context.trim() : null,
     urgency: item.urgency,
+    reason: filled(item.reason) ? item.reason.trim() : null,
     options: item.options,
     recommendation: item.recommendation,
     explainRequestedAt: item.explainRequestedAt,

@@ -8,18 +8,33 @@
 export type {
   DiscoveredRouterModelRaw,
   EnrichedRouterModel,
+  ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
+  ProviderReadRouterManagementContext,
   ProviderRouterCapabilities,
   ProviderRouterWireBaseUrlsFn,
+  RouterAccountRoute,
   RouterCapabilityReport,
   RouterCapabilityStatus,
   RouterCostMode,
+  RouterDerivedAccount,
   RouterModelBilling,
+  RouterModelEffortDefinition,
   RouterModelMapConfig,
   RouterModelMapEntry,
   RouterModelMapMatchers,
   RouterModelMappingStatus,
+  RouterManagementAccount,
+  RouterManagementModel,
+  RouterManagementModelDefinition,
+  RouterManagementRead,
+  RouterManagementView,
+  RouterModelUpstream,
+  RouterUpstream,
+  RouterUpstreamAccount,
+  RouterUpstreamKind,
+  RouterUpstreamSource,
 } from "../agents/providers/router-provider.types.js";
 export {
   exportCliProxyModelAliases,
@@ -31,6 +46,7 @@ export {
   stripRouterThinkingSuffix,
   type RouterCanonicalModelRow,
   type RouterCatalogueLookup,
+  type RouterIdentityHint,
 } from "../agents/providers/router-model-map.js";
 export {
   formatRouterDegradationNotices,
@@ -44,3 +60,9 @@ export {
   normalizeCliProxyRootUrl,
   resolveCliProxyAffinityKey,
 } from "../agents/providers/cliproxy-wire.js";
+export {
+  createCliProxyTraceCaptureWrapper,
+  parseCliProxyTraceId,
+  type CliProxyRouterTrace,
+} from "../agents/providers/cliproxy-trace.js";
+export { stripRouterAccountPrefix, withRouterAccountPrefix } from "../agents/providers/router-account-prefix.js";

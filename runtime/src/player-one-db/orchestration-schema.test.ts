@@ -42,9 +42,11 @@ export const ORCHESTRATION_TABLES = [
   "backup_moves",
   "backup_prepared_sets",
   "backup_pulls",
+  "contact_active_modes",
   "contact_channels",
   "contact_handles",
   "contact_lists",
+  "contact_modes",
   "contacts",
   "domain_events",
   "dynamic_tool_invocations",
@@ -70,6 +72,7 @@ export const ORCHESTRATION_TABLES = [
   "messages",
   "meta",
   "oauth_sessions",
+  "operator_channel_routing",
   "operator_request_deliveries",
   "operator_requests",
   "pending_asks",
@@ -438,6 +441,64 @@ describe("orchestration schema: upgrading an older store", () => {
       { question: "Ship it?", explainRequestedAt: null },
     ]);
   });
+
+  // Frank, 30 Nov 2026 (A1): one inbox with item tags so UI views can offer separate lists/filters.
+  it("adds operator_requests.tags and backfills fixed tags on pre-existing rows idempotently", () => {
+    const older: DatabaseSync = new Sqlite(dbFile);
+    older.exec(`
+      CREATE TABLE operator_requests (
+        id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, question TEXT NOT NULL, context TEXT, source TEXT NOT NULL,
+        urgency TEXT NOT NULL DEFAULT 'normal', channels TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'pending', answer TEXT, answeredAt TEXT, answeredVia TEXT, answeredFrom TEXT,
+        createdAt TEXT NOT NULL, deadline TEXT, timedOutAt TEXT, cancelledAt TEXT, cancelReason TEXT,
+        expectsReply INTEGER, options TEXT, remindAt TEXT, escalatedAt TEXT, recommendation TEXT, explainRequestedAt TEXT, pretend INTEGER
+      );
+      INSERT INTO operator_requests (id, token, question, source, channels, createdAt, expectsReply)
+        VALUES ('r-flow', 'k-1', 'Approve?', '{"kind":"flow","runId":"1","dispatchId":"2","stepName":"s"}', '["telegram","in-app"]', '2026-11-25T10:00:00.000Z', 1);
+      INSERT INTO operator_requests (id, token, question, source, channels, createdAt, expectsReply)
+        VALUES ('r-notice', 'k-2', 'Done.', '{"kind":"cron","cronId":"c1"}', '["in-app"]', '2026-11-25T10:01:00.000Z', 0);
+    `);
+    older.close();
+
+    let db = getOrchestrationDb();
+    expect(columns(db, "operator_requests")).toContain("tags");
+    expect(columns(db, "operator_requests")).toContain("escalationStep");
+    const rows = db.prepare("SELECT id, tags FROM operator_requests ORDER BY id ASC").all() as Array<{
+      id: string;
+      tags: string;
+    }>;
+    expect(rows.map((r) => [r.id, JSON.parse(r.tags)])).toEqual([
+      ["r-flow", ["source:flow", "kind:question", "recipient:operator", "channel:telegram", "channel:in-app"]],
+      ["r-notice", ["source:cron", "kind:notice", "recipient:operator", "channel:in-app"]],
+    ]);
+
+    // Second open must NOT touch rows whose `tags` are already populated (kills a dropped
+    // `WHERE tags IS NULL` filter on the SELECT), while still backfilling any NULL row.
+    const customTags = ["source:flow", "kind:question", "recipient:operator", "custom-preserved"];
+    db.prepare("UPDATE operator_requests SET tags = ? WHERE id = 'r-flow'").run(JSON.stringify(customTags));
+    db.prepare(
+      `INSERT INTO operator_requests (id, token, question, source, channels, createdAt, expectsReply, tags)
+       VALUES ('r-late', 'k-3', 'Late?', '{"kind":"agent","agentId":"main"}', '["in-app"]', '2026-11-25T10:02:00.000Z', 1, NULL)`,
+    ).run();
+
+    db = reopen();
+    const afterSecondOpen = db.prepare("SELECT id, tags FROM operator_requests ORDER BY id ASC").all() as Array<{
+      id: string;
+      tags: string;
+    }>;
+    expect(afterSecondOpen.map((r) => [r.id, JSON.parse(r.tags)])).toEqual([
+      ["r-flow", customTags],
+      ["r-late", ["source:agent", "kind:question", "recipient:operator", "channel:in-app"]],
+      ["r-notice", ["source:cron", "kind:notice", "recipient:operator", "channel:in-app"]],
+    ]);
+
+    // Third open with zero NULL rows leaves custom tags untouched.
+    db = reopen();
+    const rowAfterThird = db.prepare("SELECT tags FROM operator_requests WHERE id = 'r-flow'").get() as {
+      tags: string;
+    };
+    expect(JSON.parse(rowAfterThird.tags)).toEqual(customTags);
+  });
 });
 
 describe("orchestration schema: repairs at every open", () => {
@@ -516,5 +577,60 @@ describe("orchestration schema: repairs at every open", () => {
     expect(db.prepare("SELECT tag FROM tag_order WHERE tag = 'Workers'").get()).toEqual({
       tag: "Workers",
     });
+  });
+
+  it("adds contact_channels position/label/targetMetadata and backfills position idempotently from priority DESC, createdAt ASC", () => {
+    // Seed a pre-N-05 contact_channels table without the new columns.
+    const raw: DatabaseSync = new Sqlite(dbFile);
+    raw.exec(`
+      CREATE TABLE contact_lists (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, description TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+      );
+      INSERT INTO contact_lists VALUES ('list_main', 'Main', 'Main', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      CREATE TABLE contacts (
+        id TEXT PRIMARY KEY, workspaceId TEXT NOT NULL, listId TEXT, displayName TEXT NOT NULL,
+        kind TEXT NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 0, metadata TEXT,
+        createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+      );
+      INSERT INTO contacts VALUES ('c1', 'default', 'list_main', 'Op', 'operator', 1, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      CREATE TABLE contact_channels (
+        id TEXT PRIMARY KEY, contactId TEXT NOT NULL, listId TEXT, channel TEXT NOT NULL,
+        account TEXT, address TEXT NOT NULL, urgencies TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
+        verified INTEGER NOT NULL DEFAULT 0, notifyVia TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
+        UNIQUE(contactId, channel, address)
+      );
+      INSERT INTO contact_channels VALUES
+        ('ch_low',  'c1', 'list_main', 'telegram', NULL, '100', '[]', 1, 0, NULL, '2026-05-14T10:00:00.000Z', '2026-05-14T10:00:00.000Z'),
+        ('ch_high', 'c1', 'list_main', 'whatsapp', NULL, '+1',  '[]', 4, 0, NULL, '2026-08-01T10:00:00.000Z', '2026-08-01T10:00:00.000Z'),
+        ('ch_tie1', 'c1', 'list_main', 'email',    NULL, 'a@x', '[]', 3, 1, NULL, '2026-05-15T10:00:00.000Z', '2026-05-15T10:00:00.000Z'),
+        ('ch_tie2', 'c1', 'list_main', 'email',    NULL, 'b@x', '[]', 3, 1, NULL, '2026-05-20T10:00:00.000Z', '2026-05-20T10:00:00.000Z');
+    `);
+    raw.close();
+
+    let db = getOrchestrationDb();
+    expect(columns(db, "contact_channels")).toEqual(expect.arrayContaining(["position", "label", "targetMetadata"]));
+    const firstPass = db
+      .prepare("SELECT id, position FROM contact_channels WHERE contactId = 'c1' ORDER BY position ASC")
+      .all();
+    expect(firstPass).toEqual([
+      { id: "ch_high", position: 0 },
+      { id: "ch_tie1", position: 1 },
+      { id: "ch_tie2", position: 2 },
+      { id: "ch_low", position: 3 },
+    ]);
+
+    // Manual reorder must survive a second open (backfill is guarded by WHERE position IS NULL).
+    db.prepare("UPDATE contact_channels SET position = 0 WHERE id = 'ch_low'").run();
+    db.prepare("UPDATE contact_channels SET position = 3 WHERE id = 'ch_high'").run();
+    db = reopen();
+    const secondPass = db
+      .prepare("SELECT id, position FROM contact_channels WHERE contactId = 'c1' ORDER BY position ASC")
+      .all();
+    expect(secondPass).toEqual([
+      { id: "ch_low", position: 0 },
+      { id: "ch_tie1", position: 1 },
+      { id: "ch_tie2", position: 2 },
+      { id: "ch_high", position: 3 },
+    ]);
   });
 });

@@ -67,6 +67,7 @@ describe("the org pop-up's model", () => {
       note: "Merge #178 into main? Hawk checked it on afl and 41 files pass.",
       context: "I recommend Merge: the tests pass on afl. With no answer by 22:00 I hold the release.",
       urgency: "normal",
+      reason: null,
       options: ["Merge", "Hold"],
       recommendation: null,
       explainRequestedAt: null,

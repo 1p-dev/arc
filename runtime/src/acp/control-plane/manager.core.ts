@@ -37,6 +37,7 @@ import {
   resolveSessionIdentityFromMeta,
   resolveSessionIdentityReconcile,
 } from "../runtime/session-identity.js";
+import type { AcpSessionModelPin } from "../runtime/session-meta.js";
 import type {
   AcpRuntime,
   AcpRuntimeCapabilities,
@@ -849,6 +850,7 @@ export class AcpSessionManager {
         identity: initializedIdentity,
         mode: input.mode,
         ...(Object.keys(effectiveRuntimeOptions).length > 0 ? { runtimeOptions: effectiveRuntimeOptions } : {}),
+        ...(input.effort && input.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
         cwd: effectiveCwd,
         state: "idle",
         lastActivityAt: Date.now(),
@@ -860,11 +862,22 @@ export class AcpSessionManager {
               packages: getOperatorExtensions().packages,
             })),
       };
+      // When the start named an explicit model, write the session's pin beside
+      // `acp.runtimeOptions.model` in the same row update so whoami and the
+      // composer read the started model immediately (T-adc7af567858).
+      const modelPin: AcpSessionModelPin | undefined =
+        input.pinModel && effectiveRuntimeOptions.model
+          ? {
+              ref: effectiveRuntimeOptions.model,
+              ...(input.modelInitiatedBy ? { initiatedBy: input.modelInitiatedBy } : {}),
+            }
+          : undefined;
       try {
         const persisted = await this.writeSessionMeta({
           cfg: input.cfg,
           sessionKey,
           mutate: () => meta,
+          ...(modelPin ? { modelPin } : {}),
           failOnError: true,
         });
         if (!persisted?.acp) {
@@ -1098,6 +1111,10 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         options: nextOptions,
+        clearEffortDefault: ["thought_level", "reasoning_effort", "effort"].some((effortKey) =>
+          Boolean(inferredPatch.backendExtras?.[effortKey]),
+        ),
+        ...(inferredPatch.model ? { modelPin: { ref: inferredPatch.model, clearIfUnqualified: true } } : {}),
       });
       return nextOptions;
     });
@@ -1129,6 +1146,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         options: nextOptions,
+        clearEffortDefault: validatedPatch.backendExtras !== undefined,
       });
       return nextOptions;
     });
@@ -1168,6 +1186,8 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         options: {},
+        clearEffortDefault: true,
+        modelPin: { clear: true },
       });
       return {};
     });
@@ -2181,6 +2201,7 @@ export class AcpSessionManager {
       ...(nextIdentity ? { identity: nextIdentity } : {}),
       mode: params.meta.mode,
       ...(Object.keys(nextRuntimeOptions).length > 0 ? { runtimeOptions: nextRuntimeOptions } : {}),
+      ...(previousMeta.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
       ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
       state: previousMeta.state,
       lastActivityAt: now,
@@ -2290,12 +2311,15 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     options: AcpSessionRuntimeOptions;
+    clearEffortDefault?: boolean;
+    modelPin?: AcpSessionModelPin;
   }): Promise<void> {
     const normalized = normalizeRuntimeOptions(params.options);
     const hasOptions = Object.keys(normalized).length > 0;
     await this.writeSessionMeta({
       cfg: params.cfg,
       sessionKey: params.sessionKey,
+      ...(params.modelPin ? { modelPin: params.modelPin } : {}),
       mutate: (current, entry) => {
         if (!entry) {
           return null;
@@ -2311,6 +2335,11 @@ export class AcpSessionManager {
           ...(base.identity ? { identity: base.identity } : {}),
           mode: base.mode,
           runtimeOptions: hasOptions ? normalized : undefined,
+          ...(!params.clearEffortDefault &&
+          base.effortFromAgentDefault &&
+          normalized.backendExtras?.[HARNESS_EFFORT_CATEGORY]
+            ? { effortFromAgentDefault: true as const }
+            : {}),
           cwd: normalized.cwd,
           state: base.state,
           lastActivityAt: Date.now(),
@@ -2509,6 +2538,7 @@ export class AcpSessionManager {
           ...(base.identity ? { identity: base.identity } : {}),
           mode: base.mode,
           ...(base.runtimeOptions ? { runtimeOptions: base.runtimeOptions } : {}),
+          ...(base.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
           ...(base.cwd ? { cwd: base.cwd } : {}),
           state: params.state,
           lastActivityAt: Date.now(),
@@ -2558,6 +2588,7 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
+    modelPin?: AcpSessionModelPin;
     failOnError?: boolean;
   }): Promise<SessionEntry | null> {
     try {
@@ -2565,6 +2596,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey: params.sessionKey,
         mutate: params.mutate,
+        ...(params.modelPin ? { modelPin: params.modelPin } : {}),
       });
     } catch (error) {
       if (params.failOnError) {
