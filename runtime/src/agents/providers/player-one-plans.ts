@@ -18,7 +18,11 @@
  * - `none`: every plan account goes.
  * - `unreachable`: nothing changes (a trial survives a platform outage).
  * Every outcome, `unreachable` included, writes the marker `meta.planCheck = {at, outcome, ...}` on the
- * `player-one-provider` row in providers.db, so no later sign-in or restart runs the check again.
+ * `player-one-provider` row in providers.db, so no later sign-in or restart runs the check again. A check the source
+ * answered also hands it the events kept for it (`pendingEvents`, `player-one-plan-events.ts`).
+ *
+ * A check and the removal an own account brings (`player-one-plans-own-account.ts`) never run at once
+ * (`withPlayerOnePlanLock`), so neither writes the plan accounts or the marker over the other.
  */
 import {
   isPlayerOnePlanAccount,
@@ -36,6 +40,7 @@ import {
   getPlayerOnePlanSource,
   type PlayerOnePlan,
   type PlayerOnePlanCheck,
+  type PlayerOnePlanEvent,
   type PlayerOnePlanSource,
 } from "../../plugin-sdk/player-one-plans.js";
 import { removeAuthProfilesWithLock } from "../../vault/managed-infrastructure-credentials.js";
@@ -46,6 +51,11 @@ import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profile
 import type { AuthProfileCredential } from "../auth-profiles/types.js";
 import { emitCatalogChanged } from "./events.js";
 import { getKnownProvider } from "./known-providers.js";
+import {
+  parsePendingPlanEvents,
+  PLAYER_ONE_PLAN_NOTIFY_TIMEOUT_MS,
+  sendPendingPlanEvents,
+} from "./player-one-plan-events.js";
 import { getProvider, type ProviderRecord, upsertProvider } from "./store.js";
 
 const log = createSubsystemLogger("agents/player-one-plans");
@@ -92,6 +102,8 @@ export type PlayerOnePlanCheckMarker = {
   nudgeId?: string;
   /** The highest nudge revision a check ended `ok` for: a nudge at or below it is a duplicate. */
   okRevision?: number;
+  /** Events the plan source has not taken yet, oldest first: the next check the source answers sends them. */
+  pendingEvents?: PlayerOnePlanEvent[];
 };
 
 export type PlayerOnePlanSummary = {
@@ -125,6 +137,7 @@ export type PlayerOnePlanDeps = {
   emitCatalogChanged: (reason: string) => void;
   now: () => number;
   timeoutMs: number;
+  notifyTimeoutMs: number;
 };
 
 const defaultDeps: PlayerOnePlanDeps = {
@@ -138,10 +151,24 @@ const defaultDeps: PlayerOnePlanDeps = {
   emitCatalogChanged,
   now: Date.now,
   timeoutMs: PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS,
+  notifyTimeoutMs: PLAYER_ONE_PLAN_NOTIFY_TIMEOUT_MS,
 };
 
-function deps(overrides: Partial<PlayerOnePlanDeps> | undefined): PlayerOnePlanDeps {
+/** The plan code's effects, with a test's overrides. */
+export function playerOnePlanDeps(overrides: Partial<PlayerOnePlanDeps> | undefined): PlayerOnePlanDeps {
   return overrides ? { ...defaultDeps, ...overrides } : defaultDeps;
+}
+
+let planLock: Promise<unknown> = Promise.resolve();
+
+/**
+ * Run `work` once every earlier holder is done: a check and an own account's removal both read the plan accounts and
+ * the marker and write them back, so they take turns. In-process only, like the single-flight runner below.
+ */
+export function withPlayerOnePlanLock<T>(work: () => Promise<T>): Promise<T> {
+  const run = planLock.then(work, work);
+  planLock = run.catch(() => undefined);
+  return run;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -188,6 +215,7 @@ export function readPlayerOnePlanMarker(
   const removedPlanIds = Array.isArray(raw.removedPlanIds) ? raw.removedPlanIds.filter(isValidPlayerOnePlanId) : [];
   const plans = Array.isArray(raw.plans) ? raw.plans.flatMap((plan) => (isRecord(plan) ? summaryOf(plan) : [])) : [];
   const plansUrl = httpsUrl(raw.plansUrl);
+  const pendingEvents = parsePendingPlanEvents(raw.pendingEvents);
   return {
     at: raw.at,
     outcome,
@@ -198,6 +226,7 @@ export function readPlayerOnePlanMarker(
     ...(revision !== undefined ? { revision } : {}),
     ...(nudgeId ? { nudgeId } : {}),
     ...(okRevision !== undefined ? { okRevision } : {}),
+    ...(pendingEvents.length > 0 ? { pendingEvents } : {}),
   };
 }
 
@@ -409,7 +438,7 @@ async function syncPlanAccount(
 }
 
 /** Remove plan accounts and their Vault items. */
-async function removePlanAccounts(service: VaultService, planIds: string[], d: PlayerOnePlanDeps): Promise<void> {
+export async function removePlanAccounts(service: VaultService, planIds: string[], d: PlayerOnePlanDeps): Promise<void> {
   if (planIds.length === 0) {
     return;
   }
@@ -433,7 +462,7 @@ async function removePlanItem(service: VaultService, planId: string): Promise<vo
 }
 
 /** Write the marker on the `player-one-provider` row, creating the row (as a key connect would) when there is none. */
-function writeMarker(marker: PlayerOnePlanCheckMarker, d: PlayerOnePlanDeps): void {
+export function writePlayerOnePlanMarker(marker: PlayerOnePlanCheckMarker, d: PlayerOnePlanDeps): void {
   const existing = d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID);
   const meta = { ...existing?.meta, planCheck: marker };
   if (existing) {
@@ -470,7 +499,7 @@ function startRun(
   overrides?: Partial<PlayerOnePlanDeps>,
 ): Promise<PlayerOnePlanCheckResult> {
   const run: Run = { input, promise: Promise.resolve() as unknown as Promise<PlayerOnePlanCheckResult> };
-  run.promise = checkOnce(input, overrides).finally(() => {
+  run.promise = withPlayerOnePlanLock(() => checkOnce(input, overrides)).finally(() => {
     if (current === run) {
       current = undefined;
     }
@@ -516,7 +545,7 @@ async function checkOnce(
   input: PlayerOnePlanCheckInput,
   overrides?: Partial<PlayerOnePlanDeps>,
 ): Promise<PlayerOnePlanCheckResult> {
-  const d = deps(overrides);
+  const d = playerOnePlanDeps(overrides);
   const source = d.getSource();
   if (!source) {
     log.debug(`evt=plan_check_skipped reason=no-source trigger=${input.trigger}`);
@@ -593,11 +622,16 @@ async function checkOnce(
     keyed = new Set(heldPlanIds);
   }
 
+  // The platform answered, so it may take what was kept for it; an unreachable one keeps it for the next check.
+  const pendingEvents =
+    answer.status === "unreachable"
+      ? (previous?.pendingEvents ?? [])
+      : await sendPendingPlanEvents(source, previous?.pendingEvents ?? [], d.notifyTimeoutMs);
   const okRevision =
     answer.status === "ok" && input.revision !== undefined
       ? Math.max(input.revision, previous?.okRevision ?? -1)
       : previous?.okRevision;
-  writeMarker(
+  writePlayerOnePlanMarker(
     {
       at: d.now(),
       outcome: answer.status,
@@ -608,6 +642,7 @@ async function checkOnce(
       ...(summaries.length > 0 ? { plans: summaries } : {}),
       ...(plansUrl ? { plansUrl } : {}),
       ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}),
+      ...(pendingEvents.length > 0 ? { pendingEvents } : {}),
     },
     d,
   );
@@ -639,7 +674,7 @@ async function checkOnce(
 export async function runClaimPlayerOnePlanCheck(
   overrides?: Partial<PlayerOnePlanDeps>,
 ): Promise<PlayerOnePlanCheckResult | { status: "already-checked" }> {
-  const d = deps(overrides);
+  const d = playerOnePlanDeps(overrides);
   if (!d.getSource()) {
     log.debug("evt=plan_check_skipped reason=no-source trigger=claim");
     return { status: "no-source" };
@@ -659,11 +694,11 @@ export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partia
   if (!planId) {
     return;
   }
-  const d = deps(overrides);
+  const d = playerOnePlanDeps(overrides);
   const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
   const removedPlanIds = new Set(previous?.removedPlanIds ?? []);
   removedPlanIds.add(planId);
-  writeMarker(
+  writePlayerOnePlanMarker(
     {
       ...(previous ?? { at: d.now(), outcome: "ok", trigger: "request" }),
       removedPlanIds: [...removedPlanIds].toSorted(),
@@ -691,7 +726,7 @@ export async function runNudgedPlayerOnePlanCheck(
   nudge: { id: string; revision: number },
   overrides?: Partial<PlayerOnePlanDeps>,
 ): Promise<PlayerOnePlanNudgeAnswer> {
-  const d = deps(overrides);
+  const d = playerOnePlanDeps(overrides);
   if (!d.getSource()) {
     return { status: "no-source" };
   }
