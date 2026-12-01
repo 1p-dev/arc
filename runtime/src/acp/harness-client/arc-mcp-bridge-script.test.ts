@@ -148,6 +148,40 @@ describe("Arc's MCP bridge", () => {
     expect(relay.seen.map((message) => message.method)).toEqual(["tools/list"]);
   });
 
+  it("answers server/discover and the first listing from the greeting at once, without reaching the relay", async () => {
+    const relay = await standInRelay(CATALOGUE);
+    const meta = {
+      "io.modelcontextprotocol/clientInfo": { name: "antigravity-client", version: "v1.0.0" },
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    };
+    const { answers } = await runBridge({ [HARNESS_ARC_MCP_RELAY_ENV]: relay.socketPath }, [
+      { jsonrpc: "2.0", id: 1, method: "server/discover", params: { _meta: meta } },
+      { jsonrpc: "2.0", id: 2, method: "tools/list", params: { _meta: meta } },
+      { jsonrpc: "2.0", id: 3, method: "tools/list", params: { _meta: meta } },
+    ]);
+    expect(answers[0]).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        supportedVersions: ["2026-07-28"],
+        capabilities: { tools: {} },
+        instructions: "Report to your manager.",
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "player-one", version: "1" } },
+      },
+    });
+    expect(answers[1]).toEqual({ jsonrpc: "2.0", id: 2, result: { tools: CATALOGUE.tools } });
+    expect(answers[2]).toEqual({ jsonrpc: "2.0", id: 3, result: { echoed: "tools/list" } });
+    expect(relay.seen.map((message) => message.method)).toEqual(["tools/list"]);
+  });
+
+  it("relays server/discover when the greeting carries no catalogue", async () => {
+    const relay = await standInRelay({});
+    const { answers } = await runBridge({ [HARNESS_ARC_MCP_RELAY_ENV]: relay.socketPath }, [
+      { jsonrpc: "2.0", id: 1, method: "server/discover", params: {} },
+    ]);
+    expect(answers).toEqual([{ jsonrpc: "2.0", id: 1, result: { echoed: "server/discover" } }]);
+  });
+
   it("relays initialize itself when the greeting carries no catalogue", async () => {
     const relay = await standInRelay({});
     const { answers } = await runBridge({ [HARNESS_ARC_MCP_RELAY_ENV]: relay.socketPath }, [

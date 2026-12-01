@@ -114,7 +114,13 @@ export class ArcMcpRelay {
     const catalogue = await (this.deps.catalogue ?? ((key: string) => fetchArcMcpCatalogue(key)))(
       this.sessionKey,
     ).catch(() => undefined);
-    this.prepared = { tokenHash, catalogue };
+    // Never cache an undefined catalogue: a transient fetch failure must not pin the greeting to `{}` for the
+    // credential's life. If a refresh after `tools_load` fails, drop any stale cached catalogue so the bridge relays.
+    if (catalogue) {
+      this.prepared = { tokenHash, catalogue };
+    } else if (options.again && this.prepared?.tokenHash === tokenHash) {
+      this.prepared = undefined;
+    }
   }
 
   /** The first line each connection is sent: the catalogue for the credential the session holds now, or `{}`. */

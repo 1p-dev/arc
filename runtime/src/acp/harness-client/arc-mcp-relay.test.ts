@@ -250,6 +250,30 @@ describe("the gateway's end of Arc's MCP bridge", () => {
     expect(relay.greeting().toString()).not.toContain("eh_");
   });
 
+  it("does not cache an undefined catalogue, so a later prepare asks again and populates the greeting", async () => {
+    let calls = 0;
+    const catalogue = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return undefined;
+      }
+      return {
+        protocolVersion: "2025-06-18",
+        capabilities: { tools: {} },
+        tools: [{ name: "journal" }],
+      };
+    });
+    const { relay } = relayWith(echo, { catalogue });
+    await relay.prepare();
+    expect(JSON.parse(relay.greeting().toString())).toEqual({});
+    await relay.prepare();
+    expect(catalogue).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(relay.greeting().toString())).toMatchObject({ tools: [{ name: "journal" }] });
+    // Once a catalogue succeeded for this token, a subsequent prepare uses the cached one.
+    await relay.prepare();
+    expect(catalogue).toHaveBeenCalledTimes(2);
+  });
+
   it("ends every connection and lets their requests go when the session's relay is closed", async () => {
     const { relay, asked } = relayWith(() => new Promise<HarnessMcpAnswer>(() => {}));
     const one = connection(relay);

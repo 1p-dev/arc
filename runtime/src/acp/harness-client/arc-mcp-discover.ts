@@ -12,7 +12,7 @@ export const MCP_DISCOVER_PROTOCOL_VERSION = "2026-07-28";
 /** The revision the gateway's server is asked in. */
 export const ROUTE_PROTOCOL_VERSION = "2025-06-18";
 export const MCP_DISCOVER_METHOD = "server/discover";
-const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+export const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 
 export type McpOutcome = { result: unknown } | { error: { code: number; message: string; data?: unknown } };
 
