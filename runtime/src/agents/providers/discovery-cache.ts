@@ -442,7 +442,9 @@ async function syncDerivedAccounts(
     const { syncRouterDerivedProfiles } = await import("./router-derived-sync.runtime.js");
     await syncRouterDerivedProfiles({ provider: providerId, view });
   } catch (err) {
-    log.warn(`router derived accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
+    log.warn(
+      `router derived accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 

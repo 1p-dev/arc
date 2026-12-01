@@ -4,7 +4,6 @@ import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/stat
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
-import { profilesPassedOverForModel } from "../providers/router-derived-models.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { clampEffortLevel } from "../../catalog/curated-models.js";
@@ -122,6 +121,7 @@ import {
 } from "../pi-embedded-helpers.js";
 import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effort.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { profilesPassedOverForModel } from "../providers/router-derived-models.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";

@@ -27,9 +27,9 @@ import { deleteProviderVaultCredentials } from "../../vault/provider-credentials
 import { accountBackfillAttempts } from "./account-identity.js";
 import type { Logger } from "./account-identity.js";
 import { findLegacyConfigFiles, flushAuthCaches } from "./auth-config-patch.js";
-import { isRouterDerivedProfile } from "./router-derived.js";
 import { listAgentDirs } from "./onboard-status.js";
 import { deleteAuthProfile } from "./profiles.js";
+import { isRouterDerivedProfile } from "./router-derived.js";
 import { loadAuthProfileStoreForAgent, repairAuthProfileStoreReferences } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 
@@ -141,7 +141,9 @@ export async function handleOnboardAuthRemove(params: {
   const agentDirs = isAuthSingleStore() ? [getCanonicalAuthDir()] : listAgentDirs(stateDir);
   // A router's derived account (router full integration, S3) is the router's: it goes when the router stops listing
   // the account, or with the whole connection, never on its own.
-  if (agentDirs.some((agentDir) => isRouterDerivedProfile(loadAuthProfileStoreForAgent(agentDir).profiles[profileId]))) {
+  if (
+    agentDirs.some((agentDir) => isRouterDerivedProfile(loadAuthProfileStoreForAgent(agentDir).profiles[profileId]))
+  ) {
     return { ok: false, error: ROUTER_DERIVED_REMOVE_REFUSED };
   }
   let removed = 0;

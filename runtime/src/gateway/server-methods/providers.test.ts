@@ -280,7 +280,9 @@ describe("providers.* handlers", () => {
     await del.run();
     expect(ok(del.respond)?.[0]).toBe(true);
     // The derived accounts share the connection's key and own no Vault item: their labels name none.
-    expect(vaultCleanup.calls).toEqual([{ provider: "cliproxy", labels: ["default"], profileIds: ["cliproxy:default"] }]);
+    expect(vaultCleanup.calls).toEqual([
+      { provider: "cliproxy", labels: ["default"], profileIds: ["cliproxy:default"] },
+    ]);
     expect((ok(del.respond)?.[1] as { removedProfiles?: string[] })?.removedProfiles).toEqual([
       "cliproxy:default",
       "cliproxy:a1",
