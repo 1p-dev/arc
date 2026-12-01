@@ -531,7 +531,7 @@ export function buildHarnessManagerModelMarker(managerName: string): string {
  * the job without manager or operator standing.
  */
 export function buildHarnessPairedPeerModelMarker(peerName: string, managerName: string): string {
-  return `[From your paired teammate ${JSON.stringify(peerName)}, paired by your manager ${JSON.stringify(managerName)} for this job. Not the operator.]`;
+  return `[From your paired teammate ${JSON.stringify(peerName)}, paired by your manager ${JSON.stringify(managerName)} for this job. Not your manager or the operator.]`;
 }
 
 export function buildTeamChatModelMarker(

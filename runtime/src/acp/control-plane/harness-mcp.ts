@@ -57,7 +57,7 @@ export type HarnessPairedPartner = {
 export function pairedPartnerBrief(partner: HarnessPairedPartner): string {
   return (
     `For this job, your manager paired you with ${JSON.stringify(partner.name)} (sessionKey: ${JSON.stringify(partner.sessionKey)}). ` +
-    `Send your review findings, questions, and follow-ups directly to them using \`teammate(action="send", sessionKey=${JSON.stringify(partner.sessionKey)}, message="...")\` on the Player One MCP — not \`manager_respond\`. ` +
+    `Send findings, questions, and follow-ups directly to them using \`teammate(action="send", sessionKey=${JSON.stringify(partner.sessionKey)}, message="...")\` on the Player One MCP, not \`manager_respond\`. ` +
     `Messages from them open with ${buildHarnessPairedPeerModelMarker(partner.name, partner.managerName)} ahead of any team-chat metadata. ` +
     "Call `manager_respond` only once when the pair settles (the final verdict/outcome), or immediately on an unresolved serious finding or blocker only your manager can clear."
   );
