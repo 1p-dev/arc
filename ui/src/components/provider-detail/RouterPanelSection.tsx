@@ -20,6 +20,7 @@ import {
 } from "@/gateway/routerPanelApi";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
 import { DETAIL_CARD } from "./DetailSection";
+import { RouterUnnamedAccounts } from "./RouterUnnamedAccounts";
 
 export function RouterPanelSection({ instanceId }: { instanceId: string }) {
   const gateway = useGateway();
@@ -225,6 +226,8 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
             </div>
           </div>
         ) : null}
+
+        <RouterUnnamedAccounts view={status.accounts} />
       </div>
     </section>
   );

@@ -271,6 +271,114 @@ describe("RouterPanelSection: links to the router's own panel", () => {
   });
 });
 
+// Router full integration S6: a link is shown only when it is the router's own page, exactly.
+describe("RouterPanelSection: links that are not the router's own page", () => {
+  const base = {
+    instanceId: "cliproxy",
+    supported: true,
+    enabled: true,
+    hasBaseUrl: true,
+    routerOriginConfigured: false,
+    managementKeyLinked: true,
+    defaultPinnedSha256: [],
+    ready: false,
+  };
+
+  it("(U2) drops a management link that carries user info", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        ...base,
+        links: {
+          management: "https://u:p@router.example.test/management.html", // secret-scan-ok: fake
+          priorityList: "https://router.example.test/management.html#/routing",
+        },
+      },
+    });
+    render(<RouterPanelSection instanceId="cliproxy" />);
+    expect(await screen.findByRole("link", { name: /Priority list/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open management/i })).not.toBeInTheDocument();
+  });
+
+  it("(U5) drops a priority list link with the wrong hash", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        ...base,
+        links: {
+          management: "https://router.example.test/management.html",
+          priorityList: "https://router.example.test/management.html#/other",
+        },
+      },
+    });
+    render(<RouterPanelSection instanceId="cliproxy" />);
+    expect(await screen.findByRole("link", { name: /Open management/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Priority list/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("RouterPanelSection: accounts not named yet", () => {
+  const base = {
+    instanceId: "cliproxy",
+    supported: true,
+    enabled: true,
+    hasBaseUrl: true,
+    routerOriginConfigured: false,
+    managementKeyLinked: true,
+    defaultPinnedSha256: [],
+    ready: false,
+  };
+  const accounts = (named: boolean) => ({
+    usageDays: 30,
+    upstreams: [
+      {
+        id: "claude",
+        company: "Anthropic",
+        kind: "sign-in",
+        label: "Claude",
+        source: "oauth",
+        modelCount: 3,
+        accounts: [
+          { ref: "1", label: "label-a1", status: "active", profileId: "cliproxy:a1" },
+          { ref: "2", label: "label-b2", status: "cooling", ...(named ? { profileId: "cliproxy:b2" } : {}) },
+        ],
+      },
+      {
+        id: "codex",
+        company: "OpenAI",
+        kind: "sign-in",
+        label: "Codex",
+        source: "oauth",
+        modelCount: 2,
+        accounts: [{ ref: "7", label: "label-c7", status: "needs-sign-in", ...(named ? { profileId: "cliproxy:c7" } : {}) }],
+      },
+    ],
+  });
+
+  it("lists only the accounts with no Arc account, with their service and status", async () => {
+    h.request.mockResolvedValue({ ok: true, payload: { ...base, accounts: accounts(false) } });
+    const { container } = render(<RouterPanelSection instanceId="cliproxy" />);
+    expect(await screen.findByText("Not named yet")).toBeInTheDocument();
+    expect(screen.getByText(/only its pool reaches them/)).toBeInTheDocument();
+    const rows = Array.from(container.querySelectorAll("[data-router-unnamed-account]")).map((row) => row.textContent);
+    expect(rows).toEqual(["label-b2Claude · Cooling", "label-c7Codex · Needs sign-in"]);
+    expect(screen.queryByText("label-a1")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing when every account is named, or the accounts are not read", async () => {
+    h.request.mockResolvedValue({ ok: true, payload: { ...base, accounts: accounts(true) } });
+    const named = render(<RouterPanelSection instanceId="cliproxy" />);
+    await screen.findByText(/Router management panel/i);
+    expect(named.container.querySelector("[data-router-unnamed-accounts]")).toBeNull();
+    named.unmount();
+
+    h.request.mockResolvedValue({ ok: true, payload: base });
+    const absent = render(<RouterPanelSection instanceId="cliproxy" />);
+    await screen.findByText(/Router management panel/i);
+    expect(absent.container.querySelector("[data-router-unnamed-accounts]")).toBeNull();
+  });
+});
+
 describe("ProviderDetailModal: a named router instance (old F8)", () => {
   it("mounts the router's controls for an instance a router by its stored type", async () => {
     h.request.mockResolvedValue({
