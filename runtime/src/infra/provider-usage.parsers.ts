@@ -1,9 +1,5 @@
 import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
-import type {
-  ProviderUsageExtraUsage,
-  ProviderUsageLimitReached,
-  UsageWindow,
-} from "./provider-usage.types.js";
+import type { ProviderUsageExtraUsage, ProviderUsageLimitReached, UsageWindow } from "./provider-usage.types.js";
 
 /**
  * Pure vendor usage payload parsers shared by direct provider extensions (`extensions/anthropic`,

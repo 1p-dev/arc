@@ -5,7 +5,10 @@ import {
   type AuthProfileStore,
 } from "../../src/agents/auth-profiles.js";
 import { usageMeterStrategy } from "../../src/agents/cooldown/strategies/usage-meter.js";
-import { clearRouterManagementViews, setRouterManagementView } from "../../src/agents/providers/router-management-view.js";
+import {
+  clearRouterManagementViews,
+  setRouterManagementView,
+} from "../../src/agents/providers/router-management-view.js";
 import {
   resetRouterManagementHoldsForTests,
   ROUTER_REJECTED_KEY_HOLD_MS,
@@ -121,7 +124,9 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
       calls.push(url.pathname);
       if (url.pathname === "/v8/management/credentials") {
         return json({
-          files: [{ auth_index: "idx-a1", provider: "claude", account_type: "oauth", label: "claude-1", status: "active" }],
+          files: [
+            { auth_index: "idx-a1", provider: "claude", account_type: "oauth", label: "claude-1", status: "active" },
+          ],
         });
       }
       return json({
@@ -156,7 +161,13 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     expect(calls.filter((p) => p === "/v8/management/requests/api-call")).toHaveLength(1);
 
     // 4. At 9m59s: still within the 10-minute floor.
-    await loadProviderUsageSummary({ config: {}, now: t0 + TEN_MINUTES_MS - 1_000, force: false, auth, fetch: fetchFn });
+    await loadProviderUsageSummary({
+      config: {},
+      now: t0 + TEN_MINUTES_MS - 1_000,
+      force: false,
+      auth,
+      fetch: fetchFn,
+    });
     expect(calls.filter((p) => p === "/v8/management/requests/api-call")).toHaveLength(1);
 
     // 5. At 10m: vendor api-call runs again on schedule.
