@@ -366,11 +366,15 @@ describe("a paired computer's process streams, held by harness sessions", () => 
       expect(logged("session/set_mode").filter((entry) => entry.params.modeId === "slow")).toHaveLength(1),
     );
     const third = await onPc("agent:codex:acp:third");
-    const thirdTurn = turn(third);
+    // Settled at once into a value, since it is refused before the control is answered.
+    const thirdTurn = turn(third).then(
+      () => "done",
+      (error: unknown) => String(error),
+    );
 
     expect(await control).toBe("done");
     // With nothing idle to let go, the third waits out its bound and is refused; both slots stay with their sessions.
-    await expect(thirdTurn).rejects.toThrow();
+    expect(await thirdTurn).toMatch(/held by: agent:codex:acp:idle, agent:codex:acp:busy\./u);
     expect(nodeProcessStreamSlots()[0]?.owners).toEqual(["agent:codex:acp:idle", "agent:codex:acp:busy"]);
     stop.abort();
     await busyTurn;
