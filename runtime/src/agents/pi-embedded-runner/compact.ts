@@ -2269,8 +2269,8 @@ export async function compactEmbeddedPiSession(
               let engineBranchEntries: readonly unknown[] = [];
               if (engineRequestSource === "auto") {
                 try {
-                  const sm = await openSessionManagerOffLoop(params.sessionFile);
-                  engineBranchEntries = typeof sm.getBranch === "function" ? sm.getBranch() : [];
+                  const { manager } = await openSessionManagerOffLoop(params.sessionFile, "compaction:due-pins-check");
+                  engineBranchEntries = typeof manager.getBranch === "function" ? manager.getBranch() : [];
                 } catch {
                   // Unreadable transcript treats all active pre-compaction pins as unreminded.
                 }
