@@ -41,7 +41,6 @@ import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-s
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { executeAgentUse } from "./providers-agent-use.js";
 import { executeDisconnect } from "./providers-disconnect.js";
-import { executeUsePlan } from "./providers-use-plan.js";
 import { connectWithKeyLinkConfirm, KeyLinkAnswer, type KeyLinkToolContext } from "./providers-key-link.js";
 import { withMachineSignInLine } from "./providers-machine-sign-in.js";
 import { executeRetarget } from "./providers-retarget.js";
@@ -51,6 +50,7 @@ import { withoutAccountEmails } from "./providers-sandbox-emails.js";
 import { executeSetBilling } from "./providers-set-billing.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
 import { executeUseFor } from "./providers-use-for.js";
+import { executeUsePlan } from "./providers-use-plan.js";
 import { CALL_CONFIRM_PROPERTIES } from "./registry/tool-schemas.js";
 import { OUTSIDE_ROUTING_TOOL_RULE } from "./routing-row-words.js";
 

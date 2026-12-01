@@ -25,7 +25,10 @@ function gateway() {
     }
     return {};
   });
-  return { client: { request } as never, uses: () => request.mock.calls.filter(([method]) => method === "providers.plans.use") };
+  return {
+    client: { request } as never,
+    uses: () => request.mock.calls.filter(([method]) => method === "providers.plans.use"),
+  };
 }
 
 type Answer = Record<string, unknown>;
