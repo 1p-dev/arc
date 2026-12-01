@@ -86,6 +86,7 @@ import {
   parseRouterAccount,
   routerAccountTitle,
   routerBillingPlan,
+  routerPlanName,
   type RouterAccountFacts,
 } from "@/lib/routerDerivedAccount";
 
@@ -361,7 +362,7 @@ function accountIdentity(info: ProviderInfo, grouped: boolean): string | undefin
   const providerName = providerDisplayName(info.provider);
   const parts = [
     grouped || accountName(info) === providerName ? undefined : providerName,
-    info.account?.planLabel ?? info.routerAccount?.plan,
+    info.account?.planLabel ?? routerPlanName(info.routerAccount?.type, info.routerAccount?.plan),
   ].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -1730,7 +1731,7 @@ export function ProvidersSection({
                       )}
                       {routerSwitchedOff && !providerSwitchedOff && (
                         <span
-                          className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses("intent")}`}
+                          className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses("automatic")}`}
                           title="Switched off in the router's own panel. Turn it back on there."
                           data-router-disabled={p.id}
                         >
