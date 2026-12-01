@@ -22,11 +22,12 @@ import {
   platformDeviceRevocationId,
   removePairedDevice,
   requestDevicePairing,
+  type PlatformSignInBinding,
   updatePairedDeviceMetadata,
   verifyDeviceToken,
 } from "../../../infra/device-pairing.js";
 import { updatePairedNodeMetadata } from "../../../infra/node-pairing.js";
-import { bindPairedDeviceToPlatform, retirePlatformDeviceToken } from "../../../infra/platform-device-binding.js";
+import { bindPairedDeviceToPlatform, undoPlatformDeviceBinding } from "../../../infra/platform-device-binding.js";
 import { readSidekickModeFromCaps } from "../../../infra/sidekick-mode.js";
 import { sidekickComputerName } from "../../../infra/sidekick-node-prompt.js";
 import { recordRemoteNodeInfo, refreshRemoteNodeBins } from "../../../infra/skills-remote.js";
@@ -952,6 +953,11 @@ export function attachGatewayWsMessageHandler(params: {
         // Whether this connect paired its device for the first time, so a platform binding it then loses can take the
         // record away again rather than leave an approved row bound to nothing (below, before hello-ok).
         let pairedByThisConnect = false;
+        // A platform connect whose socket closed while its token was checked pairs nothing: no record is approved for a
+        // connect that cannot go through.
+        if (platformSignIn && isClosed()) {
+          return;
+        }
         if (device && devicePublicKey && !skipPairing) {
           const isInternalNetworkDevice = isCanonicalGatewayDeviceId(device.id);
           const formatAuditList = (items: string[] | undefined): string => {
@@ -1263,6 +1269,72 @@ export function attachGatewayWsMessageHandler(params: {
           scopes = [...appSession.scopes];
           connectParams.scopes = scopes;
         }
+        // A platform connect binds the record its key paired under to the platform device here, once every check has
+        // passed and before anything else is written for it: its device token, its last-connected stamp, its presence,
+        // its registration and hello-ok all come after, so no connection serves a request or hears an event on an
+        // instance token without its binding. A connect that is refused, or whose socket closes, before the binding is
+        // written leaves a record paired before as it was, its device token and renewal key still good, and takes away
+        // a record it paired itself, unrevoked. The record that holds a platform device keeps it: when another key bound
+        // it in the moment since the handshake checked (two connects at once), this one is refused like a token refused
+        // at the start, with no token of any record touched.
+        let platformBound: { previous: PlatformSignInBinding | null } | undefined;
+        const undoPlatformConnect = async (bound?: { previous: PlatformSignInBinding | null }) => {
+          if (!platformSignIn || !device) {
+            return;
+          }
+          try {
+            if (pairedByThisConnect) {
+              await removePairedDevice(device.id, undefined, { revoke: false });
+            } else if (bound) {
+              await undoPlatformDeviceBinding({
+                deviceId: device.id,
+                binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
+                previous: bound.previous,
+              });
+            }
+          } catch (err) {
+            logGateway.warn(`undoing ${device.id}'s platform connect failed: ${formatForLog(err)}`);
+          }
+        };
+        if (platformSignIn && device) {
+          if (isClosed()) {
+            await undoPlatformConnect();
+            return;
+          }
+          let binding: Awaited<ReturnType<typeof bindPairedDeviceToPlatform>>;
+          try {
+            binding = await bindPairedDeviceToPlatform({
+              deviceId: device.id,
+              binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
+            });
+          } catch (err) {
+            logGateway.warn(`binding ${device.id} to its platform device failed: ${formatForLog(err)}`);
+            await undoPlatformConnect();
+            refusePlatformToken("unavailable");
+            return;
+          }
+          if (!binding.ok) {
+            if (binding.reason === "bound-elsewhere") {
+              platformTokenLog().info({
+                evt: PLATFORM_TOKEN_REFUSED_EVT,
+                conn: connId,
+                device: device.id,
+                reason: "device-bound-elsewhere",
+                heldBy: binding.heldBy,
+              });
+            } else {
+              logGateway.warn(`binding ${device.id} to its platform device failed: its record is gone`);
+            }
+            await undoPlatformConnect();
+            refusePlatformToken(binding.reason === "bound-elsewhere" ? "device-bound-elsewhere" : "unavailable");
+            return;
+          }
+          platformBound = { previous: binding.previous };
+          if (isClosed()) {
+            await undoPlatformConnect(platformBound);
+            return;
+          }
+        }
         // A device on an instance token is handed one too, for the HTTP routes it uses (uploads, signed file links): it
         // opens no connection on a hosted gateway, and it dies with the device's last connection in its role (contract
         // v1.1, `ws-connection.ts` and `platform-device-binding.ts`).
@@ -1393,64 +1465,24 @@ export function attachGatewayWsMessageHandler(params: {
           return;
         }
         clearHandshakeTimer();
-        // Only now that every check has passed, and on a socket still open, is the record this key paired under the
-        // platform device's: a connect that failed or closed before this leaves a record paired the old way as it was,
-        // its device token and renewal key still good. It is written before the connection is registered and hello-ok
-        // goes out, so no connection serves a request or hears an event on an instance token without its binding. The
-        // record that holds a platform device keeps it, so when another key bound the same platform device in the moment
-        // since the handshake checked (two connects at once), this one is refused: the record this connect paired is
-        // taken away again, unrevoked, or for a record paired before, the token it was just handed is rotated away. The
-        // first time, the renewal key a device-code sign-in left goes too, since it could only mint a bootstrap this
-        // device may no longer use.
-        if (platformSignIn && device) {
-          if (isClosed()) {
-            return;
+        // A connect bound to its platform device above that closed while the rest of its handshake ran is not registered:
+        // its binding, or the record it paired, is undone like one that closed while the binding was written.
+        if (platformBound && isClosed()) {
+          await undoPlatformConnect(platformBound);
+          if (presenceKey) {
+            upsertPresence(presenceKey, { reason: "disconnect" });
           }
-          // Refused like a token refused at the start, so the phone hears the same answer, with nothing left behind.
-          const refuseBinding = async (reason: "device-bound-elsewhere" | "unavailable") => {
-            try {
-              if (pairedByThisConnect) {
-                await removePairedDevice(device.id, undefined, { revoke: false });
-              } else {
-                await retirePlatformDeviceToken(device.id, undefined, role);
-              }
-            } catch (err) {
-              logGateway.warn(`undoing ${device.id}'s refused platform connect failed: ${formatForLog(err)}`);
-            }
-            refusePlatformToken(reason);
-          };
+          return;
+        }
+        // The first time a record is bound, the renewal key a device-code sign-in left goes: it could only mint a
+        // bootstrap this device may no longer use. Last, once the connect is going through, so a connect undone above
+        // leaves it; and the connect goes on if this fails, since a renewal key a bound record keeps opens nothing on a
+        // hosted gateway (the no-way-back check above).
+        if (platformBound && !platformBound.previous && device) {
           try {
-            const binding = await bindPairedDeviceToPlatform({
-              deviceId: device.id,
-              binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
-            });
-            if (!binding.ok) {
-              if (binding.reason === "bound-elsewhere") {
-                platformTokenLog().info({
-                  evt: PLATFORM_TOKEN_REFUSED_EVT,
-                  conn: connId,
-                  device: device.id,
-                  reason: "device-bound-elsewhere",
-                  heldBy: binding.heldBy,
-                });
-              } else {
-                logGateway.warn(`binding ${device.id} to its platform device failed: its record is gone`);
-              }
-              await refuseBinding(binding.reason === "bound-elsewhere" ? "device-bound-elsewhere" : "unavailable");
-              return;
-            }
-            if (!binding.previous) {
-              await revokeCompanionKeysForRemovedDevice(device.id);
-            }
+            await revokeCompanionKeysForRemovedDevice(device.id);
           } catch (err) {
-            logGateway.warn(`binding ${device.id} to its platform device failed: ${formatForLog(err)}`);
-            await refuseBinding("unavailable");
-            return;
-          }
-          // The phone gave up while the binding was written: the record stays bound, which is what its next connect
-          // with the same key and an instance token asks for anyway, but no connection is registered for a closed socket.
-          if (isClosed()) {
-            return;
+            logGateway.warn(`revoking ${device.id}'s renewal key failed: ${formatForLog(err)}`);
           }
         }
         // These mutations belong to the runtime's own lifecycle, not to every

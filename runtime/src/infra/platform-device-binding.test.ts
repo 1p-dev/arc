@@ -12,7 +12,11 @@ import {
   requestDevicePairing,
   revokeDeviceToken,
 } from "./device-pairing.js";
-import { bindPairedDeviceToPlatform, retireAllPlatformDeviceTokens } from "./platform-device-binding.js";
+import {
+  bindPairedDeviceToPlatform,
+  retireAllPlatformDeviceTokens,
+  undoPlatformDeviceBinding,
+} from "./platform-device-binding.js";
 import { listPushRegistrations, registerPushToken } from "./push-registrations.js";
 
 /**
@@ -216,6 +220,33 @@ describe("revoking a record signed in through the platform", () => {
     });
     await removePairedDevice("arc-key-a", baseDir, { revoke: false });
     expect(await isDeviceRevoked(platformDeviceRevocationId("device-1"), baseDir)).toBe(false);
+  });
+});
+
+describe("undoing a binding whose connect did not go through", () => {
+  it("puts back what the record had, and leaves a binding another connect wrote since", async () => {
+    await pair("arc-key-a");
+    const first = { deviceId: "device-1", subject: "person-1" };
+    const result = await bindPairedDeviceToPlatform({ deviceId: "arc-key-a", binding: first, baseDir });
+    expect(result).toEqual({ ok: true, previous: null });
+    expect(await undoPlatformDeviceBinding({ deviceId: "arc-key-a", binding: first, previous: null, baseDir })).toBe(
+      true,
+    );
+    expect((await getPairedDevice("arc-key-a", baseDir))?.platformSignIn).toBeUndefined();
+    expect((await getPairedDevice("arc-key-a", baseDir))?.tokens?.operator?.token).toBeDefined();
+
+    await bindPairedDeviceToPlatform({ deviceId: "arc-key-a", binding: first, baseDir });
+    const moved = { deviceId: "device-2", subject: "person-1" };
+    await bindPairedDeviceToPlatform({ deviceId: "arc-key-a", binding: moved, baseDir });
+    // Undoing the first connect's binding does not touch the one written after it.
+    expect(await undoPlatformDeviceBinding({ deviceId: "arc-key-a", binding: first, previous: null, baseDir })).toBe(
+      false,
+    );
+    expect((await getPairedDevice("arc-key-a", baseDir))?.platformSignIn).toEqual(moved);
+    expect(await undoPlatformDeviceBinding({ deviceId: "arc-key-a", binding: moved, previous: first, baseDir })).toBe(
+      true,
+    );
+    expect((await getPairedDevice("arc-key-a", baseDir))?.platformSignIn).toEqual(first);
   });
 });
 

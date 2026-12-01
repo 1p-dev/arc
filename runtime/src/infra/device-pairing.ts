@@ -1585,6 +1585,32 @@ export async function bindPairedDeviceToPlatformDevice(
   });
 }
 
+/**
+ * Put back the binding a record had before a connect bound it, when that connect did not go through after all (its
+ * socket closed before it was registered): only while the record still carries the binding that connect wrote, so a
+ * later connect's binding is never undone. False when there was nothing to put back.
+ */
+export async function restorePlatformSignInBinding(
+  deviceId: string,
+  written: PlatformSignInBinding,
+  previous: PlatformSignInBinding | null,
+  baseDir?: string,
+): Promise<boolean> {
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const normalized = normalizeDeviceId(deviceId);
+    const existing = state.pairedByDeviceId[normalized];
+    const current = existing?.platformSignIn;
+    if (!existing || current?.deviceId !== written.deviceId || current?.subject !== written.subject) {
+      return false;
+    }
+    const { platformSignIn: _written, ...rest } = existing;
+    state.pairedByDeviceId[normalized] = previous ? { ...rest, platformSignIn: { ...previous } } : rest;
+    await persistState(state, baseDir);
+    return true;
+  });
+}
+
 function boundRecordOf(state: DevicePairingStateFile, platformDeviceId: string): PairedDevice | undefined {
   return Object.values(state.pairedByDeviceId).find((device) => device.platformSignIn?.deviceId === platformDeviceId);
 }

@@ -24,6 +24,7 @@
 import {
   bindPairedDeviceToPlatformDevice,
   listDevicePairing,
+  restorePlatformSignInBinding,
   rotateDeviceToken,
   type PlatformSignInBinding,
 } from "./device-pairing.js";
@@ -55,6 +56,16 @@ export async function bindPairedDeviceToPlatform(params: {
     await removePushRegistrationsOfOtherUsers({ deviceId, userId: binding.subject, baseDir });
   }
   return { ok: true, previous };
+}
+
+/** Undo a binding whose connect did not go through (`restorePlatformSignInBinding`). */
+export async function undoPlatformDeviceBinding(params: {
+  deviceId: string;
+  binding: PlatformSignInBinding;
+  previous: PlatformSignInBinding | null;
+  baseDir?: string;
+}): Promise<boolean> {
+  return await restorePlatformSignInBinding(params.deviceId, params.binding, params.previous, params.baseDir);
 }
 
 /**
