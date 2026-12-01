@@ -144,8 +144,8 @@ describe("aiming a capture at a block", () => {
     const t0 = 10_000_000;
     observeSteadyLoopLag(LONG, true, log, t0);
     expect(observeSteadyLoopLag(LONG, true, log, t0 + 120_000)).toMatch(/scheduled in 60s/);
-    // The operator starts a capture before the scheduled start comes due: the start is refused.
-    const operator = startCpuProfileCapture({ owner: "operator", onEnd: () => {} });
+    // The operator starts a capture (longer than the wait) before the scheduled start comes due: it is refused.
+    const operator = startCpuProfileCapture({ owner: "operator", maxDurationMs: 120_000, onEnd: () => {} });
     vi.advanceTimersByTime(60_000);
     expect(runningCpuProfileCapture()?.owner).toBe("operator");
     if (operator.ok) {
