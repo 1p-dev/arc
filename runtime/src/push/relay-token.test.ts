@@ -71,7 +71,11 @@ describe("the client-credentials grant", () => {
     const server = fakeAuthServer();
     const requestGrant = createOidcPushRelayTokenFetcher(CLIENT, { fetchImpl: server.fetchImpl });
 
-    expect(await requestGrant()).toEqual({ accessToken: "push-token-1", expiresInSec: 300 }); // secret-scan-ok: a made-up value for the test
+    // The client turns expires_in into an absolute expiry and back, so a clock
+    // tick between the two reads under load gives 299: hold the clock still.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-01T10:00:00.000Z") });
+    const grant = await requestGrant().finally(() => vi.useRealTimers());
+    expect(grant).toEqual({ accessToken: "push-token-1", expiresInSec: 300 }); // secret-scan-ok: a made-up value for the test
     expect(server.tokenRequests).toEqual([
       {
         grant_type: "client_credentials",
