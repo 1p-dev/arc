@@ -37,7 +37,9 @@ function fakeAuthServer(answer: { status?: number; body?: Record<string, unknown
     if (url === `${ISSUER}connect/token`) {
       const body = init?.body;
       tokenRequests.push(
-        Object.fromEntries(new URLSearchParams(body instanceof URLSearchParams ? body : String(body ?? ""))),
+        Object.fromEntries(
+          new URLSearchParams(body instanceof URLSearchParams ? body : typeof body === "string" ? body : ""),
+        ),
       );
       issued += 1;
       return Response.json(
