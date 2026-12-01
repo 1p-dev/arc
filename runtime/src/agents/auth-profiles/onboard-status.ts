@@ -49,6 +49,8 @@ import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credent
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
+import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../providers/router-management-view.js";
+import type { RouterDerivedAccount } from "../providers/router-provider.types.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
@@ -469,6 +471,18 @@ export type ProviderInfo = {
     label: string;
     plan?: string;
   }>;
+  /**
+   * The account is derived from one account behind a router (`cliproxy:a1`, full-integration S3/S6): the router's own
+   * label for it (an email, operator-only surfaces), its type and plan, and whether the router has switched it off.
+   * Only the prefix when the router's latest read doesn't list it. Such an account is removed in the router, not here.
+   */
+  routerAccount?: {
+    prefix: string;
+    type?: string;
+    label?: string;
+    plan?: string;
+    disabledInRouter?: true;
+  };
 };
 
 /** What the Accounts row of a sign-in held on a computer shows. */
@@ -749,6 +763,8 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   const sources: string[] = [];
   const providers: ProviderInfo[] = [];
   const seenProfileIds = new Set<string>();
+  // Accounts derived from the accounts behind a router (full-integration S3), by profile id, as stored.
+  const derivedProfiles: Record<string, unknown> = {};
   // Per-provider account failover order (store.order), merged across agent dirs
   // (first store with an entry wins; single-store has just one). Returned so the
   // UI can render + persist accounts in the same order the fallback engine uses.
@@ -830,6 +846,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       const c = cred as Record<string, unknown>;
       if (!c || typeof c !== "object") {
         continue;
+      }
+      if (isRouterDerivedProfile(c)) {
+        derivedProfiles[profileId] = c;
       }
       const provider = typeof c.provider === "string" ? c.provider.trim().toLowerCase() : "";
       if (!provider) {
@@ -1066,5 +1085,41 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     }
   }
 
+  // Each account derived from one behind a router names itself as the router does, says when the router has switched
+  // it off, and that it is removed in the router (full-integration S6).
+  const derivedByProvider = new Map<string, RouterDerivedAccount[]>();
+  for (const row of providers) {
+    if (row.source !== "profile" || !Object.hasOwn(derivedProfiles, row.id)) {
+      continue;
+    }
+    const provider = row.provider.trim().toLowerCase();
+    let listed = derivedByProvider.get(provider);
+    if (!listed) {
+      try {
+        listed = getRouterDerivedAccounts(provider, { storedProfiles: derivedProfiles });
+      } catch {
+        listed = [];
+      }
+      derivedByProvider.set(provider, listed);
+    }
+    const account = listed.find((candidate) => candidate.profileId === row.id);
+    row.routerAccount = account
+      ? {
+          prefix: account.prefix,
+          type: account.type,
+          ...(account.label ? { label: account.label } : {}),
+          ...(account.plan ? { plan: account.plan } : {}),
+          ...(account.disabledInRouter ? { disabledInRouter: true as const } : {}),
+        }
+      : { prefix: readRouterPrefix(derivedProfiles[row.id]) };
+  }
+
   return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
 }
+
+/** The prefix a derived account's profile was made for (`metadata.routerPrefix`, S3), or "" when it says none. */
+function readRouterPrefix(stored: unknown): string {
+  const metadata = (stored as { metadata?: { routerPrefix?: unknown } } | undefined)?.metadata;
+  return typeof metadata?.routerPrefix === "string" ? metadata.routerPrefix : "";
+}
+

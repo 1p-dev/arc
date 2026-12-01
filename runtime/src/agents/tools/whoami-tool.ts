@@ -331,12 +331,17 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           accountId: match?.id ?? null,
           // The account's name the one way every surface says it: the operator's name, else the email, else the provider's.
           accountLabel: match
-            ? accountDisplayName({
-                accountName: match.customName,
-                email: account?.email,
-                providerName: providerConsumerLabel(match.provider),
-              })
+            ? match.routerAccount && !match.customName
+              ? // An account derived from one behind a router (cliproxy:a1) is named as the router names it.
+                `${match.routerAccount.label ?? `${providerConsumerLabel(match.provider)} ${match.routerAccount.prefix}`} (via ${providerConsumerLabel(match.provider)})`
+              : accountDisplayName({
+                  accountName: match.customName,
+                  email: account?.email,
+                  providerName: providerConsumerLabel(match.provider),
+                })
             : null,
+          // That account's place behind the router: its prefix, type and plan, and whether the router switched it off.
+          ...(match?.routerAccount ? { routerAccount: match.routerAccount } : {}),
           accountSource,
           providerAccountCount,
           // Every usage value Arc holds for this account: each window (used share, reset, whether it blocks the

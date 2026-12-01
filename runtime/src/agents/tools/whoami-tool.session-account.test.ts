@@ -16,6 +16,14 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
     providers: [
       { id: "anthropic:d2", provider: "anthropic", type: "oauth", source: "profile", customName: "D2" },
       { id: "anthropic:d4", provider: "anthropic", type: "oauth", source: "profile", customName: "D4" },
+      {
+        id: "cliproxy:a1",
+        provider: "cliproxy",
+        type: "api_key",
+        source: "profile",
+        routerAccount: { prefix: "a1", type: "claude", label: "router-label-a1", plan: "Claude Code" },
+      },
+      { id: "cliproxy:a2", provider: "cliproxy", type: "api_key", source: "profile", routerAccount: { prefix: "a2" } },
     ],
     accountOrder: {},
     lastGood: { anthropic: "anthropic:d2" },
@@ -41,10 +49,10 @@ vi.mock("../../sessions/session-files.js", async (importOriginal) => ({
 
 const { createWhoamiTool } = await import("./whoami-tool.js");
 
-async function whoami(): Promise<Record<string, unknown>> {
+async function whoami(modelProvider = "anthropic"): Promise<Record<string, unknown>> {
   const tool = createWhoamiTool({
     sessionKey: "agent:main:subagent:x",
-    modelProvider: "anthropic",
+    modelProvider,
     modelId: "claude-x",
   });
   return (await (tool.execute as (id: string, params: Record<string, unknown>) => Promise<unknown>)(
@@ -88,3 +96,20 @@ describe("whoami: the session's own account", () => {
     expect(await whoami()).toMatchObject({ accountId: "anthropic:d2", accountSource: "last-served" });
   });
 });
+
+// Full-integration S6: an account derived from one behind a router is named as the router names it, with the router.
+describe("whoami: a derived router account", () => {
+  it("names it by the router's label, says it is via the router, and carries its place behind it", async () => {
+    row.meta = { sessionId: "s", updatedAt: 1, authProfileOverride: "cliproxy:a1" };
+    const answer = await whoami("cliproxy");
+    expect(answer).toMatchObject({ accountId: "cliproxy:a1", accountSource: "session" });
+    expect(String(answer.accountLabel)).toMatch(/^router-label-a1 \(via .+\)$/u);
+    expect(answer.routerAccount).toEqual({ prefix: "a1", type: "claude", label: "router-label-a1", plan: "Claude Code" });
+  });
+
+  it("names one the router no longer lists by its prefix", async () => {
+    row.meta = { sessionId: "s", updatedAt: 1, authProfileOverride: "cliproxy:a2" };
+    expect(String((await whoami("cliproxy")).accountLabel)).toMatch(/ a2 \(via .+\)$/u);
+  });
+});
+
