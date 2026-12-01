@@ -18,7 +18,9 @@ function deps(overrides: Partial<WaitRefDeps> = {}): WaitRefDeps {
   return {
     sessionRow: (key) => {
       const canonicalKey = key.toLowerCase();
-      return canonicalKey === "agent:ops:main" || canonicalKey === WRITER ? { sessionId: "s1", canonicalKey } : undefined;
+      return canonicalKey === "agent:ops:main" || canonicalKey === WRITER
+        ? { sessionId: "s1", canonicalKey }
+        : undefined;
     },
     trashed: () => false,
     taskStatus: (taskId, project) => (project === "proj-build" ? (TASKS[taskId] ?? null) : null),

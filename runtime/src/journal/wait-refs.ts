@@ -50,7 +50,10 @@ export function defaultWaitRefDeps(): WaitRefDeps {
     sessionRow: (sessionKey) => {
       const loaded = loadSessionEntry(sessionKey);
       return loaded.entry
-        ? { ...(loaded.entry.sessionId ? { sessionId: loaded.entry.sessionId } : {}), canonicalKey: loaded.canonicalKey }
+        ? {
+            ...(loaded.entry.sessionId ? { sessionId: loaded.entry.sessionId } : {}),
+            canonicalKey: loaded.canonicalKey,
+          }
         : undefined;
     },
     trashed: isChatGenerationTrashed,
