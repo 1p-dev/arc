@@ -293,9 +293,13 @@ describe("a paired computer's process streams, held by harness sessions", () => 
     expect(await turn(third)).toEqual({ type: "done", stopReason: "end_turn" });
     expect(nodeProcessStreamSlots()[0]?.owners).toEqual(["agent:codex:acp:newer", "agent:codex:acp:third"]);
 
-    // The session let go comes back on its own session, and the one idle longest now goes in its place.
+    // The session let go comes back on its own session, told that what it left running there ended, and the one idle
+    // longest now goes in its place.
     expect(await turn(older, "again")).toEqual({ type: "done", stopReason: "end_turn" });
     expect(resumes()).toHaveLength(1);
+    const prompts = logged("session/prompt").map((entry) => JSON.stringify(entry.params.prompt));
+    expect(prompts.at(-1)).toMatch(/Arc ended your process on pc to free a slot there for another session/u);
+    expect(prompts.filter((prompt) => prompt.includes("to free a slot"))).toHaveLength(1);
     expect(nodeProcessStreamSlots()[0]?.owners).toEqual(["agent:codex:acp:third", "agent:codex:acp:older"]);
     expect(sidekick.live.size).toBe(2);
   });
@@ -327,8 +331,64 @@ describe("a paired computer's process streams, held by harness sessions", () => 
 
     // The idle one went for it; the one in its turn kept its process.
     expect(nodeProcessStreamSlots()[0]?.owners).toEqual(["agent:codex:acp:busy", "agent:codex:acp:third"]);
+    // A halt asked for meanwhile ends nothing of a session in use, and says so.
+    expect(await runtime.endProcesses({ handle: busy, reason: "halted" })).toBe(false);
+    expect(nodeProcessStreamSlots()[0]?.owners).toContain("agent:codex:acp:busy");
     stop.abort();
     expect(await busyTurn).toMatchObject({ type: "done", stopReason: "cancelled" });
+  });
+
+  // Review of #733, P2-1: a control's request, and the manager's turn before `runTurn`, are uses too.
+  it("never lets go of a session while a control's request to it is in flight", async () => {
+    start(2);
+    const idle = await onPc("agent:codex:acp:idle");
+    expect(await turn(idle)).toEqual({ type: "done", stopReason: "end_turn" });
+    const busy = await onPc("agent:codex:acp:busy");
+    const stop = new AbortController();
+    const busyTurn = (async () => {
+      for await (const _event of runtime.runTurn({
+        handle: busy,
+        text: "work #hang",
+        mode: "prompt",
+        requestId: "r-busy",
+        signal: stop.signal,
+      })) {
+        // drained
+      }
+    })();
+    await vi.waitFor(() => expect(logged("session/prompt")).toHaveLength(2));
+
+    const control = runtime.setMode({ handle: idle, mode: "slow" }).then(
+      () => "done",
+      (error: unknown) => `failed: ${String(error)}`,
+    );
+    await vi.waitFor(() => expect(logged("session/set_mode")).toHaveLength(1));
+    const third = await onPc("agent:codex:acp:third");
+    const thirdTurn = turn(third);
+
+    expect(await control).toBe("done");
+    // With nothing idle to let go, the third waits out its bound and is refused; both slots stay with their sessions.
+    await expect(thirdTurn).rejects.toThrow();
+    expect(nodeProcessStreamSlots()[0]?.owners).toEqual(["agent:codex:acp:idle", "agent:codex:acp:busy"]);
+    stop.abort();
+    await busyTurn;
+  });
+
+  it("holds a session in use from the manager's turn start until the answer is called", async () => {
+    start(2);
+    const held = await onPc("agent:codex:acp:held");
+    expect(await turn(held)).toEqual({ type: "done", stopReason: "end_turn" });
+    const other = await onPc("agent:codex:acp:other");
+    expect(await turn(other)).toEqual({ type: "done", stopReason: "end_turn" });
+
+    const release = runtime.holdForTurn({ handle: held });
+    expect(await runtime.endProcesses({ handle: held, reason: "halted" })).toBe(false);
+    // A third session takes the other one's slot, never the held one's.
+    expect(await turn(await onPc("agent:codex:acp:third"))).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(nodeProcessStreamSlots()[0]?.owners).toEqual(["agent:codex:acp:held", "agent:codex:acp:third"]);
+    release();
+    release();
+    expect(await runtime.endProcesses({ handle: held, reason: "halted" })).toBe(true);
   });
 
   it("ends every stream the runtime holds when the gateway stops", async () => {

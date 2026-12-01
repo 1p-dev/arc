@@ -51,6 +51,8 @@ export type NodeProcessStreamExit = {
 export type NodeProcessStreamHolder = {
   /** Who it is for, as a person reads it: a session key, or the harness of a shared adapter. Never a secret. */
   owner: string;
+  /** The computer's name as the operator knows it, for the status; the node id stands in without one. */
+  computer?: string;
   /**
    * Since when its owner has used it for nothing (epoch ms), or undefined while it is in use (a turn runs or starts on
    * it). Only an idle holder is ever reclaimed.
@@ -274,6 +276,8 @@ export async function deliverNodeProcessStreamEvent(
 /** What one computer's registered streams are held by, for a refusal and the status. */
 export type NodeProcessStreamSlots = {
   nodeId: string;
+  /** The computer's name, from a holder that knows it. */
+  name?: string;
   count: number;
   /** The holders' owners, oldest stream first; a stream with no holder is counted in `unnamed`. */
   owners: string[];
@@ -291,6 +295,9 @@ export function nodeProcessStreamSlots(): NodeProcessStreamSlots[] {
       byNode.set(nodeId, slots);
     }
     slots.count += 1;
+    if (holder?.computer && !slots.name) {
+      slots.name = holder.computer;
+    }
     if (holder?.owner) {
       slots.owners.push(holder.owner);
     } else {
@@ -310,7 +317,7 @@ export function describeNodeProcessStreamSlots(slots: readonly NodeProcessStream
   }
   const parts = slots.map((one) => {
     const holders = [...one.owners, ...(one.unnamed > 0 ? [`${one.unnamed} with no session named`] : [])];
-    return `${one.nodeId}: ${one.count} of ${SIDEKICK_STREAM_LIMIT_COUNT} (${holders.join(", ")})`;
+    return `${one.name ?? one.nodeId}: ${one.count} of ${SIDEKICK_STREAM_LIMIT_COUNT} (${holders.join(", ")})`;
   });
   return ` Process streams on paired computers: ${parts.join("; ")}.`;
 }

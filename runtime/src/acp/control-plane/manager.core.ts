@@ -284,8 +284,9 @@ export class AcpSessionManager {
         if (!cached?.runtime.endProcesses || this.activeTurnBySession.has(actorKey)) {
           return;
         }
-        await cached.runtime.endProcesses({ handle: cached.handle, reason: why });
-        log.info(`evt=acp-session-processes-ended session=${sessionKey} why=${why}`);
+        const ended = await cached.runtime.endProcesses({ handle: cached.handle, reason: why });
+        // A session busy with a turn of the harness's own keeps its process: said so, not logged as ended.
+        log.info(`evt=acp-session-processes-${ended ? "ended" : "kept"} session=${sessionKey} why=${why}`);
       })
       .catch((error: unknown) => {
         log.warn(`evt=acp-session-processes-end-failed session=${sessionKey} why=${why} error=${String(error)}`);
@@ -1311,6 +1312,7 @@ export class AcpSessionManager {
     let sawRuntimeEvent = false;
     let skipPostTurnCleanup = false;
     let resumedSession = false;
+    let releaseTurnHold: (() => void) | undefined;
     try {
       const ensured = await this.ensureRuntimeHandle({
         cfg: input.cfg,
@@ -1322,6 +1324,9 @@ export class AcpSessionManager {
       handle = ensured.handle;
       meta = ensured.meta;
       resumedSession = ensured.resumed;
+      // From here the session is in use: its key files, its controls and its prompt go to its process, which a paired
+      // computer's full cap must not let go of meanwhile (`ArcHarnessRuntime.holdForTurn`).
+      releaseTurnHold = runtime.holdForTurn?.({ handle });
       // A fresh harness session's first turn leads with the install's
       // host rules; its own history carries them from then on. Read
       // after the ensure, which marks a resume that fell back to another
@@ -1604,6 +1609,7 @@ export class AcpSessionManager {
       });
       throw acpError;
     } finally {
+      releaseTurnHold?.();
       if (input.signal && onCallerAbort) {
         input.signal.removeEventListener("abort", onCallerAbort);
       }

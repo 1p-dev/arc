@@ -201,11 +201,17 @@ describe("process stream slots on a paired computer", () => {
 
   it("says per computer how many streams this gateway holds and for whom", async () => {
     const computer = cappedComputer(4);
-    await openAs(computer.deps, session("agent:agy-pc:acp:one", 1_000));
     await openNodeProcessStream(computer.deps, NODE, { command: "node", args: [], env: {} });
-
     expect(describeNodeProcessStreamSlots(nodeProcessStreamSlots())).toBe(
-      ` Process streams on paired computers: ${NODE}: 2 of 16 (agent:agy-pc:acp:one, 1 with no session named).`,
+      ` Process streams on paired computers: ${NODE}: 1 of 16 (1 with no session named).`,
+    );
+    const one = session("agent:agy-pc:acp:one", 1_000);
+    one.launch.holder = { ...one.launch.holder, owner: "agent:agy-pc:acp:one", computer: "Sam's server" };
+    await openAs(computer.deps, one);
+
+    // Named by the computer's name once a holder knows it.
+    expect(describeNodeProcessStreamSlots(nodeProcessStreamSlots())).toBe(
+      " Process streams on paired computers: Sam's server: 2 of 16 (agent:agy-pc:acp:one, 1 with no session named).",
     );
     expect(describeNodeProcessStreamSlots([])).toBe("");
     expect(describeSlotHolders([], 0)).toMatch(/holds none of them/u);

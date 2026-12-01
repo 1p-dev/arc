@@ -195,6 +195,8 @@ export class HarnessLiveSession {
   private uses = 0;
   /** When it was last let go by a use, or made: how long it has been idle, for a reclaim at a computer's cap. */
   private lastUsedAt = Date.now();
+  /** When a computer's full cap last let its process go, until its next turn is told (`takeReclaimNotice`). */
+  private reclaimedAt: number | undefined;
 
   private constructor(
     readonly plan: HarnessSessionPlan,
@@ -365,20 +367,42 @@ export class HarnessLiveSession {
    * started again and the session resumed at its next turn. A shared adapter is named by its harness, never reclaimed.
    */
   private streamHolder(poolKey: string | undefined): NodeProcessStreamHolder {
+    const computer = this.plan.computer ? { computer: this.plan.computer.name } : {};
     if (poolKey || !harnessNeedsOwnProcess(this.plan.definition)) {
-      return { owner: `${this.plan.definition.id} shared adapter` };
+      return { owner: `${this.plan.definition.id} shared adapter`, ...computer };
     }
     return {
       owner: this.plan.sessionKey,
+      ...computer,
       idleSince: () => (this.opened ? this.idleSince() : undefined),
       reclaim: async () => {
         // Checked again where nothing can come between the check and the end: a turn that began meanwhile keeps it.
         if (this.idleSince() === undefined) {
           return;
         }
+        this.reclaimedAt = Date.now();
         await this.endProcesses("reclaimed");
       },
     };
+  }
+
+  /**
+   * A line for the head of the next prompt after a paired computer's full cap let its process go (`streamHolder`):
+   * the harness resumes its conversation, but whatever it left running there ended with the process, and it is told
+   * so rather than left to think it still runs. Read once.
+   */
+  takeReclaimNotice(): string | undefined {
+    const at = this.reclaimedAt;
+    if (at === undefined) {
+      return undefined;
+    }
+    this.reclaimedAt = undefined;
+    const where = this.plan.computer?.name ?? "its computer";
+    return (
+      `Arc: at ${new Date(at).toISOString()} Arc ended your process on ${where} to free a slot there for another ` +
+      "session, and has resumed your conversation in a new one. Any command you left running there has ended; start " +
+      "it again if you still need it."
+    );
   }
 
   /** Whether one of Arc's turns runs on it now: its sink is set from the turn's prompt to its end (`turn.ts`). */
