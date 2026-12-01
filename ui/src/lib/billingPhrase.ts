@@ -68,6 +68,11 @@ export function servedBillingNote(
   if (slash <= 0) return undefined;
   const provider = ref.slice(0, slash);
   const id = ref.slice(slash + 1);
-  const phrase = billingPhraseFromWire(models.find((m) => m.provider === provider && m.id === id)?.billing);
+  return billingCostLabel(models.find((m) => m.provider === provider && m.id === id)?.billing);
+}
+
+/** The label for a wire billing phrase when that use can add to a bill ("Pay per use"); undefined otherwise. */
+export function billingCostLabel(value: unknown): string | undefined {
+  const phrase = billingPhraseFromWire(value);
   return phrase && billingCanCost(phrase) ? BILLING_LABELS[phrase] : undefined;
 }

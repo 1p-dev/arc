@@ -18,7 +18,6 @@ import { clearCommandLane, getQueueSize } from "../../process/command-queue.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
-import { pickedRowOfMovedPin } from "../../sessions/moved-pin-fallbacks.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
@@ -482,7 +481,11 @@ export async function runPreparedReply(
     ...(isActive ? {} : { coldMove: { agentId } }),
   });
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
-  const pickedRow = pickedRowOfMovedPin(sessionEntry, { provider, model });
+  // From the entry the pin came from (a thread's parent included), and only while the run is still on that pin.
+  const pickedRow =
+    modelState.pickedRow && provider === modelState.provider && model === modelState.model
+      ? modelState.pickedRow
+      : undefined;
   const enqueuedAt = Date.now();
   const requestSystemContext = [
     // In the operator's zone, except for a sandboxed agent or a chat another
