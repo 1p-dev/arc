@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SlimHealthSummary } from "../../commands/health.js";
-import type { StatusSummary } from "../../commands/status.types.js";
 import type { PlayerOneAuthService, PlayerOneAuthUser } from "../player-one-auth-service.js";
 import { isRoleAuthorizedForMethod } from "../role-policy.js";
 import {
@@ -19,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   getSlimHealthCache: vi.fn<() => SlimHealthSummary | null>(),
   getGatewayBootedAtMs: vi.fn(() => 1_700_000_000_000),
   getStatusSummary: vi.fn(),
+  getStatusSessionTotals: vi.fn(),
   readSiteSettings: vi.fn(),
   readBrandingIndex: vi.fn(),
   getPlayerOneBuildInfo: vi.fn(() => ({ commit: "abc1234", builtAt: "2026-09-06T00:00:00Z" })),
@@ -41,6 +41,7 @@ vi.mock("../server/health-state.js", async (importOriginal) => ({
 vi.mock("../../commands/status.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../commands/status.js")>()),
   getStatusSummary: mocks.getStatusSummary,
+  getStatusSessionTotals: mocks.getStatusSessionTotals,
 }));
 vi.mock("../../platform/site-settings.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../platform/site-settings.js")>()),
@@ -89,19 +90,8 @@ const SLIM_HEALTH: SlimHealthSummary = {
   ],
 };
 
-function statusSummary(count = 4, model: string | null = "anthropic/claude-sonnet"): StatusSummary {
-  return {
-    heartbeat: { defaultAgentId: "main", agents: [] },
-    channelSummary: [],
-    queuedSystemEvents: [],
-    sessions: {
-      paths: ["/data/state/sessions.json"],
-      count,
-      defaults: { model, contextTokens: 200_000 },
-      recent: [],
-      byAgent: [],
-    },
-  };
+function statusTotals(count = 4, model: string | null = "anthropic/claude-sonnet") {
+  return { count, defaultModel: model };
 }
 
 function client(params: { role?: string; deviceId?: string; clientId?: string }): GatewayClient {
@@ -148,7 +138,7 @@ beforeEach(() => {
   process.env.PLAYER_ONE_VERSION = "9.9.9";
   mocks.loadConfig.mockReturnValue({} as never);
   mocks.getSlimHealthCache.mockReturnValue(SLIM_HEALTH);
-  mocks.getStatusSummary.mockResolvedValue(statusSummary());
+  mocks.getStatusSessionTotals.mockResolvedValue(statusTotals());
   mocks.listAgentsForGateway.mockReturnValue({
     defaultId: "main",
     mainKey: "main",
@@ -197,6 +187,14 @@ describe("instance.overview payload", () => {
     expect(overview.site).toEqual({ name: "Acme", hasLogo: true });
     expect(overview.sessions).toEqual({ count: 4 });
     expect(overview.models).toEqual({ default: "anthropic/claude-sonnet" });
+  });
+
+  it("never builds the full status summary: it resolved a model per session row on every health refresh", async () => {
+    await buildInstanceOverview(client({ role: "operator" }));
+    await createInstanceOverviewEmitter({ broadcast: vi.fn(), nodeSendEvent: vi.fn() })();
+
+    expect(mocks.getStatusSessionTotals).toHaveBeenCalledTimes(2);
+    expect(mocks.getStatusSummary).not.toHaveBeenCalled();
   });
 
   it("sends no site accent colour: the field is omitted, which Sidekick reads as None (B66)", async () => {
@@ -312,7 +310,7 @@ describe("instance.overview payload", () => {
   });
 
   it("omits models when no default model is configured", async () => {
-    mocks.getStatusSummary.mockResolvedValue(statusSummary(4, null));
+    mocks.getStatusSessionTotals.mockResolvedValue(statusTotals(4, null));
 
     const overview = await buildInstanceOverview(client({ role: "operator" }));
 
@@ -456,7 +454,7 @@ describe("instance.overview.changed delivery", () => {
     // Registered before the failure, so a watcher exists to be skipped.
     await callMethod(client({ role: "node", deviceId: "node-called" }));
     const emit = createInstanceOverviewEmitter({ broadcast, nodeSendEvent });
-    mocks.getStatusSummary.mockRejectedValue(new Error("status unavailable"));
+    mocks.getStatusSessionTotals.mockRejectedValue(new Error("status unavailable"));
 
     await expect(emit()).resolves.toBeUndefined();
 
@@ -464,7 +462,7 @@ describe("instance.overview.changed delivery", () => {
     expect(nodeSendEvent).not.toHaveBeenCalled();
 
     // A skip, not a stop: the next trigger sends once the cause clears.
-    mocks.getStatusSummary.mockResolvedValue(statusSummary());
+    mocks.getStatusSessionTotals.mockResolvedValue(statusTotals());
     await emit();
     expect(broadcast).toHaveBeenCalledTimes(1);
     expect(nodeSendEvent).toHaveBeenCalledTimes(1);
