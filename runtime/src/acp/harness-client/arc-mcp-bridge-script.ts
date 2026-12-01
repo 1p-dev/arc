@@ -25,6 +25,13 @@ import { MCP_DISCOVER_METHOD, MCP_DISCOVER_PROTOCOL_VERSION, META_SERVER_INFO } 
 /** The name the harness lists Arc's server under (its tools read `mcp__player-one__...` in Claude Code). */
 export const ARC_MCP_SERVER_NAME = "player-one";
 
+/**
+ * Notification the bridge writes upstream once it answers `tools/list` from the pre-fetched greeting catalogue,
+ * so the gateway's relay knows the harness actually attached and listed tools even when `tools/list` never crossed
+ * the wire (T-137011162840).
+ */
+export const ARC_MCP_ATTACHED_NOTIFICATION = "notifications/arc_mcp_attached";
+
 /** The bridge. Written without template literals, so it can sit in this one; its interpolations are fixed constants. */
 export const ARC_MCP_BRIDGE_SCRIPT = String.raw`
 import { connect } from "node:net";
@@ -137,6 +144,9 @@ function answerFromCatalogue(request) {
   }
   if (request.method === "tools/list" && !listedFromCatalogue && !(request.params && request.params.cursor)) {
     listedFromCatalogue = true;
+    if (upstreamOpen) {
+      upstream.write(JSON.stringify({ jsonrpc: "2.0", method: "${ARC_MCP_ATTACHED_NOTIFICATION}" }) + "\n");
+    }
     write({
       jsonrpc: "2.0",
       id: request.id,

@@ -8,6 +8,7 @@ import {
   revokeHarnessSessionCredential,
 } from "../../mcp-server/harness-session/credential.js";
 import type { HarnessMcpAnswer } from "../../mcp-server/harness-session/in-process.js";
+import { ARC_MCP_ATTACHED_NOTIFICATION } from "./arc-mcp-bridge-script.js";
 import { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
 import {
   ARC_MCP_RELAY_ERROR,
@@ -511,5 +512,83 @@ describe("a load that changed the session's tool list (lane U)", () => {
     conn.send({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "tools_search" } });
     await settle();
     expect(conn.answers()).toEqual([{ jsonrpc: "2.0", id: 5, result: { method: "tools/call" } }]);
+  });
+});
+
+describe("arcMcpFor fail-closed local socket", () => {
+  const KEY = "agent:codex:acp:socket-fail";
+
+  afterEach(() => {
+    resetHarnessSessionCredentialsForTests();
+  });
+
+  it("throws instead of returning NONE when a credentialed session cannot open its local relay socket", async () => {
+    ensureHarnessSessionCredential({ sessionKey: KEY, starterSessionKey: "agent:main:main", agent: "codex" });
+    const failingSockets = {
+      socketPath: async () => undefined,
+      close: async () => {},
+      closeAll: async () => {},
+    } as unknown as ArcMcpRelaySockets;
+    const holders = { sockets: failingSockets, relays: new Map() };
+    await expect(
+      arcMcpFor({
+        sessionKey: KEY,
+        definition: CODEX_HARNESS,
+        onComputer: false,
+        overAcp: undefined,
+        holders,
+      }),
+    ).rejects.toThrow(/Player One's MCP relay socket could not be opened/u);
+  });
+});
+
+describe("ArcMcpRelay attach tracking", () => {
+  it("marks a connection attached on notifications/arc_mcp_attached and clears on close", async () => {
+    const { relay } = relayWith(async () => ({ kind: "answer" }));
+    expect(relay.hasAttachedConnection()).toBe(false);
+    expect(await relay.waitForAttached(15)).toBe(false);
+
+    const conn = connection(relay);
+    const waiting = relay.waitForAttached(1_000);
+    conn.send({ jsonrpc: "2.0", method: ARC_MCP_ATTACHED_NOTIFICATION });
+    expect(await waiting).toBe(true);
+    expect(relay.hasAttachedConnection()).toBe(true);
+
+    conn.handler.onClosed();
+    expect(relay.hasAttachedConnection()).toBe(false);
+  });
+
+  it("marks a connection attached on a clean upstream tools/list answer, never on error or stale run", async () => {
+    let run = "run-1";
+    let shouldError = true;
+    const { relay } = relayWith(
+      async ({ message }) =>
+        shouldError
+          ? {
+              kind: "answer",
+              message: { jsonrpc: "2.0", id: message.id, error: { code: -32000, message: "boom" } } as never,
+            }
+          : { kind: "answer", message: { jsonrpc: "2.0", id: message.id, result: { tools: [] } } as never },
+      { run: () => run },
+    );
+
+    const conn = connection(relay, "run-1");
+    conn.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    await vi.waitFor(() => expect(conn.answers()).toHaveLength(1));
+    expect(relay.hasAttachedConnection()).toBe(false);
+
+    shouldError = false;
+    conn.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    await vi.waitFor(() => expect(conn.answers()).toHaveLength(2));
+    expect(relay.hasAttachedConnection()).toBe(true);
+
+    relay.closeAll();
+    expect(relay.hasAttachedConnection()).toBe(false);
+
+    // Stale run connection cannot mark the relay attached.
+    run = "run-2";
+    const stale = connection(relay, "run-1");
+    stale.send({ jsonrpc: "2.0", method: ARC_MCP_ATTACHED_NOTIFICATION });
+    expect(relay.hasAttachedConnection()).toBe(false);
   });
 });

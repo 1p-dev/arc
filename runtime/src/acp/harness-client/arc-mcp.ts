@@ -23,6 +23,7 @@
 
 import { HARNESS_ARC_MCP_RELAY_ENV, type HarnessDefinition } from "../../canon/harnesses/index.js";
 import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
+import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
 import { arcMcpBridgeServer } from "./arc-mcp-bridge-script.js";
 import type { ArcMcpOverAcp } from "./arc-mcp-over-acp.js";
@@ -134,7 +135,10 @@ export async function arcMcpFor(params: {
   }
   const socketPath = await holders.sockets.socketPath(relay);
   if (!socketPath) {
-    return NONE;
+    throw new AcpRuntimeError(
+      "ACP_SESSION_INIT_FAILED",
+      "Player One's MCP relay socket could not be opened for this session, so the turn was stopped before starting the harness.",
+    );
   }
   return {
     servers: () => servers(socketPath),
