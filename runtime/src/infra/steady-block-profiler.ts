@@ -31,6 +31,7 @@
  * private file write per long block.
  */
 
+import path from "node:path";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import {
@@ -160,10 +161,13 @@ function writeReport(ended: EndedCapture): void {
   }
   try {
     const stamp = new Date(ended.stoppedAtMs).toISOString().replace(/[:.]/g, "-");
-    const written = writePrivateDiagnosticFile(`steady-blocks-${stamp}.txt`, formatSteadyReport(ended, blocks));
+    const report = formatSteadyReport(ended, blocks);
+    const written = writePrivateDiagnosticFile(`steady-blocks-${stamp}.txt`, report);
     state.lastReportPath = written;
-    // A pointer, nothing else: the frames stay in the private file.
-    state.log?.warn?.(`[event-loop] steady cpu report written privately: ${written} (${blocks.length} block(s))`);
+    // A pointer, nothing else: the file's name, its size and how many blocks it holds. The frames stay in the file.
+    state.log?.warn?.(
+      `[event-loop] steady cpu report written privately: ${path.basename(written)}, ${Buffer.byteLength(report)} bytes, ${blocks.length} block(s), in the private diagnostics directory`,
+    );
   } catch (error) {
     state.log?.warn?.(`[event-loop] steady cpu report not written: ${textFromUnknown(error).slice(0, 200)}`);
   }

@@ -123,6 +123,7 @@
 import fs from "node:fs";
 import * as inspector from "node:inspector";
 import path from "node:path";
+import { PLAYER_ONE_PACKAGE_NAME } from "../canon/package-name.js";
 import { playerOneStatePath } from "../canon/paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
@@ -476,7 +477,15 @@ export function shortenScriptUrl(url: string): string {
   const scriptPath = url.replace(/^file:\/\//, "");
   const nodeModules = scriptPath.lastIndexOf("/node_modules/");
   if (nodeModules >= 0) {
-    return `nm:${scriptPath.slice(nodeModules + "/node_modules/".length)}`;
+    const installed = scriptPath.slice(nodeModules + "/node_modules/".length);
+    // Our own package, installed: an npm-installed gateway (mai) runs from node_modules/player-one/dist, and those
+    // frames are this repository's code. Read as dist/ so they count as ours (callers, owners) and carry the same
+    // names as a checkout's. Without this the steady report on mai named no caller at all (T-1480b818ebe6).
+    const ownDist = `${PLAYER_ONE_PACKAGE_NAME}/dist/`;
+    if (installed.startsWith(ownDist)) {
+      return `dist/${stripChunkHash(installed.slice(ownDist.length))}`;
+    }
+    return `nm:${installed}`;
   }
   const dist = scriptPath.lastIndexOf("/dist/");
   if (dist >= 0) {
