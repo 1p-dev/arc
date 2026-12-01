@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { noteIdleTurnEnded, noteIdleTurnQueued } from "../agents/compaction-idle-turns.js";
 import type { SessionCompactionOutcome, SessionCompactionRequest } from "../agents/compaction-request.js";
@@ -5,10 +8,12 @@ import { LONGEST_PROMPT_CACHE_LIFETIME_MS } from "../agents/pi-embedded-runner/p
 import type { RunEmbeddedPiAgentParams } from "../agents/pi-embedded-runner/run/params.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
 import {
   configChangeConcernsIdle,
   installIdleCompactionTimer,
   readIdleCompactionChecks,
+  readIdleCompactionFailures,
   rearmIdleCompactionCheck,
   rearmIdleCompactionChecks,
 } from "./idle-compaction-running.js";
@@ -305,6 +310,167 @@ describe("the check when it fires", () => {
     timer.observer.turnEnded({ sessionKey: CHAT });
     await advanceTo(STARTED_AT + 54 * MINUTE_MS);
     expect(timer.checks(CHAT).lastCheck).toMatchObject({ outcome: "skipped", reason: "check_failed" });
+  });
+
+  it("logs a failed check once at warn with session, step and error, and never retries until a new turn", async () => {
+    const OTHER = "agent:main:chat:other";
+    const { timer, rows, compact, advanceTo } = harness({
+      [CHAT]: row(),
+      [OTHER]: row(),
+    });
+    uninstall = installIdleCompactionTimer(timer);
+    compact.mockImplementation(async (request) => {
+      if (request.sessionKey === CHAT) {
+        return {
+          status: "not_compacted",
+          episodeId: "cmp-fail-1",
+          reason: "run_failed",
+          error: "skills.entries.bad.apiKey: unresolved SecretRef",
+        };
+      }
+      return { status: "compacted", episodeId: "cmp-ok-1", by: "cache_call" };
+    });
+
+    const warnLines: string[] = [];
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), "idle-compaction-log-"));
+    setLoggerOverride({ level: "warn", file: path.join(logDir, "gateway.log") });
+    const removeTransport = registerLogTransport((record) => {
+      const meta = record._meta as { logLevelName?: string } | undefined;
+      if (meta?.logLevelName === "WARN") {
+        warnLines.push(
+          Object.entries(record)
+            .filter(([k]) => /^\d+$/.test(k))
+            .map(([, v]) => String(v))
+            .join(" "),
+        );
+      }
+    });
+
+    try {
+      timer.observer.turnEnded({ sessionKey: CHAT });
+      timer.observer.turnEnded({ sessionKey: OTHER });
+      await advanceTo(STARTED_AT + 54 * MINUTE_MS);
+    } finally {
+      removeTransport();
+      resetLogger();
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
+
+    // Logged once at warn in logs_query-tagged format with session, step and error.
+    const idleWarns = warnLines.filter((line) => line.includes("evt=idle-compaction-failed"));
+    expect(idleWarns).toHaveLength(1);
+    expect(idleWarns[0]).toContain("[idle-compaction] lvl=warn evt=idle-compaction-failed");
+    expect(idleWarns[0]).toContain(`session=${CHAT}`);
+    expect(idleWarns[0]).toContain("step=compact_run");
+    expect(idleWarns[0]).toContain("episode=cmp-fail-1");
+    expect(idleWarns[0]).toContain("unresolved SecretRef");
+
+    // Other sessions carried on and compacted normally.
+    expect(compact).toHaveBeenCalledTimes(2);
+    expect(timer.checks(OTHER).lastCheck).toMatchObject({ outcome: "compacted" });
+
+    // Surfaced for health / operator visibility.
+    expect(readIdleCompactionFailures()).toEqual([
+      {
+        sessionKey: CHAT,
+        at: STARTED_AT + 54 * MINUTE_MS,
+        lastRequestStartedAt: STARTED_AT,
+        step: "compact_run",
+        reason: "run_failed",
+        error: "skills.entries.bad.apiKey: unresolved SecretRef",
+        route: "anthropic/claude-test",
+        episodeId: "cmp-fail-1",
+      },
+    ]);
+
+    // No retry loop on re-arm, settings patch, config reload, or heartbeat.
+    expect(timer.arm({ sessionKey: CHAT })).toEqual({ arm: false, reason: "previous_attempt_failed" });
+    rearmIdleCompactionCheck(CHAT);
+    await rearmIdleCompactionChecks();
+    timer.observer.turnQueued({ sessionKey: CHAT });
+    timer.observer.turnEnded({ sessionKey: CHAT });
+    expect(timer.checks(CHAT).nextCheck).toBeUndefined();
+    expect(compact.mock.calls.filter(([req]) => req.sessionKey === CHAT)).toHaveLength(1);
+
+    // A new turn (new lastRequest.startedAt) clears the hold and failure record, and compacts normally.
+    const newer = STARTED_AT + 55 * MINUTE_MS;
+    rows.set(CHAT, row({ startedAt: newer }));
+    compact.mockImplementation(async () => ({ status: "compacted", episodeId: "cmp-ok-2", by: "cache_call" }));
+    expect(timer.arm({ sessionKey: CHAT })).toMatchObject({ arm: true, lastRequestStartedAt: newer });
+    expect(readIdleCompactionFailures()).toEqual([]);
+    await advanceTo(newer + 54 * MINUTE_MS);
+    expect(compact.mock.calls.filter(([req]) => req.sessionKey === CHAT)).toHaveLength(2);
+    expect(timer.checks(CHAT).lastCheck).toMatchObject({ outcome: "compacted" });
+  });
+
+  it("remembers a persisted failure across a gateway restart and hydrates it for health without retrying", async () => {
+    const persistedFailure = {
+      at: STARTED_AT + 54 * MINUTE_MS,
+      lastRequestStartedAt: STARTED_AT,
+      step: "compact_run",
+      reason: "run_failed",
+      error: "boom",
+      route: "anthropic/claude-test",
+    };
+    const restartedAt = STARTED_AT + 55 * MINUTE_MS;
+    const { timer, compact } = harness({ [CHAT]: row({ idleCompactionFailure: persistedFailure }) }, restartedAt);
+    uninstall = installIdleCompactionTimer(timer);
+
+    await expect(timer.rearmAll("boot")).resolves.toEqual({ scanned: 1, armed: 0, due: 0, cold: 0 });
+    expect(compact).not.toHaveBeenCalled();
+    expect(readIdleCompactionFailures()).toEqual([
+      {
+        sessionKey: CHAT,
+        ...persistedFailure,
+      },
+    ]);
+  });
+
+  it("catches errors from compactedSince and onFailure without throwing out of the scheduler", async () => {
+    const onFailure = vi.fn(async () => {
+      throw new Error("store unavailable");
+    });
+    const base = harness({ [CHAT]: row() });
+    const failingTimer = createIdleCompactionTimer({
+      now: () => base.clock.now,
+      schedule: (run, delayMs) => {
+        const at = base.clock.now + delayMs;
+        base.timer.stop();
+        // Run directly via a local list so we can advance cleanly.
+        pending.push({ run, at });
+        return () => {};
+      },
+      readSession: ({ sessionKey }) =>
+        idleSessionSnapshot({
+          cfg: base.config.current,
+          sessionKey,
+          entry: base.rows.get(sessionKey),
+          agentId: "main",
+          transcriptPath: "/sessions/s-1.jsonl",
+        }),
+      compactedSince: () => {
+        throw new Error("transcript unreadable");
+      },
+      compact: base.compact,
+      listRecentSessions: base.listRecentSessions,
+      onFailure,
+    });
+    const pending: Array<{ run: () => void; at: number }> = [];
+    failingTimer.observer.turnEnded({ sessionKey: CHAT });
+    base.clock.now = STARTED_AT + 54 * MINUTE_MS;
+    for (const item of pending) {
+      item.run();
+    }
+    await failingTimer.settled();
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(failingTimer.failures()).toEqual([
+      expect.objectContaining({
+        sessionKey: CHAT,
+        step: "compacted_since",
+        reason: "check_failed",
+        error: "transcript unreadable",
+      }),
+    ]);
   });
 });
 
