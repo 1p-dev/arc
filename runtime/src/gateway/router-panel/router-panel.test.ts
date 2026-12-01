@@ -1024,11 +1024,51 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
     const read = await readRouterManagementKeySecret("dummy-vault-item-1", { getService: service });
     expect(read.ok).toBe(true);
 
-    // What every mode still refuses: a chat-prompt capture, an inference key, an expiring or legacy-exposed item.
+    // The operator's own permanent secret-field capture is their key: owner-held and linked take it (review-750 P1-2),
+    // and the operator's Accounts link keeps its own source list.
+    const capture = makeVaultItem({ projectId: "project-a", metadata: { provenance: { sourceType: "user-prompt" } } });
+    const captureService = async () => makeMockVaultService(capture);
+    await expect(
+      validateRouterManagementKeyVaultItem(
+        "dummy-vault-item-1",
+        { getService: captureService },
+        { mode: "owner-held", projectId: "project-a", noProjectId: "project-default" },
+      ),
+    ).resolves.toMatchObject({ ok: true, facts: { sourceType: "user-prompt" } });
+    await expect(
+      validateRouterManagementKeyVaultItem("dummy-vault-item-1", { getService: captureService }, { mode: "linked" }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      readRouterManagementKeySecret("dummy-vault-item-1", { getService: captureService }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      validateRouterManagementKeyVaultItem("dummy-vault-item-1", { getService: captureService }),
+    ).resolves.toMatchObject({ ok: false, code: "unsafe_provenance" });
+
+    // What every mode still refuses: another project's capture, an expiring capture, an inference key, an expiring or
+    // legacy-exposed item.
+    await expect(
+      validateRouterManagementKeyVaultItem(
+        "dummy-vault-item-1",
+        { getService: captureService },
+        { mode: "owner-held", projectId: "project-b", noProjectId: "project-default" },
+      ),
+    ).resolves.toMatchObject({ ok: false, code: "unsafe_provenance" });
     for (const [label, item] of [
       [
-        "user-prompt",
-        makeVaultItem({ projectId: "project-a", metadata: { provenance: { sourceType: "user-prompt" } } }),
+        "expiring user-prompt",
+        makeVaultItem({
+          projectId: "project-a",
+          expiresAt: 9_999_999,
+          metadata: { provenance: { sourceType: "user-prompt" } },
+        }),
+      ],
+      [
+        "legacy-exposed user-prompt",
+        makeVaultItem({
+          projectId: "project-a",
+          metadata: { exposure: "legacy-exposed", provenance: { sourceType: "user-prompt" } },
+        }),
       ],
       [
         "inference key",
