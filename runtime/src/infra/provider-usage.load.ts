@@ -1,4 +1,5 @@
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
+import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { getRouterDerivedAccounts } from "../agents/providers/router-management-view.js";
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
@@ -327,12 +328,28 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
   return { updatedAt: summary.updatedAt, providers };
 }
 
+function storedProfilesForRouterAccounts(): Record<string, unknown> | undefined {
+  try {
+    return ensureAuthProfileStore().profiles;
+  } catch {
+    // No store to check against: derive nothing rather than risk naming an account the operator made.
+    return undefined;
+  }
+}
+
 function withRouterDerivedUsage(snapshots: ProviderUsageSnapshot[]): ProviderUsageSnapshot[] {
+  if (!snapshots.some((entry) => entry.usageKind === "router-accounts")) {
+    return snapshots;
+  }
+  const storedProfiles = storedProfilesForRouterAccounts();
+  if (!storedProfiles) {
+    return snapshots;
+  }
   return snapshots.flatMap((entry) => [
     entry,
     ...projectRouterDerivedUsage(
       entry,
-      entry.usageKind === "router-accounts" ? getRouterDerivedAccounts(entry.provider) : [],
+      entry.usageKind === "router-accounts" ? getRouterDerivedAccounts(entry.provider, { storedProfiles }) : [],
     ),
   ]);
 }

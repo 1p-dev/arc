@@ -199,7 +199,9 @@ export function resolveAccountUsageProvider(params: AccountUsageParams): UsagePr
  * it), projected onto this account. The router's own pooled account stays without a meter (`cooldownMeter: false`).
  */
 function derivedRouterAccountUsageProvider(params: AccountUsageParams): UsageProvider | null {
-  const account = getRouterDerivedAccounts(params.provider).find((entry) => entry.profileId === params.profileId);
+  const account = getRouterDerivedAccounts(params.provider, { storedProfiles: params.store.profiles }).find(
+    (entry) => entry.profileId === params.profileId,
+  );
   const usageId = resolveUsageProviderId(params.provider, params.cfg ? { config: params.cfg } : undefined);
   if (!account || !usageId) {
     return null;
@@ -219,7 +221,13 @@ function derivedRouterAccountUsageProvider(params: AccountUsageParams): UsagePro
             config: params.cfg,
             agentDir: params.agentDir,
           });
-          return summary.providers.find((entry) => entry.profileId === profileId) ?? null;
+          const snapshot = summary.providers.find((entry) => entry.profileId === profileId) ?? null;
+          // Only a fresh, clean read may prove capacity (which stops the burst path in `evaluate.ts`); a held,
+          // stale or failed router read is no reading at all.
+          if (!snapshot || snapshot.stale === true || snapshot.refreshIssue || snapshot.error) {
+            return null;
+          }
+          return snapshot;
         } catch {
           // Fail-open, as every meter: an unreadable router never cools a derived account down.
           return null;
