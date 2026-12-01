@@ -139,6 +139,8 @@ describe("onboard.status: a router's address", () => {
     });
     store.profiles["cliproxy:a1"] = derived("a1");
     store.profiles["cliproxy:a2"] = derived("a2");
+    // A marker naming no stored connection doesn't make a router account (S6, review P3-5).
+    store.profiles["cliproxy:a3"] = { ...derived("a3"), metadata: { routerDerivedFrom: "cliproxy:gone", routerPrefix: "a3" } };
     fs.writeFileSync(authFile, JSON.stringify(store), "utf-8");
     upsertProvider(
       { id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true },
@@ -170,11 +172,18 @@ describe("onboard.status: a router's address", () => {
         label: "label-a1",
         plan: "max",
         disabledInRouter: true,
+        from: ROUTER_PROFILE,
+        billingDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
       });
-      // The router's latest read doesn't list a2 (yet, or any more): only its prefix.
-      expect(rowOf("cliproxy:a2")?.routerAccount).toEqual({ prefix: "a2" });
+      // The router's latest read doesn't list a2 (yet, or any more): only its prefix, and where it comes from.
+      expect(rowOf("cliproxy:a2")?.routerAccount).toEqual({
+        prefix: "a2",
+        from: ROUTER_PROFILE,
+        billingDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      });
       // The connection's own account is not derived.
       expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("routerAccount");
+      expect(rowOf("cliproxy:a3")).not.toHaveProperty("routerAccount");
     } finally {
       clearRouterManagementViews();
     }

@@ -54,11 +54,11 @@ export const ROUTER_BILLING_CHANGED = "router_billing_changed";
 export async function setRouterOwnerBilling(
   gw: OwnerBillingGateway,
   params: { connectionProfileId: string; shown: Array<{ profileId: string; digest: string }>; set: string[] },
-): Promise<{ changed: true } | { changed: false; set: string[]; failed: string[] }> {
+): Promise<{ changed: boolean; set: string[]; failed: string[] }> {
   const res = await gw.request("providers.setRouterBilling", params);
   if (!res.ok) {
     const details = (res.error as { details?: { reason?: unknown } } | undefined)?.details;
-    if (details?.reason === ROUTER_BILLING_CHANGED) return { changed: true };
+    if (details?.reason === ROUTER_BILLING_CHANGED) return { changed: true, set: [], failed: [] };
     throw new Error(res.error?.message ?? "request failed");
   }
   const payload = (res.payload ?? {}) as { set?: unknown; failed?: unknown };

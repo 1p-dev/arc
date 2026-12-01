@@ -50,7 +50,6 @@ import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
 import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../providers/router-management-view.js";
-import { routerAccountBillingDigest } from "./router-billing-digest.js";
 import type { RouterDerivedAccount } from "../providers/router-provider.types.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
@@ -62,6 +61,7 @@ import {
   chatRoutabilityOfProfile,
   isPlaceStepOpen,
 } from "./routability.js";
+import { routerAccountBillingDigest } from "./router-billing-digest.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 import type {
@@ -770,6 +770,8 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   const seenProfileIds = new Set<string>();
   // Accounts derived from the accounts behind a router (full-integration S3), by profile id, as stored.
   const derivedProfiles: Record<string, unknown> = {};
+  // Every stored profile, as the router's list is read against them: a derived account's marker names its connection.
+  const storedProfiles: Record<string, unknown> = {};
   // Per-provider account failover order (store.order), merged across agent dirs
   // (first store with an entry wins; single-store has just one). Returned so the
   // UI can render + persist accounts in the same order the fallback engine uses.
@@ -852,6 +854,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       if (!c || typeof c !== "object") {
         continue;
       }
+      storedProfiles[profileId] = c;
       if (isRouterDerivedProfile(store.profiles, profileId)) {
         derivedProfiles[profileId] = c;
       }
@@ -1101,7 +1104,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     let listed = derivedByProvider.get(provider);
     if (!listed) {
       try {
-        listed = getRouterDerivedAccounts(provider, { storedProfiles: derivedProfiles });
+        listed = getRouterDerivedAccounts(provider, { storedProfiles });
       } catch {
         listed = [];
       }
