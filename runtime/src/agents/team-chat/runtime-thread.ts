@@ -24,7 +24,7 @@ import {
   type MessageOrigin,
   type TurnOrigin,
 } from "../../sessions/message-origin.js";
-import type { writePairedWith } from "../../sessions/paired-session.js";
+import type { writePairedWith } from "../../sessions/paired-session-store.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { leadKeyOf, starterKeyOf } from "../../sessions/session-lineage.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";

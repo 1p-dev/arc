@@ -17,7 +17,7 @@ import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
 import { turnProvenanceStamp, type TurnOrigin } from "../../sessions/message-origin.js";
-import { writePairedWith } from "../../sessions/paired-session.js";
+import { writePairedWith } from "../../sessions/paired-session-store.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";

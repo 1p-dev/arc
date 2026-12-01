@@ -3,7 +3,7 @@ import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
 import { writeHarnessKeys } from "../../sessions/harness-keys-store.js";
 import { turnProvenanceStamp } from "../../sessions/message-origin.js";
-import { writePairedWith } from "../../sessions/paired-session.js";
+import { writePairedWith } from "../../sessions/paired-session-store.js";
 import { isManagerRole } from "../../sessions/session-role.js";
 import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import {
