@@ -113,7 +113,9 @@ describe("the router hook's variant mark", () => {
     contextWindow: 128_000,
     maxTokens: 8_192,
     variant: true,
-    ...(canonicalRef ? { canonicalRef, mappingStatus: "catalogue-match" as const } : { mappingStatus: "unmapped" as const }),
+    ...(canonicalRef
+      ? { canonicalRef, mappingStatus: "catalogue-match" as const }
+      : { mappingStatus: "unmapped" as const }),
   });
   const sanitize = (canonicalRef?: string) =>
     sanitizeEnrichedRouterModels({
