@@ -98,17 +98,19 @@ function plansOf(options: SidebarChatListOptions): string[][] {
 
 /**
  * A plan that reads every chat (in scope): session_index scanned without an
- * index, or read some other way than by key and then sorted. Sorting rows met
- * by key is fine: those are one folder's chats, found from its assignments.
+ * index, an automatic index built over it, the folder assignments read out of
+ * JSON per statement, or chats read some other way than by key and then
+ * sorted. Sorting rows met by key is fine: those are one folder's chats, found
+ * from its assignments.
  */
 function readsEveryChat(plan: string[]): boolean {
   const chatLines = plan.filter((detail) => /^(SCAN|SEARCH) (chat|source_chat|session_index)\b/.test(detail));
   const bareScan = chatLines.some((detail) => detail.startsWith("SCAN") && !/USING (COVERING )?INDEX/.test(detail));
+  const automatic = chatLines.some((detail) => /AUTOMATIC/.test(detail));
+  const assignmentsFromJson = plan.some((detail) => /^SCAN assignment VIRTUAL TABLE/.test(detail));
   const sorted = plan.some((detail) => /USE TEMP B-TREE FOR ORDER BY/.test(detail));
-  const notByKey = chatLines.some(
-    (detail) => !/USING INDEX sqlite_autoindex_session_index_1 \(sessionKey=\?\)/.test(detail),
-  );
-  return bareScan || (sorted && notByKey);
+  const notByKey = chatLines.some((detail) => !/USING INDEX sqlite_autoindex_session_index_1 \(sessionKey=\?\)/.test(detail));
+  return bareScan || automatic || assignmentsFromJson || (sorted && notByKey);
 }
 
 describe("sidebar.chats.list reads by index, not by scanning every chat", () => {
@@ -117,10 +119,14 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
     { projectId: DEFAULT_PROJECT_ID, folderId: "f1" },
   ];
 
+  // The page itself (the first statement) must walk the index that matches its
+  // scope: one Project's recency, every chat's recency, or one folder's
+  // assignments.
   it.each([
     [
       "one Project, as the UI sends it",
       { projectId: DEFAULT_PROJECT_ID, folder: null, includeFolderStats: true, prefetchFolders: folderRefs },
+      /^SEARCH chat USING INDEX idx_session_index_project_sort_recency \(projectId=\?\)/,
     ],
     [
       "All projects with every Project's folders",
@@ -132,6 +138,7 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
         includeFolderStats: true,
         prefetchFolders: folderRefs,
       },
+      /^SCAN chat USING INDEX idx_session_index_sort_recency/,
     ],
     [
       "one folder's next page",
@@ -140,14 +147,18 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
         folder: folderRefs[0],
         cursor: { sortAt: "2026-10-31T00:00:00.000Z", sessionKey: "agent:main:aa:chat-00010" },
       },
+      /^SEARCH assignment USING COVERING INDEX idx_chat_folder_assignments_folder/,
     ],
-  ] as Array<[string, SidebarChatListOptions]>)("%s", (_name, options) => {
+  ] as Array<[string, SidebarChatListOptions, RegExp]>)("%s", (_name, options, pageAccess) => {
     for (const analyze of [false, true]) {
       closePlayerOneDb();
       setPlayerOneDbPathForTests(":memory:");
       seed(400, analyze);
       const plans = plansOf(options);
       expect(plans.length).toBeGreaterThan(0);
+      expect(plans[0]!.some((detail) => pageAccess.test(detail)), `analyze=${analyze}: ${plans[0]!.join(" | ")}`).toBe(
+        true,
+      );
       for (const plan of plans) {
         expect(readsEveryChat(plan), `analyze=${analyze}: ${plan.join(" | ")}`).toBe(false);
       }
