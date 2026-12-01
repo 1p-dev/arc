@@ -491,7 +491,6 @@ describe("hosting tool actions", () => {
     await fs.mkdir(wsDir, { recursive: true });
     const warn = vi.fn();
     const info = vi.fn();
-    initHostSite(stateDir, { logger: { info, warn } });
 
     const registryPath = path.join(stateDir, "site-mounts.json");
     await fs.writeFile(
@@ -550,6 +549,7 @@ describe("hosting tool actions", () => {
       ) + "\n",
       "utf-8",
     );
+    initHostSite(stateDir, { logger: { info, warn } });
 
     sup.appRuntime.mockReturnValue({ running: false, awaitingRespawn: false, pid: undefined });
     sup.launchApp.mockClear();
