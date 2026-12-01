@@ -53,3 +53,21 @@ export function billingCanCost(phrase: BillingPhrase | undefined): boolean {
 export function billingTitle(phrase: BillingPhrase): string {
   return `${BILLING_LABELS[phrase]}: ${BILLING_MEANINGS[phrase]}`;
 }
+
+/**
+ * The label for how the model a turn is served on bills, when that use can add to a bill ("Pay per use"); undefined
+ * when it cannot, or when the list does not carry the model. `ref` is `provider/model`; `models` is the `models.list`
+ * rows the client holds. Read where a fallback is shown, so a turn that left a plan for a pay-per-use account says so
+ * (T-01ba3cb8b672).
+ */
+export function servedBillingNote(
+  ref: string,
+  models: readonly { provider: string; id: string; billing?: unknown }[],
+): string | undefined {
+  const slash = ref.indexOf("/");
+  if (slash <= 0) return undefined;
+  const provider = ref.slice(0, slash);
+  const id = ref.slice(slash + 1);
+  const phrase = billingPhraseFromWire(models.find((m) => m.provider === provider && m.id === id)?.billing);
+  return phrase && billingCanCost(phrase) ? BILLING_LABELS[phrase] : undefined;
+}

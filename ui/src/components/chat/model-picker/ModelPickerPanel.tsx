@@ -23,6 +23,7 @@ import {
   UNCLASSIFIED_MODELS,
 } from "@/components/modelProviders";
 import { accountKindFor } from "@/lib/providerAccountKind";
+import { servedBillingNote } from "@/lib/billingPhrase";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
 import { nearestAvailabilityDeadline } from "@/lib/modelAvailability";
@@ -705,12 +706,15 @@ export function ModelPickerPanel({
     );
   });
 
+  // A run that fell back onto an account that bills says so (T-01ba3cb8b672).
+  const fallbackBilling = state.fallback ? servedBillingNote(state.fallback.active, connected.allModels ?? connected.models) : undefined;
   const warn = state.fallback ? (
     <div className={cn(WARN_LINE, "mx-0.5 mb-1.5 mt-0.5")} role="status">
       <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
       <span>
         Selected <b className="font-semibold">{state.fallback.selectedLabel}</b>, running on{" "}
         <b className="font-semibold">{state.fallback.activeLabel}</b>
+        {fallbackBilling ? ` (${fallbackBilling})` : ""}
         {state.fallback.reason ? `: ${state.fallback.reason}` : ""}. Pick a model to switch for good.
       </span>
     </div>
