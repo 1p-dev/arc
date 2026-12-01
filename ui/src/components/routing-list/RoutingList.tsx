@@ -13,6 +13,30 @@ import type { RoutingListProps, RoutingMove, RoutingPlace, RoutingRow } from "./
 const LIST_SURFACE = "relative rounded-2xl bg-card shadow-surface";
 
 /**
+ * Partition rows into visual card segments at linked-group boundaries: each
+ * multi-row group (`row.group === "start"..."end"`) gets its own surface card,
+ * and each contiguous run of ungrouped rows gets its own surface card between
+ * them. Order and indices stay identical to the flat list.
+ */
+function partitionGroupCards(
+  items: RoutingRow[],
+): Array<{ isGroup: boolean; rows: Array<{ row: RoutingRow; index: number }> }> {
+  const segments: Array<{ isGroup: boolean; rows: Array<{ row: RoutingRow; index: number }> }> = [];
+  let current: { isGroup: boolean; rows: Array<{ row: RoutingRow; index: number }> } | null = null;
+  for (let index = 0; index < items.length; index += 1) {
+    const row = items[index];
+    const isGroupStart = row.group === "start";
+    const isGroupMember = Boolean(row.group);
+    if (!current || isGroupStart || (current.isGroup && !isGroupMember)) {
+      current = { isGroup: isGroupMember, rows: [] };
+      segments.push(current);
+    }
+    current.rows.push({ row, index });
+  }
+  return segments;
+}
+
+/**
  * The one list every routing page draws (section 05, "A kind's page"): the
  * rows used automatically, in order, then the line, then the rows used only
  * when picked. It is drawn from ONE set of rows, each with its place, so a row
@@ -187,9 +211,8 @@ export function RoutingList(props: RoutingListProps) {
             >
               {target ? (place === "notRoutable" ? ROUTING_COPY.dropHere : ROUTING_COPY.dropHereAutomatic) : empty}
             </div>
-          ) : (
-            <div role="list" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : props.label} className={LIST_SURFACE}>
-              {items.map((row, index) => {
+          ) : (() => {
+              const renderRow = (row: RoutingRow, index: number) => {
                 const slot = slotOf(place, index);
                 const dragging = reorder.activeIndex === slot;
                 let dropLine: "before" | "after" | undefined;
@@ -230,9 +253,37 @@ export function RoutingList(props: RoutingListProps) {
                     removeLabel={removeLabel}
                   />
                 );
-              })}
-            </div>
-          )}
+              };
+
+              if (props.separateGroupCards) {
+                const segments = partitionGroupCards(items);
+                return (
+                  <div
+                    role="list"
+                    aria-labelledby={heading ? id : undefined}
+                    aria-label={heading ? undefined : props.label}
+                    className="space-y-3"
+                  >
+                    {segments.map((segment) => (
+                      <div
+                        key={segment.rows[0]?.row.id}
+                        role="presentation"
+                        data-group-card={segment.isGroup ? "group" : "standalone"}
+                        className={LIST_SURFACE}
+                      >
+                        {segment.rows.map(({ row, index }) => renderRow(row, index))}
+                      </div>
+                    ))}
+                  </div>
+                );
+              }
+
+              return (
+                <div role="list" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : props.label} className={LIST_SURFACE}>
+                  {items.map((row, index) => renderRow(row, index))}
+                </div>
+              );
+            })()}
         </div>
       </section>
     );

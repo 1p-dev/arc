@@ -80,28 +80,62 @@ describe("a skip that means nothing needed compacting", () => {
 });
 
 describe("the completed entry is what the model resumes from", () => {
-  it("tells the model to continue where it left off", () => {
+  it("tells the model to run post-compaction checks first, then continue where it left off", () => {
     // The instruction rides on the entry the model reads after the checkpoint,
-    // not on a chat notice the person sees (operator ruling 2026-09-16). One
-    // or two sentences, no schemas, nothing that depends on the language of
-    // the conversation.
+    // not on a chat notice the person sees (operator ruling 2026-09-16, amended
+    // 2026-12-01). No skill or role names, nothing that depends on the language
+    // of the conversation.
     const text = completedText();
     expect(text).toBe(
-      "The conversation was compacted once, here: the summary and the messages between it and this notice come from before the compaction, so a step both show happened once; continue where you left off.",
+      "The conversation was compacted once, here: the summary and the messages between it and this notice come from before the compaction, so a step both show happened once. If your instructions, skills or pins give you checks to run after a compaction, run them now, before anything else, including any message that follows this notice; then continue where you left off.",
     );
   });
 
   it("names the tools still loaded so the model need not load them again", () => {
     const text = completedText(["exec", " web_search ", "", "oc_cron"]);
-    expect(text).toContain("continue where you left off.");
-    expect(text).toContain("need not be loaded again: exec, web_search, oc_cron.");
-    // Two sentences at most.
-    expect(text.split(". ").length).toBeLessThanOrEqual(2);
+    expect(text).toContain("then continue where you left off.");
+    expect(text).toContain(
+      "These tools are still loaded in this session and need not be loaded again: exec, web_search, oc_cron.",
+    );
+    // Two sentences for the continuation plus one for loaded tools.
+    expect(text.split(". ").length).toBeLessThanOrEqual(3);
   });
 
   it("carries no tool sentence when nothing is loaded", () => {
     expect(completedText([])).not.toContain("loaded");
     expect(completedText(["  "])).not.toContain("loaded");
+  });
+
+  it("appends due pre-compaction pins after the base notice when provided, and omits the section when empty", () => {
+    const base = completedText(["exec"]);
+    expect(completedText(["exec"], [])).toBe(base);
+    const withPins = completedText(
+      ["exec"],
+      [
+        {
+          id: "file:a1b2c3d4",
+          kind: "file",
+          value: "arc/WORKING.md",
+          by: { operator: true },
+          at: 1_000,
+          triggers: ["pre-compaction"],
+        },
+        {
+          id: "text:9b1e22aa",
+          kind: "text",
+          value: "Trim the working note and write the journal entry.",
+          by: { operator: true },
+          at: 2_000,
+          triggers: ["pre-compaction"],
+        },
+      ],
+    );
+    expect(withPins.startsWith(`${base}\n\n`)).toBe(true);
+    expect(withPins).toContain(
+      "This compaction came without the usual reminder beforehand. These pinned directives were due to be confirmed before it; read them in your pins and run now any check you missed:",
+    );
+    expect(withPins).toContain("- file:arc/WORKING.md (id file:a1b2c3d4)");
+    expect(withPins).toContain('- text:9b1e22aa: "Trim the working note and write the journal entry."');
   });
 });
 
@@ -170,6 +204,41 @@ describe("the resumed run reads the completed entry", () => {
     // The person's own turn is untouched, and the entry follows it.
     expect(texts[0]).toBe("hello");
     expect(texts.indexOf(entry ?? "")).toBeGreaterThan(0);
+  });
+
+  it("records due pre-compaction pins in both text and structured metadata on the completed entry", () => {
+    const written = appendCompactionStatusToTranscript({
+      transcriptPath,
+      operationId: "cmp-due-pins",
+      state: "completed",
+      loadedTools: ["journal"],
+      duePreCompactionPins: [
+        {
+          id: "file:1234abcd",
+          kind: "file",
+          value: "arc/WORKING.md",
+          by: { operator: true },
+          at: 1_000,
+          triggers: ["pre-compaction"],
+        },
+      ],
+    });
+    expect(written.ok).toBe(true);
+
+    const rows = fs
+      .readFileSync(transcriptPath, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { message?: { playerOneSystem?: { data?: Record<string, unknown> } } });
+    const completed = rows.find((row) => row.message?.playerOneSystem?.data?.operationId === "cmp-due-pins");
+    expect(completed?.message?.playerOneSystem?.data?.duePreCompactionPins).toEqual(["file:1234abcd"]);
+
+    const messages = SessionManager.open(transcriptPath).buildSessionContext().messages;
+    const modelVisible = finalizeSystemMessagesForModel(messages);
+    const entry = modelVisible.map(messageText).find((text) => text.includes("file:arc/WORKING.md (id file:1234abcd)"));
+    expect(entry).toBeDefined();
+    expect(entry).toContain("run them now, before anything else");
+    expect(entry).toContain("need not be loaded again: journal.");
   });
 
   it("marks a needless skip for the chat, informational, and leaves a refusal a warning", () => {

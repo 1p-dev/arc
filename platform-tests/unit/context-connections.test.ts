@@ -1602,7 +1602,10 @@ describe("context connections tool surface", () => {
     // search_mode parameter (Frank, 2026-11-18).
     // 2615 -> 2721 when inspect named the project above that set a row named
     // (searchModeFrom) and a repository space started named (Frank, 2026-11-20).
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2721);
+    // 2721 -> 2499 on 2026-12-01 (D-1201 F13): trimmed three redundant clauses
+    // (legacy per-agent links note, inherited_access value list already on the
+    // parameter, and search_mode named explanation repeated from context_search).
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2499);
     expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3196);
   });
 

@@ -45,6 +45,14 @@ export const USER_PROMPT_CAPTURE_SOURCE_TYPE = "user-prompt";
 export const CUSTOM_OAUTH_BOUND_SOURCE_TYPE = "custom-oauth-bound";
 
 /**
+ * The provenance source type of a router client key the gateway made itself (`providers` action=connect_router,
+ * T-ed83194ae649). Such an item names one provider and one `boundEndpoint`, is granted to no agent, and goes to no other
+ * endpoint (`provider-credential-destination.ts`). Only the gateway writes it: an agent's metadata edit to it, or to
+ * `boundEndpoint`, is the operator's alone.
+ */
+export const ROUTER_MINTED_SOURCE_TYPE = "router-minted";
+
+/**
  * The tags a user_prompt capture writes beside its provenance. They are labels for search, never proof: an agent's
  * import could once carry them (`exec` `vaultImport` tags), so a check reads `hasUserPromptCaptureSource` instead,
  * an agent's import refuses them, and adding one to an item that is not a capture is the operator's alone.
@@ -189,7 +197,8 @@ export const PROVIDER_OWN_SOURCE_TYPES: ReadonlySet<string> = new Set(["provider
  * - `source`: saying the item was typed on a provider's card or linked to it on Accounts, or typed into a user_prompt
  *   capture form (the proof the connection setups read, `hasUserPromptCaptureSource`);
  * - `tag`: adding a capture tag (`USER_PROMPT_CAPTURE_TAGS`) to an item that is not a capture;
- * - `exposure`: changing whether a model may have read it (the default an import gets included).
+ * - `exposure`: changing whether a model may have read it (the default an import gets included);
+ * - `source` too: making an item a gateway-made router key, or changing the one endpoint such a key is bound to.
  *
  * Dropping a provider, which only narrows, stays open. Linking an item on Accounts writes all three, as the operator,
  * after the destination check (`provider-credentials.ts`).
@@ -209,8 +218,12 @@ export function operatorOnlyMetadataChange(
     sourceAfter !== sourceBefore &&
     (PROVIDER_OWN_SOURCE_TYPES.has(sourceAfter ?? "") ||
       sourceAfter?.trim() === USER_PROMPT_CAPTURE_SOURCE_TYPE ||
-      sourceAfter?.trim() === CUSTOM_OAUTH_BOUND_SOURCE_TYPE)
+      sourceAfter?.trim() === CUSTOM_OAUTH_BOUND_SOURCE_TYPE ||
+      sourceAfter?.trim() === ROUTER_MINTED_SOURCE_TYPE)
   ) {
+    return "source";
+  }
+  if ((after.provenance?.boundEndpoint ?? "") !== (before.provenance?.boundEndpoint ?? "")) {
     return "source";
   }
   if (!hasUserPromptCaptureSource(after)) {

@@ -209,7 +209,7 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
 describe("a harness session's short list", () => {
   // save_memory is listed from the start, so a harness saves what it learned without a search first (arc skills
   // redesign, 24 Nov 2026: `HARNESS_TOOL_KERNEL`).
-  it("lists its session tools, the three that reach the rest, its agent's one messaging tool and save_memory, and nothing else", async () => {
+  it("lists its session tools, the three that reach the rest, teammate_send and save_memory, and nothing else", async () => {
     const client = await connect();
     const names = await listed(client);
     await client.close();
@@ -222,7 +222,30 @@ describe("a harness session's short list", () => {
       "tools_load",
       "tools_call",
     ]);
-    expect(names.slice(6).toSorted()).toEqual(["save_memory", "teammate"]);
+    expect(names.slice(6).toSorted()).toEqual(["save_memory", "teammate_send"]);
+    expect(names).not.toContain("teammate");
+  });
+
+  it("starts a worker harness with teammate_send and loads full teammate on demand", async () => {
+    const client = await connect();
+    const changed = vi.fn();
+    client.setNotificationHandler(ToolListChangedNotificationSchema, changed);
+
+    const initial = await listed(client);
+    expect(initial).toContain("teammate_send");
+    expect(initial).not.toContain("teammate");
+
+    const loaded = await call(client, "tools_load", { tools: ["teammate"] });
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    const after = await listed(client);
+    const started = await call(client, "teammate", { note: "start a chat" });
+    await client.close();
+
+    expect(loaded.isError).toBe(false);
+    expect(loaded.structured).toMatchObject({ loaded: ["teammate"], added: ["teammate"] });
+    expect(after).toContain("teammate");
+    expect(after).toContain("teammate_send");
+    expect(started.text).toBe("teammate ran");
   });
 
   it("lists lock and mcp_servers once the session loads them", async () => {
@@ -246,6 +269,7 @@ describe("a harness session's short list", () => {
       "mcp_servers",
       "save_memory",
       "teammate",
+      "teammate_send",
       "workspace_read_file",
       "workspace_write_file",
     ]);
@@ -273,7 +297,7 @@ describe("a harness session's short list", () => {
     const client = await connect();
     const changed = vi.fn();
     client.setNotificationHandler(ToolListChangedNotificationSchema, changed);
-    await call(client, "tools_load", { tools: ["teammate"] });
+    await call(client, "tools_load", { tools: ["teammate_send"] });
     await client.close();
     expect(changed).not.toHaveBeenCalled();
   });

@@ -21,6 +21,7 @@ import {
 } from "@/gateway/foldApi";
 import { FullReindexDialog } from "@/components/fold/FoldRuntimeUi";
 import FoldIndexPrompt from "@/components/workspace/FoldIndexPrompt";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 
 interface FoldPanelProps {
   workspaceId: string;
@@ -105,10 +106,12 @@ export default function FoldPanel({
   useEffect(() => {
     if (expanded && isAttached) {
       void loadProjectData();
-      const id = setInterval(() => void loadProjectData(true), 5000);
-      return () => clearInterval(id);
     }
   }, [expanded, isAttached, loadProjectData]);
+
+  useVisiblePolling(() => {
+    void loadProjectData(true);
+  }, expanded && isAttached, 5000);
 
   const handleReindex = async () => {
     setReindexing(true);

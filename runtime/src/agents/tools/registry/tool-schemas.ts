@@ -406,12 +406,16 @@ export const JobRunInput = {
         "Replace the sealed Flowdown workflow on a run that is STILL LIVE. Only needed when the correction was discovered after the job stopped awaiting operator input, which is the one case job_provide_input cannot serve. The in-flight compile stage is rebound to the new seal and its worker and finished work are kept. Omit for a terminal run: that path clears the stages instead, because their workers are already gone.",
     },
     workflow: {
-      ...JobCreateInput.properties.workflow,
+      type: "object",
       description:
-        "Re-sealed workflow for a Flowdown correction on this job. Before the first accepted build, use operation compile without baseBuildId. After acceptance, use operation revise with the latest accepted baseBuildId. The server replaces the verified workflow before resuming the original coordinator.",
-      required: ["kind", "operation", "flowPath", "operatorPreflight", "dispatchPermit"],
+        "Re-sealed Flowdown workflow for a correction on this job. Pass the same permit shape as job_create.workflow (flowPath, credentials, workspaceId, operatorPreflight, readiness when required, and dispatchPermit from flowdown_check_capabilities), plus operation ('compile' before the first accepted build without baseBuildId, or 'revise' after acceptance with the latest accepted baseBuildId). Verified server-side before resuming the original coordinator.",
+      required: ["kind", "operation"],
       properties: {
-        ...JobCreateInput.properties.workflow.properties,
+        kind: {
+          type: "string",
+          enum: ["flowdown-compile"],
+          description: "Identifies this as a managed Flowdown compile job.",
+        },
         operation: {
           type: "string",
           enum: ["compile", "revise"],
@@ -1452,25 +1456,7 @@ export const PanelCommandInput = {
         "page.navigate",
       ],
       description:
-        "A command for a tab that is already open, or for the operator's page. Open and close tabs with the `panels` tool. " +
-        "'flowdown.*' commands control a flow tab (open one with panels open kind=\"flow\"). " +
-        'To show the operator the agent CATALOGUE when they want to browse or create an agent, open it with panels open kind="forge" (web UI only). ' +
-        "'forge.*' commands then drive that catalogue, which is a BROWSE/SELECT visualiser with two read-only modes: " +
-        "gallery (browsing template tiles) and preview (looking at one template). It does NOT create anything -- " +
-        "there are no 'Forge this' / 'Create agent' buttons and no editable card. To actually create the agent the operator picked, " +
-        "call the `agent_forge` TOOL in chat with the selected pack id once they confirm (see the agent-router / forge skills). " +
-        "Intent routing in gallery mode: if the operator DESCRIBES what they want ('a blog writer', 'someone for MEDDPICC', 'help with app store'), " +
-        "you MUST match via context_search({ keywords: '<their words>', providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true }) " +
-        "-- verbose returns the full section per matching template -- then reason over the sections, " +
-        "pick 3-6 best-fit ids, and pass them as 'templateIds' to 'forge.gallery.filter'. That search is the ONLY matching surface -- " +
-        "do not guess ids, do not pass raw phrases. " +
-        "If the operator NAMES a specific template ('Logan', 'the deal strategist', 'show me Corin'), " +
-        "use 'forge.select_template' to jump straight to preview. " +
-        "If the operator is already in preview and PIVOTS to a new intent, call 'forge.back_to_gallery' first, then filter. " +
-        "'forge.gallery.clear_filter' resets the gallery. 'forge.back_to_gallery' returns from preview. " +
-        "The pane is read-only -- there are no editing verbs; gather any field variations (sandbox, channel, name...) in chat and pass them to `agent_forge`. " +
-        "'page.navigate' (with 'path', a root-relative UI route like /admin/models) moves the operator's browser page -- " +
-        "webchat only, and only when the operator explicitly asked to be taken somewhere or accepted your offer; otherwise give a root-relative markdown link.",
+        "Command to run inside an open tab or on the operator's page (open tabs first with `panels`): `flowdown.*` for an open flow tab; `forge.gallery.filter`, `forge.gallery.clear_filter`, `forge.select_template`, `forge.back_to_gallery` for an open read-only Forge catalogue tab; `page.navigate` (with `path`, webchat only) when the operator asked or agreed to be taken to a page. Follow the full routing rules in this tool's description.",
     },
     stepName: {
       type: "string",
@@ -1495,11 +1481,7 @@ export const PanelCommandInput = {
     },
     templateId: {
       type: "string",
-      description:
-        "For 'forge.select_template': id of the template to load directly into preview. Use this whenever the operator " +
-        "has named or pointed at one specific template ('Logan', 'the deal strategist', 'show me that one'). " +
-        "Works from any state (filter active or not) -- skips the gallery and loads the preview card. " +
-        "Template ids are kebab-case slugs as returned by the forge_templates search (e.g. 'account-executive', 'blog-writer').",
+      description: "For 'forge.select_template': kebab-case template slug to open in preview (see `forge` skill).",
     },
     domains: {
       type: "array",
@@ -1510,10 +1492,7 @@ export const PanelCommandInput = {
     templateIds: {
       type: "array",
       items: { type: "string" },
-      description:
-        "For 'forge.gallery.filter': the primary matching surface. Pass the ids you picked from the verbose forge_templates " +
-        "search results after reasoning about the operator's intent. Keep the list small (3-6 ids) and ordered by best fit. " +
-        "If only one template clearly fits, use 'forge.select_template' instead to jump straight to preview.",
+      description: "For 'forge.gallery.filter': ordered list of curated template slugs from the `forge` skill search.",
     },
   },
 } as const;

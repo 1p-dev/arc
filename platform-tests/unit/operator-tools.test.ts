@@ -36,7 +36,10 @@ vi.mock("../../runtime/src/channels/operator/store.js", async (importOriginal) =
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
 }));
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { createOperatorAskTool } from "../../runtime/src/agents/tools/operator/ask.js";
+import { createOperatorChannelConfigTool } from "../../runtime/src/agents/tools/operator/channel-config.js";
+import { createOperatorNotifyTool } from "../../runtime/src/agents/tools/operator/notify.js";
+import { createOperatorOpenChatTool } from "../../runtime/src/agents/tools/operator/open-chat.js";
 import {
   clearOperatorChannelAdapters,
   getOperatorRequest,
@@ -51,10 +54,11 @@ import {
   installOperatorChatBridge,
   type OperatorChatBridge,
 } from "../../runtime/src/channels/operator/request-entries.js";
-import { createOperatorAskTool } from "../../runtime/src/agents/tools/operator/ask.js";
-import { createOperatorChannelConfigTool } from "../../runtime/src/agents/tools/operator/channel-config.js";
-import { createOperatorNotifyTool } from "../../runtime/src/agents/tools/operator/notify.js";
-import { createOperatorOpenChatTool } from "../../runtime/src/agents/tools/operator/open-chat.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -273,9 +277,9 @@ describe("operator_ask: behaviour (B1)", () => {
       const run = tool.execute("id", { question: `q-${status}` });
       await vi.advanceTimersByTimeAsync(0);
 
-      const { id } = getDb()
-        .prepare("SELECT id FROM operator_requests WHERE question = ?")
-        .get(`q-${status}`) as { id: string };
+      const { id } = getDb().prepare("SELECT id FROM operator_requests WHERE question = ?").get(`q-${status}`) as {
+        id: string;
+      };
       getDb().prepare("UPDATE operator_requests SET status = ? WHERE id = ?").run(status, id);
       await vi.advanceTimersByTimeAsync(1_000);
 
@@ -357,9 +361,11 @@ describe("operator_notify (B2)", () => {
   it("sends without the reply footer and closes the row as notify_only", async () => {
     configure({ telegram: [{ chat_id: "1" }] }, { normal: ["telegram"] });
 
-    const answer = payload(await createOperatorNotifyTool("main").execute("id", {
-      message: "the build is red",
-    }));
+    const answer = payload(
+      await createOperatorNotifyTool("main").execute("id", {
+        message: "the build is red",
+      }),
+    );
 
     expect(answer).toEqual({
       notified: true,
@@ -370,9 +376,10 @@ describe("operator_notify (B2)", () => {
     expect(sent[0].text).toBe("the build is red");
     expect(sent[0].text).not.toContain("Reply here to answer");
 
-    const row = getDb()
-      .prepare("SELECT status, cancelReason FROM operator_requests")
-      .get() as { status: string; cancelReason: string };
+    const row = getDb().prepare("SELECT status, cancelReason FROM operator_requests").get() as {
+      status: string;
+      cancelReason: string;
+    };
     expect(row).toEqual({ status: "cancelled", cancelReason: "notify_only" });
   });
 
@@ -392,11 +399,13 @@ describe("operator_notify (B2)", () => {
     configure({ telegram: [{ chat_id: "1" }] }, { critical: ["telegram"] });
     setOperatorOutboundSender(async () => ({ ok: false, error: "offline" }));
 
-    const answer = payload(await createOperatorNotifyTool("main").execute("id", {
-      message: "x",
-      urgency: "critical",
-      reason: "Service is down.",
-    }));
+    const answer = payload(
+      await createOperatorNotifyTool("main").execute("id", {
+        message: "x",
+        urgency: "critical",
+        reason: "Service is down.",
+      }),
+    );
 
     // in-app always mirrors, so `channels` is never empty and `notified` stays
     // true even when every external channel failed. Pinned as it is: a caller
@@ -427,10 +436,7 @@ describe("operator_notify (B2)", () => {
   });
 
   it("routes by the urgency tier the caller names, not by `normal`", async () => {
-    configure(
-      { telegram: [{ chat_id: "1" }], slack: [{ user_id: "u" }] },
-      { normal: ["telegram"], fyi: ["slack"] },
-    );
+    configure({ telegram: [{ chat_id: "1" }], slack: [{ user_id: "u" }] }, { normal: ["telegram"], fyi: ["slack"] });
 
     await createOperatorNotifyTool("main").execute("id", { message: "quiet one", urgency: "fyi" });
     expect(sent.map((s) => s.channel)).toEqual(["slack"]);
@@ -449,24 +455,21 @@ describe("operator_open_chat (B3)", () => {
       type: "object",
       required: ["prompt"],
     });
-    expect(Object.keys((tool.parameters as any).properties)).toEqual([
-      "prompt",
-      "message",
-      "agentId",
-      "buttonLabel",
-    ]);
+    expect(Object.keys((tool.parameters as any).properties)).toEqual(["prompt", "message", "agentId", "buttonLabel"]);
   });
 
   it("mints an in-app open_chat row and never fans out", async () => {
     configure({ telegram: [{ chat_id: "1" }] }, { normal: ["telegram"] });
     setOpenChatAgentExistsReaderForTests((id) => id === "helper");
 
-    const answer = payload(await createOperatorOpenChatTool("main").execute("id", {
-      prompt: "Explain the new memory systems",
-      message: "Learn the memory systems",
-      agentId: "helper",
-      buttonLabel: "Show me",
-    }));
+    const answer = payload(
+      await createOperatorOpenChatTool("main").execute("id", {
+        prompt: "Explain the new memory systems",
+        message: "Learn the memory systems",
+        agentId: "helper",
+        buttonLabel: "Show me",
+      }),
+    );
 
     expect(answer).toEqual({ notified: true, requestId: expect.any(String) });
     expect(sent).toEqual([]);
@@ -486,17 +489,19 @@ describe("operator_open_chat (B3)", () => {
   });
 
   it("defaults the bell text to the prompt", async () => {
-    const answer = payload(await createOperatorOpenChatTool("main").execute("id", {
-      prompt: "Just this",
-    }));
+    const answer = payload(
+      await createOperatorOpenChatTool("main").execute("id", {
+        prompt: "Just this",
+      }),
+    );
     expect(getOperatorRequest(answer.requestId)?.question).toBe("Just this");
   });
 
   it("propagates the unknown-agent refusal rather than swallowing it (#477)", async () => {
     setOpenChatAgentExistsReaderForTests(() => false);
-    await expect(
-      createOperatorOpenChatTool("main").execute("id", { prompt: "go", agentId: "ghost" }),
-    ).rejects.toThrow('unknown agent id "ghost"');
+    await expect(createOperatorOpenChatTool("main").execute("id", { prompt: "go", agentId: "ghost" })).rejects.toThrow(
+      'unknown agent id "ghost"',
+    );
     expect(getDb().prepare("SELECT id FROM operator_requests").all()).toEqual([]);
   });
 });
@@ -508,25 +513,15 @@ describe("operator_channel_config (B4)", () => {
     expect(tool().name).toBe("operator_channel_config");
     expect(tool().label).toBe("Configure Operator Channels");
     expect(tool().description).toBe(
-      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and Current-mode routing per level (urgent, normal, low; legacy aliases critical/fyi are still accepted). A channel can have multiple targets (e.g. two Telegram chats). The inbox always records every item; the active mode picks which channels (including the in-app bell) deliver it. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
+      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and Current-mode routing per level (urgent, normal, low). A channel can have multiple targets (e.g. two Telegram chats). The inbox always records every item; the active mode picks which channels (including the in-app bell) deliver it. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
     );
     // mai, 2026-09-26: an agent asked to message the operator used `test`,
     // which sent a fixed line, and the operator's reply had nothing to answer.
     expect((tool().parameters as any).properties.action.description).toContain(
       "it cannot carry your text and is not a way to message the operator (use operator_notify or operator_ask)",
     );
-    expect((tool().parameters as any).properties.action.enum).toEqual([
-      "get",
-      "set",
-      "clear",
-      "test",
-    ]);
-    expect(Object.keys((tool().parameters as any).properties)).toEqual([
-      "action",
-      "channels",
-      "routing",
-      "channel",
-    ]);
+    expect((tool().parameters as any).properties.action.enum).toEqual(["get", "set", "clear", "test"]);
+    expect(Object.keys((tool().parameters as any).properties)).toEqual(["action", "channels", "routing", "channel"]);
   });
 
   it("get normalises the stored document", async () => {
@@ -547,11 +542,13 @@ describe("operator_channel_config (B4)", () => {
       routing: { default: ["slack"] },
     });
 
-    const answer = payload(await tool().execute("id", {
-      action: "set",
-      channels: { telegram: { chat_id: 999, muted: false } },
-      routing: { critical: ["telegram", "slack"] },
-    }));
+    const answer = payload(
+      await tool().execute("id", {
+        action: "set",
+        channels: { telegram: { chat_id: 999, muted: false } },
+        routing: { critical: ["telegram", "slack"] },
+      }),
+    );
 
     expect(answer).toEqual({
       channels: {
@@ -572,9 +569,9 @@ describe("operator_channel_config (B4)", () => {
     mocks.readOperatorChannelConfig.mockReturnValue({
       channels: { telegram: [{ chat_id: "1" }] },
     });
-    expect(
-      payload(await tool().execute("id", { action: "set", channels: { telegram: null } })),
-    ).toMatchObject({ channels: {} });
+    expect(payload(await tool().execute("id", { action: "set", channels: { telegram: null } }))).toMatchObject({
+      channels: {},
+    });
   });
 
   it("clear drops the channel AND filters it out of every routing tier", async () => {
@@ -615,9 +612,10 @@ describe("operator_channel_config (B4)", () => {
     mocks.readOperatorChannelConfig.mockReturnValue({ channels: {} });
     configure({}, {});
 
-    expect(payload(await tool().execute("id", { action: "test", channel: "in-app" }))).toMatchObject(
-      { channel: "in-app", ok: true },
-    );
+    expect(payload(await tool().execute("id", { action: "test", channel: "in-app" }))).toMatchObject({
+      channel: "in-app",
+      ok: true,
+    });
   });
 
   it("test sends one throwaway fyi ask and closes it as test_send", async () => {
@@ -630,9 +628,10 @@ describe("operator_channel_config (B4)", () => {
     expect(sent[0].text).toContain("Test notification from operator_channel_config at");
     expect(sent[0].text).not.toContain("Reply here to answer");
 
-    const row = getDb()
-      .prepare("SELECT status, cancelReason, urgency FROM operator_requests")
-      .get() as Record<string, string>;
+    const row = getDb().prepare("SELECT status, cancelReason, urgency FROM operator_requests").get() as Record<
+      string,
+      string
+    >;
     expect(row).toEqual({ status: "cancelled", cancelReason: "test_send", urgency: "low" });
   });
 
@@ -705,7 +704,9 @@ describe("operator_ask: the answer reaches the asking chat", () => {
         },
       },
     });
-    expect(turn.input.text).toContain(`The operator answered your question (operator request ${requestId}) on telegram.`);
+    expect(turn.input.text).toContain(
+      `The operator answered your question (operator request ${requestId}) on telegram.`,
+    );
     expect(turn.input.text).toContain("Question: ship the release?");
     expect(turn.input.text).toContain("Answer: yes, ship it");
     expect(turn.input.text).toContain("Carry on with the work that was waiting for this answer");
@@ -763,7 +764,9 @@ describe("operator_ask: the answer reaches the asking chat", () => {
       idempotencyKey: `operator-request:${requestId}:expired:${ASKING_CHAT}`,
       input: { type: "operator-request", severity: "warn", data: { event: "expired", requestId } },
     });
-    expect(delivered[0].input.text).toContain(`Nobody answered your question (operator request ${requestId}) before it expired`);
+    expect(delivered[0].input.text).toContain(
+      `Nobody answered your question (operator request ${requestId}) before it expired`,
+    );
 
     expect(await respondToOperatorRequest({ requestId, answer: "too late", via: "telegram" })).toMatchObject({
       ok: false,

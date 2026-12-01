@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -23,12 +23,14 @@ import {
   type AccountFacts,
   type AddressFact,
 } from "@/components/provider-detail/account-facts";
+import { AccountActionBar, type AccountDetailActions } from "@/components/provider-detail/AccountActionBar";
 import { AccountUsageSection, WithAccountUsage, type UsageRefresh } from "@/components/provider-detail/AccountUsage";
 import { BillingSection } from "@/components/provider-detail/BillingSection";
 import { CapabilitiesSection } from "@/components/provider-detail/CapabilitiesSection";
 import { billingLines } from "@/components/provider-detail/billing-lines";
 import { ConnectionTitle } from "@/components/provider-detail/ConnectionTitle";
-import { DETAIL_CARD, FactSection } from "@/components/provider-detail/DetailSection";
+import { DETAIL_CARD, DetailSection, FactSection } from "@/components/provider-detail/DetailSection";
+import { UsedForSection, type UsedForSectionProps } from "@/components/provider-detail/UsedForSection";
 import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse";
 import { AccountOwnerBilling } from "@/components/settings/owner-billing/AccountOwnerBilling";
 import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
@@ -145,6 +147,10 @@ export function ProviderDetailModal({
   showRouterPanelControls,
   routerType,
   address,
+  statusBadge,
+  actions,
+  usedFor,
+  focusSection,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -201,11 +207,21 @@ export function ProviderDetailModal({
   routerType?: "cliproxy";
   /** A router's address (CLIProxyAPI), shown as the Address fact; `onChange` adds its Change (Accounts only). */
   address?: AddressFact;
+  /** Active abnormal status pill (Cooling, Off until ..., Signed out, Needs address, issue) shown in the subtitle. */
+  statusBadge?: ReactNode;
+  /** Unified header action strip (Clear cooldown, Turn back on, Sign in again, Migrate, Test, Refresh, Turn off, Remove). */
+  actions?: AccountDetailActions;
+  /** Interactive Used for section inside the modal; replaces the read-only CapabilitiesSection when present. */
+  usedFor?: UsedForSectionProps;
+  /** Scrolls the named section into view when the modal opens (e.g. from "Show" or `?account=`). */
+  focusSection?: "used-for";
 }) {
   const [editingName, setEditingName] = useState(false);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const resolvedCustomName = customName ?? account?.customName;
   const facts = accountWindowFacts(account, credential, address);
-  const lines = billingLines(uses);
+  const effectiveUses = uses ?? usedFor?.answer.rows;
+  const lines = billingLines(effectiveUses);
   const badge = planBadge(account, planTier);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
   const statusUrl = providerStatusUrl(providerId, catalogueLinks);
@@ -216,6 +232,20 @@ export function ProviderDetailModal({
   const planAnswer = catalogueAccount?.accountPlan && onPlan !== undefined ? onPlan : undefined;
   const hasBilling =
     lines.length > 0 || Boolean(catalogueAccount?.billingNote) || planAnswer !== undefined || facts.billing.length > 0;
+  const hasInteractiveUsedFor = Boolean(
+    usedFor && (usedFor.answer.rows.length > 0 || Boolean(usedFor.machineContent)),
+  );
+
+  useEffect(() => {
+    if (!open || focusSection !== "used-for") return;
+    const frame = requestAnimationFrame(() => {
+      const target = bodyRef.current?.querySelector("[data-provider-detail-used-for]");
+      if (target && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, focusSection, profileId, hasInteractiveUsedFor]);
 
   // Who is signed in, or which key: the provider's name leads only when the title is the operator's own name.
   // The title is the operator's name, else the email, else the provider (`accountDisplayName`), so the line under it
@@ -228,13 +258,28 @@ export function ProviderDetailModal({
   const subtitle = [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
-    const twoColumns = Boolean(usage) || hasBilling || Boolean(agentUse && profileId) || Boolean(ownerBilling && profileId);
-    const noDetails = nothingToSay && !twoColumns;
+    const hasLeftColumn =
+      Boolean(usage) ||
+      hasInteractiveUsedFor ||
+      Boolean(agentUse && profileId) ||
+      Boolean(ownerBilling && profileId) ||
+      (!hasInteractiveUsedFor && hasBilling);
+    const twoColumns = hasLeftColumn;
+    const noDetails = nothingToSay && !twoColumns && !hasBilling;
     const routerPanelEligible =
       Boolean(showRouterPanelControls) && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
+    const billingNode = (
+      <BillingSection
+        lines={lines}
+        note={catalogueAccount?.billingNote}
+        onPlan={planAnswer}
+        facts={facts.billing}
+      />
+    );
     const factsColumn =
-      facts.groups.length > 0 || noDetails || routerPanelEligible ? (
+      facts.groups.length > 0 || (hasInteractiveUsedFor && hasBilling) || noDetails || routerPanelEligible ? (
         <div className={COLUMN} data-provider-detail-column="facts">
+          {hasInteractiveUsedFor ? billingNode : null}
           {facts.groups.map((group) => (
             <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
           ))}
@@ -289,10 +334,13 @@ export function ProviderDetailModal({
               ))}
               <AccountKindLabel kind={accountKind} />
               <PlanTag plan={badge} />
-              {subtitle.length === 0 && !accountKind && !badge ? <span>{credential?.authType ?? "Provider details"}</span> : null}
+              {statusBadge}
+              {subtitle.length === 0 && !accountKind && !badge && !statusBadge ? (
+                <span>{credential?.authType ?? "Provider details"}</span>
+              ) : null}
             </DialogDescription>
-            {profileId ? (
-              /* The account's own test, as on its row: the way its provider is tested, and what it found. */
+            {profileId && !actions ? (
+              /* Fallback test control when rendered without the unified action bar (e.g. bare unit tests). */
               <AccountTestControl
                 provider={providerId}
                 account={profileId}
@@ -304,17 +352,17 @@ export function ProviderDetailModal({
           <CloseButton />
         </div>
 
-        <div className={BODY}>
-          <div className={COLUMNS}>
+        {actions ? <AccountActionBar actions={actions} /> : null}
+
+        <div ref={bodyRef} className={BODY}>
+          <div className={cn(COLUMNS, actions && "pt-4")}>
             {twoColumns ? (
               <div className={COLUMN} data-provider-detail-column="use">
                 {usage ? <AccountUsageSection snapshot={usage} refresh={refresh} /> : null}
-                <BillingSection
-                  lines={lines}
-                  note={catalogueAccount?.billingNote}
-                  onPlan={planAnswer}
-                  facts={facts.billing}
-                />
+                {hasInteractiveUsedFor && usedFor ? (
+                  <UsedForSection {...usedFor} highlighted={focusSection === "used-for"} />
+                ) : null}
+                {!hasInteractiveUsedFor ? billingNode : null}
                 {ownerBilling && profileId ? (
                   <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-owner-billing>
                     <AccountOwnerBilling
@@ -331,17 +379,24 @@ export function ProviderDetailModal({
                     {routerBilling}
                   </div>
                 ) : null}
-                <CapabilitiesSection serves={uses?.map((use) => use.kind) ?? []} onlyHarness={onlyHarness} />
+                {!hasInteractiveUsedFor ? (
+                  <CapabilitiesSection serves={effectiveUses?.map((use) => use.kind) ?? []} onlyHarness={onlyHarness} />
+                ) : null}
                 {agentUse && profileId ? (
-                  <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-agent-use>
-                    <AccountAgentUse
-                      profileId={profileId}
-                      accountName={resolvedCustomName ?? defaultName ?? title}
-                      agentUse={agentUse}
-                      busy={settingAgentUse}
-                      {...(onSetAgentUse ? { onChange: onSetAgentUse } : {})}
-                    />
-                  </div>
+                  <DetailSection
+                    title="Agent access"
+                    description="Whether your coding-harness agents may use this account."
+                  >
+                    <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-agent-use>
+                      <AccountAgentUse
+                        profileId={profileId}
+                        accountName={resolvedCustomName ?? defaultName ?? title}
+                        agentUse={agentUse}
+                        busy={settingAgentUse}
+                        {...(onSetAgentUse ? { onChange: onSetAgentUse } : {})}
+                      />
+                    </div>
+                  </DetailSection>
                 ) : null}
               </div>
             ) : null}

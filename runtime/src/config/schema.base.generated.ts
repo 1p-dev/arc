@@ -181,6 +181,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
           promptCapture: {
             type: "boolean",
           },
+          reportOwner: {
+            type: "string",
+          },
         },
         additionalProperties: false,
       },
@@ -9411,6 +9414,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               allowTailscale: {
                 type: "boolean",
               },
+              platformDeviceSignIn: {
+                type: "boolean",
+              },
               rateLimit: {
                 type: "object",
                 properties: {
@@ -11087,6 +11093,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Milliseconds a running turn may go without progress (any provider, tool or lifecycle event) before it counts as stuck: the gateway logs a stuck-session warning and the chat shows a notice pointing at Stop. Default 300000 (5 minutes). Runs whether or not diagnostics are enabled, and never stops the turn.",
       tags: ["observability", "storage"],
     },
+    "diagnostics.reportOwner": {
+      label: "Diagnostics Report Owner",
+      help: "Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. When unset (or when a report records 0 blocks), reports with no subscriber write only a pointer line to the gateway log; when set and at least one block was recorded, one visible waiting journal entry is written as this owner with the file name, size and block count only (never frames or paths).",
+      tags: ["access", "observability"],
+    },
     "diagnostics.otel.enabled": {
       label: "OpenTelemetry Enabled",
       help: "Enables OpenTelemetry export pipeline for traces, metrics, and logs based on configured endpoint/protocol settings. Keep disabled unless your collector endpoint and auth are fully configured.",
@@ -11281,6 +11292,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Gateway Auth Allow Tailscale Identity",
       help: "Allows trusted Tailscale identity paths to satisfy gateway auth checks when configured. Use this only when your tailnet identity posture is strong and operator workflows depend on it.",
       tags: ["access", "network"],
+    },
+    "gateway.auth.platformDeviceSignIn": {
+      label: "Gateway Device Sign-In Through Player One",
+      help: "Lets phones and other devices signed in to the Player One platform connect with instance tokens the platform mints for this instance, with no pairing approval. Unset, it is on when sign-in with Player One is configured and off otherwise; set false to make every device pair the old way. Pairing keeps working either way for devices that do not sign in through the platform. Takes effect on restart.",
+      tags: ["network"],
     },
     "gateway.auth.rateLimit": {
       label: "Gateway Auth Rate Limit",

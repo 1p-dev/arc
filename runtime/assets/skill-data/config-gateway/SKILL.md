@@ -81,6 +81,10 @@ trusted-proxy   -- upstream proxy injects identity headers
 
 `gateway.auth.rateLimit` controls login/auth attempt throttling. Keep enabled in exposed environments.
 
+### Device sign-in through the platform
+
+`gateway.auth.platformDeviceSignIn` (boolean) lets phones signed in to Player One connect with the platform's instance tokens. Unset, it follows sign-in with Player One (on when OIDC is configured). `false` turns it off: devices pair the old way, and on the restart it triggers, every device token a platform-signed-in phone held stops working, so such a phone has to pair again. `true` without OIDC configured stays off, with a warning in the gateway log.
+
 ## Control UI
 
 `gateway.controlUi` is the block that decides whether this runtime serves a dashboard over HTTP, and on what terms. On a bare-metal host it is how the Arc dashboard reaches the browser (`root` points at the installed bundle); on a k8s tenant a separate nginx container serves it and `enabled` is false. Either way, **do not enable, disable or repoint it in response to a UI symptom** (rule from `heal-troubleshooting`) -- on a gateway-served host that is how you take the dashboard down.

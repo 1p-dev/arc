@@ -128,6 +128,7 @@ import {
   ToolsCatalogParamsSchema,
   ToolsCatalogResultSchema,
 } from "./agents-models-skills.js";
+import { AuthRenewParamsSchema, AuthRenewResultSchema } from "./auth.js";
 import {
   ChannelPairApproveParamsSchema,
   ChannelPairApproveResultSchema,
@@ -294,6 +295,8 @@ export const ProtocolSchemas = {
   ResponseFrame: ResponseFrameSchema,
   EventFrame: EventFrameSchema,
   GatewayFrame: GatewayFrameSchema,
+  AuthRenewParams: AuthRenewParamsSchema,
+  AuthRenewResult: AuthRenewResultSchema,
   PresenceEntry: PresenceEntrySchema,
   StateVersion: StateVersionSchema,
   Snapshot: SnapshotSchema,

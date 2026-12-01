@@ -1435,6 +1435,9 @@ export class AcpSessionManager {
                     connected: connectedToPlayerOneMcp,
                     keys: this.harnessKeysOf(input.cfg, sessionKey),
                     ...arcSkill,
+                    ...(this.harnessPairedPartnerOf(input.cfg, sessionKey)
+                      ? { pairedPartner: this.harnessPairedPartnerOf(input.cfg, sessionKey) }
+                      : {}),
                   }),
                   operatorPackages,
                 )
@@ -2854,6 +2857,28 @@ export class AcpSessionManager {
     const readEntry = (key: string) => this.deps.readSessionEntry({ cfg, sessionKey: key })?.entry;
     const manager = harnessSessionStarter(readEntry(sessionKey));
     return manager ? harnessManagerName(manager, readEntry) : undefined;
+  }
+
+  /** The paired teammate set by `teammate(action="start", pairWith=...)` when still under the same manager. */
+  private harnessPairedPartnerOf(
+    cfg: PlayerOneConfig,
+    sessionKey: string,
+  ): { sessionKey: string; name: string; managerName: string } | undefined {
+    const readEntry = (key: string) => this.deps.readSessionEntry({ cfg, sessionKey: key })?.entry;
+    const entry = readEntry(sessionKey);
+    const manager = harnessSessionStarter(entry);
+    const pair = entry?.pairedWith;
+    if (!manager || !pair?.sessionKey?.trim() || !pair?.pairedBy?.trim()) {
+      return undefined;
+    }
+    if (pair.pairedBy.trim().toLowerCase() !== manager.trim().toLowerCase()) {
+      return undefined;
+    }
+    return {
+      sessionKey: pair.sessionKey.trim(),
+      name: harnessManagerName(pair.sessionKey.trim(), readEntry),
+      managerName: harnessManagerName(manager, readEntry),
+    };
   }
 
   /** The keys this session was started with (`teammate` start, `keys`): ids and variable names, never values. */
