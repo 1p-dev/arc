@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Supervisor is mocked so the tool test never spawns a real process.
 const sup = vi.hoisted(() => ({
@@ -23,10 +23,7 @@ vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceGet: async (id: string) => (id === "ws1" ? { id: "ws1", localPath: wsDir } : undefined),
 }));
 vi.mock("../../runtime/src/workspaces/access.js", () => ({
-  requireWorkspaceBasePathAccess: async (
-    id: string,
-    basePath: string | undefined,
-  ) => {
+  requireWorkspaceBasePathAccess: async (id: string, basePath: string | undefined) => {
     if (id !== "ws1") throw new Error("workspace_not_found_or_inaccessible");
     return {
       workspace: { id: "ws1", localPath: wsDir },
@@ -51,7 +48,9 @@ import {
   createHostSiteTool,
   HOSTED_LINK_PRIVACY_NOTICE,
   initHostSite,
+  listHostApps,
   reconcileHostApps,
+  startHostAppsAutostartOnce,
 } from "../../runtime/src/agents/tools/host-site.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
@@ -77,7 +76,10 @@ function expectPrivacyNotice(result: Record<string, unknown>): void {
   expect(result.notice).toBe(HOSTED_LINK_PRIVACY_NOTICE);
 }
 
-async function run(tool: ReturnType<typeof makeTool>, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function run(
+  tool: ReturnType<typeof makeTool>,
+  params: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
   const res = (await (tool.execute as (id: string, p: Record<string, unknown>) => Promise<ToolResult>)(
     "call_test",
     params,
@@ -118,16 +120,13 @@ describe("hosting tool actions", () => {
   it("host-app rejects missing argv, invalid port, and public without port", async () => {
     await freshState();
     const tool = makeTool();
-    expect((await run(tool, { action: "host-app", workspaceId: "ws1", port: 5173 })).error).toBe(
+    expect((await run(tool, { action: "host-app", workspaceId: "ws1", port: 5173 })).error).toBe("missing_params");
+    expect((await run(tool, { action: "host-app", workspaceId: "ws1", argv: ["x"], port: 0 })).error).toBe(
       "missing_params",
     );
-    expect(
-      (await run(tool, { action: "host-app", workspaceId: "ws1", argv: ["x"], port: 0 })).error,
-    ).toBe("missing_params");
-    expect(
-      (await run(tool, { action: "host-app", workspaceId: "ws1", argv: ["x"], public: true }))
-        .error,
-    ).toBe("missing_params");
+    expect((await run(tool, { action: "host-app", workspaceId: "ws1", argv: ["x"], public: true })).error).toBe(
+      "missing_params",
+    );
   });
 
   it("host-app with no port registers a permanent background service", async () => {
@@ -227,18 +226,19 @@ describe("hosting tool actions", () => {
         path,
         authorization: new Headers(init?.headers).get("authorization"),
       });
-      const value = method === "POST" && path === "/api/sidecar/sites"
-        ? { domain: "stable.example", port: 5173 }
-        : method === "GET" && path === "/api/sidecar/bindings"
-          ? phase === "create"
-            ? [{ id: "binding-1", port: 5173, domain: "stable.example", isActive: true }]
-            : phase === "reconcile"
-              // Renamed in the dashboard, and on another port than the app's.
-              ? [{ ...renamed, port: 9999 }]
-              : [renamed, personal]
-          : method === "POST" && path === "/api/sidecar/sites/9999/move"
-            ? { port: 5173, bindings: [renamed] }
-            : undefined;
+      const value =
+        method === "POST" && path === "/api/sidecar/sites"
+          ? { domain: "stable.example", port: 5173 }
+          : method === "GET" && path === "/api/sidecar/bindings"
+            ? phase === "create"
+              ? [{ id: "binding-1", port: 5173, domain: "stable.example", isActive: true }]
+              : phase === "reconcile"
+                ? // Renamed in the dashboard, and on another port than the app's.
+                  [{ ...renamed, port: 9999 }]
+                : [renamed, personal]
+            : method === "POST" && path === "/api/sidecar/sites/9999/move"
+              ? { port: 5173, bindings: [renamed] }
+              : undefined;
       return {
         ok: true,
         status: 200,
@@ -403,5 +403,83 @@ describe("hosting tool actions", () => {
     expect((await run(tool, { action: "logs", id: service.id })).notice).toBeUndefined();
     expect((await run(tool, { action: "stop", id: service.id })).notice).toBeUndefined();
     expect((await run(tool, { action: "unmount", id: service.id })).notice).toBeUndefined();
+  });
+
+  it("keeps hosting list and site-mounts.json in agreement when disk state drifts", async () => {
+    const seed = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const stateDir = path.join(os.tmpdir(), `host-site-agree-${seed}`);
+    wsDir = path.join(os.tmpdir(), `host-site-ws-agree-${seed}`);
+    await fs.mkdir(stateDir, { recursive: true });
+    await fs.mkdir(wsDir, { recursive: true });
+    initHostSite(stateDir);
+    const tool = makeTool();
+
+    const hosted = await run(tool, {
+      action: "host-app",
+      workspaceId: "ws1",
+      argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
+      name: "cliproxyapi-local",
+    });
+    const id = String(hosted.id);
+    const registryPath = path.join(stateDir, "site-mounts.json");
+
+    // Case 1: disk says "failed" while supervisor still reports the process running.
+    const rawFailed = JSON.parse(await fs.readFile(registryPath, "utf-8")) as Record<string, any>;
+    rawFailed[id].appState = { status: "failed", lastError: "gave up after 6 rapid crashes" };
+    await fs.writeFile(registryPath, JSON.stringify(rawFailed, null, 2) + "\n", "utf-8");
+
+    sup.appRuntime.mockReturnValue({ running: true, awaitingRespawn: false, pid: 111 });
+    const listWhileRunning = await run(tool, { action: "list" });
+    const rowWhileRunning = (listWhileRunning.mounts as Array<Record<string, unknown>>)[0]!;
+    const diskWhileRunning = JSON.parse(await fs.readFile(registryPath, "utf-8")) as Record<string, any>;
+    expect(rowWhileRunning.status).toBe("running");
+    expect(diskWhileRunning[id].appState.status).toBe("running");
+
+    // Case 2: disk says "failed" and supervisor has no live process -> both agree on "failed".
+    const rawFailed2 = JSON.parse(await fs.readFile(registryPath, "utf-8")) as Record<string, any>;
+    rawFailed2[id].appState = { status: "failed", lastError: "crashed" };
+    await fs.writeFile(registryPath, JSON.stringify(rawFailed2, null, 2) + "\n", "utf-8");
+
+    sup.appRuntime.mockReturnValue({ running: false, awaitingRespawn: false, pid: undefined });
+    const listWhenDown = await run(tool, { action: "list" });
+    const rowWhenDown = (listWhenDown.mounts as Array<Record<string, unknown>>)[0]!;
+    const diskWhenDown = JSON.parse(await fs.readFile(registryPath, "utf-8")) as Record<string, any>;
+    expect(rowWhenDown.status).toBe("failed");
+    expect(diskWhenDown[id].appState.status).toBe("failed");
+
+    // Case 3: awaitingRespawn -> list and registry agree on "crashed" (with awaitingRespawn: true).
+    sup.appRuntime.mockReturnValue({ running: false, awaitingRespawn: true, pid: undefined });
+    const listAwaiting = await run(tool, { action: "list" });
+    const rowAwaiting = (listAwaiting.mounts as Array<Record<string, unknown>>)[0]!;
+    const diskAwaiting = JSON.parse(await fs.readFile(registryPath, "utf-8")) as Record<string, any>;
+    expect(rowAwaiting.status).toBe("crashed");
+    expect(rowAwaiting.awaitingRespawn).toBe(true);
+    expect(diskAwaiting[id].appState.status).toBe("crashed");
+
+    // Case 4: listHostApps() agrees with hosting list and site-mounts.json from the same source.
+    sup.appRuntime.mockReturnValue({ running: true, awaitingRespawn: false, pid: 111 });
+    const apps = await listHostApps();
+    expect(apps[0]?.appState?.status).toBe("running");
+    const diskAfterListHostApps = JSON.parse(await fs.readFile(registryPath, "utf-8")) as Record<string, any>;
+    expect(diskAfterListHostApps[id].appState.status).toBe("running");
+  });
+
+  it("runs boot autostart at most once per boot via startHostAppsAutostartOnce", async () => {
+    await freshState();
+    const tool = makeTool();
+    await run(tool, {
+      action: "host-app",
+      workspaceId: "ws1",
+      argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
+      name: "cliproxyapi-local",
+    });
+    sup.launchApp.mockClear();
+
+    const logger = { info: vi.fn(), warn: vi.fn() };
+    expect(startHostAppsAutostartOnce(logger)).toBe(true);
+    expect(startHostAppsAutostartOnce(logger)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(sup.launchApp).toHaveBeenCalledTimes(1);
   });
 });

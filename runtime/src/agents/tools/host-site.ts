@@ -74,7 +74,9 @@ import {
   liveBindingsFor,
   releasePublicAllocation,
 } from "./host-app/player-one-admin-binding.js";
+import { isHostAppProcessAlive } from "./host-app/process-alive.js";
 import { shouldAutostart } from "./host-app/reconciler.js";
+import { resolveHostAppStatus } from "./host-app/status.js";
 import {
   appLogs,
   appRuntime,
@@ -132,10 +134,13 @@ interface SiteMount {
 // ── State (file-backed, lazy-loaded, cached on globalThis) ───────────────
 
 const STATE_FILENAME = "site-mounts.json";
+const HOST_APP_BOOT_RECONCILER_KEY = Symbol.for("player-one.host-app.boot-reconciler-started");
 
 interface GlobalState {
   __hostSiteStateDir?: string;
   __hostSiteMounts?: Map<string, SiteMount>;
+  /** Last observed on-disk stat of `site-mounts.json` for drift detection in management reads. */
+  __hostSiteMountsStat?: { mtimeMs: number; size: number } | null;
   /** In-flight registry read; see loadMounts. */
   __hostSiteMountsInflight?: Promise<Map<string, SiteMount>>;
   /** PlayerOnePluginApi captured at boot so the POST handler can wake agents. */
@@ -144,6 +149,10 @@ interface GlobalState {
   __hostSiteWriteChain?: Promise<void>;
   /** Last registry fault logged, so a persistent one cannot flood the log. */
   __hostSiteLastFault?: { signature: string; atMs: number; suppressed: number };
+  /** True once this boot's host-app autostart pass has completed. */
+  __hostAppAutostartDone?: boolean;
+  /** Legacy global flag shared with boot tests and in-process SIGUSR1 reloads. */
+  __hostAppReconcilerStarted?: boolean;
 }
 
 function g(): GlobalState {
@@ -209,14 +218,23 @@ function warnRegistryFault(action: string, err: unknown): void {
  * pressure, EIO, a document that will not parse -- means we do not know what is
  * registered, which is not the same fact and must not be reported as one.
  */
-async function readMountsFile(): Promise<Map<string, SiteMount>> {
+async function readMountsFile(): Promise<{
+  map: Map<string, SiteMount>;
+  stat: { mtimeMs: number; size: number } | null;
+}> {
   const map = new Map<string, SiteMount>();
+  const filePath = statePath();
   let raw: string;
+  let stat: { mtimeMs: number; size: number } | null = null;
   try {
-    raw = await fs.readFile(statePath(), "utf-8");
+    raw = await fs.readFile(filePath, "utf-8");
+    const s = await fs.stat(filePath).catch(() => undefined);
+    if (s) {
+      stat = { mtimeMs: s.mtimeMs, size: s.size };
+    }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      return map;
+      return { map, stat: null };
     }
     throw err;
   }
@@ -226,25 +244,9 @@ async function readMountsFile(): Promise<Map<string, SiteMount>> {
       map.set(id, entry as SiteMount);
     }
   }
-  return map;
+  return { map, stat };
 }
 
-/**
- * The registry, read once and cached for the life of the process.
- *
- * Only a successful read is cached. A failed one used to be swallowed and
- * cached as an empty registry, which told every later caller that the instance
- * hosts nothing: `/__files__/<id>` fell through to the ephemeral lookup and
- * answered 404 for every hosted site until someone restarted the runtime, and
- * the next `mount` wrote that empty registry back over the file. `initHostSite`
- * fires the first read during register(), so a boot-time blip was enough. It
- * cost issue #364 a customer's scheduled run, and left no log line behind.
- *
- * A fault now propagates to the caller: a hosted URL answers 500 rather than
- * claiming the site does not exist, a tool action reports the fault, and the
- * next call retries the read. Concurrent callers share one read rather than
- * racing each other's result into the cache.
- */
 async function loadMounts(): Promise<Map<string, SiteMount>> {
   const gs = g();
   const cached = gs.__hostSiteMounts;
@@ -256,8 +258,9 @@ async function loadMounts(): Promise<Map<string, SiteMount>> {
     return inflight;
   }
   const run = readMountsFile().then(
-    (map) => {
+    ({ map, stat }) => {
       gs.__hostSiteMounts = map;
+      gs.__hostSiteMountsStat = stat;
       gs.__hostSiteMountsInflight = undefined;
       return map;
     },
@@ -269,6 +272,32 @@ async function loadMounts(): Promise<Map<string, SiteMount>> {
   );
   gs.__hostSiteMountsInflight = run;
   return run;
+}
+
+/**
+ * Re-read `site-mounts.json` for management reads (`hosting list`,
+ * `listHostApps`) if another writer modified the file on disk since we last
+ * read or wrote it. Keeps hot-path static file serving (`loadMounts`) zero-stat.
+ */
+async function loadMountsFreshForManagement(): Promise<Map<string, SiteMount>> {
+  const gs = g();
+  if (!gs.__hostSiteMounts) {
+    return loadMounts();
+  }
+  try {
+    const s = await fs.stat(statePath());
+    const prev = gs.__hostSiteMountsStat;
+    if (!prev || prev.mtimeMs !== s.mtimeMs || prev.size !== s.size) {
+      gs.__hostSiteMounts = undefined;
+      gs.__hostSiteMountsStat = undefined;
+      return await loadMounts();
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      return gs.__hostSiteMounts;
+    }
+  }
+  return gs.__hostSiteMounts;
 }
 
 /**
@@ -288,8 +317,13 @@ async function persistMounts(map: Map<string, SiteMount>): Promise<void> {
     for (const [k, v] of map) {
       obj[k] = v;
     }
+    const filePath = statePath();
     try {
-      await writeFileAtomic(statePath(), JSON.stringify(obj, null, 2) + "\n");
+      await writeFileAtomic(filePath, JSON.stringify(obj, null, 2) + "\n");
+      const s = await fs.stat(filePath).catch(() => undefined);
+      if (s) {
+        gs.__hostSiteMountsStat = { mtimeMs: s.mtimeMs, size: s.size };
+      }
     } catch (err) {
       // Every writer funnels through here, so this is the one place a failed
       // persist can be reported. Callers still get the rejection; without this
@@ -403,8 +437,12 @@ export async function ackHostSiteMigration(): Promise<{ stamped: number }> {
 export function __resetHostSiteStateForTests(): void {
   const gs = g();
   gs.__hostSiteMounts = undefined;
+  gs.__hostSiteMountsStat = undefined;
   gs.__hostSiteMountsInflight = undefined;
   gs.__hostSiteLastFault = undefined;
+  gs.__hostAppAutostartDone = undefined;
+  gs.__hostAppReconcilerStarted = undefined;
+  delete (globalThis as Record<PropertyKey, unknown>)[HOST_APP_BOOT_RECONCILER_KEY];
   dropKeptAgentProtectedPathPolicy();
   gs.__hostSiteStateDir = undefined;
   gs.__hostSiteApi = undefined;
@@ -1057,14 +1095,31 @@ async function mountsForBestEffortWrite(context: string): Promise<Map<string, Si
   }
 }
 
+function applyAppStatePatch(mount: SiteMount, patch: Partial<AppState>): void {
+  const merged = { ...mount.appState, ...patch } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(merged)) {
+    if (v === undefined) {
+      delete merged[k];
+    }
+  }
+  mount.appState = merged as unknown as AppState;
+}
+
 /** Merge a patch onto a mount's durable appState. */
 async function setAppState(id: string, patch: AppState): Promise<void> {
+  // Never overwrite a live running process's registry entry with failed/crashed/stopped.
+  if (patch.status !== "running" && patch.status !== "starting" && appRuntime(id).running) {
+    warnHosting(
+      `[player-one] hosting: refused to persist status "${patch.status}" for ${id} while its supervised process is still running`,
+    );
+    return;
+  }
   const map = await mountsForBestEffortWrite(`app-state update for ${id}`);
   const m = map?.get(id);
   if (!map || !m) {
     return;
   }
-  m.appState = { ...m.appState, ...patch };
+  applyAppStatePatch(m, patch);
   await persistMounts(map);
 }
 
@@ -1126,13 +1181,25 @@ function supervisorDeps(): SupervisorDeps {
   };
 }
 
-/** Read durable `kind === "app"` entries from `site-mounts.json` as defensive summaries. */
+/** Read durable `kind === "app"` entries from `site-mounts.json`, reconciled against live supervisor truth. */
 export async function listHostApps(): Promise<HostAppMountSummary[]> {
-  const map = await loadMounts();
+  const map = await loadMountsFreshForManagement();
   const out: HostAppMountSummary[] = [];
+  let reconciled = false;
   for (const m of map.values()) {
     if (m.kind !== "app" || !m.app) {
       continue;
+    }
+    const resolved = resolveHostAppStatus({
+      runtime: appRuntime(m.id),
+      appState: m.appState,
+      argv: m.app.argv,
+      isProcessAlive: isHostAppProcessAlive,
+      bootAutostartDone: g().__hostAppAutostartDone === true,
+    });
+    if (resolved.reconcilePatch) {
+      applyAppStatePatch(m, resolved.reconcilePatch);
+      reconciled = true;
     }
     out.push({
       id: m.id,
@@ -1158,6 +1225,9 @@ export async function listHostApps(): Promise<HostAppMountSummary[]> {
       },
       ...(m.appState ? { appState: { ...m.appState } } : {}),
     });
+  }
+  if (reconciled) {
+    await persistMounts(map);
   }
   return out;
 }
@@ -1287,7 +1357,37 @@ export async function reconcileHostApps(opts?: HostAppReconcileOptions): Promise
       );
     }
   }
+  g().__hostAppAutostartDone = true;
   return { launched, total: candidates.length };
+}
+
+/**
+ * Run default boot autostart at most once per gateway process boot (guarded by
+ * both `Symbol.for` across module graphs and the legacy `__hostAppReconcilerStarted`
+ * flag for in-process SIGUSR1 reloads and boot tests). Returns `true` if this
+ * call started the boot autostart pass, `false` if already started.
+ */
+export function startHostAppsAutostartOnce(logger?: {
+  info?: (msg: string) => void;
+  warn?: (msg: string) => void;
+}): boolean {
+  const gs = g();
+  const symGlobal = globalThis as Record<PropertyKey, unknown>;
+  if (symGlobal[HOST_APP_BOOT_RECONCILER_KEY] || gs.__hostAppReconcilerStarted) {
+    return false;
+  }
+  symGlobal[HOST_APP_BOOT_RECONCILER_KEY] = true;
+  gs.__hostAppReconcilerStarted = true;
+  void reconcileHostApps()
+    .then((r) => {
+      if (r.total > 0) {
+        logger?.info?.(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
+      }
+    })
+    .catch((err) => {
+      logger?.warn?.(`[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  return true;
 }
 
 // ── Tool ─────────────────────────────────────────────────────────────────
@@ -1539,17 +1639,17 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
           }
 
           case "list": {
-            const map = await loadMounts();
+            const map = await loadMountsFreshForManagement();
             const liveBindings = await liveBindingsFor(map.values());
             const contentOrigin = resolveContentOrigin();
             const now = Date.now();
             const items: unknown[] = [];
-            let pruned = false;
+            let dirty = false;
             for (const [id, mount] of map) {
               // Permanent entries are exempt from TTL pruning.
               if (mount.expiresAt && mount.expiresAt < now && !mount.permanent) {
                 map.delete(id);
-                pruned = true;
+                dirty = true;
                 continue;
               }
               try {
@@ -1558,7 +1658,19 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                 continue;
               }
               const isApp = mount.kind === "app";
-              const rt = isApp ? appRuntime(id) : undefined;
+              const resolved = isApp
+                ? resolveHostAppStatus({
+                    runtime: appRuntime(id),
+                    appState: mount.appState,
+                    argv: mount.app?.argv,
+                    isProcessAlive: isHostAppProcessAlive,
+                    bootAutostartDone: g().__hostAppAutostartDone === true,
+                  })
+                : undefined;
+              if (resolved?.reconcilePatch) {
+                applyAppStatePatch(mount, resolved.reconcilePatch);
+                dirty = true;
+              }
               items.push({
                 id: mount.id,
                 url: hostedMountUrl(mount.id, contentOrigin),
@@ -1569,15 +1681,12 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                 name: mount.name ?? null,
                 createdAt: new Date(mount.createdAt).toISOString(),
                 expiresAt: mount.expiresAt ? new Date(mount.expiresAt).toISOString() : null,
-                ...(isApp
+                ...(isApp && resolved
                   ? {
                       port: mount.app?.port ?? null,
-                      status: rt?.running
-                        ? "running"
-                        : rt?.awaitingRespawn
-                          ? "restarting"
-                          : (mount.appState?.status ?? "stopped"),
-                      pid: rt?.pid ?? null,
+                      status: resolved.status,
+                      pid: resolved.pid,
+                      ...(resolved.awaitingRespawn ? { awaitingRespawn: true } : {}),
                       // Say when the URL resolves but routes nowhere, or a person
                       // turned it off or removed it. The four-surface diagnosis
                       // depends on surfaces disagreeing out loud; a bare publicUrl
@@ -1587,7 +1696,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                   : {}),
               });
             }
-            if (pruned) {
+            if (dirty) {
               await persistMounts(map);
             }
             const migration = await hostSiteMigrationStatus();

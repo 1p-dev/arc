@@ -8,7 +8,6 @@ process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
 
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   __resetSupervisorForTests,
   appLogs,
@@ -106,19 +105,16 @@ describe("host-app supervisor", () => {
     const child = new FakeChild();
     const h = harness([child]);
     const spawn = vi.fn(
-      (_argv: string[], _opts: { cwd?: string; env?: Record<string, string> }) =>
-        child as unknown as SpawnedChild,
+      (_argv: string[], _opts: { cwd?: string; env?: Record<string, string> }) => child as unknown as SpawnedChild,
     );
-    const prepareLaunch = vi.fn(
-      async (input: Parameters<NonNullable<SupervisorDeps["prepareLaunch"]>>[0]) => ({
-        command: input.argv[0]!,
-        args: input.argv.slice(1),
-        cwd: input.cwd,
-        env: { ...input.env, PREPARED: "1" },
-        runtimeIdentity: "uid:1000",
-        runtimeUid: 1000,
-      }),
-    );
+    const prepareLaunch = vi.fn(async (input: Parameters<NonNullable<SupervisorDeps["prepareLaunch"]>>[0]) => ({
+      command: input.argv[0]!,
+      args: input.argv.slice(1),
+      cwd: input.cwd,
+      env: { ...input.env, PREPARED: "1" },
+      runtimeIdentity: "uid:1000",
+      runtimeUid: 1000,
+    }));
     h.deps.spawn = spawn;
     h.deps.prepareLaunch = prepareLaunch;
     h.deps.resolveWorkspaceRoot = async () => "/workspaces/alpha";
@@ -276,5 +272,245 @@ describe("host-app supervisor", () => {
     child.stdout.emit("data", "listening on :5173\nready\n");
     child.stderr.emit("data", "a warning\n");
     expect(appLogs("site1")).toEqual(["listening on :5173", "ready", "a warning"]);
+  });
+
+  it("does not count a portless app exiting 0 under a minute as crashing or mark it failed", async () => {
+    const children = [new FakeChild(), new FakeChild(), new FakeChild(), new FakeChild()];
+    const h = harness(children);
+    const mount = appMount({
+      id: "router1",
+      name: "cliproxyapi-local",
+      app: {
+        argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
+        autostart: true,
+        respawn: { maxRetries: 3, windowMs: 600_000 },
+      },
+    });
+
+    await launchApp(mount, h.deps);
+    children[0].emit("exit", 0, null);
+    await vi.runAllTimersAsync();
+
+    expect(h.spawnCount()).toBe(1);
+    expect(h.notifies).toHaveLength(0);
+    expect(h.states.some((s) => s.status === "failed")).toBe(false);
+    expect(h.states.at(-1)?.restartsInWindow ?? 0).toBe(0);
+  });
+
+  it("treats a duplicate launch exiting with address-in-use as non-crash and keeps registry running", async () => {
+    const child = new FakeChild();
+    child.pid = 7002;
+    const h = harness([child]);
+    const mount = appMount({
+      id: "router-dup",
+      name: "cliproxyapi-local",
+      app: {
+        argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
+        autostart: true,
+        respawn: { maxRetries: 3, windowMs: 600_000 },
+      },
+      appState: { status: "running" },
+    });
+
+    await launchApp(mount, h.deps);
+    child.stderr.emit("data", "listen tcp 127.0.0.1:8317: bind: address already in use\n");
+    child.emit("exit", 1, null);
+    await vi.runAllTimersAsync();
+
+    expect(h.spawnCount()).toBe(1);
+    expect(h.notifies).toHaveLength(0);
+    expect(h.states.some((s) => s.status === "failed")).toBe(false);
+    expect(h.states.at(-1)?.status).toBe("running");
+  });
+
+  it("waits for an async-exiting child to exit before restartApp spawns the replacement", async () => {
+    class AsyncFakeChild extends EventEmitter {
+      pid: number;
+      stdout = new EventEmitter();
+      stderr = new EventEmitter();
+      signals: Array<NodeJS.Signals | undefined> = [];
+      constructor(pid: number) {
+        super();
+        this.pid = pid;
+      }
+      kill(signal?: NodeJS.Signals): void {
+        this.signals.push(signal);
+        if (signal === "SIGTERM") {
+          setTimeout(() => {
+            this.emit("exit", null, "SIGTERM");
+          }, 50);
+        }
+      }
+    }
+
+    const first = new AsyncFakeChild(1001);
+    const second = new AsyncFakeChild(1002);
+    const events: string[] = [];
+    first.on("exit", () => events.push("first-exited"));
+
+    const h = harness([first as unknown as FakeChild, second as unknown as FakeChild]);
+    const origSpawn = h.deps.spawn;
+    h.deps.spawn = (argv, opts) => {
+      events.push(`spawn-${h.spawnCount() + 1}`);
+      return origSpawn(argv, opts);
+    };
+
+    const mount = appMount({ id: "async-restart" });
+    await launchApp(mount, h.deps);
+    expect(appRuntime("async-restart")).toMatchObject({ running: true, pid: 1001 });
+
+    const restartPromise = restartApp(mount, h.deps);
+    await vi.advanceTimersByTimeAsync(100);
+    const res = await restartPromise;
+
+    expect(res).toEqual({ pid: 1002 });
+    expect(events).toEqual(["spawn-1", "first-exited", "spawn-2"]);
+    expect(appRuntime("async-restart")).toMatchObject({ running: true, pid: 1002 });
+    expect(h.states.at(-1)?.status).toBe("running");
+  });
+
+  it("escalates to SIGKILL when an app ignores SIGTERM during restartApp", async () => {
+    class StubbornFakeChild extends EventEmitter {
+      pid: number;
+      stdout = new EventEmitter();
+      stderr = new EventEmitter();
+      signals: Array<NodeJS.Signals | undefined> = [];
+      constructor(pid: number) {
+        super();
+        this.pid = pid;
+      }
+      kill(signal?: NodeJS.Signals): void {
+        this.signals.push(signal);
+        if (signal === "SIGKILL") {
+          setTimeout(() => {
+            this.emit("exit", null, "SIGKILL");
+          }, 10);
+        }
+      }
+    }
+
+    const first = new StubbornFakeChild(2001);
+    const second = new StubbornFakeChild(2002);
+    const h = harness([first as unknown as FakeChild, second as unknown as FakeChild]);
+    const mount = appMount({ id: "stubborn-restart" });
+
+    await launchApp(mount, h.deps);
+    const restartPromise = restartApp(mount, h.deps);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const res = await restartPromise;
+
+    expect(first.signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(res).toEqual({ pid: 2002 });
+    expect(appRuntime("stubborn-restart")).toMatchObject({ running: true, pid: 2002 });
+    expect(h.states.at(-1)?.status).toBe("running");
+  });
+
+  it("fails closed without spawning a duplicate if the old process ignores both SIGTERM and SIGKILL", async () => {
+    class UnkillableFakeChild extends EventEmitter {
+      pid = 3001;
+      stdout = new EventEmitter();
+      stderr = new EventEmitter();
+      signals: Array<NodeJS.Signals | undefined> = [];
+      kill(signal?: NodeJS.Signals): void {
+        this.signals.push(signal);
+      }
+    }
+
+    const first = new UnkillableFakeChild();
+    const second = new FakeChild();
+    const h = harness([first as unknown as FakeChild, second]);
+    h.deps.stopGraceMs = 200;
+    h.deps.killGraceMs = 100;
+    const mount = appMount({ id: "unkillable-restart" });
+
+    await launchApp(mount, h.deps);
+    const restartPromise = restartApp(mount, h.deps);
+    await vi.advanceTimersByTimeAsync(500);
+    const res = await restartPromise;
+
+    expect(first.signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(res).toHaveProperty("error");
+    expect(h.spawnCount()).toBe(1);
+  });
+
+  it("single-flights concurrent launchApp calls for the same app id", async () => {
+    const child = new FakeChild();
+    child.pid = 5001;
+    const h = harness([child, new FakeChild()]);
+    let releaseCwd!: () => void;
+    h.deps.resolveCwd = () =>
+      new Promise<string>((resolve) => {
+        releaseCwd = () => resolve("/tmp/app");
+      });
+
+    const mount = appMount({ id: "single-flight-app" });
+    const p1 = launchApp(mount, h.deps);
+    const p2 = launchApp(mount, h.deps);
+    releaseCwd();
+    const [r1, r2] = await Promise.all([p1, p2]);
+
+    expect(h.spawnCount()).toBe(1);
+    expect(r1).toEqual({ pid: 5001 });
+    expect(r2).toEqual({ pid: 5001 });
+  });
+
+  it("reuses a verified live original pid instead of spawning a duplicate", async () => {
+    const h = harness([new FakeChild()]);
+    h.deps.isProcessAlive = (pid) => pid === 8317;
+    const mount = appMount({
+      id: "already-live",
+      appState: { status: "failed", pid: 8317, lastError: "stale" },
+    });
+
+    const res = await launchApp(mount, h.deps);
+    expect(res).toEqual({ pid: 8317 });
+    expect(h.spawnCount()).toBe(0);
+    expect(h.states.at(-1)?.status).toBe("running");
+  });
+
+  it("does not let a stale child's late exit clobber a newer live child or registry", async () => {
+    const first = new FakeChild();
+    first.pid = 6001;
+    const second = new FakeChild();
+    second.pid = 6002;
+    const h = harness([first, second]);
+    const mount = appMount({ id: "stale-exit" });
+
+    // Simulate first launched, then replaced by second (e.g. kill without immediate exit).
+    first.kill = () => {
+      // ignore kill; emit exit late after second is running
+    };
+    await launchApp(mount, h.deps);
+    // Replace entry directly via restart with zero grace so second wouldn't normally spawn;
+    // instead simulate stale exit by launching first, then emitting a delayed exit on a superseded child.
+    __resetSupervisorForTests();
+    await launchApp(mount, h.deps);
+    expect(appRuntime("stale-exit")).toMatchObject({ running: true, pid: 6002 });
+
+    const statesBefore = h.states.length;
+    first.emit("exit", 1, null);
+    await vi.runAllTimersAsync();
+
+    expect(appRuntime("stale-exit")).toMatchObject({ running: true, pid: 6002 });
+    expect(h.states.length).toBe(statesBefore);
+  });
+
+  it("marks gateway shutdown signals as intentional stops so shutdown never counts as a crash", async () => {
+    const child = new FakeChild();
+    const h = harness([child]);
+    let triggerShutdown: (() => void) | undefined;
+    h.deps.spawn = (_argv, opts) => {
+      triggerShutdown = opts.onShutdownSignal;
+      return child as unknown as SpawnedChild;
+    };
+
+    await launchApp(appMount({ id: "shutdown-app" }), h.deps);
+    triggerShutdown?.();
+    child.emit("exit", null, "SIGTERM");
+    await vi.runAllTimersAsync();
+
+    expect(h.spawnCount()).toBe(1);
+    expect(h.states.at(-1)?.status).toBe("stopped");
+    expect(h.states.at(-1)?.restartsInWindow ?? 0).toBe(0);
   });
 });
