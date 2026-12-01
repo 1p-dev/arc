@@ -12,11 +12,7 @@ import {
   type DurableWakeInput,
   type DurableWakeSend,
 } from "../agents/durable-wake-ledger.js";
-import {
-  JOURNAL_WAIT_WAKE_KIND,
-  WAIT_ENDED_SYSTEM_ENTRY_TYPE,
-  waitEndedIdempotencyKey,
-} from "../agents/wait-wakes.js";
+import { JOURNAL_WAIT_WAKE_KIND, WAIT_ENDED_SYSTEM_ENTRY_TYPE, waitEndedIdempotencyKey } from "../agents/wait-wakes.js";
 import { ARC, arcServiceDeps, memoryJournal } from "../journal/journal.test-helpers.js";
 import { appendJournalEntry } from "../journal/service.js";
 import { readOpenWaitByEntryId } from "../journal/wait-subscribers.js";
@@ -37,6 +33,7 @@ import {
 
 const T0 = Date.parse("2026-12-01T10:00:00Z");
 const SESSION_A = ARC.worker1.sessionKey;
+const PROJECT = ARC.worker1.project;
 
 let dir: string | null = null;
 let db: DatabaseSync | null = null;
@@ -61,7 +58,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function setup(live = new Set([SESSION_A])) {
+function setup(live: Set<string> = new Set([SESSION_A])) {
   const journal = memoryJournal();
   db = journal.db;
   const delivered: Array<{ sessionKey: string; idempotencyKey: string; wake: DurableWakeInput }> = [];
@@ -111,7 +108,7 @@ describe("journal-wait time wakes", () => {
         entryId: wait.id,
         sessionKey: SESSION_A,
         taskId: "T-sleep",
-        project: ARC.project,
+        project: PROJECT,
         at: wait.at,
         dueAtIso,
         headline: "Recheck after deploy",
@@ -147,14 +144,12 @@ describe("journal-wait time wakes", () => {
     const wait = await ctx.write({ taskId: "T-early", waitsOn: { kind: "time", ref: dueAtIso } });
 
     scheduleJournalTimeWait(
-      { entryId: wait.id, sessionKey: SESSION_A, taskId: "T-early", project: ARC.project, at: wait.at, dueAtIso },
+      { entryId: wait.id, sessionKey: SESSION_A, taskId: "T-early", project: PROJECT, at: wait.at, dueAtIso },
       ctx.wakeDeps,
     );
 
     const closed = await ctx.write({ taskId: "T-early", status: "completed", note: "done early" });
-    expect(cancelSupersededJournalTimeWaits({ taskId: "T-early", project: ARC.project, newerEntryId: closed.id })).toBe(
-      1,
-    );
+    expect(cancelSupersededJournalTimeWaits({ taskId: "T-early", project: PROJECT, newerEntryId: closed.id })).toBe(1);
     expect(getDurableWake(waitEndedIdempotencyKey(wait.id))).toBeUndefined();
 
     await vi.advanceTimersByTimeAsync(120_000);
@@ -175,7 +170,7 @@ describe("journal-wait time wakes", () => {
         entryId: wait.id,
         sessionKey: SESSION_A,
         taskId: "T-restart-due",
-        project: ARC.project,
+        project: PROJECT,
         at: wait.at,
         dueAtIso,
         headline: "Check roll result",
@@ -216,7 +211,7 @@ describe("journal-wait time wakes", () => {
         entryId: wait.id,
         sessionKey: SESSION_A,
         taskId: "T-restart-future",
-        project: ARC.project,
+        project: PROJECT,
         at: wait.at,
         dueAtIso,
         headline: "Future check",
@@ -253,7 +248,7 @@ describe("journal-wait time wakes", () => {
         entryId: waitClosedBefore.id,
         sessionKey: SESSION_A,
         taskId: "T-closed-before",
-        project: ARC.project,
+        project: PROJECT,
         at: waitClosedBefore.at,
         dueAtIso: due1,
       },
@@ -264,7 +259,7 @@ describe("journal-wait time wakes", () => {
         entryId: waitClosedAfter.id,
         sessionKey: SESSION_A,
         taskId: "T-closed-after",
-        project: ARC.project,
+        project: PROJECT,
         at: waitClosedAfter.at,
         dueAtIso: due2,
       },
@@ -293,7 +288,7 @@ describe("journal-wait time wakes", () => {
     const wait = await ctx.write({ taskId: "T-gone", waitsOn: { kind: "time", ref: dueAtIso } });
 
     scheduleJournalTimeWait(
-      { entryId: wait.id, sessionKey: SESSION_A, taskId: "T-gone", project: ARC.project, at: wait.at, dueAtIso },
+      { entryId: wait.id, sessionKey: SESSION_A, taskId: "T-gone", project: PROJECT, at: wait.at, dueAtIso },
       ctx.wakeDeps,
     );
 

@@ -146,7 +146,7 @@ export function buildWaitEndedLedgerInput(params: {
     rollupKey: `wait-ended:${wait.taskId}`,
     modelContextLimit: 1,
     data: {
-      ...(params.data ?? {}),
+      ...params.data,
       source: "journal-wait",
       waitKind: wait.waitsOn.kind,
       waitRef: wait.waitsOn.ref,

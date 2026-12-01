@@ -358,7 +358,7 @@ export function cancelSupersededJournalTimeWaits(params: {
     return 0;
   }
   const superseded: ActiveTimeWaitTimer[] = [];
-  for (const key of [...keys]) {
+  for (const key of keys) {
     const tracked = timerState().byKey.get(key);
     if (tracked && tracked.entryId < params.newerEntryId) {
       superseded.push(tracked);

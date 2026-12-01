@@ -1,12 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { REPORT_WAIT_MS } from "../agents/open-wait-check.js";
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
-import {
-  shouldWakeTaskWaiters,
-  WAIT_ENDED_SYSTEM_ENTRY_TYPE,
-  waitEndedIdempotencyKey,
-} from "../agents/wait-wakes.js";
+import { shouldWakeTaskWaiters, WAIT_ENDED_SYSTEM_ENTRY_TYPE, waitEndedIdempotencyKey } from "../agents/wait-wakes.js";
 import { ARC, arcServiceDeps, memoryJournal } from "../journal/journal.test-helpers.js";
 import { appendJournalEntry, type JournalServiceDeps } from "../journal/service.js";
 import { findOpenWaitSubscribers, previousTaskStatusBefore } from "../journal/wait-subscribers.js";
@@ -30,6 +26,14 @@ const HOUR = 60 * 60_000;
 const SESSION_A = ARC.worker1.sessionKey;
 const SESSION_B = ARC.worker2.sessionKey;
 const MANAGER = ARC.manager.sessionKey;
+const ROOT_KEY = ARC.worker1.rootKey;
+
+function textOf(delivery: DeliverSessionInputParams | undefined): string {
+  if (!delivery || delivery.input.kind !== "system") {
+    throw new Error("expected system delivery");
+  }
+  return delivery.input.text;
+}
 
 let activeDb: DatabaseSync | null = null;
 
@@ -120,13 +124,31 @@ function setup(options: { now?: () => number; liveSessions?: Set<string>; aliase
 describe("shouldWakeTaskWaiters", () => {
   it("skips runtime rows, taskless entries, same-status repeats, and initial active hand-off starts", () => {
     expect(
-      shouldWakeTaskWaiters({ kind: "event", status: "completed", taskId: "T-1", runtime: true, previousStatus: "active" }),
+      shouldWakeTaskWaiters({
+        kind: "event",
+        status: "completed",
+        taskId: "T-1",
+        runtime: true,
+        previousStatus: "active",
+      }),
     ).toBe(false);
     expect(
-      shouldWakeTaskWaiters({ kind: "status", status: "completed", taskId: null, runtime: false, previousStatus: null }),
+      shouldWakeTaskWaiters({
+        kind: "status",
+        status: "completed",
+        taskId: null,
+        runtime: false,
+        previousStatus: null,
+      }),
     ).toBe(false);
     expect(
-      shouldWakeTaskWaiters({ kind: "status", status: "active", taskId: "T-1", runtime: false, previousStatus: "active" }),
+      shouldWakeTaskWaiters({
+        kind: "status",
+        status: "active",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: "active",
+      }),
     ).toBe(false);
     expect(
       shouldWakeTaskWaiters({
@@ -145,16 +167,40 @@ describe("shouldWakeTaskWaiters", () => {
 
   it("wakes on status changes and on a first non-active entry", () => {
     expect(
-      shouldWakeTaskWaiters({ kind: "status", status: "completed", taskId: "T-1", runtime: false, previousStatus: "active" }),
+      shouldWakeTaskWaiters({
+        kind: "status",
+        status: "completed",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: "active",
+      }),
     ).toBe(true);
     expect(
-      shouldWakeTaskWaiters({ kind: "status", status: "blocked", taskId: "T-1", runtime: false, previousStatus: "active" }),
+      shouldWakeTaskWaiters({
+        kind: "status",
+        status: "blocked",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: "active",
+      }),
     ).toBe(true);
     expect(
-      shouldWakeTaskWaiters({ kind: "status", status: "active", taskId: "T-1", runtime: false, previousStatus: "blocked" }),
+      shouldWakeTaskWaiters({
+        kind: "status",
+        status: "active",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: "blocked",
+      }),
     ).toBe(true);
     expect(
-      shouldWakeTaskWaiters({ kind: "status", status: "completed", taskId: "T-1", runtime: false, previousStatus: null }),
+      shouldWakeTaskWaiters({
+        kind: "status",
+        status: "completed",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: null,
+      }),
     ).toBe(true);
     expect(
       shouldWakeTaskWaiters({ kind: "status", status: "failed", taskId: "T-1", runtime: false, previousStatus: null }),
@@ -202,7 +248,7 @@ describe("task wakes", () => {
         },
       },
     });
-    const text = (delivery?.input as { text: string }).text;
+    const text = textOf(delivery);
     expect(text).toContain("T-gate");
     expect(text).toContain("T-deploy");
     expect(text).toContain("Waiting for gate");
@@ -335,31 +381,35 @@ describe("task wakes", () => {
     await ctx.write(SESSION_A, { taskId: "T-A", status: "completed", note: "done" });
     expect(ctx.delivered).toHaveLength(1);
 
-    // Even if both named each other's tasks, closing each wait as each wakes ends cleanly with no cycle.
+    // Even if both named each other's tasks, each wait wakes at most once and closing it ends any cycle.
     const waitA = await ctx.write(SESSION_A, {
       taskId: "T-A2",
       status: "waiting",
       waitsOn: { kind: "task", ref: "T-B2" },
     });
+    // B writes T-B2 as waiting on T-A2 -> wakes A once (waitA).
     const waitB = await ctx.write(SESSION_B, {
       taskId: "T-B2",
       status: "waiting",
       waitsOn: { kind: "task", ref: "T-A2" },
     });
-    expect(ctx.delivered).toHaveLength(1);
-
-    // B moves T-B2 -> wakes A (waitA).
-    await ctx.write(SESSION_B, { taskId: "T-B2", status: "active" });
     expect(ctx.delivered).toHaveLength(2);
     expect(ctx.delivered[1]).toMatchObject({
       sessionKey: SESSION_A,
       idempotencyKey: waitEndedIdempotencyKey(waitA.id),
     });
 
-    // A moves T-A2 -> closes waitA; waitB was already closed by B's active write on T-B2, so B is not woken.
-    await ctx.write(SESSION_A, { taskId: "T-A2", status: "completed" });
-    expect(ctx.delivered).toHaveLength(2);
-    expect(waitB.id).toBeGreaterThan(0);
+    // A wakes and moves T-A2 to active (closing waitA) -> wakes B once (waitB).
+    await ctx.write(SESSION_A, { taskId: "T-A2", status: "active" });
+    expect(ctx.delivered).toHaveLength(3);
+    expect(ctx.delivered[2]).toMatchObject({
+      sessionKey: SESSION_B,
+      idempotencyKey: waitEndedIdempotencyKey(waitB.id),
+    });
+
+    // B wakes and completes T-B2 (closing waitB) -> waitA is already closed, so A is NOT woken again.
+    await ctx.write(SESSION_B, { taskId: "T-B2", status: "completed" });
+    expect(ctx.delivered).toHaveLength(3);
   });
 });
 
@@ -387,7 +437,7 @@ describe("session wakes", () => {
         data: { waitKind: "session", waitRef: SESSION_B, outcome: "died", died: "run-failed" },
       },
     });
-    expect((ctx.delivered[0]?.input as { text: string }).text).toContain("died");
+    expect(textOf(ctx.delivered[0])).toContain("died");
 
     // Closed session wakes a second open wait too.
     const wait2 = await ctx.write(MANAGER, {
@@ -401,7 +451,7 @@ describe("session wakes", () => {
     );
     expect(closed).toEqual({ matched: 2, woken: 2 });
     expect(ctx.delivered.some((item) => item.idempotencyKey === waitEndedIdempotencyKey(wait2.id))).toBe(true);
-    expect((ctx.delivered.at(-1)?.input as { text: string }).text).toContain("closed (moved to the Trash)");
+    expect(textOf(ctx.delivered.at(-1))).toContain("closed (moved to the Trash)");
   });
 
   it("skips dead, trashed, halted or self-waiting sessions and closed waits", async () => {
@@ -530,7 +580,7 @@ describe("index usage and cost on mai's shape", () => {
         `worker-${i}`,
         `agent:w:subagent:s-${i}`,
         MANAGER,
-        ARC.root,
+        ROOT_KEY,
         "completed",
         `T-done-${i}`,
         "done",
@@ -545,7 +595,7 @@ describe("index usage and cost on mai's shape", () => {
         `waiter-unnamed-${i}`,
         `agent:w:subagent:u-${i}`,
         MANAGER,
-        ARC.root,
+        ROOT_KEY,
         "waiting",
         `T-unnamed-${i}`,
         "waiting",
@@ -562,7 +612,7 @@ describe("index usage and cost on mai's shape", () => {
         `waiter-named-${i}`,
         sessionKey,
         MANAGER,
-        ARC.root,
+        ROOT_KEY,
         "waiting",
         `T-named-${i}`,
         "waiting on gate",
