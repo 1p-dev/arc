@@ -1092,18 +1092,39 @@ export type SessionProjectMirrorReconcileResult = {
  */
 export function sessionIndexReconcileProjectMirror(): SessionProjectMirrorReconcileResult {
   const db = getDb();
-  const rows = db.prepare("SELECT sessionKey, projectId FROM session_index").all() as Array<{
+  const scanned = Number(
+    (db.prepare("SELECT count(*) AS n FROM session_index").get() as { n?: number | bigint } | undefined)?.n ?? 0,
+  );
+  if (scanned === 0) {
+    return { scanned: 0, updated: 0 };
+  }
+  // Triggers on session_projects and session_index keep the mirror in step
+  // (schema.ts), so mismatches are rare. Let SQLite find the candidates rather
+  // than carrying every row into JS: the rows whose mirror differs from
+  // session_projects, and Engram rows not on the Default Project (the
+  // authority below ignores an Engram chat's session_projects row). The
+  // authoritative read then decides, exactly as before, for those alone.
+  const candidates = db
+    .prepare(
+      `SELECT si.sessionKey, si.projectId
+         FROM session_index si
+         LEFT JOIN session_projects sp ON sp.session_key = si.sessionKey
+        WHERE si.projectId IS NOT COALESCE(sp.project_id, ?)
+           OR (lower(trim(si.sessionKey)) LIKE ? AND si.projectId IS NOT ?)`,
+    )
+    .all(...sqlParams(DEFAULT_PROJECT_ID, `agent:${ENGRAM_AGENT_ID}:%`, DEFAULT_PROJECT_ID)) as Array<{
     sessionKey: string;
     projectId: string;
   }>;
-  if (rows.length === 0) {
-    return { scanned: 0, updated: 0 };
+  if (candidates.length === 0) {
+    return { scanned, updated: 0 };
   }
-
-  const authoritative = getSessionProjectIds(rows.map((row) => row.sessionKey));
-  const mismatches = rows.filter((row) => (authoritative.get(row.sessionKey) ?? DEFAULT_PROJECT_ID) !== row.projectId);
+  const authoritative = getSessionProjectIds(candidates.map((row) => row.sessionKey));
+  const mismatches = candidates.filter(
+    (row) => (authoritative.get(row.sessionKey) ?? DEFAULT_PROJECT_ID) !== row.projectId,
+  );
   if (mismatches.length === 0) {
-    return { scanned: rows.length, updated: 0 };
+    return { scanned, updated: 0 };
   }
 
   const update = db.prepare(
@@ -1125,7 +1146,7 @@ export function sessionIndexReconcileProjectMirror(): SessionProjectMirrorReconc
     db.exec("ROLLBACK");
     throw error;
   }
-  return { scanned: rows.length, updated };
+  return { scanned, updated };
 }
 
 export function sessionIndexReassignProject(projectIdValue: string): number {

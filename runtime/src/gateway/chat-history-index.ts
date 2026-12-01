@@ -166,6 +166,14 @@ const MAX_LOCATOR_PRIORITY_HINTS = 256;
 // on tenant 1a2b3c4e was days to a month old, so it costs nothing.
 const LOCATOR_ORPHAN_RECLAIM_BATCH_SIZE = 16;
 const LOCATOR_ORPHAN_RECLAIM_MIN_AGE_MS = 60 * 60 * 1000;
+// The reclaim's query walks every locator row in key order until it finds a
+// batch, so a pass that finds few or none reads the whole table: 10k rows on
+// mai, ~1.2% of a core when it ran on every idle pick. The permanent-delete
+// prune already drops a deleted chat's row (#784), so orphans now come only
+// from older deletions and paths that skip the prune. The sweep keeps draining
+// while it finds full batches and otherwise runs once per rest.
+const LOCATOR_ORPHAN_RECLAIM_REST_MS = 10 * 60 * 1000;
+export const LOCATOR_ORPHAN_RECLAIM_REST_MS_FOR_TESTS = LOCATOR_ORPHAN_RECLAIM_REST_MS;
 // Session keys are `agent:<id>:...`. Matching the shape is what keeps the sweep
 // off the synthetic keys other subsystems park in this table.
 const LOCATOR_SESSION_KEY_LIKE = "agent:%";
@@ -304,6 +312,11 @@ interface SessionLocatorCatchupRuntime {
    * twice; a bump would discard the live scheduler's state).
    */
   idleStreak?: number;
+  /**
+   * Epoch ms before which an idle pick skips the orphan reclaim. Optional for
+   * the same reason as `idleStreak`.
+   */
+  orphanReclaimDueAt?: number;
 }
 
 const runtimeCacheGlobal = globalThis as typeof globalThis & {
@@ -3348,29 +3361,38 @@ function takeHintedCatchupCandidate(hints: Map<string, true>): SessionLocatorCat
 function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | null {
   try {
     const retryBefore = new Date(Date.now() - LOCATOR_CATCHUP_FAILED_RETRY_MS).toISOString();
+    // One query per state, in the pick's order (indexing, then unindexed, then
+    // failed past its retry), each walking idx_session_locator_state_pick in
+    // (updatedAt, sessionKey) order. A single query with an OR over the states
+    // made the planner scan the whole table and sort it, on every idle pick.
+    const pick = getPlayerOneDb().prepare(
+      `SELECT sl.sessionKey, si.sessionId, hi.transcriptPath
+         FROM session_locator_state sl
+         JOIN session_index si ON si.sessionKey = sl.sessionKey
+         JOIN chat_history_index hi ON hi.sessionId = si.sessionId
+        WHERE sl.state = ?
+          AND sl.updatedAt <= ?
+          AND si.deletedAt IS NULL
+          AND hi.schemaVersion <= ?
+        ORDER BY sl.updatedAt ASC, sl.sessionKey ASC
+        LIMIT 1`,
+    );
+    const pickAny = getPlayerOneDb().prepare(
+      `SELECT sl.sessionKey, si.sessionId, hi.transcriptPath
+         FROM session_locator_state sl
+         JOIN session_index si ON si.sessionKey = sl.sessionKey
+         JOIN chat_history_index hi ON hi.sessionId = si.sessionId
+        WHERE sl.state = ?
+          AND si.deletedAt IS NULL
+          AND hi.schemaVersion <= ?
+        ORDER BY sl.updatedAt ASC, sl.sessionKey ASC
+        LIMIT 1`,
+    );
     return (
-      (getPlayerOneDb()
-        .prepare(
-          `SELECT sl.sessionKey, si.sessionId, hi.transcriptPath
-             FROM session_locator_state sl
-             JOIN session_index si ON si.sessionKey = sl.sessionKey
-             JOIN chat_history_index hi ON hi.sessionId = si.sessionId
-            WHERE si.deletedAt IS NULL
-              AND hi.schemaVersion <= ?
-              AND (
-                sl.state IN ('indexing', 'unindexed') OR
-                (sl.state = 'failed' AND sl.updatedAt <= ?)
-              )
-            ORDER BY CASE sl.state
-                       WHEN 'indexing' THEN 0
-                       WHEN 'unindexed' THEN 1
-                       ELSE 2
-                     END,
-                     sl.updatedAt ASC,
-                     sl.sessionKey ASC
-            LIMIT 1`,
-        )
-        .get(...sqlParams(SCHEMA_VERSION, retryBefore)) as SessionLocatorCatchupCandidate | undefined) ?? null
+      ((pickAny.get(...sqlParams("indexing", SCHEMA_VERSION)) ??
+        pickAny.get(...sqlParams("unindexed", SCHEMA_VERSION)) ??
+        pick.get(...sqlParams("failed", retryBefore, SCHEMA_VERSION))) as SessionLocatorCatchupCandidate | undefined) ??
+      null
     );
   } catch {
     return null;
@@ -3455,7 +3477,7 @@ function selectColdCatchupCandidate(): SessionLocatorCatchupCandidate | null {
  * latch a rebuild must never touch is `session_turn_state`, which this does not
  * go near.
  */
-export function runSessionLocatorOrphanReclaimSliceForTests(): number {
+export function reclaimOrphanLocatorRows(): number {
   try {
     const reclaimBefore = new Date(Date.now() - LOCATOR_ORPHAN_RECLAIM_MIN_AGE_MS).toISOString();
     const result = getPlayerOneDb()
@@ -3481,6 +3503,19 @@ export function runSessionLocatorOrphanReclaimSliceForTests(): number {
     // problems than a stale row, and the next slice tries again.
     return 0;
   }
+}
+
+/** The reclaim, gated so an idle pick pays for it only once per rest. */
+function reclaimOrphanLocatorRowsWhenDue(): number {
+  const runtime = locatorCatchupRuntime();
+  if (Date.now() < (runtime.orphanReclaimDueAt ?? 0)) {
+    return 0;
+  }
+  const reclaimed = reclaimOrphanLocatorRows();
+  // A full batch says more may be waiting: keep draining at the base cadence.
+  runtime.orphanReclaimDueAt =
+    reclaimed >= LOCATOR_ORPHAN_RECLAIM_BATCH_SIZE ? 0 : Date.now() + LOCATOR_ORPHAN_RECLAIM_REST_MS;
+  return reclaimed;
 }
 
 function selectNextCatchupCandidate(): SessionLocatorCatchupCandidate | null {
@@ -3695,7 +3730,7 @@ function runCatchupForCandidate(candidate: SessionLocatorCatchupCandidate): Sess
 }
 
 /** Process one bounded catch-up slice. The timer calls this once, then yields. */
-export function runSessionLocatorCatchupSliceForTests(): SessionLocatorCatchupSliceResult {
+export function runSessionLocatorCatchupSlice(): SessionLocatorCatchupSliceResult {
   try {
     const candidate = selectNextCatchupCandidate();
     if (candidate) {
@@ -3703,8 +3738,9 @@ export function runSessionLocatorCatchupSliceForTests(): SessionLocatorCatchupSl
     }
     // Reclaiming sits BEHIND the pickers, so a session waiting to be indexed is
     // never starved for housekeeping, and it reports idle the moment it finds
-    // nothing, so #679's backoff engages exactly as it did before.
-    const reclaimed = runSessionLocatorOrphanReclaimSliceForTests();
+    // nothing, so #679's backoff engages exactly as it did before. Between
+    // passes it rests (LOCATOR_ORPHAN_RECLAIM_REST_MS) and costs nothing.
+    const reclaimed = reclaimOrphanLocatorRowsWhenDue();
     if (reclaimed === 0) {
       return { status: "idle" };
     }
@@ -3756,7 +3792,7 @@ function runReportRepairWorkerSlice(): boolean {
  * Returns whether this slice found anything to do, which is what the scheduler
  * backs off on.
  */
-export function runSessionLocatorBackgroundSliceForTests(): boolean {
+export function runSessionLocatorBackgroundSlice(): boolean {
   const runtime = locatorCatchupRuntime();
   const lane = runtime.nextLane;
   runtime.nextLane = lane === "locator" ? "report" : "locator";
@@ -3764,9 +3800,9 @@ export function runSessionLocatorBackgroundSliceForTests(): boolean {
     if (runReportRepairWorkerSlice()) {
       return true;
     }
-    return runSessionLocatorCatchupSliceForTests().status !== "idle";
+    return runSessionLocatorCatchupSlice().status !== "idle";
   }
-  const locator = runSessionLocatorCatchupSliceForTests();
+  const locator = runSessionLocatorCatchupSlice();
   if (locator.status !== "idle") {
     return true;
   }
@@ -3796,7 +3832,7 @@ function scheduleSessionLocatorCatchupSlice(): void {
         // Its own backing-off chain rather than the fixed-interval maintenance
         // scheduler, but each slice still goes through the periodic seam so a
         // slice that holds the loop is named on the event-loop monitor's line.
-        const worked = runPeriodicTask(SESSION_LOCATOR_CATCHUP_TASK, runSessionLocatorBackgroundSliceForTests);
+        const worked = runPeriodicTask(SESSION_LOCATOR_CATCHUP_TASK, runSessionLocatorBackgroundSlice);
         runtime.idleStreak = worked ? 0 : (runtime.idleStreak ?? 0) + 1;
       } finally {
         scheduleSessionLocatorCatchupSlice();
@@ -3860,6 +3896,7 @@ export function resetSessionLocatorCatchupRuntimeForTests(): void {
   runtime.foregroundReads.clear();
   runtime.nextLane = "locator";
   runtime.idleStreak = 0;
+  runtime.orphanReclaimDueAt = 0;
   runtime.stats = {
     slices: 0,
     rows: 0,

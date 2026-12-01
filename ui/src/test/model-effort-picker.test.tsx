@@ -221,6 +221,34 @@ describe("the trigger reads model and effort", () => {
     expect(within(trigger()).getByText("(running on a fallback)")).toBeInTheDocument();
   });
 
+  // T-01ba3cb8b672: a turn that runs on an account billing per use says so on the chip, whether or not it is a
+  // fallback (a pin left on Player One Provider while the plan rests), and a plan says nothing.
+  it("says Pay per use on the chip for a model that bills per use, fallback or not", () => {
+    mocks.models = [{ ...FLAGSHIP, billing: "pay_per_use" }, { ...MINI, billing: "in_your_plan" }, THINKER, PLAN];
+    mocks.ctx = chatModel();
+    const { unmount } = renderPicker();
+    expect(trigger().querySelector("[data-composer-model-billing]")?.textContent).toBe("Pay per use");
+    unmount();
+
+    mocks.ctx = chatModel({ effectiveModel: ref(MINI) });
+    const plan = renderPicker();
+    expect(trigger().querySelector("[data-composer-model-billing]")).toBeNull();
+    plan.unmount();
+
+    // A fallback names the model serving, and so does the note: MINI's plan, not FLAGSHIP's per-use bill.
+    mocks.ctx = chatModel({ modelFallback: { selected: ref(FLAGSHIP), active: ref(MINI), reason: "rate limited" } });
+    const fellToPlan = renderPicker();
+    expect(trigger().querySelector("[data-composer-model-billing]")).toBeNull();
+    fellToPlan.unmount();
+
+    mocks.ctx = chatModel({
+      effectiveModel: ref(MINI),
+      modelFallback: { selected: ref(MINI), active: ref(FLAGSHIP), reason: "rate limited" },
+    });
+    renderPicker();
+    expect(trigger().querySelector("[data-composer-model-billing]")?.textContent).toBe("Pay per use");
+  });
+
   it("reads Select a model when nothing routable can serve, and a refused send opens the picker straight to the choice", async () => {
     mocks.ctx = chatModel({
       effectiveModel: null,

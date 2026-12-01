@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { heldHarnessTurnAudience, tellOfHeldHarnessTurn } from "./harness-held-notice.js";
+import { arcMcpMissingMessage } from "./runtime/arc-mcp-missing.js";
 import { resumeHeldMessage } from "./runtime/resume-held.js";
 
 const HARNESS = "agent:arc-coder:acp:09c5c458";
@@ -23,6 +24,21 @@ describe("who hears that a harness turn failed held", () => {
     const base = { sessionKey: HARNESS, runId: "r1", entry: { spawnedBy: LEAD } as never, inputProvenance: fromPeer };
     expect(heldHarnessTurnAudience({ ...base, message: "claude is not authenticated" })).toEqual([]);
     expect(heldHarnessTurnAudience({ ...base, message: HELD, systemEntryTypes: ["gateway-restart"] })).toEqual([]);
+  });
+
+  it("also notifies sender and lead when Player One's MCP did not attach, except on spawn or restart relay", () => {
+    const missing = arcMcpMissingMessage({ harnessDisplayName: "Antigravity CLI", computerName: "host.example.com-wsl" });
+    const base = { sessionKey: HARNESS, runId: "r1", entry: { spawnedBy: LEAD } as never, message: missing };
+    expect(heldHarnessTurnAudience({ ...base, inputProvenance: fromPeer })).toEqual([PEER, LEAD]);
+    expect(
+      heldHarnessTurnAudience({
+        ...base,
+        inputProvenance: { kind: "inter_session", sourceSessionKey: LEAD, sourceTool: "sessions_spawn" },
+      }),
+    ).toEqual([]);
+    expect(
+      heldHarnessTurnAudience({ ...base, inputProvenance: fromPeer, systemEntryTypes: ["gateway-restart"] }),
+    ).toEqual([]);
   });
 
   it("tells each with a notice naming the harness and why it is held, keyed to the run", async () => {

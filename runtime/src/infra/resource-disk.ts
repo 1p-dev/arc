@@ -491,6 +491,39 @@ const ATTRIBUTION_ROUND_CHUNK = 64;
  */
 const ATTRIBUTION_MAX_PENDING = 50_000;
 /**
+ * Ceiling on cached directory summaries retained between attribution cycles.
+ * Past this cap, directories are still measured normally on each cycle; they
+ * simply are not retained in the mtime cache, keeping memory bounded even on
+ * pathological trees with hundreds of thousands of tiny folders.
+ */
+const ATTRIBUTION_MAX_CACHED_DIRS = 50_000;
+/**
+ * A folder whose mtime is within this window of when we read it may share its
+ * timestamp with a same-tick write (git's "racily clean" rule), so the next
+ * cycle re-reads it once before trusting its cached direct bytes.
+ */
+const ATTRIBUTION_RACY_WINDOW_MS = 2_000;
+/**
+ * Unchanged directories whose direct files may grow in place (without moving
+ * the parent directory's mtime) are reverified slowly in bounded slices once
+ * older than this interval.
+ */
+const ATTRIBUTION_REVERIFY_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const ATTRIBUTION_MAX_REVERIFY_PER_PASS = 64;
+
+/** Filesystem work counters for attribution tests and probes. */
+export const diskAttributionCounters = {
+  lstats: 0,
+  folderReads: 0,
+  cacheHits: 0,
+};
+
+export function resetDiskAttributionCountersForTests(): void {
+  diskAttributionCounters.lstats = 0;
+  diskAttributionCounters.folderReads = 0;
+  diskAttributionCounters.cacheHits = 0;
+}
+/**
  * Categories that are containers of independently interesting things: the
  * operator wants "which workspace", not "workspaces are big". Each child is
  * walked as its own unit, which also means the round-robin budget is shared
@@ -676,21 +709,76 @@ interface WalkBudget {
   pending: number;
   /** Ceiling on `pending`; the bound that actually caps heap use. */
   maxPending: number;
+  /** Remaining unchanged-dir reverifications allowed in this pass. */
+  reverifyRemaining: number;
+  /** Wall-clock timestamp for racy-window and reverify checks. */
+  nowMs: number;
+  /** Racy mtime window in ms (injectable for tests). */
+  racyWindowMs: number;
+  /** Reverify interval in ms (injectable for tests). */
+  reverifyIntervalMs: number;
+  /** Remaining global cached-dir slots across all units in this sampler. */
+  cachedDirsCount: number;
+  maxCachedDirs: number;
+}
+
+interface CachedAttributionDir {
+  ino: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  readAt: number;
+  directBytes: number;
+  subdirs: string[];
+}
+
+interface PendingDirFiles {
+  dir: string;
+  ino: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  files: string[];
+  index: number;
+  directBytes: number;
+  subdirs: string[];
+  unreadable: boolean;
+  overflowed: boolean;
+}
+
+interface UnitTotals {
+  bytes: number;
+  truncated: boolean;
+  unreadable: boolean;
 }
 
 interface TargetWalk {
+  unitKey: string;
   label: string;
   /** Set when this walk is one contributor inside a container category. */
   childName?: string;
   firstPath: string;
-  /** Remaining work. Non-empty when a bound landed mid-walk = truncated. */
+  rootPaths: string[];
+  /** Remaining paths to stat/expand. Non-empty when a bound landed mid-cycle. */
   stack: string[];
-  bytes: number;
+  /** In-progress direct-file sizing for a directory interrupted by budget. */
+  pendingFiles: PendingDirFiles | null;
+  /** Accumulated bytes in the current cycle. */
+  cycleBytes: number;
   /** Set when the pending ceiling forced us to drop children unmeasured. */
   overflowed: boolean;
   /** Set when the walk was denied a path it is not permitted to read. */
   unreadable: boolean;
-  bytesTruncated: boolean;
+  /** True while a cycle is mid-walk; false once finished (ready for next cycle). */
+  inCycle: boolean;
+  /** Directories seen in the current cycle, used to prune vanished dirs on finish. */
+  visitedDirs: Set<string>;
+  /** Per-directory mtime cache for this unit across cycles. */
+  dirs: Map<string, CachedAttributionDir>;
+  /** Last completed cycle's totals, kept stable while a refresh cycle runs. */
+  completedTotals: UnitTotals | null;
+}
+
+function isAttributionDirRacy(readAt: number, mtimeMs: number, racyWindowMs: number): boolean {
+  return readAt - mtimeMs < racyWindowMs;
 }
 
 /**
@@ -705,22 +793,123 @@ interface TargetWalk {
  *
  * Only permission errors count. A vanished temp file mid-walk is ordinary.
  */
-function noteWalkReadFailure(walk: TargetWalk, err: unknown): void {
+function noteWalkReadFailure(walk: TargetWalk, err: unknown): boolean {
   const code = (err as NodeJS.ErrnoException | undefined)?.code;
   if (code === "EACCES" || code === "EPERM") {
     walk.unreadable = true;
+    return true;
+  }
+  return false;
+}
+
+function walkPendingCount(walk: TargetWalk): number {
+  const pendingFiles = walk.pendingFiles ? walk.pendingFiles.files.length - walk.pendingFiles.index : 0;
+  return walk.stack.length + pendingFiles;
+}
+
+function startNewUnitCycle(walk: TargetWalk): void {
+  walk.stack = [...walk.rootPaths];
+  walk.pendingFiles = null;
+  walk.cycleBytes = 0;
+  walk.overflowed = false;
+  walk.unreadable = false;
+  walk.inCycle = true;
+  walk.visitedDirs.clear();
+}
+
+function finalizeUnitCycle(walk: TargetWalk, budget: WalkBudget): void {
+  for (const cachedDir of walk.dirs.keys()) {
+    if (!walk.visitedDirs.has(cachedDir)) {
+      walk.dirs.delete(cachedDir);
+      budget.cachedDirsCount = Math.max(0, budget.cachedDirsCount - 1);
+    }
+  }
+  walk.visitedDirs.clear();
+  walk.inCycle = false;
+  walk.completedTotals = {
+    bytes: walk.cycleBytes,
+    truncated: walk.overflowed || walk.unreadable,
+    unreadable: walk.unreadable,
+  };
+}
+
+function cacheDirSummary(walk: TargetWalk, dir: string, entry: CachedAttributionDir, budget: WalkBudget): void {
+  if (walk.dirs.has(dir)) {
+    walk.dirs.set(dir, entry);
+    return;
+  }
+  if (budget.cachedDirsCount < budget.maxCachedDirs) {
+    walk.dirs.set(dir, entry);
+    budget.cachedDirsCount += 1;
   }
 }
 
-/** One unit of budget: size a file, or expand a directory onto the stack.
+function pushStackBounded(walk: TargetWalk, paths: readonly string[], budget: WalkBudget): boolean {
+  let overflowed = false;
+  for (const childPath of paths) {
+    if (budget.pending >= budget.maxPending) {
+      walk.overflowed = true;
+      overflowed = true;
+      break;
+    }
+    walk.stack.push(childPath);
+    budget.pending += 1;
+  }
+  return overflowed;
+}
+
+/** One unit of budget: size a pending file from an open dir, or pop a path from stack.
  *  Symlinks are skipped so a link cannot double-count another target. */
 async function stepWalk(walk: TargetWalk, budget: WalkBudget): Promise<void> {
+  if (walk.pendingFiles) {
+    const active = walk.pendingFiles;
+    const filePath = active.files[active.index];
+    active.index += 1;
+    budget.pending = Math.max(0, budget.pending - 1);
+    if (filePath !== undefined) {
+      diskAttributionCounters.lstats += 1;
+      try {
+        const stat = await fs.promises.lstat(filePath);
+        if (!stat.isSymbolicLink() && stat.isFile()) {
+          active.directBytes += stat.size;
+          walk.cycleBytes += stat.size;
+        }
+      } catch (err) {
+        if (noteWalkReadFailure(walk, err)) {
+          active.unreadable = true;
+        }
+      }
+    }
+    if (active.index >= active.files.length) {
+      walk.pendingFiles = null;
+      if (!active.unreadable && !active.overflowed) {
+        cacheDirSummary(
+          walk,
+          active.dir,
+          {
+            ino: active.ino,
+            mtimeMs: active.mtimeMs,
+            ctimeMs: active.ctimeMs,
+            readAt: budget.nowMs,
+            directBytes: active.directBytes,
+            subdirs: active.subdirs,
+          },
+          budget,
+        );
+      } else if (walk.dirs.delete(active.dir)) {
+        budget.cachedDirsCount = Math.max(0, budget.cachedDirsCount - 1);
+      }
+    }
+    return;
+  }
+
   const current = walk.stack.pop();
   if (current === undefined) {
     return;
   }
-  budget.pending -= 1;
+  budget.pending = Math.max(0, budget.pending - 1);
   let stat: fs.Stats;
+  diskAttributionCounters.lstats += 1;
   try {
     stat = await fs.promises.lstat(current);
   } catch (err) {
@@ -731,144 +920,170 @@ async function stepWalk(walk: TargetWalk, budget: WalkBudget): Promise<void> {
     return;
   }
   if (stat.isFile()) {
-    walk.bytes += stat.size;
+    walk.cycleBytes += stat.size;
     return;
   }
   if (!stat.isDirectory()) {
     return;
   }
-  let names: string[];
-  try {
-    names = await fs.promises.readdir(current);
-  } catch (err) {
-    noteWalkReadFailure(walk, err);
+
+  walk.visitedDirs.add(current);
+  const cached = walk.dirs.get(current);
+  const cacheMatches =
+    cached !== undefined &&
+    cached.ino === stat.ino &&
+    cached.mtimeMs === stat.mtimeMs &&
+    cached.ctimeMs === stat.ctimeMs &&
+    !isAttributionDirRacy(cached.readAt, stat.mtimeMs, budget.racyWindowMs);
+  const needsReverify =
+    cacheMatches &&
+    budget.reverifyRemaining > 0 &&
+    budget.reverifyIntervalMs > 0 &&
+    budget.nowMs - cached.readAt >= budget.reverifyIntervalMs;
+
+  if (cacheMatches && !needsReverify) {
+    diskAttributionCounters.cacheHits += 1;
+    walk.cycleBytes += cached.directBytes;
+    pushStackBounded(walk, cached.subdirs, budget);
     return;
   }
-  for (const name of names) {
+  if (needsReverify) {
+    budget.reverifyRemaining -= 1;
+  }
+
+  let dirents: fs.Dirent[];
+  diskAttributionCounters.folderReads += 1;
+  try {
+    dirents = await fs.promises.readdir(current, { withFileTypes: true });
+  } catch (err) {
+    noteWalkReadFailure(walk, err);
+    if (walk.dirs.delete(current)) {
+      budget.cachedDirsCount = Math.max(0, budget.cachedDirsCount - 1);
+    }
+    return;
+  }
+
+  const subdirs: string[] = [];
+  const files: string[] = [];
+  let overflowed = false;
+  for (const dirent of dirents) {
+    if (dirent.isSymbolicLink()) {
+      continue;
+    }
     if (budget.pending >= budget.maxPending) {
       // Refusing the push is what keeps the heap bounded; the label goes out
       // marked truncated so the UI never presents a partial size as final.
       walk.overflowed = true;
-      return;
+      overflowed = true;
+      break;
     }
-    walk.stack.push(path.join(current, name));
-    budget.pending += 1;
-  }
-}
-
-/**
- * Interleave every target over the shared budget so none can be starved by
- * the ones ahead of it. Targets drop out as they complete, which hands their
- * unused share to whatever is still walking; whoever still has stack left
- * when the budget or the deadline lands is reported truncated.
- */
-async function walkTargetsBounded(
-  targets: readonly DiskAttributionTarget[],
-  budget: WalkBudget,
-): Promise<TargetWalk[]> {
-  // Build per-label groups first, then interleave them. Expanding a container
-  // into one unit per child would otherwise quietly undo the anti-starvation
-  // property: a category with 200 children would take 200 shares of the
-  // round-robin and could spend the whole budget before a category with one
-  // unit is reached even once. Interleaving keeps the guarantee at the level
-  // an operator reads -- no CATEGORY is starved -- while still splitting each
-  // category's own share between its children.
-  const groups: TargetWalk[][] = [];
-  for (const target of targets) {
-    const group: TargetWalk[] = [];
-    for (const unit of await resolveWalkUnits(target)) {
-      group.push({
-        label: target.label,
-        ...(unit.childName ? { childName: unit.childName } : {}),
-        firstPath: unit.paths[0] ?? "",
-        stack: [...unit.paths],
-        bytes: 0,
-        overflowed: false,
-        unreadable: false,
-        bytesTruncated: false,
-      });
-    }
-    if (group.length > 0) {
-      groups.push(group);
-    }
-  }
-  const walks: TargetWalk[] = [];
-  for (let index = 0; groups.some((group) => index < group.length); index += 1) {
-    for (const group of groups) {
-      const walk = group[index];
-      if (walk) {
-        walks.push(walk);
-      }
-    }
-  }
-  budget.pending = walks.reduce((sum, walk) => sum + walk.stack.length, 0);
-  let active = walks.filter((walk) => walk.stack.length > 0);
-  while (active.length > 0 && budget.entries > 0 && Date.now() <= budget.deadlineMs) {
-    for (const walk of active) {
-      for (let step = 0; step < ATTRIBUTION_ROUND_CHUNK && walk.stack.length > 0; step += 1) {
-        if (budget.entries <= 0 || Date.now() > budget.deadlineMs) {
-          break;
+    const childPath = path.join(current, dirent.name);
+    if (dirent.isDirectory()) {
+      subdirs.push(childPath);
+      walk.stack.push(childPath);
+      budget.pending += 1;
+    } else if (dirent.isFile()) {
+      files.push(childPath);
+      budget.pending += 1;
+    } else if (!dirent.isBlockDevice() && !dirent.isCharacterDevice() && !dirent.isFIFO() && !dirent.isSocket()) {
+      // Filesystems returning DT_UNKNOWN: classify via lstat on the pending path.
+      diskAttributionCounters.lstats += 1;
+      try {
+        const childStat = await fs.promises.lstat(childPath);
+        if (childStat.isSymbolicLink()) {
+          continue;
         }
-        budget.entries -= 1;
-        await stepWalk(walk, budget);
+        if (childStat.isDirectory()) {
+          subdirs.push(childPath);
+          walk.stack.push(childPath);
+          budget.pending += 1;
+        } else if (childStat.isFile()) {
+          files.push(childPath);
+          budget.pending += 1;
+        }
+      } catch (err) {
+        noteWalkReadFailure(walk, err);
       }
     }
-    active = active.filter((walk) => walk.stack.length > 0);
   }
-  for (const walk of walks) {
-    walk.bytesTruncated = walk.overflowed || walk.stack.length > 0 || walk.unreadable;
-    // Drop the queue eagerly: on a wide tree these hold tens of thousands of
-    // path strings, and the caller only needs the totals.
-    walk.stack = [];
+
+  if (files.length === 0) {
+    if (!overflowed) {
+      cacheDirSummary(
+        walk,
+        current,
+        {
+          ino: stat.ino,
+          mtimeMs: stat.mtimeMs,
+          ctimeMs: stat.ctimeMs,
+          readAt: budget.nowMs,
+          directBytes: 0,
+          subdirs,
+        },
+        budget,
+      );
+    } else if (walk.dirs.delete(current)) {
+      budget.cachedDirsCount = Math.max(0, budget.cachedDirsCount - 1);
+    }
+    return;
   }
-  return walks;
+
+  walk.pendingFiles = {
+    dir: current,
+    ino: stat.ino,
+    mtimeMs: stat.mtimeMs,
+    ctimeMs: stat.ctimeMs,
+    files,
+    index: 0,
+    directBytes: 0,
+    subdirs,
+    unreadable: false,
+    overflowed,
+  };
 }
 
-export async function measureDiskAttribution(opts?: {
-  stateDir?: string;
-  playerOneHome?: string | null;
-  targets?: DiskAttributionTarget[];
-  entryBudget?: number;
-  timeBudgetMs?: number;
-  maxPending?: number;
-  topN?: number;
-}): Promise<DiskUsageEntry[]> {
-  const stateDir = opts?.stateDir ?? resolveStateDir();
-  const targets =
-    opts?.targets ??
-    (await resolveDefaultAttributionTargets(
-      stateDir,
-      opts?.playerOneHome === undefined ? defaultAttributionHome() : opts.playerOneHome,
-    ));
-  const budget: WalkBudget = {
-    entries: opts?.entryBudget ?? DEFAULT_ATTRIBUTION_ENTRY_BUDGET,
-    deadlineMs: Date.now() + (opts?.timeBudgetMs ?? DEFAULT_ATTRIBUTION_TIME_BUDGET_MS),
-    pending: 0,
-    maxPending: opts?.maxPending ?? ATTRIBUTION_MAX_PENDING,
+function unitHasWork(walk: TargetWalk): boolean {
+  return walk.stack.length > 0 || walk.pendingFiles !== null;
+}
+
+function unitTotalsForReport(walk: TargetWalk): UnitTotals {
+  if (!walk.inCycle && walk.completedTotals) {
+    return walk.completedTotals;
+  }
+  if (walk.completedTotals) {
+    return walk.completedTotals;
+  }
+  return {
+    bytes: walk.cycleBytes,
+    truncated: true,
+    unreadable: walk.unreadable,
   };
-  const walks = await walkTargetsBounded(targets, budget);
+}
+
+function aggregateAttributionEntries(walks: readonly TargetWalk[], topN: number): DiskUsageEntry[] {
   const byLabel = new Map<string, DiskUsageEntry>();
   const childrenByLabel = new Map<string, DiskUsageChild[]>();
   for (const walk of walks) {
+    const totals = unitTotalsForReport(walk);
     const existing = byLabel.get(walk.label);
     if (existing) {
-      existing.bytes += walk.bytes;
-      existing.truncated = existing.truncated || walk.bytesTruncated;
-      if (walk.unreadable) {
+      existing.bytes += totals.bytes;
+      existing.truncated = existing.truncated || totals.truncated;
+      if (totals.unreadable) {
         existing.unreadable = true;
       }
     } else {
       byLabel.set(walk.label, {
         label: walk.label,
         path: walk.firstPath,
-        bytes: walk.bytes,
-        truncated: walk.bytesTruncated,
-        ...(walk.unreadable ? { unreadable: true } : {}),
+        bytes: totals.bytes,
+        truncated: totals.truncated,
+        ...(totals.unreadable ? { unreadable: true } : {}),
       });
     }
-    if (walk.childName && (walk.bytes > 0 || walk.bytesTruncated)) {
+    if (walk.childName && (totals.bytes > 0 || totals.truncated)) {
       const list = childrenByLabel.get(walk.label) ?? [];
-      list.push({ name: walk.childName, bytes: walk.bytes, truncated: walk.bytesTruncated });
+      list.push({ name: walk.childName, bytes: totals.bytes, truncated: totals.truncated });
       childrenByLabel.set(walk.label, list);
     }
   }
@@ -885,7 +1100,186 @@ export async function measureDiskAttribution(opts?: {
     entries.push(entry);
   }
   entries.sort((a, b) => b.bytes - a.bytes);
-  return foldAttributionTail(entries, opts?.topN ?? ATTRIBUTION_TOP_N);
+  return foldAttributionTail(entries, topN);
+}
+
+export interface MeasureDiskAttributionOptions {
+  stateDir?: string;
+  playerOneHome?: string | null;
+  targets?: DiskAttributionTarget[];
+  entryBudget?: number;
+  timeBudgetMs?: number;
+  maxPending?: number;
+  topN?: number;
+  nowMs?: number;
+  racyWindowMs?: number;
+  reverifyIntervalMs?: number;
+  maxReverifyDirsPerPass?: number;
+  maxCachedDirs?: number;
+}
+
+export interface DiskAttributionSampler {
+  /** Run one bounded pass, resuming any unfinished walk and skipping unchanged dirs. */
+  sample: (opts?: MeasureDiskAttributionOptions) => Promise<DiskUsageEntry[]>;
+  /** True when at least one walk unit paused mid-cycle on a budget/deadline. */
+  hasInProgressCycle: () => boolean;
+  /** Drop all retained cursors and folder caches. */
+  reset: () => void;
+}
+
+/**
+ * Stateful, incremental disk-attribution sampler.
+ *
+ * Each call stays within the entry and time budgets, interleaving categories
+ * round-robin. When a large tree (such as 337k workspace files) outruns one
+ * pass, the remaining cursor stays alive so the next pass finishes the cycle
+ * instead of restarting at zero and staying permanently truncated. Once a
+ * cycle completes, unchanged directories reuse their cached direct byte totals
+ * on future refreshes (validated by `(ino, mtimeMs, ctimeMs)` per directory),
+ * with a small rolling reverify budget for in-place file growth.
+ */
+export function createDiskAttributionSampler(defaultOpts?: MeasureDiskAttributionOptions): DiskAttributionSampler {
+  const unitsByKey = new Map<string, TargetWalk>();
+  let cachedDirsCount = 0;
+
+  const sample = async (callOpts?: MeasureDiskAttributionOptions): Promise<DiskUsageEntry[]> => {
+    const opts = { ...defaultOpts, ...callOpts };
+    const stateDir = opts.stateDir ?? resolveStateDir();
+    const targets =
+      opts.targets ??
+      (await resolveDefaultAttributionTargets(
+        stateDir,
+        opts.playerOneHome === undefined ? defaultAttributionHome() : opts.playerOneHome,
+      ));
+
+    // Build per-label groups first, then interleave them so no category is starved.
+    const groups: TargetWalk[][] = [];
+    const liveKeys = new Set<string>();
+    for (const target of targets) {
+      const group: TargetWalk[] = [];
+      for (const unit of await resolveWalkUnits(target)) {
+        const unitKey = `${target.label}\0${unit.childName ?? ""}\0${unit.paths.join("\0")}`;
+        liveKeys.add(unitKey);
+        let walk = unitsByKey.get(unitKey);
+        if (!walk) {
+          walk = {
+            unitKey,
+            label: target.label,
+            ...(unit.childName ? { childName: unit.childName } : {}),
+            firstPath: unit.paths[0] ?? "",
+            rootPaths: [...unit.paths],
+            stack: [],
+            pendingFiles: null,
+            cycleBytes: 0,
+            overflowed: false,
+            unreadable: false,
+            inCycle: false,
+            visitedDirs: new Set(),
+            dirs: new Map(),
+            completedTotals: null,
+          };
+          unitsByKey.set(unitKey, walk);
+        } else {
+          walk.firstPath = unit.paths[0] ?? "";
+          walk.rootPaths = [...unit.paths];
+        }
+        group.push(walk);
+      }
+      if (group.length > 0) {
+        groups.push(group);
+      }
+    }
+
+    // Prune units whose target disappeared so vanished directories drop immediately.
+    for (const [key, walk] of unitsByKey) {
+      if (!liveKeys.has(key)) {
+        cachedDirsCount = Math.max(0, cachedDirsCount - walk.dirs.size);
+        unitsByKey.delete(key);
+      }
+    }
+
+    const walks: TargetWalk[] = [];
+    for (let index = 0; groups.some((group) => index < group.length); index += 1) {
+      for (const group of groups) {
+        const walk = group[index];
+        if (walk) {
+          walks.push(walk);
+        }
+      }
+    }
+
+    const anyResuming = walks.some((walk) => walk.inCycle);
+    for (const walk of walks) {
+      if (!anyResuming || (!walk.inCycle && walk.completedTotals === null)) {
+        startNewUnitCycle(walk);
+      }
+    }
+
+    const nowMs = opts.nowMs ?? Date.now();
+    const budget: WalkBudget = {
+      entries: opts.entryBudget ?? DEFAULT_ATTRIBUTION_ENTRY_BUDGET,
+      deadlineMs: Date.now() + (opts.timeBudgetMs ?? DEFAULT_ATTRIBUTION_TIME_BUDGET_MS),
+      pending: walks.reduce((sum, walk) => sum + walkPendingCount(walk), 0),
+      maxPending: opts.maxPending ?? ATTRIBUTION_MAX_PENDING,
+      reverifyRemaining: opts.maxReverifyDirsPerPass ?? ATTRIBUTION_MAX_REVERIFY_PER_PASS,
+      nowMs,
+      racyWindowMs: opts.racyWindowMs ?? ATTRIBUTION_RACY_WINDOW_MS,
+      reverifyIntervalMs: opts.reverifyIntervalMs ?? ATTRIBUTION_REVERIFY_INTERVAL_MS,
+      cachedDirsCount,
+      maxCachedDirs: opts.maxCachedDirs ?? ATTRIBUTION_MAX_CACHED_DIRS,
+    };
+
+    let active = walks.filter((walk) => walk.inCycle && unitHasWork(walk));
+    while (active.length > 0 && budget.entries > 0 && Date.now() <= budget.deadlineMs) {
+      for (const walk of active) {
+        for (let step = 0; step < ATTRIBUTION_ROUND_CHUNK && unitHasWork(walk); step += 1) {
+          if (budget.entries <= 0 || Date.now() > budget.deadlineMs) {
+            break;
+          }
+          budget.entries -= 1;
+          await stepWalk(walk, budget);
+        }
+        if (walk.inCycle && !unitHasWork(walk)) {
+          finalizeUnitCycle(walk, budget);
+        }
+      }
+      active = active.filter((walk) => walk.inCycle && unitHasWork(walk));
+    }
+
+    for (const walk of walks) {
+      if (walk.inCycle && !unitHasWork(walk)) {
+        finalizeUnitCycle(walk, budget);
+      }
+    }
+    cachedDirsCount = budget.cachedDirsCount;
+    return aggregateAttributionEntries(walks, opts.topN ?? ATTRIBUTION_TOP_N);
+  };
+
+  const hasInProgressCycle = (): boolean => {
+    for (const walk of unitsByKey.values()) {
+      if (walk.inCycle) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const reset = (): void => {
+    unitsByKey.clear();
+    cachedDirsCount = 0;
+  };
+
+  return { sample, hasInProgressCycle, reset };
+}
+
+export async function measureDiskAttribution(opts?: MeasureDiskAttributionOptions): Promise<DiskUsageEntry[]> {
+  const sampler = createDiskAttributionSampler(opts);
+  try {
+    return await sampler.sample(opts);
+  } finally {
+    // Drop queues/caches eagerly for one-shot callers.
+    sampler.reset();
+  }
 }
 
 /**
