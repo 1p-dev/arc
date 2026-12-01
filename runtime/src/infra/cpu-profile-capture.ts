@@ -125,11 +125,32 @@ function ensurePrivateDir(dir: string): void {
   }
 }
 
+/** The per-capture file names, which retention rotates. */
+const ROTATING_PREFIXES = ["cpu-profile-", "steady-blocks-"] as const;
+
+/** A temporary file older than this was left by a crash mid-write; prune removes it. */
+const STALE_TEMPORARY_MS = 10 * 60_000;
+
 function pruneOldest(dir: string, keep: number): void {
+  try {
+    const now = Date.now();
+    for (const name of fs.readdirSync(dir)) {
+      if (name.startsWith(".") && name.endsWith(".tmp")) {
+        const at = fs.lstatSync(path.join(dir, name)).mtimeMs;
+        if (now - at > STALE_TEMPORARY_MS) {
+          fs.rmSync(path.join(dir, name), { force: true });
+        }
+      }
+    }
+  } catch {
+    // best effort, as below
+  }
   try {
     const files = fs
       .readdirSync(dir)
-      .filter((name) => name.endsWith(".cpuprofile") || name.endsWith(".txt"))
+      // Only the per-capture files rotate; a fixed-name file (the steady profiler's block context) is replaced in
+      // place and never counts against the reports it would otherwise evict.
+      .filter((name) => ROTATING_PREFIXES.some((prefix) => name.startsWith(prefix)))
       .map((name) => ({ name, at: fs.lstatSync(path.join(dir, name)).mtimeMs }))
       .toSorted((a, b) => b.at - a.at);
     for (const file of files.slice(keep)) {
@@ -162,6 +183,38 @@ export function writePrivateDiagnosticFile(basename: string, content: string): s
   }
   fs.closeSync(fd);
   pruneOldest(dir, CPU_PROFILE_KEEP_FILES);
+  return target;
+}
+
+/**
+ * Replace one fixed-name file in the private directory, private from its first
+ * byte: written to a fresh `0600` temporary file (`wx`), then renamed over the
+ * target. A rename replaces whatever sits at the target, a planted symlink
+ * included, and never writes through it. Returns the path.
+ */
+export function replacePrivateDiagnosticFile(basename: string, content: string): string {
+  if (basename !== path.basename(basename) || basename.startsWith(".")) {
+    throw new Error(`not a plain file name: ${basename}`);
+  }
+  const dir = resolveCpuProfilesDir();
+  ensurePrivateDir(dir);
+  const target = path.join(dir, basename);
+  const temporary = path.join(dir, `.${basename}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`);
+  const fd = fs.openSync(temporary, "wx", 0o600);
+  try {
+    fs.writeSync(fd, content);
+    fs.closeSync(fd);
+    fs.renameSync(temporary, target);
+    pruneOldest(dir, CPU_PROFILE_KEEP_FILES);
+  } catch (error) {
+    try {
+      fs.closeSync(fd);
+    } catch {
+      // already closed
+    }
+    fs.rmSync(temporary, { force: true });
+    throw error;
+  }
   return target;
 }
 

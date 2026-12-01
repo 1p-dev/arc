@@ -11,6 +11,7 @@ import {
   setCpuProfilesDirForTests,
   startCpuProfileCapture,
   stopCpuProfileCapture,
+  replacePrivateDiagnosticFile,
   writePrivateDiagnosticFile,
   type EndedCapture,
 } from "./cpu-profile-capture.js";
@@ -153,6 +154,36 @@ describe("the private sink", () => {
     fs.symlinkSync(outside, path.join(dir, "planted.txt"));
     expect(() => writePrivateDiagnosticFile("planted.txt", "secret")).toThrow();
     expect(fs.existsSync(outside)).toBe(false);
+  });
+
+  it("replaces a fixed-name file privately, and replaces a planted symlink rather than writing through it", () => {
+    const first = replacePrivateDiagnosticFile("context.txt", "one");
+    expect(mode(first)).toBe(0o600);
+    expect(replacePrivateDiagnosticFile("context.txt", "two")).toBe(first);
+    expect(fs.readFileSync(first, "utf8")).toBe("two");
+    const outside = path.join(root, "outside.txt");
+    fs.writeFileSync(outside, "untouched");
+    fs.rmSync(first);
+    fs.symlinkSync(outside, first);
+    replacePrivateDiagnosticFile("context.txt", "three");
+    expect(fs.readFileSync(outside, "utf8")).toBe("untouched");
+    expect(fs.lstatSync(first).isSymbolicLink()).toBe(false);
+    expect(mode(first)).toBe(0o600);
+    expect(fs.readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("removes a temporary file a crash left behind, once it is stale", () => {
+    writePrivateDiagnosticFile("first.txt", "x");
+    const stale = path.join(dir, ".context.txt.1.abcd.tmp");
+    const fresh = path.join(dir, ".context.txt.2.efgh.tmp");
+    fs.writeFileSync(stale, "half");
+    fs.writeFileSync(fresh, "half");
+    const old = new Date(Date.now() - 60 * 60_000);
+    fs.utimesSync(stale, old, old);
+    replacePrivateDiagnosticFile("context.txt", "whole");
+    expect(fs.existsSync(stale)).toBe(false);
+    // One still being written by a live writer is left alone.
+    expect(fs.existsSync(fresh)).toBe(true);
   });
 
   it("refuses a name that is not a plain file name", () => {
