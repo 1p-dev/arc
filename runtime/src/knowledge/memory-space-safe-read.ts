@@ -30,9 +30,18 @@
 
 import { closeSync, lstatSync, type Stats } from "node:fs";
 import { lstat } from "node:fs/promises";
+import { resolve } from "node:path";
 import { MEMORY_SPACE_READ_MAX_BYTES, readOpenedAsync, readOpenedSync } from "./memory-space-bounded-read.js";
 import { descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
 import { openFileAsync, openFileSync, type OpenedEntry, type OpenedEntrySync } from "./memory-space-open-step.js";
+import {
+  deleteCachedSafeFileText,
+  getCachedSafeFileText,
+  matchesFileStamp,
+  MAX_CACHED_SAFE_FILE_BYTES,
+  memorySpacePendingCacheCounters,
+  setCachedSafeFileText,
+} from "./memory-space-pending-cache.js";
 import { openSafeExistingAsync, openSafeExistingSync } from "./memory-space-safe-open.js";
 import { isMissingPathError, resolveSafeExistingPath, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 
@@ -262,8 +271,50 @@ export async function readSafeExistingFileAsync(
   unreadableCode: string,
   maxBytes = MEMORY_SPACE_READ_MAX_BYTES,
 ): Promise<string | null> {
-  const bytes = await readSafeExistingFileBytesAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, maxBytes);
-  return bytes?.toString("utf8") ?? null;
+  if (!descriptorWalkAvailable()) {
+    const bytes = await readSafeExistingFileBytesAsync(
+      boundaryRoot,
+      candidatePath,
+      unsafeCode,
+      unreadableCode,
+      maxBytes,
+    );
+    return bytes?.toString("utf8") ?? null;
+  }
+  const cacheKey = `${resolve(boundaryRoot)}\0${resolve(candidatePath)}`;
+  try {
+    const result = await withSafeExistingFileAsync(
+      boundaryRoot,
+      candidatePath,
+      unsafeCode,
+      unreadableCode,
+      async (opened) => {
+        if (opened.stats.size <= maxBytes) {
+          const cached = getCachedSafeFileText(cacheKey);
+          if (cached && matchesFileStamp(cached, opened.stats)) {
+            memorySpacePendingCacheCounters.safeFileCacheHits += 1;
+            return cached.text;
+          }
+        }
+        memorySpacePendingCacheCounters.safeFileReads += 1;
+        const bytes = await readOpenedAsync(opened, unreadableCode, maxBytes);
+        const text = bytes.toString("utf8");
+        if (bytes.byteLength <= MAX_CACHED_SAFE_FILE_BYTES) {
+          setCachedSafeFileText(cacheKey, opened.stats, Date.now(), text);
+        } else {
+          deleteCachedSafeFileText(cacheKey);
+        }
+        return text;
+      },
+    );
+    if (result === null) {
+      deleteCachedSafeFileText(cacheKey);
+    }
+    return result;
+  } catch (error) {
+    deleteCachedSafeFileText(cacheKey);
+    throw error;
+  }
 }
 
 /** `readSafeExistingFileAsync` through the synchronous calls. */

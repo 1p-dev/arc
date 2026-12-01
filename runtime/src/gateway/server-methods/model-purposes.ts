@@ -1,5 +1,6 @@
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
 import { autoHasRoutableChoice } from "../../agents/auto-model/available.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import {
@@ -1094,7 +1095,12 @@ function autoAnswer(deps: ModelPurposesDeps): Pick<ModelPurposesPayload, "auto">
 export const modelPurposesHandlers: GatewayRequestHandlers = {
   "models.purposes": ({ respond }) => {
     try {
-      respond(true, modelPurposesPayload());
+      // Synchronous, and it asks the accounts store per purpose, provider and kind: one store for the whole answer
+      // (whole-scan audit, row 14).
+      respond(
+        true,
+        withAuthProfileStoreReadScope(() => modelPurposesPayload()),
+      );
     } catch (error) {
       respond(false, undefined, {
         code: "models_purposes_error",

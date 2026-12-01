@@ -602,6 +602,11 @@ function handle(message) {
         send({ id, error: { code: -32602, message: "Invalid params" } });
         return;
       }
+      if (params.modeId === "slow") {
+        // A control that takes its time, so a test can act while it is in flight.
+        setTimeout(() => send({ id, result: {} }), 800);
+        return;
+      }
       send({ id, result: {} });
       return;
     case "session/set_config_option": {

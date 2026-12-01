@@ -409,4 +409,35 @@ describe("accountKindServed: the provider's account kind, the same answer as isS
     expect(billingPhraseServingKind("custom-aws", "chat")).toBe("pay_per_use");
     expect(billingPhraseServingKind("custom-gcp", "chat")).toBe("pay_per_use");
   });
+
+  // T-01ba3cb8b672: the chat's model chip says "Pay per use" from this phrase (models.get), so it follows the
+  // ACCOUNT's billing, never the provider type: an operator's Free or Flat rate on a connection, or a catalogue
+  // provider's account marked on a plan, reads as not billing.
+  it("follows the account's own billing setting, not the provider type", () => {
+    const writeWith = (extra: Record<string, unknown>, profiles: Record<string, unknown>) => {
+      storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "model-billing-"));
+      const storePath = path.join(storeDir, "auth-profiles.json");
+      fs.writeFileSync(storePath, JSON.stringify({ version: 1, profiles, ...extra }));
+      vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
+    };
+    const router = { "my-router:default": API_KEY("my-router") };
+    const set = (mode: string) => ({
+      ownerBilling: { "my-router:default": { default: { mode, by: "operator", at: "2026-12-01T00:00:00.000Z" } } },
+    });
+
+    writeWith({}, router);
+    expect(billingPhraseServingKind("my-router", "chat")).toBe("pay_per_use");
+    writeWith(set("free"), router);
+    expect(billingPhraseServingKind("my-router", "chat")).toBe("free");
+    writeWith(set("flat_rate"), router);
+    expect(["in_your_plan", "included"]).toContain(billingPhraseServingKind("my-router", "chat"));
+    writeWith(set("pay_per_use"), router);
+    expect(billingPhraseServingKind("my-router", "chat")).toBe("pay_per_use");
+
+    // A catalogue provider with the "on a plan" switch: the account's own mark decides.
+    writeWith({}, { [`${SWITCH()}:flat`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(true) } });
+    expect(billingPhraseServingKind(SWITCH(), "chat")).toBe("in_your_plan");
+    writeWith({}, { [`${SWITCH()}:metered`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(false) } });
+    expect(billingPhraseServingKind(SWITCH(), "chat")).toBe("pay_per_use");
+  });
 });

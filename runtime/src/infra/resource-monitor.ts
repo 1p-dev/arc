@@ -32,20 +32,22 @@ import {
   type DiskTestOverrideStatus,
 } from "./resource-disk-test-override.js";
 import {
+  createDiskAttributionSampler,
   DEFAULT_DISK_THRESHOLDS,
   DiskPressureTracker,
   DiskSafeguardTracker,
-  measureDiskAttribution,
   pruneNpxInstallTrees,
   resolveDefaultDiskTargets,
   runDiskSelfHelp,
   sampleDiskMounts,
   worstDiskFraction,
+  type DiskAttributionSampler,
   type DiskSelfHelpResult,
   type DiskSafeguardStatus,
   type DiskSafeguardUpdate,
   type DiskSnapshot,
   type DiskUsageEntry,
+  type measureDiskAttribution,
   type StatfsFn,
 } from "./resource-disk.js";
 import {
@@ -356,9 +358,13 @@ const DISK_SELF_HELP_MIN_INTERVAL_MS = 10 * 60 * 1000;
 /** Attribution is a bounded directory walk: cache it, refresh on a TTL. */
 const DISK_ATTRIBUTION_TTL_MS = 10 * 60 * 1000;
 /** Healthy-disk refresh: the Resources page draws its storage breakdown from
- *  attribution at every state, so it is measured routinely — just on a slower
- *  clock than during a pressure episode, where growers move quickly. */
-const DISK_ATTRIBUTION_HEALTHY_TTL_MS = 30 * 60 * 1000;
+ *  attribution at every state, so it is measured routinely — on a slow clock
+ *  once a cycle completes, because the stateful sampler only re-reads folders
+ *  whose mtime moved. */
+const DISK_ATTRIBUTION_HEALTHY_TTL_MS = 2 * 60 * 60 * 1000;
+/** Continuation cadence while an initial or large-tree cycle is resuming its
+ *  saved cursor across bounded passes (until complete, then normal TTL applies). */
+const DISK_ATTRIBUTION_RESUME_DELAY_MS = 60 * 1000;
 
 /**
  * Whole-disk-sample deadline (statfs + self-help + re-measure + attribution).
@@ -713,7 +719,9 @@ export function startResourceMonitor(opts: {
   const statfsFn = opts.statfs ?? (process.env.VITEST ? null : undefined);
   const selfHelpFn = opts.diskSelfHelp ?? (process.env.VITEST ? null : runDiskSelfHelp);
   const npxPruneFn = opts.npxPrune ?? (process.env.VITEST ? null : pruneNpxInstallTrees);
-  const attributionFn = opts.diskAttribution ?? (process.env.VITEST ? null : measureDiskAttribution);
+  const attributionSampler: DiskAttributionSampler | null =
+    opts.diskAttribution === undefined && !process.env.VITEST ? createDiskAttributionSampler() : null;
+  const attributionFn = opts.diskAttribution ?? (attributionSampler ? () => attributionSampler.sample() : null);
 
   const markerPath = opts.markerPath ?? path.join(resolveStateDir(), "resource-monitor", PRESSURE_MARKER_FILENAME);
 
@@ -891,11 +899,12 @@ export function startResourceMonitor(opts: {
       const underPressure =
         (fraction !== null && levelForFraction(fraction, resolved.disk.thresholds) !== "ok") ||
         diskTracker.current !== "ok";
-      if (
-        attributionFn !== null &&
-        (attribution === undefined ||
-          atMs - (attributionAtMs ?? 0) >= (underPressure ? DISK_ATTRIBUTION_TTL_MS : DISK_ATTRIBUTION_HEALTHY_TTL_MS))
-      ) {
+      const attributionTtlMs = attributionSampler?.hasInProgressCycle()
+        ? DISK_ATTRIBUTION_RESUME_DELAY_MS
+        : underPressure
+          ? DISK_ATTRIBUTION_TTL_MS
+          : DISK_ATTRIBUTION_HEALTHY_TTL_MS;
+      if (attributionFn !== null && (attribution === undefined || atMs - (attributionAtMs ?? 0) >= attributionTtlMs)) {
         attribution = await attributionFn();
         if (token !== diskSampleToken) {
           return null;
@@ -1443,6 +1452,7 @@ export function startResourceMonitor(opts: {
     if (sharedState.requestDiskRefresh === refreshDisk) {
       sharedState.requestDiskRefresh = null;
     }
+    attributionSampler?.reset();
   };
 
   if (resolved.enabled) {
@@ -1486,6 +1496,7 @@ export function startResourceMonitor(opts: {
         diskTracker = new DiskPressureTracker(next.disk.thresholds);
         lastDisk = null;
         tickCount = 0;
+        attributionSampler?.reset();
       }
       if (!next.enabled) {
         runGeneration += 1;

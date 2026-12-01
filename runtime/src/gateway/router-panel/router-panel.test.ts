@@ -317,6 +317,8 @@ describe("routers.panel.* RPCs & scopes", () => {
     expect(statusWithoutOrigin.managementKeyLinked).toBe(true);
     expect(statusWithoutOrigin.ready).toBe(false);
     expect(statusWithoutOrigin.reason).toBe("router_origin_not_configured");
+    // Frank, 1 Dec: what the operator reads names what they get, never an env var or setup step.
+    expect(statusWithoutOrigin.reasonDetail).not.toMatch(/PLAYER_ONE_|isolated origin/);
 
     // Sign-in fails closed when PLAYER_ONE_ROUTER_URL is unset.
     const signinNoOrigin = await call("routers.panel.signin", { instanceId: "cliproxy" });

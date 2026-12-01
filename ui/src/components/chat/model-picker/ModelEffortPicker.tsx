@@ -284,6 +284,19 @@ const PickerTrigger = forwardRef<
           </span>
         </>
       )}
+      {/* A model that bills for each use says so, fallback or not (T-01ba3cb8b672): no per-use turn is silent. */}
+      {state.servedBilling && !state.needsSelection && (
+        <>
+          <span
+            aria-hidden
+            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+          />
+          <span className="sr-only">, </span>
+          <span data-composer-model-billing className={cn("shrink-0 font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}>
+            {state.servedBilling}
+          </span>
+        </>
+      )}
       {state.fast && (
         <>
           <Zap className={cn("h-4 w-4 shrink-0", WARN_TEXT)} aria-hidden />

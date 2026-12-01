@@ -2175,6 +2175,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         { sessionKey, stopReason, abortReason },
       ).runIds,
     cancelHarnessTurn: (sessionKey) => getAcpSessionManager().cancelTurnForStop(sessionKey),
+    endHarnessProcesses: (sessionKey) => getAcpSessionManager().endSessionProcesses(sessionKey, "halted"),
     quiet: async (sessionKey, haltedAtMs) => {
       // `cron` is replaced on a config reload; read it when the stop happens.
       if (haltCronList?.haltedAtMs !== haltedAtMs) {
