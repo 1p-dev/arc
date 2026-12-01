@@ -121,7 +121,10 @@ async function write(
 }
 
 /** The delivered input as the test reads it: its words and its data. */
-function inputOf(item: DeliverSessionInputParams): { text: string; data: Record<string, unknown> & { taskIds: string[] } } {
+function inputOf(item: DeliverSessionInputParams): {
+  text: string;
+  data: Record<string, unknown> & { taskIds: string[] };
+} {
   return item.input as unknown as { text: string; data: Record<string, unknown> & { taskIds: string[] } };
 }
 
@@ -514,7 +517,9 @@ describe("the check at a run's end", () => {
     await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 + 1 }, after.deps);
     expect(after.delivered).toHaveLength(1);
     expect(after.delivered[0]).toMatchObject({ sessionKey: LEAD, input: { data: { entryIds: [entryId] } } });
-    expect(readOpenWaitMarks(currentDb(), WORKER, [{ entryId, taskId: "T-1", project: "proj-build" }]).get(entryId)).toEqual({
+    expect(
+      readOpenWaitMarks(currentDb(), WORKER, [{ entryId, taskId: "T-1", project: "proj-build" }]).get(entryId),
+    ).toEqual({
       toldAt: T0,
       escalatedAt: T0 + 60_000,
     });
@@ -547,10 +552,12 @@ describe("journal.db version 8", () => {
     expect(stores.db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 8 });
     expect(stores.db.prepare("SELECT id, note FROM journal_entries").all()).toEqual([{ id: 7, note: "old" }]);
     inWriteTransaction(stores.db, (db) => markOpenWaitsTold(db, { sessionKey: WORKER, entryIds: [7], at: 5 }));
-    expect(readOpenWaitMarks(stores.db, WORKER, [{ entryId: 7, taskId: "T-7", project: "proj-build" }]).get(7)).toEqual({
-      toldAt: 5,
-      escalatedAt: null,
-    });
+    expect(readOpenWaitMarks(stores.db, WORKER, [{ entryId: 7, taskId: "T-7", project: "proj-build" }]).get(7)).toEqual(
+      {
+        toldAt: 5,
+        escalatedAt: null,
+      },
+    );
   });
 });
 

@@ -80,12 +80,14 @@ export function decideOpenWaitCheck(input: {
   const startedAt = input.runStartedAt;
   const escalate =
     input.hasManager && startedAt !== undefined
-      ? stale.filter((wait) => {
-          const mark = input.marks.get(wait.entryId);
-          // Told before this run began: the run was its chance to settle it. A tell that queued behind a run still
-          // going when it was given has not been read yet.
-          return mark !== undefined && mark.escalatedAt === null && mark.toldAt < startedAt;
-        }).slice(0, OPEN_WAIT_LIMIT)
+      ? stale
+          .filter((wait) => {
+            const mark = input.marks.get(wait.entryId);
+            // Told before this run began: the run was its chance to settle it. A tell that queued behind a run still
+            // going when it was given has not been read yet.
+            return mark !== undefined && mark.escalatedAt === null && mark.toldAt < startedAt;
+          })
+          .slice(0, OPEN_WAIT_LIMIT)
       : [];
   return { tell, escalate };
 }
