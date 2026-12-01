@@ -68,6 +68,7 @@ import { isCrossedContentPath } from "../../sharing/paths.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import { namesSecretBearingFile } from "../../workspaces/protected-names.js";
+import { listDiscoverableProviderSnapshots } from "../providers/discovery-cache.js";
 import {
   describePublicUrl,
   ensureStableBinding,
@@ -75,7 +76,7 @@ import {
   releasePublicAllocation,
 } from "./host-app/player-one-admin-binding.js";
 import { isHostAppProcessAlive } from "./host-app/process-alive.js";
-import { shouldAutostart } from "./host-app/reconciler.js";
+import { parseLoopbackRouterPort, shouldAutostart } from "./host-app/reconciler.js";
 import { resolveHostAppStatus } from "./host-app/status.js";
 import {
   appLogs,
@@ -1323,6 +1324,22 @@ export function getHostAppRuntime(id: string): HostAppRuntimeInfo {
   return appRuntime(id);
 }
 
+function discoverLoopbackRouterPorts(): Set<number> {
+  const ports = new Set<number>();
+  try {
+    for (const provider of listDiscoverableProviderSnapshots()) {
+      const port = parseLoopbackRouterPort(provider);
+      if (port !== null) {
+        ports.add(port);
+      }
+    }
+  } catch {
+    // Best-effort: unit tests or minimal setups without a providers store fall
+    // back to CLIProxyAPI binary detection.
+  }
+  return ports;
+}
+
 /**
  * Boot autostart: relaunch every permanent managed app that should come back
  * (see shouldAutostart). Idempotent -- launchApp no-ops an already-running app,
@@ -1332,10 +1349,31 @@ export function getHostAppRuntime(id: string): HostAppRuntimeInfo {
  * passing `skipIds` for mounts it already launched first).
  */
 export async function reconcileHostApps(opts?: HostAppReconcileOptions): Promise<{ launched: number; total: number }> {
+  return reconcileHostAppsInternal(opts, g().__hostSiteApi?.logger);
+}
+
+async function reconcileHostAppsInternal(
+  opts?: HostAppReconcileOptions,
+  logger?: { info?: (msg: string) => void; warn?: (msg: string) => void },
+): Promise<{ launched: number; total: number }> {
   const map = await loadMounts();
   const deps = supervisorDeps();
   const skip = opts?.skipIds ? new Set(opts.skipIds) : null;
-  const candidates = [...map.values()].filter((m) => shouldAutostart(m) && !skip?.has(m.id));
+  const loopbackRouterPorts = discoverLoopbackRouterPorts();
+  const autostartOpts = { resetFailedRouter: true, loopbackRouterPorts };
+  const candidates: SiteMount[] = [];
+  for (const m of map.values()) {
+    if (m.kind !== "app" || m.permanent !== true || m.app?.autostart !== true || skip?.has(m.id)) {
+      continue;
+    }
+    if (shouldAutostart(m, autostartOpts)) {
+      candidates.push(m);
+    } else {
+      const status = m.appState?.status ?? "unknown";
+      const reason = m.appState?.lastError ? `; lastError=${m.appState.lastError}` : "";
+      logger?.warn?.(`[host_site] autostart: skipped ${m.name ?? m.id} (${m.id}) because status=${status}${reason}`);
+    }
+  }
   // A full restore arrives paused: no app autostarts until Go live, which
   // calls this again (backup/restore-golive.ts).
   if (isRestoreHoldActive()) {
@@ -1345,6 +1383,16 @@ export async function reconcileHostApps(opts?: HostAppReconcileOptions): Promise
   const playerOneAdmin = createPlayerOneAdminClientFromEnv();
   for (const m of candidates) {
     try {
+      const live = appRuntime(m.id);
+      if (m.appState?.status === "failed" && !live.running && !live.awaitingRespawn) {
+        logger?.info?.(`[host_site] autostart: resetting failed router ${m.name ?? m.id} (${m.id}) on fresh boot`);
+        m.appState = {
+          status: "starting",
+          restartsInWindow: 0,
+          windowStartedAtMs: deps.now(),
+        };
+        await persistMounts(map);
+      }
       const r = await launchApp(m, deps);
       if (!("error" in r)) {
         launched++;
@@ -1353,9 +1401,7 @@ export async function reconcileHostApps(opts?: HostAppReconcileOptions): Promise
       // keeping what a person changed in the dashboard. Best-effort.
       await rebindAppUrlBestEffort(m, playerOneAdmin);
     } catch (err) {
-      g().__hostSiteApi?.logger?.warn?.(
-        `[hosting] autostart failed for ${m.id}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      logger?.warn?.(`[hosting] autostart failed for ${m.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   g().__hostAppAutostartDone = true;
@@ -1379,14 +1425,15 @@ export function startHostAppsAutostartOnce(logger?: {
   }
   symGlobal[HOST_APP_BOOT_RECONCILER_KEY] = true;
   gs.__hostAppReconcilerStarted = true;
-  void reconcileHostApps()
+  const activeLogger = logger ?? g().__hostSiteApi?.logger;
+  void reconcileHostAppsInternal(undefined, activeLogger)
     .then((r) => {
       if (r.total > 0) {
-        logger?.info?.(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
+        activeLogger?.info?.(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
       }
     })
     .catch((err) => {
-      logger?.warn?.(`[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`);
+      activeLogger?.warn?.(`[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`);
     });
   return true;
 }

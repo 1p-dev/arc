@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const gatewayServerLoaded = vi.fn();
 const reconcileHostApps = vi.fn(async () => ({ launched: 0, total: 0 }));
 const launchApp = vi.fn(async () => ({ pid: 9999 }));
-const gatewayStatusCommand = vi.fn(async () => undefined);
+const gatewayStatusCommand = vi.fn(async (..._args: unknown[]) => undefined);
 
 vi.mock("../../gateway/server.js", () => {
   gatewayServerLoaded();

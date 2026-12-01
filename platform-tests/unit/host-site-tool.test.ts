@@ -482,4 +482,93 @@ describe("hosting tool actions", () => {
 
     expect(sup.launchApp).toHaveBeenCalledTimes(1);
   });
+
+  it("resets a failed loopback router on fresh boot in core reconcileHostApps while skipping and logging failed customer apps", async () => {
+    const seed = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const stateDir = path.join(os.tmpdir(), `host-site-router-reset-${seed}`);
+    wsDir = path.join(os.tmpdir(), `host-site-ws-router-reset-${seed}`);
+    await fs.mkdir(stateDir, { recursive: true });
+    await fs.mkdir(wsDir, { recursive: true });
+    const warn = vi.fn();
+    const info = vi.fn();
+    initHostSite(stateDir, { logger: { info, warn } });
+
+    const registryPath = path.join(stateDir, "site-mounts.json");
+    await fs.writeFile(
+      registryPath,
+      JSON.stringify(
+        {
+          "router-failed": {
+            id: "router-failed",
+            workspaceId: "ws1",
+            dirPath: "",
+            name: "cliproxyapi-local",
+            createdAt: 1_700_000_000_000,
+            kind: "app",
+            permanent: true,
+            app: {
+              argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
+              autostart: true,
+              respawn: { maxRetries: 5, windowMs: 600_000 },
+            },
+            appState: { status: "failed", restartsInWindow: 5, lastError: "gave up after 6 rapid crashes" },
+          },
+          "router-stopped": {
+            id: "router-stopped",
+            workspaceId: "ws1",
+            dirPath: "",
+            name: "cliproxyapi-stopped",
+            createdAt: 1_700_000_000_000,
+            kind: "app",
+            permanent: true,
+            app: {
+              argv: ["/opt/bin/cli-proxy-api", "-config", "other.yaml"],
+              autostart: true,
+              respawn: { maxRetries: 5, windowMs: 600_000 },
+            },
+            appState: { status: "stopped" },
+          },
+          "customer-failed": {
+            id: "customer-failed",
+            workspaceId: "ws1",
+            dirPath: "",
+            name: "customer-svc",
+            createdAt: 1_700_000_000_000,
+            kind: "app",
+            permanent: true,
+            app: {
+              argv: ["node", "customer.js"],
+              port: 5173,
+              autostart: true,
+              respawn: { maxRetries: 5, windowMs: 600_000 },
+            },
+            appState: { status: "failed", restartsInWindow: 5, lastError: "crash loop" },
+          },
+        },
+        null,
+        2,
+      ) + "\n",
+      "utf-8",
+    );
+
+    sup.appRuntime.mockReturnValue({ running: false, awaitingRespawn: false, pid: undefined });
+    sup.launchApp.mockClear();
+
+    const result = await reconcileHostApps();
+    expect(result).toEqual({ launched: 1, total: 1 });
+    expect(sup.launchApp).toHaveBeenCalledTimes(1);
+    expect(sup.launchApp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "router-failed",
+        appState: expect.objectContaining({ status: "starting", restartsInWindow: 0 }),
+      }),
+      expect.anything(),
+    );
+    expect(
+      warn.mock.calls.some(([msg]) => String(msg).includes("skipped") && String(msg).includes("customer-failed")),
+    ).toBe(true);
+    expect(
+      warn.mock.calls.some(([msg]) => String(msg).includes("skipped") && String(msg).includes("router-stopped")),
+    ).toBe(true);
+  });
 });
