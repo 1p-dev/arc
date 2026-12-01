@@ -193,6 +193,80 @@ describe("onboard.status: a router's address", () => {
     }
   });
 
+  it("marks a 0-model carried account disabledInRouter when switched off, or notServing when still active", () => {
+    const authFile = path.join(resolvePlayerOneCanonicalAuthDir(), "auth-profiles.json");
+    const store = JSON.parse(fs.readFileSync(authFile, "utf-8")) as { profiles: Record<string, unknown> };
+    const derived = (prefix: string, ref: string) => ({
+      type: "api_key",
+      provider: "cliproxy",
+      key: ROUTER_KEY,
+      metadata: { routerDerivedFrom: ROUTER_PROFILE, routerPrefix: prefix, routerRef: ref },
+    });
+    store.profiles["cliproxy:a1"] = derived("a1", "8640a1b2c3d4e5f6");
+    store.profiles["cliproxy:a2"] = derived("a2", "ca70a1b2c3d4e5f6");
+    fs.writeFileSync(authFile, JSON.stringify(store), "utf-8");
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true },
+      "seed",
+    );
+    setRouterManagementView("cliproxy", {
+      observedAt: 1,
+      accounts: [
+        {
+          ref: "8640a1b2c3d4e5f6",
+          type: "claude",
+          signIn: true,
+          label: "label-a1",
+          plan: "max",
+          disabled: true,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [],
+        },
+        {
+          ref: "ca70a1b2c3d4e5f6",
+          type: "antigravity",
+          signIn: true,
+          label: "label-a2",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [],
+        },
+      ],
+    } as never);
+    try {
+      const a1 = rowOf("cliproxy:a1")?.routerAccount;
+      expect(a1).toMatchObject({
+        prefix: "a1",
+        ref: "8640a1b2c3d4e5f6",
+        type: "claude",
+        label: "label-a1",
+        plan: "max",
+        disabledInRouter: true,
+        from: ROUTER_PROFILE,
+      });
+      expect(a1).not.toHaveProperty("notServing");
+
+      const a2 = rowOf("cliproxy:a2")?.routerAccount;
+      expect(a2).toMatchObject({
+        prefix: "a2",
+        ref: "ca70a1b2c3d4e5f6",
+        type: "antigravity",
+        label: "label-a2",
+        notServing: true,
+        from: ROUTER_PROFILE,
+      });
+      expect(a2).not.toHaveProperty("disabledInRouter");
+    } finally {
+      clearRouterManagementViews();
+    }
+  });
+
   it("says nothing about the address while the providers store has no router row", () => {
     expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("needsAddress");
     expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("baseUrl");
