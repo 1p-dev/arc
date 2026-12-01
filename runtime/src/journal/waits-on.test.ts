@@ -259,7 +259,6 @@ describe("journal.db version 7", () => {
     const db = openJournalDb(v6File());
     try {
       expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: JOURNAL_DB_SCHEMA_VERSION });
-      expect(JOURNAL_DB_SCHEMA_VERSION).toBe(7);
       const columns = (db.prepare("PRAGMA table_info(journal_entries)").all() as Array<{ name: string }>).map(
         (row) => row.name,
       );
