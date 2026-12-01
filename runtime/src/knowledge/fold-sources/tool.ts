@@ -103,7 +103,7 @@ export function createFoldSourcesTool(
         credential_ref: {
           ...NativeVaultRefSchema,
           description:
-            "Optional permanent native VaultRef: a key the operator typed for this source in a form card's secret field in the last half hour, or one a source or memory account already sends to endpoint_url. Raw strings and legacy vault: tokens are invalid.",
+            "Permanent native VaultRef for another server's Fold (see description for accepted keys; raw strings are rejected).",
         },
         link_to_project: {
           type: "boolean",
