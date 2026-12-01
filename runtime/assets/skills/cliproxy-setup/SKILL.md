@@ -16,7 +16,7 @@ disable-model-invocation: true
 
 ## Remote or local
 
-A router the operator already runs elsewhere needs only steps 6 to 10, with its address and a client key the operator captures on the connect card. Everything below installs one locally.
+A router the operator already runs elsewhere needs its address and its management key in the Vault (the operator's own capture on a secret field, or an item already there). Then `providers connect_router` with `baseUrl` and `managementKey`: Arc makes a new client key, adds it to the router and connects it, so nobody types or sees the client key. It asks to confirm once, naming the management key and the router's host. Then steps 7 to 10. Everything below installs one locally.
 
 ## 1. Where the gateway runs
 

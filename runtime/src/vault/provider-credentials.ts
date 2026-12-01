@@ -1,4 +1,5 @@
 import { oauthVaultSourceId } from "./oauth-credentials.js";
+import { ROUTER_MINTED_SOURCE_TYPE } from "./provenance.js";
 import {
   type KeyLinkConfirmFacts,
   linkConfirmed,
@@ -98,6 +99,11 @@ function providerIntegrationContext(provider: string, projectId?: string): Vault
 
 export function providerVaultSourceId(provider: string, label: string): string {
   return `${PROVIDER_CONNECT_SOURCE}:${provider.trim().toLowerCase()}:${label.trim().toLowerCase()}`;
+}
+
+/** The stable source id of the router client key the gateway made for `<provider>:<label>` (`router-minted`). */
+export function routerMintedVaultSourceId(provider: string, label: string): string {
+  return `${ROUTER_MINTED_SOURCE_TYPE}:${provider.trim().toLowerCase()}:${label.trim().toLowerCase()}`;
 }
 
 export interface StoredProviderVaultCredential {
@@ -440,6 +446,8 @@ export async function deleteProviderVaultCredentials(
   for (const labelValue of input.labels) {
     const label = labelValue.trim().toLowerCase() || "default";
     sourceIds.add(providerVaultSourceId(provider, label));
+    // A key the gateway made for this router account has no other use: it goes with the account.
+    sourceIds.add(routerMintedVaultSourceId(provider, label));
     accountAliases.add(`${provider}:${label}`);
   }
   for (const profileId of input.profileIds ?? []) {
@@ -545,6 +553,81 @@ export async function storeProviderVaultCredential(
     item,
     created: !existing,
   };
+}
+
+/** Whether Arc already made a client key for `<provider>:<label>` (`router-minted`). */
+export async function routerMintedClientKeyExists(
+  provider: string,
+  label: string,
+  dependencies: { service?: VaultService; context?: VaultAuthorizationContext } = {},
+): Promise<boolean> {
+  const service = dependencies.service ?? (await getVaultService());
+  const context = dependencies.context ?? operatorContext();
+  return Boolean(await service.findImportedItem(context, routerMintedVaultSourceId(provider, normalizeLabel(label))));
+}
+
+/**
+ * Store a router client key the gateway made itself (`providers` action=connect_router, T-ed83194ae649) as a new item
+ * bound to one provider and one endpoint (`router-minted`, `boundEndpoint`). It is granted to the provider integration
+ * alone: no agent and no project holds use of it, so nothing but that connection ever sends it, and the destination rule
+ * sends it nowhere but `boundEndpoint` (`provider-credential-destination.ts`). The item belongs to `projectId`, the
+ * project of the chat that asked. An item already made for this account is refused: one key per account.
+ */
+export async function storeRouterMintedClientKey(
+  input: { provider: string; label: string; value: string; boundEndpoint: string; projectId?: string },
+  dependencies: { service?: VaultService; context?: VaultAuthorizationContext } = {},
+): Promise<StoredProviderVaultCredential> {
+  const provider = input.provider.trim().toLowerCase();
+  const label = normalizeLabel(input.label);
+  const value = input.value.trim();
+  const boundEndpoint = input.boundEndpoint.trim();
+  if (!provider || !value || !boundEndpoint) {
+    throw new Error("a router client key needs a provider, a value and the endpoint it is bound to");
+  }
+  const sourceId = routerMintedVaultSourceId(provider, label);
+  const service = dependencies.service ?? (await getVaultService());
+  const context = dependencies.context ?? operatorContext(input.projectId);
+  if (await service.findImportedItem(context, sourceId)) {
+    throw new ProviderVaultCredentialInputError(
+      `Arc already made a client key for ${provider}:${label}; disconnect that account first to make a new one`,
+    );
+  }
+  const material = Buffer.from(value, "utf8");
+  let item: VaultStoredItem;
+  try {
+    item = await service.createItem(context, {
+      metadata: {
+        kind: "api-key",
+        title: `${provider} client key${label === "default" ? "" : ` (${label})`}, made by Arc`,
+        description: `A client key Arc made for the ${provider} router at ${boundEndpoint} and added to it with the router's management key. It goes to that address alone.`,
+        tags: [PROVIDER_TAG, "provider", provider, "router-minted"],
+        aliases: [`${provider}:${label}`, `${provider} client key`],
+        provenance: {
+          sourceType: ROUTER_MINTED_SOURCE_TYPE,
+          sourceId,
+          sourceName: `${provider}:${label}`,
+          provider,
+          accountHint: label,
+          boundEndpoint,
+          consumers: [`provider:${provider}`],
+          importedAt: Date.now(),
+        },
+      },
+      material,
+      // No project grant: only the provider integration below may use it.
+      initialAccess: "none",
+    });
+  } finally {
+    material.fill(0);
+  }
+  try {
+    await ensureProviderIntegrationGrant({ service, context, itemId: item.id, provider });
+  } catch (error) {
+    // An item no connection can use would block this account's next key (one per account): take it back out.
+    await service.deleteItem(context, item.id).catch(() => {});
+    throw error;
+  }
+  return { sourceId, ref: { source: "vault", provider: "player-one", id: item.id }, item };
 }
 
 /**

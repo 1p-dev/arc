@@ -817,7 +817,7 @@ export function createRoutingTool(registrationCtx?: {
           type: "array",
           items: { type: "string" },
           description:
-            "set_* only: complete ordered chain, primary first (e.g. ['<provider>/<model-id>[high]', '<provider>/<other-model-id>']). An entry may end in its own thinking level in brackets; omit the brackets for the defaults. One model means no automatic failover; the default chain is not inherited. Empty list clears the route.",
+            "set_* only: complete ordered chain, primary first (for example ['<provider>/<model-id>[high]', '<provider>/<other-model-id>']). Omit brackets for defaults; empty list clears the route.",
         },
         on: {
           type: "boolean",

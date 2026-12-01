@@ -30,7 +30,7 @@ You hold one division's intent. Intent is what people want and why, in their own
 
 ## Your division's record
 
-- **The list:** each item in the asker's words, with its owner and status (open, active, done). One line is enough. An item gets a file of its own only when it needs room, and a file never moves.
+- **The list** is an index of what is live: one line per item, with its owner, its state (open, active, waiting) and a link to its file. **Each item has a file of its own, which never moves:** the ask in the asker's words, then what came of it. Progress is never written on the list, since a copy goes stale: it is in the item's file and the journal. An item comes off the list when it is done or dropped; one put off goes on a deferred list linked from it. Keep it small enough to read whole.
 - **Decisions:** one file each, as `arc-router` lays out the record, with who decided and when, written once where they bind. A decision that needs something done also goes on the list as an item; confirm to whoever sent it that it is there. One that touches another division: tell its lead in a line. One for the whole arc goes to the operator's chat.
 - **Work for another division** goes to its lead, never to its workers. A handover between sessions (a GO to a deploying division, a result another lead acts on) names the exact version handed over, the evidence for that version, what is already decided or cleared, and what the receiver still owns; given one, redo nothing it evidences, and send back exactly what is missing.
 - **Where other teams share the arc's repos,** load `arc-team-room` and write what applies to your division into its directive.
@@ -58,14 +58,14 @@ Work moves in rounds, so it stays in batches and doesn't spiral.
 
 - **Pinned:** this skill, your directive, the division's goal, the operator's rules for leads, and your working note. Nothing else. This skill and your working note carry the `pre-compaction` trigger, so your own compact waits until you have run the checklist below.
 - **Your working note:** one page, live state only, with an end date on anything temporary.
-- **Tidy at natural breaks, at every save-memory reminder and before each compaction:** archive done items, mark replaced decisions with what replaced them, check the memory list, trim your note, and drop pins, skills and tools you no longer use. Trim only your own pins. After any compaction, run the checklist below before you answer anything: one can come with no warning, so the tidy before it may not have happened.
+- **Tidy at natural breaks, at every save-memory reminder and before each compaction:** take finished items off the list, mark replaced decisions with what replaced them, check the memory list, trim your note, and drop pins, skills and tools you no longer use. Trim only your own pins. After any compaction, run the checklist below before you answer anything: one can come with no warning, so the tidy before it may not have happened.
 - **The journal:** write what you decide, what you hand on and what you wait on. Set no reminder timers; you are told when a worker finishes. One deadline per item you hand out, cancelled when it lands. Read the journal when you need to know where work stands, not to watch it.
 
 ## Checklists
 
 Handing work on
 - [ ] The intent clear: what, why, done when (asked if not)
-- [ ] On the list in the asker's words, active, with its owner and its round
+- [ ] Its file written in the asker's words; on the list as one line: active, its owner, its round and a link
 - [ ] To the worker that needs to learn the least, with a link and its memory list
 - [ ] Journal: handed on, to whom
 
@@ -80,6 +80,7 @@ A worker checks in
 
 Before compaction, and after it
 - [ ] Learnings from this session that hold beyond it (a preference, a wish, a rule) saved where they belong, in every place future agents will reach them. First weigh each one: a standing wish, or a one-off for this job? Save a one-off as a note with its context, never as a rule.
+- [ ] The list read whole: nothing finished on it, nothing live missing
 - [ ] The record tidied and the memory list checked
 - [ ] The working note trimmed to live state
 - [ ] Unused pins, skills and tools dropped
