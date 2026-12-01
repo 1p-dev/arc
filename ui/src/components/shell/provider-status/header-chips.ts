@@ -164,7 +164,7 @@ export function chipCooldown(
     return {
       profileId: "",
       provider: headerChipProviderId(chip) ?? "cliproxy",
-      label: chip.routerFamily.label,
+      label: chip.routerAccountRef ? (chip.name ?? chip.routerFamily.label) : chip.routerFamily.label,
       until: chip.routerFamily.cooldownUntil,
       reason: "rate_limit",
     };
@@ -190,9 +190,10 @@ export function formatRemaining(ms: number): string {
   return `${s}s`;
 }
 
-/** Metadata for one per-family tile behind a router (`usageKind: "router-accounts"`). */
+/** Metadata for one tile behind a router (`usageKind: "router-accounts"`): one account (`acct:<ref>`) or, for a
+ *  placeholder before the router names its accounts, one declared upstream family. */
 export type RouterFamilyChipMeta = {
-  /** Canonical upstream id matching B-2/B-3 (`"claude-code"`, `"codex"`, `"antigravity"`, `"grok"`). */
+  /** `acct:<ref>` for one account's tile; a placeholder's canonical upstream id (`"claude-code"`, `"codex"`, ...). */
   id: string;
   /** Operator-facing family label ("Claude Code", "Codex", "Antigravity", "Grok"). */
   label: string;
@@ -200,7 +201,7 @@ export type RouterFamilyChipMeta = {
   company?: string;
   /** Display name of the router serving this family ("CLIProxyAPI"), rendered as "via <routerLabel>". */
   routerLabel: string;
-  /** Earliest retry time when every account in this family is cooling down. */
+  /** Earliest retry time when the account (every account, for a family) is cooling down. */
   cooldownUntil?: number;
   /** Family-level non-serving state, kept apart from the router snapshot's refresh state. */
   state?: RouterFamilyNonServingState;
@@ -230,8 +231,10 @@ export type HeaderChip = {
   providerId?: string;
   /** Usage kind carried onto placeholder tiles before a usage snapshot arrives. */
   usageKind?: ProviderUsageSnapshot["usageKind"];
-  /** Present on a per-family router tile ("Claude Code" via CLIProxyAPI) when the router has no derived accounts. */
+  /** Present on a router tile with no derived profile: one account behind the router, or a family placeholder. */
   routerFamily?: RouterFamilyChipMeta;
+  /** The router's own handle (CLIProxyAPI `auth_index`) on one account's tile with no derived profile (D-1201). */
+  routerAccountRef?: string;
   /** Present on a per-account router-derived tile (`cliproxy:<prefix>` via CLIProxyAPI). */
   routerAccount?: RouterAccountChipMeta;
   profileId?: string;
@@ -572,9 +575,9 @@ export function buildHeaderChips(args: {
         };
       });
 
-  // A router that reports the accounts behind it (CLIProxyAPI with its management key linked): one tile per upstream
-  // family (Claude Code, Codex, Antigravity, Grok) built from the single cached `router-accounts` snapshot, reusing
-  // B-3's upstream grouping and carrying over P2-1 placeholder tiles before `usage.status` answers or on timeout.
+  // A router that reports the accounts behind it (CLIProxyAPI with its management key linked): one tile per account
+  // (D-1201), a derived profile's own or one keyed on the account's router ref, built from the single cached
+  // `router-accounts` snapshot, with P2-1 per-family placeholder tiles before `usage.status` names any accounts.
   const routerChips = (): HeaderChip[] =>
     buildRouterFamilyChips({ providers, accounts, routers, pickHeaderWindows, now });
 
@@ -688,8 +691,9 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     const customName = chip.account?.customName?.trim();
     // The account's name by the one rule: its name, else its email, else the provider's (told apart by a number
     // when the family repeats). A router-derived account names itself as the Accounts page names it.
+    // A router account's tile is named by the router's label for it ("Claude Code account 2" for a non-operator).
     const label = chip.routerFamily
-      ? chip.routerFamily.label
+      ? (chip.routerAccountRef ? chip.name : undefined) || chip.routerFamily.label
       : chip.routerAccount
         ? customName || chip.name || `${chip.routerAccount.routerLabel} ${chip.routerAccount.prefix}`
         : accountDisplayName({
@@ -703,7 +707,7 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
       value: `provider:${chip.key}`,
       label,
       title: chip.routerFamily
-        ? `${chip.routerFamily.label} (via ${chip.routerFamily.routerLabel})`
+        ? `${label} (via ${chip.routerFamily.routerLabel})`
         : chip.routerAccount
           ? `${label} (via ${chip.routerAccount.routerLabel})`
           : chip.family === "Router"

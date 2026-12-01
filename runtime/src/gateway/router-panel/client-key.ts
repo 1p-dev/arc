@@ -23,6 +23,7 @@ import { readRouterManagementKeySecret, type RouterVaultReadResult } from "./vau
 export const CLIENT_KEY_WRITE_READ_PURPOSE = "add or remove a client key Arc made on the router";
 
 const API_KEYS_PATH = "/v0/management/api-keys";
+const ROOT_REFUSED = "the router address must be https, or http to this computer, with nothing but a path in it";
 const REQUEST_TIMEOUT_MS = 15_000;
 
 export type RouterClientKeyResult = { ok: true } | { ok: false; message: string };
@@ -77,7 +78,7 @@ async function managementRequest(
 ): Promise<Response | string> {
   const root = routerManagementWriteRoot(params.routerRoot);
   if (!root) {
-    return "the router address must be https, or http to this computer, with nothing but a path in it";
+    return ROOT_REFUSED;
   }
   const url = new URL(root.href);
   url.pathname = `${root.pathname.replace(/\/+$/u, "")}${API_KEYS_PATH}`;
@@ -125,6 +126,10 @@ function refusal(res: Response, what: string): string {
 
 /** Add `clientKey` to the router's client keys (idempotent). */
 export async function addRouterClientKey(params: RouterClientKeyParams): Promise<RouterClientKeyResult> {
+  // An address that can't take the key is refused before the Vault is read (review-750 P3-6).
+  if (!routerManagementWriteRoot(params.routerRoot)) {
+    return { ok: false, message: ROOT_REFUSED };
+  }
   const managementKey = await managementKeyOf(params);
   if (typeof managementKey !== "string") {
     return managementKey;
@@ -144,6 +149,10 @@ export async function addRouterClientKey(params: RouterClientKeyParams): Promise
 
 /** Remove `clientKey` from the router's client keys, by its index; a key that is not there is already removed. */
 export async function removeRouterClientKey(params: RouterClientKeyParams): Promise<RouterClientKeyResult> {
+  // An address that can't take the key is refused before the Vault is read (review-750 P3-6).
+  if (!routerManagementWriteRoot(params.routerRoot)) {
+    return { ok: false, message: ROOT_REFUSED };
+  }
   const managementKey = await managementKeyOf(params);
   if (typeof managementKey !== "string") {
     return managementKey;
