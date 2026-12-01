@@ -767,7 +767,9 @@ export const providersHandlers: GatewayRequestHandlers = {
           api: parsed.value.api,
           enabled: nextEnabled,
           discovery,
-          meta: mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta),
+          meta: mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
+            endpointOrTypeChanged: change.endpointOrTypeChanged,
+          }),
         },
         "operator",
       );
@@ -1435,7 +1437,9 @@ export const providersHandlers: GatewayRequestHandlers = {
           // Reconnecting never silently re-enables a switched-off provider.
           enabled: nextEnabled,
           discovery,
-          meta: mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta),
+          meta: mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
+            endpointOrTypeChanged: change.endpointOrTypeChanged,
+          }),
         },
         "connect",
       );

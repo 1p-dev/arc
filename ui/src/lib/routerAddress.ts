@@ -1,4 +1,4 @@
-/** What else a router's address change sends to the new address: its other accounts, by name, and its management key. */
+/** What else a router's address change affects: its other accounts (which move with it) and its management key (which is unlinked). */
 export type AddressAlsoMoves = { accounts: string[]; managementKey: boolean };
 
 /** Whether the shown address hides a path segment (`***`), so it cannot start the field as the stored address. */

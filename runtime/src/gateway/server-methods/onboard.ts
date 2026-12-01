@@ -10,8 +10,12 @@ import {
 import { recordOAuthConnectResult } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
+import { forgetProviderDiscovery } from "../../agents/providers/discovery-cache.js";
+import { emitCatalogChanged } from "../../agents/providers/events.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
 import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
+import { deleteProvider, getProvider } from "../../agents/providers/store.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
@@ -23,6 +27,9 @@ import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
+import { isCliProxyProviderRecord, isLinkedRouterProvider } from "../router-panel/config.js";
+import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
+import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
@@ -187,7 +194,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * stores: an unreadable auth store leaves config alone rather than stripping
    * references to a credential still on disk (#351).
    */
-  "onboard.auth.remove": async ({ params, respond, context }) => {
+  "onboard.auth.remove": async ({ params, respond, context, client }) => {
     try {
       const input = params as
         | { profileId?: unknown; removeDerivedCount?: unknown; acknowledgeReferences?: unknown }
@@ -195,6 +202,15 @@ export const onboardHandlers: GatewayRequestHandlers = {
       // Removing a provider's last account disconnects it: what still names the provider is checked first, and
       // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
       const last = typeof input?.profileId === "string" ? lastAccountProvider(input.profileId.trim()) : undefined;
+      const lastRouter = last ? getProvider(last) : undefined;
+      const removeRouterRow = Boolean(last && isCliProxyProviderRecord(lastRouter));
+      if (removeRouterRow && isLinkedRouterProvider(lastRouter) && !isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, {
+          code: "onboard_auth_remove_failed",
+          message: "Linked router management controls are operator-only on Admin -> Accounts.",
+        });
+        return;
+      }
       if (last) {
         const gate = await disconnectGate(last, input?.acknowledgeReferences);
         if (!gate.go) {
@@ -209,6 +225,15 @@ export const onboardHandlers: GatewayRequestHandlers = {
         log: context.logGateway,
       });
       if (result.ok) {
+        // Removing a router's own last account disconnects the whole router row too (no leftover empty
+        // `<provider>:config` row still pointing at the old address).
+        if (removeRouterRow && last) {
+          deleteProvider(last);
+          forgetProviderDiscovery(last);
+          forgetRouterPanelSessions(last);
+          flushModelProviderCaches();
+          emitCatalogChanged("providers.delete");
+        }
         broadcastProviderAuthChanged(context);
         respond(true, { ok: true });
       } else if (result.confirm) {
