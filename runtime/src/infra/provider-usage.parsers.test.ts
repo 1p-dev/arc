@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseClaudeUsagePayload, parseCodexUsagePayload } from "./provider-usage.parsers.js";
+import { PROVIDER_LABELS } from "./provider-usage.shared.js";
 
 describe("parseClaudeUsagePayload", () => {
   it("parses 5h, Week, scoped limits, legacy weekly buckets without duplicates, and extra usage", () => {
@@ -94,7 +95,7 @@ describe("parseCodexUsagePayload", () => {
         { label: "Week", usedPercent: 42, resetAt: 1_796_600_000_000 },
         { label: "GPT-5.5-Codex · Week", usedPercent: 15, resetAt: 1_796_600_000_000, accountWide: false },
       ],
-      limitsReached: [{ label: "ChatGPT", resetAt: now + 3_600_000 }],
+      limitsReached: [{ label: PROVIDER_LABELS["openai-codex"], resetAt: now + 3_600_000 }],
     });
   });
 

@@ -4,17 +4,26 @@ import {
   replaceRuntimeAuthProfileStoreSnapshots,
   type AuthProfileStore,
 } from "../../src/agents/auth-profiles.js";
+import { usageMeterStrategy } from "../../src/agents/cooldown/strategies/usage-meter.js";
 import { clearRouterManagementViews, setRouterManagementView } from "../../src/agents/providers/router-management-view.js";
 import {
   resetRouterManagementHoldsForTests,
   ROUTER_REJECTED_KEY_HOLD_MS,
 } from "../../src/gateway/router-panel/management-hold.js";
+import type { ProviderAuth } from "../../src/infra/provider-usage.auth.js";
 import {
   loadProviderUsageSummary,
   resetProviderUsageSummaryCacheForTests,
 } from "../../src/infra/provider-usage.load.js";
-import type { ProviderAuth } from "../../src/infra/provider-usage.auth.js";
-import { usageMeterStrategy } from "../../src/agents/cooldown/strategies/usage-meter.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
+import cliproxyPlugin from "./index.js";
+
+vi.mock("../../src/plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../src/plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([cliproxyPlugin]);
 
 const ROOT = "https://router.example.test";
 const MANAGEMENT_KEY = "test-management-key"; // secret-scan-ok: inert fixture
