@@ -140,7 +140,10 @@ describe("onboard.status: a router's address", () => {
     store.profiles["cliproxy:a1"] = derived("a1");
     store.profiles["cliproxy:a2"] = derived("a2");
     // A marker naming no stored connection doesn't make a router account (S6, review P3-5).
-    store.profiles["cliproxy:a3"] = { ...derived("a3"), metadata: { routerDerivedFrom: "cliproxy:gone", routerPrefix: "a3" } };
+    store.profiles["cliproxy:a3"] = {
+      ...derived("a3"),
+      metadata: { routerDerivedFrom: "cliproxy:gone", routerPrefix: "a3" },
+    };
     fs.writeFileSync(authFile, JSON.stringify(store), "utf-8");
     upsertProvider(
       { id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true },
