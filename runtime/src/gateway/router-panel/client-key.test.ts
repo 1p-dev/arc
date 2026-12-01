@@ -15,7 +15,7 @@ function stubRouter(answers: Array<{ status: number; body?: unknown }>) {
   const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     calls.push({
-      url: String(input),
+      url: input instanceof Request ? input.url : input instanceof URL ? input.href : input,
       method: init?.method ?? "GET",
       body: typeof init?.body === "string" ? init.body : undefined,
       auth: headers.Authorization,

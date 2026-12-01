@@ -80,7 +80,16 @@ function harness(
       if (over.connectThrows) {
         throw new Error("providers_failed");
       }
-      row = { id: "cliproxy", type: "cliproxy", baseUrl: ENDPOINT, enabled: true, discovery: true, position: 0 };
+      // providers.connect keeps the row's router-panel meta (mergePreservingRouterPanelMeta).
+      row = {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: ENDPOINT,
+        enabled: true,
+        discovery: true,
+        position: 0,
+        ...(row?.meta ? { meta: row.meta } : {}),
+      };
       return { profileId: "cliproxy:default" };
     },
     link: (params: { vaultItemId: string; by: string }) => {
@@ -176,6 +185,21 @@ describe("providers connect_router", () => {
     expect(answer).toMatchObject({ error: "confirm_required" });
   });
 
+  it("still asks when the row's router has another management key linked", async () => {
+    const record: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-other" } },
+    };
+    const { deps } = harness({ record });
+    const answer = (await executeConnectRouter(CALL, CTX, deps)) as Record<string, unknown>;
+    expect(answer).toMatchObject({ error: "confirm_required" });
+  });
+
   it("refuses a sandboxed session before anything", async () => {
     const { deps, log, checks } = harness();
     const answer = (await executeConnectRouter(CALL, { ...CTX, sandboxed: true }, deps)) as Record<string, unknown>;
@@ -195,6 +219,7 @@ describe("providers connect_router", () => {
     ["plain http to another computer", "http://router.example.test"],
     ["credentials in the address", "https://user:pw@router.example.test"], // pii-ok: a userinfo URL the test refuses
     ["a query", "https://router.example.test/?x=1"],
+    ["a fragment", "https://router.example.test/#x"],
     ["not a URL", "router"],
   ])("refuses %s", async (_name, baseUrl) => {
     const { deps, log } = harness();

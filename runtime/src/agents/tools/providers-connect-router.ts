@@ -139,7 +139,8 @@ export async function executeConnectRouter(
       "connect_router needs `baseUrl`: the router's address, and `managementKey`: the Vault item holding its management key (its `ref` from oc_vault search, or its id).",
     );
   }
-  const endpoint = normalizeCliProxyBaseUrl(rawBaseUrl);
+  // A query or fragment is refused rather than dropped: the address the confirm names is the one typed.
+  const endpoint = /[?#]/u.test(rawBaseUrl) ? undefined : normalizeCliProxyBaseUrl(rawBaseUrl);
   const routerRoot = normalizeRouterUpstreamRootUrl(endpoint);
   const writeRoot = routerManagementWriteRoot(routerRoot);
   if (!endpoint || !routerRoot || !writeRoot) {
