@@ -17,10 +17,38 @@ import { listUsageEvents, listUsageRollups, summariseCostUsageRollups } from "..
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { mapTranscriptEntryForDebug } from "../../sessions/transcript-read.js";
-import { saveAuthProfileStore } from "../auth-profiles.js";
 import { getApiProvider, registerBuiltInApiProviders } from "../pi-api-registry.js";
 import { sanitizeHistoryMessage } from "../tools/sessions-history-format.js";
-import { createWhoamiTool } from "../tools/whoami-tool.js";
+
+vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth-profiles/onboard-status.js")>()),
+  checkOnboardStatus: () => ({
+    hasCredentials: true,
+    sources: ["profile:player-one-provider:plan-trial"],
+    providers: [
+      {
+        id: "player-one-provider:plan-trial",
+        provider: "player-one-provider",
+        type: "api_key",
+        source: "profile",
+        customName: "Player One · Trial",
+        billing: "included",
+      },
+    ],
+    accountOrder: {},
+    lastGood: { "player-one-provider": "player-one-provider:plan-trial" },
+  }),
+}));
+vi.mock("../auth-profiles/account-identity.js", () => ({ backfillAccountProfiles: async () => undefined }));
+vi.mock("../tools/model-routing-status.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../tools/model-routing-status.js")>()),
+  readRoutingUnavailableModels: async () => [],
+}));
+vi.mock("../tools/account-usage-load.js", () => ({
+  readAccountUsage: () => () => ({ reported: false as const, reason: "test-fixture" }),
+}));
+
+const { createWhoamiTool } = await import("../tools/whoami-tool.js");
 import {
   applyPlayerOnePlanModel,
   type PlayerOnePlanModelFacts,
@@ -47,15 +75,6 @@ beforeEach(() => {
   setPlayerOneDbPathForTests(join(usageDir, "1p.db"));
   migratePlayerOneDb(getPlayerOneDb());
   setUsageDbPathForTests(join(usageDir, "usage.db"));
-  saveAuthProfileStore(
-    {
-      version: 1,
-      profiles: {
-        "player-one-provider:plan-trial": { type: "api_key", provider: P1, key: KEY },
-      },
-    },
-    usageDir,
-  );
   registerBuiltInApiProviders();
 });
 
