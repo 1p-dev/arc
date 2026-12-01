@@ -180,6 +180,10 @@ describe("steady-block report notify (S4)", () => {
     const wake = h.delivered[0];
     expect(wake.sessionKey).toBe(SUBSCRIBER_KEY);
     expect(wake.idempotencyKey).toBe(`wait-ended:${waitEntryId}`);
+    expect(wake.input.kind).toBe("system");
+    if (wake.input.kind !== "system") {
+      throw new Error("expected system input");
+    }
     expect(wake.input.type).toBe("wait-ended");
 
     // Carries file name, byte size and block count only.
