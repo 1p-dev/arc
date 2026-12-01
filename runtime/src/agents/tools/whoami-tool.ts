@@ -38,6 +38,7 @@ import {
 } from "./model-routing-status.js";
 import { billingWords } from "./routing-row-words.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
+import { readWhoamiServedBy } from "./whoami-served-by.js";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
 
@@ -89,6 +90,8 @@ export type WhoamiRegistrationContext = {
   modelId?: string;
   /** The account serving the attempt that built this tool: authoritative during a fallback or an account move. */
   authProfileId?: string;
+  /** A sandboxed session reads no account email: `servedBy` names a router account by its plan and number. */
+  sandboxed?: boolean;
 };
 
 function cleanText(value: unknown): string | null {
@@ -123,7 +126,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
     name: "whoami",
     label: "Who am I (model + account)",
     description:
-      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, what Arc chose for this chat and by which route (`auto`), the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org), and how that account bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra; providers action=used_for says what else it is used for), and every usage value Arc holds for that account (`usage`: each limit window such as 5h and Week with its used percent, reset time and whether it blocks the whole account, limits the provider says are reached, extra usage, balance, when it was read and whether it is stale, the latest refresh issue, and any cooldown; a value the provider does not give reads 'not reported'). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
+      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, what Arc chose for this chat and by which route (`auto`), the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org), and how that account bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra; providers action=used_for says what else it is used for), and every usage value Arc holds for that account (`usage`: each limit window such as 5h and Week with its used percent, reset time and whether it blocks the whole account, limits the provider says are reached, extra usage, balance, when it was read and whether it is stale, the latest refresh issue, and any cooldown; a value the provider does not give reads 'not reported'), and, for a turn served through a CLIProxyAPI router, which account behind it served the last turn (`servedBy`). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       try {
@@ -134,7 +137,14 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           readRoutingUnavailableModels(),
           sessionKey ? loadSessionMeta(sessionKey).catch(() => undefined) : Promise.resolve(undefined),
         ]);
+        // Started beside the provider read: a bounded transcript tail plus an in-memory lookup, never throws.
+        const servedByRead = readWhoamiServedBy({
+          sessionKey,
+          meta,
+          sandboxed: ctx?.sandboxed === true || registrationCtx?.sandboxed === true,
+        });
         const status = await loadProviderStatus();
+        const servedBy = await servedByRead;
 
         // The registration context comes from the attempt that constructed this
         // tool, so it remains authoritative during fallback. Session fields are
@@ -363,6 +373,8 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // whole account), limits reached, extra usage, balance, the reading's age, a refresh issue, the cooldown.
           usage: accountUsage,
           ...(routerCapabilities ? { routerCapabilities } : {}),
+          // Which account behind a CLIProxyAPI router served this session's latest routed turn (B-5c).
+          ...(servedBy ? { servedBy } : {}),
           note: notes.length > 0 ? notes.join(" ") : undefined,
         });
       } catch (e) {
