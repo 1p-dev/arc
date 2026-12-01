@@ -747,8 +747,16 @@ export function ProvidersSection({
   const billingPhraseForAccount = (row: ProviderInfo): BillingPhrase | undefined => {
     const rows = usedFor[row.id]?.rows ?? [];
     if (rows.length > 0) {
+      // Check pay_per_use before plan_can_cost_extra: pay-per-use bills every use
+      // directly, while plan_can_cost_extra only bills extra usage past a plan.
+      // Also surface pay_per_use when a flat-rate or free router/custom connection
+      // carries a per-model Pay per use override (accountUsedFor reports the
+      // connection-level phrase without a model id).
+      const hasPerModelPayPerUse = Object.values(row.ownerBilling?.models ?? {}).some(
+        (entry) => entry.mode === "pay_per_use",
+      );
+      if (rows.some((use) => use.phrase === "pay_per_use") || hasPerModelPayPerUse) return "pay_per_use";
       if (rows.some((use) => use.phrase === "plan_can_cost_extra")) return "plan_can_cost_extra";
-      if (rows.some((use) => use.phrase === "pay_per_use")) return "pay_per_use";
       if (rows.every((use) => use.phrase === "in_your_plan")) return "in_your_plan";
       if (rows.every((use) => use.phrase === "included")) return "included";
       if (rows.every((use) => use.phrase === "free")) return "free";

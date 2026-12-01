@@ -384,4 +384,122 @@ describe("Billing chip on standalone rows and group headers", () => {
       expect(own).toHaveLength(0);
     }
   });
+
+  it("shows Subscription and In your plan for a flat-rate router connection", async () => {
+    serve(
+      [
+        {
+          id: "cliproxy:default",
+          provider: "cliproxy",
+          source: "profile",
+          type: "api_key",
+          customName: "CLI Proxy Test",
+          accountKind: "subscription",
+          ownerBilling: {
+            configurable: true,
+            default: { mode: "flat_rate", by: "agent", at: "2026-12-01T12:00:00Z", session: "main", allowedBy: "operator" },
+            models: {},
+          },
+        },
+      ],
+      ["cliproxy"],
+      { "cliproxy:default": [usedRow("chat", true, "in_your_plan"), usedRow("image-generation", true, "in_your_plan")] },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await waitFor(() => expect(rowOf("cliproxy:default").querySelector("[data-billing]")).not.toBeNull());
+    expect(titleOf("cliproxy:default")).toBe("CLI Proxy Test");
+    expect(kindTag("cliproxy:default")?.textContent).toBe("Subscription");
+    expect(rowOf("cliproxy:default").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("in_your_plan");
+    expect(rowOf("cliproxy:default").querySelector("[data-billing]")?.textContent).toBe("In your plan");
+  });
+
+  it("shows API and Pay per use for an API key with no plan", async () => {
+    serve(
+      [
+        key("player-one-provider:default", "player-one-provider", {
+          account: { provider: "player-one-provider", profileSource: "api_key", planLabel: "No plan", fetchedAt: 1 },
+        }),
+      ],
+      ["player-one-provider"],
+      {
+        "player-one-provider:default": [
+          usedRow("chat", true, "pay_per_use"),
+          usedRow("image-description", false, "pay_per_use"),
+        ],
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await waitFor(() => expect(rowOf("player-one-provider:default").querySelector("[data-billing]")).not.toBeNull());
+    expect(kindTag("player-one-provider:default")?.textContent).toBe("API");
+    expect(rowOf("player-one-provider:default").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("pay_per_use");
+    expect(rowOf("player-one-provider:default").querySelector("[data-billing]")?.textContent).toBe("Pay per use");
+  });
+
+  it("prefers Pay per use over Plan, can cost extra and In your plan on a mixed-phrase account", async () => {
+    serve(
+      [oauth("mixed:a", "anthropic", { customName: "Mixed Extra" }), oauth("mixed:b", "openai", { customName: "Mixed PerUse" })],
+      ["anthropic", "openai"],
+      {
+        "mixed:a": [usedRow("chat", true, "in_your_plan"), usedRow("web-search", true, "plan_can_cost_extra")],
+        "mixed:b": [usedRow("chat", true, "plan_can_cost_extra"), usedRow("embedding", true, "pay_per_use")],
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await waitFor(() => expect(rowOf("mixed:a").querySelector("[data-billing]")).not.toBeNull());
+    expect(rowOf("mixed:a").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("plan_can_cost_extra");
+    expect(rowOf("mixed:b").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("pay_per_use");
+  });
+
+  it("never shows In your plan on a flat-rate account or its group header when a per-model Pay per use override exists", async () => {
+    const flatDefault = {
+      mode: "flat_rate",
+      by: "operator",
+      at: "2026-12-01T12:00:00Z",
+    };
+    serve(
+      [
+        {
+          id: "cliproxy:a",
+          provider: "cliproxy",
+          source: "profile",
+          type: "api_key",
+          customName: "Router Plain",
+          accountKind: "subscription",
+          ownerBilling: { configurable: true, default: flatDefault, models: {} },
+        },
+        {
+          id: "cliproxy:b",
+          provider: "cliproxy",
+          source: "profile",
+          type: "api_key",
+          customName: "Router With Override",
+          accountKind: "subscription",
+          ownerBilling: {
+            configurable: true,
+            default: flatDefault,
+            models: {
+              "claude-opus-4-5": { mode: "pay_per_use", by: "operator", at: "2026-12-01T12:05:00Z" },
+            },
+          },
+        },
+      ],
+      ["cliproxy"],
+      {
+        "cliproxy:a": [usedRow("chat", true, "in_your_plan")],
+        "cliproxy:b": [usedRow("chat", true, "in_your_plan")],
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await waitFor(() => expect(rowOf("cliproxy:b").querySelector("[data-billing]")).not.toBeNull());
+    // Group header must NOT claim In your plan because one member has a Pay per use model override.
+    expect(headers()[0]?.querySelector("[data-billing]")).toBeNull();
+    // Plain member shows In your plan; member with per-model override shows Pay per use.
+    expect(rowOf("cliproxy:a").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("in_your_plan");
+    expect(rowOf("cliproxy:b").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("pay_per_use");
+    expect(rowOf("cliproxy:b").querySelector("[data-billing]")?.textContent).toBe("Pay per use");
+  });
 });
