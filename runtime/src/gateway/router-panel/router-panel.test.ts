@@ -828,8 +828,7 @@ describe("router-panel P1 provider RPC protections, revocation & authoritative o
     expect(getProvider("cliproxy")?.meta?.routerPanel).toEqual(linkedMeta.routerPanel);
     expect(resolveRouterSession(cookieHeader, binding, true, 3_000)).toBeNull();
 
-    // 5. Re-enable and open a new session; operator endpoint change revokes it and unlinks the old management key (G29)
-    // so the old router's key is never sent to the new address.
+    // 5a. A raw spelling change that keeps the same router root (bare root -> /v1) preserves the linked key and pin.
     expect((await callProviderRpc("providers.setEnabled", { id: "cliproxy", enabled: true }, operatorClient)).ok).toBe(
       true,
     );
@@ -837,7 +836,7 @@ describe("router-panel P1 provider RPC protections, revocation & authoritative o
       {
         id: "cliproxy",
         type: "cliproxy",
-        baseUrl: trustedBase,
+        baseUrl: trustedRoot,
         enabled: true,
         discovery: true,
         meta: {
@@ -851,6 +850,30 @@ describe("router-panel P1 provider RPC protections, revocation & authoritative o
       },
       "operator",
     );
+    const sameRootSet = await callProviderRpc(
+      "providers.set",
+      {
+        provider: {
+          id: "cliproxy",
+          type: "cliproxy",
+          baseUrl: trustedBase,
+          meta: { customNote: "same-root-note" },
+        },
+      },
+      operatorClient,
+    );
+    expect(sameRootSet.ok).toBe(true);
+    expect(getProvider("cliproxy")?.meta).toEqual({
+      customNote: "same-root-note",
+      routerPanel: {
+        managementKeyVaultItemId: VAULT_ITEM_ID,
+        pinnedSha256: FIXTURE_SHA256,
+        nextAccountNumber: 4,
+      },
+    });
+
+    // 5b. Open a new session; operator endpoint change to a different root revokes it and unlinks the old management
+    // key (G29) so the old router's key is never sent to the new address.
     const { code: code2 } = mintRouterSigninCode(binding, 4_000);
     const redeemed2 = redeemRouterSigninCode(code2, binding, 5_000);
     if (!redeemed2) {

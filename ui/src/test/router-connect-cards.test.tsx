@@ -313,20 +313,25 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     expect(document.querySelector("[data-address-also-moves]")).toBeNull();
     await waitFor(() => expect(saveButton).not.toBeDisabled());
 
-    // A new address moves the router's other account and unlinks the old management key: named in plain words.
+    // Bare root of the same router matches the server's root normalisation: still no question.
+    fireEvent.change(addressInput, { target: { value: "https://providers.1p.dev" } });
+    expect(document.querySelector("[data-address-also-moves]")).toBeNull();
+
+    // A new address sends the router's other account's key there and unlinks the old management key.
     fireEvent.change(addressInput, { target: { value: "https://other.example.com/v1" } });
     // The data terms are the endpoint's, so a new address asks them again.
     const newTerms = screen.getByRole("checkbox", { name: /I understand/ }) as HTMLInputElement;
     if (!newTerms.checked) fireEvent.click(newTerms);
     const notice = document.querySelector("[data-address-also-moves]") as HTMLElement;
     expect(notice).toHaveTextContent("Work router");
+    expect(notice).toHaveTextContent(/sends the key of its other account \(Work router\) to the new address/i);
     expect(notice).toHaveTextContent(/management key is unlinked/i);
-    expect(notice).not.toHaveTextContent(/sends.*management key/i);
+    expect(notice).not.toHaveTextContent(/sends[^.]*management key/i);
     expect(notice).not.toHaveTextContent(/Move them/i);
     expect(saveButton).toBeDisabled();
     fireEvent.click(
       screen.getByRole("checkbox", {
-        name: "Also move the 1 other account behind this router and unlink the old management key",
+        name: "Also send the key of the 1 other account behind this router to the new address and unlink the old management key",
       }),
     );
     await waitFor(() => expect(saveButton).not.toBeDisabled());
@@ -358,7 +363,7 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not start the field from a shown address with a hidden segment", async () => {
+  it("does not start the field from a shown address with a hidden segment, and states unlink conditionally", async () => {
     renderAddAccount({
       step: "connect",
       providerId: "cliproxy",
@@ -368,8 +373,13 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     const addressInput = (await screen.findByLabelText("Router address")) as HTMLInputElement;
     expect(addressInput.value).toBe("");
     fireEvent.change(addressInput, { target: { value: "https://router.example.com/team/v1" } });
-    // Whatever is typed, the stored address is unknown here, so the question stands.
-    expect(document.querySelector("[data-address-also-moves]")).not.toBeNull();
+    // Whatever is typed, the stored address is unknown here, so the notice states the unlink conditionally.
+    const notice = document.querySelector("[data-address-also-moves]") as HTMLElement;
+    expect(notice).not.toBeNull();
+    expect(notice).toHaveTextContent(/If the address is different, saving it unlinks the router's management key/i);
+    expect(
+      screen.getByRole("checkbox", { name: "Unlink the old management key if this address is different, and save" }),
+    ).toBeInTheDocument();
   });
 
   it("titles an address-less router's card Set, starting from an empty field", async () => {

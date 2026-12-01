@@ -193,20 +193,20 @@ export function hasProtectedRouterPanelMetaKey(meta: unknown): boolean {
 
 /**
  * Preserves server-owned `meta.routerPanel` from `existingMeta` across routine general provider edits.
- * When `endpointOrTypeChanged` is true (G29), unlinks `managementKeyVaultItemId` and clears `pinnedSha256`
- * so the old router's management key is never sent to the new address, while keeping `nextAccountNumber`
+ * When `rootOrTypeChanged` is true (G29), unlinks `managementKeyVaultItemId` and clears `pinnedSha256`
+ * so the old router's management key is never sent to a different router root, while keeping `nextAccountNumber`
  * (Arc's monotonic counter on this row).
  */
 export function mergePreservingRouterPanelMeta(
   incomingMeta: Record<string, unknown> | undefined,
   existingMeta: Record<string, unknown> | undefined,
-  opts?: { endpointOrTypeChanged?: boolean },
+  opts?: { rootOrTypeChanged?: boolean },
 ): Record<string, unknown> | undefined {
   const existingPanel = readRouterPanelMeta(existingMeta);
   if (!existingPanel) {
     return incomingMeta;
   }
-  if (opts?.endpointOrTypeChanged) {
+  if (opts?.rootOrTypeChanged) {
     const kept: RouterPanelMeta | undefined =
       existingPanel.nextAccountNumber !== undefined
         ? { nextAccountNumber: existingPanel.nextAccountNumber }

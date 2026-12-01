@@ -6,6 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import {
   closeProvidersStore,
   getProvider,
@@ -21,9 +22,34 @@ const refs = vi.hoisted(() => ({
   lastAccountProvider: vi.fn((_profileId: string): string | undefined => undefined),
   disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
 }));
+const authStoreMock = vi.hoisted(() => ({
+  store: { version: 1, profiles: {} } as AuthProfileStore,
+  loadError: undefined as { path: string; code: string; message: string } | undefined,
+  deleteProviderError: undefined as Error | undefined,
+}));
 
 vi.mock("../../agents/auth-profiles/auth-remove.js", () => remove);
 vi.mock("./disconnect-references.js", () => refs);
+vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/auth-profiles/store.js")>();
+  return {
+    ...actual,
+    loadAuthProfileStore: vi.fn(() => authStoreMock.store),
+    getAuthStoreLoadError: vi.fn(() => authStoreMock.loadError),
+  };
+});
+vi.mock("../../agents/providers/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/providers/store.js")>();
+  return {
+    ...actual,
+    deleteProvider: vi.fn((id: string) => {
+      if (authStoreMock.deleteProviderError) {
+        throw authStoreMock.deleteProviderError;
+      }
+      return actual.deleteProvider(id);
+    }),
+  };
+});
 
 const { onboardHandlers } = await import("./onboard.js");
 
@@ -39,15 +65,21 @@ function makeOperatorClient(): GatewayClient {
 
 async function removeAccount(params: Record<string, unknown>, client: GatewayClient | null = null) {
   const respond = vi.fn();
+  const broadcast = vi.fn();
+  const warn = vi.fn();
   await onboardHandlers["onboard.auth.remove"]({
     params,
     respond: respond as never,
-    context: { logGateway: { info: vi.fn(), warn: vi.fn() }, broadcast: vi.fn() } as never,
+    context: { logGateway: { info: vi.fn(), warn }, broadcast } as never,
     client,
     req: { type: "req", id: "1", method: "onboard.auth.remove" },
     isWebchatConnect: () => false,
   });
-  return respond.mock.calls[0] as [boolean, unknown?, unknown?];
+  return {
+    call: respond.mock.calls[0] as [boolean, unknown?, unknown?],
+    broadcast,
+    warn,
+  };
 }
 
 let tmpDir: string;
@@ -55,9 +87,12 @@ let tmpDir: string;
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "onboard-auth-remove-"));
   setProvidersDbPathForTests(path.join(tmpDir, "providers.db"));
-  remove.handleOnboardAuthRemove.mockClear();
+  remove.handleOnboardAuthRemove.mockReset().mockResolvedValue({ ok: true as const });
   refs.lastAccountProvider.mockReset().mockReturnValue(undefined);
   refs.disconnectGate.mockReset().mockResolvedValue({ go: true });
+  authStoreMock.store = { version: 1, profiles: {} };
+  authStoreMock.loadError = undefined;
+  authStoreMock.deleteProviderError = undefined;
 });
 
 afterEach(() => {
@@ -68,7 +103,9 @@ afterEach(() => {
 
 describe("onboard.auth.remove and the disconnect check", () => {
   it("removes one of several accounts with no check", async () => {
-    const [ok] = await removeAccount({ profileId: "anthropic:a" });
+    const {
+      call: [ok],
+    } = await removeAccount({ profileId: "anthropic:a" });
     expect(ok).toBe(true);
     expect(refs.disconnectGate).not.toHaveBeenCalled();
     expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
@@ -78,7 +115,9 @@ describe("onboard.auth.remove and the disconnect check", () => {
     refs.lastAccountProvider.mockReturnValue("cliproxy");
     const payload = { error: "references_left", message: "2 chats still name cliproxy.", check: { fingerprint: "fp" } };
     refs.disconnectGate.mockResolvedValueOnce({ go: false, payload });
-    const [ok, body] = await removeAccount({ profileId: "cliproxy:default" });
+    const {
+      call: [ok, body],
+    } = await removeAccount({ profileId: "cliproxy:default" });
     expect(refs.disconnectGate).toHaveBeenCalledWith("cliproxy", undefined);
     expect(ok).toBe(false);
     expect(body).toEqual(payload);
@@ -87,13 +126,15 @@ describe("onboard.auth.remove and the disconnect check", () => {
 
   it("removes it once the list is acknowledged", async () => {
     refs.lastAccountProvider.mockReturnValue("cliproxy");
-    const [ok] = await removeAccount({ profileId: "cliproxy:default", acknowledgeReferences: "fp" });
+    const {
+      call: [ok],
+    } = await removeAccount({ profileId: "cliproxy:default", acknowledgeReferences: "fp" });
     expect(refs.disconnectGate).toHaveBeenCalledWith("cliproxy", "fp");
     expect(ok).toBe(true);
     expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
   });
 
-  it("removes the router's provider row too when the operator removes its last account, leaving no empty cliproxy:config row", async () => {
+  it("gates only the linked router row delete with the operator check, matching main for account removal (P3-1)", async () => {
     upsertProvider(
       {
         id: "cliproxy",
@@ -107,24 +148,71 @@ describe("onboard.auth.remove and the disconnect check", () => {
     );
     refs.lastAccountProvider.mockReturnValue("cliproxy");
 
-    // Non-operator caller cannot remove a linked router's last account and row.
-    const [nonOpOk, , nonOpErr] = await removeAccount(
-      { profileId: "cliproxy:default", acknowledgeReferences: "fp" },
-      null,
-    );
-    expect(nonOpOk).toBe(false);
-    expect((nonOpErr as { message?: string })?.message).toMatch(/operator-only/i);
-    expect(remove.handleOnboardAuthRemove).not.toHaveBeenCalled();
+    // Non-operator removes the account (matching main) while the linked router row stays protected.
+    const nonOp = await removeAccount({ profileId: "cliproxy:default", acknowledgeReferences: "fp" }, null);
+    expect(nonOp.call[0]).toBe(true);
+    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
+    expect(nonOp.broadcast).toHaveBeenCalledTimes(1);
     expect(getProvider("cliproxy")).toBeDefined();
 
     // Authoritative operator removing the router's last account deletes the providers.db row too.
-    const [opOk] = await removeAccount(
+    const op = await removeAccount(
       { profileId: "cliproxy:default", acknowledgeReferences: "fp" },
       makeOperatorClient(),
     );
-    expect(opOk).toBe(true);
-    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
+    expect(op.call[0]).toBe(true);
+    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(2);
+    expect(op.broadcast).toHaveBeenCalledTimes(1);
     expect(getProvider("cliproxy")).toBeUndefined();
+  });
+
+  it("keeps the router row if another account connects while remove is in flight (P3-2)", async () => {
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "https://providers.1p.dev/v1",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
+    refs.lastAccountProvider.mockReturnValue("cliproxy");
+    remove.handleOnboardAuthRemove.mockImplementationOnce(async () => {
+      // Simulate a concurrent connect writing a new account during the await.
+      authStoreMock.store = {
+        version: 1,
+        profiles: {
+          "cliproxy:fresh": { type: "api_key", provider: "cliproxy", key: "k" },
+        },
+      };
+      return { ok: true as const };
+    });
+
+    const res = await removeAccount({ profileId: "cliproxy:default" }, makeOperatorClient());
+    expect(res.call[0]).toBe(true);
+    expect(res.broadcast).toHaveBeenCalledTimes(1);
+    expect(getProvider("cliproxy")).toBeDefined();
+  });
+
+  it("still broadcasts and answers ok if router row cleanup throws after the account is removed (P3-3)", async () => {
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "https://providers.1p.dev/v1",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
+    refs.lastAccountProvider.mockReturnValue("cliproxy");
+    authStoreMock.deleteProviderError = new Error("providers.db locked");
+
+    const res = await removeAccount({ profileId: "cliproxy:default" }, makeOperatorClient());
+    expect(res.call[0]).toBe(true);
+    expect(res.broadcast).toHaveBeenCalledTimes(1);
+    expect(res.warn).toHaveBeenCalledWith(expect.stringContaining("providers.db locked"));
   });
 
   it("keeps the router's provider row when another account remains on the router", async () => {
@@ -139,7 +227,9 @@ describe("onboard.auth.remove and the disconnect check", () => {
       "operator",
     );
     refs.lastAccountProvider.mockReturnValue(undefined);
-    const [ok] = await removeAccount({ profileId: "cliproxy:work" }, makeOperatorClient());
+    const {
+      call: [ok],
+    } = await removeAccount({ profileId: "cliproxy:work" }, makeOperatorClient());
     expect(ok).toBe(true);
     expect(getProvider("cliproxy")).toBeDefined();
   });
