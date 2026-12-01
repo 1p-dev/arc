@@ -441,4 +441,3 @@ describe("accountKindServed: the provider's account kind, the same answer as isS
     expect(billingPhraseServingKind(SWITCH(), "chat")).toBe("pay_per_use");
   });
 });
-
