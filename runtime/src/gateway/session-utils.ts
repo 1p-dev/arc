@@ -28,7 +28,6 @@ import {
   resolveSubagentSessionStatus,
 } from "../agents/subagent-registry.js";
 import type { SubagentRunLookup, SubagentRunRelationshipIndex } from "../agents/subagent-registry-state.js";
-import type { SubagentRunRecord } from "../agents/subagent-registry.types.js";
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
 import { type AgentExecutionKind, DEFAULT_AGENT_EXECUTION_KIND } from "../canon/agent-execution-kind.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";

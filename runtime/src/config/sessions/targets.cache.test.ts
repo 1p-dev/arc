@@ -150,13 +150,13 @@ describe("resolveAllAgentSessionStoreTargetsSync cache", () => {
   });
 
   it("a new config object is a new answer", async () => {
+    const customAgents = path.join(root, "custom", "agents");
+    await fs.mkdir(path.join(customAgents, "omega", "sessions"), { recursive: true });
+    await fs.utimes(customAgents, PAST, PAST);
     await settle();
     expect(agentIds()).toEqual(["alpha", "beta", "main"]);
-    cfg = {
-      ...cfg,
-      session: { store: path.join(root, "elsewhere", "{agentId}", "sessions", "sessions.json") },
-    };
-    await fs.mkdir(path.join(root, "elsewhere", "omega", "sessions"), { recursive: true });
+    // Nothing on disk moves; only the config now names the custom root.
+    cfg = { ...cfg, session: { store: path.join(customAgents, "{agentId}", "sessions", "sessions.json") } };
     expect(agentIds()).toContain("omega");
   });
 });
