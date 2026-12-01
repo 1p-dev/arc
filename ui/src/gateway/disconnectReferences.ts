@@ -8,12 +8,19 @@
 export const DISCONNECT_GROUPS = ["harnessAgents", "cronJobs", "chats", "routing", "settings"] as const;
 export type DisconnectGroup = (typeof DISCONNECT_GROUPS)[number];
 
+export type DisconnectReference = {
+  group: DisconnectGroup;
+  where: string;
+  /** For `chats`, the session key parsed out of `where` (or sent directly) so the UI resolves its title and link. */
+  sessionKey?: string;
+};
+
 export type ReferencesLeft = {
   from: string;
   message: string;
   counts: Record<DisconnectGroup, number>;
   total: number;
-  references: Array<{ group: DisconnectGroup; where: string }>;
+  references: DisconnectReference[];
   more: number;
   /** Stores the check could not read, so the counts may be short. */
   unread: string[];
@@ -27,6 +34,17 @@ const GROUP_WORDS: Record<DisconnectGroup, [one: string, many: string]> = {
   routing: ["routing chain or fallback", "routing chains and fallbacks"],
   settings: ["model setting", "model settings"],
 };
+
+const CHAT_WHERE_PREFIX = /^(?:chat route|route activation|chat)\s+(\S+)/u;
+
+/** Extract a chat's session key from a runtime `chats` reference (`chat <key> <field>`, `chat route <key>`, `route activation <key>`). */
+export function chatSessionKeyOf(where: string): string | undefined {
+  const trimmed = where.trim();
+  if (!trimmed) return undefined;
+  const match = CHAT_WHERE_PREFIX.exec(trimmed);
+  if (match?.[1]) return match[1];
+  return !/\s/u.test(trimmed) && trimmed.includes(":") ? trimmed : undefined;
+}
 
 function isGroup(value: unknown): value is DisconnectGroup {
   return typeof value === "string" && (DISCONNECT_GROUPS as readonly string[]).includes(value);
@@ -45,12 +63,31 @@ export function referencesLeftOf(res: { ok: boolean; payload?: unknown }): Refer
       return [group, typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0];
     }),
   ) as Record<DisconnectGroup, number>;
-  const references = Array.isArray(check.references)
-    ? check.references.flatMap((ref) => {
-        const { group, where } = (ref ?? {}) as { group?: unknown; where?: unknown };
-        return isGroup(group) && typeof where === "string" ? [{ group, where }] : [];
-      })
-    : [];
+  const seenChats = new Set<string>();
+  const references: DisconnectReference[] = [];
+  if (Array.isArray(check.references)) {
+    for (const ref of check.references) {
+      const { group, where, sessionKey: rawSessionKey } = (ref ?? {}) as {
+        group?: unknown;
+        where?: unknown;
+        sessionKey?: unknown;
+      };
+      if (!isGroup(group) || typeof where !== "string") continue;
+      if (group === "chats") {
+        const sessionKey =
+          typeof rawSessionKey === "string" && rawSessionKey.trim()
+            ? rawSessionKey.trim()
+            : chatSessionKeyOf(where);
+        if (sessionKey) {
+          if (seenChats.has(sessionKey)) continue;
+          seenChats.add(sessionKey);
+          references.push({ group, where, sessionKey });
+          continue;
+        }
+      }
+      references.push({ group, where });
+    }
+  }
   return {
     from: typeof check.from === "string" ? check.from : "",
     message: typeof body.message === "string" ? body.message : "",
