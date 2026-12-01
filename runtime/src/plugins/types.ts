@@ -23,6 +23,7 @@ import type {
   ProviderProbeRouterCapabilitiesContext,
   ProviderReadRouterManagementContext,
   ProviderRouterWireBaseUrlsFn,
+  RouterAccountRoute,
   RouterCapabilityReport,
   RouterManagementRead,
   RouterUpstream,
@@ -615,6 +616,11 @@ export type ProviderPrepareExtraParamsContext = {
  */
 export type ProviderWrapStreamFnContext = ProviderPrepareExtraParamsContext & {
   streamFn?: StreamFn;
+  /**
+   * Set when the turn's account is one derived from an account behind a router (`RouterDerivedAccount`): the
+   * wrapper sends `<prefix>/<model>` so only that account answers. Absent for the connection's own pooled account.
+   */
+  routerAccount?: RouterAccountRoute;
 };
 
 /**

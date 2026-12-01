@@ -245,6 +245,46 @@ export type RouterManagementAccount = {
   cooldowns: Array<{ scope: string; retryAt?: number }>;
   /** The models this account serves. */
   models: RouterManagementModel[];
+  /**
+   * The model prefix the router routes to this account alone (`<prefix>/<model>`), when one is set and has the shape
+   * `isRouterAccountPrefix` accepts. An account without one is served only through the pool.
+   */
+  prefix?: string;
+};
+
+/**
+ * One Arc account derived from one account behind a router (full-integration plan, arc-arc
+ * `arc-000000000000/plans/router-experience/full-integration-plan.md`). It exists while the router lists an account
+ * with a valid prefix, and goes when the router drops it or the connection is removed. It uses the connection's own
+ * client key and sends `<prefix>/<model>`, so only that account answers. Arc keeps no mapping of its own: every field
+ * comes from the latest management read.
+ */
+export type RouterDerivedAccount = {
+  /** The Arc auth profile id: `<provider>:<prefix>` (`routerDerivedProfileId`). */
+  profileId: string;
+  /** The router's own handle for the account (CLIProxyAPI's `auth_index`). */
+  ref: string;
+  /** The account's model prefix in the router, opaque (`a1`, `a2`), never an email or a plan name. */
+  prefix: string;
+  /** The router's credential type, lower case (`claude`, `codex`, `antigravity`, `xai`). */
+  type: string;
+  /** Sign-ins only: the router's label for the account. Operator-only surfaces. */
+  label?: string;
+  /** The plan the account is on, when the router says. */
+  plan?: string;
+  /** The router itself has switched the account off; Arc shows it read-only and routes nothing to it. */
+  disabledInRouter: boolean;
+  /** The account's own model ids, without the prefix. */
+  models: string[];
+};
+
+/**
+ * What the provider's stream wrapper is told when the turn's resolved account is a derived one, so it can send
+ * `<prefix>/<model>`. Absent for the connection's own (pooled) account.
+ */
+export type RouterAccountRoute = {
+  profileId: string;
+  prefix: string;
 };
 
 /** Everything core read from a router's management API, stripped (see `RouterManagementAccount`). */
