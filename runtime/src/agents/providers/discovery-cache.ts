@@ -620,6 +620,73 @@ export function startProviderDiscovery(): void {
   void refreshProviderDiscovery().catch(() => {});
 }
 
+/** Enabled discoverable providers paired with their current cached model count (sync, fail-open). */
+export function listDiscoverableProviderSnapshots(): Array<{
+  id: string;
+  type: string;
+  baseUrl?: string;
+  enabled: boolean;
+  discovery: boolean;
+  discoveredModelCount: number;
+}> {
+  return discoverableProviders().map((rec) => ({
+    id: rec.id,
+    type: rec.type,
+    ...(rec.baseUrl ? { baseUrl: rec.baseUrl } : {}),
+    enabled: rec.enabled,
+    discovery: rec.discovery,
+    discoveredModelCount: getDiscoveredModels(rec.id).length,
+  }));
+}
+
+/**
+ * Clear backoff for targeted provider(s) (or all when omitted) and await a fresh
+ * discovery pass. If a pass was already in flight before the target came healthy,
+ * awaits it first and then runs one clean pass when target models are still empty.
+ * Never throws.
+ */
+export async function refreshProviderDiscoveryNow(opts?: {
+  providerIds?: string[];
+  discover?: DiscoverFns;
+  providers?: ProviderRecord[];
+  resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
+  readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
+  now?: number;
+}): Promise<void> {
+  const targets = opts?.providerIds?.map((id) => id.trim()).filter(Boolean);
+  const clearTargets = () => {
+    if (targets && targets.length > 0) {
+      for (const id of targets) {
+        clearProviderDiscoveryBackoff(id);
+      }
+    } else {
+      clearProviderDiscoveryBackoff();
+    }
+  };
+
+  try {
+    clearTargets();
+    if (refreshInFlight) {
+      await refreshInFlight.catch(() => {});
+      if (targets && targets.length > 0 && targets.every((id) => getDiscoveredModels(id).length > 0)) {
+        return;
+      }
+      clearTargets();
+    }
+    await refreshProviderDiscovery({
+      discover: opts?.discover,
+      providers: opts?.providers,
+      resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
+      readManagement: opts?.readManagement,
+      syncDerived: opts?.syncDerived,
+      now: opts?.now,
+    });
+  } catch {
+    // Fail-open: callers never crash on a discovery refresh fault.
+  }
+}
+
 /** Test hook: clear the cache + refresh state. */
 export function resetDiscoveryCacheForTests(): void {
   cache.clear();

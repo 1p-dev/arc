@@ -58,6 +58,12 @@ import { writeFileAtomic } from "../../infra/atomic-write.js";
 import { openFileWithinRoot } from "../../infra/fs-safe.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { createPlayerOneAdminClientFromEnv } from "../../platform/player-one-admin/client.js";
+import type {
+  HostAppLaunchOptions,
+  HostAppMountSummary,
+  HostAppReconcileOptions,
+  HostAppRuntimeInfo,
+} from "../../plugins/host-apps-bridge.js";
 import { isCrossedContentPath } from "../../sharing/paths.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
@@ -1120,18 +1126,97 @@ function supervisorDeps(): SupervisorDeps {
   };
 }
 
+/** Read durable `kind === "app"` entries from `site-mounts.json` as defensive summaries. */
+export async function listHostApps(): Promise<HostAppMountSummary[]> {
+  const map = await loadMounts();
+  const out: HostAppMountSummary[] = [];
+  for (const m of map.values()) {
+    if (m.kind !== "app" || !m.app) {
+      continue;
+    }
+    out.push({
+      id: m.id,
+      ...(m.name ? { name: m.name } : {}),
+      workspaceId: m.workspaceId,
+      dirPath: m.dirPath,
+      permanent: m.permanent === true,
+      app: {
+        argv: [...m.app.argv],
+        ...(m.app.cwd ? { cwd: m.app.cwd } : {}),
+        ...(m.app.port !== undefined ? { port: m.app.port } : {}),
+        autostart: m.app.autostart === true,
+        ...(m.app.urlBinding
+          ? {
+              urlBinding: {
+                port: m.app.urlBinding.port,
+                domain: m.app.urlBinding.domain,
+                ...(m.app.urlBinding.bindingId ? { bindingId: m.app.urlBinding.bindingId } : {}),
+                kind: m.app.urlBinding.kind,
+              },
+            }
+          : {}),
+      },
+      ...(m.appState ? { appState: { ...m.appState } } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * Launch one durable managed app by id through the single supervisor.
+ *
+ * When `resetFailedOnBoot` is true and the app is currently neither running nor
+ * awaiting respawn, a stale capped-out `"failed"` state from a prior container
+ * run is cleared before spawning. An intentional operator `"stopped"` state is
+ * never overridden.
+ */
+export async function launchHostApp(
+  id: string,
+  opts?: HostAppLaunchOptions,
+): Promise<{ pid?: number } | { error: string }> {
+  const map = await loadMounts();
+  const m = map.get(id);
+  if (!m || m.kind !== "app" || !m.app) {
+    return { error: "host app not found" };
+  }
+  if (m.appState?.status === "stopped") {
+    return { error: "host app is intentionally stopped" };
+  }
+  const deps = supervisorDeps();
+  if (isRestoreHoldActive()) {
+    return launchApp(m, deps);
+  }
+  const live = appRuntime(m.id);
+  if (opts?.resetFailedOnBoot && m.appState?.status === "failed" && !live.running && !live.awaitingRespawn) {
+    const resetState: AppState = {
+      status: "starting",
+      restartsInWindow: 0,
+      windowStartedAtMs: deps.now(),
+    };
+    m.appState = resetState;
+    await persistMounts(map);
+  }
+  return launchApp(m, deps);
+}
+
+/** Live in-memory runtime state for a managed app (sub-millisecond, no I/O). */
+export function getHostAppRuntime(id: string): HostAppRuntimeInfo {
+  return appRuntime(id);
+}
+
 /**
  * Boot autostart: relaunch every permanent managed app that should come back
  * (see shouldAutostart). Idempotent -- launchApp no-ops an already-running app,
  * so a second call (e.g. an in-process SIGUSR1 restart) won't double-spawn.
  * Best-effort per app: one bad app never blocks the others. Called from
- * registerHttpRoutes right after initHostSite -- because the container only
- * relaunches the runtime on boot, this reconciler IS the autostart.
+ * `server.impl.ts` after operator pre-listen tasks (or by an operator extension
+ * passing `skipIds` for mounts it already launched first).
  */
-export async function reconcileHostApps(): Promise<{ launched: number; total: number }> {
+export async function reconcileHostApps(opts?: HostAppReconcileOptions): Promise<{ launched: number; total: number }> {
   const map = await loadMounts();
   const deps = supervisorDeps();
-  const candidates = [...map.values()].filter((m) => shouldAutostart(m));
+  const skip = opts?.skipIds ? new Set(opts.skipIds) : null;
+  const candidates = [...map.values()].filter((m) => shouldAutostart(m) && !skip?.has(m.id));
   // A full restore arrives paused: no app autostarts until Go live, which
   // calls this again (backup/restore-golive.ts).
   if (isRestoreHoldActive()) {
