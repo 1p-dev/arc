@@ -1,4 +1,4 @@
-import { PROVIDER_OWN_SOURCE_TYPES } from "./provenance.js";
+import { PROVIDER_OWN_SOURCE_TYPES, ROUTER_MINTED_SOURCE_TYPE } from "./provenance.js";
 import type { VaultStoredItem } from "./types.js";
 
 /**
@@ -172,7 +172,23 @@ export function providerCredentialDestinationProblem(params: {
   ) {
     return undefined;
   }
+  // A key the gateway made for one router goes to the one endpoint it was made for, under its own provider.
+  if (namedProvider === provider && target && routerMintedEndpoint(item) === target) {
+    return undefined;
+  }
   return "credentialRef is a key already in the Vault, and a custom endpoint takes only a key entered for it: enter the key for this endpoint (the Accounts page, or a secret field)";
+}
+
+/**
+ * The endpoint a key the gateway made for a router is bound to (`router-minted`, written by the gateway alone), in
+ * the spelling `trimSlash` compares; undefined for any other item.
+ */
+export function routerMintedEndpoint(item: VaultStoredItem): string | undefined {
+  const provenance = item.metadata.provenance;
+  if (provenance?.sourceType?.trim() !== ROUTER_MINTED_SOURCE_TYPE || !provenance.boundEndpoint?.trim()) {
+    return undefined;
+  }
+  return trimSlash(provenance.boundEndpoint);
 }
 
 /** The URL origin (scheme, host and port) of an http(s) endpoint, or undefined for anything else. */
@@ -263,6 +279,11 @@ export function otherProviderKeyLink(params: {
 }): { facts: KeyLinkConfirmFacts } | { problem: string } {
   const { provider, originalProvider, item, destination } = params;
   const refused = `credentialRef provenance belongs to a different provider (${originalProvider})`;
+  if (item.metadata.provenance?.sourceType?.trim() === ROUTER_MINTED_SOURCE_TYPE) {
+    return {
+      problem: `${refused}: Arc made it for that router connection alone, and it goes to no other. Connect ${provider} with a key of its own`,
+    };
+  }
   if (destination.attributedOnly) {
     return {
       problem: `${refused}, and ${provider} takes only a key entered for it. Enter it for ${provider} (its card on Accounts, or a secret field asked for it)`,

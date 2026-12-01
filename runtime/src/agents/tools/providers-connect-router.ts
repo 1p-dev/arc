@@ -1,0 +1,357 @@
+/**
+ * `providers` action=connect_router (T-ed83194ae649): connect a CLIProxyAPI router that runs elsewhere with a client
+ * key Arc makes itself, so nobody types one. Design: arc-arc `arc-000000000000/plans/router-key-connect/design.md`.
+ *
+ * 1. Refused for a sandboxed session. The management key is an item the owner already holds in this chat's project
+ *    (`owner-held`, as `link_router_key` checks it), and the address is https or this computer.
+ * 2. One confirm, naming the management key and the router's host: the management key goes there for the first time
+ *    (Frank's "don't lock agents down; confirm instead").
+ * 3. The gateway makes the key (48 hex characters) and stores it bound to this provider and this endpoint
+ *    (`storeRouterMintedClientKey`). No agent and no project is granted use of it, so the asking agent can't read it
+ *    or send it anywhere; the destination rule sends it to that endpoint alone.
+ * 4. It is added to the router's client keys with the management key (`gateway/router-panel/client-key.ts`), the
+ *    account is connected through `providers.connect`, and the management key is linked on the row.
+ * A failure after the key is made undoes what came before it: the key leaves the router and the Vault.
+ */
+
+import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { addRouterClientKey, removeRouterClientKey, routerManagementWriteRoot } from "../../gateway/router-panel/client-key.js";
+import {
+  isCliProxyProviderRecord,
+  normalizeRouterUpstreamRootUrl,
+  readRouterPanelMeta,
+} from "../../gateway/router-panel/config.js";
+import { linkRouterManagementKey } from "../../gateway/router-panel/link.js";
+import {
+  type RouterManagementKeyCheck,
+  type RouterVaultReadResult,
+  type RouterVaultValidationResult,
+  readRouterManagementKeySecret,
+  validateRouterManagementKeyVaultItem,
+} from "../../gateway/router-panel/vault-key.js";
+import { getSessionProjectId } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import { generateVaultSecretValue } from "../../vault/generate.js";
+import {
+  discardProviderVaultCredential,
+  type StoredProviderVaultCredential,
+  storeRouterMintedClientKey,
+} from "../../vault/provider-credentials.js";
+import {
+  type ToolCallConfirm,
+  confirmReasonRequiredMessage,
+  confirmRequiredMessage,
+  toolCallConfirmOf,
+} from "../confirm/call.js";
+import { cleanConfirmReason } from "../confirm/reason.js";
+import { recordConfirmedCall } from "../confirm/record.js";
+import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
+import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
+import { getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
+
+export const CONNECT_ROUTER_CONFIRM_KIND = "providers:connect-router";
+
+/** The Vault's audit line for the management-key read. */
+export const CONNECT_ROUTER_READ_PURPOSE = "add a client key Arc made to the router";
+
+const SANDBOXED = "providers action=connect_router is not available to a sandboxed session.";
+
+export type ConnectRouterToolContext = { sessionKey: string; runId: string; agentId: string; sandboxed?: boolean };
+
+type Result = { status: string; [key: string]: unknown };
+
+export type ConnectRouterDeps = {
+  getProvider?: (id: string) => ProviderRecord | undefined;
+  validate?: (itemId: string, check: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
+  readManagementKey?: (itemId: string) => Promise<RouterVaultReadResult>;
+  projectOf?: (sessionKey: string) => string;
+  makeKey?: () => string;
+  store?: typeof storeRouterMintedClientKey;
+  discard?: (ref: StoredProviderVaultCredential["ref"]) => Promise<void>;
+  addKey?: typeof addRouterClientKey;
+  removeKey?: typeof removeRouterClientKey;
+  /** `providers.connect` through the loopback gateway; resolves with the account's profile id. */
+  connect?: (request: Record<string, unknown>) => Promise<{ profileId?: string }>;
+  link?: typeof linkRouterManagementKey;
+  now?: () => number;
+};
+
+function err(code: string, message: string): Result {
+  return { status: "error", error: code, message };
+}
+
+/** The Vault item's id from a native ref ({source:'vault', provider:'player-one', id}) or its bare id. */
+function vaultItemIdOf(raw: unknown): string {
+  if (typeof raw === "string") {
+    return raw.trim();
+  }
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const ref = raw as Record<string, unknown>;
+    if ((ref.source === undefined || ref.source === "vault") && typeof ref.id === "string") {
+      return ref.id.trim();
+    }
+  }
+  return "";
+}
+
+/** The account label as `providers.connect` stores it. */
+function labelOf(raw: unknown): string {
+  return (
+    (typeof raw === "string"
+      ? raw
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]+/g, "-")
+      : "") || "default"
+  );
+}
+
+async function connectThroughGateway(request: Record<string, unknown>): Promise<{ profileId?: string }> {
+  return await withLoopbackGateway(async (client) => {
+    const answer = await client.request<{ profileId?: string }>("providers.connect", request);
+    await client.request("models.flushCaches", {}).catch(() => {});
+    return answer ?? {};
+  });
+}
+
+export async function executeConnectRouter(
+  params: Record<string, unknown>,
+  ctx: ConnectRouterToolContext,
+  deps: ConnectRouterDeps = {},
+): Promise<Result> {
+  if (ctx.sandboxed) {
+    return err("sandboxed", SANDBOXED);
+  }
+  const provider =
+    typeof params.provider === "string" && params.provider.trim() ? params.provider.trim().toLowerCase() : "cliproxy";
+  if (provider !== "cliproxy") {
+    return err("invalid_params", "connect_router connects a CLIProxyAPI router: provider is cliproxy or left out.");
+  }
+  const managementItemId = vaultItemIdOf(params.managementKey);
+  const rawBaseUrl = typeof params.baseUrl === "string" ? params.baseUrl.trim() : "";
+  if (!managementItemId || !rawBaseUrl) {
+    return err(
+      "invalid_params",
+      "connect_router needs `baseUrl`: the router's address, and `managementKey`: the Vault item holding its management key (its `ref` from oc_vault search, or its id).",
+    );
+  }
+  const endpoint = normalizeCliProxyBaseUrl(rawBaseUrl);
+  const routerRoot = normalizeRouterUpstreamRootUrl(endpoint);
+  const writeRoot = routerManagementWriteRoot(routerRoot);
+  if (!endpoint || !routerRoot || !writeRoot) {
+    return err(
+      "invalid_params",
+      "baseUrl must be an https:// router address (or http:// to this computer) with no credentials, query or fragment.",
+    );
+  }
+  const label = labelOf(params.label);
+  const getProvider = deps.getProvider ?? getProviderDefault;
+  const existing = getProvider(provider);
+  if (existing && !isCliProxyProviderRecord(existing)) {
+    return err("not_router", `"${provider}" is connected, but not as a CLIProxyAPI router.`);
+  }
+  const projectId = (deps.projectOf ?? getSessionProjectId)(ctx.sessionKey);
+  const validated = await (deps.validate ?? ((id, check) => validateRouterManagementKeyVaultItem(id, {}, check)))(
+    managementItemId,
+    { mode: "owner-held", projectId, noProjectId: DEFAULT_PROJECT_ID },
+  );
+  if (!validated.ok) {
+    return err(
+      validated.code === "locked" || validated.code === "unavailable" ? "vault_unavailable" : "refused",
+      validated.message,
+    );
+  }
+  if (!validated.facts) {
+    return err("vault_unavailable", "The Vault did not say what this item is, so it can't be confirmed.");
+  }
+  const host = writeRoot.host;
+  // Our own setup asks nothing more once the management key already goes to this router (design, section 6).
+  const alreadyThere =
+    existing !== undefined &&
+    normalizeRouterUpstreamRootUrl(existing.baseUrl) === routerRoot &&
+    readRouterPanelMeta(existing.meta)?.managementKeyVaultItemId === validated.item.id;
+  const verdict: Verdict = alreadyThere
+    ? { ok: true, recordConfirmed: () => {} }
+    : connectRouterConfirm({
+    confirm: toolCallConfirmOf("providers", params),
+    sessionKey: ctx.sessionKey,
+    runId: ctx.runId,
+    now: (deps.now ?? Date.now)(),
+    facts: {
+      provider,
+      label,
+      host,
+      endpoint,
+      itemId: validated.item.id,
+      itemName: validated.item.name,
+      itemKind: validated.facts.kind,
+      sourceType: validated.facts.sourceType,
+      fingerprint: [
+        validated.item.id,
+        validated.facts.version,
+        validated.facts.materialFingerprint,
+        provider,
+        label,
+        routerRoot,
+      ].join("\u0000"),
+    },
+  });
+  if (!verdict.ok) {
+    return err(verdict.error, verdict.message);
+  }
+
+  const managementKey = await (
+    deps.readManagementKey ??
+    ((id: string) => readRouterManagementKeySecret(id, { purpose: CONNECT_ROUTER_READ_PURPOSE }))
+  )(validated.item.id);
+  if (!managementKey.ok) {
+    return err("vault_unavailable", managementKey.message);
+  }
+  const clientKey = (deps.makeKey ?? (() => generateVaultSecretValue({ length: 48, format: "hex" })))();
+  let stored: StoredProviderVaultCredential;
+  try {
+    stored = await (deps.store ?? storeRouterMintedClientKey)({
+      provider,
+      label,
+      value: clientKey,
+      boundEndpoint: endpoint,
+      projectId,
+    });
+  } catch (error) {
+    return err("refused", error instanceof Error ? error.message : String(error));
+  }
+  const discard = deps.discard ?? ((ref) => discardProviderVaultCredential(ref));
+  const routerParams = {
+    provider,
+    routerRoot,
+    managementKey: managementKey.secret,
+    clientKey,
+  };
+  const added = await (deps.addKey ?? addRouterClientKey)(routerParams);
+  if (!added.ok) {
+    await discard(stored.ref).catch(() => {});
+    return err("router_refused", `Nothing was connected: ${added.message}.`);
+  }
+  let profileId: string;
+  try {
+    const answer = await (deps.connect ?? connectThroughGateway)({
+      provider: { id: provider, type: provider, baseUrl: endpoint, api: "openai-completions", discovery: true },
+      credentialRef: stored.ref,
+      ...(label !== "default" ? { profileLabel: label } : {}),
+      requestedBy: ctx.agentId,
+      // Every use that can bill stays off until the operator confirms the last step of adding it.
+      holdBillingUses: true,
+    });
+    profileId = answer.profileId ?? `${provider}:${label}`;
+  } catch (error) {
+    const removed = await (deps.removeKey ?? removeRouterClientKey)(routerParams);
+    await discard(stored.ref).catch(() => {});
+    const cleanup = removed.ok
+      ? "The key Arc made was taken off the router and out of the Vault."
+      : `The key Arc made is out of the Vault, but could not be taken off the router (${removed.message}).`;
+    return err("connect_failed", `${error instanceof Error ? error.message : String(error)}. ${cleanup}`);
+  }
+  const record = getProvider(provider);
+  const linkedAlready = readRouterPanelMeta(record?.meta)?.managementKeyVaultItemId === validated.item.id;
+  if (record && !linkedAlready) {
+    (deps.link ?? linkRouterManagementKey)({ record, vaultItemId: validated.item.id, by: `agent:${ctx.agentId}` });
+  }
+  verdict.recordConfirmed();
+  return {
+    status: "ok",
+    provider,
+    profile: profileId,
+    baseUrl: endpoint,
+    managementKey: validated.item,
+    clientKey: { ref: stored.ref, boundTo: endpoint },
+    note: `Connected: Arc made a client key, added it to the router at ${host} and connected it as ${profileId}. That key goes only to ${endpoint}; nobody, you included, holds or sees it. ${validated.item.name} is the router's management key. Every use that can bill starts off: offer use_for for the ones the operator wants.`,
+  };
+}
+
+type ConnectRouterFacts = {
+  provider: string;
+  label: string;
+  host: string;
+  endpoint: string;
+  itemId: string;
+  itemName: string;
+  itemKind: string;
+  sourceType?: string;
+  fingerprint: string;
+};
+
+type Verdict =
+  | { ok: true; recordConfirmed: () => void }
+  | { ok: false; error: "confirm_required" | "confirm_reason_required"; message: string };
+
+function connectRouterConfirm(params: {
+  confirm: ToolCallConfirm;
+  sessionKey: string;
+  runId: string;
+  facts: ConnectRouterFacts;
+  now: number;
+}): Verdict {
+  const { confirm, facts } = params;
+  const sessionKey = params.sessionKey.trim();
+  const binding: ConfirmBinding = {
+    kind: CONNECT_ROUTER_CONFIRM_KIND,
+    sessionKey,
+    runId: params.runId,
+    parts: { tool: confirm.tool, call: confirm.call },
+    fingerprint: facts.fingerprint,
+  };
+  const what = `send the Vault ${facts.itemKind} item "${facts.itemName}" (${facts.itemId}) to the router at ${facts.host} as its management key, have Arc make a new client key there and connect it as ${facts.provider}:${facts.label}`;
+  let refused: ConfirmRefusal | undefined;
+  if (confirm.presented) {
+    const reason = cleanConfirmReason(confirm.presented.reason);
+    if (!reason) {
+      return answer(
+        "confirm_reason_required",
+        confirmReasonRequiredMessage({ tool: confirm.tool, why: "you are connecting this router" }),
+      );
+    }
+    const spent = consumeConfirmToken(confirm.presented.token, binding, params.now);
+    if (spent.ok) {
+      confirm.state.confirmed = true;
+      return {
+        ok: true,
+        recordConfirmed: () =>
+          void recordConfirmedCall({
+            kind: CONNECT_ROUTER_CONFIRM_KIND,
+            tool: confirm.tool,
+            summary: `that this would ${what}`,
+            reason,
+            sessionKey,
+            runId: params.runId,
+            data: {
+              provider: facts.provider,
+              label: facts.label,
+              host: facts.host,
+              endpoint: facts.endpoint,
+              vaultItemId: facts.itemId,
+              ...(facts.sourceType ? { sourceType: facts.sourceType } : {}),
+            },
+          }),
+      };
+    }
+    const { ok: _ok, ...why } = spent;
+    refused = why;
+  }
+  const { token } = issueConfirmToken(binding, params.now);
+  const provenance = facts.sourceType ? `; the item's provenance is ${facts.sourceType}` : "";
+  return answer(
+    "confirm_required",
+    confirmRequiredMessage({
+      facts: `this ${confirm.tool} call would ${what}. A management key can read and change every account behind the router; the client key Arc makes goes to ${facts.endpoint} alone, and no agent holds it${provenance}`,
+      tool: confirm.tool,
+      token,
+      intent: "connect it",
+      factsChanged: "the Vault item or the router's address changed since that token was issued",
+      ...(refused ? { refused } : {}),
+    }),
+  );
+}
+
+function answer(error: "confirm_required" | "confirm_reason_required", text: string): Verdict {
+  return { ok: false, error, message: text.slice(error.length + 2) };
+}
