@@ -275,6 +275,7 @@ export function ProviderStatusTileFace({
         className="alert-dot-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-red-700 [corner-shape:round] dark:bg-red-400"
       />
     ) : null;
+  const viaRouter = tab.chip.routerFamily?.routerLabel ?? tab.chip.routerAccount?.routerLabel;
   return (
     <StatusTileRows
       glyph={
@@ -282,11 +283,11 @@ export function ProviderStatusTileFace({
           family={tab.chip.family}
           providerId={tab.chip.provider?.provider ?? headerChipProviderId(tab.chip)}
           usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
-          company={tab.chip.routerFamily?.company}
+          company={tab.chip.routerFamily?.company ?? tab.chip.routerAccount?.company}
         />
       }
       name={tab.label}
-      via={tab.chip.routerFamily ? `via ${tab.chip.routerFamily.routerLabel}` : undefined}
+      via={viaRouter ? `via ${viaRouter}` : undefined}
       selected={selected}
       mark={mark}
       value={tileValueText(state)}

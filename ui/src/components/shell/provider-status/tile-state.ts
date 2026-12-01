@@ -90,7 +90,9 @@ export function headerChipTileState(
     return count > 0 ? { kind: "tokens", count } : { kind: "idle" };
   }
   const provider = chip.provider;
-  if (!provider) return chip.account || chip.routerFamily || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
+  if (!provider) {
+    return chip.account || chip.routerFamily || chip.routerAccount || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
+  }
   const window = mostUsedWindow(chip);
   if (window) {
     if (window.blocked) {
@@ -106,8 +108,11 @@ export function headerChipTileState(
   if (isCpaKeyBillingUsage(provider) && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
     return { kind: "no-limits", label: provider.plan };
   }
-  // An active router family whose accounts have no observed windows yet reads Idle, matching direct accounts at 0%.
-  if (isRouterUsage(provider) && provider.routerAccounts?.some((account) => account.status === "active")) {
+  // An active router family or derived router account with no observed windows yet reads Idle, matching direct accounts at 0%.
+  if (
+    (isRouterUsage(provider) && provider.routerAccounts?.some((account) => account.status === "active")) ||
+    provider.routerAccountStatus === "active"
+  ) {
     return { kind: "idle" };
   }
   const everRead = provider.lastSuccessAt !== undefined || provider.observedAt !== undefined;
