@@ -1287,7 +1287,11 @@ describe("device sign-in endpoints", () => {
       platform: "ios",
     });
     // The page's own session answers; nobody else can.
-    const anonymous = await dispatch(handler, { method: "POST", path: "/api/auth/device-code/decide", body: { code, approve: true } });
+    const anonymous = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code/decide",
+      body: { code, approve: true },
+    });
     expect(anonymous.status).toBe(401);
     expect((await asPage("/api/auth/device-code/decide", { code, approve: true })).status).toBe(200);
 
