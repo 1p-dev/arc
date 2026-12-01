@@ -51,8 +51,7 @@ export function buildPhoneOperatorPushRequest(
     input.senderAgentId ??
     (input.tags.includes("source:agent") && input.chatId ? resolveAgentIdFromSessionKey(input.chatId) : undefined);
   const title = (agentId && resolveAgentName(agentId)) || PRODUCT_NAME;
-  const kind: OperatorPushRequest["kind"] =
-    input.kind === "reply" ? "reply" : input.expectReply ? "request" : "notice";
+  const kind: OperatorPushRequest["kind"] = input.kind === "reply" ? "reply" : input.expectReply ? "request" : "notice";
   return {
     ...(input.itemId ? { requestId: input.itemId, itemId: input.itemId } : {}),
     kind,

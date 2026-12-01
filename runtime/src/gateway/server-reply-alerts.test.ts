@@ -2,11 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setProcessPlayerOneAuthServiceForTest } from "./player-one-auth-process.js";
 import type { PlayerOneAuthService } from "./player-one-auth-service.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
-import {
-  listChatViewers,
-  readReplyChatFacts,
-  type ReplyAlertGatewayConnection,
-} from "./server-reply-alerts.js";
+import { listChatViewers, readReplyChatFacts, type ReplyAlertGatewayConnection } from "./server-reply-alerts.js";
 
 /**
  * Who is looking at a chat and what kind of chat a reply finished in, as the
@@ -108,7 +104,11 @@ describe("what kind of chat a reply finished in", () => {
     ["a scheduled run", "agent:main:cron:nightly:run:1", { chatKind: "scheduled", agentId: "main", onChannel: false }],
     ["a flow run", "agent:main:flowdown:invoice:run-1", { chatKind: "flow", agentId: "main", onChannel: false }],
   ])("%s", (_name, sessionKey, expected) => {
-    expect(readReplyChatFacts(sessionKey)).toMatchObject({ ...expected, startedElsewhere: false, voiceCallLive: false });
+    expect(readReplyChatFacts(sessionKey)).toMatchObject({
+      ...expected,
+      startedElsewhere: false,
+      voiceCallLive: false,
+    });
   });
 
   it("always has a name to put in the title", () => {

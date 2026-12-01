@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listOperatorRequests } from "../channels/operator/registry.js";
 import { addChannel } from "../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
+import { buildPhoneOperatorPushRequest } from "../gateway/server-push.js";
 import type { PushRegistration } from "../infra/push-registrations.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { type BuiltPushMessage, pushChatRef } from "../push/notification.js";
 import { createPushOutbox } from "../push/outbox.js";
 import type { PushProviders } from "../push/providers.js";
 import { createPushService } from "../push/service.js";
-import { buildPhoneOperatorPushRequest } from "../gateway/server-push.js";
 import {
   clearNotificationChannelsForTests,
   createPhoneNotificationChannel,

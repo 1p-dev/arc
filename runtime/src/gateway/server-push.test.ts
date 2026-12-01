@@ -64,11 +64,7 @@ describe("mapping a notification delivery to a phone push request", () => {
       previewSource: "The build is green.",
     });
 
-    const apns = buildApnsPushMessage(
-      mapped,
-      { preview: false, refKey: REF_KEY },
-      { allowPreviews: false, nowMs: 1 },
-    );
+    const apns = buildApnsPushMessage(mapped, { preview: false, refKey: REF_KEY }, { allowPreviews: false, nowMs: 1 });
     expect(apns.payload).toMatchObject({
       aps: { alert: { title: "Ready", body: "New message" }, category: "messages" },
       kind: "reply",
@@ -83,7 +79,9 @@ describe("mapping a notification delivery to a phone push request", () => {
       { allowPreviews: false, nowMs: 1 },
     );
     expect(fcm.message.android).toMatchObject({ notification: { channel_id: "messages" } });
-    expect(pushCollapseId(mapped, REF_KEY)).toBe(pushCollapseId({ kind: "reply", title: "Ready", chatId: CHAT }, REF_KEY));
+    expect(pushCollapseId(mapped, REF_KEY)).toBe(
+      pushCollapseId({ kind: "reply", title: "Ready", chatId: CHAT }, REF_KEY),
+    );
   });
 
   it("falls back to PRODUCT_NAME for non-agent sources even when a session chatId is present", () => {

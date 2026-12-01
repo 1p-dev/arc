@@ -70,7 +70,9 @@ export type ReplyAlertSkipReason =
   | "pretend-project"
   | "being-read";
 
-export type ReplyAlertDecision = { readonly notify: false; readonly reason: ReplyAlertSkipReason } | { readonly notify: true };
+export type ReplyAlertDecision =
+  | { readonly notify: false; readonly reason: ReplyAlertSkipReason }
+  | { readonly notify: true };
 
 /**
  * Whether a finished reply should trigger a routed reply alert (D6, A2).
