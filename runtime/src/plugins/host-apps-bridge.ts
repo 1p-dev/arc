@@ -1,10 +1,14 @@
 /**
- * Leaf-safe runtime bridge for the operator-only `player-one/plugin-sdk/host-apps` seam.
+ * Leaf-safe runtime bridge for the `player-one/plugin-sdk/host-apps` seam.
  *
- * Keeps `plugin-sdk/host-apps` at a two-module graph (zero channel or runtime
- * fan-out) while giving trusted operator extensions access to the single
- * host-app supervisor (`host-app/supervisor.ts`), registry (`site-mounts.json`),
- * provider discovery cache, and operator bell notices.
+ * Keeps `plugin-sdk/host-apps` at a minimal module graph (zero channel or
+ * runtime fan-out) while giving trusted operator extensions access to the
+ * single host-app supervisor (`host-app/supervisor.ts`), registry
+ * (`site-mounts.json`), provider discovery cache, and operator bell notices.
+ *
+ * Keeping the subpath out of ordinary plugin Jiti aliases (`sdk-alias.ts`) is
+ * defence in depth against accidental imports by regular plugins, not a hard
+ * security boundary against in-process code.
  *
  * Core registers the real implementation in `installPlayerOneHttpRoutes()` on
  * boot; tests can install a fake bridge via `registerHostAppsBridge()`.
@@ -63,7 +67,7 @@ export type HostAppLaunchOptions = {
   resetFailedOnBoot?: boolean;
 };
 
-export type HostAppLaunchResult = { pid?: number } | { error: string };
+export type HostAppLaunchResult = { pid?: number } | { error: string; restoreHold?: boolean };
 
 export type HostAppReconcileOptions = {
   /** Host-app mount ids already handled by the caller and skipped by default reconcile. */
@@ -85,7 +89,10 @@ export type HostAppProviderSummary = {
 };
 
 export type HostAppRefreshDiscoveryOptions = {
-  /** When set, clears discovery backoff only for these provider ids before refreshing. */
+  /**
+   * When set, refreshes only these provider ids (never polling other providers)
+   * and clears only non-auth transient backoff before refreshing.
+   */
   providerIds?: string[];
 };
 
@@ -101,6 +108,8 @@ export type HostAppsBridge = {
   launchHostApp: (id: string, opts?: HostAppLaunchOptions) => Promise<HostAppLaunchResult>;
   reconcileHostApps: (opts?: HostAppReconcileOptions) => Promise<HostAppReconcileResult>;
   getHostAppRuntime: (id: string) => HostAppRuntimeInfo;
+  isRestoreHoldActive: () => boolean;
+  getProvidersRevision: () => number;
   listDiscoverableProviders: () => HostAppProviderSummary[];
   refreshProviderDiscoveryNow: (opts?: HostAppRefreshDiscoveryOptions) => Promise<void>;
   notifyOperator: (params: HostAppOperatorNoticeParams) => Promise<void>;

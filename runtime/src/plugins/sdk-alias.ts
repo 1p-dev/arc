@@ -221,8 +221,9 @@ export function listPluginSdkExportedSubpaths(params: { modulePath?: string } = 
 }
 
 /**
- * Plugin-SDK subpaths restricted to trusted operator extensions (never exposed
- * via Jiti aliases to regular/tenant plugins).
+ * Plugin-SDK subpaths omitted from ordinary plugin Jiti aliases as defence in
+ * depth (intended for trusted operator extensions; in-process plugins already
+ * share the process, so this is hygiene rather than a security boundary).
  */
 export const OPERATOR_ONLY_PLUGIN_SDK_SUBPATHS: ReadonlySet<string> = new Set(["host-apps"]);
 

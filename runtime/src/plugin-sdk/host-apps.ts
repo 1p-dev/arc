@@ -1,6 +1,9 @@
 /**
- * Operator-only plugin-SDK seam for host-app boot orchestration and readiness
- * guards (for example hosted CLIProxyAPI early auto-start in `player-one-cloud`).
+ * Plugin-SDK seam for host-app boot orchestration and readiness guards
+ * (for example hosted CLIProxyAPI early auto-start in `player-one-cloud`).
+ *
+ * Omitted from ordinary plugin Jiti aliases as defence in depth (hygiene for
+ * regular plugins, not a security boundary against in-process code).
  *
  * Leaf-only: delegates to the singleton bridge registered by the gateway at
  * boot, so importing this subpath adds zero runtime or channel fan-out.
@@ -67,6 +70,18 @@ export function getHostAppRuntime(id: string): HostAppRuntimeInfo {
   return bridge.getHostAppRuntime(id);
 }
 
+/** True when a restored instance is held waiting for Go live (apps stay paused until then). */
+export function isHostAppRestoreHoldActive(): boolean {
+  const bridge = getHostAppsBridge();
+  return bridge ? bridge.isRestoreHoldActive() : false;
+}
+
+/** Monotonic in-process revision of `providers.db` (zero I/O; bumps on provider store writes). */
+export function getHostAppProvidersRevision(): number {
+  const bridge = getHostAppsBridge();
+  return bridge ? bridge.getProvidersRevision() : 0;
+}
+
 /** Read enabled discoverable provider connections with their current cached model count. */
 export function listDiscoverableProviders(): HostAppProviderSummary[] {
   const bridge = getHostAppsBridge();
@@ -76,7 +91,7 @@ export function listDiscoverableProviders(): HostAppProviderSummary[] {
   return bridge.listDiscoverableProviders();
 }
 
-/** Clear backoff for targeted provider(s) and await a fresh provider discovery pass. */
+/** Refresh targeted provider(s) without polling other providers or clearing auth-refusal backoff. */
 export async function refreshProviderDiscoveryNow(opts?: HostAppRefreshDiscoveryOptions): Promise<void> {
   const bridge = getHostAppsBridge();
   if (!bridge) {

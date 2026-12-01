@@ -2266,8 +2266,17 @@ export type PlayerOnePluginPreListenTask = {
   id: string;
   /** Maximum wait before failing open (clamped to [100, 15_000] ms; default 10_000 ms). */
   timeoutMs?: number;
-  /** When true, owns host-app boot reconciliation so core skips its default fire-and-forget pass. */
+  /**
+   * When true, owns host-app boot reconciliation so core skips its default pass
+   * (kept on timeout so the task's own `finally` reconciles without racing core;
+   * core falls back only if the task throws).
+   */
   claimsHostAppReconcile?: boolean;
+  /**
+   * When true (the default), runs at most once per container process so in-process
+   * SIGUSR1 reloads do not repeat boot waits while preserving `claimsHostAppReconcile`.
+   */
+  oncePerProcess?: boolean;
   run: (ctx: PlayerOnePluginPreListenContext) => void | Promise<void>;
 };
 

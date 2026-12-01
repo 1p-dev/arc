@@ -15,8 +15,20 @@ import { STATE_DIR } from "../config/paths.js";
 import { bootTime } from "../infra/boot-profiler.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { PluginRegistry } from "./registry.js";
 import type { PlayerOnePluginPreListenContext, PluginLogger } from "./types.js";
+
+const PRE_LISTEN_COMPLETED_KEY = Symbol.for("player-one.plugins.pre-listen.completed");
+
+function completedTaskKeys(): Set<string> {
+  return resolveGlobalSingleton<Set<string>>(PRE_LISTEN_COMPLETED_KEY, () => new Set());
+}
+
+/** Test hook: reset the per-process `oncePerProcess` completion set. */
+export function resetPreListenStateForTests(): void {
+  completedTaskKeys().clear();
+}
 
 export const DEFAULT_PRE_LISTEN_TIMEOUT_MS = 10_000;
 export const MIN_PRE_LISTEN_TIMEOUT_MS = 100;
@@ -31,7 +43,13 @@ export type RunPreListenTasksResult = {
   ran: number;
   failed: number;
   timedOut: number;
-  /** True only when an operator pre-listen task with `claimsHostAppReconcile: true` finished cleanly. */
+  /**
+   * True when an operator pre-listen task with `claimsHostAppReconcile: true`
+   * completed, timed out (the task continues running and reconciles in its own
+   * `finally`), or was already completed earlier in this process. Core falls
+   * back to default `reconcileHostApps()` only when no claiming task exists or
+   * the claiming task threw.
+   */
   claimedHostAppReconcile: boolean;
 };
 
@@ -73,8 +91,19 @@ export async function runPreListenTasks(params: {
   let timedOut = 0;
   let claimedHostAppReconcile = false;
 
+  const completed = completedTaskKeys();
+
   for (const entry of entries) {
     const task = entry.task;
+    const taskKey = `${entry.pluginId}:${task.id}`;
+    const oncePerProcess = task.oncePerProcess !== false;
+    if (oncePerProcess && completed.has(taskKey)) {
+      if (task.claimsHostAppReconcile) {
+        claimedHostAppReconcile = true;
+      }
+      continue;
+    }
+
     const timeoutMs = clampTimeoutMs(task.timeoutMs);
     const controller = new AbortController();
     const ctx: PlayerOnePluginPreListenContext = {
@@ -139,12 +168,16 @@ export async function runPreListenTasks(params: {
     });
 
     ran += 1;
-    if (outcome === "ok") {
+    if (outcome === "ok" || outcome === "timeout") {
+      if (oncePerProcess) {
+        completed.add(taskKey);
+      }
       if (task.claimsHostAppReconcile) {
         claimedHostAppReconcile = true;
       }
-    } else if (outcome === "timeout") {
-      timedOut += 1;
+      if (outcome === "timeout") {
+        timedOut += 1;
+      }
     } else {
       failed += 1;
     }

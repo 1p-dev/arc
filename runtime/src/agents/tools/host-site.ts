@@ -1163,17 +1163,60 @@ export async function listHostApps(): Promise<HostAppMountSummary[]> {
 }
 
 /**
+ * Re-register a managed app's public URL binding on boot (moving it to the
+ * current port while keeping any dashboard turn-off/removal). Best-effort;
+ * records `notRouting` loudly if re-registration fails (#487).
+ */
+async function rebindAppUrlBestEffort(
+  m: SiteMount,
+  playerOneAdmin: ReturnType<typeof createPlayerOneAdminClientFromEnv>,
+): Promise<void> {
+  if (!playerOneAdmin || !m.app?.urlBinding || !m.app.port) {
+    return;
+  }
+  try {
+    const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, playerOneAdmin);
+    // Record the outcome either way. A binding that came back marked
+    // notRouting is a real state the operator has to be able to see; if
+    // this is not persisted, every surface goes on reporting a public URL
+    // that resolves to the platform default page (#487).
+    await setAppUrlBinding(m.id, binding);
+    if (binding.notRouting) {
+      g().__hostSiteApi?.logger?.error?.(
+        `[hosting] public URL for ${m.id} is not routing: ${binding.notRouting.reason}`,
+      );
+    } else if (binding.personChange) {
+      g().__hostSiteApi?.logger?.info?.(
+        `[hosting] public URL for ${m.id} was ${binding.personChange.kind === "off" ? "turned off" : "removed"} in the dashboard; left as it is`,
+      );
+    }
+  } catch (err) {
+    // Losing a working public URL is not a best-effort outcome, and the
+    // registry must not keep advertising one. Mark it and say so loudly.
+    const reason = err instanceof Error ? err.message : String(err);
+    g().__hostSiteApi?.logger?.error?.(`[hosting] URL re-register failed for ${m.id}: ${reason}`);
+    if (m.app?.urlBinding) {
+      await setAppUrlBinding(m.id, {
+        ...m.app.urlBinding,
+        notRouting: { since: Date.now(), reason },
+      }).catch(() => undefined);
+    }
+  }
+}
+
+/**
  * Launch one durable managed app by id through the single supervisor.
  *
  * When `resetFailedOnBoot` is true and the app is currently neither running nor
  * awaiting respawn, a stale capped-out `"failed"` state from a prior container
  * run is cleared before spawning. An intentional operator `"stopped"` state is
- * never overridden.
+ * never overridden. If the app carries a public URL binding, its boot rebind
+ * runs asynchronously so external admin calls never block pre-listen readiness.
  */
 export async function launchHostApp(
   id: string,
   opts?: HostAppLaunchOptions,
-): Promise<{ pid?: number } | { error: string }> {
+): Promise<{ pid?: number } | { error: string; restoreHold?: boolean }> {
   const map = await loadMounts();
   const m = map.get(id);
   if (!m || m.kind !== "app" || !m.app) {
@@ -1184,7 +1227,8 @@ export async function launchHostApp(
   }
   const deps = supervisorDeps();
   if (isRestoreHoldActive()) {
-    return launchApp(m, deps);
+    const res = await launchApp(m, deps);
+    return "error" in res ? { error: res.error, restoreHold: true } : res;
   }
   const live = appRuntime(m.id);
   if (opts?.resetFailedOnBoot && m.appState?.status === "failed" && !live.running && !live.awaitingRespawn) {
@@ -1196,7 +1240,11 @@ export async function launchHostApp(
     m.appState = resetState;
     await persistMounts(map);
   }
-  return launchApp(m, deps);
+  const launched = await launchApp(m, deps);
+  if (!("error" in launched) && m.app.urlBinding && m.app.port) {
+    void rebindAppUrlBestEffort(m, createPlayerOneAdminClientFromEnv());
+  }
+  return launched;
 }
 
 /** Live in-memory runtime state for a managed app (sub-millisecond, no I/O). */
@@ -1232,36 +1280,7 @@ export async function reconcileHostApps(opts?: HostAppReconcileOptions): Promise
       }
       // Find the app's binding by id and move it to the current port on boot,
       // keeping what a person changed in the dashboard. Best-effort.
-      if (playerOneAdmin && m.app?.urlBinding && m.app.port) {
-        try {
-          const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, playerOneAdmin);
-          // Record the outcome either way. A binding that came back marked
-          // notRouting is a real state the operator has to be able to see; if
-          // this is not persisted, every surface goes on reporting a public URL
-          // that resolves to the platform default page (#487).
-          await setAppUrlBinding(m.id, binding);
-          if (binding.notRouting) {
-            g().__hostSiteApi?.logger?.error?.(
-              `[hosting] public URL for ${m.id} is not routing: ${binding.notRouting.reason}`,
-            );
-          } else if (binding.personChange) {
-            g().__hostSiteApi?.logger?.info?.(
-              `[hosting] public URL for ${m.id} was ${binding.personChange.kind === "off" ? "turned off" : "removed"} in the dashboard; left as it is`,
-            );
-          }
-        } catch (err) {
-          // Losing a working public URL is not a best-effort outcome, and the
-          // registry must not keep advertising one. Mark it and say so loudly.
-          const reason = err instanceof Error ? err.message : String(err);
-          g().__hostSiteApi?.logger?.error?.(`[hosting] URL re-register failed for ${m.id}: ${reason}`);
-          if (m.app?.urlBinding) {
-            await setAppUrlBinding(m.id, {
-              ...m.app.urlBinding,
-              notRouting: { since: Date.now(), reason },
-            }).catch(() => undefined);
-          }
-        }
-      }
+      await rebindAppUrlBestEffort(m, playerOneAdmin);
     } catch (err) {
       g().__hostSiteApi?.logger?.warn?.(
         `[hosting] autostart failed for ${m.id}: ${err instanceof Error ? err.message : String(err)}`,

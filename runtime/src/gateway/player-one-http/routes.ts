@@ -28,6 +28,7 @@ import {
   listDiscoverableProviderSnapshots,
   refreshProviderDiscoveryNow,
 } from "../../agents/providers/discovery-cache.js";
+import { providersStoreRevision } from "../../agents/providers/store.js";
 import {
   getHostAppRuntime,
   initHostSite,
@@ -39,6 +40,7 @@ import { serveFileHttpHandler } from "../../agents/tools/serve-file.js";
 import { APP_INSTALL_ROUTE, createAppInstallHttpHandler } from "../../apps/app-install.js";
 import { installBackupMove } from "../../backup/move/consumer.js";
 import { BACKUP_MOVE_LISTING_ROUTE_PATH, backupMoveListingHttpHandler } from "../../backup/move/listing-route.js";
+import { isRestoreHoldActive } from "../../backup/restore-hold-marker.js";
 import { createBrandingHttpHandler } from "../../branding/http-handler.js";
 import { readBrandingIndex } from "../../branding/materialise.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
@@ -126,6 +128,8 @@ export function installPlayerOneHttpRoutes(): void {
     launchHostApp,
     reconcileHostApps,
     getHostAppRuntime,
+    isRestoreHoldActive,
+    getProvidersRevision: providersStoreRevision,
     listDiscoverableProviders: listDiscoverableProviderSnapshots,
     refreshProviderDiscoveryNow: (opts) => refreshProviderDiscoveryNow(opts),
     notifyOperator: async (params) => {

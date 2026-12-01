@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
-import { PRE_LISTEN_EVENTS, runPreListenTasks } from "./pre-listen.js";
+import { PRE_LISTEN_EVENTS, resetPreListenStateForTests, runPreListenTasks } from "./pre-listen.js";
 import { createEmptyPluginRegistry, createPluginRegistry, type PluginRecord } from "./registry.js";
 import type { PluginRuntime } from "./runtime/types.js";
 import type { PluginLogger } from "./types.js";
@@ -55,7 +55,12 @@ function makeRegistryHarness() {
   return { ...created, logger, entries };
 }
 
+beforeEach(() => {
+  resetPreListenStateForTests();
+});
+
 afterEach(() => {
+  resetPreListenStateForTests();
   vi.useRealTimers();
 });
 
@@ -204,7 +209,7 @@ describe("runPreListenTasks", () => {
     expect(warns[0]?.msg).toContain("spawn EACCES");
   });
 
-  it("enforces the timeout cap, aborts the signal, fails open, and avoids unhandled rejection", async () => {
+  it("enforces the timeout cap, aborts the signal, keeps host-app claim on timeout, and avoids unhandled rejection", async () => {
     const { registry, createApi, logger, entries } = makeRegistryHarness();
     const op = makeRecord({ id: "player-one-cloud", operatorExtension: true });
     const api = createApi(op, { config: {} as PlayerOneConfig });
@@ -236,11 +241,42 @@ describe("runPreListenTasks", () => {
       ran: 1,
       failed: 0,
       timedOut: 1,
-      claimedHostAppReconcile: false,
+      claimedHostAppReconcile: true,
     });
     const warns = entries.filter((entry) => entry.level === "warn" && entry.msg.includes(PRE_LISTEN_EVENTS.timeout));
     expect(warns).toHaveLength(1);
     expect(warns[0]?.msg).toContain("id=slow-router");
+  });
+
+  it("skips re-running oncePerProcess tasks on SIGUSR1 reloads while preserving claim, unless opted out", async () => {
+    const { registry, createApi, logger } = makeRegistryHarness();
+    const op = makeRecord({ id: "player-one-cloud", operatorExtension: true });
+    const api = createApi(op, { config: {} as PlayerOneConfig });
+    let onceCount = 0;
+    let repeatCount = 0;
+
+    api.registerPreListenTask({
+      id: "boot-once",
+      claimsHostAppReconcile: true,
+      run() {
+        onceCount += 1;
+      },
+    });
+    api.registerPreListenTask({
+      id: "every-reload",
+      oncePerProcess: false,
+      run() {
+        repeatCount += 1;
+      },
+    });
+
+    const first = await runPreListenTasks({ registry, config: {} as PlayerOneConfig, logger });
+    const second = await runPreListenTasks({ registry, config: {} as PlayerOneConfig, logger });
+
+    expect(onceCount).toBe(1);
+    expect(repeatCount).toBe(2);
+    expect(first).toEqual({ ran: 2, failed: 0, timedOut: 0, claimedHostAppReconcile: true });
+    expect(second).toEqual({ ran: 1, failed: 0, timedOut: 0, claimedHostAppReconcile: true });
   });
 
   it("returns zeroed result immediately when no pre-listen tasks are registered", async () => {
