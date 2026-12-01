@@ -428,7 +428,10 @@ function listPdfReading(
     if (needle && !`${row.key} ${row.name} ${row.provider}`.toLowerCase().includes(needle)) {
       return false;
     }
-    if (gradeFiltered && (!row.id || !matchesGradeBounds(curatedModelGrades(row.provider, row.id), params.gradeBounds))) {
+    if (
+      gradeFiltered &&
+      (!row.id || !matchesGradeBounds(curatedModelGrades(row.provider, row.id), params.gradeBounds))
+    ) {
       return false;
     }
     return true;
@@ -442,7 +445,12 @@ function listPdfReading(
       "turnedOff = models the operator turned off for this use on its page: they serve nothing here, picked, named or by themselves, and no call of yours can use or turn them back on; the operator does that under Turned off on the page. Their other uses are not affected.",
     );
   }
-  if ((providerFilter || needle || gradeFiltered) && routable.length === 0 && notRoutable.length === 0 && off.length === 0) {
+  if (
+    (providerFilter || needle || gradeFiltered) &&
+    routable.length === 0 &&
+    notRoutable.length === 0 &&
+    off.length === 0
+  ) {
     notes.push("Nothing matched.");
   }
   return ok({
