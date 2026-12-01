@@ -21,9 +21,11 @@ import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } 
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readHarnessSessionReporting } from "../../gateway/harness-pool/reporting-store.js";
 import { recordHarnessSessionsAtStop, type StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
+import { describeNodeProcessStreamSlots, nodeProcessStreamSlots } from "../../infra/node-process-streams.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
+import { arcMcpMissingError } from "../runtime/arc-mcp-missing.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type {
   AcpAgentSource,
@@ -67,6 +69,11 @@ const log = createSubsystemLogger("harness-client");
 
 /** How long a steer waits for a turn the manager holds to send its prompt (opening a session can take seconds). */
 const STEER_TURN_START_WAIT_MS = 10_000;
+/**
+ * How long `ensureArcMcpAttached` waits if a harness answered `session/new` before its bridge's attach notice reached
+ * the relay. Healthy sessions are already attached when `ensureCurrent` returns, so this wait is only entered on a miss.
+ */
+const DEFAULT_MCP_ATTACH_WAIT_MS = 1_500;
 
 async function waitForTurnStart(session: HarnessLiveSession, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -97,6 +104,8 @@ export type ArcHarnessRuntimeDeps = {
   recordAtStop?: (sessions: StoppedHarnessSession[]) => void;
   /** How long a steer waits for a turn the manager holds to send its prompt (`STEER_TURN_START_WAIT_MS`). */
   steerTurnStartWaitMs?: number;
+  /** How long to wait for a harness's MCP bridge attach signal after open (`DEFAULT_MCP_ATTACH_WAIT_MS`). */
+  mcpAttachWaitMs?: number;
   idleMs?: number;
   /** How a paired computer is reached (the gateway's node registry); none reaches no computer. */
   computer?: HarnessComputerDeps;
@@ -320,6 +329,16 @@ export class ArcHarnessRuntime implements AcpRuntime {
 
   async *runTurn(input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
     const session = await this.sessionFor(input.handle);
+    // In use from before it opens to the turn's end: a computer's full cap never reclaims a session mid-turn.
+    const endUse = session.beginUse();
+    try {
+      yield* this.runTurnOn(session, input);
+    } finally {
+      endUse();
+    }
+  }
+
+  private async *runTurnOn(session: HarnessLiveSession, input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
     const restingRefusal = this.restingRefusal(
       session.plan.sessionKey,
       session.plan.definition,
@@ -337,6 +356,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       signInWatch?.openFailed(error);
       throw error;
     }
+    await this.ensureArcMcpAttached(session, signInWatch);
     const image =
       (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
     const prompt: unknown[] = input.text ? [{ type: "text", text: input.text }] : [];
@@ -349,6 +369,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const keyFiles = session.takeKeyFileNotice();
     if (keyFiles) {
       prompt.unshift({ type: "text", text: keyFiles });
+    }
+    // One whose process a computer's full cap let go is told that what it left running there ended.
+    const reclaimed = session.takeReclaimNotice();
+    if (reclaimed) {
+      prompt.unshift({ type: "text", text: reclaimed });
     }
     // A session its adapter no longer holds is opened again once, and the turn sent again: resumed from its stored
     // session, or held with the turn failed (`acp/runtime/resume-held.ts`), never started fresh in its place.
@@ -395,8 +420,59 @@ export class ArcHarnessRuntime implements AcpRuntime {
       log.warn(
         `evt=harness-session-gone session=${session.plan.sessionKey} harness=${session.plan.definition.id} action=reopen`,
       );
+      this.mcp.relays.get(session.plan.sessionKey)?.closeAll();
       await session.reopenGone();
+      await this.ensureArcMcpAttached(session, signInWatch);
     }
+  }
+
+  /**
+   * Verifies that a harness known to attach its `stdio-bridge` MCP at open (`mcp.attachesAtOpen`) actually attached
+   * before any `session/prompt` is sent (T-137011162840). Fast path is O(1) (`hasAttachedConnection()`), adding nothing
+   * measurable to a healthy turn; on a miss, waits briefly, ends the process and retries once via `endProcesses`, and if
+   * still unattached ends the process and fails the turn cleanly before prompting.
+   */
+  private async ensureArcMcpAttached(
+    session: HarnessLiveSession,
+    signInWatch: HarnessSignInWatch | undefined,
+  ): Promise<void> {
+    const { definition, sessionKey, computer } = session.plan;
+    if (
+      definition.mcp.arcMcp !== "stdio-bridge" ||
+      definition.mcp.attachesAtOpen !== true ||
+      !harnessSessionHasArcMcp({ sessionKey })
+    ) {
+      return;
+    }
+    const waitMs = this.deps.mcpAttachWaitMs ?? DEFAULT_MCP_ATTACH_WAIT_MS;
+    const relay = this.mcp.relays.get(sessionKey);
+    if (relay?.hasAttachedConnection()) {
+      return;
+    }
+    if (relay && (await relay.waitForAttached(waitMs))) {
+      return;
+    }
+    log.warn(`evt=harness-mcp-unattached session=${sessionKey} harness=${definition.id} action=retry`);
+    await session.endProcesses("arc-mcp-missing");
+    relay?.closeAll();
+    try {
+      await session.ensureCurrent();
+    } catch (error) {
+      signInWatch?.openFailed(error);
+      throw error;
+    }
+    const retryRelay = this.mcp.relays.get(sessionKey);
+    if (retryRelay?.hasAttachedConnection() || (retryRelay && (await retryRelay.waitForAttached(waitMs)))) {
+      log.info(`evt=harness-mcp-attached-on-retry session=${sessionKey} harness=${definition.id}`);
+      return;
+    }
+    log.warn(`evt=harness-mcp-unattached session=${sessionKey} harness=${definition.id} action=fail`);
+    await session.endProcesses("arc-mcp-missing");
+    retryRelay?.closeAll();
+    throw arcMcpMissingError({
+      harnessDisplayName: definition.displayName,
+      ...(computer ? { computerName: computer.name } : {}),
+    });
   }
 
   getCapabilities(): AcpRuntimeCapabilities {
@@ -440,8 +516,10 @@ export class ArcHarnessRuntime implements AcpRuntime {
   }
 
   async setMode(input: { handle: AcpRuntimeHandle; mode: string }): Promise<void> {
-    const mode = input.mode.trim();
-    const session = await this.currentSession(input.handle);
+    await this.withCurrentSession(input.handle, (session) => this.setModeOn(session, input.mode.trim()));
+  }
+
+  private async setModeOn(session: HarnessLiveSession, mode: string): Promise<void> {
     const readOnly = session.plan.definition.reach.readOnly;
     if (session.plan.readOnly && readOnly?.via === "acp-mode" && mode !== readOnly.mode) {
       throw new AcpRuntimeError(
@@ -456,7 +534,10 @@ export class ArcHarnessRuntime implements AcpRuntime {
   }
 
   async setConfigOption(input: { handle: AcpRuntimeHandle; key: string; value: string }): Promise<void> {
-    const session = await this.currentSession(input.handle);
+    await this.withCurrentSession(input.handle, (session) => this.setConfigOptionOn(session, input));
+  }
+
+  private async setConfigOptionOn(session: HarnessLiveSession, input: { key: string; value: string }): Promise<void> {
     const { definition, sessionKey } = session.plan;
     const key = input.key.trim();
     const value =
@@ -515,7 +596,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
   async doctor(): Promise<AcpRuntimeDoctorReport> {
     return {
       ok: true,
-      message: `Arc's ACP client is running (${this.sessions.size} open sessions, ${this.pool.size} adapter processes).`,
+      message:
+        `Arc's ACP client is running (${this.sessions.size} open sessions, ${this.pool.size} adapter processes).` +
+        describeNodeProcessStreamSlots(nodeProcessStreamSlots()),
     };
   }
 
@@ -612,6 +695,25 @@ export class ArcHarnessRuntime implements AcpRuntime {
       );
       return "failed";
     }
+  }
+
+  /**
+   * Ends what the session runs, its own adapter process included, and keeps it to open again, resumed, at its next
+   * turn: a stop or a halt between turns (`AcpSessionManager.endSessionProcesses`). A turn running is left alone: its
+   * own stop ends it (`turn.ts`).
+   */
+  async endProcesses(input: { handle: AcpRuntimeHandle; reason: string }): Promise<boolean> {
+    const session = this.sessions.get(input.handle.sessionKey);
+    if (!session?.connection || session.idleSince() === undefined) {
+      return false;
+    }
+    await session.endProcesses(input.reason);
+    return true;
+  }
+
+  /** The manager's turn holds the session in use from its start, before `runTurn` (`AcpRuntime.holdForTurn`). */
+  holdForTurn(input: { handle: AcpRuntimeHandle }): () => void {
+    return this.sessions.get(input.handle.sessionKey)?.beginUse() ?? (() => {});
   }
 
   async close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void> {
@@ -711,9 +813,25 @@ export class ArcHarnessRuntime implements AcpRuntime {
   }
 
   private async currentSession(handle: AcpRuntimeHandle): Promise<HarnessLiveSession> {
+    return await this.withCurrentSession(handle, async (session) => session);
+  }
+
+  /**
+   * `run` on the session, opened and current, held in use from before it opens until `run` is done: a control's own
+   * request included, so a paired computer's full cap never lets its process go mid-request.
+   */
+  private async withCurrentSession<T>(
+    handle: AcpRuntimeHandle,
+    run: (session: HarnessLiveSession) => Promise<T>,
+  ): Promise<T> {
     const session = await this.sessionFor(handle);
-    await session.ensureCurrent();
-    return session;
+    const endUse = session.beginUse();
+    try {
+      await session.ensureCurrent();
+      return await run(session);
+    } finally {
+      endUse();
+    }
   }
 
   /** A control's answer; an adapter refusing it is typed as an unsupported control naming what it refused. */

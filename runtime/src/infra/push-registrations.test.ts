@@ -23,6 +23,7 @@ import {
 
 const APNS_A = "a".repeat(64);
 const APNS_B = "b".repeat(64);
+const APNS_C = "c".repeat(64);
 const FCM_A = `fcm-token-${"x".repeat(120)}`;
 const APP = "playerone.sidekick" as const;
 
@@ -79,7 +80,7 @@ describe("the phone notification registrations", () => {
   });
 
   it("registering the same token again updates the row and keeps when it was first made", async () => {
-    await iphone("phone-1", APNS_A, { now: 1_000 });
+    const first = await iphone("phone-1", APNS_A, { now: 1_000 });
     await registerPushToken({
       deviceId: "phone-1",
       userId: "user-1",
@@ -102,6 +103,7 @@ describe("the phone notification registrations", () => {
         deviceName: "Sam's iPhone",
         locale: "en-GB",
         preview: true,
+        refKey: first.refKey,
         createdAtMs: 1_000,
         updatedAtMs: 5_000,
       },
@@ -194,10 +196,51 @@ describe("the phone notification registrations", () => {
         kind: "apns",
         appId: APP,
         preview: false,
+        refKey: (stored.registrations[0] as { refKey: string }).refKey,
         createdAtMs: 7,
         updatedAtMs: 7,
       },
     ]);
+  });
+
+  it("each row holds a key of its own for the chat references, kept while its slot is", async () => {
+    const first = await iphone("phone-1", APNS_A);
+    expect(first.refKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(Buffer.from(first.refKey, "base64url")).toHaveLength(32);
+    const other = await iphone("phone-2", APNS_B);
+    expect(other.refKey).not.toBe(first.refKey);
+    // A new token for the same device, kind and app keeps the key, so the phone's matches stay good.
+    const renewed = await iphone("phone-1", APNS_C);
+    expect(renewed.refKey).toBe(first.refKey);
+  });
+
+  it("keeps a platform device id the relay can take, and drops one it cannot", async () => {
+    const register = (platformDeviceId: string) =>
+      registerPushToken({
+        deviceId: "phone-1",
+        userId: null,
+        token: APNS_A,
+        kind: "apns",
+        appId: APP,
+        platformDeviceId,
+        baseDir,
+      });
+    expect((await register("  dev_7Hq2 ")).platformDeviceId).toBe("dev_7Hq2");
+    expect(await register("d".repeat(129))).not.toHaveProperty("platformDeviceId");
+    expect(await register("dev 1")).not.toHaveProperty("platformDeviceId");
+  });
+
+  it("a row stored before the key existed is given one on read, and keeps it", async () => {
+    await iphone("phone-1", APNS_A, { now: 7 });
+    const filePath = resolvePushRegistrationsPath(baseDir);
+    const stored = JSON.parse(await readFile(filePath, "utf8")) as { registrations: Record<string, unknown>[] };
+    delete stored.registrations[0]?.refKey;
+    await writeFile(filePath, JSON.stringify(stored));
+    const [row] = await listPushRegistrations(baseDir);
+    expect(row?.refKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect((await listPushRegistrations(baseDir))[0]?.refKey).toBe(row?.refKey);
+    const written = JSON.parse(await readFile(filePath, "utf8")) as { registrations: { refKey?: string }[] };
+    expect(written.registrations[0]?.refKey).toBe(row?.refKey);
   });
 
   it.each([["not json"], ["[]"], ['{"version":1}'], ['{"registrations":"none"}']])(

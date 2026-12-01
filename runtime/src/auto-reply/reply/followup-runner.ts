@@ -27,6 +27,7 @@ import {
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
 import { defaultRuntime } from "../../runtime.js";
+import { withPickedRowNext } from "../../sessions/moved-pin-fallbacks.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { stripSentryToken } from "../sentry.js";
 import type { OriginatingChannelType } from "../templating.js";
@@ -269,11 +270,14 @@ export function createFollowupRunner(params: {
           ...(queued.run.authProfileId && queued.run.authProfileIdSource === "user"
             ? { namedProfileId: queued.run.authProfileId }
             : {}),
-          fallbacksOverride: resolveRunModelFallbacksOverride({
-            cfg: queued.run.config,
-            agentId: queued.run.agentId,
-            sessionKey: queued.run.sessionKey,
-          }),
+          fallbacksOverride: withPickedRowNext(
+            queued.run.pickedRow,
+            resolveRunModelFallbacksOverride({
+              cfg: queued.run.config,
+              agentId: queued.run.agentId,
+              sessionKey: queued.run.sessionKey,
+            }),
+          ),
           ...(priorTrace ? { priorTrace } : {}),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
           getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,

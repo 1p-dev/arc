@@ -12,6 +12,7 @@
 import type { AccountKind } from "../../canon/account-kind.js";
 import type { EffortSpec, GlobalGrades } from "../../catalog/curated-models.js";
 import { type AutoModelRow, curatedAutoModelRows } from "../../catalog/curated-models.js";
+import { withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import { modelKey } from "../model-key.js";
 
 /** One row that can serve a choice, and the kind of account behind its provider. */
@@ -63,6 +64,11 @@ export interface AutoCandidateParams {
 
 /** The models Auto may choose, in the providers' order. Empty when nothing is eligible. */
 export function autoModelChoices(params: AutoCandidateParams): AutoModelChoice[] {
+  // `routable` asks the accounts store for every curated row: one store for the whole list (whole-scan audit, row 3).
+  return withAuthProfileStoreReadScope(() => autoModelChoicesInScope(params));
+}
+
+function autoModelChoicesInScope(params: AutoCandidateParams): AutoModelChoice[] {
   const rowsOf = params.rowsOf ?? curatedAutoModelRows;
   const byKey = new Map<string, AutoModelRow[]>();
   for (const provider of new Set(params.providers)) {
