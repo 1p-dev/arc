@@ -13,9 +13,11 @@ import { createTaskLatestReader } from "./task-status.js";
  * 2026: 105 open waits on mai then, 15 over a week old). Newest first, at most
  * `limit`.
  *
- * And the marks the check keeps per entry (`journal_wait_checks`, schema
- * version 8): when it turned the wait back to its writer, and when it told the
- * writer's manager after that.
+ * And the marks the check keeps (`journal_wait_checks`, schema version 8): one
+ * row per entry it acted on, read back per task, so a session that answers the
+ * turn with another unnamed entry for the same task is not turned back again
+ * but goes up to its manager (review of S2: per entry, every new entry was a
+ * fresh turn, forever, and the manager never heard).
  */
 
 export type OpenWait = {
@@ -102,19 +104,38 @@ export function readTaskStatus(db: DatabaseSync, taskId: string, project: string
   );
 }
 
-export function readOpenWaitMarks(db: DatabaseSync, entryIds: readonly number[]): Map<number, OpenWaitMark> {
+/**
+ * The marks of each wait's task, keyed by the wait's entry: when this session was first turned back on any entry of
+ * that task (still kept), and when its manager was first told. A task with no mark has none.
+ */
+export function readOpenWaitMarks(
+  db: DatabaseSync,
+  sessionKey: string,
+  waits: ReadonlyArray<Pick<OpenWait, "entryId" | "taskId" | "project">>,
+): Map<number, OpenWaitMark> {
   const marks = new Map<number, OpenWaitMark>();
-  if (entryIds.length === 0) {
+  if (waits.length === 0) {
     return marks;
   }
   const rows = db
     .prepare(
-      `SELECT entry_id, told_at, escalated_at FROM journal_wait_checks
-        WHERE entry_id IN (SELECT value FROM json_each(?))`,
+      `SELECT e.task_id AS task_id, e.project AS project, MIN(c.told_at) AS told_at, MIN(c.escalated_at) AS escalated_at
+         FROM journal_wait_checks c JOIN journal_entries e ON e.id = c.entry_id
+        WHERE c.session_key = ? AND e.task_id IN (SELECT value FROM json_each(?))
+        GROUP BY e.task_id, e.project`,
     )
-    .all(JSON.stringify(entryIds)) as Array<{ entry_id: number; told_at: number; escalated_at: number | null }>;
-  for (const row of rows) {
-    marks.set(row.entry_id, { toldAt: row.told_at, escalatedAt: row.escalated_at });
+    .all(sessionKey, JSON.stringify([...new Set(waits.map((wait) => wait.taskId))])) as Array<{
+    task_id: string;
+    project: string | null;
+    told_at: number;
+    escalated_at: number | null;
+  }>;
+  const byTask = new Map(rows.map((row) => [JSON.stringify([row.task_id, row.project]), row]));
+  for (const wait of waits) {
+    const row = byTask.get(JSON.stringify([wait.taskId, wait.project]));
+    if (row) {
+      marks.set(wait.entryId, { toldAt: row.told_at, escalatedAt: row.escalated_at });
+    }
   }
   return marks;
 }
@@ -132,12 +153,19 @@ export function markOpenWaitsTold(
   }
 }
 
-/** The writer's manager was told of these entries at `at`; an entry told already keeps its first time. */
-export function markOpenWaitsEscalated(db: DatabaseSync, params: { entryIds: readonly number[]; at: number }): void {
-  const update = db.prepare(
-    "UPDATE journal_wait_checks SET escalated_at = ? WHERE entry_id = ? AND escalated_at IS NULL",
+/**
+ * The writer's manager was told of these entries at `at`. An entry the session was never turned back on itself (a
+ * later entry of a task it was turned back on) gets its row here; one told already keeps its first times.
+ */
+export function markOpenWaitsEscalated(
+  db: DatabaseSync,
+  params: { sessionKey: string; entryIds: readonly number[]; at: number },
+): void {
+  const upsert = db.prepare(
+    `INSERT INTO journal_wait_checks (entry_id, session_key, told_at, escalated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(entry_id) DO UPDATE SET escalated_at = COALESCE(escalated_at, excluded.escalated_at)`,
   );
   for (const id of params.entryIds) {
-    update.run(params.at, id);
+    upsert.run(id, params.sessionKey, params.at, params.at);
   }
 }

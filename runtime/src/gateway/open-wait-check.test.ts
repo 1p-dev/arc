@@ -8,6 +8,7 @@ import {
   decideOpenWaitCheck,
   localLiveness,
   OPEN_WAIT_MAX_AGE_MS,
+  OPEN_WAIT_SCAN,
   REPORT_WAIT_MS,
   type CheckedWait,
 } from "../agents/open-wait-check.js";
@@ -117,6 +118,19 @@ async function write(
     throw new Error(result.message);
   }
   return result.id;
+}
+
+/** The delivered input as the test reads it: its words and its data. */
+function inputOf(item: DeliverSessionInputParams): { text: string; data: Record<string, unknown> & { taskIds: string[] } } {
+  return item.input as unknown as { text: string; data: Record<string, unknown> & { taskIds: string[] } };
+}
+
+/** The journal open now; a test that closes it opens another. */
+function currentDb(): DatabaseSync {
+  if (!stores.db) {
+    throw new Error("no journal open");
+  }
+  return stores.db;
 }
 
 function wait(overrides: Partial<CheckedWait> = {}): CheckedWait {
@@ -293,13 +307,13 @@ describe("the check at a run's end", () => {
     const deps: OpenWaitCheckDeps = {
       now: () => now,
       readOpenWaits: (sessionKey, nowMs) =>
-        readOpenWaits(db(), { sessionKey, nowMs, maxAgeMs: OPEN_WAIT_MAX_AGE_MS, limit: 20 }),
+        readOpenWaits(db(), { sessionKey, nowMs, maxAgeMs: OPEN_WAIT_MAX_AGE_MS, limit: OPEN_WAIT_SCAN }),
       liveness: (sessionKey, entry, nowMs) => storeLiveness(sessionKey, entry, nowMs),
-      readMarks: (ids) => readOpenWaitMarks(db(), ids),
+      readMarks: (sessionKey, waits) => readOpenWaitMarks(db(), sessionKey, waits),
       markTold: async (sessionKey, entryIds, at) =>
         inWriteTransaction(db(), (handle) => markOpenWaitsTold(handle, { sessionKey, entryIds, at })),
-      markEscalated: async (entryIds, at) =>
-        inWriteTransaction(db(), (handle) => markOpenWaitsEscalated(handle, { entryIds, at })),
+      markEscalated: async (sessionKey, entryIds, at) =>
+        inWriteTransaction(db(), (handle) => markOpenWaitsEscalated(handle, { sessionKey, entryIds, at })),
       pendingWork: async () => options.pending ?? [],
       readRow: (key) => (key === LEAD ? ("lead" in options ? options.lead : {}) : undefined),
       deliver: async (params) => {
@@ -323,7 +337,7 @@ describe("the check at a run's end", () => {
       sessionKey: WORKER,
       input: { kind: "system", type: "open-wait", data: { to: "self", entryIds: [entryId] } },
     });
-    const text = (delivered[0].input as { text: string }).text;
+    const text = inputOf(delivered[0]).text;
     expect(text).toContain('task "T-1480b818ebe6", waiting since');
     expect(text).toContain('"Standing by for mai\'s report": it names nothing that will wake you');
     expect(text).toContain("waitsOn");
@@ -339,7 +353,7 @@ describe("the check at a run's end", () => {
     await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
 
     expect(delivered).toHaveLength(1);
-    expect((delivered[0].input as { data: { taskIds: string[] } }).data.taskIds).toEqual(["T-b", "T-a"]);
+    expect(inputOf(delivered[0]).data.taskIds).toEqual(["T-b", "T-a"]);
   });
 
   it("says nothing of a named wait still open, or while the session has work going", async () => {
@@ -364,7 +378,7 @@ describe("the check at a run's end", () => {
 
     await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
 
-    expect((delivered[0].input as { text: string }).text).toContain('what it waits on (task "roll-26b") has ended');
+    expect(inputOf(delivered[0]).text).toContain('what it waits on (task "roll-26b") has ended');
   });
 
   it("tells the manager once when the session's next run ends with the wait still open", async () => {
@@ -385,7 +399,7 @@ describe("the check at a run's end", () => {
       sessionKey: LEAD,
       input: { type: "open-wait", rollupKey: `open-wait-up:${WORKER}`, data: { to: "manager", entryIds: [entryId] } },
     });
-    const text = (delivered[1].input as { text: string }).text;
+    const text = inputOf(delivered[1]).text;
     expect(text).toContain(`"worker-one" (${WORKER}), below you`);
     expect(text).toContain(new Date(T0).toISOString());
   });
@@ -402,7 +416,7 @@ describe("the check at a run's end", () => {
     }
   });
 
-  it("starts over on a new entry for the task: named, it is quiet; unnamed again, it is turned back again", async () => {
+  it("is quiet on a named new entry, and goes up, not round again, when the task is unnamed again", async () => {
     let at = T0 - 60_000;
     const journal = useMemoryJournal(() => at);
     await write(journal, { taskId: "T-1" });
@@ -420,7 +434,45 @@ describe("the check at a run's end", () => {
     setNow(T0 + 120_000);
     await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 + 61_000 }, deps);
     expect(delivered).toHaveLength(2);
-    expect(delivered[1]).toMatchObject({ sessionKey: WORKER, input: { data: { to: "self", entryIds: [again] } } });
+    expect(delivered[1]).toMatchObject({ sessionKey: LEAD, input: { data: { to: "manager", entryIds: [again] } } });
+  });
+
+  // The loop the review of S2 found: marks per entry made every reply with a new unnamed entry a fresh turn.
+  it("answers a reply that is another unnamed entry by telling the manager once, then says nothing more", async () => {
+    let at = T0 - 60_000;
+    const journal = useMemoryJournal(() => at);
+    await write(journal, { taskId: "T-1", note: "waiting on Frank" });
+    const { deps, delivered, setNow } = checker();
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+
+    for (let turn = 1; turn <= 3; turn += 1) {
+      at = T0 + turn * 60_000 + 10_000;
+      await write(journal, { taskId: "T-1", note: `still waiting on Frank (${turn})` });
+      setNow(T0 + turn * 60_000 + 20_000);
+      await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 + turn * 60_000 }, deps);
+    }
+
+    expect(delivered.map((item) => [item.sessionKey, inputOf(item).data.to])).toEqual([
+      [WORKER, "self"],
+      [LEAD, "manager"],
+    ]);
+  });
+
+  it("lists at most 20 waits in one turn, and is not hidden by live waits newer than the stale ones", async () => {
+    let at = T0 - 60 * 60_000;
+    const journal = useMemoryJournal(() => at);
+    for (let n = 0; n < 25; n += 1) {
+      await write(journal, { taskId: `T-stale-${n}` });
+    }
+    at = T0 - 60_000;
+    for (let n = 0; n < 30; n += 1) {
+      await write(journal, { taskId: `T-live-${n}`, waitsOn: { kind: "time", ref: new Date(T0 + DAY).toISOString() } });
+    }
+    const { deps, delivered } = checker();
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+
+    expect(inputOf(delivered[0]).data.taskIds).toHaveLength(20);
+    expect(inputOf(delivered[0]).data.taskIds.every((task) => task.startsWith("T-stale-"))).toBe(true);
   });
 
   it("never throws: a read that fails is logged and nothing is told", async () => {
@@ -462,7 +514,7 @@ describe("the check at a run's end", () => {
     await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 + 1 }, after.deps);
     expect(after.delivered).toHaveLength(1);
     expect(after.delivered[0]).toMatchObject({ sessionKey: LEAD, input: { data: { entryIds: [entryId] } } });
-    expect(readOpenWaitMarks(stores.db as DatabaseSync, [entryId]).get(entryId)).toEqual({
+    expect(readOpenWaitMarks(currentDb(), WORKER, [{ entryId, taskId: "T-1", project: "proj-build" }]).get(entryId)).toEqual({
       toldAt: T0,
       escalatedAt: T0 + 60_000,
     });
@@ -495,7 +547,10 @@ describe("journal.db version 8", () => {
     expect(stores.db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 8 });
     expect(stores.db.prepare("SELECT id, note FROM journal_entries").all()).toEqual([{ id: 7, note: "old" }]);
     inWriteTransaction(stores.db, (db) => markOpenWaitsTold(db, { sessionKey: WORKER, entryIds: [7], at: 5 }));
-    expect(readOpenWaitMarks(stores.db, [7]).get(7)).toEqual({ toldAt: 5, escalatedAt: null });
+    expect(readOpenWaitMarks(stores.db, WORKER, [{ entryId: 7, taskId: "T-7", project: "proj-build" }]).get(7)).toEqual({
+      toldAt: 5,
+      escalatedAt: null,
+    });
   });
 });
 

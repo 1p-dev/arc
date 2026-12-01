@@ -4,7 +4,7 @@ import {
   buildOpenWaitText,
   decideOpenWaitCheck,
   localLiveness,
-  OPEN_WAIT_LIMIT,
+  OPEN_WAIT_SCAN,
   OPEN_WAIT_MAX_AGE_MS,
   type CheckedWait,
   type OpenWaitDecision,
@@ -64,9 +64,9 @@ export type OpenWaitCheckDeps = {
   readOpenWaits: (sessionKey: string, nowMs: number) => OpenWait[];
   /** A wait naming a session, task, run, question or lock: is it still there and open? */
   liveness: (sessionKey: string, wait: OpenWait, nowMs: number) => WaitLiveness;
-  readMarks: (entryIds: readonly number[]) => Map<number, OpenWaitMark>;
+  readMarks: (sessionKey: string, waits: readonly OpenWait[]) => Map<number, OpenWaitMark>;
   markTold: (sessionKey: string, entryIds: readonly number[], at: number) => Promise<void>;
-  markEscalated: (entryIds: readonly number[], at: number) => Promise<void>;
+  markEscalated: (sessionKey: string, entryIds: readonly number[], at: number) => Promise<void>;
   pendingWork: (sessionKey: string, row: SessionEndRow) => Promise<readonly PendingReason[]>;
   readRow: (sessionKey: string) => SessionEndRow | undefined;
   deliver: (params: DeliverSessionInputParams) => Promise<void>;
@@ -140,16 +140,18 @@ export function gatewayOpenWaitDeps(): OpenWaitCheckDeps {
         sessionKey,
         nowMs,
         maxAgeMs: OPEN_WAIT_MAX_AGE_MS,
-        limit: OPEN_WAIT_LIMIT,
+        limit: OPEN_WAIT_SCAN,
       }),
     liveness: (sessionKey, wait, nowMs) => readSafely(() => storeLiveness(sessionKey, wait, nowMs), ALIVE),
-    readMarks: (entryIds) => readOpenWaitMarks(getJournalDb(), entryIds),
+    readMarks: (sessionKey, waits) => readOpenWaitMarks(getJournalDb(), sessionKey, waits),
     markTold: (sessionKey, entryIds, at) =>
       runJournalDbWrite(() =>
         inWriteTransaction(getJournalDb(), (db) => markOpenWaitsTold(db, { sessionKey, entryIds, at })),
       ),
-    markEscalated: (entryIds, at) =>
-      runJournalDbWrite(() => inWriteTransaction(getJournalDb(), (db) => markOpenWaitsEscalated(db, { entryIds, at }))),
+    markEscalated: (sessionKey, entryIds, at) =>
+      runJournalDbWrite(() =>
+        inWriteTransaction(getJournalDb(), (db) => markOpenWaitsEscalated(db, { sessionKey, entryIds, at })),
+      ),
     pendingWork: sessionEnd.pendingWork,
     readRow: sessionEnd.readRow,
     deliver: async (params) => {
@@ -206,11 +208,12 @@ export async function checkOpenWaitsAtRunEnd(
     if (waits.every((wait) => wait.liveness.alive)) {
       return none;
     }
+    const marks = deps.readMarks(sessionKey, waits);
     const leadKey = leadKeyOf(row);
     const leadRow = leadKey ? deps.readRow(leadKey) : undefined;
     const decision = decideOpenWaitCheck({
       waits,
-      marks: deps.readMarks(waits.map((wait) => wait.entryId)),
+      marks,
       pending: await deps.pendingWork(sessionKey, row),
       runStartedAt: params.runStartedAt,
       // A manager that is gone or halted is told nothing: it reads nothing until it is sent on.
@@ -241,7 +244,6 @@ export async function checkOpenWaitsAtRunEnd(
       );
     }
     if (decision.escalate.length > 0 && leadKey) {
-      const marks = deps.readMarks(decision.escalate.map((wait) => wait.entryId));
       const toldAt = Math.min(...decision.escalate.map((wait) => marks.get(wait.entryId)?.toldAt ?? nowMs));
       await deps.deliver({
         sessionKey: leadKey,
@@ -262,6 +264,7 @@ export async function checkOpenWaitsAtRunEnd(
         },
       });
       await deps.markEscalated(
+        sessionKey,
         decision.escalate.map((wait) => wait.entryId),
         nowMs,
       );

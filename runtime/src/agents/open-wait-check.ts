@@ -20,8 +20,10 @@ import type { PendingReason } from "./session-pending-work.js";
  * put back to the session itself, once, in one turn listing them all: name
  * what you wait on, or close the task. If a later run of the session ends with
  * one of them still open and still stale, its manager is told, once, with the
- * session's list: the session was asked and did not settle it. A new entry on
- * the task is a new wait and starts over. Leads handle their own business, so
+ * session's list: the session was asked and did not settle it. Both are once
+ * per task, not per entry: a session that answers with another entry that
+ * still names nothing goes up, not round again. A named entry is quiet while
+ * what it names is open. Leads handle their own business, so
  * the operator's chat hears only of a lead that did not (Frank, 1 Dec 2026).
  *
  * Pure decisions and words here; the reads and the turns are in
@@ -51,9 +53,11 @@ export const REPORT_WAIT_MS = 24 * 60 * 60_000;
 export const OPEN_WAIT_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 /** The most waits one turn lists. */
 export const OPEN_WAIT_LIMIT = 20;
+/** The most open waits read per run end, live ones included, so live waits cannot hide stale ones behind the limit. */
+export const OPEN_WAIT_SCAN = 100;
 
 export type OpenWaitDecision = {
-  /** Turned back to the session now: stale, and never told before. */
+  /** Turned back to the session now: stale, and its task never turned back before. */
   tell: CheckedWait[];
   /** Told to its manager now: stale, told before this run started, and the manager not told yet. */
   escalate: CheckedWait[];
@@ -71,7 +75,8 @@ export function decideOpenWaitCheck(input: {
     return { tell: [], escalate: [] };
   }
   const stale = input.waits.filter((wait) => !wait.liveness.alive);
-  const tell = stale.filter((wait) => !input.marks.has(wait.entryId));
+  // Marks are per task (`journal/open-waits.ts`): a new unnamed entry for a task already turned back is not told again.
+  const tell = stale.filter((wait) => !input.marks.has(wait.entryId)).slice(0, OPEN_WAIT_LIMIT);
   const startedAt = input.runStartedAt;
   const escalate =
     input.hasManager && startedAt !== undefined
@@ -80,7 +85,7 @@ export function decideOpenWaitCheck(input: {
           // Told before this run began: the run was its chance to settle it. A tell that queued behind a run still
           // going when it was given has not been read yet.
           return mark !== undefined && mark.escalatedAt === null && mark.toldAt < startedAt;
-        })
+        }).slice(0, OPEN_WAIT_LIMIT)
       : [];
   return { tell, escalate };
 }
@@ -135,7 +140,7 @@ export function buildOpenWaitText(waits: readonly CheckedWait[]): string {
   return [
     `Your run has ended, and your journal shows ${waits.length === 1 ? "a task" : `${waits.length} tasks`} waiting that nothing will wake you for:`,
     waitLines(waits),
-    "For each, write a new journal entry for that task: still waiting, with waitsOn naming what will wake you (a session, another session's task, a run_notice endpoint, an operator question, a lock, a time or a report); or completed, stopped or failed if it is over. If you can do the work now, do it. This notice comes from the runtime, not from a person, and comes once per entry: if the task is still open and unnamed after your next run, your manager is told.",
+    "For each, write a new journal entry for that task: still waiting, with waitsOn naming what will wake you (a session, another session's task, a run_notice endpoint, an operator question, a lock, a time or a report); or completed, stopped or failed if it is over. If you can do the work now, do it. This notice comes from the runtime, not from a person, and comes once per task: if the task is still open and unnamed after your next run, your manager is told.",
   ].join("\n");
 }
 
@@ -151,6 +156,6 @@ export function buildOpenWaitEscalationText(params: {
   return [
     `The session ${name}, below you, has open work that nothing will wake it for. Player One asked it at ${new Date(params.toldAt).toISOString()} to name what it waits on or close each task, and its next run ended with these still open:`,
     waitLines(params.waits),
-    "Nudge it with exactly what is open, or record why it may wait. You are told once per entry; this notice comes from the runtime, not from a person.",
+    "Nudge it with exactly what is open, or record why it may wait. You are told once per task; this notice comes from the runtime, not from a person.",
   ].join("\n");
 }
