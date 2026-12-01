@@ -98,7 +98,7 @@ Local or remote, connect with `providers connect_router`: `baseUrl` set to the r
 
 ## 7. Sign-ins (the operator's own hand)
 
-Read the router's root URL (`<router-root>`) from the `cliproxy` connection (or local `config.yaml`). Generate sign-in links **one provider at a time** and only when the operator is present and ready: browser-callback links expire in 5 minutes (`claude`, `codex`, `antigravity`), and device-code logins expire after the response's `expires_in` (`xai`, `kimi`).
+Read the router's root URL (`<router-root>`) from the `cliproxy` connection (or local `config.yaml`). First ask the operator which accounts they hold logins for, then generate sign-in links **one provider at a time** and only when the operator is present and ready: browser-callback links expire in 5 minutes (`claude`, `codex`, `antigravity`), and device-code logins expire after the response's `expires_in` (`xai`, `kimi`).
 
 The management API bans a client IP for 30 minutes after 5 consecutive failed or key-less calls (an empty or unresolved key counts), locking out Arc's own router panel and usage reads on loopback: guard calling scripts with `[ -n "$MGMT" ] || exit 1` before any `/v8/management/*` request.
 
@@ -106,7 +106,7 @@ Start each login with `GET <router-root>/v8/management/oauth/auth-url?provider=<
 - **Claude (`claude`), Codex (`codex`), Antigravity (`antigravity`, used for Google/Gemini — there is no separate `gemini` provider in v8.0.52):** browser-callback flow; after approval the browser lands on a dead localhost URL (`localhost:54545/callback`, `localhost:1455/auth/callback`, or `localhost:51121/oauth-callback`). The operator pastes that whole URL into a **secret field** (a card, never chat). Read it from the Vault and post `{"provider": "<claude|codex|antigravity>", "redirect_url": "<url>"}` to `POST <router-root>/v8/management/oauth/callback` (this route validates the one-time `state` inside the URL and needs no management key, so it cannot trigger the lockout).
 - **Grok (`xai`), Kimi (`kimi`):** device-code flow; `auth-url` returns a link, `user_code` and `expires_in`. Give the operator the link and code; nothing comes back to paste — the router polls and saves the account itself.
 
-Poll `GET <router-root>/v8/management/oauth/status?state=…` until `ok`. Never sign in for the operator. *Why: the sign-in is the person's, the callback URL carries a one-time code as good as a key until used or expired, and leaving `is_webui` off preserves the loopback boundary.*
+Poll `GET <router-root>/v8/management/oauth/status?state=…` until `ok`. To cancel a pending sign-in immediately (for example, a link made by mistake), call `DELETE <router-root>/v8/management/oauth/session?state=<state>` with the management key (`{"status": "ok", "cancelled": true}`). Never sign in for the operator. *Why: the sign-in is the person's, the callback URL carries a one-time code as good as a key until used or expired, and leaving `is_webui` off preserves the loopback boundary.*
 
 With a router panel origin configured (`PLAYER_ONE_ROUTER_URL`), the operator can do all of this in CLIProxyAPI's own panel from the account's window instead.
 
