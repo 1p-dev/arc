@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, type Dispatch } from "react
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { BackupRpcError, describeBackupError, useBackupApi, type ImportResolutionV7 } from "@/gateway/backupApi";
 import type { ReauthProof } from "@/gateway/backupContracts";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { uploadWorkspaceFileHttp, type UploadCheckpoint } from "@/lib/chat-attachment-store";
 import { readDrop } from "./part-reader";
@@ -223,31 +224,51 @@ export function useRestoreFlow({
     state.phase === "checkFailed";
   // An opened import (`?import=`) is polled from idle too, until it says where it is.
   const stopped = state.phase === "failed" || state.server?.status === "cancelled";
+  const pollGenRef = useRef(0);
+  const pollImportStatus = useCallback(() => {
+    if (!importId) return;
+    const gen = pollGenRef.current;
+    void api.importStatus(importId).then(
+      (status) => {
+        if (pollGenRef.current === gen) dispatch({ type: "server/status", status });
+      },
+      (err: unknown) => {
+        if (pollGenRef.current !== gen) return;
+        if (err instanceof BackupRpcError && err.code === "not_found") {
+          dispatch({ type: "failed", message: "This import no longer exists. Drop the files again to start over." });
+        }
+        // No answer at all: the runtime may be restarting; the connection
+        // status below says so, and the next tick asks again.
+      },
+    );
+  }, [api, importId]);
+
   useEffect(() => {
+    pollGenRef.current += 1;
     if (!importId || stopped) return;
-    let alive = true;
-    const tick = () => {
-      api.importStatus(importId).then(
-        (status) => {
-          if (alive) dispatch({ type: "server/status", status });
-        },
-        (err: unknown) => {
-          if (!alive) return;
-          if (err instanceof BackupRpcError && err.code === "not_found") {
-            dispatch({ type: "failed", message: "This import no longer exists. Drop the files again to start over." });
-          }
-          // No answer at all: the runtime may be restarting; the connection
-          // status below says so, and the next tick asks again.
-        },
-      );
-    };
-    tick();
-    const timer = window.setInterval(tick, settled ? SETTLED_POLL_MS : STATUS_POLL_MS);
+    pollImportStatus();
     return () => {
-      alive = false;
-      window.clearInterval(timer);
+      pollGenRef.current += 1;
     };
-  }, [api, importId, settled, stopped]);
+  }, [importId, pollImportStatus, stopped]);
+
+  // While an upload, pull, preview, restore, or restart is actively moving
+  // (`!settled`), `importStatus` drives transitions such as triggering
+  // `previewImport` once the runtime marks the import `staged`. Keep polling
+  // while hidden until settled; once settled (waiting on the operator), pause
+  // while hidden and catch up on show.
+  const keepPollingHidden = Boolean(importId) && !stopped && !settled;
+  useEffect(() => {
+    if (!keepPollingHidden) return;
+    const timer = window.setInterval(pollImportStatus, STATUS_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [keepPollingHidden, pollImportStatus]);
+
+  useVisiblePolling(
+    pollImportStatus,
+    Boolean(importId) && !stopped && settled,
+    SETTLED_POLL_MS,
+  );
 
   // The one restart: the connection drops while restoring and comes back.
   useEffect(() => {

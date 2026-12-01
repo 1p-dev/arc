@@ -715,4 +715,24 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
 
     expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual([]); // explicit clear honoured
   });
+
+  it("preserves live pairedWith against a stale run-start snapshot", async () => {
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { sessionId: "paired-1", updatedAt: 1 } as SessionEntry,
+    });
+    const stale = SessionStore.get(storePath, KEY)!;
+    const pair = { sessionKey: "agent:arc-coder:acp:author-1", pairedBy: "agent:arc-manager:subagent:lead-1" };
+    await SessionStore.update(storePath, KEY, async () => ({ pairedWith: pair, updatedAt: 2 }));
+
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...stale, updatedAt: 3 } as SessionEntry,
+      preserveLoadState: true,
+    });
+
+    expect(SessionStore.get(storePath, KEY)?.pairedWith).toEqual(pair);
+  });
 });

@@ -590,7 +590,7 @@ export function createModelsTool(registrationCtx?: {
           type: "string",
           enum: [...new Set<string>([...MODEL_LIST_KINDS, ...ROUTING_KINDS])],
           description:
-            "list: which models to list. chat (default) = chat models, as below. Any other kind lists the models for that job, as the admin model pages do: image-generation, image-description, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search, judgement; live-voice lists the Live calls providers, whose order decides no call now; realtime (Realtime) lists the speech-to-speech models a realtime call runs on, and call-listening (Listening on calls) the streaming transcribers a chained call listens with, each in their order. reorder: spoken-replies (Speech), realtime or call-listening. block: the kind the block is for (chat when left out): chat, judgement, web-search, image-generation, image-description, video-description, transcription, spoken-replies, live-voice, realtime, call-listening or embedding. ask_pin: the kind one call of yours names the model for (any listed kind but chat): the card asks for that one call.",
+            "Kind for list (default chat), reorder (spoken-replies, realtime, call-listening), block (default chat), or ask_pin (any listed kind except chat). List values: chat, image-generation, image-description, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search, judgement, live-voice (order unused), realtime, call-listening. Block values: chat, judgement, web-search, image-generation, image-description, video-description, transcription, spoken-replies, live-voice, realtime, call-listening, embedding.",
         },
         order: {
           type: "array",
@@ -627,7 +627,7 @@ export function createModelsTool(registrationCtx?: {
           type: "string",
           enum: ["compact", "full"],
           description:
-            "list only: 'compact' (default) = one line per model with flags; 'full' = complete metadata (capability grades, accepted thinking levels, tagline, input modes). Use 'full' with provider/search to keep the result small.",
+            "list only: 'compact' (default) for one line per model, or 'full' for complete metadata (combine 'full' with provider or search to keep results small).",
         },
         page: {
           type: "number",
@@ -716,7 +716,7 @@ export function createModelsTool(registrationCtx?: {
         model: {
           type: "string",
           description:
-            "ask_pin: the not-routable model to pin, as provider/model-id; with kind (not chat), the row of that kind's list one call of yours names, as models(action=list, kind=<kind>) lists it. block: the model to block, as provider/model-id for chat (a unique bare id works) or the row's key as models(action=list, kind=<kind>) lists it. levels: one model as provider/model-id (or a unique bare id). switch: target model as provider/model-id, a bare model id, or 'default' to clear the session override. ignore/unignore: model to change; a unique bare id works, while a full provider/model reference can also clear a stale unavailable row that has left the catalogue. set_effort_default: omit this for the global default, or pass provider/model-id (a unique bare id also works) for a per-model default. set: provider/model-id, as models(action=list, kind=<setting>) lists it (web-search also takes a provider on its own).",
+            "Target model as provider/model-id (a unique bare id also works for switch, levels, block on chat, ignore/unignore, and set_effort_default). switch also accepts 'default' to clear; set_effort_default omits it for the global default; set with web-search also accepts a provider alone; ignore/unignore with provider/model-id can clear stale removed rows; ask_pin and block on non-chat kinds take the row key from list.",
         },
         instruction: {
           type: "string",
@@ -731,7 +731,7 @@ export function createModelsTool(registrationCtx?: {
           // A1). The tool answers an unknown level itself, as a refusal, so
           // the list lives in the description, where it informs without
           // refusing.
-          description: `switch: thinking level for this session, one of ${THINKING_LEVELS.join(", ")}. set_effort_default: instance-wide global or per-model default. Use 'default' to clear the relevant setting. An unknown level is refused by name; unsupported per-model levels fail without changing config; use action=list with format:'full' to inspect effort.levels first.`,
+          description: `switch (this session) or set_effort_default (global or per-model): ${THINKING_LEVELS.join(", ")} ('default' clears the setting). Check effort.levels via list format='full' if unsure.`,
         },
       },
     },

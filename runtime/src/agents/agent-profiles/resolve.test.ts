@@ -4,11 +4,18 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
+import { createContextSearchTool } from "../../search/context-search.js";
 import { clearAgentProfileCache } from "../agent-registry.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-resource-principal.js";
 import { loadToolConfigCache } from "../tools/registry/agent-tool-config.js";
+import { REGISTRY_PROBE_AGENT_ID } from "../tools/registry/probe-context.js";
 import { guessAgentProfileId, inferAgentProfile, invalidateAgentProfileFactsCache } from "./guess.js";
-import { resolveAgentProfileId, resolveAgentProfileIdFromRow, resolveAgentPromptBlocks } from "./resolve.js";
+import {
+  agentProfileForceLoadsSkill,
+  resolveAgentProfileId,
+  resolveAgentProfileIdFromRow,
+  resolveAgentPromptBlocks,
+} from "./resolve.js";
 import { recordChosenAgentProfile, writeGuessedAgentProfiles } from "./store.js";
 import { AGENT_PROFILES } from "./table.js";
 
@@ -226,5 +233,28 @@ describe("resolveAgentProfileId", () => {
       unregister();
       resetLogger();
     }
+  });
+
+  it("reports which baseline nano-skills each profile force-loads and gates context_search intro by profile (D-1201 B4)", async () => {
+    expect(agentProfileForceLoadsSkill(undefined, "nano-loop")).toBe(false);
+    expect(agentProfileForceLoadsSkill(REGISTRY_PROBE_AGENT_ID, "nano-loop")).toBe(false);
+
+    // Worker / coordinator / main carry NANO_BASELINE (nano-loop, nano-saving-memory).
+    expect(agentProfileForceLoadsSkill("scout", "nano-loop")).toBe(true);
+    expect(agentProfileForceLoadsSkill("scout", "nano-saving-memory")).toBe(true);
+    expect(createContextSearchTool("scout").description).not.toContain("Your first call at every boundary:");
+
+    // Coding profile carries NANO_CODING (no nano-loop or nano-saving-memory), so tool text keeps the full opening.
+    await recordChosenAgentProfile({ agentId: "scout", profile: "coding" });
+    expect(agentProfileForceLoadsSkill("scout", "nano-loop")).toBe(false);
+    expect(agentProfileForceLoadsSkill("scout", "nano-saving-memory")).toBe(false);
+    expect(agentProfileForceLoadsSkill("scout", "nano-tool-list")).toBe(true);
+    expect(createContextSearchTool("scout").description).toContain("Your first call at every boundary:");
+
+    // Harness and jailed (public) profiles do not carry NANO_BASELINE.
+    await recordChosenAgentProfile({ agentId: "scout", profile: "harness" });
+    expect(agentProfileForceLoadsSkill("scout", "nano-saving-memory")).toBe(false);
+    register({ id: "scout", sandbox: { mode: "all" }, tools: { profile: "coding" } });
+    expect(agentProfileForceLoadsSkill("scout", "nano-saving-memory")).toBe(false);
   });
 });

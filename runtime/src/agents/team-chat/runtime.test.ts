@@ -1268,4 +1268,74 @@ describe("the origin a team-chat message carries", () => {
     });
     expect(context?.record.chain).toEqual({ id: "chain-marked", hop: 3 });
   });
+
+  it("pairs an embedded start via pairWith, sets replyTargetSessionKey on the initial record, and rejects pairWith on send", async () => {
+    const AUTHOR = "agent:researcher:subagent:author-1";
+    const gateway = vi.fn(async (request: { method: string }) => {
+      if (request.method === "sessions.create" || request.method === "sessions.patch") {
+        return { ok: true };
+      }
+      throw new Error(`unexpected method ${request.method}`);
+    });
+    const deliverSessionInput = queued();
+    const pairsWritten: Array<{ sessionKey: string; partnerSessionKey: string; pairedBy: string }> = [];
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: config(),
+        callGateway: gateway as never,
+      },
+      {
+        deliverSessionInput,
+        inheritSessionProjectId: vi.fn(() => "default"),
+        pairWith: {
+          resolve: {
+            resolveNamed: (_caller, named) =>
+              named === "author-1" ? { ok: true, key: AUTHOR } : { ok: false, status: "error", error: "missing" },
+            readEntry: (key) =>
+              key === AUTHOR
+                ? {
+                    canonicalKey: AUTHOR,
+                    entry: { sessionId: "s-a", updatedAt: 1, spawnedBy: "agent:main:main", label: "author-1" },
+                  }
+                : { canonicalKey: key, entry: undefined },
+            isAncestor: (ancestor, target) => ancestor === "agent:main:main" && target === AUTHOR,
+            isHalted: () => false,
+            isTrashed: () => false,
+          },
+          write: async (params) => {
+            pairsWritten.push(params);
+            return true;
+          },
+        },
+      },
+    );
+
+    const started = await execute({
+      action: "start",
+      agentId: "researcher",
+      message: "Review author-1",
+      pairWith: "author-1",
+    });
+    expect(started.details).toMatchObject({ status: "accepted", pairedWith: AUTHOR });
+    expect(pairsWritten).toHaveLength(1);
+    expect(pairsWritten[0]).toMatchObject({ partnerSessionKey: AUTHOR, pairedBy: "agent:main:main" });
+    expect(delivered(deliverSessionInput)?.input?.teamChat?.record).toMatchObject({
+      replyTargetSessionKey: AUTHOR,
+      replyTargetLabel: "author-1",
+    });
+
+    const thread = openPair();
+    recordTeamChatRun(thread.threadId, "prior-run");
+    const badSend = await execute({
+      action: "send",
+      threadId: thread.threadId,
+      message: "hi",
+      pairWith: "author-1",
+    });
+    expect(badSend.details).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("send does not accept pairWith"),
+    });
+  });
 });

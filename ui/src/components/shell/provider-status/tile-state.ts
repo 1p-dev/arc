@@ -52,7 +52,11 @@ function mostUsedWindow(chip: HeaderChip): {
   blocked?: boolean;
   retryAt?: number;
 } | null {
-  const windows = chip.provider?.windows ?? [];
+  const all = chip.provider?.windows ?? [];
+  // A spent model group (`accountWide: false`, Antigravity's "Claude and GPT models") leaves the account serving its
+  // other groups: the tile follows those, and the spent group shows in the detail (4.0.47 soak, A-1201-10).
+  const serving = all.filter((window) => !(window.accountWide === false && (window.blocked || window.usedPercent >= 100)));
+  const windows = serving.length > 0 ? serving : all;
   let best: { percent: number; label: string; blocked?: boolean; retryAt?: number } | null = null;
   for (const window of windows) {
     const percent = window.blocked ? 100 : Math.round(Math.max(0, Math.min(100, window.usedPercent)));

@@ -53,6 +53,14 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // A restart ended a harness's background work (`gateway/harness-work-lost.ts`):
   // the turn exists to check on it and start it again.
   "harness-work-lost",
+  // Open waits nothing will wake (`gateway/open-wait-check.ts`): the turn exists
+  // to name what the session waits on or close the task, or, for a manager, to
+  // nudge the session below.
+  "open-wait",
+  // A named wait's subject ended or arrived (`gateway/wait-wakes.ts`,
+  // `gateway/journal-wait-wake.ts`): the turn exists to carry on with the work
+  // that waited for it.
+  "wait-ended",
   "browser-handback",
   "browser-control-request",
   "connection-status",
