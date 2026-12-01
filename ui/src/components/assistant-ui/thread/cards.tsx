@@ -47,6 +47,7 @@ import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { servedBillingNote } from "@/lib/billingPhrase";
+import { sameModelServedVia } from "@/lib/provider-display";
 import { PlayerOneGatewayOkHeader } from "@/components/chat/PlayerOneGatewayOkHeader";
 import { isModelFresh } from "@/components/ModelPickerModal";
 import {
@@ -2140,11 +2141,14 @@ const ModelFallbackNoticeCard = ({
   const parts = splitModelFallbackNotice(text, system.data, catalogue);
   // A turn that fell back onto an account that bills says so beside the reason (T-01ba3cb8b672).
   const billing = parts?.served ? servedBillingNote(parts.served, catalogue) : undefined;
+  // The same model on another provider's account names that account, or the card reads as no change.
+  const from = [readFallbackDataString(system.data, "fromProvider"), readFallbackDataString(system.data, "fromModel")].join("/");
+  const via = parts?.served ? sameModelServedVia(from, parts.served) : undefined;
   return parts ? (
     <SystemNoticeStrip
       severity={system.severity}
       title={ROUTING_CARD_TITLE}
-      text={parts.transition}
+      text={via ? `${parts.transition} via ${via}` : parts.transition}
       detail={[parts.reason, billing].filter(Boolean).join(" · ") || undefined}
       explain={system.data}
       // Only when it adds something. On the structured path the face already

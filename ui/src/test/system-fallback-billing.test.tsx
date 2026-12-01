@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { servedBillingNote } from "@/lib/billingPhrase";
+import { sameModelServedVia } from "@/lib/provider-display";
 
 // T-01ba3cb8b672: a turn that leaves a plan for an account that bills says so where the fallback is shown. A chat
 // picked as Claude Sonnet 5.5 runs on the Anthropic plan, and when every plan account is out it lands on Player One
@@ -27,6 +28,17 @@ describe("servedBillingNote", () => {
   });
 });
 
+describe("sameModelServedVia", () => {
+  it("names the provider only for the same model on another provider", () => {
+    expect(sameModelServedVia("anthropic/claude-sonnet-5-5", "player-one-provider/claude-sonnet-5-5")).toBe(
+      "Player One Provider",
+    );
+    expect(sameModelServedVia("anthropic/claude-sonnet-5-5", "anthropic/claude-sonnet-5-5")).toBeUndefined();
+    expect(sameModelServedVia("openai/gpt-5.6-luna", "openai-codex/gpt-5.6-terra")).toBeUndefined();
+    expect(sameModelServedVia("", "player-one-provider/claude-sonnet-5-5")).toBeUndefined();
+  });
+});
+
 describe("the fallback card says when the served model bills per use", () => {
   function card(toProvider: string) {
     return render(
@@ -47,13 +59,15 @@ describe("the fallback card says when the served model bills per use", () => {
     );
   }
 
-  it("adds Pay per use beside the reason for Player One Provider", () => {
+  it("names Player One Provider and adds Pay per use beside the reason", () => {
     card("player-one-provider");
+    expect(screen.getByText("Fallen back to Claude Sonnet 5.5 via Player One Provider")).toBeInTheDocument();
     expect(screen.getByText("rate limit · Pay per use")).toBeInTheDocument();
   });
 
-  it("adds nothing for a plan", () => {
+  it("adds nothing for the same provider's plan", () => {
     const { container } = card("anthropic");
     expect(container).not.toHaveTextContent("Pay per use");
+    expect(container).not.toHaveTextContent(" via ");
   });
 });
