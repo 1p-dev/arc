@@ -20,12 +20,13 @@ export type ResolvedPairTarget = {
   label?: string;
 };
 
-export type PairWithResult =
-  | { ok: true; pair?: ResolvedPairTarget }
-  | { ok: false; status: string; error: string };
+export type PairWithResult = { ok: true; pair?: ResolvedPairTarget } | { ok: false; status: string; error: string };
 
 export type ResolvePairWithDeps = {
-  resolveNamed?: (callerKey: string, named: string) => { ok: true; key: string } | { ok: false; status: string; error: string };
+  resolveNamed?: (
+    callerKey: string,
+    named: string,
+  ) => { ok: true; key: string } | { ok: false; status: string; error: string };
   readEntry?: (sessionKey: string) => { canonicalKey: string; entry: SessionEntry | undefined };
   isAncestor?: (ancestorKey: string, sessionKey: string) => boolean;
   isHalted?: (sessionKey: string) => boolean;
@@ -94,8 +95,7 @@ export function resolvePairWithTarget(
     return {
       ok: false,
       status: "forbidden",
-      error:
-        "pairWith must name an existing worker session below you in your tree. Nothing was started.",
+      error: "pairWith must name an existing worker session below you in your tree. Nothing was started.",
     };
   }
   if (deps.isHalted(partnerKey)) {

@@ -24,8 +24,8 @@ import {
   type MessageOrigin,
   type TurnOrigin,
 } from "../../sessions/message-origin.js";
-import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import type { writePairedWith } from "../../sessions/paired-session.js";
+import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { leadKeyOf, starterKeyOf } from "../../sessions/session-lineage.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
@@ -44,6 +44,7 @@ import { createSessionVisibilityGuard } from "../tools/sessions-helpers.js";
 import type { claimLabelFromHolder } from "./label-claim.js";
 import { LabelHeldError } from "./label-holder.js";
 import type { LabelTakeoverPlan, planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
+import type { ResolvedPairTarget, ResolvePairWithDeps } from "./pair-with.js";
 import {
   type carryPositionInputs,
   type inheritPositionPins,
@@ -56,7 +57,6 @@ import {
 } from "./position-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { readSenderPlace } from "./sender-place.js";
-import type { ResolvedPairTarget, ResolvePairWithDeps } from "./pair-with.js";
 import type { StartProjectDeps } from "./start-project.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {

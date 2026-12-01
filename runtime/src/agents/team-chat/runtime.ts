@@ -53,9 +53,9 @@ import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, takeOnCardWaiting } from ".
 import { harnessDeliveryFields, harnessReuseAdviceFor } from "./harness-delivery.js";
 import { keepHeadlineHere, postHeadlineWarning } from "./headline-warnings.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
-import { type ResolvedPairTarget, resolvePairWithTarget } from "./pair-with.js";
 import { claimLabelFromHolder } from "./label-claim.js";
 import { planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
+import { type ResolvedPairTarget, resolvePairWithTarget } from "./pair-with.js";
 import {
   carryPositionInputs,
   inheritPositionPins,

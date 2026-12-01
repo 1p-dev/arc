@@ -19,8 +19,7 @@ export async function stampReportToLead(params: {
   try {
     const loaded = loadSessionEntry(params.senderKey);
     const countsAsReport = (entry: typeof loaded.entry) =>
-      Boolean(entry) &&
-      (leadKeyOf(entry) === params.recipientKey || isPairedPartnerOf(entry, params.recipientKey));
+      Boolean(entry) && (leadKeyOf(entry) === params.recipientKey || isPairedPartnerOf(entry, params.recipientKey));
     if (!countsAsReport(loaded.entry)) {
       return;
     }

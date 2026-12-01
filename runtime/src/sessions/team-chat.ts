@@ -670,9 +670,7 @@ export function buildTeamChatInboundSystemContext(
     : "";
   const replyTarget = !teamChat.remoteAuthor ? readOptionalString(teamChat.replyTargetSessionKey) : undefined;
   const pairedReply =
-    replyTarget && replyTarget.toLowerCase() !== teamChat.fromSessionKey.trim().toLowerCase()
-      ? replyTarget
-      : undefined;
+    replyTarget && replyTarget.toLowerCase() !== teamChat.fromSessionKey.trim().toLowerCase() ? replyTarget : undefined;
   const sendCallFor = (targetKey: string) =>
     replyTool === TEAMMATE_SEND_TOOL_NAME
       ? `${TEAMMATE_SEND_TOOL_NAME}(sessionKey=${JSON.stringify(targetKey)}, `

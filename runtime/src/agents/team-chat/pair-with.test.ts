@@ -28,7 +28,10 @@ describe("resolvePairWithTarget (T-7425d2168ca9)", () => {
   };
 
   it("accepts undefined/null as unpaired", () => {
-    expect(resolvePairWithTarget({ raw: undefined, starterKey: LEAD }, baseDeps)).toEqual({ ok: true, pair: undefined });
+    expect(resolvePairWithTarget({ raw: undefined, starterKey: LEAD }, baseDeps)).toEqual({
+      ok: true,
+      pair: undefined,
+    });
   });
 
   it("resolves a worker below the caller by label or sessionKey", () => {
@@ -50,8 +53,12 @@ describe("resolvePairWithTarget (T-7425d2168ca9)", () => {
       expect(outside.status).toBe("forbidden");
     }
     expect(resolvePairWithTarget({ raw: "agent:arc-coder:acp:missing", starterKey: LEAD }, baseDeps).ok).toBe(false);
-    expect(resolvePairWithTarget({ raw: AUTHOR, starterKey: LEAD }, { ...baseDeps, isHalted: () => true }).ok).toBe(false);
-    expect(resolvePairWithTarget({ raw: AUTHOR, starterKey: LEAD }, { ...baseDeps, isTrashed: () => true }).ok).toBe(false);
+    expect(resolvePairWithTarget({ raw: AUTHOR, starterKey: LEAD }, { ...baseDeps, isHalted: () => true }).ok).toBe(
+      false,
+    );
+    expect(resolvePairWithTarget({ raw: AUTHOR, starterKey: LEAD }, { ...baseDeps, isTrashed: () => true }).ok).toBe(
+      false,
+    );
     expect(resolvePairWithTarget({ raw: "   ", starterKey: LEAD }, baseDeps).ok).toBe(false);
   });
 });

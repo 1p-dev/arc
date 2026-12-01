@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
+import {
+  MANAGER_RESPOND_BRIEF,
+  pairedPartnerBrief,
+  withHarnessFirstPromptBrief,
+} from "../acp/control-plane/harness-mcp.js";
 import { buildHarnessInputText } from "../acp/harness-input-text.js";
 import { teamChatFromPairedPeer } from "../acp/harness-manager.js";
-import { MANAGER_RESPOND_BRIEF, pairedPartnerBrief, withHarnessFirstPromptBrief } from "../acp/control-plane/harness-mcp.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { isPairedPartnerOf, readSessionPair, resolvePairedPeer } from "./paired-session.js";
 import {
@@ -47,7 +51,11 @@ describe("paired-session (T-7425d2168ca9)", () => {
 
   it("resolves paired peer in both directions when both sit under pairedBy", () => {
     const authorRow = row({ spawnedBy: LEAD, label: "author-pr-1" });
-    const reviewerRow = row({ spawnedBy: LEAD, label: "review-pr-1", pairedWith: { sessionKey: AUTHOR, pairedBy: LEAD } });
+    const reviewerRow = row({
+      spawnedBy: LEAD,
+      label: "review-pr-1",
+      pairedWith: { sessionKey: AUTHOR, pairedBy: LEAD },
+    });
 
     expect(
       resolvePairedPeer({
@@ -71,7 +79,11 @@ describe("paired-session (T-7425d2168ca9)", () => {
   it("drops paired trust automatically when either worker moves under another lead", () => {
     const movedAuthor = row({ spawnedBy: LEAD, reportsTo: OTHER_LEAD });
     const reviewerRow = row({ spawnedBy: LEAD, pairedWith: { sessionKey: AUTHOR, pairedBy: LEAD } });
-    const movedReviewer = row({ spawnedBy: LEAD, reportsTo: OTHER_LEAD, pairedWith: { sessionKey: AUTHOR, pairedBy: LEAD } });
+    const movedReviewer = row({
+      spawnedBy: LEAD,
+      reportsTo: OTHER_LEAD,
+      pairedWith: { sessionKey: AUTHOR, pairedBy: LEAD },
+    });
     const authorRow = row({ spawnedBy: LEAD });
 
     expect(
@@ -114,7 +126,9 @@ describe("paired-session (T-7425d2168ca9)", () => {
     });
     expect(peer).toEqual({ peerName: "review-pr-1", managerName: "arc-lead" });
 
-    const rendered = buildTeamChatModelText("Found one P1.", incomingRecord(REVIEWER, AUTHOR), { fromPairedPeer: peer });
+    const rendered = buildTeamChatModelText("Found one P1.", incomingRecord(REVIEWER, AUTHOR), {
+      fromPairedPeer: peer,
+    });
     expect(rendered).toContain(buildHarnessPairedPeerModelMarker("review-pr-1", "arc-lead"));
 
     const siblingPeer = teamChatFromPairedPeer({
