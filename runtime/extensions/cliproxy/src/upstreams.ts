@@ -101,24 +101,6 @@ export function readCliProxyUpstreamChannel(raw: { id: string; ownedBy?: string 
   };
 }
 
-/** An operator's model prefix (CLIProxyAPI `auth.Prefix`): a short plain word, nothing a key could hide in. */
-const PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,22}$/u;
-
-/**
- * A prefixed id (`team-a/claude-opus-5-5`): CLIProxyAPI lists an account's models again under the prefix its operator
- * set on it (`service_models.go` applyModelPrefixes), so a pick can name that account. Undefined for any other id.
- */
-export function readCliProxyModelPrefix(id: string): { prefix: string; baseId: string } | undefined {
-  const trimmed = id.trim();
-  const slash = trimmed.indexOf("/");
-  if (slash <= 0) {
-    return undefined;
-  }
-  const prefix = trimmed.slice(0, slash);
-  const baseId = trimmed.slice(slash + 1).trim();
-  return PREFIX_RE.test(prefix) && baseId && !baseId.includes("/") ? { prefix, baseId } : undefined;
-}
-
 /** `owned_by` values that name a company, with what a person reads for it. */
 const COMPANIES: Readonly<Record<string, { company: string; label: string }>> = {
   anthropic: { company: "anthropic", label: "Anthropic" },

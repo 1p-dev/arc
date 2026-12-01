@@ -18,7 +18,7 @@ import {
 } from "player-one/plugin-sdk/router-provider";
 import defaultModelMapJson from "../model-map.json" with { type: "json" };
 import { createCuratedRouterCatalogueLookup } from "./catalogue-lookup.js";
-import { readCliProxyModelPrefix, readCliProxyUpstreamChannel } from "./upstreams.js";
+import { readCliProxyUpstreamChannel } from "./upstreams.js";
 import { buildCliProxyWireBaseUrls } from "./wires.js";
 
 export type CliProxyCostModeInput = RouterCostMode | "plan";
@@ -575,35 +575,19 @@ export function enrichCliProxyDiscoveredModels(
 
   return ctx.models.map((rawModel) => {
     const safeDefaultApi = parseCliProxyWire(ctx.defaultApi) ?? "openai-completions";
-    const mapOne = (raw: typeof rawModel) => {
-      const reading = readCliProxyUpstreamChannel(raw);
-      return {
-        reading,
-        mapped: resolveRouterModelMapping({
-          rawModel: raw,
-          defaultApi: safeDefaultApi,
-          wireBaseUrls,
-          defaultMap,
-          operatorOverride: operatorMap?.config,
-          catalogLookup,
-          routerCapabilities: ctx.routerCapabilities,
-          ...(reading?.identityHint ? { identityHint: reading.identityHint } : {}),
-        }),
-      };
-    };
-    // A prefixed id (`team-a/claude-opus-5-5`) is its own ref, sent as listed; it is matched by the id after its
-    // prefix, and its name says the prefix, so it never reads as the unprefixed row in the same plan's group.
-    const prefixed = readCliProxyModelPrefix(rawModel.id);
-    let { reading: channel, mapped: mappedRaw } = mapOne(rawModel);
-    if (prefixed && !mappedRaw.canonicalRef) {
-      const viaBase = mapOne({ ...rawModel, id: prefixed.baseId });
-      if (viaBase.mapped.canonicalRef) {
-        channel = viaBase.reading;
-        mappedRaw = { ...viaBase.mapped, id: mappedRaw.id };
-      }
-    }
+    const channel = readCliProxyUpstreamChannel(rawModel);
+    const mappedRaw = resolveRouterModelMapping({
+      rawModel,
+      defaultApi: safeDefaultApi,
+      wireBaseUrls,
+      defaultMap,
+      operatorOverride: operatorMap?.config,
+      catalogLookup,
+      routerCapabilities: ctx.routerCapabilities,
+      ...(channel?.identityHint ? { identityHint: channel.identityHint } : {}),
+    });
     const routerName = ctx.routerNames?.[rawModel.id];
-    const bareId = readCliProxyUpstreamChannel(rawModel)?.baseId;
+    const bareId = channel?.baseId;
     const withChannel = channel
       ? applyUpstreamChannel(mappedRaw, channel, {
           ...(routerName ? { routerName } : {}),
@@ -612,9 +596,7 @@ export function enrichCliProxyDiscoveredModels(
       : mappedRaw;
     const withEffort = applyRouterEffort(withChannel, ctx.routerEffort?.[rawModel.id]);
     // A row the catalogue doesn't know takes the router's own name for it (core checked it fits the id), else its id.
-    const named = !withEffort.canonicalRef && routerName ? { ...withEffort, name: routerName } : withEffort;
-    const mapped =
-      prefixed && named.name !== rawModel.id ? { ...named, name: `${named.name} (${prefixed.prefix})` } : named;
+    const mapped = !withEffort.canonicalRef && routerName ? { ...withEffort, name: routerName } : withEffort;
 
     const key = rawModel.id.trim().toLowerCase();
     const baseKey = stripRouterThinkingSuffix(rawModel.id).baseId.toLowerCase();
