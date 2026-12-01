@@ -276,10 +276,6 @@ export const onboardHandlers: GatewayRequestHandlers = {
         log: context.logGateway,
       });
       if (result.ok) {
-        if (planProfileId) {
-          // The removal holds: no later check adds the plan back by itself (the card offers it again).
-          recordRemovedPlayerOnePlan(planProfileId);
-        }
         broadcastProviderAuthChanged(context);
         respond(true, { ok: true, profileId: result.profileId, expiresAt: result.expiresAt });
       } else {

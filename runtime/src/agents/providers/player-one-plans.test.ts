@@ -20,6 +20,7 @@ import {
   readPlayerOnePlanMarker,
   recordRemovedPlayerOnePlan,
   runClaimPlayerOnePlanCheck,
+  runNudgedPlayerOnePlanCheck,
   runPlayerOnePlanCheck,
   type PlayerOnePlanDeps,
 } from "./player-one-plans.js";
@@ -237,6 +238,80 @@ describe("Player One AI plan check", () => {
     expect(result).toMatchObject({ status: "ok", plans: [{ id: "trial", account: "no-key" }] });
     expect(authStore.profiles).toEqual({});
     expect(await planItems()).toHaveLength(0);
+  });
+
+  it("shares one check between callers that ask at once", async () => {
+    let release: () => void = () => {};
+    answer = () =>
+      new Promise<PlayerOnePlanCheck>((resolve) => {
+        release = () => resolve({ status: "ok", plans: [trial()] });
+      });
+    const first = runPlayerOnePlanCheck({ trigger: "claim" }, deps);
+    const second = runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    await vi.waitFor(() => expect(source!.check).toHaveBeenCalledTimes(1));
+    release();
+    expect(await second).toEqual(await first);
+    expect(source!.check).toHaveBeenCalledTimes(1);
+    expect(await planItems()).toHaveLength(1);
+  });
+
+  it("drops an oversized key and cuts a long plan name", async () => {
+    answer = async () => ({
+      status: "ok",
+      plans: [{ id: "big", name: "N".repeat(200), key: "k".repeat(5000) }, trial({ name: "T".repeat(200) })],
+    });
+    const result = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(result).toMatchObject({ plans: [{ id: "big", account: "no-key" }, { id: "trial", account: "connected" }] });
+    expect(authStore.profiles["player-one-provider:plan-trial"]?.metadata?.displayName).toBe(`Player One · ${"T".repeat(80)}`);
+    expect(authStore.profiles["player-one-provider:plan-big"]).toBeUndefined();
+  });
+
+  it("answers a platform nudge with one check, and a revision at or below the last ok one as a duplicate", async () => {
+    expect(await runNudgedPlayerOnePlanCheck({ id: "n-1", revision: 4 }, deps)).toEqual({
+      status: "checked",
+      outcome: "ok",
+      revision: 4,
+    });
+    expect(marker()).toMatchObject({ trigger: "nudge", revision: 4, nudgeId: "n-1", okRevision: 4 });
+    expect(await runNudgedPlayerOnePlanCheck({ id: "n-2", revision: 4 }, deps)).toEqual({ status: "duplicate", revision: 4 });
+    expect(await runNudgedPlayerOnePlanCheck({ id: "n-0", revision: 2 }, deps)).toEqual({ status: "duplicate", revision: 4 });
+    expect(source!.check).toHaveBeenCalledTimes(1);
+
+    // An unreachable check does not count as handled: the same revision asks again.
+    answer = async () => ({ status: "unreachable" });
+    expect(await runNudgedPlayerOnePlanCheck({ id: "n-5", revision: 5 }, deps)).toMatchObject({ outcome: "unreachable" });
+    expect(marker()).toMatchObject({ revision: 5, okRevision: 4 });
+    answer = async () => ({ status: "ok", plans: [trial()] });
+    expect(await runNudgedPlayerOnePlanCheck({ id: "n-5b", revision: 5 }, deps)).toMatchObject({ outcome: "ok", revision: 5 });
+    expect(source!.check).toHaveBeenCalledTimes(3);
+  });
+
+  it("answers a nudge with no plan source as no-source, asking nothing", async () => {
+    source = undefined;
+    expect(await runNudgedPlayerOnePlanCheck({ id: "n-1", revision: 1 }, deps)).toEqual({ status: "no-source" });
+    expect(rows.size).toBe(0);
+  });
+
+  it("folds nudges that arrive while a check runs into one rerun at the highest revision", async () => {
+    const releases: Array<() => void> = [];
+    answer = () =>
+      new Promise<PlayerOnePlanCheck>((resolve) => {
+        releases.push(() => resolve({ status: "ok", plans: [trial()] }));
+      });
+    const first = runNudgedPlayerOnePlanCheck({ id: "n-1", revision: 1 }, deps);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    const second = runNudgedPlayerOnePlanCheck({ id: "n-2", revision: 2 }, deps);
+    const third = runNudgedPlayerOnePlanCheck({ id: "n-3", revision: 3 }, deps);
+    const card = runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    releases[0]?.();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]?.();
+    expect(await first).toMatchObject({ revision: 1 });
+    expect(await card).toMatchObject({ status: "ok" });
+    expect(await second).toMatchObject({ outcome: "ok", revision: 3 });
+    expect(await third).toMatchObject({ outcome: "ok", revision: 3 });
+    expect(source!.check).toHaveBeenCalledTimes(2);
+    expect(marker()).toMatchObject({ revision: 3, nudgeId: "n-3", okRevision: 3 });
   });
 
   it("keeps the row's other meta when it writes the marker", async () => {

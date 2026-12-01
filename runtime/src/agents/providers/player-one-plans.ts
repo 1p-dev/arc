@@ -53,6 +53,13 @@ const log = createSubsystemLogger("agents/player-one-plans");
 /** How long one check may take before it counts as unreachable. */
 export const PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS = 20_000;
 
+/** The most plans one answer may carry; the rest are dropped (an install is given a handful at most). */
+const MAX_PLANS = 20;
+/** The longest plan name kept; a longer one is cut. */
+const MAX_PLAN_NAME = 80;
+/** The longest key stored; a longer one is not a plan key, and its plan gets no account. */
+const MAX_KEY_LENGTH = 4096;
+
 /** The Vault integration a plan key is granted to (`secrets/vault-resolution.ts`). */
 const PLAN_INTEGRATION = `provider:${PLAYER_ONE_PLAN_PROVIDER_ID}`;
 
@@ -65,7 +72,10 @@ const managementContext: VaultAuthorizationContext = {
 };
 
 export type PlayerOnePlanOutcome = "ok" | "none" | "unreachable";
-export type PlayerOnePlanTrigger = "claim" | "request" | "provider-refusal";
+export type PlayerOnePlanTrigger = "nudge" | "claim" | "request" | "provider-refusal";
+
+/** What a check was asked with: why, and for a platform nudge its id and revision. */
+export type PlayerOnePlanCheckInput = { trigger: PlayerOnePlanTrigger; revision?: number; nudgeId?: string };
 
 /** The marker on the `player-one-provider` row: present means a start never checks again. */
 export type PlayerOnePlanCheckMarker = {
@@ -77,6 +87,11 @@ export type PlayerOnePlanCheckMarker = {
   plansUrl?: string;
   /** Plans the operator removed: a check does not add them back. */
   removedPlanIds?: string[];
+  /** The platform nudge this check answered (`POST /platform/ai-plans/check`). */
+  revision?: number;
+  nudgeId?: string;
+  /** The highest nudge revision a check ended `ok` for: a nudge at or below it is a duplicate. */
+  okRevision?: number;
 };
 
 export type PlayerOnePlanSummary = {
@@ -158,9 +173,12 @@ export function readPlayerOnePlanMarker(record: Pick<ProviderRecord, "meta"> | u
   }
   const outcome = raw.outcome === "ok" || raw.outcome === "none" || raw.outcome === "unreachable" ? raw.outcome : "unreachable";
   const trigger =
-    raw.trigger === "claim" || raw.trigger === "request" || raw.trigger === "provider-refusal"
+    raw.trigger === "nudge" || raw.trigger === "claim" || raw.trigger === "request" || raw.trigger === "provider-refusal"
       ? raw.trigger
       : "claim";
+  const revision = isRevision(raw.revision) ? raw.revision : undefined;
+  const okRevision = isRevision(raw.okRevision) ? raw.okRevision : undefined;
+  const nudgeId = text(raw.nudgeId);
   const removedPlanIds = Array.isArray(raw.removedPlanIds) ? raw.removedPlanIds.filter(isValidPlayerOnePlanId) : [];
   const plans = Array.isArray(raw.plans) ? raw.plans.flatMap((plan) => (isRecord(plan) ? summaryOf(plan) : [])) : [];
   const plansUrl = httpsUrl(raw.plansUrl);
@@ -171,7 +189,15 @@ export function readPlayerOnePlanMarker(record: Pick<ProviderRecord, "meta"> | u
     ...(plans.length > 0 ? { plans } : {}),
     ...(plansUrl ? { plansUrl } : {}),
     ...(removedPlanIds.length > 0 ? { removedPlanIds } : {}),
+    ...(revision !== undefined ? { revision } : {}),
+    ...(nudgeId ? { nudgeId } : {}),
+    ...(okRevision !== undefined ? { okRevision } : {}),
   };
+}
+
+/** A nudge revision: a whole number, 0 or more. */
+export function isRevision(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
@@ -184,7 +210,7 @@ function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
   return [
     {
       id: plan.id,
-      name: text(plan.name) ?? plan.id,
+      name: (text(plan.name) ?? plan.id).slice(0, MAX_PLAN_NAME),
       displayName: text(plan.displayName) ?? PLAYER_ONE_AI_DISPLAY_NAME,
       status,
       ...(buyUrl ? { buyUrl } : {}),
@@ -206,7 +232,7 @@ function normaliseCheck(raw: unknown): PlayerOnePlanCheck {
     return { status: "unreachable" };
   }
   const seen = new Set<string>();
-  const plans = raw.plans.filter((plan): plan is PlayerOnePlan => {
+  const plans = raw.plans.slice(0, MAX_PLANS).filter((plan): plan is PlayerOnePlan => {
     if (!isRecord(plan) || !isValidPlayerOnePlanId(plan.id) || seen.has(plan.id)) {
       return false;
     }
@@ -307,7 +333,7 @@ function planCredential(plan: PlayerOnePlan, itemId: string): AuthProfileCredent
       vaultCutoverMode: "secure",
       vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER,
       playerOnePlanId: plan.id,
-      displayName: playerOnePlanAccountName(text(plan.name) ?? plan.id),
+      displayName: playerOnePlanAccountName((text(plan.name) ?? plan.id).slice(0, MAX_PLAN_NAME)),
     },
   };
 }
@@ -419,8 +445,57 @@ function writeMarker(marker: PlayerOnePlanCheckMarker, d: PlayerOnePlanDeps): vo
  * Ask the plan source once and bring the plan accounts in line with its answer (see the module comment). Never
  * throws for the source's sake: a source that fails or times out is `unreachable`. With no source, does nothing.
  */
+type Run = { input: PlayerOnePlanCheckInput; promise: Promise<PlayerOnePlanCheckResult> };
+type Queued = { input: PlayerOnePlanCheckInput; promise?: Promise<PlayerOnePlanCheckResult> };
+let current: Run | undefined;
+let queued: Queued | undefined;
+
+function startRun(input: PlayerOnePlanCheckInput, overrides?: Partial<PlayerOnePlanDeps>): Promise<PlayerOnePlanCheckResult> {
+  const run: Run = { input, promise: Promise.resolve() as unknown as Promise<PlayerOnePlanCheckResult> };
+  run.promise = checkOnce(input, overrides).finally(() => {
+    if (current === run) {
+      current = undefined;
+    }
+  });
+  current = run;
+  return run.promise;
+}
+
+/**
+ * One check at a time. A caller that arrives while one runs shares its answer, rather than writing the same accounts
+ * twice; a platform nudge with a newer revision than the running check's waits for it and then runs once more, and
+ * every newer nudge that arrives meanwhile folds into that one rerun, at the highest revision.
+ */
 export async function runPlayerOnePlanCheck(
-  input: { trigger: PlayerOnePlanTrigger },
+  input: PlayerOnePlanCheckInput,
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanCheckResult> {
+  const running = current;
+  if (!running) {
+    return await startRun(input, overrides);
+  }
+  const revision = input.revision;
+  if (revision === undefined || revision <= (running.input.revision ?? -1)) {
+    return await running.promise;
+  }
+  if (!queued) {
+    queued = { input };
+  } else if (revision > (queued.input.revision ?? -1)) {
+    queued.input = input;
+  }
+  const slot = queued;
+  await running.promise.catch(() => undefined);
+  if (!slot.promise) {
+    if (queued === slot) {
+      queued = undefined;
+    }
+    slot.promise = startRun(slot.input, overrides);
+  }
+  return await slot.promise;
+}
+
+async function checkOnce(
+  input: PlayerOnePlanCheckInput,
   overrides?: Partial<PlayerOnePlanDeps>,
 ): Promise<PlayerOnePlanCheckResult> {
   const d = deps(overrides);
@@ -451,7 +526,7 @@ export async function runPlayerOnePlanCheck(
     const listed = new Set(answer.plans.map((plan) => plan.id));
     for (const plan of answer.plans) {
       const key = text(plan.key);
-      if (!key || removedPlanIds.has(plan.id)) {
+      if (!key || key.length > MAX_KEY_LENGTH || removedPlanIds.has(plan.id)) {
         continue;
       }
       keyed.add(plan.id);
@@ -473,7 +548,7 @@ export async function runPlayerOnePlanCheck(
       }
     }
     // A removal the operator made is kept only while the plan is still listed.
-    for (const planId of [...removedPlanIds]) {
+    for (const planId of removedPlanIds) {
       if (!listed.has(planId)) {
         removedPlanIds.delete(planId);
       }
@@ -491,11 +566,18 @@ export async function runPlayerOnePlanCheck(
     keyed = new Set(heldPlanIds);
   }
 
+  const okRevision =
+    answer.status === "ok" && input.revision !== undefined
+      ? Math.max(input.revision, previous?.okRevision ?? -1)
+      : previous?.okRevision;
   writeMarker(
     {
       at: d.now(),
       outcome: answer.status,
       trigger: input.trigger,
+      ...(input.revision !== undefined ? { revision: input.revision } : {}),
+      ...(input.nudgeId ? { nudgeId: input.nudgeId } : {}),
+      ...(okRevision !== undefined ? { okRevision } : {}),
       ...(summaries.length > 0 ? { plans: summaries } : {}),
       ...(plansUrl ? { plansUrl } : {}),
       ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}),
@@ -568,4 +650,34 @@ export function heldPlayerOnePlanProfileIds(
   profiles: Record<string, unknown>,
 ): string[] {
   return Object.keys(profiles).filter((profileId) => isPlayerOnePlanAccount(profileId));
+}
+
+export type PlayerOnePlanNudgeAnswer =
+  | { status: "no-source" }
+  | { status: "duplicate"; revision: number }
+  | { status: "checked"; outcome: PlayerOnePlanOutcome; revision: number };
+
+/**
+ * A nudge from the platform (`POST /platform/ai-plans/check`, `gateway/player-one-plans-http.ts`): its plans changed
+ * at `revision`. A revision at or below the last one a check ended `ok` for is a duplicate and asks nothing;
+ * otherwise one check runs (folded with any running or waiting one, see `runPlayerOnePlanCheck`).
+ */
+export async function runNudgedPlayerOnePlanCheck(
+  nudge: { id: string; revision: number },
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanNudgeAnswer> {
+  const d = deps(overrides);
+  if (!d.getSource()) {
+    return { status: "no-source" };
+  }
+  const okRevision = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))?.okRevision;
+  if (okRevision !== undefined && nudge.revision <= okRevision) {
+    return { status: "duplicate", revision: okRevision };
+  }
+  const result = await runPlayerOnePlanCheck({ trigger: "nudge", revision: nudge.revision, nudgeId: nudge.id }, overrides);
+  if (result.status === "no-source") {
+    return { status: "no-source" };
+  }
+  const ran = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))?.revision;
+  return { status: "checked", outcome: result.status, revision: Math.max(nudge.revision, ran ?? -1) };
 }

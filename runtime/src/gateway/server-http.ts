@@ -75,6 +75,7 @@ import { handleOpenAiHttpRequest } from "./openai-http.js";
 import { handleOpenAiModelsHttpRequest } from "./openai-models-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
 import { handleProtocolProxyHttpRequest } from "./protocol-proxy-http.js";
+import { handlePlayerOnePlansHttpRequest } from "./player-one-plans-http.js";
 import { handlePublicUrlHttpRequest } from "./public-url-http.js";
 import { handlePushGatewayKeyHttpRequest } from "./push-gateway-key-http.js";
 import { answerRouterHostRequest, isRouterHostRequest } from "./router-origin.js";
@@ -1199,6 +1200,17 @@ export function createGatewayHttpServer(opts: {
           // The gateway's public key, read by the push relay without credentials.
           name: "push-gateway-key",
           run: () => Promise.resolve(handlePushGatewayKeyHttpRequest(req, res)),
+        },
+        {
+          // The platform's nudge that this install's AI plans changed (A-1201-11).
+          name: "player-one-plans",
+          run: () =>
+            handlePlayerOnePlansHttpRequest(req, res, {
+              auth: resolvedAuth,
+              trustedProxies,
+              allowRealIpFallback,
+              rateLimiter,
+            }),
         },
         {
           name: "public-url",
