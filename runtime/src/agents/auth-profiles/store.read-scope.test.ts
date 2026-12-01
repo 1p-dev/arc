@@ -196,7 +196,12 @@ describe("the live availability overlay over a frozen snapshot", () => {
     expect(next.length).toBe(text.length);
     fs.writeFileSync(authPath, next);
     const ns = before.mtimeNs;
-    execFileSync("touch", ["-m", "-d", `@${ns / 1_000_000_000n}.${String(ns % 1_000_000_000n).padStart(9, "0")}`, authPath]);
+    execFileSync("touch", [
+      "-m",
+      "-d",
+      `@${ns / 1_000_000_000n}.${String(ns % 1_000_000_000n).padStart(9, "0")}`,
+      authPath,
+    ]);
     const after = fs.statSync(authPath, { bigint: true });
     expect([after.ino, after.size, after.mtimeNs]).toEqual([before.ino, before.size, before.mtimeNs]);
     expect(after.ctimeNs).not.toBe(before.ctimeNs);
