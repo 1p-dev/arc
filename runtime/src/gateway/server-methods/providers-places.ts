@@ -65,8 +65,12 @@ function store() {
  */
 type UsedForRowWithList = AccountUsedForRow & { position?: number; turnedOff?: string[] };
 
-async function withPositions(profileId: string, rows: AccountUsedForRow[]): Promise<UsedForRowWithList[]> {
-  const provider = store().profiles?.[profileId]?.provider ?? providerFromProfileId(profileId); // secret-scan-ok -- typed runtime value, not a literal secret
+async function withPositions(
+  profileId: string,
+  rows: AccountUsedForRow[],
+  authStore: ReturnType<typeof store> = store(),
+): Promise<UsedForRowWithList[]> {
+  const provider = authStore.profiles?.[profileId]?.provider ?? providerFromProfileId(profileId); // secret-scan-ok -- typed runtime value, not a literal secret
   if (!provider) {
     return rows;
   }
@@ -86,7 +90,8 @@ async function withPositions(profileId: string, rows: AccountUsedForRow[]): Prom
 }
 
 async function usedForRows(profileId: string): Promise<UsedForRowWithList[]> {
-  return await withPositions(profileId, accountUsedFor({ store: store(), profileId }) ?? []);
+  const authStore = store();
+  return await withPositions(profileId, accountUsedFor({ store: authStore, profileId }) ?? [], authStore);
 }
 
 /**
@@ -203,8 +208,9 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
     }
     const { profileId } = params;
     try {
+      const authStore = store();
       // A sign-in held on a computer serves no kind: only its own harness's agents use it (canon `machine-sign-in.ts`).
-      const credential = store().profiles[profileId]; // secret-scan-ok: a typed runtime value, not a literal
+      const credential = authStore.profiles[profileId]; // secret-scan-ok: a typed runtime value, not a literal
       if (credential?.type === "machine") {
         const onlyHarness =
           ownSignInHarnessOfProvider(credential.provider) ?? machineSignInHarnessOfProvider(credential.provider);
@@ -215,13 +221,17 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      const rows = accountUsedFor({ store: store(), profileId });
+      const rows = accountUsedFor({ store: authStore, profileId });
       if (!rows) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
         return;
       }
-      const stepOpen = store().accountKindPlaces?.[profileId]?.stepOpenAt !== undefined;
-      respond(true, { ok: true, profileId, stepOpen, rows: await withPositions(profileId, rows) }, undefined);
+      const stepOpen = authStore.accountKindPlaces?.[profileId]?.stepOpenAt !== undefined;
+      respond(
+        true,
+        { ok: true, profileId, stepOpen, rows: await withPositions(profileId, rows, authStore) },
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

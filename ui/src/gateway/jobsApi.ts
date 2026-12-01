@@ -2290,10 +2290,9 @@ export function useOperatorRequests(
 
   useEffect(() => {
     refresh();
-    if (!poll) return;
-    const id = setInterval(refresh, pollIntervalMs);
-    return () => clearInterval(id);
-  }, [refresh, poll, pollIntervalMs]);
+  }, [refresh]);
+
+  useVisiblePolling(refresh, connected && poll, pollIntervalMs);
 
   const respond = useCallback(
     async (requestId: string, answer: string) => {
@@ -2590,9 +2589,9 @@ export function useJobDetail(jobId: string | null) {
     }
 
     refresh();
-    const id = setInterval(refresh, POLL_INTERVAL);
-    return () => clearInterval(id);
   }, [jobId, refresh]);
+
+  useVisiblePolling(refresh, Boolean(jobId) && connected, POLL_INTERVAL);
 
   useOrchestrationEvents(
     useCallback(
@@ -2636,9 +2635,9 @@ export function useJobActivities(jobId: string | null) {
       return;
     }
     refresh();
-    const id = setInterval(refresh, POLL_INTERVAL);
-    return () => clearInterval(id);
   }, [jobId, refresh]);
+
+  useVisiblePolling(refresh, Boolean(jobId) && connected, POLL_INTERVAL);
 
   useOrchestrationEvents(
     useCallback(
@@ -2738,10 +2737,9 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
 
   useEffect(() => {
     refresh();
-    if (!poll) return;
-    const id = setInterval(refresh, pollIntervalMs);
-    return () => clearInterval(id);
-  }, [refresh, poll, pollIntervalMs]);
+  }, [refresh]);
+
+  useVisiblePolling(refresh, connected && enabled && poll, pollIntervalMs);
 
   useOrchestrationEvents(
     useCallback(
@@ -3599,28 +3597,27 @@ const HEALTH_CHECK_INTERVAL = 15_000;
 export function useJobHealthCheck() {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const connectedRef = useRef(status === "connected");
-  connectedRef.current = status === "connected";
+  const connected = status === "connected";
 
   // The runtime does the work: `job.healthCheck` resumes a stalled coordinator
   // and sends a worker its restart nudge itself (runtime
   // jobs/orchestrator/task-resume-nudge.ts). This poll only makes both happen
   // sooner while a tab is open. The browser used to send the worker nudges; a
   // message the browser sends is recorded as a person writing in that chat.
-  useEffect(() => {
-    const poll = async () => {
-      if (!connectedRef.current) return;
-      try {
-        await gw.request("job.healthCheck");
-      } catch {
-        // Silently ignore when runtime is unavailable.
-      }
-    };
+  const poll = useCallback(() => {
+    if (!connected) return;
+    void gw.request("job.healthCheck").catch(() => {
+      // Silently ignore when runtime is unavailable.
+    });
+  }, [gw, connected]);
 
+  useEffect(() => {
+    if (!connected) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
     poll();
-    const id = setInterval(poll, HEALTH_CHECK_INTERVAL);
-    return () => clearInterval(id);
-  }, [gw]);
+  }, [connected, poll]);
+
+  useVisiblePolling(poll, connected, HEALTH_CHECK_INTERVAL);
 }
 
 // ---------------------------------------------------------------------------

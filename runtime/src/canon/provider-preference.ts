@@ -118,3 +118,35 @@ export function orderSubscriptionsFirst<T>(
   }
   return out;
 }
+
+/**
+ * A walk in which a picked model is tried on every account row that serves it before any other model (Frank, 1 Dec
+ * 2026 13:29: one Accounts list, its order decides; T-15b94974f8f3). `rowsFor` names, for one candidate, the other rows
+ * of the same model ranked ahead of it and after it by the one order (`compareServingProviders`); they go just before
+ * and just after it. Order and duplicates otherwise are as given: a row already placed keeps its first place.
+ */
+export function orderSameModelRows<T>(
+  candidates: readonly T[],
+  params: { key: (candidate: T) => string; rowsFor: (candidate: T) => { ahead: readonly T[]; behind: readonly T[] } },
+): T[] {
+  const out: T[] = [];
+  const placed = new Set<string>();
+  const push = (candidate: T) => {
+    const key = params.key(candidate);
+    if (!placed.has(key)) {
+      placed.add(key);
+      out.push(candidate);
+    }
+  };
+  for (const candidate of candidates) {
+    const { ahead, behind } = params.rowsFor(candidate);
+    for (const row of ahead) {
+      push(row);
+    }
+    push(candidate);
+    for (const row of behind) {
+      push(row);
+    }
+  }
+  return out;
+}

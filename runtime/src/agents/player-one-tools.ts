@@ -83,6 +83,8 @@ export function createPlayerOneTools(
     modelProvider?: string;
     /** Model serving the current attempt. */
     modelId?: string;
+    /** The provider account (auth profile id) serving the current attempt. */
+    authProfileId?: string;
     agentChannel?: GatewayMessageChannel;
     agentAccountId?: string;
     /** Delivery target (e.g. telegram:group:123:topic:456) for topic/thread routing. */
@@ -577,6 +579,7 @@ export function createPlayerOneTools(
       sessionKey: options?.agentSessionKey,
       modelProvider: options?.modelProvider,
       modelId: options?.modelId,
+      ...(options?.authProfileId ? { authProfileId: options.authProfileId } : {}),
       sessionId: options?.sessionId,
       runId: options?.runId,
       teamChatChain: options?.teamChatChain,

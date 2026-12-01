@@ -25,6 +25,19 @@ describe("sessions_list full row: the session's provider account", () => {
     });
   });
 
+  it("carries the override beside the account that served, and drops a malformed override", () => {
+    const override = { profileId: "player-one-provider:default", source: "override-auto" };
+    expect(full({ profileId: "anthropic:d4", source: "last-turn", override }).providerAccount).toEqual({
+      profileId: "anthropic:d4",
+      source: "last-turn",
+      override,
+    });
+    expect(
+      full({ profileId: "anthropic:d4", source: "last-turn", override: { profileId: "x", source: "harness-pin" } })
+        .providerAccount,
+    ).toEqual({ profileId: "anthropic:d4", source: "last-turn" });
+  });
+
   it("drops a malformed one", () => {
     expect(full({ profileId: 3 }).providerAccount).toBeUndefined();
     expect(full("anthropic:d4").providerAccount).toBeUndefined();

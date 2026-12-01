@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import type { GatewayClient } from "@/gateway/client";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import type { SessionIndexRow } from "@/gateway/jobsApi";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { chatPreview, type ChatPreviewSource } from "@/lib/chat-preview-text";
 
 const ACTIVE_REFRESH_MS = 5_000;
@@ -248,10 +249,11 @@ export function useActiveAgentConversations(): {
 
   useEffect(() => {
     void refresh();
-    if (status !== "connected") return;
-    const interval = setInterval(() => void refresh(), ACTIVE_REFRESH_MS);
-    return () => clearInterval(interval);
-  }, [refresh, status]);
+  }, [refresh]);
+
+  useVisiblePolling(() => {
+    void refresh();
+  }, status === "connected", ACTIVE_REFRESH_MS);
 
   useEffect(() => {
     if (status !== "connected") return;

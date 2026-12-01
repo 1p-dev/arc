@@ -1,9 +1,10 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
 import {
   buildCustomOAuthCapturePayload,
@@ -138,32 +139,37 @@ export function ConnectDialog({
 
   // While the person is with the provider, watch for the answer. The provider's
   // own page says when it is done; this page only has to notice.
+  const signInGenRef = useRef(0);
   useEffect(() => {
-    if (phase.kind !== "sign-in") return;
-    let stopped = false;
-    const check = async () => {
-      const res = await gw.request("connections.status", { adapter: manifest.id, connectionId: phase.connectionId });
-      if (stopped || !res.ok) return;
-      const status = res.payload as { status?: string; accountEmail?: string; errorCode?: string };
-      if (status.status === "complete") {
-        setPhase({ kind: "done", accountEmail: status.accountEmail });
-        onConnected();
-      } else if (status.status && STATUS_WORDS[status.status]) {
-        const asked = textList(requirements?.permissions);
-        setError(
-          status.errorCode === "missing_scopes"
-            ? `The app did not grant every permission it needs${asked.length ? `: ${asked.join(", ")}` : ""}. Turn them on in the provider's console and save them, then connect again.`
-            : (status.errorCode && ERROR_CODE_WORDS[status.errorCode]) || STATUS_WORDS[status.status],
-        );
-        setPhase({ kind: "form", index: 0 });
-      }
-    };
-    const timer = window.setInterval(() => void check(), POLL_MS);
+    signInGenRef.current += 1;
     return () => {
-      stopped = true;
-      window.clearInterval(timer);
+      signInGenRef.current += 1;
     };
+  }, [phase]);
+
+  const checkSignIn = useCallback(async () => {
+    if (phase.kind !== "sign-in") return;
+    const gen = signInGenRef.current;
+    const res = await gw.request("connections.status", { adapter: manifest.id, connectionId: phase.connectionId });
+    if (signInGenRef.current !== gen || !res.ok) return;
+    const status = res.payload as { status?: string; accountEmail?: string; errorCode?: string };
+    if (status.status === "complete") {
+      setPhase({ kind: "done", accountEmail: status.accountEmail });
+      onConnected();
+    } else if (status.status && STATUS_WORDS[status.status]) {
+      const asked = textList(requirements?.permissions);
+      setError(
+        status.errorCode === "missing_scopes"
+          ? `The app did not grant every permission it needs${asked.length ? `: ${asked.join(", ")}` : ""}. Turn them on in the provider's console and save them, then connect again.`
+          : (status.errorCode && ERROR_CODE_WORDS[status.errorCode]) || STATUS_WORDS[status.status],
+      );
+      setPhase({ kind: "form", index: 0 });
+    }
   }, [gw, manifest.id, onConnected, phase, requirements]);
+
+  useVisiblePolling(() => {
+    void checkSignIn();
+  }, phase.kind === "sign-in", POLL_MS);
 
   const step = phase.kind === "form" ? steps[phase.index] : undefined;
 

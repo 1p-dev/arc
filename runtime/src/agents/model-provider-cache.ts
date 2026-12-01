@@ -24,6 +24,7 @@ import { clearProviderRuntimeHookCache } from "../plugins/provider-runtime.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./auth-profiles/store.js";
 import { clearCliCredentialCaches } from "./cli-credentials.js";
 import { resetModelCatalogCache } from "./model-catalog.js";
+import { pruneDiscoveredRowsToLiveRouters } from "./providers/discoverable-routers.js";
 import { emitCatalogChanged } from "./providers/events.js";
 import { seedProvidersStoreAfterRecovery } from "./providers/migrate.js";
 import { resetProvidersStoreFailure } from "./providers/store.js";
@@ -74,6 +75,9 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
     // else would fill it before the next restart.
     seedProvidersStoreAfterRecovery();
   });
+  // Router rows recorded by the last discovery pass, for routing: a router no longer discoverable keeps none (#758).
+  // After the store's latch is reset above, so it reads the store and not a latched-off view.
+  run("discovered-router-rows", pruneDiscoveredRowsToLiveRouters);
 
   // The model/provider lists the UI pickers read just changed -- tell connected
   // clients to refetch without a page reload. Covers the models.flushCaches RPC +
