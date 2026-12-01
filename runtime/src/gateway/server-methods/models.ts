@@ -1,4 +1,5 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
@@ -33,6 +34,99 @@ function withConfiguredEffort(params: {
   };
 }
 
+/** The models.list payload for the catalogue in hand: synchronous, so one read scope covers it. */
+function listModels(catalog: ModelCatalogEntry[]) {
+  const cfg = loadConfig();
+  const { allowedCatalog } = buildAllowedModelSet({
+    cfg,
+    catalog,
+  });
+  const base = allowedCatalog.length > 0 ? allowedCatalog : catalog;
+  // Annotate reachability-by-routing so pickers can show "manual only" on
+  // models excluded from every chain (#181). Fail-open: if the routing
+  // store is unavailable the field is simply absent — the list itself must
+  // never break over an annotation. Copies, never mutates: catalogue
+  // entries are shared cached objects.
+  const routedKeys = (() => {
+    try {
+      return collectRoutedModelKeys(cfg);
+    } catch {
+      return null;
+    }
+  })();
+  // Sibling availability annotation (operator ruling 23): why an entry is
+  // not freely choosable, at the level the reason lives (model ignored /
+  // account disabled / cooled-until), joined from the three domain stores.
+  // Same safety contract as `routed`: additive field, fail-open absent,
+  // copies never mutate shared catalog entries.
+  const availabilityFor = collectModelAvailabilityAnnotations();
+  // Which providers' accounts are all kept out of automatic use: the model
+  // stays selectable and serves when chosen on purpose, but Player One
+  // never picks it by itself (routable model lists plan, phase 1).
+  const notRoutableFor = collectNotRoutableAnnotations();
+  // How each row bills and the level that decided it (the routing experience): every row says both.
+  const decisionFor = collectChatRowDecisions();
+  const connectedByProvider = new Map<string, boolean>();
+  const agentDir = resolvePlayerOneCodingAgentDir();
+  for (const entry of base) {
+    if (connectedByProvider.has(entry.provider)) {
+      continue;
+    }
+    try {
+      connectedByProvider.set(entry.provider, hasStaticProviderAuth({ provider: entry.provider, cfg, agentDir }));
+    } catch {
+      connectedByProvider.set(entry.provider, false);
+    }
+  }
+  // The connectivity-test pick is a catalogue DERIVATION, stamped per
+  // provider so clients read a verdict off the wire instead of keeping a
+  // copy of the logic (#500 operator ruling: lowest cost, quickest, text
+  // able, no hardcoding). Same safety contract as `routed`: additive,
+  // fail-open absent, copies never mutate shared catalog entries.
+  const testModelByProvider = (() => {
+    try {
+      const picks = new Map<string, string>();
+      for (const provider of new Set(base.map((entry) => entry.provider))) {
+        const pick = selectProviderTestModel(base, provider);
+        if (pick) {
+          picks.set(provider, pick.id);
+        }
+      }
+      return picks;
+    } catch {
+      return null;
+    }
+  })();
+  const models = base.map((entry) => {
+    const availability = availabilityFor(entry.provider, entry.id);
+    const notRoutable = notRoutableFor(entry.provider, entry.id);
+    const decision = decisionFor(entry.provider, entry.id, {
+      off: availability?.state === "unavailable" && availability.source === "operator",
+    });
+    return {
+      ...withConfiguredEffort({ entry, cfg, catalog }),
+      connected: connectedByProvider.get(entry.provider) ?? false,
+      ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
+      ...(availability ? { availability } : {}),
+      ...(notRoutable ? { notRoutable } : {}),
+      billing: decision.billing,
+      decidedBy: decision.decidedBy,
+      // Whether the row is a chat model: an image generator, a decision model or another specialist the catalogue
+      // grades out of chat (`capabilities.chat: "unsupported"`) is not, and no page lists it as one.
+      chatCapable: entry.capabilities?.chat !== "unsupported" && !isCuratedChatUnsupported(entry.provider, entry.id),
+      ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
+    };
+  });
+  // What is behind each router that has rows here: one declaration per router, which rows name by id. Each
+  // upstream says how many accounts it has and the worst state among them, never the accounts (their labels are
+  // emails, and agents' tools read this list); Accounts and usage read the full accounts from core.
+  const listedProviders = new Set(models.map((model) => model.provider.toLowerCase()));
+  const routers = listRouterUpstreams()
+    .filter((router) => listedProviders.has(router.provider))
+    .map((router) => ({ provider: router.provider, upstreams: router.upstreams.map(summarizeRouterUpstream) }));
+  return { models, ...(routers.length > 0 ? { routers } : {}) };
+}
+
 export const modelsHandlers: GatewayRequestHandlers = {
   "models.list": async ({ params, respond, context }) => {
     if (!validateModelsListParams(params)) {
@@ -48,96 +142,10 @@ export const modelsHandlers: GatewayRequestHandlers = {
     }
     try {
       const catalog = await context.loadGatewayModelCatalog();
-      const cfg = loadConfig();
-      const { allowedCatalog } = buildAllowedModelSet({
-        cfg,
-        catalog,
-      });
-      const base = allowedCatalog.length > 0 ? allowedCatalog : catalog;
-      // Annotate reachability-by-routing so pickers can show "manual only" on
-      // models excluded from every chain (#181). Fail-open: if the routing
-      // store is unavailable the field is simply absent — the list itself must
-      // never break over an annotation. Copies, never mutates: catalogue
-      // entries are shared cached objects.
-      const routedKeys = (() => {
-        try {
-          return collectRoutedModelKeys(cfg);
-        } catch {
-          return null;
-        }
-      })();
-      // Sibling availability annotation (operator ruling 23): why an entry is
-      // not freely choosable, at the level the reason lives (model ignored /
-      // account disabled / cooled-until), joined from the three domain stores.
-      // Same safety contract as `routed`: additive field, fail-open absent,
-      // copies never mutate shared catalog entries.
-      const availabilityFor = collectModelAvailabilityAnnotations();
-      // Which providers' accounts are all kept out of automatic use: the model
-      // stays selectable and serves when chosen on purpose, but Player One
-      // never picks it by itself (routable model lists plan, phase 1).
-      const notRoutableFor = collectNotRoutableAnnotations();
-      // How each row bills and the level that decided it (the routing experience): every row says both.
-      const decisionFor = collectChatRowDecisions();
-      const connectedByProvider = new Map<string, boolean>();
-      const agentDir = resolvePlayerOneCodingAgentDir();
-      for (const entry of base) {
-        if (connectedByProvider.has(entry.provider)) {
-          continue;
-        }
-        try {
-          connectedByProvider.set(entry.provider, hasStaticProviderAuth({ provider: entry.provider, cfg, agentDir }));
-        } catch {
-          connectedByProvider.set(entry.provider, false);
-        }
-      }
-      // The connectivity-test pick is a catalogue DERIVATION, stamped per
-      // provider so clients read a verdict off the wire instead of keeping a
-      // copy of the logic (#500 operator ruling: lowest cost, quickest, text
-      // able, no hardcoding). Same safety contract as `routed`: additive,
-      // fail-open absent, copies never mutate shared catalog entries.
-      const testModelByProvider = (() => {
-        try {
-          const picks = new Map<string, string>();
-          for (const provider of new Set(base.map((entry) => entry.provider))) {
-            const pick = selectProviderTestModel(base, provider);
-            if (pick) {
-              picks.set(provider, pick.id);
-            }
-          }
-          return picks;
-        } catch {
-          return null;
-        }
-      })();
-      const models = base.map((entry) => {
-        const availability = availabilityFor(entry.provider, entry.id);
-        const notRoutable = notRoutableFor(entry.provider, entry.id);
-        const decision = decisionFor(entry.provider, entry.id, {
-          off: availability?.state === "unavailable" && availability.source === "operator",
-        });
-        return {
-          ...withConfiguredEffort({ entry, cfg, catalog }),
-          connected: connectedByProvider.get(entry.provider) ?? false,
-          ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
-          ...(availability ? { availability } : {}),
-          ...(notRoutable ? { notRoutable } : {}),
-          billing: decision.billing,
-          decidedBy: decision.decidedBy,
-          // Whether the row is a chat model: an image generator, a decision model or another specialist the catalogue
-          // grades out of chat (`capabilities.chat: "unsupported"`) is not, and no page lists it as one.
-          chatCapable:
-            entry.capabilities?.chat !== "unsupported" && !isCuratedChatUnsupported(entry.provider, entry.id),
-          ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
-        };
-      });
-      // What is behind each router that has rows here: one declaration per router, which rows name by id. Each
-      // upstream says how many accounts it has and the worst state among them, never the accounts (their labels are
-      // emails, and agents' tools read this list); Accounts and usage read the full accounts from core.
-      const listedProviders = new Set(models.map((model) => model.provider.toLowerCase()));
-      const routers = listRouterUpstreams()
-        .filter((router) => listedProviders.has(router.provider))
-        .map((router) => ({ provider: router.provider, upstreams: router.upstreams.map(summarizeRouterUpstream) }));
-      respond(true, { models, ...(routers.length > 0 ? { routers } : {}) }, undefined);
+      // Everything below is synchronous and asks the accounts store per provider and per row: one store for the
+      // whole list (whole-scan audit, row 14).
+      const listed = withAuthProfileStoreReadScope(() => listModels(catalog));
+      respond(true, listed, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

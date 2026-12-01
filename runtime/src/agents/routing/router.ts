@@ -7,7 +7,9 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import type { ModelInputType } from "../model-catalog.js";
 import { NEED_CHAIN_CAP, type NeedPick, type NeedPicked, pickChainEntries, pickFor } from "../model-picks.js";
 import {
@@ -1344,11 +1346,34 @@ export function orderConnectedProviders(connectedIds: string[], providerOrder?: 
  */
 function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProviders): ChatRowJudge {
   const named = readChatAccountFacts();
+  // One store and one answer per row for the whole judge: a resolution asks the same rows several times (the tier,
+  // the last resort, the subscription step), and Auto asks every curated row of every connected provider.
+  let store: AuthProfileStore | undefined;
+  const perModel = new Map<string, ReturnType<typeof resolveKeptOutForModel>>();
+  const perModelFor = (row: { provider: string; model: string }) => {
+    const key = `${row.provider}\0${row.model}`;
+    let answer = perModel.get(key);
+    if (!answer) {
+      try {
+        store ??= ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      } catch {
+        // resolveKeptOutForModel reads it again and fails open, as it always did.
+      }
+      answer = resolveKeptOutForModel({
+        provider: row.provider,
+        modelId: row.model,
+        kind: "chat",
+        ...(store ? { store } : {}),
+      });
+      perModel.set(key, answer);
+    }
+    return answer;
+  };
   const keptOutFor = (row: { provider: string; model: string }) => {
     if (row.model) {
-      const perModel = resolveKeptOutForModel({ provider: row.provider, modelId: row.model, kind: "chat" });
-      if (perModel.hasModelOverride) {
-        return perModel.keptOut;
+      const answer = perModelFor(row);
+      if (answer.hasModelOverride) {
+        return answer.keptOut;
       }
     }
     return keptOut().get(row.provider);
@@ -1371,6 +1396,13 @@ function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProvide
  * operator allowed one by one, as the implicit default does.
  */
 export function autoProvidersInRoutingOrder(cfg: PlayerOneConfig): {
+  providers: string[];
+  routable: (row: { provider: string; model: string }) => boolean;
+} {
+  return withAuthProfileStoreReadScope(() => autoProvidersInRoutingOrderInScope(cfg));
+}
+
+function autoProvidersInRoutingOrderInScope(cfg: PlayerOneConfig): {
   providers: string[];
   routable: (row: { provider: string; model: string }) => boolean;
 } {
@@ -1734,6 +1766,14 @@ export function resolveNeedPickOnAccount(params: {
   account: NonNullable<RoutingContext["account"]>;
   attended: boolean;
 }): { pick?: NeedPick; refs: ModelRef[]; thinking?: Record<string, ThinkLevel> } {
+  return withAuthProfileStoreReadScope(() => resolveNeedPickOnAccountInScope(params));
+}
+
+function resolveNeedPickOnAccountInScope(params: Parameters<typeof resolveNeedPickOnAccount>[0]): {
+  pick?: NeedPick;
+  refs: ModelRef[];
+  thinking?: Record<string, ThinkLevel>;
+} {
   const compiled = compileRoutes(params.cfg);
   const connectivity = resolveProviderConnectivity(params.cfg);
   const connected = { ids: connectivity.ids, set: new Set(connectivity.ids), disabled: connectivity.disabled };
@@ -1827,6 +1867,11 @@ function toResolved(params: {
  * model (`source: "none"`), which the caller must handle.
  */
 export function resolveRoute(params: { cfg: PlayerOneConfig | undefined; context: RoutingContext }): ResolvedRoute {
+  // One accounts-store load for the whole resolution, however many rows it judges (whole-scan audit, row 3).
+  return withAuthProfileStoreReadScope(() => resolveRouteInScope(params));
+}
+
+function resolveRouteInScope(params: { cfg: PlayerOneConfig | undefined; context: RoutingContext }): ResolvedRoute {
   const cfg = params.cfg ?? {};
   const compiled = compileRoutes(cfg);
   const facts = resolutionFacts(cfg, compiled);
