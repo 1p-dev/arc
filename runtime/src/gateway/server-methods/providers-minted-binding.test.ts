@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { VaultStoredItem } from "../../vault/types.js";
 import { VaultAccessDeniedError } from "../../vault/service.js";
+import type { VaultStoredItem } from "../../vault/types.js";
 import { mintedKeyMoveProblem } from "./providers-minted-binding.js";
 
 // review-750 P2-1: a key Arc made for a router never follows the provider row to another address. providers.set and

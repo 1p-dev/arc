@@ -112,7 +112,8 @@ describe("readWhoamiServedBy", () => {
   });
 
   it("says when the router reports no accounts at all", async () => {
-    const { injected } = deps(assistant("cliproxy", "aaaa000000000001"), undefined);
+    // An explicit undefined would take the default list: no upstreams is an empty one.
+    const { injected } = deps(assistant("cliproxy", "aaaa000000000001"), []);
     const servedBy = await readWhoamiServedBy({ sessionKey: SESSION, meta: META, sandboxed: false }, injected);
     expect(servedBy).toEqual({ router: "cliproxy", ref: "aaaa000000000001", account: ACCOUNT_NOT_REPORTED });
   });
@@ -121,10 +122,13 @@ describe("readWhoamiServedBy", () => {
     const tail = [
       assistant("anthropic"),
       // Malformed trace: refused by isCliProxyRouterTrace.
-      line({ type: "message", message: { role: "assistant", provider: "cliproxy", routerTrace: { authIndex: "NOT-HEX" } } }),
+      line({
+        type: "message",
+        message: { role: "assistant", provider: "cliproxy", routerTrace: { authIndex: "NOT-HEX" } },
+      }),
       // A user message quoting the field is not a turn.
       line({ type: "message", message: { role: "user", routerTrace: { authIndex: "aaaa", requestId: "r1" } } }),
-      "{not json \"routerTrace\"",
+      '{not json "routerTrace"',
     ].join("\n");
     const { injected, asked } = deps(tail);
     expect(await readWhoamiServedBy({ sessionKey: SESSION, meta: META, sandboxed: false }, injected)).toBeUndefined();
@@ -135,7 +139,9 @@ describe("readWhoamiServedBy", () => {
     const { injected } = deps(undefined);
     expect(await readWhoamiServedBy({ sessionKey: SESSION, meta: META, sandboxed: false }, injected)).toBeUndefined();
     const withTail = deps(assistant("cliproxy", "aaaa000000000001")).injected;
-    expect(await readWhoamiServedBy({ sessionKey: SESSION, meta: undefined, sandboxed: false }, withTail)).toBeUndefined();
+    expect(
+      await readWhoamiServedBy({ sessionKey: SESSION, meta: undefined, sandboxed: false }, withTail),
+    ).toBeUndefined();
     expect(await readWhoamiServedBy({ sessionKey: "", meta: META, sandboxed: false }, withTail)).toBeUndefined();
   });
 
