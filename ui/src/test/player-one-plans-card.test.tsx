@@ -242,8 +242,8 @@ describe("the Player One Provider card", () => {
   it("checks again from the footer, showing the spinner until the answer", async () => {
     await openCard();
     await waitFor(() => expect(cardState()).toBe("found"));
-    let answer: (value: Answer) => void = () => {};
-    checkAnswers = [() => new Promise((resolve) => (answer = resolve)) as Promise<never>];
+    let answer: (value: unknown) => void = () => {};
+    checkAnswers = [() => new Promise<never>((resolve) => (answer = resolve as (value: unknown) => void))];
     fireEvent.click(within(footer()).getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(cardState()).toBe("checking"));
     answer({ ok: true, payload: { status: "none", plans: [] } });

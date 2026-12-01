@@ -19,6 +19,12 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected" }),
 }));
 
+// The Player One Provider card reads the plan account's usage; no usage here (player-one-plans-card.test.tsx has it).
+vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/jobsApi")>()),
+  useProviderUsage: () => ({ data: null, loading: false, refreshing: false, error: null, refetch: () => {} }),
+}));
+
 vi.mock("@/gateway/vaultApi", () => ({
   createVaultApi: () => ({
     create: mocks.vaultCreate,
@@ -379,6 +385,7 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
 
   it("a new account (no reconnect) still sends no label, so the runtime names it default", async () => {
     renderAddAccount({ step: "connect", providerId: "player-one-provider" });
+    fireEvent.click(await screen.findByRole("button", { name: "Connect with a key" }));
     fireEvent.change(await screen.findByLabelText("API key"), { target: { value: "p1-client-key" } });
     fireEvent.click(screen.getByRole("checkbox"));
     const saveButton = screen.getByRole("button", { name: "Save provider" });
