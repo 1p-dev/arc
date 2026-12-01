@@ -27,6 +27,7 @@ import {
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
 import { defaultRuntime } from "../../runtime.js";
+import { withPickedRowNext } from "../../sessions/moved-pin-fallbacks.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { stripSentryToken } from "../sentry.js";
 import type { OriginatingChannelType } from "../templating.js";
@@ -55,7 +56,6 @@ import {
 } from "./session-run-accounting.js";
 import { createTypingSignaler } from "./typing-mode.js";
 import type { TypingController } from "./typing.js";
-import { withPickedRowNext } from "../../sessions/moved-pin-fallbacks.js";
 
 export function createFollowupRunner(params: {
   opts?: GetReplyOptions;

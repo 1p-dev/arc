@@ -18,6 +18,7 @@ import { clearCommandLane, getQueueSize } from "../../process/command-queue.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
+import { pickedRowOfMovedPin } from "../../sessions/moved-pin-fallbacks.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
@@ -54,7 +55,6 @@ import { resolveTypingMode } from "./typing-mode.js";
 import { resolveRunTypingPolicy } from "./typing-policy.js";
 import type { TypingController } from "./typing.js";
 import { appendUntrustedContext } from "./untrusted-context.js";
-import { pickedRowOfMovedPin } from "../../sessions/moved-pin-fallbacks.js";
 
 type AgentDefaults = NonNullable<PlayerOneConfig["agents"]>["defaults"];
 type ExecOverrides = Pick<ExecToolDefaults, "host" | "security" | "ask" | "node">;
