@@ -6,6 +6,8 @@ import {
   createCliProxyStreamWrapper as createSharedCliProxyStreamWrapper,
   createCliProxyTraceCaptureWrapper,
   resolveCliProxyAffinityKey,
+  stripRouterAccountPrefix,
+  withRouterAccountPrefix,
 } from "player-one/plugin-sdk/router-provider";
 
 export { applyCliProxySessionAffinity, resolveCliProxyAffinityKey };
@@ -33,27 +35,28 @@ export function createCliProxyStreamWrapper(
  * names the model on every wire: the Anthropic and OpenAI bodies, and the Gemini SDK's params, which put it in the
  * request path.
  */
-export function createCliProxyAccountPrefixWrapper(
-  baseStreamFn: StreamFn,
-  routerAccount: RouterAccountRoute,
-): StreamFn {
-  const prefix = routerAccount.prefix;
+export function createCliProxyAccountPrefixWrapper(baseStreamFn: StreamFn, routerAccount: RouterAccountRoute): StreamFn {
   return (model, context, options) => {
-    const originalOnPayload = options?.onPayload;
-    return baseStreamFn(model, context, {
-      ...options,
-      onPayload: async (payload, currentModel) => {
-        const outer = await originalOnPayload?.(payload, currentModel);
-        const target = outer !== undefined ? outer : payload;
-        const id = currentModel?.id ?? model.id;
-        if (target && typeof target === "object" && !Array.isArray(target)) {
-          const body = target as { model?: unknown };
-          if (typeof body.model === "string" && body.model === id) {
-            body.model = `${prefix}/${id}`;
-          }
-        }
-        return outer;
-      },
-    });
+    const stream = baseStreamFn(model, context, withRouterAccountPrefix(options, routerAccount));
+    // A router that echoes the prefixed id leaves it on completions' responseModel: read it as the call's own.
+    const plain = (message: unknown) => {
+      const typed = message as { responseModel?: unknown } | undefined;
+      if (typed && typeof typed.responseModel === "string") {
+        typed.responseModel = stripRouterAccountPrefix(typed.responseModel, routerAccount);
+      }
+    };
+    const decorate = <S>(s: S): S => {
+      const target = s as { result?: () => Promise<unknown> };
+      if (s && typeof s === "object" && typeof target.result === "function") {
+        const original = target.result.bind(s);
+        target.result = async () => {
+          const message = await original();
+          plain(message);
+          return message;
+        };
+      }
+      return s;
+    };
+    return stream instanceof Promise ? stream.then(decorate) : decorate(stream);
   };
 }
