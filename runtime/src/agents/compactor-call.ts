@@ -6,6 +6,8 @@ import type {
   ProviderHeaders,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
+import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
+import type { RouterAccountRoute } from "./providers/router-provider.types.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { clampEffortLevel, curatedTokenizerFamily } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -167,6 +169,11 @@ export async function runPlayerOneCompactorCall(params: {
   cfg?: PlayerOneConfig;
   /** The session being compacted: the call's usage is recorded under it. */
   sessionKey?: string;
+  /**
+   * The compacted session's account is one derived from an account behind a router (full-integration S5): the call
+   * names `<prefix>/<model>` too, so the same account serves it and Arc books it where it ran.
+   */
+  routerAccount?: RouterAccountRoute;
 }): Promise<PlayerOneCompactorCallResult> {
   const budget = resolveCompactorInputBudget({
     contextWindowTokens: params.contextWindowTokens,
@@ -259,7 +266,7 @@ export async function runPlayerOneCompactorCall(params: {
   try {
     response = await retryAsync(
       async () => {
-        const attempt = await invoke(sendModel, context, {
+        const sendOptions: SimpleStreamOptions = {
           apiKey: params.apiKey,
           // The client version for this model, when the catalogue raises it.
           headers:
@@ -278,7 +285,12 @@ export async function runPlayerOneCompactorCall(params: {
           maxTokens: requestOutputLimitTokens, // secret-scan-ok -- provider output limit
           maxRetries: 0,
           reasoning: reasoning as SimpleStreamOptions["reasoning"],
-        });
+        };
+        const attempt = await invoke(
+          sendModel,
+          context,
+          params.routerAccount ? withRouterAccountPrefix(sendOptions, params.routerAccount) : sendOptions,
+        );
         // completeSimple RESOLVES provider failures as a response with
         // stopReason "error" rather than throwing. Mapping that to a throw
         // used to happen AFTER this retry block, so the three attempts never

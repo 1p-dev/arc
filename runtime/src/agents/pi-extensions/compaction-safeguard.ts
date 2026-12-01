@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { resolveRouterAccountRouteForAgent } from "../providers/router-account-route.js";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { FileOperations } from "@earendil-works/pi-coding-agent/core/compaction";
@@ -129,6 +130,7 @@ const POLICY_OFF_EXACT_IDENTIFIERS_INSTRUCTION =
 const compactionSafeguardDeps = {
   summarizeInStagesV2,
   persistSessionAccountMove,
+  resolveRouterAccountRoute: resolveRouterAccountRouteForAgent,
 };
 
 type ToolFailure = {
@@ -1534,7 +1536,16 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         },
         attempt: (binding) => {
           servedOn = binding.profileId;
+          // A derived router account (cliproxy:a1) compacts on the same account: the call names its prefix too, so
+          // the account Arc books it to (servedOn, the price below) is the one that served it (full-integration S5).
+          const routerAccount = compactionSafeguardDeps.resolveRouterAccountRoute({
+            provider: model.provider,
+            profileId: binding.profileId,
+            modelId: model.id,
+            agentDir: runtime?.agentDir,
+          });
           return compactionSafeguardDeps.summarizeInStagesV2({
+            ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
             messages: summaryMessages,
             // Priced as THIS binding's account, from the listed price: a
             // rotation off a plan account onto a per-token one records the
@@ -1633,6 +1644,9 @@ export const __testing = {
   },
   setPersistSessionAccountMoveForTest(next?: typeof persistSessionAccountMove) {
     compactionSafeguardDeps.persistSessionAccountMove = next ?? persistSessionAccountMove;
+  },
+  setResolveRouterAccountRouteForTest(next?: typeof resolveRouterAccountRouteForAgent) {
+    compactionSafeguardDeps.resolveRouterAccountRoute = next ?? resolveRouterAccountRouteForAgent;
   },
   buildMarkedCompactionSource,
   buildRetainedTrailContinuityHint,

@@ -41,6 +41,9 @@ const hoisted = vi.hoisted(() => {
   // The names of the tools the run was built with, as the allow-list step saw
   // them: what the model would be offered.
   const collectAllowedToolNamesMock = vi.fn((_toolNames: string[]) => undefined);
+  // What the attempt hands the stream wrappers (extra-params) and which derived router account it resolves.
+  const applyExtraParamsToAgentMock = vi.fn((..._args: unknown[]) => undefined);
+  const resolveRouterAccountRouteMock = vi.fn((_params: unknown): unknown => undefined);
   const sessionManager = {
     getLeafEntry: vi.fn(() => null),
     branch: vi.fn(),
@@ -63,6 +66,8 @@ const hoisted = vi.hoisted(() => {
     createBundleMcpToolRuntimeMock,
     createBundleLspToolRuntimeMock,
     collectAllowedToolNamesMock,
+    applyExtraParamsToAgentMock,
+    resolveRouterAccountRouteMock,
     sessionManager,
   };
 });
@@ -235,8 +240,13 @@ vi.mock("../system-prompt.js", () => ({
   createSystemPromptOverride: (prompt: string) => () => prompt,
 }));
 
+vi.mock("../../providers/router-account-route.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../providers/router-account-route.js")>()),
+  resolveRouterAccountRouteForAgent: (params: unknown) => hoisted.resolveRouterAccountRouteMock(params),
+}));
+
 vi.mock("../extra-params.js", () => ({
-  applyExtraParamsToAgent: () => {},
+  applyExtraParamsToAgent: (...args: unknown[]) => hoisted.applyExtraParamsToAgentMock(...args),
   resolveExtraParams: () => undefined,
 }));
 
@@ -664,6 +674,8 @@ export async function createContextEngineAttemptRunner(params: {
   };
   sessionKey: string;
   tempPaths: string[];
+  /** Attempt parameters a case sets on top of the defaults (an account, a provider). */
+  attemptOverrides?: Record<string, unknown>;
 }) {
   const { maintain: rawMaintain, ...contextEngineRest } = params.contextEngine;
   const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ctx-engine-workspace-"));
@@ -734,5 +746,6 @@ export async function createContextEngineAttemptRunner(params: {
         version: infoVersion,
       },
     },
+    ...params.attemptOverrides,
   });
 }

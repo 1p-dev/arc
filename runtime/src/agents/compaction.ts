@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { RouterAccountRoute } from "./providers/router-provider.types.js";
 import type { ProviderHeaders } from "@earendil-works/pi-ai";
 import { estimateTokens, serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent/core/extensions/types";
@@ -377,6 +378,7 @@ async function runV2CompactorPass(params: {
   reportOutputAllowanceTokens?: number;
   enforceSourcePreflight?: boolean;
   sessionKey?: string;
+  routerAccount?: RouterAccountRoute;
 }) {
   const userEnvelope = renderPlayerOneCompactionRequestEnvelope({
     previousSummary: params.previousSummary,
@@ -403,6 +405,7 @@ async function runV2CompactorPass(params: {
   const result = await compactionDeps.runPlayerOneCompactorCall({
     request,
     model: params.model,
+    ...(params.routerAccount ? { routerAccount: params.routerAccount } : {}),
     apiKey: params.apiKey, // secret-scan-ok: runtime credential reference
     headers: params.headers,
     signal: params.signal,
@@ -487,6 +490,8 @@ export async function summarizeInStagesV2(params: {
   minMessagesForSplit?: number;
   /** The session being compacted: each compactor call's usage is recorded under it. */
   sessionKey?: string;
+  /** The compacted session's derived router account: every compactor call sends its prefix (full-integration S5). */
+  routerAccount?: RouterAccountRoute;
 }): Promise<PlayerOneCompactionArtifacts> {
   const variant = params.variant ?? (params.previousSummary ? "update" : "initial");
   const instructionBlocks =
@@ -635,6 +640,7 @@ export async function summarizeInStagesV2(params: {
           checkpointOutputAllowanceTokens: maxOutputTokens, // secret-scan-ok -- token budget
           reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok -- token budget
           enforceSourcePreflight: untrusted,
+          ...(params.routerAccount ? { routerAccount: params.routerAccount } : {}),
           ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
         });
         if (!decoded.ok) {

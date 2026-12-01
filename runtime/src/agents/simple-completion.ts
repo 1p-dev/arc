@@ -18,6 +18,8 @@
  * carries one), or the caller's `thinking`; with neither, the provider's own
  * default.
  */
+import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "./providers/router-account-route.js";
 import type { TextContent, ThinkingLevel as SimpleThinkingLevel } from "@earendil-works/pi-ai";
 import type { RankedModelNeed } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -162,6 +164,14 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     agentDir,
   });
 
+  // A derived router account (cliproxy:a1) is called on its own account: the one Arc books the call to, by the profile
+  // it resolved, is the one that serves it (full-integration S5). Any other account sends the plain id.
+  const routerAccount = resolveRouterAccountRouteForAgent({
+    provider: completionModel.provider,
+    profileId: resolvedAuth.profileId,
+    modelId: completionModel.id,
+    agentDir,
+  });
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   let result: Awaited<ReturnType<typeof completeSimple>>;
@@ -183,6 +193,7 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
         ...(temperature !== undefined ? { temperature } : {}),
         ...(simpleReasoning(thinking) ? { reasoning: simpleReasoning(thinking) } : {}),
         signal: controller.signal,
+        ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
       },
     );
   } catch (err) {

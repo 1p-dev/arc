@@ -147,7 +147,7 @@ import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
-import { resolveRouterAccountRoute } from "../../providers/router-account-route.js";
+import { resolveRouterAccountRouteForAgent } from "../../providers/router-account-route.js";
 import { getDiscoveredModelMetadata } from "../../providers/router-feature-carry.js";
 import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
@@ -3291,7 +3291,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             }),
           ),
         // A derived router account (cliproxy:a1) sends its own prefix (full-integration S5).
-        resolveRouterAccountRoute({ provider: params.provider, profileId: params.authProfileId }),
+        resolveRouterAccountRouteForAgent({
+          provider: params.provider,
+          profileId: params.authProfileId,
+          modelId: params.modelId,
+          agentDir,
+        }),
       );
       // The cache-break warning reads the route's own cache lifetime: a longer gap expired it, and a route that caches
       // nothing never breaks (agents/cache-break-monitor.ts). A diagnostic never fails the run.

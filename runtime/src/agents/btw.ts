@@ -5,6 +5,8 @@ import type {
   Message,
   Model,
 } from "@earendil-works/pi-ai";
+import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "./providers/router-account-route.js";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { ReasoningLevel, ThinkLevel } from "../auto-reply/thinking.js";
 import type { GetReplyOptions, ReplyPayload } from "../auto-reply/types.js";
@@ -267,6 +269,13 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     agentDir: params.agentDir,
   });
 
+  const routerAccount = resolveRouterAccountRouteForAgent({
+    provider: model.provider,
+    profileId: apiKeyInfo.profileId,
+    modelId: model.id,
+    agentDir: params.agentDir,
+  });
+
   const chunker =
     params.opts?.onBlockReply && params.blockReplyChunking
       ? new EmbeddedBlockChunker(params.blockReplyChunking)
@@ -330,6 +339,8 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
         apiKey,
         reasoning: resolveSimpleThinkingLevel(params.resolvedThinkLevel),
         signal: params.opts?.abortSignal,
+        // A derived router account (cliproxy:a1) answers on its own account (full-integration S5).
+        ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
       },
     );
 

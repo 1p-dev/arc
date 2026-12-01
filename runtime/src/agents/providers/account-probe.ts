@@ -1,4 +1,6 @@
 import type { Api, Context, Model, ThinkingLevel } from "@earendil-works/pi-ai";
+import { withRouterAccountPrefix } from "./router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "./router-account-route.js";
 import { attemptProviderDispatch, type ProviderResultAssessment } from "../../canon/provider-result.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -211,6 +213,13 @@ export async function probeProviderAccount(params: {
     };
 
     const reasoning = resolveGoogleProbeReasoning(effectiveModel);
+    // Testing a derived router account (cliproxy:a1) tests that account, not the pool (full-integration S5).
+    const routerAccount = resolveRouterAccountRouteForAgent({
+      provider: params.provider,
+      profileId: resolved.profileId ?? params.profileId,
+      modelId: effectiveModel.id,
+      agentDir,
+    });
     const message = await attemptProviderDispatch({
       provider: params.provider,
       modelId: params.model,
@@ -223,6 +232,7 @@ export async function probeProviderAccount(params: {
           signal,
           maxRetries: 0,
           ...(reasoning ? { reasoning } : {}),
+          ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
         }),
       onAssessed: (seamAssessment) => {
         assessment = seamAssessment;
