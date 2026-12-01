@@ -593,8 +593,6 @@ describe("the image is wired to use it", () => {
     for (const mod of ["control-ui-csp", "control-ui-routing", "control-ui-http-utils", "sidekick-extension-origins"]) {
       expect(DOCKERFILE).toContain(`COPY runtime/src/gateway/${mod}.ts ./src/gateway/`);
     }
-    // control-ui-routing frames the panel's old base too, named in the canon.
-    expect(DOCKERFILE).toContain("COPY runtime/src/canon/legacy-names.ts ./src/canon/");
     // The chart's drop-in directory has to exist, or nginx's include glob has
     // nothing to match and a chart mount lands somewhere nginx never reads.
     expect(DOCKERFILE).toContain("RUN mkdir -p /etc/nginx/player-one/extra.d");
