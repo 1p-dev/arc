@@ -152,7 +152,16 @@ describe("the kind decision line", () => {
 });
 
 describe("the pin's move to a plan", () => {
-  it("names the chat, the key's row and the subscription", () => {
+  it("names the chat, the key's row and the subscription, at warn", () => {
+    const warned: string[] = [];
+    __testing.setBaseForTest({
+      info: (line: string) => lines.push(line),
+      warn: (line: string) => {
+        lines.push(line);
+        warned.push(line);
+      },
+      error: (line: string) => lines.push(line),
+    });
     logPinMovedToPlan({
       session: "agent:main:aa:5208330e",
       from: { provider: "openai", model: "gpt-6-sol" },
@@ -163,6 +172,7 @@ describe("the pin's move to a plan", () => {
     expect(lines[0]).toContain("session=agent:main:aa:5208330e");
     expect(lines[0]).toContain("from=openai/gpt-6-sol");
     expect(lines[0]).toContain("to=openai-codex/gpt-6-sol");
+    expect(warned).toEqual(lines);
   });
 });
 

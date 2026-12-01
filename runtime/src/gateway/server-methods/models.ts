@@ -2,6 +2,7 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
+import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
@@ -32,6 +33,18 @@ function withConfiguredEffort(params: {
       catalog: params.catalog,
     }),
   };
+}
+
+/**
+ * How a model bills for chat on its active account, as `models.list` says it: the chat's model chip names a model that
+ * bills per use from it, so no per-use turn is silent (T-01ba3cb8b672). Fail-open: absent when it cannot be read.
+ */
+function billingOf(provider: string, id: string): { billing?: string } {
+  try {
+    return { billing: billingPhraseServingKind(provider, "chat", id) };
+  } catch {
+    return {};
+  }
 }
 
 /** The models.list payload for the catalogue in hand: synchronous, so one read scope covers it. */
@@ -192,7 +205,12 @@ export const modelsHandlers: GatewayRequestHandlers = {
       const catalog = await context.loadGatewayModelCatalog();
       const cfg = loadConfig();
       const entry = catalog.find((e) => e.provider === provider && e.id === id);
-      const model = entry ? withConfiguredEffort({ entry, cfg, catalog }) : null;
+      const model = entry
+        ? {
+            ...withConfiguredEffort({ entry, cfg, catalog }),
+            ...withAuthProfileStoreReadScope(() => billingOf(provider, id)),
+          }
+        : null;
       respond(true, { model }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
