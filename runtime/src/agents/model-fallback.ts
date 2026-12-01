@@ -1219,36 +1219,34 @@ export async function runWithModelFallback<T>(params: {
 }): Promise<ModelFallbackRunResult<T>> {
   // The candidates are judged against one accounts store, however many there are (whole-scan audit, row 3): the
   // scope covers only this synchronous part, and the walk below keeps the store it was given, as it always did.
-  const { authStore, candidates, notRoutablePassedOver, notRoutableCandidates } = withAuthProfileStoreReadScope(
-    () => {
-      const authStore = params.cfg ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }) : null;
-      // The one rule for a chat row, over this agent's accounts and the operator's
-      // switches (a store that cannot be read keeps nothing out). The subscription
-      // step asks it too, so a subscription switched off for chat is never put
-      // ahead of the model asked for.
-      const judge = readChatRowJudge({ store: authStore });
-      // A failover target is an automatic choice: a candidate the rule keeps out
-      // leaves the walk, and the trace says so. The requested model is a choice on
-      // purpose, wherever the subscription step put it.
-      const passed = passOverNotRoutableFallbacks({
-        candidates: resolveFallbackCandidates({
-          cfg: params.cfg,
-          provider: params.provider,
-          model: params.model,
-          fallbacksOverride: params.fallbacksOverride,
-          judge,
-        }),
+  const { authStore, candidates, notRoutablePassedOver, notRoutableCandidates } = withAuthProfileStoreReadScope(() => {
+    const authStore = params.cfg ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }) : null;
+    // The one rule for a chat row, over this agent's accounts and the operator's
+    // switches (a store that cannot be read keeps nothing out). The subscription
+    // step asks it too, so a subscription switched off for chat is never put
+    // ahead of the model asked for.
+    const judge = readChatRowJudge({ store: authStore });
+    // A failover target is an automatic choice: a candidate the rule keeps out
+    // leaves the walk, and the trace says so. The requested model is a choice on
+    // purpose, wherever the subscription step put it.
+    const passed = passOverNotRoutableFallbacks({
+      candidates: resolveFallbackCandidates({
+        cfg: params.cfg,
+        provider: params.provider,
+        model: params.model,
+        fallbacksOverride: params.fallbacksOverride,
         judge,
-        requested: requestedCandidate(params.provider, params.model),
-      });
-      return {
-        authStore,
-        candidates: passed.candidates,
-        notRoutablePassedOver: passed.passedOver,
-        notRoutableCandidates: passed.passedOverCandidates,
-      };
-    },
-  );
+      }),
+      judge,
+      requested: requestedCandidate(params.provider, params.model),
+    });
+    return {
+      authStore,
+      candidates: passed.candidates,
+      notRoutablePassedOver: passed.passedOver,
+      notRoutableCandidates: passed.passedOverCandidates,
+    };
+  });
   const priorTrace: ReadonlyArray<TraceStep> = [...(params.priorTrace ?? []), ...notRoutablePassedOver];
   const attempts: FallbackAttempt[] = [];
   let lastError: unknown;
