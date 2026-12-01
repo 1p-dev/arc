@@ -82,6 +82,7 @@ function findProviderById(status: OnboardStatus, profileId: string | null): Prov
   return status.providers.find((x) => x.id === profileId);
 }
 
+/** The fields of the plugin tool context (`PlayerOnePluginToolContext`) whoami reads; it is handed the whole context. */
 export type WhoamiRegistrationContext = {
   sessionKey?: string;
   modelProvider?: string;

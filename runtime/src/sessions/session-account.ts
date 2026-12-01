@@ -120,10 +120,15 @@ function lastRequestAccount(row: SessionAccountRow, provider: string | undefined
     return undefined;
   }
   const requestProvider = text(turn.request.provider);
-  if (provider && (!requestProvider || normalizeProviderIdForAuth(requestProvider) !== normalizeProviderIdForAuth(provider))) {
+  if (provider && !(requestProvider && sameAuthProvider(requestProvider, provider))) {
     return undefined;
   }
   return text(turn.request.authProfileId);
+}
+
+/** Whether two provider ids name the same provider for accounts (aliases such as `z-ai`/`zai` match). */
+function sameAuthProvider(a: string, b: string): boolean {
+  return normalizeProviderIdForAuth(a) === normalizeProviderIdForAuth(b);
 }
 
 /**
@@ -138,7 +143,7 @@ function overrideMatchesProvider(profileId: string, provider: string): boolean {
   if (colon <= 0) {
     return true;
   }
-  return normalizeProviderIdForAuth(profileId.slice(0, colon)) === normalizeProviderIdForAuth(provider);
+  return sameAuthProvider(profileId.slice(0, colon), provider);
 }
 
 /** The account the session is on, and where the row says so; undefined when the row records none. */
