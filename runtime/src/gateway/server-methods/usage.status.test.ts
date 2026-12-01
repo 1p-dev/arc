@@ -122,6 +122,10 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
 
 // T-49ef6bd6b11d: the accounts behind a router carry the router's labels, which for a sign-in is the email. usage.status
 // is READ-scoped, so only the operator's own client keeps them; everyone else gets "<plan> account <n>".
+const ONE = "one@example.test"; // pii-ok: fake address
+const TWO = "two@example.test"; // pii-ok: fake address
+const THREE = "three@example.test"; // pii-ok: fake address
+
 describe("usage.status: the accounts behind a router", () => {
   const ROUTER: UsageSummary = {
     updatedAt: 1_700_000_000_000,
@@ -132,9 +136,31 @@ describe("usage.status: the accounts behind a router", () => {
         usageKind: "router-accounts",
         windows: [],
         routerAccounts: [
-          { ref: "8640a1b2c3d4e5f6", label: "one@example.test", type: "claude", plan: "Claude Code", status: "active", windows: [] }, // pii-ok: fake address
-          { ref: "5820a1b2c3d4e5f6", label: "two@example.test", type: "claude", plan: "Claude Code", status: "cooling", windows: [] }, // pii-ok: fake address
-          { ref: "2910a1b2c3d4e5f6", label: "three@example.test", type: "codex", plan: "Codex", tier: "plus", status: "active", windows: [] }, // pii-ok: fake address
+          {
+            ref: "8640a1b2c3d4e5f6",
+            label: ONE,
+            type: "claude",
+            plan: "Claude Code",
+            status: "active",
+            windows: [],
+          }, // pii-ok: fake address
+          {
+            ref: "5820a1b2c3d4e5f6",
+            label: TWO,
+            type: "claude",
+            plan: "Claude Code",
+            status: "cooling",
+            windows: [],
+          }, // pii-ok: fake address
+          {
+            ref: "2910a1b2c3d4e5f6",
+            label: THREE,
+            type: "codex",
+            plan: "Codex",
+            tier: "plus",
+            status: "active",
+            windows: [],
+          }, // pii-ok: fake address
         ],
       },
       ...SUMMARY.providers,
@@ -166,7 +192,7 @@ describe("usage.status: the accounts behind a router", () => {
 
   it("gives the operator's own client the router's labels", async () => {
     const { accounts } = await accountsFor(client("operator"));
-    expect(accounts.map((a) => a.label)).toEqual(["one@example.test", "two@example.test", "three@example.test"]); // pii-ok: fake addresses
+    expect(accounts.map((a) => a.label)).toEqual([ONE, TWO, THREE]); // pii-ok: fake addresses
   });
 
   it.each([
@@ -188,4 +214,3 @@ describe("usage.status: the accounts behind a router", () => {
     expect(mocks.reconcileProviderUsageCooldowns).toHaveBeenCalledWith(ROUTER);
   });
 });
-
