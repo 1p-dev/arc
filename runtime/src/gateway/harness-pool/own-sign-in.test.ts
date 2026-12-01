@@ -1,9 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import googleAntigravityPlugin from "../../../extensions/google-antigravity/index.js";
+import googlePlugin from "../../../extensions/google/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../canon/machine-sign-in.js";
 import { pluginFamilyReader } from "./list-store.js";
 import { harnessPoolList } from "./list.js";
 import { harnessPoolProviders } from "./providers.js";
+
+// Bundled plugins through vitest's own import, not the plugin loader:
+// pluginFamilyReader asks each provider's plugin for its familyHarnesses,
+// which would jiti-transpile the runtime's source graph behind them, 40-120 s
+// on a busy runner (test/helpers/bundled-provider-plugins.ts).
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin, googlePlugin, googleAntigravityPlugin]);
 
 /**
  * The account Arc keeps for Antigravity CLI's own sign-in on each computer (`google-antigravity:<nodeId>`, plan

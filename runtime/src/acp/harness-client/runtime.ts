@@ -25,6 +25,7 @@ import { describeNodeProcessStreamSlots, nodeProcessStreamSlots } from "../../in
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
+import { arcMcpMissingError } from "../runtime/arc-mcp-missing.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type {
   AcpAgentSource,
@@ -68,6 +69,11 @@ const log = createSubsystemLogger("harness-client");
 
 /** How long a steer waits for a turn the manager holds to send its prompt (opening a session can take seconds). */
 const STEER_TURN_START_WAIT_MS = 10_000;
+/**
+ * How long `ensureArcMcpAttached` waits if a harness answered `session/new` before its bridge's attach notice reached
+ * the relay. Healthy sessions are already attached when `ensureCurrent` returns, so this wait is only entered on a miss.
+ */
+const DEFAULT_MCP_ATTACH_WAIT_MS = 1_500;
 
 async function waitForTurnStart(session: HarnessLiveSession, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -98,6 +104,8 @@ export type ArcHarnessRuntimeDeps = {
   recordAtStop?: (sessions: StoppedHarnessSession[]) => void;
   /** How long a steer waits for a turn the manager holds to send its prompt (`STEER_TURN_START_WAIT_MS`). */
   steerTurnStartWaitMs?: number;
+  /** How long to wait for a harness's MCP bridge attach signal after open (`DEFAULT_MCP_ATTACH_WAIT_MS`). */
+  mcpAttachWaitMs?: number;
   idleMs?: number;
   /** How a paired computer is reached (the gateway's node registry); none reaches no computer. */
   computer?: HarnessComputerDeps;
@@ -348,6 +356,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       signInWatch?.openFailed(error);
       throw error;
     }
+    await this.ensureArcMcpAttached(session, signInWatch);
     const image =
       (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
     const prompt: unknown[] = input.text ? [{ type: "text", text: input.text }] : [];
@@ -411,8 +420,59 @@ export class ArcHarnessRuntime implements AcpRuntime {
       log.warn(
         `evt=harness-session-gone session=${session.plan.sessionKey} harness=${session.plan.definition.id} action=reopen`,
       );
+      this.mcp.relays.get(session.plan.sessionKey)?.closeAll();
       await session.reopenGone();
+      await this.ensureArcMcpAttached(session, signInWatch);
     }
+  }
+
+  /**
+   * Verifies that a harness known to attach its `stdio-bridge` MCP at open (`mcp.attachesAtOpen`) actually attached
+   * before any `session/prompt` is sent (T-137011162840). Fast path is O(1) (`hasAttachedConnection()`), adding nothing
+   * measurable to a healthy turn; on a miss, waits briefly, ends the process and retries once via `endProcesses`, and if
+   * still unattached ends the process and fails the turn cleanly before prompting.
+   */
+  private async ensureArcMcpAttached(
+    session: HarnessLiveSession,
+    signInWatch: HarnessSignInWatch | undefined,
+  ): Promise<void> {
+    const { definition, sessionKey, computer } = session.plan;
+    if (
+      definition.mcp.arcMcp !== "stdio-bridge" ||
+      definition.mcp.attachesAtOpen !== true ||
+      !harnessSessionHasArcMcp({ sessionKey })
+    ) {
+      return;
+    }
+    const waitMs = this.deps.mcpAttachWaitMs ?? DEFAULT_MCP_ATTACH_WAIT_MS;
+    const relay = this.mcp.relays.get(sessionKey);
+    if (relay?.hasAttachedConnection()) {
+      return;
+    }
+    if (relay && (await relay.waitForAttached(waitMs))) {
+      return;
+    }
+    log.warn(`evt=harness-mcp-unattached session=${sessionKey} harness=${definition.id} action=retry`);
+    await session.endProcesses("arc-mcp-missing");
+    relay?.closeAll();
+    try {
+      await session.ensureCurrent();
+    } catch (error) {
+      signInWatch?.openFailed(error);
+      throw error;
+    }
+    const retryRelay = this.mcp.relays.get(sessionKey);
+    if (retryRelay?.hasAttachedConnection() || (retryRelay && (await retryRelay.waitForAttached(waitMs)))) {
+      log.info(`evt=harness-mcp-attached-on-retry session=${sessionKey} harness=${definition.id}`);
+      return;
+    }
+    log.warn(`evt=harness-mcp-unattached session=${sessionKey} harness=${definition.id} action=fail`);
+    await session.endProcesses("arc-mcp-missing");
+    retryRelay?.closeAll();
+    throw arcMcpMissingError({
+      harnessDisplayName: definition.displayName,
+      ...(computer ? { computerName: computer.name } : {}),
+    });
   }
 
   getCapabilities(): AcpRuntimeCapabilities {

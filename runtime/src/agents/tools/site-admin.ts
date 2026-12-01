@@ -42,6 +42,7 @@ import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import { PUSH_AGENT_WRITE_REFUSAL, changedOperatorOnlyPushPaths } from "../../push/config-write-guard.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   changedOperatorOnlySignedRequestPaths,
@@ -1100,7 +1101,8 @@ export function applyConfigOp(
   const channelsBefore = section === "channels" ? structuredClone(config.channels) : undefined;
   // Nor an MCP server bound to a signed-request destination.
   const mcpBefore = section === "mcp" ? structuredClone(config.mcp) : undefined;
-  // Nor which code runs in the operator's browser (`gateway/control-ui-agent-write-guard.ts`).
+  // Nor which code runs in the operator's browser (`gateway/control-ui-agent-write-guard.ts`), nor where phone
+  // notifications go (`push/config-write-guard.ts`).
   const gatewayBefore = section === "gateway" ? structuredClone(config.gateway) : undefined;
 
   const updated: string[] = [];
@@ -1222,17 +1224,20 @@ export function applyConfigOp(
   }
 
   if (section === "gateway") {
-    const changed = changedOperatorOnlyControlUiPaths({ gateway: gatewayBefore }, { gateway: config.gateway });
-    if (changed.length > 0) {
+    const controlUi = changedOperatorOnlyControlUiPaths({ gateway: gatewayBefore }, { gateway: config.gateway });
+    // Nor where phone notifications go, or whether they may quote a message (`push/config-write-guard.ts`).
+    const push = changedOperatorOnlyPushPaths({ gateway: gatewayBefore }, { gateway: config.gateway });
+    if (controlUi.length > 0 || push.length > 0) {
       if (gatewayBefore === undefined) {
         delete config.gateway;
       } else {
         config.gateway = gatewayBefore;
       }
+      const refusal = controlUi.length > 0 ? CONTROL_UI_AGENT_WRITE_REFUSAL : PUSH_AGENT_WRITE_REFUSAL;
       return {
         ok: false,
         error: "operator_only",
-        message: `Refusing update_config: ${CONTROL_UI_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
+        message: `Refusing update_config: ${refusal} (${[...controlUi, ...push].join(", ")}).`,
       };
     }
   }
