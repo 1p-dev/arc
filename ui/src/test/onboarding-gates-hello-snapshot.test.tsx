@@ -40,6 +40,7 @@ function makeFakeGateway(opts: {
   const gw = {
     status: "connected",
     error: null as string | null,
+    serverInfo: { version: "0.0.0-test", host: "gw.example.test", connId: "conn-1" },
     features: { methods: ["job.list"], events: [] },
     snapshot: {
       presence: [],
@@ -103,7 +104,7 @@ describe("OnboardingGate + BootstrapGate with hello-ok onboarding snapshot (T-12
       },
     });
 
-    renderGates(gw);
+    const view = renderGates(gw);
 
     expect(await screen.findByTestId("providers-section")).toBeInTheDocument();
     expect(screen.queryByTestId("app-content")).not.toBeInTheDocument();
@@ -113,6 +114,24 @@ describe("OnboardingGate + BootstrapGate with hello-ok onboarding snapshot (T-12
 
     expect(await screen.findByTestId("app-content")).toBeInTheDocument();
     expect(gw.request).toHaveBeenCalledWith("onboard.status", {});
+
+    // A later health broadcast shallow-copies gw.snapshot while preserving the
+    // original connect-time onboarding block; re-rendering must not revert recheck().
+    gw.snapshot = { ...gw.snapshot, health: { ok: true, ts: 2, agents: [] } };
+    view.rerender(
+      <GatewayContext.Provider value={gw as never}>
+        <MemoryRouter>
+          <ReadinessProvider>
+            <OnboardingGate>
+              <BootstrapGate>
+                <div data-testid="app-content">accounts-ready</div>
+              </BootstrapGate>
+            </OnboardingGate>
+          </ReadinessProvider>
+        </MemoryRouter>
+      </GatewayContext.Provider>,
+    );
+    expect(screen.getByTestId("app-content")).toBeInTheDocument();
   });
 
   it("overrides a stale localStorage oc:onboarded hint when hello-ok reports onboarded=false", async () => {

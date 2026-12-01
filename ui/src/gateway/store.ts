@@ -45,6 +45,7 @@ if (new URLSearchParams(window.location.search).has("_v")) {
 function canConnectWithDeviceToken(config: GatewayConfig, now = Date.now()): boolean {
   return (
     typeof config.sidecarExpiresAtMs === "number" &&
+    Number.isFinite(config.sidecarExpiresAtMs) &&
     config.sidecarExpiresAtMs > now &&
     hasStoredDeviceToken()
   );

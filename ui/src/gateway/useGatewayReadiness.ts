@@ -112,13 +112,18 @@ export function useGatewayReadiness(): GatewayReadiness {
   // Derive readiness from hello-ok's snapshot.onboarding at render time so
   // OnboardingGate and BootstrapGate open in the same commit as "connected",
   // avoiding a blank frame and eliminating serial onboard.status -> onboarding.status
-  // round-trips on cold localStorage.
+  // round-trips on cold localStorage. Key on connId (falling back to the
+  // onboarding object reference in unit stubs) rather than gw.snapshot itself:
+  // periodic `health` events replace gw.snapshot with a shallow copy carrying
+  // the original connect-time onboarding block, which must never overwrite a
+  // later live recheck() or forceSetup().
   const helloOnboarding = status === "connected" ? gw.snapshot?.onboarding : undefined;
-  const [appliedSnapshot, setAppliedSnapshot] = useState(
-    initialHelloOnboarding ? gw.snapshot : null,
+  const helloOnboardingKey = helloOnboarding ? (gw.serverInfo?.connId ?? helloOnboarding) : null;
+  const [appliedOnboardingKey, setAppliedOnboardingKey] = useState<string | object | null>(
+    initialHelloOnboarding ? (gw.serverInfo?.connId ?? initialHelloOnboarding) : null,
   );
-  if (status === "connected" && helloOnboarding && appliedSnapshot !== gw.snapshot) {
-    setAppliedSnapshot(gw.snapshot);
+  if (status === "connected" && helloOnboarding && appliedOnboardingKey !== helloOnboardingKey) {
+    setAppliedOnboardingKey(helloOnboardingKey);
     setHasModels(helloOnboarding.hasCredentials);
     setOnboarded(helloOnboarding.onboarded);
     setHasPlugin((gw.features?.methods ?? []).includes("job.list"));
