@@ -79,6 +79,9 @@ import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/
 import { setConnectionOwnerBilling, setModelOwnerBilling } from "@/gateway/ownerBillingApi";
 import { parseOwnerBillingView, type OwnerBillingMode, type OwnerBillingView } from "@/lib/ownerBilling";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
+import { routerDerivedRemoveAskOf, type RouterDerivedRemoveAsk } from "@/gateway/routerDerivedRemove";
+import { RouterDerivedRemoveDialog } from "@/components/settings/RouterDerivedRemoveDialog";
+import { parseRouterAccount, routerAccountTitle, type RouterAccountFacts } from "@/lib/routerDerivedAccount";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -168,6 +171,9 @@ type ProviderInfo = {
   routerKeyLinked?: true;
   /** A CLIProxyAPI router's account, by id or, for a named instance, its stored type (onboard.status). */
   routerType?: "cliproxy";
+  /** An account derived from one behind a CLIProxyAPI router (`cliproxy:a1`): the router's facts about it
+   *  (onboard.status). It is named, switched off and removed in the router, not here. */
+  routerAccount?: RouterAccountFacts;
 };
 
 type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
@@ -293,7 +299,11 @@ function isAccountKind(value: unknown): value is AccountKind {
  * name. One rule (`accountDisplayName`, pinned to the runtime's), so a key with
  * neither reads as its provider.
  */
-function accountName(info: Pick<ProviderInfo, "provider" | "customName" | "account">): string {
+function accountName(info: Pick<ProviderInfo, "provider" | "customName" | "account" | "routerAccount">): string {
+  // An account behind a router is named as the router names it, unless the operator named it here.
+  if (info.routerAccount && !info.customName?.trim()) {
+    return routerAccountTitle(info.routerAccount, providerDisplayName(info.provider));
+  }
   return accountDisplayName({
     accountName: info.customName,
     email: info.account?.email,
@@ -345,7 +355,7 @@ function accountIdentity(info: ProviderInfo, grouped: boolean): string | undefin
   const providerName = providerDisplayName(info.provider);
   const parts = [
     grouped || accountName(info) === providerName ? undefined : providerName,
-    info.account?.planLabel,
+    info.account?.planLabel ?? info.routerAccount?.plan,
   ].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -572,8 +582,10 @@ export function ProvidersSection({
           machineSignIn: rawMachine,
           agentUse: rawAgentUse,
           ownerBilling: rawOwnerBilling,
+          routerAccount: rawRouterAccount,
           ...rest
         } = row;
+        const routerAccount = parseRouterAccount(rawRouterAccount);
         const machineSignIn = parseMachineSignInRow(rawMachine);
         const agentUse = parseAgentUse(rawAgentUse);
         const ownerBilling = parseOwnerBillingView(rawOwnerBilling);
@@ -596,6 +608,7 @@ export function ProvidersSection({
           ...(machineSignIn ? { machineSignIn } : {}),
           ...(agentUse ? { agentUse } : {}),
           ...(ownerBilling ? { ownerBilling } : {}),
+          ...(routerAccount ? { routerAccount } : {}),
         };
       });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
@@ -936,19 +949,35 @@ export function ProvidersSection({
 
   // A removal that would disconnect a provider while things still name it answers with the list and removes
   // nothing; it is asked about here, and "Disconnect anyway" sends the same removal with the list's fingerprint.
-  const [referencesAsk, setReferencesAsk] = useState<{ profileId: string; name: string; left: ReferencesLeft } | null>(null);
+  const [referencesAsk, setReferencesAsk] = useState<{
+    profileId: string;
+    name: string;
+    left: ReferencesLeft;
+    removeDerivedCount?: number;
+  } | null>(null);
+  // Removing a router connection's own account takes the accounts derived from it: asked here, and "Remove all"
+  // sends the same removal with their count.
+  const [derivedAsk, setDerivedAsk] = useState<{ profileId: string; name: string; ask: RouterDerivedRemoveAsk } | null>(null);
 
-  const removeAccount = useCallback((profileId: string, acknowledgeReferences?: string) => {
+  const removeAccount = useCallback((profileId: string, opts: { acknowledgeReferences?: string; removeDerivedCount?: number } = {}) => {
     void (async () => {
       setRemoving(profileId);
       try {
         const provider = providers.find(p => p.id === profileId);
         const isConfigProvider = profileId.endsWith(":config");
-        const ack = acknowledgeReferences ? { acknowledgeReferences } : {};
+        const ack = {
+          ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+          ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
+        };
         const askAbout = (res: { ok: boolean; payload?: unknown }): boolean => {
           const left = referencesLeftOf(res);
           if (!left) return false;
-          setReferencesAsk({ profileId, name: provider ? accountName(provider) : providerDisplayName(left.from), left });
+          setReferencesAsk({
+            profileId,
+            name: provider ? accountName(provider) : providerDisplayName(left.from),
+            left,
+            ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
+          });
           return true;
         };
 
@@ -984,7 +1013,14 @@ export function ProvidersSection({
         } else {
           const res = await gw.request("onboard.auth.remove", { profileId, ...ack });
           if (askAbout(res)) return;
+          const derived = routerDerivedRemoveAskOf(res);
+          if (derived) {
+            setDerivedAsk({ profileId, name: provider ? accountName(provider) : profileId, ask: derived });
+            return;
+          }
           if (res.ok) {
+            // The router's own account takes the accounts derived from it; the next read confirms.
+            if (opts.removeDerivedCount !== undefined) void loadProviders();
             setProviders(prev => prev.filter(p => p.id !== profileId));
             setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
           } else {
@@ -997,7 +1033,7 @@ export function ProvidersSection({
         setRemoving(null);
       }
     })();
-  }, [gw, providers]);
+  }, [gw, providers, loadProviders]);
 
   const handleRemoveClick = useCallback((profileId: string) => {
     if (confirmRemove === profileId) {
@@ -1460,6 +1496,9 @@ export function ProvidersSection({
     // account off, "you turned it off" is the honest reason it is not
     // serving, not whatever the failure bookkeeping also noticed.
     const operatorDisabled = standingOperatorDisable(p);
+    // An account behind a router that the router's own panel switched off: also someone's intent, so it takes the
+    // status slot the way Off does (Off, the operator's own call here, still wins).
+    const routerSwitchedOff = !operatorDisabled && p.routerAccount?.disabledInRouter === true;
     // A group is accounts of one TYPE (provider and kind), two or more side by
     // side; its header, drawn above the group's first account, names the type
     // and carries the provider's switch. An account alone in its type has no
@@ -1473,7 +1512,7 @@ export function ProvidersSection({
     // tag wins for the reasons a cooldown covers, and an account the operator
     // switched off says only that.
     const accountIssue =
-      signedOutAccounts[p.id] || operatorDisabled || providerSwitchedOff
+      signedOutAccounts[p.id] || operatorDisabled || routerSwitchedOff || providerSwitchedOff
         ? undefined
         : accountIssues[p.id];
     const cooldownSaysIt =
@@ -1654,6 +1693,16 @@ export function ProvidersSection({
                           </span>
                         </span>
                       )}
+                      {routerSwitchedOff && !providerSwitchedOff && (
+                        <span
+                          className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses("intent")}`}
+                          title="Switched off in the router's own panel. Turn it back on there."
+                          data-router-disabled={p.id}
+                        >
+                          <PowerOff className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">Disabled in CLIProxyAPI</span>
+                        </span>
+                      )}
                       {/* Keep the signed-out state visible, but do not let a
                           cached usage snapshot veto the exact-account probe.
                           providers.probe is pinned to this profile and cannot
@@ -1663,7 +1712,7 @@ export function ProvidersSection({
                       {machine && !operatorDisabled ? (
                         <MachineSignInStatusChip status={machine.status} computer={machineComputer} />
                       ) : null}
-                      {!operatorDisabled && !p.needsAddress && signedOutAccounts[p.id] && (
+                      {!operatorDisabled && !routerSwitchedOff && !p.needsAddress && signedOutAccounts[p.id] && (
                         <span
                           className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-destructive bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))]"
                           title="This account's sign-in has expired and can no longer refresh itself. Sign in again to use it."
@@ -1681,7 +1730,7 @@ export function ProvidersSection({
                           choice below: one state wins the slot. */}
                       {/* A router saved without its address can reach nothing, so the row says so rather than
                           looking connected; it wins the slot over a cooldown, which it explains. */}
-                      {!operatorDisabled && p.needsAddress && (
+                      {!operatorDisabled && !routerSwitchedOff && p.needsAddress && (
                         <span
                           className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-destructive bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))]"
                           title="This router was saved without its address, so nothing can reach it. Set its address to use it."
@@ -1691,7 +1740,7 @@ export function ProvidersSection({
                           <span className="hidden sm:inline">Needs address</span>
                         </span>
                       )}
-                      {!operatorDisabled && !p.needsAddress && !signedOutAccounts[p.id] && cooldowns[p.id] && (
+                      {!operatorDisabled && !routerSwitchedOff && !p.needsAddress && !signedOutAccounts[p.id] && cooldowns[p.id] && (
                         <span
                           className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses(
                             "intent",
@@ -1903,29 +1952,42 @@ export function ProvidersSection({
                               {/* Remove (two-step): the first click sets the
                                   confirm state and keeps the panel open so the
                                   second click lands on the same row; it also
-                                  auto-reverts after 3s. */}
-                              <ProviderAccountActionItem
-                                icon={Trash2}
-                                tone="destructive"
-                                title={
-                                  removing === p.id
-                                    ? "Removing…"
-                                    : confirmRemove === p.id
-                                      ? "Confirm remove"
-                                      : "Remove"
-                                }
-                                description={
-                                  confirmRemove === p.id
-                                    ? "This disconnects the account for good."
-                                    : "Disconnect this account. You can reconnect it later."
-                                }
-                                onClick={() => {
-                                  const wasConfirming = confirmRemove === p.id;
-                                  handleRemoveClick(p.id);
-                                  if (wasConfirming) setActionsMenuFor(null);
-                                }}
-                                disabled={removing === p.id}
-                              />
+                                  auto-reverts after 3s. An account behind a
+                                  router comes and goes with the router's own
+                                  list: it is removed there (or its prefix taken
+                                  off), never here on its own. */}
+                              {p.routerAccount ? (
+                                <p
+                                  className="col-span-2 rounded-lg px-2.5 py-2 text-center text-xs text-muted-foreground"
+                                  title="This account comes from the router. Remove it in CLIProxyAPI, or take off its prefix there."
+                                  data-router-remove-hint={p.id}
+                                >
+                                  Removed in CLIProxyAPI
+                                </p>
+                              ) : (
+                                <ProviderAccountActionItem
+                                  icon={Trash2}
+                                  tone="destructive"
+                                  title={
+                                    removing === p.id
+                                      ? "Removing…"
+                                      : confirmRemove === p.id
+                                        ? "Confirm remove"
+                                        : "Remove"
+                                  }
+                                  description={
+                                    confirmRemove === p.id
+                                      ? "This disconnects the account for good."
+                                      : "Disconnect this account. You can reconnect it later."
+                                  }
+                                  onClick={() => {
+                                    const wasConfirming = confirmRemove === p.id;
+                                    handleRemoveClick(p.id);
+                                    if (wasConfirming) setActionsMenuFor(null);
+                                  }}
+                                  disabled={removing === p.id}
+                                />
+                              )}
                             </div>
                           )}
                         </PopoverContent>
@@ -2324,7 +2386,24 @@ export function ProvidersSection({
         onConfirm={(left) => {
           const target = referencesAsk;
           setReferencesAsk(null);
-          if (target) removeAccount(target.profileId, left.fingerprint);
+          if (target) {
+            removeAccount(target.profileId, {
+              acknowledgeReferences: left.fingerprint,
+              ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
+            });
+          }
+        }}
+      />
+      {/* Removing a router's own account names the accounts behind it that go with it, and asks once. */}
+      <RouterDerivedRemoveDialog
+        name={derivedAsk?.name ?? ""}
+        ask={derivedAsk?.ask ?? null}
+        nameOf={nameOfAccount}
+        onCancel={() => setDerivedAsk(null)}
+        onConfirm={(ask) => {
+          const target = derivedAsk;
+          setDerivedAsk(null);
+          if (target) removeAccount(target.profileId, { removeDerivedCount: ask.derivedCount });
         }}
       />
 
