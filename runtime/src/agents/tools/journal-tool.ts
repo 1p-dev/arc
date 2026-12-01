@@ -54,17 +54,18 @@ export const JournalInput = Type.Object(
       description: "write: log an entry for this session. read: list entries.",
     }),
     status: optionalStringEnum(JOURNAL_STATUSES, {
-      description: "write (req): work state (stopped = called off before it was done). read: filter.",
+      description:
+        "write (required): work state (stopped means called off before it was done). read: only entries with this status.",
     }),
     kind: optionalStringEnum(JOURNAL_KINDS, {
       description:
-        "write (req): status (where work stands) or event (something happened: a task in or out, blocked, handed off, escalated, a decision). read: filter.",
+        "write (required): status (where work stands) or event (something happened: a task in or out, blocked, handed off, escalated, a decision). read: only entries of this kind.",
     }),
     scale: optionalStringEnum(JOURNAL_SCALES, {
-      description: "write (req): step (micro-task), task, milestone (team deliverable) or goal (arc direction).",
+      description: "write (required): step (micro-task), task, milestone (team deliverable) or goal (arc direction).",
     }),
     urgency: optionalStringEnum(JOURNAL_URGENCIES, {
-      description: "write (req): routine, notable, major or emergency.",
+      description: "write (required): routine, notable, major or emergency.",
     }),
     minScale: optionalStringEnum(JOURNAL_SCALES, {
       description: "read: this scale and above (goal: board view; step: all).",
@@ -75,25 +76,25 @@ export const JournalInput = Type.Object(
     arc: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.arcChars,
-        description: "read: filter by arc id.",
+        description: "read: only entries written in this arc, by its identifier.",
       }),
     ),
     project: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.projectChars,
-        description: `read: project id/exact name, or ${JOURNAL_ALL_PROJECTS} (default: your project).`,
+        description: `read: entries of this project, by its id or exact name, or ${JOURNAL_ALL_PROJECTS} for every project (default: your chat's project).`,
       }),
     ),
     note: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.noteInputChars,
-        description: `write (req): 1-2 lines (max ${JOURNAL_LIMITS.eventNoteChars} event / ${JOURNAL_LIMITS.noteChars} status chars; longer trimmed).`,
+        description: `write (required): one or two lines (at most ${JOURNAL_LIMITS.eventNoteChars} characters for an event, ${JOURNAL_LIMITS.noteChars} for a status; longer is cut with a warning).`,
       }),
     ),
     headline: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.noteInputChars,
-        description: `write: plain-word summary, e.g. Delete guard fix ready (max ${HEADLINE_MAX_CHARS} chars).`,
+        description: `write: plain-word summary, e.g. Delete guard fix ready (at most ${HEADLINE_MAX_CHARS} characters; longer is cut with a warning).`,
       }),
     ),
     waitsOn: Type.Optional(
@@ -101,73 +102,80 @@ export const JournalInput = Type.Object(
         {
           kind: stringEnum(JOURNAL_WAIT_KINDS, {
             description:
-              "session, task (peer taskId), run (run_notice id), question (your operator question's id), lock (one you hold or wait for), time (ISO 8601 + zone, <=7d) or report (steady-block).",
+              "session, task (another session's taskId), run (the id run_notice gave you), question (your operator question's id), lock (one you hold or wait for), time (ISO 8601 with its zone, at most 7 days ahead) or report (steady-block).",
           }),
-          ref: Type.String({ maxLength: JOURNAL_LIMITS.waitRefChars, description: "Target named by kind." }),
+          ref: Type.String({ maxLength: JOURNAL_LIMITS.waitRefChars, description: "What the kind names." }),
         },
         {
           additionalProperties: false,
-          description: "write: on waiting/blocked status, what it waits on.",
+          description: "write: on a waiting or blocked status, what it waits on.",
         },
       ),
     ),
     taskId: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.taskIdChars,
-        description: "write/read: task id.",
+        description: "write: the task this entry is about. read: only entries for this task.",
       }),
     ),
     files: Type.Optional(
       Type.Array(Type.String({ maxLength: JOURNAL_LIMITS.pathChars }), {
         maxItems: JOURNAL_LIMITS.files,
-        description: "write: workspace-relative paths touched.",
+        description: "write: workspace-relative paths you touched.",
       }),
     ),
     scope: optionalStringEnum(JOURNAL_SCOPES, {
-      description: "read: branch (default: you + below), tree (whole tree) or all.",
+      description: "read: branch (default: you and every session below you), tree (your whole tree) or all.",
     }),
-    since: Type.Optional(Type.String({ description: "read: entries at/after ISO 8601 time." })),
-    until: Type.Optional(Type.String({ description: "read: entries at/before ISO 8601 time." })),
+    since: Type.Optional(Type.String({ description: "read: entries at or after this ISO 8601 time." })),
+    until: Type.Optional(Type.String({ description: "read: entries at or before this ISO 8601 time." })),
     withinMinutes: Type.Optional(
       Type.Integer({
         minimum: 1,
         maximum: JOURNAL_LIMITS.withinMinutesMax,
-        description: "read: entries from last N minutes (instead of since).",
+        description: "read: entries from the last this many minutes (instead of since).",
       }),
     ),
     file: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.pathChars,
-        description: "read: filename (store.ts) or path tail (journal/store.ts).",
+        description: "read: a file name (store.ts) or the tail of a path (journal/store.ts).",
       }),
     ),
     who: Type.Optional(
-      Type.String({ maxLength: JOURNAL_LIMITS.whoChars, description: "read: writer label or session key." }),
+      Type.String({ maxLength: JOURNAL_LIMITS.whoChars, description: "read: entries by this label or session key." }),
     ),
     division: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.teamChars,
-        description: "read: division id and below (defaults scope to tree).",
+        description:
+          "read: entries of this division and every division below it, by its id, across your whole tree unless scope says otherwise.",
       }),
     ),
-    role: optionalStringEnum(ARC_ROLES, { description: "read: filter by manager or worker." }),
-    text: Type.Optional(Type.String({ maxLength: JOURNAL_LIMITS.textChars, description: "read: substring in note." })),
+    role: optionalStringEnum(ARC_ROLES, { description: "read: entries by managers or by workers." }),
+    text: Type.Optional(
+      Type.String({ maxLength: JOURNAL_LIMITS.textChars, description: "read: entries whose note contains this text." }),
+    ),
     limit: Type.Optional(
       Type.Integer({
         minimum: 1,
         maximum: JOURNAL_LIMITS.maxLimit,
-        description: `read: max entries (default ${JOURNAL_LIMITS.defaultLimit}).`,
+        description: `read: at most this many entries (default ${JOURNAL_LIMITS.defaultLimit}).`,
       }),
     ),
     runtime: Type.Optional(
       Type.Boolean({
-        description: "read: include runtime start/end lifecycle rows.",
+        description: "read: true adds the runtime's own start and end lifecycle rows.",
       }),
     ),
     history: Type.Optional(
-      Type.Boolean({ description: "read: include superseded task entries (with currentStatus)." }),
+      Type.Boolean({
+        description: "read: true adds entries a later one of their task superseded, with currentStatus.",
+      }),
     ),
-    cursor: Type.Optional(Type.String({ maxLength: 32, description: "read: nextCursor from previous read." })),
+    cursor: Type.Optional(
+      Type.String({ maxLength: 32, description: "read: the nextCursor value of a previous read." }),
+    ),
   },
   { additionalProperties: false },
 );
