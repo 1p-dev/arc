@@ -37,6 +37,7 @@ import {
   parseSelfRegisteredCardRowId,
   SELF_REGISTERED_CHANNEL_ADDRESS,
   type ContactChannelCardRow,
+  type NotificationChannelDeclaration,
 } from "../../notifications/index.js";
 import {
   getOrchestrationDb as getDb,
@@ -1613,13 +1614,16 @@ function listChannelsForContact(contactId: string): ContactChannel[] {
  * `ContactChannel` directory reads), and merges self-registered channels
  * (`in-app`, `push`, etc.) on the primary operator contact card.
  */
-export function listContactCardChannelRows(contactId: string): ContactChannelCardRow[] {
+export function listContactCardChannelRows(
+  contactId: string,
+  options?: { readonly declarations?: readonly NotificationChannelDeclaration[] },
+): ContactChannelCardRow[] {
   const row = readLiveContactRow(contactId);
   if (!row) {
     return [];
   }
   const resolvedId = String(row.id);
-  const declarations = listNotificationChannelDeclarations({ includeHidden: true });
+  const declarations = options?.declarations ?? listNotificationChannelDeclarations({ includeHidden: true });
   return buildContactCardChannelRows({
     contactId: resolvedId,
     isOperatorCard: rowIsOperatorCard(row),

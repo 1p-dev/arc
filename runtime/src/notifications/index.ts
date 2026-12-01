@@ -3,6 +3,7 @@ export {
   contactRowToNotificationTarget,
   extractNotificationTargetFields,
   isAvailableNotificationChannel,
+  isOperatorVouchedCardRow,
   isSelfRegisteredCardRowId,
   LEGACY_PRIMARY_ADDRESS_KEYS,
   listAvailableNotificationChannelDeclarations,
@@ -58,6 +59,14 @@ export {
   type NotificationUpdateInput,
   type UrgentReasonValidationResult,
 } from "./contract.js";
+
+export {
+  defaultNotificationTargetAddress,
+  formatNotificationText,
+  normalizeNotificationEscapes,
+  stripNotificationMarkdown,
+  tightenNotificationWhitespace,
+} from "./formatting.js";
 
 export {
   canNotificationChannelDeliverNow,
@@ -199,6 +208,20 @@ export {
 } from "./modes-store.js";
 
 export { createPhoneNotificationChannel, PHONE_NOTIFICATION_CHANNEL_ID, type PhoneNotificationPort } from "./phone.js";
+
+export {
+  planNotificationRoute,
+  resolveContactRouteRows,
+  routeNotification,
+  type NotificationRouteItem,
+  type NotificationRouteStep,
+  type PlannedNotificationRoute,
+  type PlanNotificationRouteParams,
+  type RouteChannelDeliveredParams,
+  type RouteFallbackSenderParams,
+  type RouteNotificationOptions,
+  type RouteNotificationResult,
+} from "./router.js";
 
 export {
   connectedWebUiBrowserConnIds,

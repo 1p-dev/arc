@@ -561,6 +561,8 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
       outbound: [{ channel: "telegram", address: "100000001" }],
       pushed: 0,
     });
+    // Under N-07 + N-08, unknown urgency strings normalize to `"normal"`, so
+    // `unknown_tier` routes identically to `normal` (Telegram + in-app on mai).
     expect(afterWithoutPhone["ask:default_fallback"]).toEqual({
       notified: ["telegram", "in-app"],
       outbound: [{ channel: "telegram", address: "100000001" }],

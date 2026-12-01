@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listOperatorRequests, respondToOperatorRequest } from "../../../channels/operator/registry.js";
+import { writeMigratedOperatorRouting } from "../../../channels/operator/store.js";
 import { addChannel, createContact, DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
+import { getInternalBus } from "../../../flowdown/runtime/event-bus.js";
+import { findDueTimeouts, getAskByCorrelationId } from "../../../flowdown/runtime/pending-asks.js";
 import { createRun } from "../../../flowdown/store/runs.js";
+import { switchContactMode } from "../../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
-import { registerAskHumanVerbs } from "./askHuman.js";
+import { notifyOperator as flowNotifyOperator, registerAskHumanVerbs } from "./askHuman.js";
 
 const mockSend = vi.fn<(...args: unknown[]) => Promise<{ ok: true; messageId: string }>>(async () => ({
   ok: true,
@@ -49,7 +54,7 @@ function makeApi() {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   } as unknown as PlayerOnePluginApi;
   registerAskHumanVerbs(api);
-  return { call: (name: string, params: Record<string, unknown>) => methods.get(name)!(params) };
+  return { api, call: (name: string, params: Record<string, unknown>) => methods.get(name)!(params) };
 }
 
 beforeEach(() => {
@@ -81,7 +86,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
       kind: "operator",
       isPrimary: true,
     });
-    // Legacy contact row configured with ["critical"] must match canonical urgency: "urgent".
+    // Operator-vouched Telegram row routed via Current mode naming Telegram.
     addChannel({
       contactId: contact.id,
       channel: "telegram",
@@ -89,6 +94,12 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
       urgencies: ["critical"],
       priority: 10,
       verified: true,
+      verifiedBy: "operator",
+    });
+    writeMigratedOperatorRouting({
+      urgent: ["telegram"],
+      normal: ["telegram"],
+      low: ["telegram"],
     });
 
     const missingNotify = await call("flow.runtime.notifyHuman", {
@@ -146,5 +157,373 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
         text: "Urgent: Duplicate invoice batch detected.\n\nPause outgoing invoices?",
       }),
     );
+  });
+
+  it("Probe C (P2-1): every mode x level delivers operator askHuman/notifyHuman and never fails with no_destination", async () => {
+    const { api, call } = makeApi();
+    const run = createRun({
+      flowName: "probe-c-matrix",
+      flowPath: "/tmp/probe-c-matrix/FLOW.md",
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      projectId: "proj-test",
+      agentId: "main",
+      sessionId: "sess-test",
+      inputs: {},
+      triggeredBy: { kind: "manual", ref: "test" },
+    });
+
+    // Mai-shaped operator card: unverified WhatsApp, vouched primary email,
+    // vouched Telegram, and a non-operator-vouched second email.
+    const operator = createContact({
+      displayName: "Frank",
+      kind: "operator",
+      isPrimary: true,
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "whatsapp",
+      address: "wa-unverified",
+      priority: 100,
+      verified: false,
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "email",
+      address: "operator-primary@example.com",
+      priority: 80,
+      verified: true,
+      verifiedBy: "operator",
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "telegram",
+      address: "tg-frank",
+      priority: 50,
+      verified: true,
+      verifiedBy: "operator",
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "email",
+      address: "operator-secondary@example.com",
+      priority: 20,
+      verified: true,
+      verifiedBy: null,
+    });
+
+    const levels = ["urgent", "normal", "low"] as const;
+    const modes: Array<{
+      label: string;
+      setup: () => void;
+      expectExternalByLevel: Record<(typeof levels)[number], { channel: string; to: string } | null>;
+    }> = [
+      {
+        label: "current (empty routing)",
+        setup: () => {
+          writeMigratedOperatorRouting({});
+          switchContactMode({ contactId: operator.id, modeId: "current" });
+        },
+        expectExternalByLevel: { urgent: null, normal: null, low: null },
+      },
+      {
+        label: "current (telegram routing)",
+        setup: () => {
+          writeMigratedOperatorRouting({
+            urgent: ["telegram", "in-app"],
+            normal: ["telegram", "in-app"],
+            low: ["telegram"],
+          });
+          switchContactMode({ contactId: operator.id, modeId: "current" });
+        },
+        expectExternalByLevel: {
+          urgent: { channel: "telegram", to: "tg-frank" },
+          normal: { channel: "telegram", to: "tg-frank" },
+          low: { channel: "telegram", to: "tg-frank" },
+        },
+      },
+      {
+        label: "work",
+        setup: () => {
+          switchContactMode({ contactId: operator.id, modeId: "work" });
+        },
+        expectExternalByLevel: {
+          urgent: { channel: "email", to: "operator-primary@example.com" },
+          normal: { channel: "telegram", to: "tg-frank" },
+          low: null,
+        },
+      },
+      {
+        label: "sleep",
+        setup: () => {
+          switchContactMode({ contactId: operator.id, modeId: "sleep" });
+        },
+        expectExternalByLevel: {
+          urgent: { channel: "telegram", to: "tg-frank" },
+          normal: null,
+          low: null,
+        },
+      },
+      {
+        label: "home",
+        setup: () => {
+          switchContactMode({ contactId: operator.id, modeId: "home" });
+        },
+        expectExternalByLevel: {
+          urgent: { channel: "telegram", to: "tg-frank" },
+          normal: null,
+          low: null,
+        },
+      },
+      {
+        label: "travelling",
+        setup: () => {
+          switchContactMode({ contactId: operator.id, modeId: "travelling" });
+        },
+        expectExternalByLevel: {
+          urgent: { channel: "telegram", to: "tg-frank" },
+          normal: null,
+          low: null,
+        },
+      },
+    ];
+
+    let inboxBridgedCorrelationId: string | null = null;
+    let inboxBridgedRequestId: string | null = null;
+
+    for (const mode of modes) {
+      mode.setup();
+      for (const level of levels) {
+        mockSend.mockClear();
+        const expectedExternal = mode.expectExternalByLevel[level];
+        const reason = level === "urgent" ? `Urgent reason for ${mode.label}` : undefined;
+
+        const notifyResult = (await call("flow.runtime.notifyHuman", {
+          target: { kind: "operator" },
+          message: `Notice ${mode.label} ${level}`,
+          urgency: level,
+          ...(reason ? { reason } : {}),
+        })) as { delivered?: Array<{ channel: string; ok: boolean }>; error?: string };
+
+        expect(notifyResult.error, `notifyHuman ${mode.label}/${level}`).toBeUndefined();
+        expect(
+          notifyResult.delivered?.some((d) => d.ok),
+          `notifyHuman delivered ${mode.label}/${level}`,
+        ).toBe(true);
+        if (expectedExternal) {
+          expect(mockSend).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+              channel: expectedExternal.channel,
+              to: expectedExternal.to,
+            }),
+          );
+        } else {
+          expect(mockSend).not.toHaveBeenCalled();
+          expect(notifyResult.delivered).toEqual(expect.arrayContaining([{ channel: "in-app", ok: true }]));
+          const recorded = listOperatorRequests({ unreadNotices: true }).find((r) =>
+            r.question.includes(`Notice ${mode.label} ${level}`),
+          );
+          expect(recorded, `inbox notice recorded for ${mode.label}/${level}`).toBeDefined();
+        }
+
+        mockSend.mockClear();
+        const askResult = (await call("flow.runtime.askHuman", {
+          runId: run.id,
+          target: { kind: "operator" },
+          goal: `Question ${mode.label} ${level}?`,
+          schema: { type: "object" },
+          urgency: level,
+          ...(reason ? { reason } : {}),
+        })) as { correlationId?: string; error?: string };
+
+        expect(askResult.error, `askHuman ${mode.label}/${level}`).toBeUndefined();
+        expect(askResult.correlationId, `askHuman correlationId ${mode.label}/${level}`).toEqual(expect.any(String));
+        if (expectedExternal) {
+          expect(mockSend).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+              channel: expectedExternal.channel,
+              to: expectedExternal.to,
+            }),
+          );
+        } else {
+          expect(mockSend).not.toHaveBeenCalled();
+          const pending = listOperatorRequests({ status: "pending" }).find((r) =>
+            r.question.includes(`Question ${mode.label} ${level}?`),
+          );
+          expect(pending, `inbox question recorded for ${mode.label}/${level}`).toBeDefined();
+          if (mode.label === "sleep" && level === "normal" && askResult.correlationId && pending) {
+            inboxBridgedCorrelationId = askResult.correlationId;
+            inboxBridgedRequestId = pending.id;
+          }
+        }
+      }
+    }
+
+    // Never sent to unverified WhatsApp or unvouched second email across the whole matrix.
+    for (const callArgs of mockSend.mock.calls) {
+      const payload = callArgs[1] as { channel?: string; to?: string };
+      expect(payload.channel).not.toBe("whatsapp");
+      expect(payload.to).not.toBe("wa-unverified");
+      expect(payload.to).not.toBe("operator-secondary@example.com");
+    }
+
+    // Answering an inbox-bridged flow ask completes the pending_asks row and emits ask.completed.
+    expect(inboxBridgedCorrelationId).not.toBeNull();
+    expect(inboxBridgedRequestId).not.toBeNull();
+    const completedEvents: Array<{ type: string; correlationId?: string; payload?: unknown }> = [];
+    const onBusEvent = (envelope: { event?: { type: string; correlationId?: string; payload?: unknown } }) => {
+      if (envelope?.event?.type === "ask.completed") {
+        completedEvents.push(envelope.event);
+      }
+    };
+    const bus = getInternalBus();
+    bus.on("runtime_v4.event", onBusEvent);
+    try {
+      const answered = await respondToOperatorRequest({
+        requestId: inboxBridgedRequestId!,
+        answer: "Approved after waking up",
+        via: "in-app",
+      });
+      expect(answered.ok).toBe(true);
+      const completedAsk = getAskByCorrelationId(inboxBridgedCorrelationId!);
+      expect(completedAsk?.status).toBe("completed");
+      expect(completedAsk?.resultPayload).toMatchObject({ text: "Approved after waking up" });
+      expect(completedEvents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: "ask.completed",
+            correlationId: inboxBridgedCorrelationId,
+          }),
+        ]),
+      );
+    } finally {
+      bus.off("runtime_v4.event", onBusEvent);
+    }
+
+    // Exported refusal helper notifyOperator(api, message) lands in the inbox under Sleep instead of vanishing.
+    switchContactMode({ contactId: operator.id, modeId: "sleep" });
+    mockSend.mockClear();
+    await flowNotifyOperator(api, "Flow refused bad caller input");
+    expect(mockSend).not.toHaveBeenCalled();
+    const refusalNotice = listOperatorRequests({ unreadNotices: true }).find((r) =>
+      r.question.includes("Flow refused bad caller input"),
+    );
+    expect(refusalNotice).toBeDefined();
+  });
+
+  it("Probe E2 (P3-9): inbox-floor flow ask under Sleep has no 5m idle timeout so morning answers still resume the flow", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startMs = Date.parse("2026-11-30T23:00:00.000Z");
+    vi.setSystemTime(startMs);
+    try {
+      const { call } = makeApi();
+      const run = createRun({
+        flowName: "overnight-approval",
+        flowPath: "/tmp/overnight-approval/FLOW.md",
+        workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+        projectId: "proj-test",
+        agentId: "main",
+        sessionId: "sess-test",
+        inputs: {},
+        triggeredBy: { kind: "manual", ref: "test" },
+      });
+
+      const operator = createContact({
+        displayName: "Frank",
+        kind: "operator",
+        isPrimary: true,
+      });
+      switchContactMode({ contactId: operator.id, modeId: "sleep", now: startMs });
+
+      const asked = (await call("flow.runtime.askHuman", {
+        runId: run.id,
+        target: { kind: "operator" },
+        goal: "Approve overnight batch?",
+        schema: { type: "object" },
+        urgency: "normal",
+      })) as { correlationId?: string; error?: string };
+      expect(asked.error).toBeUndefined();
+      expect(asked.correlationId).toEqual(expect.any(String));
+
+      const pendingAsk = getAskByCorrelationId(asked.correlationId!);
+      expect(pendingAsk?.idleTimeoutMs).toBe(0);
+
+      // Advance 8 hours (well past the 5-minute default idle timeout, inside 24h inbox lifetime).
+      vi.setSystemTime(startMs + 8 * 3600_000);
+      expect(findDueTimeouts()).toEqual([]);
+
+      const inboxItem = listOperatorRequests({ status: "pending" }).find((r) =>
+        r.question.includes("Approve overnight batch?"),
+      );
+      expect(inboxItem).toBeDefined();
+
+      const answered = await respondToOperatorRequest({
+        requestId: inboxItem!.id,
+        answer: "Approved in the morning",
+        via: "in-app",
+      });
+      expect(answered.ok).toBe(true);
+      expect(answered.sourceHandled).toBe(true);
+      expect(getAskByCorrelationId(asked.correlationId!)?.status).toBe("completed");
+      expect(getAskByCorrelationId(asked.correlationId!)?.resultPayload).toMatchObject({
+        text: "Approved in the morning",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("P3-10 (kills M12): non-operator contacts with no reachable channel still return no_destination and never enter the operator inbox", async () => {
+    const { call } = makeApi();
+    const run = createRun({
+      flowName: "customer-outreach",
+      flowPath: "/tmp/customer-outreach/FLOW.md",
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      projectId: "proj-test",
+      agentId: "main",
+      sessionId: "sess-test",
+      inputs: {},
+      triggeredBy: { kind: "manual", ref: "test" },
+    });
+
+    createContact({
+      displayName: "Frank",
+      kind: "operator",
+      isPrimary: true,
+    });
+    const customer = createContact({
+      displayName: "Unreachable Customer",
+      kind: "customer",
+      isPrimary: false,
+    });
+
+    const askRes = await call("flow.runtime.askHuman", {
+      runId: run.id,
+      target: { kind: "contact", id: customer.id },
+      goal: "Confirm your shipping address?",
+      schema: { type: "object" },
+      urgency: "normal",
+    });
+    expect(askRes).toMatchObject({
+      ok: false,
+      payload: { error: "no_destination" },
+    });
+    expect(
+      listOperatorRequests({ status: "pending" }).find((r) => r.question.includes("Confirm your shipping address?")),
+    ).toBeUndefined();
+
+    const notifyRes = await call("flow.runtime.notifyHuman", {
+      target: { kind: "contact", id: customer.id },
+      message: "Your order shipped",
+      urgency: "normal",
+    });
+    expect(notifyRes).toMatchObject({
+      ok: false,
+      payload: { error: "notify_no_destination" },
+    });
+    expect(
+      listOperatorRequests({ unreadNotices: true }).find((r) => r.question.includes("Your order shipped")),
+    ).toBeUndefined();
   });
 });

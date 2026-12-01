@@ -76,6 +76,18 @@ export type PersistedContactChannelRow = {
 };
 
 /**
+ * True when a primary-operator card row is vouched for by the operator
+ * (`verified && verifiedBy === "operator"`) or is a platform self-registered
+ * channel (`in-app`, `push`, etc.). Unverified or agent-filed rows on the
+ * operator card never count as operator identities or delivery targets (#680 P1-1).
+ */
+export function isOperatorVouchedCardRow(
+  row: Pick<ContactChannelCardRow, "selfRegistered" | "verified" | "verifiedBy">,
+): boolean {
+  return row.selfRegistered || (row.verified && row.verifiedBy === "operator");
+}
+
+/**
  * Reconstruct a `NotificationTarget` (`Record<string, string>`) from a contact
  * channel card row without naming any channel (Round 2 contract §2.3):
  *   1. Starts with any entries in `row.targetMetadata`.

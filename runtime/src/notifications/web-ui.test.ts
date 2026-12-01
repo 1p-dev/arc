@@ -285,24 +285,25 @@ describe("web UI NotificationChannel declaration and gateway wiring", () => {
       question: "Are you at your desk?",
       source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-1" },
     });
-    // Round 1 parity (D5): the inbox recorded the item, so in-app counts as
-    // delivered and the browser alert is a best-effort side effect.
-    expect(asked.notifiedChannels).toEqual(["in-app"]);
+    // D5 + N-07: the inbox always records the item first, while `in-app`
+    // (the browser alert) is cleanly skipped without error when no browser is
+    // connected, emitting no `notification.web.alert` frame.
+    expect(asked.notifiedChannels).toEqual([]);
     expect(asked.failedChannels).toEqual([]);
     expect(getOperatorRequest(asked.requestId)).toMatchObject({
       id: asked.requestId,
       status: "pending",
-      channels: ["in-app"],
+      channels: [],
     });
     expect(emitted).toEqual([]);
 
-    // Notices still count as notified and become unread in the inbox with no browser connected.
+    // Notices are still recorded as unread in the inbox with no browser connected (D5).
     const notice = await notifyOperator({
       message: "Nightly build finished",
       source: { kind: "cron", cronId: "nightly" },
       urgency: "fyi",
     });
-    expect(notice.notifiedChannels).toEqual(["in-app"]);
+    expect(notice.notifiedChannels).toEqual([]);
     expect(notice.failedChannels).toEqual([]);
     expect(listOperatorRequests({ unreadNotices: true }).map((r) => r.id)).toContain(notice.requestId);
     expect(emitted).toEqual([]);

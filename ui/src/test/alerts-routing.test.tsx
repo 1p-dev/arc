@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +36,15 @@ vi.mock("@/site-assist/AssistPrompt", () => ({
 }));
 
 vi.mock("@/components/PageShell", () => ({
-  default: ({ children, pageHeader, stickyHeader }: any) => (
+  default: ({
+    children,
+    pageHeader,
+    stickyHeader,
+  }: {
+    children?: ReactNode;
+    pageHeader?: ReactNode;
+    stickyHeader?: ReactNode;
+  }) => (
     <div>
       {stickyHeader}
       {pageHeader}
@@ -49,8 +58,10 @@ vi.mock("@/components/PageHeader", () => ({
 }));
 
 vi.mock("@/components/ui/responsive-tab-header", () => ({
-  ResponsiveTabHeader: ({ children }: any) => <div>{children}</div>,
-  ResponsiveTab: ({ children, onClick }: any) => <button onClick={onClick}>{children}</button>,
+  ResponsiveTabHeader: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  ResponsiveTab: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => (
+    <button onClick={onClick}>{children}</button>
+  ),
 }));
 
 vi.mock("@/lib/tab-routes", () => ({
@@ -129,5 +140,43 @@ describe("Alerts routing canonical writes (N-08 P2-2)", () => {
       fyi: ["telegram"],
     });
     expect(config.routing).not.toHaveProperty("critical");
+  });
+
+  it("shows a warning notice when operator.getConfig reports unverified operator card rows", async () => {
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "operator.getConfig") {
+        return {
+          ok: true,
+          payload: {
+            channels: { telegram: [{ chat_id: "100" }] },
+            routing: { urgent: ["telegram"], normal: ["telegram"], low: ["telegram"] },
+            unverifiedChannels: [
+              {
+                id: "cch_wa_1",
+                channel: "whatsapp",
+                address: "+15550100001",
+                label: "mobile",
+                verified: false,
+                verifiedBy: null,
+                carriesRouting: true,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "operator.listRequests") {
+        return { ok: true, payload: { requests: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/alerts"]}>
+        <Alerts />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/Not verified: alerts to you don.t go here until you verify it\./i)).toBeVisible();
+    expect(screen.getByText("+15550100001")).toBeVisible();
   });
 });

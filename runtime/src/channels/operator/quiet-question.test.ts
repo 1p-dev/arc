@@ -1,4 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { addChannel } from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
+import {
+  clearNotificationChannelsForTests,
+  createContactMode,
+  createWebUiNotificationChannel,
+  registerNotificationChannel,
+  switchContactMode,
+} from "../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { QUIET_ASK_DEFAULT_REMIND_MS, QUIET_ASK_MIN_REMIND_MS, quietReminderDelayMs } from "./question.js";
 import {
@@ -20,11 +29,12 @@ import {
 } from "./registry.js";
 
 /**
- * A quiet question (Frank, 26 Nov 2026: put questions on Now while he is in the
- * chat, no Telegram ping, and push only if they go unanswered for a while): on
- * the bell and Now only, and pushed once to the channels its urgency routes to
- * if nobody has answered it by its reminder time. On the real registry over an
- * in-memory database, with the outbound sender recorded.
+ * Escalation under `one-after-another` contact modes (N-07) and retirement of
+ * `"quiet"` as an agent delivery choice:
+ * - `"quiet"` is accepted as an alias for `"normal"` and follows the active mode.
+ * - `Work` / `one-after-another` starts at step 0 (`in-app`), sets `remindAt` +
+ *   `escalationStep = 0`, and advances to later steps via `escalateDueReminders`
+ *   if unanswered.
  */
 
 const CHAT = "agent:main:aa:chat-1";
@@ -33,11 +43,29 @@ const START = Date.parse("2026-11-26T10:00:00.000Z");
 
 let sends: Array<Parameters<OperatorOutboundSender>[0]>;
 
-function configureTelegram(): void {
-  setOperatorConfigReader(() => ({
-    channels: { telegram: [{ chat_id: "c-1" }] },
-    routing: { normal: ["telegram"], fyi: ["in-app"] },
-  }));
+function seedEscalationMode(opts: { stepWaitMs?: number; channels?: string[] } = {}): void {
+  const card = ensureOperatorCard();
+  addChannel({
+    contactId: card.id,
+    channel: "telegram",
+    address: "c-1",
+    verified: true,
+    verifiedBy: "operator",
+  });
+  const { mode } = createContactMode({
+    contactId: card.id,
+    name: "Work Test",
+    routing: {
+      urgent: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      normal: {
+        channels: opts.channels ?? ["in-app", "telegram"],
+        strategy: "one-after-another",
+        stepWaitMs: opts.stepWaitMs ?? QUIET_ASK_DEFAULT_REMIND_MS,
+      },
+      low: { channels: ["in-app"], strategy: "all-at-once" },
+    },
+  });
+  switchContactMode({ contactId: card.id, modeId: mode.id });
 }
 
 function minutesLater(minutes: number): void {
@@ -49,12 +77,19 @@ beforeEach(() => {
   vi.setSystemTime(START);
   setOrchestrationDbPathForTests(":memory:");
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
   sends = [];
   setOperatorOutboundSender(async (params) => {
     sends.push(params);
     return { ok: true, messageId: `m-${sends.length}`, conversationId: "c-1" };
   });
-  configureTelegram();
+  registerNotificationChannel(
+    createWebUiNotificationChannel({
+      hasConnectedBrowser: () => true,
+      emitAlert: () => undefined,
+    }),
+  );
+  seedEscalationMode();
 });
 
 afterEach(() => {
@@ -65,9 +100,10 @@ afterEach(() => {
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
 });
 
-describe("how long a quiet question waits before it is pushed", () => {
+describe("how long a reminder delay waits before escalating", () => {
   it.each([
     ["asks for nothing: the default", undefined, undefined, QUIET_ASK_DEFAULT_REMIND_MS],
     ["asks for 5 minutes", 5 * 60_000, undefined, 5 * 60_000],
@@ -81,55 +117,53 @@ describe("how long a quiet question waits before it is pushed", () => {
   });
 });
 
-describe("a quiet question is asked quietly", () => {
-  it("sends nothing to a channel, and waits on Now and the bell", async () => {
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {} });
+describe("retired quiet option and one-after-another escalation", () => {
+  it("in one-after-another mode starts on in-app, sends nothing externally yet, and sets remindAt + escalationStep", async () => {
+    const asked = await askOperator({ question: "Ship it?", source: SOURCE });
 
     expect(sends).toEqual([]);
     expect(asked.notifiedChannels).toEqual(["in-app"]);
     expect(asked.failedChannels).toEqual([]);
     const request = getOperatorRequest(asked.requestId);
-    expect(request).toMatchObject({ status: "pending", channels: ["in-app"], urgency: "normal" });
+    expect(request).toMatchObject({
+      status: "pending",
+      channels: ["in-app"],
+      urgency: "normal",
+      escalationStep: 0,
+    });
     expect(request?.remindAt).toBe(new Date(START + QUIET_ASK_DEFAULT_REMIND_MS).toISOString());
     expect(listOperatorRequests({ status: "pending" }).map((entry) => entry.id)).toContain(asked.requestId);
   });
 
-  it("keeps to the bell whatever channels the caller names", async () => {
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {}, channels: ["telegram"] });
-    expect(sends).toEqual([]);
-    expect(getOperatorRequest(asked.requestId)?.channels).toEqual(["in-app"]);
-  });
+  it("retires legacy quiet: in all-at-once mode, quiet:{} routes normally like any other normal ask", async () => {
+    const card = ensureOperatorCard();
+    const { mode } = createContactMode({
+      contactId: card.id,
+      name: "All At Once",
+      routing: {
+        urgent: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+        normal: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+        low: { channels: ["in-app"], strategy: "all-at-once" },
+      },
+    });
+    switchContactMode({ contactId: card.id, modeId: mode.id });
 
-  it("refuses a critical question, and makes no row", async () => {
-    await expect(
-      askOperator({
-        question: "Disk is full",
-        source: SOURCE,
-        urgency: "critical",
-        reason: "Root disk is full.",
-        quiet: {},
-      }),
-    ).rejects.toThrow(/quiet_refused_for_critical/);
-    expect(listOperatorRequests()).toEqual([]);
-    expect(sends).toEqual([]);
-  });
-
-  it("is an ordinary ask when it is not quiet: it goes to the channels and has no reminder", async () => {
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE });
+    const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {} });
     expect(sends).toHaveLength(1);
+    expect(asked.notifiedChannels).toEqual(["telegram", "in-app"]);
     expect(getOperatorRequest(asked.requestId)).not.toHaveProperty("remindAt");
     expect(await escalateDueReminders()).toEqual({ escalated: 0 });
   });
 
-  it("is not a quiet question when it asks nothing: a notice stays an ordinary one", async () => {
-    const asked = await askOperator({ question: "Heads up", source: SOURCE, quiet: {}, expectReply: false });
+  it("a notice never schedules escalation even in one-after-another mode", async () => {
+    const asked = await askOperator({ question: "Heads up", source: SOURCE, expectReply: false });
     expect(getOperatorRequest(asked.requestId)).not.toHaveProperty("remindAt");
   });
 });
 
-describe("a quiet question nobody answered is pushed once, to the channels its urgency routes to", () => {
-  it("does nothing before its time, and pushes it after", async () => {
-    const asked = await askOperator({ question: "Ship it?", context: "Recommend yes", source: SOURCE, quiet: {} });
+describe("an unanswered question in one-after-another mode advances once to the next step", () => {
+  it("does nothing before its time, and pushes to telegram after", async () => {
+    const asked = await askOperator({ question: "Ship it?", context: "Recommend yes", source: SOURCE });
     minutesLater(9);
     expect(await escalateDueReminders()).toEqual({ escalated: 0 });
     expect(sends).toEqual([]);
@@ -137,19 +171,19 @@ describe("a quiet question nobody answered is pushed once, to the channels its u
     minutesLater(10.5);
     expect(await escalateDueReminders()).toEqual({ escalated: 1 });
     expect(sends).toHaveLength(1);
-    expect(sends[0]).toMatchObject({ channel: "telegram", target: { chat_id: "c-1" } });
+    expect(sends[0]).toMatchObject({ channel: "telegram", target: { address: "c-1" } });
     expect(sends[0].text).toContain("Ship it?");
     expect(sends[0].request.id).toBe(asked.requestId);
 
     const request = getOperatorRequest(asked.requestId);
     expect(request?.status).toBe("pending");
     expect(request?.escalatedAt).toBe(new Date(START + 10.5 * 60_000).toISOString());
-    // The row says where the question went, so a cancel or a timeout reaches every channel's adapter.
-    expect(request?.channels).toEqual(["telegram", "in-app"]);
+    expect(request?.escalationStep).toBe(1);
+    expect(request?.channels).toEqual(["in-app", "telegram"]);
   });
 
   it("records the delivery, so a native reply to the pushed message answers the question", async () => {
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {} });
+    const asked = await askOperator({ question: "Ship it?", source: SOURCE });
     minutesLater(11);
     await escalateDueReminders();
     expect(listOperatorRequestDeliveries(asked.requestId)).toEqual([
@@ -159,8 +193,8 @@ describe("a quiet question nobody answered is pushed once, to the channels its u
     expect(answered.ok).toBe(true);
   });
 
-  it("pushes it once however often the sweep runs", async () => {
-    await askOperator({ question: "Ship it?", source: SOURCE, quiet: {} });
+  it("pushes once however often the sweep runs", async () => {
+    await askOperator({ question: "Ship it?", source: SOURCE });
     minutesLater(11);
     await escalateDueReminders();
     minutesLater(20);
@@ -168,30 +202,8 @@ describe("a quiet question nobody answered is pushed once, to the channels its u
     expect(sends).toHaveLength(1);
   });
 
-  it("does not try a failed push again: a channel with no target is reported once and left", async () => {
-    setOperatorConfigReader(() => ({ channels: {}, routing: { normal: ["telegram"] } }));
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {} });
-    minutesLater(11);
-    expect(await escalateDueReminders()).toEqual({ escalated: 1 });
-    minutesLater(12);
-    expect(await escalateDueReminders()).toEqual({ escalated: 0 });
-    expect(sends).toEqual([]);
-    expect(getOperatorRequest(asked.requestId)?.status).toBe("pending");
-  });
-
-  it("goes to the channels its urgency routes to, not any the asker chose", async () => {
-    setOperatorConfigReader(() => ({
-      channels: { telegram: [{ chat_id: "c-1" }], slack: [{ user_id: "U1" }] },
-      routing: { normal: ["slack"] },
-    }));
-    await askOperator({ question: "Ship it?", source: SOURCE, quiet: {}, channels: ["telegram"] });
-    minutesLater(11);
-    await escalateDueReminders();
-    expect(sends.map((entry) => entry.channel)).toEqual(["slack"]);
-  });
-
   it("is not pushed once answered", async () => {
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {} });
+    const asked = await askOperator({ question: "Ship it?", source: SOURCE });
     await respondToOperatorRequest({ requestId: asked.requestId, answer: "yes", via: "in-app" });
     minutesLater(11);
     expect(await escalateDueReminders()).toEqual({ escalated: 0 });
@@ -199,7 +211,7 @@ describe("a quiet question nobody answered is pushed once, to the channels its u
   });
 
   it("is not pushed once cancelled", async () => {
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {} });
+    const asked = await askOperator({ question: "Ship it?", source: SOURCE });
     await cancelOperatorRequest({ requestId: asked.requestId, reason: "cancelled_by_operator" });
     minutesLater(11);
     expect(await escalateDueReminders()).toEqual({ escalated: 0 });
@@ -207,8 +219,8 @@ describe("a quiet question nobody answered is pushed once, to the channels its u
   });
 
   it("is not pushed once it has passed its deadline, though its time out has not run", async () => {
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {}, timeoutMs: 4 * 60_000 });
-    // Its reminder was set at half its deadline: two minutes.
+    const asked = await askOperator({ question: "Ship it?", source: SOURCE, timeoutMs: 4 * 60_000 });
+    // Its reminder was capped at half its deadline: two minutes.
     expect(getOperatorRequest(asked.requestId)?.remindAt).toBe(new Date(START + 2 * 60_000).toISOString());
     minutesLater(5);
     expect(await escalateDueReminders()).toEqual({ escalated: 0 });
@@ -217,11 +229,21 @@ describe("a quiet question nobody answered is pushed once, to the channels its u
     expect(getOperatorRequest(asked.requestId)?.status).toBe("timed_out");
   });
 
-  it("is pushed before a short deadline, when the asker wanted longer than the deadline allows", async () => {
+  it("is pushed before a short deadline when stepWaitMs is longer than the deadline allows", async () => {
+    const card = ensureOperatorCard();
+    const { mode } = createContactMode({
+      contactId: card.id,
+      name: "Slow Wait",
+      routing: {
+        urgent: { channels: ["telegram"], strategy: "all-at-once" },
+        normal: { channels: ["in-app", "telegram"], strategy: "one-after-another", stepWaitMs: 60 * 60_000 },
+        low: { channels: ["in-app"], strategy: "all-at-once" },
+      },
+    });
+    switchContactMode({ contactId: card.id, modeId: mode.id });
     await askOperator({
       question: "Ship it?",
       source: SOURCE,
-      quiet: { remindAfterMs: 60 * 60_000 },
       timeoutMs: 10 * 60_000,
     });
     minutesLater(5.5);
@@ -229,17 +251,17 @@ describe("a quiet question nobody answered is pushed once, to the channels its u
   });
 });
 
-describe("the deadline timer follows a quiet question's reminder", () => {
+describe("the deadline timer follows an escalating question's reminder", () => {
   it("fires at the reminder when it comes before the deadline", async () => {
     startOperatorDeadlineTimer();
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {} });
+    const asked = await askOperator({ question: "Ship it?", source: SOURCE });
     const remindAt = Date.parse(getOperatorRequest(asked.requestId)?.remindAt ?? "");
     expect(operatorDeadlineTimerFiresAtForTests()).toBe(remindAt + 50);
   });
 
   it("goes back to the deadline once the reminder is pushed", async () => {
     startOperatorDeadlineTimer();
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {}, timeoutMs: 60 * 60_000 });
+    const asked = await askOperator({ question: "Ship it?", source: SOURCE, timeoutMs: 60 * 60_000 });
     const deadline = Date.parse(getOperatorRequest(asked.requestId)?.deadline ?? "");
     minutesLater(11);
     await escalateDueReminders();

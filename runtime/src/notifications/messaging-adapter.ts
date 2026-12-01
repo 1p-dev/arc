@@ -31,6 +31,7 @@ import {
   type NotificationTargetFailure,
   type NotificationUpdateInput,
 } from "./contract.js";
+import { defaultNotificationTargetAddress, formatNotificationText } from "./formatting.js";
 import { registerNotificationChannelProvider } from "./registry.js";
 
 /** Provider id registered in the notification channel registry. */
@@ -74,53 +75,6 @@ export type MessagingNotificationHost = {
   readonly editMessage?: (params: MessagingNotificationEditParams) => Promise<boolean>;
 };
 
-function normalizeEscapes(text: string): string {
-  return text
-    .replace(/\\r\\n/g, "\n")
-    .replace(/\\n/g, "\n")
-    .replace(/\\t/g, "\t");
-}
-
-function stripMarkdown(text: string): string {
-  return text
-    .replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, "$1")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/__([^_]+)__/g, "$1")
-    .replace(/(^|[^*\w])\*([^*\n]+)\*(?=$|[^*\w])/g, "$1$2")
-    .replace(/(^|[^_\w])_([^_\n]+)_(?=$|[^_\w])/g, "$1$2")
-    .replace(/`([^`\n]+)`/g, "$1")
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
-    .replace(/<\/?[a-zA-Z][^>]*>/g, "");
-}
-
-function tightenWhitespace(text: string): string {
-  return text
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/[ \t]+\n/g, "\n")
-    .trimEnd();
-}
-
-function formatMessagingText(text: string, supportsMarkdown: boolean): string {
-  const normalized = normalizeEscapes(text);
-  const rendered = supportsMarkdown ? normalized : stripMarkdown(normalized);
-  return tightenWhitespace(rendered);
-}
-
-function defaultTargetAddress(target: NotificationTarget): string | undefined {
-  const value =
-    target.chat_id ??
-    target.user_id ??
-    target.address ??
-    target.jid ??
-    target.phone ??
-    target.to ??
-    Object.entries(target).find(
-      ([key, entry]) => key !== "label" && key !== "account" && key !== "accountId" && typeof entry === "string",
-    )?.[1];
-  const trimmed = value?.trim();
-  return trimmed || undefined;
-}
-
 function resolvePluginTargetAddress(plugin: ChannelPlugin, target: NotificationTarget): string | undefined {
   if (typeof plugin.messaging?.resolveNotificationTarget === "function") {
     try {
@@ -132,7 +86,7 @@ function resolvePluginTargetAddress(plugin: ChannelPlugin, target: NotificationT
       // Fall back to generic target-field lookup when plugin resolver throws.
     }
   }
-  return defaultTargetAddress(target);
+  return defaultNotificationTargetAddress(target);
 }
 
 function normalizePluginAddress(plugin: ChannelPlugin, address: string): string {
@@ -374,7 +328,7 @@ export function createMessagingNotificationChannel(
           input.expectReply && !choiceButtons && declaration.answering.modes.includes("native-reply")
             ? `${body}\n\n${REPLY_MARK}`
             : body;
-        const channelText = formatMessagingText(marked, declaration.payload.markdown);
+        const channelText = formatNotificationText(marked, declaration.payload.markdown);
 
         try {
           const outcome = await host.send({

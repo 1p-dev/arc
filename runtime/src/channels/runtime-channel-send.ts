@@ -1,14 +1,10 @@
 /**
- * The one outbound path from server-side callers -- operator alerts, flow
- * artifacts, `askHuman` -- to a real channel. Conversational channels go
- * through the gateway's session-aware runtime so the send lands in the
- * channel's canonical agent session; email alone keeps its native runtime
- * because older email bundles are not registered chat-channel transports.
+ * The one outbound path from server-side callers -- flow artifacts, `askHuman`,
+ * and fallback operator sends -- to a real channel. Every channel goes through
+ * the gateway's session-aware outbound runtime (`api.runtime.channel.outbound.sendMessage`)
+ * so the send lands in the channel's canonical agent session.
  *
- * Moved from the plugin in plugin-migration chunk 16 (`src/runtime/channelSend.ts`);
- * the bodies are the plugin's. It still takes the plugin api handle as its
- * first argument because the outbound sender it uses hangs off
- * `api.runtime.channel.outbound` -- changing that is a separate decision.
+ * Moved from the plugin in plugin-migration chunk 16 (`src/runtime/channelSend.ts`).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { resolvePlayerOneConfigPath } from "../canon/paths.js";
@@ -80,13 +76,6 @@ function extractSendMetadata(value: unknown): {
   };
 }
 
-type EmailSendInput = {
-  sessionKey: string;
-  to: Array<{ address: string; name?: string }>;
-  subject: string;
-  body: string;
-};
-
 /** Resolve the configured default email account without importing the email extension. */
 export function resolveDefaultEmailAccountId(): string | null {
   try {
@@ -137,83 +126,10 @@ function getGatewayOutboundSender(api: PlayerOnePluginApi): GatewayOutboundSende
   return typeof sendMessage === "function" ? (sendMessage as GatewayOutboundSender) : null;
 }
 
-function getEmailChannelRuntimeFromGlobal(): {
-  send: (accountId: string, msg: EmailSendInput) => Promise<unknown>;
-} | null {
-  const globalKey = "__playerOneEmailChannelGlobals__";
-  const globalRecord = globalThis as unknown as Record<string, { runtimeSingleton?: unknown } | undefined>;
-  const runtime = globalRecord[globalKey]?.runtimeSingleton;
-  if (!runtime || typeof runtime !== "object") {
-    return null;
-  }
-  return typeof (runtime as { send?: unknown }).send === "function"
-    ? (runtime as { send: (accountId: string, msg: EmailSendInput) => Promise<unknown> })
-    : null;
-}
-
-function isMissingEmailTransportError(message: string): boolean {
-  return (
-    /Outbound not configured for channel:\s*email/i.test(message) ||
-    /Channel ["']email["'] is not loaded/i.test(message) ||
-    /email channel runtime not initialised/i.test(message)
-  );
-}
-
-async function sendViaLegacyEmailRuntime(params: {
-  to: string;
-  text: string;
-  subject?: string;
-  accountId: string | null;
-  idempotencyKey: string;
-  sessionKeyPrefix: string;
-}): Promise<RuntimeChannelSendResult> {
-  if (!params.accountId) {
-    return {
-      ok: false,
-      error: "email send requires accountId (none given and no single default email account is configured)",
-    };
-  }
-  const runtime = getEmailChannelRuntimeFromGlobal();
-  if (!runtime) {
-    return {
-      ok: false,
-      error: "email channel runtime not initialised — is the email plugin loaded and an account configured?",
-    };
-  }
-  try {
-    const outcome = await runtime.send(params.accountId, {
-      sessionKey: `${params.sessionKeyPrefix}:${params.idempotencyKey}`,
-      to: [{ address: params.to }],
-      subject: params.subject?.trim() || deriveEmailSubject(params.text),
-      body: params.text,
-    });
-    if (outcome && typeof outcome === "object" && (outcome as { ok?: unknown }).ok === false) {
-      return {
-        ok: false,
-        error: `email send failed: ${(outcome as { error?: string }).error ?? "unknown"}`,
-      };
-    }
-    const metadata = extractSendMetadata(outcome);
-    return {
-      ok: true,
-      channel: "email",
-      to: params.to,
-      accountId: params.accountId,
-      conversationId: params.to,
-      ...(metadata.messageId ? { messageId: metadata.messageId } : {}),
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      error: `email send threw: ${error instanceof Error ? error.message : String(error)}`,
-    };
-  }
-}
-
 /**
- * Send conversational channels through the session-aware gateway runtime.
- * Email alone retains its native runtime because older email bundles are not
- * registered as ordinary chat-channel transports.
+ * Send a message through the session-aware gateway outbound runtime.
+ * The legacy `__playerOneEmailChannelGlobals__` fallback was retired in N-07
+ * once email moved onto the standard channel plugin transport (N-02).
  */
 export async function sendRuntimeChannelMessage(
   api: PlayerOnePluginApi,
@@ -252,21 +168,8 @@ export async function sendRuntimeChannelMessage(
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (channel !== "email" || !isMissingEmailTransportError(message)) {
-        return { ok: false, error: message };
-      }
+      return { ok: false, error: message };
     }
-  }
-
-  if (channel === "email") {
-    return sendViaLegacyEmailRuntime({
-      to,
-      text: params.text,
-      subject: params.subject,
-      accountId,
-      idempotencyKey: params.idempotencyKey,
-      sessionKeyPrefix: params.sessionKeyPrefix ?? "flow",
-    });
   }
 
   return {

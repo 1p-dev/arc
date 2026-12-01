@@ -29,7 +29,8 @@ const mocks = vi.hoisted(() => ({
   writeOperatorChannelConfig: vi.fn(),
 }));
 
-vi.mock("../../runtime/src/channels/operator/store.js", () => ({
+vi.mock("../../runtime/src/channels/operator/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
@@ -507,7 +508,7 @@ describe("operator_channel_config (B4)", () => {
     expect(tool().name).toBe("operator_channel_config");
     expect(tool().label).toBe("Configure Operator Channels");
     expect(tool().description).toBe(
-      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and per-urgency routing (which channels get critical alerts vs normal vs fyi). A channel can have multiple targets (e.g. two Telegram chats). In-app is always included as a mirror. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
+      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and Current-mode routing per level (urgent, normal, low; legacy aliases critical/fyi are still accepted). A channel can have multiple targets (e.g. two Telegram chats). The inbox always records every item; the active mode picks which channels (including the in-app bell) deliver it. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
     );
     // mai, 2026-09-26: an agent asked to message the operator used `test`,
     // which sent a fixed line, and the operator's reply had nothing to answer.

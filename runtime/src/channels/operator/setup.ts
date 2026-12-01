@@ -69,7 +69,7 @@ import {
   type OperatorRequest,
 } from "./registry.js";
 import { markOperatorReplyRouted, operatorRequestClosedMark, relayOperatorReplyToChat } from "./request-entries.js";
-import { readOperatorChannelConfig } from "./store.js";
+import { listUnverifiedOperatorChannelRows, readOperatorChannelConfig } from "./store.js";
 
 export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   // -- sync config reader -------------------------------------------------
@@ -77,23 +77,43 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   // read fails (e.g. corrupt operator.json before migration), logging loudly
   // without writing an empty routing row so D5 ("the inbox always records")
   // still holds while N-06's `readMigratedOperatorRouting` continues to throw.
-  setOperatorConfigReader((): OperatorConfig => {
-    try {
-      const parsed = readOperatorChannelConfig();
-      return {
-        channels: opNormaliseChannelTargets(parsed.channels),
-        routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
-      };
-    } catch (err) {
-      if (err instanceof Error && err.name === "OperatorConfigMigrationReadError") {
-        api.logger.error(
-          `[operator-channel] failed to read operator channel config; falling back to in-app delivery only: ${err.message}`,
-        );
-        return { channels: {}, routing: {} };
+  setOperatorConfigReader(
+    (): OperatorConfig => {
+      try {
+        const parsed = readOperatorChannelConfig();
+        return {
+          channels: opNormaliseChannelTargets(parsed.channels),
+          routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
+        };
+      } catch (err) {
+        if (err instanceof Error && err.name === "OperatorConfigMigrationReadError") {
+          api.logger.error(
+            `[operator-channel] failed to read operator channel config; falling back to in-app delivery only: ${err.message}`,
+          );
+          return { channels: {}, routing: {} };
+        }
+        throw err;
       }
-      throw err;
+    },
+    { cardBacked: true },
+  );
+
+  // Surface any unverified / non-operator-vouched rows on the operator card
+  // loudly at startup so day-one routing exclusions are never silent.
+  try {
+    const unverifiedRows = listUnverifiedOperatorChannelRows();
+    if (unverifiedRows.length > 0) {
+      const summary = unverifiedRows
+        .map((row) => `${row.channel}:${row.address}${row.label ? ` (${row.label})` : ""}`)
+        .join(", ");
+      api.logger.warn(
+        `[operator-channel] Operator contact card has unverified channel row(s) (${summary}). ` +
+          `Not verified: alerts to you don't go here until you verify it.`,
+      );
     }
-  });
+  } catch {
+    // Advisory startup diagnostic: never block gateway boot if DB is not ready.
+  }
 
   // -- requests raised in a pretend project ---------------------------------
   // A question a chat of a pretend project asks stays in that project: no channel, and off the operator's own lists
@@ -368,7 +388,11 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             // The answer went to the chat that asked: tell this conversation,
             // ahead of the turn the reply starts, so it does not redo the work.
             if (outcome.ok && outcome.sourceHandled && outcome.request) {
-              markOperatorReplyRouted({ request: outcome.request, replySessionKey, replyMessageId });
+              markOperatorReplyRouted({
+                request: outcome.request,
+                replySessionKey,
+                replyMessageId,
+              });
             }
             api.logger.info(
               `[operator-channel] observed reply for request=${result.requestId}; continuing normal ${channel} conversation`,
@@ -444,7 +468,9 @@ const OPERATOR_TIMEOUT_SWEEP_INTERVAL_MS = 60_000;
 const TIMEOUT_SWEEP_KEY = Symbol.for("player-one.operator-channel.timeout-sweep");
 
 function timeoutSweepSlot(): { unregister: (() => void) | null } {
-  return resolveGlobalSingleton(TIMEOUT_SWEEP_KEY, () => ({ unregister: null as (() => void) | null }));
+  return resolveGlobalSingleton(TIMEOUT_SWEEP_KEY, () => ({
+    unregister: null as (() => void) | null,
+  }));
 }
 
 /**

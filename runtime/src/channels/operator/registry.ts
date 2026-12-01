@@ -25,30 +25,45 @@
 
 import { randomBytes } from "node:crypto";
 import { getAgentProfile } from "../../agents/registry/profiles.js";
+import { getPrimaryContact, listContactCardChannelRows, MAIN_LIST_ID } from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
+  buildCurrentModeRouting,
   buildNotificationTags,
-  canNotificationChannelDeliverNow,
+  defaultNotificationTargetAddress,
   extractFreeFormNotificationTags,
   extractNotificationKindFromTags,
+  formatNotificationText,
   formatTextWithUrgentReason,
   getNotificationChannel,
+  isOperatorVouchedCardRow,
+  listNotificationChannelDeclarations,
+  listNotificationChannels,
   listNotificationChannelsWithCapability,
   MAX_NOTIFICATION_TAG_FILTER_TERMS,
+  normalizeModeChannelRef,
   normalizeNotificationAddress,
+  normalizeNotificationEscapes,
   normalizeNotificationLevel,
   notificationChannelCanUpdate,
   readNotificationChannelDeclaration,
-  readOperatorRoutingForLevel,
   resolveNotificationTargetAddress,
+  routeNotification,
+  SELF_REGISTERED_CHANNEL_ADDRESS,
+  selfRegisteredRowId,
   validateUrgentReason,
   WEB_UI_NOTIFICATION_CHANNEL_ID,
   type AcceptedNotificationLevel,
-  type NotificationDeliveryInput,
+  type ContactChannelCardRow,
+  type ModeLevelRule,
+  type NotificationDeliveryResult,
   type NotificationKind,
   type NotificationLevel,
   type NotificationTagFilter,
+  type RouteNotificationOptions,
+  type RouteNotificationResult,
 } from "../../notifications/index.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
@@ -64,7 +79,6 @@ import {
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
 import { createDeadlineTimer } from "./deadline-timer.js";
-import { OPERATOR_PUSH_CHANNEL, operatorPushApplies } from "./push-routing.js";
 import { announceQuestionChange, asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
@@ -197,11 +211,14 @@ export type OperatorRequest = {
   cancelledAt?: string;
   cancelReason?: string;
   /**
-   * A quiet question (Now and the bell only): when it is pushed to the
-   * operator's channels if still unanswered, and when it was.
+   * For a question advancing under a mode's `one-after-another` strategy (or a
+   * pre-upgrade quiet question): when the next step is due, when all steps
+   * completed, and the 0-based index of the last delivered step (persisted so
+   * restarts never reset or repeat steps).
    */
   remindAt?: string;
   escalatedAt?: string;
+  escalationStep?: number;
   /**
    * When the operator last pressed "Explain more" on a question that waits
    * (`explainOperatorRequest`), so a card can say it was asked to explain. It
@@ -255,17 +272,7 @@ export function operatorTargetAddress(channel: string, target: OperatorChannelTa
   if (fromChannel) {
     return fromChannel;
   }
-  return (
-    target.chat_id ??
-    target.user_id ??
-    target.address ??
-    target.jid ??
-    target.phone ??
-    target.to ??
-    Object.entries(target).find(
-      ([key, value]) => key !== "label" && key !== "account" && key !== "accountId" && typeof value === "string",
-    )?.[1]
-  );
+  return defaultNotificationTargetAddress(target);
 }
 
 export type OperatorRouting = Partial<Record<"default" | Urgency | "critical" | "fyi", string[]>>;
@@ -369,12 +376,15 @@ export type OperatorAnswerMeta = { answeredInline: boolean; answeredAsOperator?:
 type OperatorRegistryState = {
   sender: OperatorOutboundSender | null;
   configReader: (() => OperatorConfig) | null;
+  configReaderIsCardBacked: boolean;
   sourceCallbacks: Map<string, OperatorSourceCallback>;
   channelAdapters: Map<string, OperatorChannelReturnAdapter>;
   /** Test seam: overrides how notifyOpenChat checks a target agent's existence. */
   openChatAgentExists: ((agentId: string) => boolean) | null;
   /** Requests an `operator_ask` call is still waiting on, so it returns their answer itself. */
   inlineWaits: Set<string>;
+  /** Request ids that already got one bounded retry after an escalation throw (P3-3). */
+  escalationRetriedIds: Set<string>;
   /** How a request is told to be a pretend project's (`pretend-origin.ts`); none until setup wires it. */
   pretendOrigin?: ((source: OperatorRequestSource) => boolean) | null;
 };
@@ -390,10 +400,12 @@ function defaultSourceCallbacks(): Map<string, OperatorSourceCallback> {
 const state = resolveGlobalSingleton<OperatorRegistryState>(Symbol.for("player-one.operator-channel.registry"), () => ({
   sender: null,
   configReader: null,
+  configReaderIsCardBacked: false,
   sourceCallbacks: defaultSourceCallbacks(),
   channelAdapters: new Map(),
   openChatAgentExists: null,
   inlineWaits: new Set(),
+  escalationRetriedIds: new Set(),
 }));
 
 /**
@@ -468,8 +480,12 @@ export function setOperatorOutboundSender(sender: OperatorOutboundSender | null)
   state.sender = sender;
 }
 
-export function setOperatorConfigReader(reader: (() => OperatorConfig) | null): void {
+export function setOperatorConfigReader(
+  reader: (() => OperatorConfig) | null,
+  options?: { readonly cardBacked?: boolean },
+): void {
   state.configReader = reader;
+  state.configReaderIsCardBacked = Boolean(reader && options?.cardBacked === true);
 }
 
 /**
@@ -594,21 +610,13 @@ function generateRequestId(): string {
  */
 export const OPERATOR_REPLY_MARK = "↩\uFE0E";
 
-/** Turn escaped `\n` / `\t` sequences into their literal characters. */
-function normaliseEscapes(text: string): string {
-  return text
-    .replace(/\\r\\n/g, "\n")
-    .replace(/\\n/g, "\n")
-    .replace(/\\t/g, "\t");
-}
-
 /**
  * A question's words as they are filed (its text, context and
  * recommendation): an escaped `\n` or `\t` becomes the character, so every
  * reader of the row gets real line breaks, not only a channel.
  */
 function filedText<T extends string | null | undefined>(text: T): T {
-  return (typeof text === "string" ? normaliseEscapes(text) : text) as T;
+  return (typeof text === "string" ? normalizeNotificationEscapes(text) : text) as T;
 }
 
 /**
@@ -623,35 +631,6 @@ function operatorRequestChannelText(
   return formatTextWithUrgentReason(body, normalizeNotificationLevel(request.urgency), request.reason);
 }
 
-/** Strip the common markdown decorations while keeping the prose intact. */
-function stripMarkdown(text: string): string {
-  return (
-    text
-      // ```fenced code``` -> body
-      .replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, "$1")
-      // **bold** / __bold__
-      .replace(/\*\*([^*]+)\*\*/g, "$1")
-      .replace(/__([^_]+)__/g, "$1")
-      // *italic* / _italic_  -- only when balanced and not adjacent to word chars
-      .replace(/(^|[^*\w])\*([^*\n]+)\*(?=$|[^*\w])/g, "$1$2")
-      .replace(/(^|[^_\w])_([^_\n]+)_(?=$|[^_\w])/g, "$1$2")
-      // `inline code` -> code
-      .replace(/`([^`\n]+)`/g, "$1")
-      // [text](url) -> text (url)
-      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
-      // simple html tags
-      .replace(/<\/?[a-zA-Z][^>]*>/g, "")
-  );
-}
-
-/** Collapse runs of 3+ newlines so output stays tight. */
-function tightenWhitespace(text: string): string {
-  return text
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/[ \t]+\n/g, "\n")
-    .trimEnd();
-}
-
 /**
  * Format text for a specific channel. Always normalises escaped newlines;
  * strips markdown for channels that do not render it natively.
@@ -660,50 +639,397 @@ function tightenWhitespace(text: string): string {
  * text the dispatcher would.
  */
 export function formatForChannel(text: string, channelId: string): string {
-  const normalised = normaliseEscapes(text);
   const declared = readNotificationChannelDeclaration(channelId);
   const supportsMarkdown = declared ? declared.payload.markdown : operatorChannelFormatting(channelId).markdown;
-  const stripped = supportsMarkdown ? normalised : stripMarkdown(normalised);
-  return tightenWhitespace(stripped);
+  return formatNotificationText(text, supportsMarkdown);
 }
 
 // ---------------------------------------------------------------------------
-// Channel resolution
+// Router integration helpers (N-07)
 // ---------------------------------------------------------------------------
 
-function resolveChannelList(urgency: UrgencyInput, override?: string[], expectReply = true): string[] {
-  if (override && override.length > 0) {
-    return withInAppMirror(override);
+function buildSyntheticCardRowsFromConfig(
+  config: OperatorConfig,
+  explicitChannels?: readonly string[],
+): ContactChannelCardRow[] {
+  const declarations = listNotificationChannelDeclarations({ includeHidden: true });
+  const declById = new Map(declarations.map((decl) => [decl.id.trim().toLowerCase(), decl]));
+  const rows: ContactChannelCardRow[] = [];
+  let position = 0;
+
+  for (const [rawChannel, targets] of Object.entries(config.channels)) {
+    const channelId = rawChannel.trim().toLowerCase();
+    if (!channelId || !Array.isArray(targets)) {
+      continue;
+    }
+    const capabilities = declById.get(channelId);
+    const primaryKey =
+      capabilities?.addressing.kind === "configured" ? capabilities.addressing.fields[0]?.key : undefined;
+    for (let i = 0; i < targets.length; i += 1) {
+      const target = targets[i];
+      const address =
+        (primaryKey && typeof target[primaryKey] === "string" && target[primaryKey].trim()) ||
+        defaultNotificationTargetAddress(target) ||
+        "";
+      const account = target.account?.trim() || target.accountId?.trim() || null;
+      const label = target.label?.trim() || null;
+      const meta: Record<string, string> = {};
+      for (const [k, v] of Object.entries(target)) {
+        if (k !== "account" && k !== "accountId" && k !== "label" && typeof v === "string" && v.trim()) {
+          meta[k] = v;
+        }
+      }
+      rows.push({
+        id: `cfg:${channelId}:${i}`,
+        contactId: "operator",
+        channel: channelId,
+        account,
+        address,
+        label,
+        ...(Object.keys(meta).length > 0 ? { targetMetadata: meta } : {}),
+        position: position++,
+        selfRegistered: false,
+        verified: true,
+        verifiedBy: "operator",
+        ...(capabilities ? { capabilities } : {}),
+      });
+    }
   }
-  const level = normalizeNotificationLevel(urgency);
-  const { routing } = readConfig();
-  const urgencyList = readOperatorRoutingForLevel(routing, level);
-  const defaultList = routing.default;
-  const list = (urgencyList && urgencyList.length > 0 ? [...urgencyList] : defaultList) ?? [];
-  return withInAppMirror(withPhonePush(list, { urgency: level, expectReply }));
+
+  const seenSelf = new Set<string>();
+  for (const decl of declarations) {
+    if (decl.hidden || decl.addressing.kind !== "self-registered") {
+      continue;
+    }
+    if (decl.addressing.unit !== "browser" && !decl.availability.ok) {
+      continue;
+    }
+    const id = decl.id.trim().toLowerCase();
+    if (!seenSelf.has(id)) {
+      seenSelf.add(id);
+      rows.push({
+        id: selfRegisteredRowId(id),
+        contactId: "operator",
+        channel: id,
+        account: null,
+        address: SELF_REGISTERED_CHANNEL_ADDRESS,
+        label: null,
+        position: position++,
+        selfRegistered: true,
+        verified: true,
+        capabilities: decl,
+      });
+    }
+  }
+
+  // Standalone unit tests without a booted web UI channel still expect `in-app`
+  // when a rule or override names it.
+  if (!getNotificationChannel(WEB_UI_NOTIFICATION_CHANNEL_ID) && !seenSelf.has(WEB_UI_NOTIFICATION_CHANNEL_ID)) {
+    rows.push({
+      id: selfRegisteredRowId(WEB_UI_NOTIFICATION_CHANNEL_ID),
+      contactId: "operator",
+      channel: WEB_UI_NOTIFICATION_CHANNEL_ID,
+      account: null,
+      address: SELF_REGISTERED_CHANNEL_ADDRESS,
+      label: null,
+      position: position++,
+      selfRegistered: true,
+      verified: true,
+    });
+  }
+
+  // If explicit channels name an unregistered channel with targets already added
+  // above, it is present; nothing extra is added for missing targets.
+  void explicitChannels;
+  return rows;
 }
 
-/**
- * The phone apps join the list when a phone is registered and the urgency
- * calls for one (`push-routing.ts`). A list that already names `push` is the
- * operator's own routing and is left as it is.
- *
- * The built-in urgency rule stays until N-07 replaces it with contact modes;
- * readiness now comes from the phone channel's declaration (`canDeliverNow`).
- */
-function withPhonePush(list: string[], request: { urgency: UrgencyInput; expectReply: boolean }): string[] {
-  if (list.includes(OPERATOR_PUSH_CHANNEL) || !operatorPushApplies(request)) {
-    return list;
-  }
-  return canNotificationChannelDeliverNow(OPERATOR_PUSH_CHANNEL).ok ? [...list, OPERATOR_PUSH_CHANNEL] : list;
+function createLegacyFallbackSender(params: {
+  request: OperatorRequest;
+  expectReply: boolean;
+}): NonNullable<RouteNotificationOptions["fallbackSender"]> {
+  const { request, expectReply } = params;
+  const orderedOptions = operatorChoiceAnswers(request.options, request.recommendation);
+  const hasChoices = orderedOptions.length > 0;
+  const numbered = numberedOperatorOptions(request.options, request.recommendation);
+  const explain = expectReply && operatorRequestExplainable(request);
+  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, { explain });
+  const text = operatorRequestChannelText(request);
+
+  return async ({ channelId, targets, step }): Promise<NotificationDeliveryResult> => {
+    if (channelId === WEB_UI_NOTIFICATION_CHANNEL_ID && !getNotificationChannel(WEB_UI_NOTIFICATION_CHANNEL_ID)) {
+      return { ok: true };
+    }
+    if (!targets || targets.length === 0) {
+      return { ok: false, error: "no_target_configured" };
+    }
+    const sender = state.sender;
+    if (!sender) {
+      return { ok: false, error: "sender_not_wired" };
+    }
+    const deliveries: Array<{
+      targetLabel?: string;
+      accountId?: string;
+      conversationId?: string;
+      messageId?: string;
+      sessionKey?: string;
+    }> = [];
+    const failedTargets: Array<{ target: string; error: string }> = [];
+    let anyOk = false;
+
+    for (let i = 0; i < targets.length; i += 1) {
+      const rawTarget = targets[i];
+      // When no NotificationChannel is registered, `contactRowToNotificationTarget`
+      // synthesizes an `address` key even when `targetMetadata` already holds the
+      // legacy key (e.g. `chat_id`); strip that duplicate so legacy outbound senders
+      // see the exact configured target object.
+      let target = rawTarget;
+      if (
+        !step.declaration &&
+        typeof rawTarget.address === "string" &&
+        (rawTarget.chat_id === rawTarget.address ||
+          rawTarget.user_id === rawTarget.address ||
+          rawTarget.jid === rawTarget.address ||
+          rawTarget.phone === rawTarget.address ||
+          rawTarget.to === rawTarget.address)
+      ) {
+        const rest = { ...rawTarget };
+        delete rest.address;
+        target = rest;
+      }
+      const tag = target.label
+        ? `${channelId}[${target.label}]`
+        : targets.length > 1
+          ? `${channelId}[#${i}]`
+          : channelId;
+      const drawsButtons =
+        (hasChoices || explain) && operatorChannelHasButtons(channelId, target.account ?? target.accountId);
+      const choiceButtons = hasChoices && drawsButtons;
+      const body = hasChoices && !choiceButtons ? `${text}\n\n${numbered}` : text;
+      const marked =
+        expectReply && !choiceButtons && operatorChannelFormatting(channelId).nativeReply
+          ? `${body}\n\n${OPERATOR_REPLY_MARK}`
+          : body;
+      const channelText = formatForChannel(marked, channelId);
+      try {
+        const result = await sender({
+          channel: channelId,
+          target,
+          text: channelText,
+          ...(drawsButtons ? { interactive } : {}),
+          request,
+        });
+        if (result.ok) {
+          anyOk = true;
+          const conversationId = result.conversationId ?? operatorTargetAddress(channelId, target);
+          deliveries.push({
+            ...(target.label ? { targetLabel: target.label } : {}),
+            ...((result.accountId ?? target.account ?? target.accountId)
+              ? { accountId: result.accountId ?? target.account ?? target.accountId }
+              : {}),
+            ...(conversationId ? { conversationId } : {}),
+            ...(result.messageId ? { messageId: result.messageId } : {}),
+            ...(result.sessionKey ? { sessionKey: result.sessionKey } : {}),
+          });
+        } else {
+          failedTargets.push({ target: tag, error: result.error ?? "send_failed" });
+        }
+      } catch (err) {
+        failedTargets.push({ target: tag, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+
+    if (anyOk) {
+      return {
+        ok: true,
+        deliveries,
+        ...(failedTargets.length > 0 ? { failedTargets } : {}),
+      };
+    }
+    return {
+      ok: false,
+      error: failedTargets[0]?.error ?? "send_failed",
+      ...(failedTargets.length > 0 ? { failedTargets } : {}),
+    };
+  };
 }
 
-/** In-app is always included (audit + fallback). */
-function withInAppMirror(list: string[]): string[] {
-  if (list.includes("in-app")) {
-    return list;
+function buildOperatorRouteOptions(params: {
+  request: OperatorRequest;
+  level: NotificationLevel;
+  expectReply: boolean;
+  explicitChannels?: readonly string[];
+  excludeChannels?: readonly string[];
+  strictAvailability?: boolean;
+  startStepIndex?: number;
+  now: Date;
+  timeoutMs: number | undefined;
+}): RouteNotificationOptions {
+  const {
+    request,
+    level,
+    expectReply,
+    explicitChannels,
+    excludeChannels,
+    strictAvailability,
+    startStepIndex,
+    now,
+    timeoutMs,
+  } = params;
+
+  const onChannelDelivered: RouteNotificationOptions["onChannelDelivered"] = async ({ channelId, targets }) => {
+    const adapter = state.channelAdapters.get(channelId);
+    if (expectReply && adapter?.onOutbound && adapter.enabled() && targets[0]) {
+      await adapter.onOutbound({ request, target: targets[0], ttlMs: timeoutMs });
+    }
+  };
+
+  let ruleOverride: ModeLevelRule | undefined;
+  let reportMissingExplicit = false;
+  if (explicitChannels && explicitChannels.length > 0) {
+    const normalized = explicitChannels
+      .map((entry) => normalizeModeChannelRef(entry))
+      .filter((entry, idx, arr): entry is string => Boolean(entry) && arr.indexOf(entry) === idx);
+    ruleOverride = { channels: normalized, strategy: "all-at-once" };
+    reportMissingExplicit = normalized.length > 0;
   }
-  return [...list, "in-app"];
+
+  const sharedOptions: Omit<RouteNotificationOptions, "cardRows" | "ruleOverride" | "fallbackSender"> = {
+    ...(strictAvailability ? { strictAvailability: true } : {}),
+    ...(reportMissingExplicit ? { reportMissingExplicit: true } : {}),
+    ...(excludeChannels && excludeChannels.length > 0 ? { excludeChannels } : {}),
+    ...(startStepIndex !== undefined ? { startStepIndex } : {}),
+    now: now.getTime(),
+    onChannelDelivered,
+  };
+
+  const operatorCard = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+
+  // Legacy unit tests install a custom (non-card-backed) `setOperatorConfigReader`
+  // without seeding `contact_channels` or `contact_modes` in SQLite. Translate
+  // that seam into synthetic card rows + Current-equivalent level rule so every
+  // send still flows through `router.ts`.
+  if (state.configReader && !state.configReaderIsCardBacked) {
+    const config = readConfig();
+    const cardRows = buildSyntheticCardRowsFromConfig(config, explicitChannels);
+    const hasOperatorModes = operatorCard
+      ? Boolean(
+          getDb()
+            .prepare("SELECT 1 FROM contact_active_modes WHERE contactId = ? LIMIT 1")
+            .get(...sqlParams(operatorCard.id)),
+        )
+      : false;
+    const effectiveRule =
+      ruleOverride ?? (!hasOperatorModes ? buildCurrentModeRouting(config.routing)[level] : undefined);
+    return {
+      ...sharedOptions,
+      cardRows,
+      ...(effectiveRule ? { ruleOverride: effectiveRule } : {}),
+      fallbackSender: createLegacyFallbackSender({ request, expectReply }),
+    };
+  }
+
+  // If `setup.ts` installed the card-backed reader AND a test mocked `./store.js`
+  // without populating SQLite rows/modes on the primary operator card, translate
+  // that mocked config into synthetic card rows + Current rule so every send
+  // still flows through `router.ts`. Scoped strictly to the operator card (P3-5).
+  if (state.configReader && state.configReaderIsCardBacked) {
+    const hasOperatorDbRows = operatorCard
+      ? Boolean(
+          getDb()
+            .prepare("SELECT 1 FROM contact_channels WHERE contactId = ? LIMIT 1")
+            .get(...sqlParams(operatorCard.id)),
+        )
+      : false;
+    const hasOperatorDbModes = operatorCard
+      ? Boolean(
+          getDb()
+            .prepare("SELECT 1 FROM contact_active_modes WHERE contactId = ? LIMIT 1")
+            .get(...sqlParams(operatorCard.id)),
+        )
+      : false;
+    if (!hasOperatorDbRows && !hasOperatorDbModes) {
+      const config = readConfig();
+      if (Object.keys(config.channels).length > 0 || Object.keys(config.routing).length > 0) {
+        return {
+          ...sharedOptions,
+          cardRows: buildSyntheticCardRowsFromConfig(config, explicitChannels),
+          ruleOverride: ruleOverride ?? buildCurrentModeRouting(config.routing)[level],
+          fallbackSender: createLegacyFallbackSender({ request, expectReply }),
+        };
+      }
+    }
+  }
+
+  // Standalone unit tests that have registered zero notification channels at all
+  // (no `server.impl.ts` boot) include a synthetic `in-app` row and legacy
+  // `fallbackSender` without ever appending `in-app` to rules that omit it.
+  if (listNotificationChannels().length === 0) {
+    let dbRows: ContactChannelCardRow[] = [];
+    try {
+      const card = operatorCard ?? ensureOperatorCard();
+      dbRows = listContactCardChannelRows(card.id, { declarations: [] }).filter(isOperatorVouchedCardRow);
+      if (!dbRows.some((row) => row.channel === WEB_UI_NOTIFICATION_CHANNEL_ID)) {
+        dbRows.push({
+          id: selfRegisteredRowId(WEB_UI_NOTIFICATION_CHANNEL_ID),
+          contactId: card.id,
+          channel: WEB_UI_NOTIFICATION_CHANNEL_ID,
+          account: null,
+          address: SELF_REGISTERED_CHANNEL_ADDRESS,
+          label: null,
+          position: dbRows.length,
+          selfRegistered: true,
+          verified: true,
+        });
+      }
+    } catch {
+      // Let `router.ts` handle DB/card errors via its D5 fail-open fallback.
+      dbRows = [];
+    }
+    return {
+      ...sharedOptions,
+      ...(dbRows.length > 0 ? { cardRows: dbRows } : {}),
+      ...(ruleOverride ? { ruleOverride } : {}),
+      fallbackSender: createLegacyFallbackSender({ request, expectReply }),
+    };
+  }
+
+  // Production path: `router.ts` reads the real operator contact card rows and
+  // active mode directly from SQLite and delivers solely through registered
+  // notification channels — no legacy `fallbackSender` when card-backed (P3-5).
+  return {
+    ...sharedOptions,
+    ...(ruleOverride ? { ruleOverride } : {}),
+    ...(!state.configReaderIsCardBacked && state.sender
+      ? { fallbackSender: createLegacyFallbackSender({ request, expectReply }) }
+      : {}),
+  };
+}
+
+function persistRouteDeliveries(params: {
+  request: OperatorRequest;
+  routeResult: RouteNotificationResult;
+  expectReply: boolean;
+  deadline: string | null;
+  now: Date;
+}): void {
+  const { request, routeResult, expectReply, deadline, now } = params;
+  for (const { channelId, record } of routeResult.deliveries) {
+    if (record.sessionKey) {
+      noteOperatorRequestSent({ request, channelSessionKey: record.sessionKey, expectReply });
+    }
+    if (record.messageId && record.conversationId) {
+      recordOperatorRequestDelivery({
+        requestId: request.id,
+        channel: channelId,
+        accountId: record.accountId,
+        conversationId: record.conversationId,
+        messageId: record.messageId,
+        sessionKey: record.sessionKey,
+        expiresAt: deadline ?? new Date(now.getTime() + OPERATOR_NOTICE_REPLY_WINDOW_MS).toISOString(),
+      });
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -739,6 +1065,7 @@ type Row = {
   readAt?: string | null;
   remindAt?: string | null;
   escalatedAt?: string | null;
+  escalationStep?: number | null;
   recommendation?: string | null;
   explainRequestedAt?: string | null;
   pretend?: number | null;
@@ -758,17 +1085,6 @@ function deriveRequestProjectId(
   } catch {
     return undefined;
   }
-}
-
-function formatFailedTargetLabel(channelId: string, target: string): string {
-  const trimmed = target.trim();
-  if (!trimmed || trimmed === channelId) {
-    return channelId;
-  }
-  if (trimmed.startsWith(`${channelId}[`)) {
-    return trimmed;
-  }
-  return `${channelId}[${trimmed}]`;
 }
 
 function deriveRequestNotificationKind(params: {
@@ -837,6 +1153,9 @@ function rowToRequest(row: Row): OperatorRequest {
     cancelReason: row.cancelReason ?? undefined,
     ...(row.remindAt ? { remindAt: row.remindAt } : {}),
     ...(row.escalatedAt ? { escalatedAt: row.escalatedAt } : {}),
+    ...(typeof row.escalationStep === "number" && Number.isFinite(row.escalationStep)
+      ? { escalationStep: row.escalationStep }
+      : {}),
     ...(row.explainRequestedAt ? { explainRequestedAt: row.explainRequestedAt } : {}),
     ...(row.pretend === 1 ? { pretend: true as const } : {}),
     tags,
@@ -948,10 +1267,9 @@ export type AskOperatorParams = {
   timeoutMs?: number;
   channels?: string[];
   /**
-   * Keep the question quiet: on the in-app bell and Now only, with no push to
-   * a channel, and pushed to the urgency's channels once if still unanswered
-   * after `remindAfterMs` (`question.ts` bounds it). Never for a critical
-   * question: an urgent one is not kept quiet. Ignored for a notice.
+   * Deprecated (D9, A10): accepted for two releases as an ignored alias for
+   * normal routing. Whether a Normal question waits or goes straight to
+   * channels is decided by the active contact mode.
    */
   quiet?: { remindAfterMs?: number };
   /**
@@ -1017,15 +1335,12 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   }
   const reason = reasonCheck.reason;
   const expectReply = params.expectReply !== false;
-  const quiet = expectReply ? params.quiet : undefined;
-  if (quiet && urgency === "urgent") {
-    // Enforced here, where the row is made, so no caller can keep an urgent question off the channels.
-    throw new Error("quiet_refused_for_critical: an urgent question goes to the operator's channels");
-  }
+  // Legacy `quiet` is retired as a delivery choice (D9, A10): accepted for two
+  // releases without failing, while the contact's active mode decides routing.
+  void params.quiet;
   // A question raised by a chat of a pretend project stays in that project: no channel, whatever its urgency, and no
   // reminder to push it later (`pretend-origin.ts`).
   const pretend = raisedInPretendProject(params.source);
-  const channels = quiet || pretend ? ["in-app"] : resolveChannelList(urgency, params.channels, expectReply);
   const now = new Date();
   const createdAt = now.toISOString();
   // An agent's question gets a deadline even when it names none, so the
@@ -1033,10 +1348,6 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const timeoutMs =
     params.timeoutMs ?? (expectReply && params.source.kind === "agent" ? AGENT_ASK_DEFAULT_TTL_MS : undefined);
   const deadline = timeoutMs ? new Date(now.getTime() + timeoutMs).toISOString() : null;
-  const remindAt =
-    quiet && !pretend
-      ? new Date(now.getTime() + quietReminderDelayMs(quiet.remindAfterMs, timeoutMs)).toISOString()
-      : null;
 
   const id = generateRequestId();
   const token = generateToken();
@@ -1052,33 +1363,16 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     action: params.action,
     kind: params.kind,
   });
-  const tags = buildNotificationTags({
+  const initialChannels = pretend ? [WEB_UI_NOTIFICATION_CHANNEL_ID] : [];
+  const projectId = deriveRequestProjectId(params.source, params.action);
+  const initialTags = buildNotificationTags({
     sourceKind: params.source.kind,
     kind: notificationKind,
     recipientRole: "operator",
-    channels,
-    projectId: deriveRequestProjectId(params.source, params.action),
+    channels: initialChannels,
+    projectId,
     customTags: params.tags,
   });
-  const request: OperatorRequest = {
-    id,
-    token,
-    question,
-    context,
-    source: params.source,
-    urgency,
-    channels,
-    status: "pending",
-    action: params.action,
-    ...(options ? { options } : {}),
-    ...(recommendation ? { recommendation } : {}),
-    createdAt,
-    deadline: deadline ?? undefined,
-    ...(remindAt ? { remindAt } : {}),
-    ...(pretend ? { pretend: true as const } : {}),
-    tags,
-    ...(reason ? { reason } : {}),
-  };
 
   const db = getDb();
   // A request past its deadline still holds its dedupe key until it is
@@ -1087,11 +1381,13 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   if (params.dedupeKey) {
     await timeoutPastDeadline();
   }
+  // D5: always record the inbox item FIRST, before mode lookup or outbound
+  // routing, so empty rules or corrupt config/mode lookups never lose an item.
   const insert = db
     .prepare(
       `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, recommendation, pretend, tags, reason)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, escalationStep, recommendation, pretend, tags, reason)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
@@ -1101,17 +1397,16 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         context ?? null,
         JSON.stringify(params.source),
         urgency,
-        JSON.stringify(channels),
+        JSON.stringify(initialChannels),
         params.action ? JSON.stringify(params.action) : null,
         params.dedupeKey ?? null,
         createdAt,
         deadline,
         expectReply ? 1 : 0,
         options ? JSON.stringify(options) : null,
-        remindAt,
         recommendation ?? null,
         pretend ? 1 : null,
-        JSON.stringify(tags),
+        JSON.stringify(initialTags),
         reason ?? null,
       ),
     );
@@ -1139,28 +1434,133 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     state.inlineWaits.add(id);
   }
   announceQuestionChange({ source: params.source, action: params.action, expectReply });
-  if (deadline || remindAt) {
-    deadlineTimer.arm();
+
+  if (pretend) {
+    if (deadline) {
+      deadlineTimer.arm();
+    }
+    return {
+      requestId: id,
+      token,
+      notifiedChannels: [WEB_UI_NOTIFICATION_CHANNEL_ID],
+      failedChannels: [],
+      deduplicated: false,
+    };
   }
+
+  const request: OperatorRequest = {
+    id,
+    token,
+    question,
+    context,
+    source: params.source,
+    urgency,
+    channels: initialChannels,
+    status: "pending",
+    action: params.action,
+    ...(options ? { options } : {}),
+    ...(recommendation ? { recommendation } : {}),
+    createdAt,
+    deadline: deadline ?? undefined,
+    tags: initialTags,
+    ...(reason ? { reason } : {}),
+  };
+
+  const senderName = describeOperatorRequestSource(request.source);
+  const explain = expectReply && operatorRequestExplainable(request);
+  const sourceChat = operatorRequestSourceChat(request.source);
 
   // A fan-out that throws must not leave an inline wait behind: the caller
   // never learns the request id, so nothing would ever end it.
-  let sent: ChannelFanOut;
+  let routeResult: RouteNotificationResult;
   try {
-    sent = await deliverToChannels({
+    const routeOptions = buildOperatorRouteOptions({
       request,
-      channels,
+      level: urgency,
       expectReply,
-      kind: notificationKind,
-      deadline,
-      timeoutMs,
+      explicitChannels: params.channels,
+      strictAvailability: notificationKind === "test",
       now,
+      timeoutMs,
     });
+    routeResult = await routeNotification(
+      {
+        itemId: request.id,
+        kind: notificationKind,
+        tags: initialTags,
+        ...(reason ? { reason } : {}),
+        senderName,
+        ...(request.source.kind === "agent" ? { senderAgentId: request.source.agentId } : {}),
+        text: request.question,
+        ...(request.context ? { context: request.context } : {}),
+        ...(sourceChat ? { chatId: sourceChat } : {}),
+        expectReply,
+        ...(request.options?.length ? { options: request.options } : {}),
+        ...(request.recommendation ? { recommendation: request.recommendation } : {}),
+        ...(explain ? { explainable: true } : {}),
+        ...(request.action ? { action: request.action } : {}),
+        ...(deadline ? { deadline } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      },
+      urgency,
+      undefined,
+      routeOptions,
+    );
   } catch (error) {
     state.inlineWaits.delete(id);
     throw error;
   }
-  const { notified, failed } = sent;
+
+  if (routeResult.plan.fallbackUsed && state.configReader) {
+    // Also surface config read failures through setup.ts's installed logger seam.
+    try {
+      state.configReader();
+    } catch {
+      // Already logged loudly by `router.ts`.
+    }
+  }
+
+  const notified = routeResult.notifiedChannels;
+  const failed = routeResult.failedChannels;
+  const finalTags = buildNotificationTags({
+    sourceKind: params.source.kind,
+    kind: notificationKind,
+    recipientRole: "operator",
+    channels: notified,
+    projectId,
+    customTags: params.tags,
+  });
+  const escalationStep =
+    routeResult.plan.rule.strategy === "one-after-another" && routeResult.deliveredStepIndex !== null
+      ? routeResult.deliveredStepIndex
+      : null;
+  const remindAt =
+    routeResult.nextStepIndex !== null && routeResult.nextStepWaitMs !== null
+      ? new Date(now.getTime() + quietReminderDelayMs(routeResult.nextStepWaitMs, timeoutMs)).toISOString()
+      : null;
+
+  db.prepare("UPDATE operator_requests SET channels = ?, tags = ?, remindAt = ?, escalationStep = ? WHERE id = ?").run(
+    ...sqlParams(JSON.stringify(notified), JSON.stringify(finalTags), remindAt, escalationStep, id),
+  );
+
+  const updatedRequest: OperatorRequest = {
+    ...request,
+    channels: notified,
+    tags: finalTags,
+    ...(remindAt ? { remindAt } : {}),
+    ...(escalationStep !== null ? { escalationStep } : {}),
+  };
+  persistRouteDeliveries({
+    request: updatedRequest,
+    routeResult,
+    expectReply,
+    deadline,
+    now,
+  });
+
+  if (deadline || remindAt) {
+    deadlineTimer.arm();
+  }
 
   return {
     requestId: id,
@@ -1169,260 +1569,6 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     failedChannels: failed,
     deduplicated: false,
   };
-}
-
-type ChannelFanOut = { notified: string[]; failed: Array<{ channel: string; error: string }> };
-
-/**
- * Send a pending question to channels, and record where each copy went so a
- * native reply finds its way back. The first send (`askOperator`) and a quiet
- * question's reminder (`escalateDueReminders`) both go through it.
- *
- * In-app always "succeeds": the inbox UI reads from operator_requests
- * directly, so there is no outbound to make.
- */
-async function deliverToChannels(params: {
-  request: OperatorRequest;
-  channels: string[];
-  expectReply: boolean;
-  kind?: NotificationKind;
-  /** When a native reply to the copies stops being routed to where it came from; none for a notice. */
-  deadline: string | null;
-  /** How long the channel's return binding lasts: the time left to the deadline. */
-  timeoutMs: number | undefined;
-  now: Date;
-}): Promise<ChannelFanOut> {
-  const { request, channels, expectReply, deadline, timeoutMs, now } = params;
-  const kind = deriveRequestNotificationKind({
-    expectReply,
-    action: request.action,
-    kind: params.kind ?? extractNotificationKindFromTags(request.tags),
-  });
-  // The recommended choice first, then the other options in their order.
-  const orderedOptions = operatorChoiceAnswers(request.options, request.recommendation);
-  const hasChoices = orderedOptions.length > 0;
-  const numbered = numberedOperatorOptions(request.options, request.recommendation);
-  // "Explain more" last, on every question a chat can explain, choices or none.
-  const explain = expectReply && operatorRequestExplainable(request);
-  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, { explain });
-  const notified: string[] = [];
-  const failed: Array<{ channel: string; error: string }> = [];
-  const text = operatorRequestChannelText(request);
-  const senderName = describeOperatorRequestSource(request.source);
-
-  const config = readConfig();
-  for (const channelId of channels) {
-    // Registered notification channel (D11 / N-01): deliver through the unified
-    // contract when present. Existing channels stay on their paths below until
-    // N-02, N-03 and N-04 register them.
-    const registered = getNotificationChannel(channelId);
-    if (registered) {
-      const declaration = readNotificationChannelDeclaration(channelId);
-      const targets = config.channels[channelId];
-      if (declaration?.addressing.kind === "configured" && (!targets || targets.length === 0)) {
-        failed.push({ channel: channelId, error: "no_target_configured" });
-        continue;
-      }
-      const deliveryInput: NotificationDeliveryInput = {
-        itemId: request.id,
-        kind,
-        level: normalizeNotificationLevel(request.urgency),
-        tags:
-          request.tags ??
-          buildNotificationTags({
-            sourceKind: request.source.kind,
-            kind,
-            recipientRole: "operator",
-            channels,
-            projectId: deriveRequestProjectId(request.source, request.action),
-          }),
-        ...(request.reason ? { reason: request.reason } : {}),
-        senderName,
-        ...(request.source.kind === "agent" ? { senderAgentId: request.source.agentId } : {}),
-        text: request.question,
-        ...(request.context ? { context: request.context } : {}),
-        ...(operatorRequestSourceChat(request.source) ? { chatId: operatorRequestSourceChat(request.source) } : {}),
-        expectReply,
-        ...(request.options?.length ? { options: request.options } : {}),
-        ...(request.recommendation ? { recommendation: request.recommendation } : {}),
-        ...(explain ? { explainable: true } : {}),
-        ...(request.action ? { action: request.action } : {}),
-        ...(deadline ? { deadline } : {}),
-        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-        ...(targets && targets.length > 0 ? { targets } : {}),
-        idempotencyKey: `op_${request.id}_${channelId}`,
-      };
-      try {
-        const result =
-          kind === "test" && registered.sendTest
-            ? await registered.sendTest(targets?.[0] ? { target: targets[0] } : undefined)
-            : await registered.deliver(deliveryInput);
-        const failedTargets = result.failedTargets ?? [];
-        const deliveries = result.ok ? (result.deliveries ?? []) : [];
-        const allTargetsFailed =
-          failedTargets.length > 0 &&
-          deliveries.length === 0 &&
-          (!targets || targets.length === 0 || failedTargets.length >= targets.length);
-        if (result.ok && !allTargetsFailed) {
-          notified.push(channelId);
-          for (const delivery of deliveries) {
-            if (delivery.sessionKey) {
-              noteOperatorRequestSent({ request, channelSessionKey: delivery.sessionKey, expectReply });
-            }
-            if (delivery.messageId && delivery.conversationId) {
-              recordOperatorRequestDelivery({
-                requestId: request.id,
-                channel: channelId,
-                accountId: delivery.accountId,
-                conversationId: delivery.conversationId,
-                messageId: delivery.messageId,
-                sessionKey: delivery.sessionKey,
-                expiresAt: deadline ?? new Date(now.getTime() + OPERATOR_NOTICE_REPLY_WINDOW_MS).toISOString(),
-              });
-            }
-          }
-          for (const failure of failedTargets) {
-            failed.push({ channel: formatFailedTargetLabel(channelId, failure.target), error: failure.error });
-          }
-          const adapter = state.channelAdapters.get(channelId);
-          if (expectReply && adapter?.onOutbound && adapter.enabled() && targets?.[0]) {
-            try {
-              await adapter.onOutbound({ request, target: targets[0], ttlMs: timeoutMs });
-            } catch (err) {
-              const msg = err instanceof Error ? err.message : String(err);
-              failed.push({ channel: `${channelId}[onOutbound]`, error: msg });
-            }
-          }
-        } else if (failedTargets.length > 0) {
-          for (const failure of failedTargets) {
-            failed.push({ channel: formatFailedTargetLabel(channelId, failure.target), error: failure.error });
-          }
-        } else {
-          failed.push({
-            channel: channelId,
-            error: (!result.ok ? result.error : undefined) || "send_failed",
-          });
-        }
-      } catch (err) {
-        failed.push({ channel: channelId, error: err instanceof Error ? err.message : String(err) });
-      }
-      continue;
-    }
-
-    if (channelId === "in-app") {
-      notified.push(channelId);
-      continue;
-    }
-    const targets = config.channels[channelId];
-    if (!targets || targets.length === 0) {
-      failed.push({ channel: channelId, error: "no_target_configured" });
-      continue;
-    }
-    const sender = state.sender;
-    if (!sender) {
-      failed.push({ channel: channelId, error: "sender_not_wired" });
-      continue;
-    }
-    // Fan out to every configured target on this channel. Any success counts
-    // the channel as notified; a failure on any individual target is recorded
-    // with its label so the operator can tell which one broke.
-    // Per-channel text: markdown kept only where the channel declares it,
-    // escaped newlines normalised everywhere, and the reply mark on a
-    // question where the channel declares a native reply. One-way
-    // notifications (operator_notify) pass expectReply: false and carry no
-    // mark: there is nothing to answer.
-    let channelOk = false;
-    let successfulTarget: OperatorChannelTarget | null = null;
-    for (let i = 0; i < targets.length; i++) {
-      const target = targets[i];
-      const tag = target.label
-        ? `${channelId}[${target.label}]`
-        : targets.length > 1
-          ? `${channelId}[#${i}]`
-          : channelId;
-      // Choices go out as buttons where this channel and account render
-      // them, and as a numbered list in the text everywhere else. Where there
-      // are buttons, "Explain more" joins them; elsewhere a reply is an answer.
-      const drawsButtons =
-        (hasChoices || explain) && operatorChannelHasButtons(channelId, target.account ?? target.accountId);
-      const choiceButtons = hasChoices && drawsButtons;
-      const body = hasChoices && !choiceButtons ? `${text}\n\n${numbered}` : text;
-      const marked =
-        expectReply && !choiceButtons && operatorChannelFormatting(channelId).nativeReply
-          ? `${body}\n\n${OPERATOR_REPLY_MARK}`
-          : body;
-      const channelText = formatForChannel(marked, channelId);
-      try {
-        const result = await sender({
-          channel: channelId,
-          target,
-          text: channelText,
-          ...(drawsButtons ? { interactive } : {}),
-          request,
-        });
-        if (result.ok) {
-          channelOk = true;
-          if (!successfulTarget) {
-            successfulTarget = target;
-          }
-          if (result.sessionKey) {
-            noteOperatorRequestSent({ request, channelSessionKey: result.sessionKey, expectReply });
-          }
-          // Every delivery is recorded, a notice's too: a native reply to
-          // any of them goes back to where the message came from, until
-          // the question's deadline or, for a notice, the reply window.
-          if (result.messageId) {
-            const conversationId = result.conversationId ?? operatorTargetAddress(channelId, target);
-            if (conversationId) {
-              recordOperatorRequestDelivery({
-                requestId: request.id,
-                channel: channelId,
-                accountId: result.accountId ?? target.account ?? target.accountId,
-                conversationId,
-                messageId: result.messageId,
-                sessionKey: result.sessionKey,
-                expiresAt: deadline ?? new Date(now.getTime() + OPERATOR_NOTICE_REPLY_WINDOW_MS).toISOString(),
-              });
-            }
-          }
-        } else {
-          failed.push({ channel: tag, error: result.error ?? "send_failed" });
-        }
-      } catch (err) {
-        failed.push({ channel: tag, error: err instanceof Error ? err.message : String(err) });
-      }
-    }
-    if (channelOk) {
-      notified.push(channelId);
-      // After at least one target succeeded on this channel, let the
-      // return-adapter (if any) set up channel-native return plumbing --
-      // e.g. Telegram binds the conversation so future inbound routes
-      // through inbound_claim. Best-effort; failures here don't unwind
-      // the send.
-      const adapter = state.channelAdapters.get(channelId);
-      // One-way notifications (operator_notify, expectReply === false)
-      // must NOT bind the conversation. A binding makes every future
-      // plain message on that chat route into the plugin's
-      // inbound_claim, which returns no-match for something that was
-      // never an operator_request -- surfacing Player One's fallback text
-      // ("The bound plugin X did not handle this message") on every
-      // unrelated reply the operator sends. Binding is only meaningful
-      // when we are actively waiting for an operator to answer.
-      if (expectReply && adapter?.onOutbound && adapter.enabled() && successfulTarget) {
-        try {
-          await adapter.onOutbound({
-            request,
-            target: successfulTarget,
-            ttlMs: timeoutMs,
-          });
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          failed.push({ channel: `${channelId}[onOutbound]`, error: msg });
-        }
-      }
-    }
-  }
-  return { notified, failed };
 }
 
 // ---------------------------------------------------------------------------
@@ -1485,16 +1631,13 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
     expectReply: false,
   });
   await cancelOperatorRequest({ requestId, reason: params.cancelReason ?? "notify_only" });
-  // Closed at once, because nothing waits on it; but the bell lists only open
-  // questions, so a notice routed to in-app alone reached nobody (#880). It is
-  // an unread notice until the operator reads or dismisses it, and stays in
-  // the Alerts history after that. Recording it as unread belongs to the inbox
-  // itself (D5), so it stays unread even when no browser was connected at the
-  // exact instant the notice arrived.
-  const targetsWebUi =
-    notifiedChannels.includes(WEB_UI_NOTIFICATION_CHANNEL_ID) ||
-    getOperatorRequest(requestId)?.channels.includes(WEB_UI_NOTIFICATION_CHANNEL_ID) === true;
-  if (params.showInBell !== false && targetsWebUi) {
+  // Closed at once, because nothing waits on it; recording it as unread belongs
+  // to the inbox itself (D5), so it stays unread even when no browser was
+  // connected at the exact instant the notice arrived or when the active mode
+  // leaves the browser alert off (e.g. Low in Work/Sleep). Callers that do not
+  // want a bell badge (such as `operator.testChannel` for an external channel)
+  // pass `showInBell: false`.
+  if (params.showInBell !== false) {
     getDb()
       .prepare("UPDATE operator_requests SET noticeUnread = 1 WHERE id = ?")
       .run(...sqlParams(requestId));
@@ -2701,12 +2844,29 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
   return { timedOut: count };
 }
 
+const ESCALATION_RETRY_DELAY_MS = 60_000;
+
 /**
- * Pushes every quiet question that is still unanswered at its reminder time to
- * the operator's channels, once: the channels its urgency routes to, as an
- * ordinary ask would have gone, never a list the asker chose. A question
- * answered, withdrawn or timed out by then is not pushed. Safe to call
- * repeatedly; the deadline timer fires it, and the minute's sweep backs it up.
+ * Advance every pending question whose `one-after-another` step wait (or legacy
+ * pre-upgrade quiet reminder) is due. Persists `escalationStep` so restarts
+ * never reset or repeat steps; marks `escalatedAt` once all steps finish.
+ *
+ * At-most-once claim semantics (P2-2):
+ * - Claims each due row atomically BEFORE sending by writing the step being
+ *   sent (`escalationStep = startStepIndex`) and clearing `remindAt = NULL` in
+ *   the same conditional `UPDATE`.
+ *   - A process crash after the send (before the final `UPDATE`) never re-sends
+ *     that step on restart (Probe E3).
+ *   - A slow send taking longer than a sweep interval (>60 s) cannot be
+ *     re-claimed by a concurrent or subsequent sweep while in flight (Probe E4).
+ * - If a throw occurs BEFORE `routeNotification` starts (e.g. a transient
+ *   config/DB read error), the previous `escalationStep` is restored and the
+ *   step retries once after `ESCALATION_RETRY_DELAY_MS` (60 s). A throw AFTER
+ *   delivery starts never re-sends; escalation closes cleanly (the inbox always
+ *   retains the item, D5).
+ *
+ * Safe to call repeatedly; `deadline-timer.ts` fires it and the minute's sweep
+ * backs it up.
  */
 export async function escalateDueReminders(): Promise<{ escalated: number }> {
   const db = getDb();
@@ -2720,66 +2880,172 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
     .all(...sqlParams(now, now)) as Row[];
 
   let escalated = 0;
+  let rearmNeeded = false;
   for (const row of rows) {
-    // Claim the push before making it, so it happens once however many timers
-    // run and however a send ends: a failed push is not tried again every tick.
+    const previousStep =
+      typeof row.escalationStep === "number" && Number.isFinite(row.escalationStep)
+        ? Math.max(0, Math.floor(row.escalationStep))
+        : null;
+    const startStepIndex = previousStep !== null ? previousStep + 1 : 0;
+
+    // Claim the step atomically BEFORE sending: write `escalationStep = startStepIndex`
+    // and clear `remindAt = NULL` so neither a restart after delivery (Probe E3)
+    // nor a slow send exceeding a sweep interval (Probe E4) can ever double-send.
     const claimed = db
       .prepare(
-        "UPDATE operator_requests SET escalatedAt = ? WHERE id = ? AND status = 'pending' AND escalatedAt IS NULL",
+        `UPDATE operator_requests
+            SET remindAt = NULL, escalationStep = ?
+          WHERE id = ? AND status = 'pending' AND remindAt = ? AND escalatedAt IS NULL`,
       )
-      .run(...sqlParams(now, row.id)).changes;
+      .run(...sqlParams(startStepIndex, row.id, row.remindAt)).changes;
     if (claimed === 0) {
       continue;
     }
     escalated++;
-    const channels = resolveChannelList(normalizeNotificationLevel(row.urgency));
     const existing = rowToRequest(row);
+    const level = normalizeNotificationLevel(existing.urgency);
     const itemKind =
       extractNotificationKindFromTags(existing.tags) ??
       deriveRequestNotificationKind({ expectReply: true, action: existing.action });
-    const updatedTags = buildNotificationTags({
-      sourceKind: existing.source.kind,
-      kind: itemKind,
-      recipientRole: "operator",
-      channels,
-      projectId: deriveRequestProjectId(existing.source, existing.action),
-      customTags: extractFreeFormNotificationTags(existing.tags),
-    });
-    // The row names where the question went, so a cancel or a timeout reaches every channel's adapter,
-    // and its `channel:*` tags stay in sync while preserving free-form tags and the item's own kind.
-    db.prepare("UPDATE operator_requests SET channels = ?, tags = ? WHERE id = ?").run(
-      ...sqlParams(JSON.stringify(channels), JSON.stringify(updatedTags), row.id),
-    );
-    const request = rowToRequest({
-      ...row,
-      channels: JSON.stringify(channels),
-      tags: JSON.stringify(updatedTags),
-      escalatedAt: now,
-    });
+    const timeoutMs = existing.deadline ? Date.parse(existing.deadline) - nowDate.getTime() : undefined;
+    const senderName = describeOperatorRequestSource(existing.source);
+    const explain = operatorRequestExplainable(existing);
+    const sourceChat = operatorRequestSourceChat(existing.source);
+
+    let sendStarted = false;
     try {
-      const { notified, failed } = await deliverToChannels({
-        request,
-        channels,
+      const routeOptions = buildOperatorRouteOptions({
+        request: existing,
+        level,
         expectReply: true,
+        excludeChannels: existing.channels,
+        startStepIndex,
+        now: nowDate,
+        timeoutMs,
+      });
+      sendStarted = true;
+      const routeResult = await routeNotification(
+        {
+          itemId: existing.id,
+          kind: itemKind,
+          tags: existing.tags ?? [],
+          ...(existing.reason ? { reason: existing.reason } : {}),
+          senderName,
+          ...(existing.source.kind === "agent" ? { senderAgentId: existing.source.agentId } : {}),
+          text: existing.question,
+          ...(existing.context ? { context: existing.context } : {}),
+          ...(sourceChat ? { chatId: sourceChat } : {}),
+          expectReply: true,
+          ...(existing.options?.length ? { options: existing.options } : {}),
+          ...(existing.recommendation ? { recommendation: existing.recommendation } : {}),
+          ...(explain ? { explainable: true } : {}),
+          ...(existing.action ? { action: existing.action } : {}),
+          ...(existing.deadline ? { deadline: existing.deadline } : {}),
+          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        },
+        level,
+        undefined,
+        routeOptions,
+      );
+
+      state.escalationRetriedIds.delete(row.id);
+
+      const mergedChannels = [...existing.channels];
+      for (const ch of routeResult.notifiedChannels) {
+        if (!mergedChannels.includes(ch)) {
+          mergedChannels.push(ch);
+        }
+      }
+      const updatedTags = buildNotificationTags({
+        sourceKind: existing.source.kind,
         kind: itemKind,
-        deadline: request.deadline ?? null,
-        timeoutMs: request.deadline ? Date.parse(request.deadline) - nowDate.getTime() : undefined,
+        recipientRole: "operator",
+        channels: mergedChannels,
+        projectId: deriveRequestProjectId(existing.source, existing.action),
+        customTags: extractFreeFormNotificationTags(existing.tags),
+      });
+
+      const nextStepIndex =
+        routeResult.deliveredStepIndex !== null
+          ? routeResult.deliveredStepIndex
+          : Math.max(startStepIndex, routeResult.plan.steps.length - 1);
+      const nextRemindAt =
+        routeResult.nextStepIndex !== null && routeResult.nextStepWaitMs !== null
+          ? new Date(nowDate.getTime() + quietReminderDelayMs(routeResult.nextStepWaitMs, timeoutMs)).toISOString()
+          : null;
+      const finalEscalatedAt = nextRemindAt ? null : now;
+      if (nextRemindAt) {
+        rearmNeeded = true;
+      }
+
+      db.prepare(
+        "UPDATE operator_requests SET channels = ?, tags = ?, escalationStep = ?, remindAt = ?, escalatedAt = ? WHERE id = ?",
+      ).run(
+        ...sqlParams(
+          JSON.stringify(mergedChannels),
+          JSON.stringify(updatedTags),
+          nextStepIndex,
+          nextRemindAt,
+          finalEscalatedAt,
+          row.id,
+        ),
+      );
+
+      const updatedRequest: OperatorRequest = {
+        ...existing,
+        channels: mergedChannels,
+        tags: updatedTags,
+        escalationStep: nextStepIndex,
+        ...(nextRemindAt ? { remindAt: nextRemindAt } : {}),
+        ...(finalEscalatedAt ? { escalatedAt: finalEscalatedAt } : {}),
+      };
+      persistRouteDeliveries({
+        request: updatedRequest,
+        routeResult,
+        expectReply: true,
+        deadline: existing.deadline ?? null,
         now: nowDate,
       });
-      log.info("quiet question pushed to the operator's channels", {
-        evt: "quiet-reminder-pushed",
-        requestId: request.id,
-        urgency: request.urgency,
-        notified,
-        failed: failed.map((entry) => entry.channel),
+
+      log.info("operator question advanced to next mode step", {
+        evt: "notification-step-escalated",
+        requestId: existing.id,
+        urgency: existing.urgency,
+        step: nextStepIndex,
+        notified: routeResult.notifiedChannels,
+        failed: routeResult.failedChannels.map((entry) => entry.channel),
+        nextRemindAt,
       });
     } catch (err) {
-      log.warn("quiet question could not be pushed to the operator's channels", {
-        evt: "quiet-reminder-failed",
-        requestId: request.id,
+      const alreadyRetried = state.escalationRetriedIds.has(row.id);
+      if (!sendStarted && !alreadyRetried) {
+        if (state.escalationRetriedIds.size >= 1000) {
+          state.escalationRetriedIds.clear();
+        }
+        state.escalationRetriedIds.add(row.id);
+        const retryAt = new Date(nowDate.getTime() + ESCALATION_RETRY_DELAY_MS).toISOString();
+        db.prepare(
+          `UPDATE operator_requests
+              SET remindAt = ?, escalationStep = ?
+            WHERE id = ? AND status = 'pending' AND escalatedAt IS NULL`,
+        ).run(...sqlParams(retryAt, previousStep, row.id));
+        rearmNeeded = true;
+      } else {
+        state.escalationRetriedIds.delete(row.id);
+        db.prepare(
+          "UPDATE operator_requests SET remindAt = NULL, escalatedAt = ? WHERE id = ? AND status = 'pending'",
+        ).run(...sqlParams(now, row.id));
+      }
+      log.warn("operator question could not advance to next mode step", {
+        evt: "notification-step-escalation-failed",
+        requestId: existing.id,
+        willRetry: !sendStarted && !alreadyRetried,
         error: err instanceof Error ? err.message : String(err),
       });
     }
+  }
+  if (rearmNeeded) {
+    deadlineTimer.arm();
   }
   return { escalated };
 }

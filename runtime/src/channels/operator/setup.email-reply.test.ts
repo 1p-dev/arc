@@ -21,7 +21,8 @@ vi.mock("../../flowdown/runtime/provider-events.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
 }));
 
-vi.mock("./store.js", () => ({
+vi.mock("./store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./store.js")>()),
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: vi.fn(),
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
@@ -29,10 +30,11 @@ vi.mock("./store.js", () => ({
 
 import { finalizeInboundContext } from "../../auto-reply/reply/inbound-context.js";
 import { deriveInboundMessageHookContext, toPluginInboundClaimEvent } from "../../hooks/message-hook-mappers.js";
+import { clearNotificationChannelsForTests, registerMessagingNotificationChannels } from "../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { clearCoreInteractiveHandlersForTests, clearPluginInteractiveHandlers } from "../../plugins/interactive.js";
 import { acquireConversationLock, clearAllConversationLocks } from "../flow-conversation-locks.js";
-import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
+import { deriveEmailSubject } from "../runtime-channel-send.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -148,6 +150,7 @@ beforeEach(() => {
   });
 
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
   clearCoreInteractiveHandlersForTests();
   clearPluginInteractiveHandlers();
   setOperatorConfigReader(null);
@@ -160,11 +163,11 @@ afterEach(async () => {
   await clearAllConversationLocks().catch(() => {});
   stopOperatorTimeoutSweep();
   stopOperatorDeadlineTimer();
+  clearNotificationChannelsForTests();
   clearCoreInteractiveHandlersForTests();
   clearPluginInteractiveHandlers();
   closeOrchestrationDb();
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
-  delete (globalThis as Record<string, unknown>).__playerOneEmailChannelGlobals__;
 });
 
 describe("email operator alerts and inbound replies", () => {
@@ -322,27 +325,98 @@ describe("email operator alerts and inbound replies", () => {
     });
   });
 
-  it("preserves messageId when falling back to the legacy email runtime", async () => {
-    const send = vi.fn(async () => ({ messageId: "<legacy-99@mail.example.org>" }));
-    (globalThis as Record<string, unknown>).__playerOneEmailChannelGlobals__ = {
-      runtimeSingleton: { send },
+  it("delivers and matches email replies end-to-end through the registered messaging notification adapter (#674)", async () => {
+    // Disable the legacy outbound sender so this test proves delivery runs
+    // strictly through the registered NotificationChannel messaging adapter.
+    setOperatorOutboundSender(null);
+    const adapterSends: Array<{
+      channel: string;
+      to: string;
+      text: string;
+      accountId?: string;
+      subject?: string;
+    }> = [];
+    const emailPlugin = {
+      id: "email",
+      meta: { id: "email", label: "Email", blurb: "Email messaging" },
+      capabilities: { chatTypes: ["direct"], reply: true, media: true },
+      outbound: { deliveryMode: "direct", sendText: vi.fn() },
+      messaging: {
+        notificationAddressFields: [{ key: "address", label: "Email address" }],
+        normalizeNotificationAddress: (raw: string) => {
+          const stripped = raw
+            .trim()
+            .replace(/^email:/i, "")
+            .trim();
+          const angle = stripped.match(/<([^>\s]+@[^>\s]+)>/);
+          return (angle?.[1] ?? stripped).trim().toLowerCase();
+        },
+      },
+      config: {
+        listAccountIds: () => ["assistant"],
+        resolveAccount: () => ({ enabled: true }),
+      },
     };
-
-    const result = await sendRuntimeChannelMessage({} as never, {
-      channel: "email",
-      to: "frank@example.com",
-      accountId: "assistant",
-      text: "Check server health",
-      idempotencyKey: "op_legacy_email",
+    registerMessagingNotificationChannels({
+      listPlugins: () => [emailPlugin as never],
+      getConfig: () => ({ channels: { email: { defaultAccount: "assistant", accounts: { assistant: {} } } } }) as never,
+      send: async (params) => {
+        const subject = deriveEmailSubject(params.text);
+        const accountId = params.accountId ?? "assistant";
+        adapterSends.push({
+          channel: params.channel,
+          to: params.to,
+          text: params.text,
+          accountId,
+          subject,
+        });
+        return {
+          ok: true,
+          channel: params.channel,
+          to: params.to,
+          accountId,
+          conversationId: params.to.toLowerCase(),
+          messageId: "<adapter-42@mail.example.org>",
+        };
+      },
     });
 
-    expect(result).toEqual({
-      ok: true,
+    const { requestId, notifiedChannels, failedChannels } = await askOperator({
+      question: "Approve production cutover?",
+      options: ["Approve", "Delay"],
+      source: { kind: "agent", agentId: "ops" },
+      channels: ["email"],
+    });
+
+    expect(notifiedChannels).toContain("email");
+    expect(failedChannels).toEqual([]);
+    expect(adapterSends).toHaveLength(1);
+    expect(adapterSends[0]).toMatchObject({
       channel: "email",
       to: "frank@example.com",
       accountId: "assistant",
-      conversationId: "frank@example.com",
-      messageId: "<legacy-99@mail.example.org>",
+      subject: "Approve production cutover?",
+    });
+
+    // Bare From without In-Reply-To is still rejected.
+    const bareFrom = buildEmailInboundClaimEvent({
+      from: "Frank <FRANK@example.com>",
+      plainBody: "1",
+    });
+    await claimHandler(bareFrom as unknown as Record<string, unknown>);
+    expect(getOperatorRequest(requestId)?.status).toBe("pending");
+
+    // Native In-Reply-To matching `<adapter-42@mail.example.org>` settles the ask.
+    const threadedReply = buildEmailInboundClaimEvent({
+      from: "Frank <FRANK@example.com>",
+      inReplyTo: "adapter-42@mail.example.org",
+      plainBody: "1",
+    });
+    await claimHandler(threadedReply as unknown as Record<string, unknown>);
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      status: "answered",
+      answer: "Approve",
+      answeredVia: "email",
     });
   });
 });

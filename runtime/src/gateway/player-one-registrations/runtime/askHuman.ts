@@ -23,15 +23,24 @@
 
 import { randomUUID } from "node:crypto";
 import { claimConversationForRun } from "../../../channels/flow-conversation-locks.js";
+import {
+  askOperator as askOperatorRegistry,
+  notifyOperator as notifyOperatorRegistry,
+  registerOperatorSourceCallback,
+  type OperatorRequest,
+  type OperatorRequestSource,
+} from "../../../channels/operator/registry.js";
 import { sendRuntimeChannelMessage } from "../../../channels/runtime-channel-send.js";
-import { DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
-import { createAsk } from "../../../flowdown/runtime/pending-asks.js";
+import { completeAskWithReply } from "../../../flowdown/runtime/ask-reply.js";
+import { DEFAULT_CONTACTS_WORKSPACE_ID, getPrimaryContact, MAIN_LIST_ID } from "../../../flowdown/runtime/contacts.js";
+import { createAsk, getAskByCorrelationId } from "../../../flowdown/runtime/pending-asks.js";
 import type { AskHumanTarget } from "../../../flowdown/runtime/types.js";
 import { appendRuntimeEvent, getRun } from "../../../flowdown/store/runs.js";
 import {
   formatTextWithUrgentReason,
   normalizeNotificationLevel,
   validateUrgentReason,
+  WEB_UI_NOTIFICATION_CHANNEL_ID,
   type NotificationLevel,
 } from "../../../notifications/index.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
@@ -43,7 +52,59 @@ import { resolveAskTarget } from "./targetResolver.js";
 const DEFAULT_IDLE_MS = 5 * 60_000;
 const DEFAULT_HARD_MS = 24 * 3600_000;
 
+async function handleFlowOperatorAnswer(
+  source: OperatorRequestSource,
+  request: OperatorRequest,
+): Promise<{ handled: boolean; error?: string }> {
+  if (source.kind !== "flow") {
+    return { handled: false };
+  }
+  const ask = getAskByCorrelationId(source.dispatchId);
+  if (!ask || ask.status !== "open") {
+    return { handled: false };
+  }
+  const via = request.answeredVia ?? WEB_UI_NOTIFICATION_CHANNEL_ID;
+  await completeAskWithReply(
+    ask,
+    request.answer ?? "",
+    {
+      via,
+      requestId: request.id,
+      ...(request.answeredFrom ? { from: request.answeredFrom } : {}),
+    },
+    `operator:${via}`,
+  );
+  return { handled: true };
+}
+
+function ensureFlowOperatorCallbackRegistered(): void {
+  registerOperatorSourceCallback("flow", handleFlowOperatorAnswer);
+}
+
+/**
+ * True when a flow target addresses the primary operator — either explicitly
+ * (`kind: "operator"`) or by their primary operator contact card (`kind: "contact"`).
+ * Only the operator has an inbox floor (D5); non-operator contacts without a
+ * reachable channel still surface `no_destination` / `notify_no_destination`.
+ */
+function isPrimaryOperatorTarget(target: AskHumanTarget): boolean {
+  if (target.kind === "operator") {
+    return true;
+  }
+  if (target.kind === "contact") {
+    const id = target.id?.trim();
+    if (!id) {
+      return false;
+    }
+    const primary = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+    return Boolean(primary && (primary.id === id || primary.handle === id));
+  }
+  return false;
+}
+
 export function registerAskHumanVerbs(api: PlayerOnePluginApi): void {
+  ensureFlowOperatorCallbackRegistered();
+
   registerRuntimeMethod(api, "flow.runtime.askHuman", async (params) => {
     return askHuman(api, params);
   });
@@ -235,6 +296,64 @@ async function askHuman(
     if (smoke) {
       resolvedPattern = "channel_send";
       dest = { channel: "email", address: "smoke@acceptance.local" };
+    } else if (isPrimaryOperatorTarget(target)) {
+      // D5 inbox floor: when the operator's active mode lists only self-registered
+      // channels (in-app/push) or nothing (e.g. Sleep/Home Normal+Low, Work Low,
+      // or Current without a named external channel), record the question in the
+      // operator inbox and route per the active mode instead of failing with
+      // `no_destination`. Answering in the inbox completes the pending flow ask
+      // via the registered `"flow"` source callback.
+      ensureFlowOperatorCallbackRegistered();
+      const plainQuestion = renderQuestionMessage({ goal, schema });
+      let operatorRequestId: string;
+      try {
+        const posted = await askOperatorRegistry({
+          question: plainQuestion,
+          source: {
+            kind: "flow",
+            runId: ownerRunId,
+            dispatchId: correlationId,
+            stepName: ownerStep ?? "ask_human",
+          },
+          urgency,
+          ...(urgentReason ? { reason: urgentReason } : {}),
+          timeoutMs: hardTimeoutMs,
+        });
+        operatorRequestId = posted.requestId;
+      } catch (err) {
+        return {
+          error: "send_failed",
+          message: `Failed to post operator inbox question: ${(err as Error).message}`,
+        };
+      }
+      // Inbox-floor asks share the inbox question's full `hardTimeoutMs` lifetime
+      // with no 5-minute idle timer (P3-9), so an overnight answer under Sleep
+      // still completes the flow instead of being dropped after 5 minutes.
+      const ask = createAsk({
+        correlationId,
+        kind: "human",
+        ownerRunId,
+        ownerStep,
+        mediatorSessionKey: null,
+        target: {
+          original: target,
+          resolved: {
+            channel: WEB_UI_NOTIFICATION_CHANNEL_ID,
+            address: WEB_UI_NOTIFICATION_CHANNEL_ID,
+          },
+          pattern: "channel_send",
+        },
+        goal,
+        schema,
+        idleTimeoutMs: 0,
+        hardTimeoutMs,
+        metadata: { ...askMetadata, operatorRequestId },
+      });
+      api.logger?.info?.(
+        `[runtime ask_human] posted operator inbox question requestId=${operatorRequestId} correlationId=${correlationId}`,
+      );
+      void greeting;
+      return { correlationId: ask.correlationId };
     } else {
       return {
         error: "no_destination",
@@ -459,6 +578,42 @@ async function notifyHuman(
   // also not pushable.
   const dest = resolution.pattern === "A" ? resolution.resolved : resolution.resolved;
   if (!dest || dest.channel === "session") {
+    if (isPrimaryOperatorTarget(target)) {
+      // D5 inbox floor: an operator notice never fails with `notify_no_destination`
+      // when the active mode lists only in-app/push or nothing (Sleep, Home,
+      // Travelling, Work Low, or Current without a named external channel).
+      // Record in the operator inbox and route per the active mode.
+      const runId = typeof params.runId === "string" && params.runId.trim() ? params.runId.trim() : "flow";
+      const stepName =
+        typeof params.ownerStep === "string" && params.ownerStep.trim() ? params.ownerStep.trim() : "notify_human";
+      const dispatchId =
+        typeof params.idempotencyKey === "string" && params.idempotencyKey.trim()
+          ? params.idempotencyKey.trim()
+          : `notify_${randomUUID().replace(/-/g, "")}`;
+      try {
+        const posted = await notifyOperatorRegistry({
+          message,
+          source: { kind: "flow", runId, dispatchId, stepName },
+          urgency,
+          ...(urgentReason ? { reason: urgentReason } : {}),
+        });
+        const delivered = posted.notifiedChannels.map((channel) => ({ channel, ok: true }));
+        if (!delivered.some((entry) => entry.channel === WEB_UI_NOTIFICATION_CHANNEL_ID)) {
+          delivered.unshift({ channel: WEB_UI_NOTIFICATION_CHANNEL_ID, ok: true });
+        }
+        return { delivered };
+      } catch (err) {
+        return {
+          delivered: [
+            {
+              channel: WEB_UI_NOTIFICATION_CHANNEL_ID,
+              ok: false,
+              error: (err as Error).message,
+            },
+          ],
+        };
+      }
+    }
     return {
       error: "notify_no_destination",
       message:

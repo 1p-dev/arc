@@ -37,6 +37,17 @@ export type OperatorChannelConfigDocument = {
   routing?: Record<string, string[]>;
 };
 
+export type UnverifiedOperatorChannelRow = {
+  readonly id: string;
+  readonly channel: string;
+  readonly address: string;
+  readonly account: string | null;
+  readonly label: string | null;
+  readonly verified: boolean;
+  readonly verifiedBy: string | null;
+  readonly carriesRouting: boolean;
+};
+
 export type OperatorChannelConfigPaths = {
   canonical: string;
   legacy: string;
@@ -854,4 +865,97 @@ export async function writeOperatorChannelConfig(
   if (channelsChanged || currentModeUpdated) {
     emitContactsChanged([contactId]);
   }
+}
+
+/**
+ * List primary operator card channel rows that are NOT operator-vouched
+ * (`!(verified && verifiedBy === "operator")`). Under the notification router's
+ * trust boundary, alerts to the operator never go to these rows until the
+ * operator verifies them.
+ *
+ * Used at startup (`setup.ts`) and on the Alerts page (`operator.getConfig`) so
+ * day-one exclusions are always visible and never silent.
+ */
+export function listUnverifiedOperatorChannelRows(): UnverifiedOperatorChannelRow[] {
+  const card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  if (!card) {
+    return [];
+  }
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT id, channel, account, address, label, urgencies, verified, verifiedBy
+       FROM contact_channels
+       WHERE contactId = ?
+       ORDER BY position ASC, priority DESC, createdAt ASC`,
+    )
+    .all(card.id) as Array<{
+    id: string;
+    channel: string;
+    account: string | null;
+    address: string;
+    label: string | null;
+    urgencies: string | null;
+    verified: number;
+    verifiedBy: string | null;
+  }>;
+
+  const routedChannels = new Set<string>();
+  const routingRow = db.prepare("SELECT routing FROM operator_channel_routing WHERE contactId = ?").get(card.id) as
+    | { routing?: string | null }
+    | undefined;
+  if (typeof routingRow?.routing === "string" && routingRow.routing.trim()) {
+    try {
+      const parsed = JSON.parse(routingRow.routing) as Record<string, unknown>;
+      for (const value of Object.values(parsed)) {
+        if (Array.isArray(value)) {
+          for (const ch of value) {
+            if (typeof ch === "string" && ch.trim()) {
+              routedChannels.add(normalizeNotificationChannelId(ch));
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed routing JSON here; readOperatorChannelConfig surfaces it separately.
+    }
+  }
+
+  const unverified: UnverifiedOperatorChannelRow[] = [];
+  for (const row of rows) {
+    const channelId = normalizeNotificationChannelId(row.channel);
+    if (
+      !channelId ||
+      channelId === AGENT_CARD_CHANNEL ||
+      SELF_REGISTERED_LEGACY_CHANNELS.has(channelId) ||
+      row.address === SELF_REGISTERED_CHANNEL_ADDRESS
+    ) {
+      continue;
+    }
+    const verified = Number(row.verified) === 1;
+    const verifiedBy = row.verifiedBy ?? null;
+    if (verified && verifiedBy === OPERATOR_VERIFIER) {
+      continue;
+    }
+    let hasLegacyUrgencies = false;
+    if (typeof row.urgencies === "string" && row.urgencies.trim()) {
+      try {
+        const parsed = JSON.parse(row.urgencies) as unknown;
+        hasLegacyUrgencies = Array.isArray(parsed) && parsed.length > 0;
+      } catch {
+        hasLegacyUrgencies = false;
+      }
+    }
+    unverified.push({
+      id: String(row.id),
+      channel: channelId,
+      address: String(row.address),
+      account: row.account ?? null,
+      label: typeof row.label === "string" && row.label.trim() ? row.label.trim() : null,
+      verified,
+      verifiedBy,
+      carriesRouting: hasLegacyUrgencies || routedChannels.has(channelId),
+    });
+  }
+  return unverified;
 }

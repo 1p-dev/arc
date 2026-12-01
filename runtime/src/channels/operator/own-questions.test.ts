@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onArcChanged, type ArcChangedPayload } from "../../arc-live/events.js";
+import { addChannel } from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
+import {
+  clearNotificationChannelsForTests,
+  createContactMode,
+  createWebUiNotificationChannel,
+  registerNotificationChannel,
+  switchContactMode,
+} from "../../notifications/index.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -51,15 +60,63 @@ let edits: Array<Parameters<NonNullable<OperatorChatBridge["editMessage"]>>[0]> 
 let turns: Array<Parameters<OperatorChatBridge["deliverTurn"]>[0]> = [];
 let sends: Array<{ channel: string; text: string }> = [];
 
+let workModeId = "";
+let currentModeId = "";
+
+function setMode(which: "work-test" | "current-test"): void {
+  switchContactMode({ modeId: which === "work-test" ? workModeId : currentModeId });
+}
+
+function seedOperatorModes(active: "work-test" | "current-test" = "work-test"): void {
+  const card = ensureOperatorCard();
+  addChannel({
+    contactId: card.id,
+    channel: "telegram",
+    address: "c-1",
+    verified: true,
+    verifiedBy: "operator",
+  });
+  addChannel({
+    contactId: card.id,
+    channel: "slack",
+    address: "U1",
+    verified: true,
+    verifiedBy: "operator",
+  });
+  workModeId = createContactMode({
+    contactId: card.id,
+    name: "Work Test",
+    routing: {
+      urgent: { channels: ["telegram", "slack"], strategy: "all-at-once" },
+      normal: { channels: ["in-app", "telegram"], strategy: "one-after-another", stepWaitMs: 10 * 60_000 },
+      low: { channels: ["in-app"], strategy: "all-at-once" },
+    },
+  }).mode.id;
+  currentModeId = createContactMode({
+    contactId: card.id,
+    name: "Current Test",
+    routing: {
+      urgent: { channels: ["telegram", "slack"], strategy: "all-at-once" },
+      normal: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      low: { channels: ["in-app"], strategy: "all-at-once" },
+    },
+  }).mode.id;
+  setMode(active);
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(START);
   setOrchestrationDbPathForTests(":memory:");
   clearOperatorChannelAdapters();
-  setOperatorConfigReader(() => ({
-    channels: { telegram: [{ chat_id: "c-1" }], slack: [{ user_id: "U1" }] },
-    routing: { normal: ["telegram"], critical: ["telegram", "slack"] },
-  }));
+  clearNotificationChannelsForTests();
+  registerNotificationChannel(
+    createWebUiNotificationChannel({
+      hasConnectedBrowser: () => true,
+      emitAlert: () => undefined,
+    }),
+  );
+  seedOperatorModes("work-test");
   sends = [];
   setOperatorOutboundSender(async ({ channel, text }) => {
     sends.push({ channel, text });
@@ -92,6 +149,7 @@ afterEach(() => {
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
 });
 
 const questionChanges = () => heard.filter((change) => change.what === "session" && change.reason === "question");
@@ -130,8 +188,14 @@ describe("a chat asks a question", () => {
     });
   });
 
-  it("normal: also to the channels set for ordinary questions", async () => {
+  it("normal in all-at-once mode: goes straight to configured channels, and legacy quiet aliases normal", async () => {
+    setMode("current-test");
     await ask();
+    expect(sends.map((entry) => entry.channel)).toEqual(["telegram"]);
+
+    sends = [];
+    const aliased = await ask({ urgency: "quiet" });
+    expect(aliased).toMatchObject({ ok: true, urgency: "normal" });
     expect(sends.map((entry) => entry.channel)).toEqual(["telegram"]);
   });
 
@@ -476,11 +540,12 @@ describe("a chat changes a question before it reaches a channel", () => {
     });
   });
 
-  it("refuses once a copy has reached a channel, a quiet question that was pushed or a normal one sent at once", async () => {
-    const quiet = await askQuiet();
-    await pushNow(quiet);
+  it("refuses once a copy has reached a channel, whether escalated or sent at once under an all-at-once mode", async () => {
+    const escalated = await askQuiet();
+    await pushNow(escalated);
+    setMode("current-test");
     const normal = await ask();
-    for (const requestId of [quiet, (normal as { requestId: string }).requestId]) {
+    for (const requestId of [escalated, (normal as { requestId: string }).requestId]) {
       expect(updateOwnQuestion({ requestId, sessionKey: CHAT, question: "Changed?" })).toEqual({
         ok: false,
         error: "already_sent_to_channels",
@@ -596,7 +661,8 @@ describe("a chat moves a quiet question's reminder, and cannot switch it off", (
     expect(sends.map((entry) => entry.channel)).toEqual(["telegram"]);
   });
 
-  it("has nothing to move for a question that was not quiet, or one already pushed", async () => {
+  it("has nothing to move for a question in an all-at-once mode, or one already pushed", async () => {
+    setMode("current-test");
     const normal = await ask();
     expect(
       moveOwnReminder({ requestId: (normal as { requestId: string }).requestId, sessionKey: CHAT, delayMs: 120_000 }),
@@ -604,6 +670,7 @@ describe("a chat moves a quiet question's reminder, and cannot switch it off", (
       ok: false,
       error: "no_reminder_waiting",
     });
+    setMode("work-test");
     const quiet = await askQuiet();
     await pushNow(quiet);
     expect(moveOwnReminder({ requestId: quiet, sessionKey: CHAT, delayMs: 120_000 })).toEqual({

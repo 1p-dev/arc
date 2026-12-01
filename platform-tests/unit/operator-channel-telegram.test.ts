@@ -14,7 +14,9 @@ import {
   setOperatorOutboundSender,
   type OperatorConfig,
 } from "../../runtime/src/channels/operator/registry.js";
-import { createTelegramAdapter } from "../../runtime/src/channels/operator/adapters/telegram.js";
+import { createConversationReplyAdapter } from "../../runtime/src/channels/operator/adapters/conversation.js";
+
+const createTelegramAdapter = () => createConversationReplyAdapter({ channel: "telegram" });
 
 let tmpDb: string;
 let nextMessageId: number;
@@ -53,7 +55,7 @@ afterEach(() => {
 
 describe("Telegram operator reply matcher", () => {
   it("does not create or expose conversation ownership", () => {
-    const adapter = createTelegramAdapter({ pluginId: "legacy-compatible" });
+    const adapter = createTelegramAdapter();
     expect(adapter.onOutbound).toBeUndefined();
     expect(adapter.onCancel).toBeUndefined();
   });

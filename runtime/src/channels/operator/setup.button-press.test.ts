@@ -19,7 +19,8 @@ vi.mock("../../flowdown/runtime/provider-events.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
 }));
 
-vi.mock("./store.js", () => ({
+vi.mock("./store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./store.js")>()),
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: vi.fn(),
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),

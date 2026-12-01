@@ -22,7 +22,10 @@ vi.mock("../../plugins/interactive.js", () => ({
 }));
 vi.mock("../../flowdown/runtime/provider-events.js", () => ({ emitProviderEvent }));
 vi.mock("../flow-conversation-locks.js", () => ({ isConversationLocked: () => null }));
-vi.mock("./store.js", () => ({ readOperatorChannelConfig: () => ({}) }));
+vi.mock("./store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./store.js")>()),
+  readOperatorChannelConfig: () => ({}),
+}));
 vi.mock("./registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./registry.js")>();
   return {
