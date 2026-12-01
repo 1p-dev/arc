@@ -50,7 +50,11 @@ export type PushSendOutcome =
       gone: boolean;
     };
 
-/** What a send needs of a token's row: a phone's own registration, or a Live Activity's. */
+/**
+ * What a send needs of a token's row: a phone's own registration, or a Live
+ * Activity's. `platformDeviceId` rides along so a relayed send names the
+ * phone's platform device and the relay can refuse one the platform ended.
+ */
 export type PushSendTarget = Pick<
   PushRegistration,
   "deviceId" | "token" | "kind" | "appId" | "updatedAtMs" | "platformDeviceId"

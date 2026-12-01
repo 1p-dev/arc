@@ -78,11 +78,11 @@ export const MAX_PLATFORM_DEVICE_ID_CHARS = 128;
 const REF_KEY_BYTES = 32;
 const REF_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-function newRefKey(): string {
+export function newRefKey(): string {
   return randomBytes(REF_KEY_BYTES).toString("base64url");
 }
 
-function storedRefKey(entry: unknown): string | undefined {
+export function storedRefKey(entry: unknown): string | undefined {
   const value = entry && typeof entry === "object" ? (entry as { refKey?: unknown }).refKey : undefined;
   return typeof value === "string" && REF_KEY_PATTERN.test(value) ? value : undefined;
 }
@@ -103,6 +103,55 @@ export function peekPushRegistrationCount(baseDir?: string): number | undefined 
   return knownCounts.get(resolvePushRegistrationsPath(baseDir));
 }
 
+/**
+ * Who a run's status could reach, as the file stood when this process last
+ * read or wrote it: the Android phones (FCM tokens), the iPhones' push-to-start
+ * tokens, and the chats an activity token is held for. `run-push.ts` reads it
+ * on every run event without touching the disk, so an instance with no phone
+ * for a chat does no work for that chat's runs. Kept beside `knownCounts`, by
+ * the same reads and writes.
+ */
+export type RunPushTargets = {
+  fcm: number;
+  /** Every Live Activity token: the push-to-start ones and the activities' own. */
+  liveActivities: number;
+  pushToStart: number;
+  /** The chats (session keys) with an activity token. */
+  chats: ReadonlySet<string>;
+};
+
+const knownRunTargets = resolveGlobalMap<string, RunPushTargets>(Symbol.for("player-one.push.run-targets"));
+
+/** The run status's possible receivers as last read or written, or undefined before this process has looked. */
+export function peekRunPushTargets(baseDir?: string): RunPushTargets | undefined {
+  return knownRunTargets.get(resolvePushRegistrationsPath(baseDir));
+}
+
+/** How many Live Activity tokens the file held when last read or written, or undefined before this process has looked. */
+export function peekLiveActivityCount(baseDir?: string): number | undefined {
+  return peekRunPushTargets(baseDir)?.liveActivities;
+}
+
+function noteCounts(filePath: string, store: PushStoreState): void {
+  knownCounts.set(filePath, store.registrations.length);
+  let pushToStart = 0;
+  const chats = new Set<string>();
+  for (const row of store.liveActivities) {
+    const chatId = row && typeof row === "object" ? (row as { chatId?: unknown }).chatId : undefined;
+    if (typeof chatId === "string" && chatId) {
+      chats.add(chatId);
+    } else {
+      pushToStart += 1;
+    }
+  }
+  knownRunTargets.set(filePath, {
+    fcm: store.registrations.filter((row) => row.kind === "fcm").length,
+    liveActivities: store.liveActivities.length,
+    pushToStart,
+    chats,
+  });
+}
+
 export function resolvePushRegistrationsPath(baseDir?: string): string {
   return path.join(resolvePairingPaths(baseDir, "devices").dir, "push-registrations.json");
 }
@@ -116,7 +165,7 @@ function optionalText(value: unknown, maxChars: number): string | undefined {
 }
 
 /** A platform device id as the relay takes it: printable, no spaces, at most 128 characters; anything else is none. */
-function platformDeviceIdOf(value: unknown): string | undefined {
+export function platformDeviceIdOf(value: unknown): string | undefined {
   const trimmed = typeof value === "string" ? value.trim() : "";
   return trimmed.length > 0 && trimmed.length <= MAX_PLATFORM_DEVICE_ID_CHARS && /^[\x21-\x7e]+$/.test(trimmed)
     ? trimmed
@@ -169,7 +218,7 @@ export async function loadPushStore(baseDir?: string): Promise<PushStoreState> {
   if (registrations.length > 0 && !stored.every((entry) => storedRefKey(entry) !== undefined)) {
     await persistPushStore({ registrations, liveActivities }, baseDir);
   }
-  knownCounts.set(filePath, registrations.length);
+  noteCounts(filePath, { registrations, liveActivities });
   return { registrations, liveActivities };
 }
 
@@ -186,7 +235,7 @@ export async function persistPushStore(store: PushStoreState, baseDir?: string):
     ensureDirMode: 0o700,
     trailingNewline: true,
   });
-  knownCounts.set(filePath, store.registrations.length);
+  noteCounts(filePath, store);
 }
 
 /** The one lock over the file, for this module and `push-live-activities.ts`. */
@@ -211,6 +260,24 @@ function keepActivities(
     const tokenGone = gone.token !== undefined && record.token === gone.token;
     return !(tokenGone && (gone.ofDevice === undefined || gone.ofDevice === deviceId));
   });
+}
+
+/**
+ * The `refKey` a Live Activity row of this device, kind and app already holds:
+ * a phone that registered an activity before its own token gets the same key,
+ * so one phone matches every `chatRef` it is sent with one key.
+ */
+function activityRefKey(rows: unknown[], deviceId: string, kind: PushKind, appId: PushAppId): string | undefined {
+  for (const row of rows) {
+    const record = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+    if (record.deviceId === deviceId && record.kind === kind && record.appId === appId) {
+      const key = storedRefKey(record);
+      if (key) {
+        return key;
+      }
+    }
+  }
+  return undefined;
 }
 
 async function loadState(baseDir?: string): Promise<PushRegistration[]> {
@@ -262,7 +329,10 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
       ...(deviceName ? { deviceName } : {}),
       ...(locale ? { locale } : {}),
       preview: params.preview === true,
-      refKey: all.find(sameSlot)?.refKey ?? newRefKey(),
+      refKey:
+        all.find(sameSlot)?.refKey ??
+        activityRefKey(store.liveActivities, deviceId, params.kind, params.appId) ??
+        newRefKey(),
       ...(platformDeviceId ? { platformDeviceId } : {}),
       createdAtMs: previous?.createdAtMs ?? now,
       updatedAtMs: now,

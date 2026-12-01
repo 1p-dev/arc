@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -11,6 +11,8 @@ import {
 } from "./push-live-activities.js";
 import {
   listPushRegistrations,
+  peekLiveActivityCount,
+  peekRunPushTargets,
   prunePushToken,
   registerPushToken,
   resolvePushRegistrationsPath,
@@ -100,6 +102,85 @@ describe("the Live Activity tokens", () => {
     );
     const rows = await listLiveActivityRegistrations({ now: T0, baseDir });
     expect(rows.map((row) => row.chatId)).toEqual(["agent:main:aa:2"]);
+  });
+
+  it("shares the phone's own refKey and platform device, so its pushes name the chat by the same chatRef", async () => {
+    const phone = await registerPushToken({
+      deviceId: "sams-phone",
+      userId: "sam",
+      token: "ab".repeat(32),
+      kind: "apns",
+      appId: "playerone.sidekick",
+      platformDeviceId: "dev_7Hq2",
+      baseDir,
+    });
+    const start = await activity(undefined, 1);
+    const run = await activity("agent:main:aa:1", 2);
+    expect(start.refKey).toBe(phone.refKey);
+    expect(run.refKey).toBe(phone.refKey);
+    expect(run.platformDeviceId).toBe("dev_7Hq2");
+    // A platform device the registration names wins over the phone's.
+    const named = await registerLiveActivityToken({
+      deviceId: "sams-phone",
+      userId: "sam",
+      token: token(3),
+      kind: "apns",
+      appId: "playerone.sidekick",
+      chatId: "agent:main:aa:3",
+      platformDeviceId: "dev_other",
+      now: T0,
+      baseDir,
+    });
+    expect(named.platformDeviceId).toBe("dev_other");
+    // Another device's phone key is not shared.
+    const alex = await activity("agent:main:aa:1", 4, T0, "alexs-phone");
+    expect(alex.refKey).not.toBe(phone.refKey);
+    expect(alex.refKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(alex.platformDeviceId).toBeUndefined();
+  });
+
+  it("an activity registered before the phone's own token hands the phone its key", async () => {
+    const run = await activity("agent:main:aa:1", 1);
+    const phone = await registerPushToken({
+      deviceId: "sams-phone",
+      userId: "sam",
+      token: "ab".repeat(32),
+      kind: "apns",
+      appId: "playerone.sidekick",
+      baseDir,
+    });
+    expect(phone.refKey).toBe(run.refKey);
+  });
+
+  it("a row stored without a key is not used: no push to it could name its chat", async () => {
+    await activity("agent:main:aa:1", 1);
+    const path = resolvePushRegistrationsPath(baseDir);
+    const file = JSON.parse(await readFile(path, "utf8"));
+    delete file.liveActivities[0].refKey;
+    await writeFile(path, JSON.stringify(file));
+    expect(await listLiveActivityRegistrations({ now: T0, baseDir })).toEqual([]);
+  });
+
+  it("keeps the cached summary of who a run could reach true on every write", async () => {
+    await registerPushToken({
+      deviceId: "pixel",
+      userId: "sam",
+      token: "fcm-token-1",
+      kind: "fcm",
+      appId: "playerone.sidekick",
+      baseDir,
+    });
+    await activity(undefined, 1);
+    await activity("agent:main:aa:1", 2);
+    expect(peekRunPushTargets(baseDir)).toEqual({
+      fcm: 1,
+      liveActivities: 2,
+      pushToStart: 1,
+      chats: new Set(["agent:main:aa:1"]),
+    });
+    expect(peekLiveActivityCount(baseDir)).toBe(2);
+    await removeLiveActivityTokens({ match: () => true, now: T0, baseDir });
+    expect(peekRunPushTargets(baseDir)).toMatchObject({ liveActivities: 0, pushToStart: 0, chats: new Set() });
   });
 
   it("refuses a blank device", async () => {

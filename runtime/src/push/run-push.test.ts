@@ -1,18 +1,33 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LiveActivityRegistration } from "../infra/push-live-activities.js";
-import type { PushRegistration } from "../infra/push-registrations.js";
-import type { BuiltPushMessage } from "./notification.js";
+import type { PushRegistration, RunPushTargets } from "../infra/push-registrations.js";
+import { type BuiltPushMessage, pushChatRef } from "./notification.js";
 import { createPushOutbox } from "./outbox.js";
-import type { PushProviders, PushSendOutcome, PushSendTarget } from "./providers.js";
+import type { PushProviders, PushSendOutcome, PushSendTarget, PushTransport } from "./providers.js";
+import type { ChatViewer } from "./reply-decision.js";
 import {
   createRunPushService,
+  RUN_PUSH_MAX_STEPS_PER_RUN,
   RUN_PUSH_MIN_INTERVAL_MS,
+  RUN_PUSH_RATE_LIMITED_PAUSE_MS,
+  RUN_PUSH_SENDS_PER_MINUTE,
   RUN_PUSH_START_AFTER_MS,
   type RunPushChatFacts,
 } from "./run-push.js";
 
 const CHAT = "agent:main:webchat:6f0c2d5e";
 const T0 = 1_700_000_000_000;
+/** Made-up 32-byte keys, base64url, as `push.register` answers them. */
+const REF_KEY = Buffer.alloc(32, 1).toString("base64url");
+const PERSONS_CHAT: RunPushChatFacts = {
+  chatKind: "chat",
+  agentName: "Ready",
+  onChannel: false,
+  startedElsewhere: false,
+  voiceCallLive: false,
+  harness: false,
+  title: "Trip to Lisbon",
+};
 
 function activity(deviceId: string, overrides: Partial<LiveActivityRegistration> = {}): LiveActivityRegistration {
   return {
@@ -23,6 +38,7 @@ function activity(deviceId: string, overrides: Partial<LiveActivityRegistration>
     appId: "playerone.sidekick",
     chatId: CHAT,
     preview: false,
+    refKey: REF_KEY,
     createdAtMs: T0,
     updatedAtMs: T0,
     ...overrides,
@@ -37,6 +53,7 @@ function android(deviceId: string, overrides: Partial<PushRegistration> = {}): P
     kind: "fcm",
     appId: "playerone.sidekick",
     preview: false,
+    refKey: REF_KEY,
     createdAtMs: T0,
     updatedAtMs: T0,
     ...overrides,
@@ -52,11 +69,21 @@ function world() {
     nowMs: T0,
     activities: [] as LiveActivityRegistration[],
     registrations: [] as PushRegistration[],
-    chat: { chatKind: "chat", agentName: "Ready", onChannel: false, title: "Trip to Lisbon" } as RunPushChatFacts,
+    chat: { ...PERSONS_CHAT } as RunPushChatFacts,
     connected: new Set<string>(),
+    viewers: [] as ChatViewer[],
     allowPreviews: false,
+    transport: "direct" as PushTransport,
     answer: (async () => ({ ok: true, transport: "direct" })) as (sent: Sent) => Promise<PushSendOutcome>,
   };
+  const calls = { chatFacts: 0, listLiveActivities: 0, listRegistrations: 0, timers: 0 };
+  /** The registration file's cached summary, as `peekRunPushTargets` keeps it. */
+  const targets = (): RunPushTargets => ({
+    fcm: state.registrations.filter((row) => row.kind === "fcm").length,
+    liveActivities: state.activities.length,
+    pushToStart: state.activities.filter((row) => row.chatId === undefined).length,
+    chats: new Set(state.activities.flatMap((row) => (row.chatId ? [row.chatId] : []))),
+  });
   const sent: Sent[] = [];
   const timers = new Map<number, { at: number; fn: () => void }>();
   let nextTimer = 1;
@@ -64,7 +91,7 @@ function world() {
     resolve: async () => ({
       ok: true,
       value: {
-        transport: "direct",
+        transport: state.transport,
         send: async (target, message) => {
           sent.push({ target, message });
           return await state.answer({ target, message });
@@ -76,25 +103,37 @@ function world() {
   const warn = vi.fn();
   const outbox = createPushOutbox({ log: { warn }, gateKey: `run-push-test-${worldCount}`, timeoutMs: 15_000 });
   const service = createRunPushService({
-    listLiveActivities: async () => state.activities,
+    targets,
+    listLiveActivities: async () => {
+      calls.listLiveActivities += 1;
+      return state.activities;
+    },
     removeLiveActivities: async (match) => {
       const before = state.activities.length;
       state.activities = state.activities.filter((row) => !match(row));
       return before - state.activities.length;
     },
-    listRegistrations: async () => state.registrations,
+    listRegistrations: async () => {
+      calls.listRegistrations += 1;
+      return state.registrations;
+    },
     pruneToken: async ({ token }) => {
       state.registrations = state.registrations.filter((row) => row.token !== token);
       return true;
     },
     providers,
     outbox,
-    chatFacts: () => state.chat,
+    chatFacts: () => {
+      calls.chatFacts += 1;
+      return state.chat;
+    },
+    chatViewers: () => state.viewers,
     connectedDevices: () => state.connected,
     instanceOrigin: () => "https://arc.example.com",
     allowPreviews: () => state.allowPreviews,
     now: () => state.nowMs,
     setTimer: (fn, ms) => {
+      calls.timers += 1;
       const id = nextTimer++;
       timers.set(id, { at: state.nowMs + ms, fn });
       return id;
@@ -133,7 +172,7 @@ function world() {
   const text = (value: string) => service.progress({ type: "text", chatId: CHAT, runId: "run-1", text: value });
   const end = (outcome: "done" | "stopped" | "failed" = "done") =>
     service.progress({ type: "end", chatId: CHAT, runId: "run-1", outcome });
-  return { state, sent, service, advance, settle, aps, data, start, tool, text, end, warn };
+  return { state, sent, service, advance, settle, aps, data, start, tool, text, end, warn, calls };
 }
 
 describe("when a run's status is pushed", () => {
@@ -205,10 +244,11 @@ describe("when a run's status is pushed", () => {
     expect(starts.map((entry) => entry.target.token)).toEqual(["sam-start"]);
     expect(w.aps(starts[0]).attributes).toEqual({
       accountId: "acct-sam",
-      chatId: CHAT,
+      chatRef: pushChatRef(REF_KEY, CHAT),
       agentName: "Ready",
       title: "",
     });
+    expect(JSON.stringify(w.sent.map((entry) => entry.message))).not.toContain(CHAT);
   });
 
   it("a connected iPhone's own activity is left to the app until the end", async () => {
@@ -258,10 +298,13 @@ describe("when a run's status is pushed", () => {
     expect(w.sent.map((entry) => w.data(entry).event)).toEqual(["start", "end"]);
   });
 
-  it("a helper's or a channel's run moves an activity the app made, but starts none and tells no Android phone", async () => {
+  it("a helper's, a channel's, a shared room's, a harness's or a voice call's run moves an activity the app made, but starts none and tells no Android phone", async () => {
     for (const chat of [
-      { chatKind: "helper", agentName: "Ready", onChannel: false },
-      { chatKind: "chat", agentName: "Ready", onChannel: true },
+      { ...PERSONS_CHAT, chatKind: "helper" },
+      { ...PERSONS_CHAT, onChannel: true },
+      { ...PERSONS_CHAT, startedElsewhere: true },
+      { ...PERSONS_CHAT, harness: true },
+      { ...PERSONS_CHAT, voiceCallLive: true },
     ] as RunPushChatFacts[]) {
       const w = world();
       w.state.chat = chat;
@@ -337,5 +380,243 @@ describe("when a run's status is pushed", () => {
     });
     expect(() => broken.progress({ type: "start", chatId: CHAT, runId: "r" })).not.toThrow();
     expect(w.warn).toHaveBeenCalledWith("run status push failed", expect.objectContaining({ evt: "push-run-failed" }));
+  });
+});
+
+describe("no phone, no work", () => {
+  it("with no phone registered, a run is not tracked, timed or read", async () => {
+    const w = world();
+    w.start();
+    w.tool("exec");
+    w.text("[*] Reading\nmore");
+    await w.advance(RUN_PUSH_START_AFTER_MS + RUN_PUSH_MIN_INTERVAL_MS * 3);
+    w.end();
+    await w.settle();
+    expect(w.sent).toEqual([]);
+    expect(w.calls).toEqual({ chatFacts: 0, listLiveActivities: 0, listRegistrations: 0, timers: 0 });
+  });
+
+  it("an activity token for another chat alone does no work for this one", async () => {
+    const w = world();
+    w.state.activities = [activity("sams-iphone", { chatId: "agent:main:other" })];
+    w.start();
+    w.tool("exec");
+    await w.advance(RUN_PUSH_START_AFTER_MS * 3);
+    w.end();
+    await w.settle();
+    expect(w.sent).toEqual([]);
+    expect(w.calls).toEqual({ chatFacts: 0, listLiveActivities: 0, listRegistrations: 0, timers: 0 });
+  });
+
+  it("a chat no start may come from is asked about once a run, not once a delta", async () => {
+    const w = world();
+    w.state.chat = { ...PERSONS_CHAT, harness: true };
+    w.state.registrations = [android("sams-pixel")];
+    w.start();
+    for (let index = 0; index < 20; index += 1) {
+      w.text(`line ${index}\n`);
+    }
+    await w.advance(RUN_PUSH_START_AFTER_MS * 2);
+    w.end();
+    await w.settle();
+    expect(w.sent).toEqual([]);
+    expect(w.calls.chatFacts).toBe(1);
+    expect(w.calls.timers).toBe(0);
+  });
+
+  it("an activity the app registers mid-run is followed from its next event, and hears the end", async () => {
+    const w = world();
+    w.start();
+    w.tool("exec");
+    w.state.activities = [activity("sams-iphone")];
+    w.tool("read");
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    w.end();
+    await w.settle();
+    expect(
+      w.sent.map((entry) => [w.aps(entry).event, (w.aps(entry)["content-state"] as { label: string }).label]),
+    ).toEqual([
+      ["update", "Reading file"],
+      ["end", "Done"],
+    ]);
+  });
+});
+
+describe("who a start is for", () => {
+  it("no push-to-start and no Android start for a person already reading the chat elsewhere", async () => {
+    const w = world();
+    w.state.activities = [activity("sams-iphone", { chatId: undefined, token: "sam-start" })];
+    w.state.registrations = [android("sams-pixel")];
+    w.state.viewers = [{ deviceId: "sams-laptop", userId: "sam" }];
+    w.start();
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    w.end();
+    await w.settle();
+    expect(w.sent).toEqual([]);
+  });
+
+  it("another person reading does not hold back this person's start", async () => {
+    const w = world();
+    w.state.registrations = [android("sams-pixel")];
+    w.state.viewers = [{ deviceId: "alexs-laptop", userId: "alex" }];
+    w.start();
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    expect(w.sent.map((entry) => w.data(entry).event)).toEqual(["start"]);
+  });
+});
+
+describe("how much a run sends", () => {
+  it("queues at most one step per chat: a waiting step sends the newest state", async () => {
+    const w = world();
+    w.state.activities = [activity("sams-iphone")];
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    w.state.answer = async () => {
+      await held;
+      return { ok: true, transport: "direct" };
+    };
+    w.start();
+    w.tool("read");
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    // The first step is in flight; the next ones wait behind it, coalesced into one.
+    w.tool("exec");
+    const advancing = w.advance(RUN_PUSH_MIN_INTERVAL_MS * 3);
+    w.tool("web_fetch");
+    release();
+    await advancing;
+    await w.advance(RUN_PUSH_MIN_INTERVAL_MS);
+    const labels = w.sent.map((entry) => (w.aps(entry)["content-state"] as { label: string }).label);
+    expect(labels[0]).toBe("Reading file");
+    expect(labels.at(-1)).toBe("Fetching page");
+    expect(labels.length).toBeLessThanOrEqual(3);
+  });
+
+  it(`sends at most ${RUN_PUSH_MAX_STEPS_PER_RUN} steps a run, and still the end`, async () => {
+    const w = world();
+    w.state.activities = [activity("sams-iphone")];
+    w.start();
+    for (let index = 0; index < RUN_PUSH_MAX_STEPS_PER_RUN + 10; index += 1) {
+      w.tool(index % 2 === 0 ? "read" : "exec");
+      await w.advance(RUN_PUSH_MIN_INTERVAL_MS);
+    }
+    expect(w.sent).toHaveLength(RUN_PUSH_MAX_STEPS_PER_RUN);
+    w.end();
+    await w.settle();
+    expect(w.sent).toHaveLength(RUN_PUSH_MAX_STEPS_PER_RUN + 1);
+    expect(w.aps(w.sent.at(-1)!).event).toBe("end");
+  });
+
+  it("keeps the whole instance inside the minute's budget on the relay; every end still goes", async () => {
+    const w = world();
+    w.state.transport = "relay";
+    w.state.answer = async () => ({ ok: true, transport: "relay" });
+    const chats = Array.from({ length: 20 }, (_, index) => `agent:main:webchat:chat-${index}`);
+    w.state.activities = chats.map((chatId, index) => activity(`phone-${index}`, { chatId, token: `t-${index}` }));
+    for (const chatId of chats) {
+      w.service.progress({ type: "start", chatId, runId: `r-${chatId}`, startedAtMs: w.state.nowMs });
+      w.service.progress({ type: "tool", chatId, runId: `r-${chatId}`, toolName: "exec" });
+    }
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    expect(w.sent).toHaveLength(RUN_PUSH_SENDS_PER_MINUTE.relay);
+    for (const chatId of chats) {
+      w.service.progress({ type: "end", chatId, runId: `r-${chatId}`, outcome: "done" });
+    }
+    await w.settle();
+    expect(w.sent.filter((entry) => w.aps(entry).event === "end")).toHaveLength(chats.length);
+  });
+
+  it("holds steps back for a minute after the relay says 429", async () => {
+    const w = world();
+    w.state.transport = "relay";
+    w.state.activities = [activity("sams-iphone")];
+    w.state.answer = async () => ({ ok: false, transport: "relay", status: 429, reason: "rate-limited", gone: false });
+    w.start();
+    w.tool("read");
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    expect(w.sent).toHaveLength(1);
+    w.state.answer = async () => ({ ok: true, transport: "relay" });
+    for (let index = 0; index < 4; index += 1) {
+      w.tool(index % 2 === 0 ? "exec" : "read");
+      await w.advance(RUN_PUSH_MIN_INTERVAL_MS);
+    }
+    expect(w.sent).toHaveLength(1);
+    await w.advance(RUN_PUSH_RATE_LIMITED_PAUSE_MS);
+    w.tool("web_fetch");
+    await w.advance(RUN_PUSH_MIN_INTERVAL_MS);
+    expect(w.sent.length).toBeGreaterThan(1);
+  });
+});
+
+describe("a relay that does not take a Live Activity's push", () => {
+  it("is said once, then skipped for activities while Android goes on", async () => {
+    const w = world();
+    w.state.transport = "relay";
+    w.state.activities = [activity("sams-iphone")];
+    w.state.registrations = [android("sams-pixel")];
+    w.state.answer = async (sent) =>
+      sent.message.family === "apns"
+        ? { ok: false, transport: "relay", status: 403, reason: "topic-not-allowed", gone: false }
+        : { ok: true, transport: "relay" };
+    w.start();
+    w.tool("read");
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    w.tool("exec");
+    await w.advance(RUN_PUSH_MIN_INTERVAL_MS);
+    w.end();
+    await w.settle();
+    expect(w.sent.filter((entry) => entry.message.family === "apns")).toHaveLength(1);
+    expect(w.sent.filter((entry) => entry.message.family === "fcm").map((entry) => w.data(entry).event)).toEqual([
+      "start",
+      "update",
+      "end",
+    ]);
+    const said = w.warn.mock.calls.filter(([, meta]) => meta?.evt === "push-run-relay-no-liveactivity");
+    expect(said).toHaveLength(1);
+    // Not a gone token: the activity's row stays until its age.
+    expect(w.state.activities).toHaveLength(1);
+  });
+
+  it("an ActivityKit token longer than the relay takes is not sent through it", async () => {
+    const w = world();
+    w.state.transport = "relay";
+    w.state.answer = async () => ({ ok: true, transport: "relay" });
+    w.state.activities = [activity("sams-iphone", { token: "a".repeat(220) })];
+    w.start();
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    w.end();
+    await w.settle();
+    expect(w.sent).toEqual([]);
+    expect(w.warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ evt: "push-run-relay-token-too-long" }),
+    );
+  });
+});
+
+describe("loose ends", () => {
+  it("an end that did not reach an activity keeps its token for a later try or its age", async () => {
+    const w = world();
+    w.state.activities = [activity("sams-iphone")];
+    w.state.answer = async () => ({
+      ok: false,
+      transport: "direct",
+      status: 500,
+      reason: "InternalServerError",
+      gone: false,
+    });
+    w.start();
+    w.end();
+    await w.settle();
+    expect(w.state.activities).toHaveLength(1);
+  });
+
+  it("a step of a run never seen to start (a restart under it) is not lost", async () => {
+    const w = world();
+    w.state.activities = [activity("sams-iphone")];
+    w.tool("web_search");
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    expect((w.aps(w.sent[0])["content-state"] as { label: string }).label).toBe("Searching the web");
   });
 });

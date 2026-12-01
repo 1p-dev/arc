@@ -190,7 +190,7 @@ describe("APNs, direct", () => {
       agentName: "Ready",
       startedAtMs: NOW_MS - 10_000,
     };
-    const update = buildLiveActivityPush({ event: "update", progress, previewAllowed: false, facts });
+    const update = buildLiveActivityPush({ event: "update", progress, previewAllowed: false, facts, refKey: REF_KEY });
     await (await senderFor(providers, "apns")).send(registration, update);
     const sent = requestSender.mock.calls[0]?.[0];
     expect(sent).toMatchObject({
@@ -331,7 +331,7 @@ describe("APNs, through the relay", () => {
 });
 
 describe("APNs Live Activity, through the relay", () => {
-  it("hands the relay the liveactivity topic and push type", async () => {
+  it("hands the relay the liveactivity topic and push type, and the activity's platform device", async () => {
     const { calls, fetchImpl } = fakeFetch({
       "https://relay.example.com/v1/push/send": { body: { ok: true, status: 200 } },
     });
@@ -345,9 +345,13 @@ describe("APNs Live Activity, through the relay", () => {
       progress: { chatId: "c", runId: "r", phase: "done", agentName: "Ready", startedAtMs: NOW_MS, endedAtMs: NOW_MS },
       previewAllowed: false,
       facts,
+      refKey: REF_KEY,
     });
-    await (await senderFor(providers, "apns")).send(iphone(), message);
+    // A Live Activity's row, as `run-push.ts` hands it over: the phone's platform device rides along.
+    const activityRow = { ...iphone(), token: "cd".repeat(40), platformDeviceId: "dev_7Hq2" };
+    await (await senderFor(providers, "apns")).send(activityRow, message);
     expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({
+      deviceId: "dev_7Hq2",
       topic: "playerone.sidekick.push-type.liveactivity",
       pushType: "liveactivity",
       priority: 10,

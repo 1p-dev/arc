@@ -1,6 +1,12 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { isProgressNoteLine } from "../shared/text/progress-notes.js";
-import { type ApnsPushMessage, type FcmPushMessage, type PushInstanceFacts, previewLine } from "./notification.js";
+import {
+  type ApnsPushMessage,
+  type FcmPushMessage,
+  type PushInstanceFacts,
+  previewLine,
+  pushChatRef,
+} from "./notification.js";
 import { runToolLabel } from "./run-labels.js";
 
 /**
@@ -14,14 +20,21 @@ import { runToolLabel } from "./run-labels.js";
  * THE CONTENT STATE IS THE APP'S. ActivityKit decodes `content-state` straight
  * into the app's `RunActivityAttributes.ContentState` (`label`, `phase`,
  * `startedAt`, `endedAt`), and `attributes` into `RunActivityAttributes`
- * (`accountId`, `chatId`, `agentName`, `agentEmoji`, `title`); a field that
- * does not decode makes iOS drop the push without a word. Its dates are
- * Swift's default `Date` coding: seconds since 1 January 2001.
+ * (`accountId`, `chatRef`, `agentName`, `title`; the app's `agentEmoji` is
+ * optional and never sent); a field that does not decode makes iOS drop the
+ * push without a word. Its dates are Swift's default `Date` coding: seconds
+ * since 1 January 2001.
+ *
+ * NO SESSION KEY LEAVES THE INSTANCE. As in a notification (`notification.ts`),
+ * the chat is named by `chatRef`, a keyed digest of the session key under the
+ * phone's `refKey`, and the Android collapse key is keyed the same way: Apple,
+ * Google and the relay see neither the key nor a plain hash of it.
  *
  * PRIVACY IS THE NOTIFICATIONS' RULE (`notification.ts`). Without a preview
  * the label is a fixed word or the running tool's name, never the agent's
  * words; with one (the person and the instance both allow it) it may be the
- * reply's newest progress note. The chat's title is sent only with a preview.
+ * reply's newest progress note. The chat's title is sent only with a preview,
+ * as one plain line of at most `PUSH_PREVIEW_MAX_CHARS`.
  */
 
 export type RunPushPhase = "working" | "streaming" | "done" | "stopped" | "failed";
@@ -131,6 +144,8 @@ export function buildLiveActivityPush(params: {
   progress: RunProgress;
   previewAllowed: boolean;
   facts: Pick<PushInstanceFacts, "nowMs">;
+  /** The token's `refKey`: a start names its chat by `chatRef` under it. */
+  refKey: string;
   start?: LiveActivityStart;
 }): ApnsPushMessage {
   const { event, progress, previewAllowed } = params;
@@ -149,9 +164,9 @@ export function buildLiveActivityPush(params: {
     aps["attributes-type"] = LIVE_ACTIVITY_ATTRIBUTES_TYPE;
     aps.attributes = {
       accountId: params.start?.accountId ?? "",
-      chatId: progress.chatId,
+      chatRef: pushChatRef(params.refKey, progress.chatId),
       agentName: progress.agentName,
-      title: previewAllowed && progress.chatTitle ? progress.chatTitle : "",
+      title: runTitle(progress, previewAllowed) ?? "",
     };
     aps.alert = { title: progress.agentName, body: LIVE_ACTIVITY_START_BODY };
     // The started activity gets a push token of its own, which the app registers.
@@ -168,9 +183,22 @@ export function buildLiveActivityPush(params: {
   };
 }
 
-/** The Android tag and collapse key of a chat's run status: one per chat. */
-export function runCollapseKey(chatId: string): string {
-  return createHash("sha256").update(`run:${chatId}`).digest("hex").slice(0, 32);
+/** The chat's title for a token that may be shown words: one plain line, clamped; else none. */
+function runTitle(progress: RunProgress, previewAllowed: boolean): string | undefined {
+  return previewAllowed && progress.chatTitle ? previewLine(progress.chatTitle) || undefined : undefined;
+}
+
+/**
+ * The Android collapse key of a chat's run status: one per chat and phone. A
+ * keyed digest under the phone's `refKey`, as `pushCollapseId` is for a
+ * notification, of a subject of its own (`run:`), so a run's status never
+ * replaces the chat's reply notification.
+ */
+export function runCollapseKey(refKey: string, chatId: string): string {
+  return createHmac("sha256", Buffer.from(refKey, "base64url"))
+    .update(`run:${chatId}`, "utf8")
+    .digest("hex")
+    .slice(0, 32);
 }
 
 /**
@@ -180,6 +208,8 @@ export function runCollapseKey(chatId: string): string {
  */
 export function buildRunFcmMessage(params: {
   token: string;
+  /** The registration's `refKey`: the chat goes as `chatRef` under it. */
+  refKey: string;
   /** `start` for the first message this token hears of the run, `end` for its last. */
   event: LiveActivityEvent;
   progress: RunProgress;
@@ -188,6 +218,7 @@ export function buildRunFcmMessage(params: {
 }): FcmPushMessage {
   const { progress, previewAllowed, event } = params;
   const over = event === "end";
+  const title = runTitle(progress, previewAllowed);
   return {
     family: "fcm",
     message: {
@@ -196,17 +227,17 @@ export function buildRunFcmMessage(params: {
         kind: "run",
         event,
         ...(params.facts.instanceOrigin ? { instance: params.facts.instanceOrigin } : {}),
-        chatId: progress.chatId,
+        chatRef: pushChatRef(params.refKey, progress.chatId),
         runId: progress.runId,
         phase: progress.phase,
         label: runLabel(progress, previewAllowed),
         agentName: progress.agentName,
-        ...(previewAllowed && progress.chatTitle ? { title: progress.chatTitle } : {}),
+        ...(title ? { title } : {}),
         startedAt: String(progress.startedAtMs),
         ...(typeof progress.endedAtMs === "number" ? { endedAt: String(progress.endedAtMs) } : {}),
       },
       android: {
-        collapse_key: runCollapseKey(progress.chatId),
+        collapse_key: runCollapseKey(params.refKey, progress.chatId),
         // Only the start and the end wake a phone in Doze at once; a step may wait for its next window.
         priority: event === "update" ? "NORMAL" : "HIGH",
         // A step nobody received in time is replaced by the next; the end is kept for an hour.

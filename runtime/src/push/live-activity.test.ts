@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   buildLiveActivityPush,
@@ -5,14 +6,18 @@ import {
   LIVE_ACTIVITY_ENDED_FOR_SEC,
   newestProgressNote,
   type RunProgress,
+  runCollapseKey,
   runContentState,
   runLabel,
   swiftDate,
 } from "./live-activity.js";
+import { pushChatRef } from "./notification.js";
 
 const NOW_MS = 1_700_000_000_000;
 const NOW_SEC = NOW_MS / 1000;
 const facts = { instanceOrigin: "https://arc.example.com", nowMs: NOW_MS };
+/** A made-up 32-byte key, base64url, as `push.register` answers one. */
+const REF_KEY = Buffer.alloc(32, 7).toString("base64url");
 
 const going: RunProgress = {
   chatId: "agent:main:webchat:6f0c2d5e",
@@ -55,7 +60,9 @@ describe("what the label says", () => {
   it("without a preview: the tool's label, never the agent's words", () => {
     expect(runLabel(going, false)).toBe("Searching the web");
     expect(
-      JSON.stringify(buildLiveActivityPush({ event: "update", progress: going, previewAllowed: false, facts })),
+      JSON.stringify(
+        buildLiveActivityPush({ event: "update", progress: going, previewAllowed: false, facts, refKey: REF_KEY }),
+      ),
     ).not.toContain("hotels");
   });
 
@@ -84,7 +91,13 @@ describe("what the label says", () => {
 
 describe("the APNs liveactivity push", () => {
   it("an update: event, timestamp, content-state and a stale date, at low priority", () => {
-    const message = buildLiveActivityPush({ event: "update", progress: going, previewAllowed: false, facts });
+    const message = buildLiveActivityPush({
+      event: "update",
+      progress: going,
+      previewAllowed: false,
+      facts,
+      refKey: REF_KEY,
+    });
     expect(message).toMatchObject({ family: "apns", pushType: "liveactivity", priority: "5" });
     expect(message.collapseId).toBeUndefined();
     const aps = apsOf(message.payload);
@@ -99,7 +112,13 @@ describe("the APNs liveactivity push", () => {
 
   it("an end: a dismissal date a few seconds ahead, at high priority, kept by Apple for an hour", () => {
     const ended = { ...going, phase: "stopped" as const, endedAtMs: NOW_MS };
-    const message = buildLiveActivityPush({ event: "end", progress: ended, previewAllowed: false, facts });
+    const message = buildLiveActivityPush({
+      event: "end",
+      progress: ended,
+      previewAllowed: false,
+      facts,
+      refKey: REF_KEY,
+    });
     const aps = apsOf(message.payload);
     expect(aps.event).toBe("end");
     expect(aps["dismissal-date"]).toBe(NOW_SEC + LIVE_ACTIVITY_ENDED_FOR_SEC);
@@ -114,23 +133,58 @@ describe("the APNs liveactivity push", () => {
       progress: going,
       previewAllowed: false,
       facts,
+      refKey: REF_KEY,
       start: { accountId: "acct-1" },
     });
     const aps = apsOf(message.payload);
     expect(aps["attributes-type"]).toBe("RunActivityAttributes");
-    expect(aps.attributes).toEqual({ accountId: "acct-1", chatId: going.chatId, agentName: "Ready", title: "" });
+    expect(aps.attributes).toEqual({
+      accountId: "acct-1",
+      chatRef: pushChatRef(REF_KEY, going.chatId),
+      agentName: "Ready",
+      title: "",
+    });
     expect(aps.alert).toEqual({ title: "Ready", body: "Working" });
     expect(JSON.stringify(message)).not.toContain("Lisbon");
-    const withPreview = buildLiveActivityPush({ event: "start", progress: going, previewAllowed: true, facts });
+    const withPreview = buildLiveActivityPush({
+      event: "start",
+      progress: going,
+      previewAllowed: true,
+      facts,
+      refKey: REF_KEY,
+    });
     expect((apsOf(withPreview.payload).attributes as Record<string, unknown>).title).toBe("Plan the trip to Lisbon");
+  });
+
+  it("never carries the session key, with or without a preview", () => {
+    for (const event of ["start", "update", "end"] as const) {
+      for (const previewAllowed of [false, true]) {
+        const message = buildLiveActivityPush({ event, progress: going, previewAllowed, facts, refKey: REF_KEY });
+        expect(JSON.stringify(message)).not.toContain(going.chatId);
+        expect(JSON.stringify(message)).not.toContain("6f0c2d5e");
+      }
+    }
+  });
+
+  it("a title with a preview is one plain line, clamped", () => {
+    const long = { ...going, chatTitle: `**Plan** the trip\n${"x".repeat(400)}` };
+    const message = buildLiveActivityPush({
+      event: "start",
+      progress: long,
+      previewAllowed: true,
+      facts,
+      refKey: REF_KEY,
+    });
+    const title = String((apsOf(message.payload).attributes as Record<string, unknown>).title);
+    expect(title).toBe("Plan the trip");
   });
 });
 
 describe("the FCM data message", () => {
   const build = (event: "start" | "update" | "end", progress: RunProgress = going, previewAllowed = false) =>
-    buildRunFcmMessage({ token: "fcm-token", event, progress, previewAllowed, facts });
+    buildRunFcmMessage({ token: "fcm-token", refKey: REF_KEY, event, progress, previewAllowed, facts });
 
-  it("is a data message only, every value a string, one collapse key per chat", () => {
+  it("is a data message only, every value a string, one keyed collapse key per chat", () => {
     const message = build("update");
     expect(message.message).not.toHaveProperty("notification");
     const data = message.message.data as Record<string, unknown>;
@@ -139,7 +193,7 @@ describe("the FCM data message", () => {
       kind: "run",
       event: "update",
       instance: "https://arc.example.com",
-      chatId: going.chatId,
+      chatRef: pushChatRef(REF_KEY, going.chatId),
       runId: "run-1",
       phase: "streaming",
       label: "Searching the web",
@@ -147,9 +201,15 @@ describe("the FCM data message", () => {
       startedAt: String(going.startedAtMs),
     });
     expect(data).not.toHaveProperty("title");
-    expect((message.message.android as Record<string, unknown>).collapse_key).toBe(
-      (build("end").message.android as Record<string, unknown>).collapse_key,
-    );
+    expect(data).not.toHaveProperty("chatId");
+    expect(JSON.stringify(message)).not.toContain(going.chatId);
+    const collapse = (message.message.android as Record<string, unknown>).collapse_key;
+    expect(collapse).toBe(runCollapseKey(REF_KEY, going.chatId));
+    expect(collapse).toBe((build("end").message.android as Record<string, unknown>).collapse_key);
+    // Keyed: a plain hash of the key, which anyone could match a guessed key against, is not it.
+    expect(collapse).not.toBe(createHash("sha256").update(`run:${going.chatId}`).digest("hex").slice(0, 32));
+    // Another phone's key, another collapse key.
+    expect(runCollapseKey(Buffer.alloc(32, 9).toString("base64url"), going.chatId)).not.toBe(collapse);
   });
 
   it("is high priority only for the start and the end", () => {

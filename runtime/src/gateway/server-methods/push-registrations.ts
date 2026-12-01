@@ -119,13 +119,15 @@ export function createPushRegistrationHandlers(
             ...(liveActivity.chatId ? { chatId: liveActivity.chatId } : {}),
             ...(liveActivity.accountId ? { accountId: liveActivity.accountId } : {}),
             preview: params.preview,
+            ...(params.platformDeviceId ? { platformDeviceId: params.platformDeviceId } : {}),
           });
           // Never the token, and never the chat: its key can carry a person's words.
           context.logGateway.info(
             `live activity token registered device=${deviceId} kind=${kind} ` +
               `for=${row.chatId ? "run" : "start"} preview=${row.preview ? "yes" : "no"}`,
           );
-          respond(true, { registered: true }, undefined);
+          // The key the activity's pushes name their chat under: the phone's own registration's when it has one.
+          respond(true, { registered: true, refKey: row.refKey }, undefined);
           return;
         }
         const registration = await deps.register({

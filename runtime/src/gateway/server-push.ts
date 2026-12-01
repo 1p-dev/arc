@@ -3,7 +3,12 @@ import { PRODUCT_NAME } from "../canon/product-name.js";
 import { sessionIndexCount, sessionIndexGet } from "../chat-catalog/session-index.js";
 import { loadConfig } from "../config/config.js";
 import { listLiveActivityRegistrations, removeLiveActivityTokens } from "../infra/push-live-activities.js";
-import { listPushRegistrations, peekPushRegistrationCount, prunePushToken } from "../infra/push-registrations.js";
+import {
+  listPushRegistrations,
+  peekPushRegistrationCount,
+  peekRunPushTargets,
+  prunePushToken,
+} from "../infra/push-registrations.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   createPhoneNotificationChannel,
@@ -18,6 +23,7 @@ import { createRunPushService, type RunPushChatFacts, type RunPushService } from
 import { createPushService, type OperatorPushRequest, type PushChatFacts, type PushService } from "../push/service.js";
 import { extractGatewayChannelFromSessionKey } from "../routing/session-key-channel.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import { isAcpSessionKey } from "../sessions/session-key-utils.js";
 import { deriveChatKind } from "../sessions/session-kind.js";
 import { hasDynamicSurface } from "../sessions/surface-presence.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient } from "../utils/message-channel.js";
@@ -38,6 +44,11 @@ import { resolvePublicOrigin } from "./public-url.js";
  */
 
 const log = createSubsystemLogger("push");
+
+/** The run status's own outbox: a gate of its own, one send at a time, a short queue. */
+export const RUN_PUSH_OUTBOX_GATE = "push-run-outbox";
+export const RUN_PUSH_OUTBOX_WIDTH = 1;
+export const RUN_PUSH_OUTBOX_MAX_QUEUED = 64;
 
 /** A live connection as the gateway's table holds it, reduced to what this module reads. */
 export type PushGatewayConnection = { connId: string; connect: Pick<ConnectParams, "client" | "device" | "role"> };
@@ -73,12 +84,19 @@ export function listChatViewers(params: GatewayPushParams, sessionKey: string): 
  * row is missing or the catalogue cannot be read, from the session key alone.
  */
 export function readPushChatFacts(sessionKey: string): PushChatFacts {
-  let row: ReturnType<typeof sessionIndexGet> = null;
+  return pushChatFactsOf(sessionKey, readCatalogueRow(sessionKey));
+}
+
+function readCatalogueRow(sessionKey: string): ReturnType<typeof sessionIndexGet> {
   try {
-    row = sessionIndexGet(sessionKey);
+    return sessionIndexGet(sessionKey);
   } catch {
     // The catalogue is a cache; without it the key alone still says what kind of chat this is.
+    return null;
   }
+}
+
+function pushChatFactsOf(sessionKey: string, row: ReturnType<typeof sessionIndexGet>): PushChatFacts {
   const agentId = row?.agentId || resolveAgentIdFromSessionKey(sessionKey);
   const channel = extractGatewayChannelFromSessionKey(sessionKey);
   return {
@@ -102,19 +120,23 @@ export function listConnectedChatDevices(params: Pick<GatewayPushParams, "connec
   return devices;
 }
 
-/** What the run status needs of a chat: what kind it is, its agent, and its title for a preview. */
-function readRunPushChatFacts(sessionKey: string): RunPushChatFacts {
-  const facts = readPushChatFacts(sessionKey);
-  let title: string | undefined;
-  try {
-    title = sessionIndexGet(sessionKey)?.title?.trim() || undefined;
-  } catch {
-    // No catalogue: no title, which is what a phone without a preview gets anyway.
-  }
+/**
+ * What the run status needs of a chat: what kind it is, its agent, whether
+ * the instance may start a status for it, and its title for a preview. One
+ * catalogue read.
+ */
+export function readRunPushChatFacts(sessionKey: string): RunPushChatFacts {
+  const row = readCatalogueRow(sessionKey);
+  const facts = pushChatFactsOf(sessionKey, row);
+  // No catalogue: no title, which is what a phone without a preview gets anyway.
+  const title = row?.title?.trim() || undefined;
   return {
     chatKind: facts.chatKind,
     agentName: facts.agentName,
     onChannel: facts.onChannel,
+    startedElsewhere: facts.startedElsewhere,
+    voiceCallLive: facts.voiceCallLive,
+    harness: isAcpSessionKey(sessionKey),
     ...(title ? { title } : {}),
   };
 }
@@ -190,14 +212,23 @@ export function startGatewayPush(params: GatewayPushParams): { service: PushServ
   });
   setProcessPushService(service);
   // A run's status on a phone whose app is not running: Live Activities and the Android notification.
+  // Its own outbox, one at a time behind a short queue, so its steps never take a notification's place.
+  const runOutbox = createPushOutbox({
+    log,
+    gateKey: RUN_PUSH_OUTBOX_GATE,
+    width: RUN_PUSH_OUTBOX_WIDTH,
+    maxQueued: RUN_PUSH_OUTBOX_MAX_QUEUED,
+  });
   const runs = createRunPushService({
+    targets: () => peekRunPushTargets(),
     listLiveActivities: async () => await listLiveActivityRegistrations(),
     removeLiveActivities: async (match) => await removeLiveActivityTokens({ match }),
     listRegistrations: async () => await listPushRegistrations(),
     pruneToken: async ({ token, kind }) => await prunePushToken({ token, kind }),
     providers,
-    outbox,
+    outbox: runOutbox,
     chatFacts: readRunPushChatFacts,
+    chatViewers: (sessionKey) => listChatViewers(params, sessionKey),
     connectedDevices: () => listConnectedChatDevices(params),
     instanceOrigin: () => resolvePublicOrigin(),
     allowPreviews,

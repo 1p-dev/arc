@@ -293,6 +293,20 @@ describe("push.register with liveActivity", () => {
     ]);
   });
 
+  it("answers the phone's own refKey and keeps its platform device on the activity", async () => {
+    const phone = await call("push.register", { ...iosRegistration, platformDeviceId: "dev_7Hq2" }, "sams-phone");
+    const phoneKey = (phone.payload as { refKey: string }).refKey;
+    const answer = await call("push.register", forRun("agent:main:aa:1"), "sams-phone");
+    expect(answer).toEqual({ ok: true, payload: { registered: true, refKey: phoneKey }, error: undefined });
+    expect(await listLiveActivityRegistrations({ baseDir })).toEqual([
+      expect.objectContaining({ refKey: phoneKey, platformDeviceId: "dev_7Hq2" }),
+    ]);
+    // The log names neither the token nor the chat.
+    const logged = JSON.stringify(info.mock.calls);
+    expect(logged).not.toContain(activityToken);
+    expect(logged).not.toContain("agent:main:aa:1");
+  });
+
   it("holds one token per chat, and one push-to-start token, each replaced by a new one", async () => {
     await call("push.register", forRun("agent:main:aa:1"), "sams-phone");
     await call("push.register", forRun("agent:main:aa:1", "12".repeat(40)), "sams-phone");

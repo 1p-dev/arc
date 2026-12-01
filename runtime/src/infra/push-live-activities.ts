@@ -1,5 +1,13 @@
 import type { PushAppId, PushKind } from "./push-apps.js";
-import { loadPushStore, persistPushStore, withPushStoreLock } from "./push-registrations.js";
+import {
+  loadPushStore,
+  newRefKey,
+  persistPushStore,
+  platformDeviceIdOf,
+  type PushRegistration,
+  storedRefKey,
+  withPushStoreLock,
+} from "./push-registrations.js";
 
 /**
  * The push tokens of the Sidekick iPhone app's Live Activities: the run
@@ -19,6 +27,13 @@ import { loadPushStore, persistPushStore, withPushStoreLock } from "./push-regis
  * The rows live in the phones' registration file (`push-registrations.ts`),
  * under its lock, so a device that goes takes its activities with it and a
  * `push.unregister` of either kind of token works the same way.
+ *
+ * A row holds the `refKey` of the phone's own APNs registration (same device,
+ * kind and app), so a push to an activity names its chat by the same `chatRef`
+ * a notification does (`push/notification.ts`, `pushChatRef`), never by the
+ * session key, and the phone matches it with the key it already has. It holds
+ * the phone's `platformDeviceId` too, so a relayed send names the device and
+ * the platform's relay can refuse one it ended.
  */
 
 export type LiveActivityKind = Extract<PushKind, "apns" | "apns-sandbox">;
@@ -35,6 +50,10 @@ export type LiveActivityRegistration = {
   accountId?: string;
   /** The person asked for message text in notifications. The instance must allow it too. */
   preview: boolean;
+  /** The key a push's `chatRef` is a digest under: the phone's own registration's, or one of its own when it has none. */
+  refKey: string;
+  /** The phone's device on the platform, as its own registration or this one said; absent for a phone paired here. */
+  platformDeviceId?: string;
   createdAtMs: number;
   updatedAtMs: number;
 };
@@ -76,6 +95,12 @@ function normalizeRow(entry: unknown): LiveActivityRegistration | null {
   }
   const chatId = text(row.chatId, MAX_CHAT_ID_CHARS);
   const accountId = text(row.accountId, MAX_ACCOUNT_ID_CHARS);
+  const refKey = storedRefKey(row);
+  if (!refKey) {
+    // Stored before activities carried a key: no push to it could name its chat. The app registers again.
+    return null;
+  }
+  const platformDeviceId = platformDeviceIdOf(row.platformDeviceId);
   return {
     deviceId,
     userId: typeof row.userId === "string" && row.userId.trim() ? row.userId.trim() : null,
@@ -85,9 +110,21 @@ function normalizeRow(entry: unknown): LiveActivityRegistration | null {
     ...(chatId ? { chatId } : {}),
     ...(accountId ? { accountId } : {}),
     preview: row.preview === true,
+    refKey,
+    ...(platformDeviceId ? { platformDeviceId } : {}),
     createdAtMs: finiteMs(row.createdAtMs),
     updatedAtMs: finiteMs(row.updatedAtMs),
   };
+}
+
+/** The phone's own registration of this kind and app on the device, whose `refKey` its activities share. */
+function phoneOf(
+  registrations: readonly PushRegistration[],
+  deviceId: string,
+  kind: LiveActivityKind,
+  appId: PushAppId,
+): PushRegistration | undefined {
+  return registrations.find((row) => row.deviceId === deviceId && row.kind === kind && row.appId === appId);
 }
 
 function isFresh(row: LiveActivityRegistration, now: number): boolean {
@@ -100,8 +137,13 @@ async function loadRows(baseDir: string | undefined, now: number) {
   return { store, rows, fresh: rows.filter((row) => isFresh(row, now)) };
 }
 
-export type RegisterLiveActivityParams = Omit<LiveActivityRegistration, "createdAtMs" | "updatedAtMs" | "preview"> & {
+export type RegisterLiveActivityParams = Omit<
+  LiveActivityRegistration,
+  "createdAtMs" | "updatedAtMs" | "preview" | "refKey" | "platformDeviceId"
+> & {
   preview?: boolean;
+  /** The phone's platform device id, when the registration names one; else its own registration's. */
+  platformDeviceId?: string;
   now?: number;
   baseDir?: string;
 };
@@ -125,6 +167,13 @@ export async function registerLiveActivityToken(params: RegisterLiveActivityPara
       row.appId === params.appId &&
       (chatId === undefined ? row.chatId === undefined && row.kind === params.kind : row.chatId === chatId);
     const previous = fresh.find((row) => sameSlot(row) && row.token === params.token);
+    const phone = phoneOf(store.registrations, deviceId, params.kind, params.appId);
+    const refKey =
+      phone?.refKey ??
+      fresh.find((row) => row.deviceId === deviceId && row.kind === params.kind && row.appId === params.appId)
+        ?.refKey ??
+      newRefKey();
+    const platformDeviceId = platformDeviceIdOf(params.platformDeviceId) ?? phone?.platformDeviceId;
     const next: LiveActivityRegistration = {
       deviceId,
       userId: params.userId,
@@ -134,6 +183,8 @@ export async function registerLiveActivityToken(params: RegisterLiveActivityPara
       ...(chatId ? { chatId } : {}),
       ...(accountId ? { accountId } : {}),
       preview: params.preview === true,
+      refKey,
+      ...(platformDeviceId ? { platformDeviceId } : {}),
       createdAtMs: previous?.createdAtMs ?? now,
       updatedAtMs: now,
     };
