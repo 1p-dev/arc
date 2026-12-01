@@ -90,7 +90,7 @@ function setUp(agentIds: string[], rowsPerAgent: number, total = rowsPerAgent) {
       const limit = opts.recentLimit ?? 10;
       const recent = Object.fromEntries(
         Object.entries(rows)
-          .toSorted(([, a], [, b]) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+          .toSorted(([, a], [, b]) => (b?.updatedAt ?? 0) - (a?.updatedAt ?? 0))
           .slice(0, limit),
       );
       return { count: total, lastUpdatedAt: null, recent };
