@@ -2296,7 +2296,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         sessionId: params.sessionId,
                         sessionKey: params.sessionKey,
                         sessionFile: params.sessionFile,
-                        tokenBudget: ctxInfo.tokens,
+                        // The window the provider's overflow named, when smaller than the row's (a model change
+                        // that shrank it): compaction aims at what the provider will take (A3).
+                        tokenBudget:
+                          overflowVerdict.limitTokens !== undefined && overflowVerdict.limitTokens > 0
+                            ? Math.min(ctxInfo.tokens, overflowVerdict.limitTokens)
+                            : ctxInfo.tokens,
                         ...(observedOverflowTokens !== undefined ? { currentTokenCount: observedOverflowTokens } : {}),
                         force: true,
                         compactionTarget: "budget",
