@@ -55,6 +55,7 @@ vi.mock("@/components/add-account/AddAccountDialog", () => ({
   AddAccountDialog: () => null,
 }));
 
+import { AccountStatusBadge } from "@/components/provider-detail/account-status-badge";
 import { ConnectedProviderDetailModal } from "@/components/provider-detail/ConnectedProviderDetailModal";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 
@@ -243,5 +244,60 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
       }),
     );
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("treats an expired disabled.until as on with no Off until chip in AccountStatusBadge and ConnectedProviderDetailModal", async () => {
+    const expiredUntil = Date.parse("2026-11-19T12:00:00Z");
+    const now = Date.parse("2026-12-01T15:00:00Z");
+
+    const { container } = render(
+      <AccountStatusBadge
+        profileId="google:default"
+        operatorDisabled={{ until: expiredUntil }}
+        nowMs={now}
+        formatRemaining={() => "1h"}
+      />,
+    );
+    expect(container.textContent).toBe("");
+    expect(screen.queryByText(/Off until/i)).not.toBeInTheDocument();
+
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                provider: "google",
+                profileId: "google:default",
+                type: "api_key",
+                source: "profile",
+                accountKind: "api",
+                disabled: { until: expiredUntil, setAt: expiredUntil - 3600_000 },
+              },
+            ],
+          },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return { ok: true, payload: { ok: true, profileId: "google:default", stepOpen: false, rows: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="google"
+        profileId="google:default"
+        title="Google"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Turn off" })).toBeInTheDocument());
+    expect(within(dialog).queryByText(/Off until/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Turn back on" })).not.toBeInTheDocument();
   });
 });

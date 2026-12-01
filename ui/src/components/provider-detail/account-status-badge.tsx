@@ -44,8 +44,12 @@ export function AccountStatusBadge({
 }: AccountStatusBadgeInput) {
   const sizeClass = compact ? "h-6 px-2 text-xs" : "h-6 px-2 text-xs";
   const textClass = alwaysShowText ? "inline" : "inline";
+  const activeDisabled =
+    operatorDisabled && (operatorDisabled.until === null || operatorDisabled.until > nowMs)
+      ? operatorDisabled
+      : null;
 
-  if (operatorDisabled && !providerSwitchedOff) {
+  if (activeDisabled && !providerSwitchedOff) {
     return (
       <span
         className={cn(
@@ -54,16 +58,16 @@ export function AccountStatusBadge({
           availabilityToneClasses("intent"),
         )}
         title={
-          (operatorDisabled.until === null
+          (activeDisabled.until === null
             ? "You turned this account off. It stays off until you turn it back on."
-            : `You turned this account off until ${formatAvailabilityUntil(operatorDisabled.until)}. It comes back on by itself then.`) +
+            : `You turned this account off until ${formatAvailabilityUntil(activeDisabled.until)}. It comes back on by itself then.`) +
           " Nothing routes to it meanwhile. Reconnecting the account also turns it back on." +
-          (operatorDisabled.note ? ` Note: ${operatorDisabled.note}` : "")
+          (activeDisabled.note ? ` Note: ${activeDisabled.note}` : "")
         }
       >
         <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className={textClass}>
-          {operatorDisabled.until === null ? "Off" : `Off until ${formatAvailabilityUntil(operatorDisabled.until)}`}
+          {activeDisabled.until === null ? "Off" : `Off until ${formatAvailabilityUntil(activeDisabled.until)}`}
         </span>
       </span>
     );
