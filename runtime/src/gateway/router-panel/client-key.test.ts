@@ -164,14 +164,14 @@ describe("router client key live verification", () => {
         method: "GET",
         body: undefined,
         auth: `Bearer ${FAKE_CLIENT}`,
-        redirect: "error",
+        redirect: "manual",
       },
       {
         url: "http://127.0.0.1:8317/v1/models",
         method: "GET",
         body: undefined,
         auth: `Bearer ${FAKE_CLIENT}`,
-        redirect: "error",
+        redirect: "manual",
       },
     ]);
   });
@@ -190,7 +190,7 @@ describe("router client key live verification", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("refuses a redirect immediately without retrying", async () => {
+  it("refuses a redirect immediately without following or retrying", async () => {
     const { calls, fetchFn } = stubRouter([{ status: 302 }, { status: 200 }]);
     const result = await verifyRouterClientKey({
       routerRoot: "https://router.example.test",
@@ -201,5 +201,6 @@ describe("router client key live verification", () => {
     });
     expect(result).toMatchObject({ ok: false, message: expect.stringContaining("redirect") });
     expect(calls).toHaveLength(1);
+    expect(calls[0]?.redirect).toBe("manual");
   });
 });

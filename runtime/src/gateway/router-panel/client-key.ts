@@ -231,11 +231,11 @@ export async function verifyRouterClientKey(params: RouterClientKeyVerifyParams)
           Authorization: `Bearer ${clientKey}`,
           Accept: "application/json",
         },
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await res.body?.cancel().catch(() => {});
-      if (res.redirected || (res.status >= 300 && res.status < 400)) {
+      if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
         return { ok: false, message: "the router answered GET /v1/models with a redirect" };
       }
       if (res.status === 200) {
