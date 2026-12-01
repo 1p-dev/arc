@@ -6,6 +6,7 @@
 // itself comes back onto the panel.
 
 import { describe, expect, it } from "vitest";
+import { NO_PRESENTATION, parsePresentation } from "@/lib/presentation";
 import {
   browserUrlForSidekickRoute,
   chatPathForSidekickRoute,
@@ -41,7 +42,7 @@ describe("parseSidekickRoute", () => {
   });
 
   it("is only the panel's own path", () => {
-    for (const pathname of ["/chat/mai", "/sidekicks/mai", "/dashboard", "/"]) {
+    for (const pathname of ["/chat/mai", "/sidekicks/mai", "/rider", "/rider/mai", "/rider/view", "/dashboard", "/"]) {
       expect(parseSidekickRoute(pathname)).toBeNull();
       expect(isSidekickPath(pathname)).toBe(false);
     }
@@ -170,7 +171,7 @@ describe("the viewer window's route", () => {
   it("is `/sidekick/view` and nothing else", () => {
     expect(isSidekickViewPath("/sidekick/view")).toBe(true);
     expect(isSidekickViewPath("/sidekick/view/")).toBe(true);
-    for (const pathname of ["/sidekick", "/sidekick/mai", "/sidekick/view/x", "/sidekick/mai/view", "/view"]) {
+    for (const pathname of ["/sidekick", "/sidekick/mai", "/sidekick/view/x", "/sidekick/mai/view", "/rider/view", "/view"]) {
       expect(isSidekickViewPath(pathname)).toBe(false);
     }
   });
@@ -184,5 +185,23 @@ describe("the viewer window's route", () => {
     // nobody behind the viewer window's own page.
     expect(parseSidekickRoute("/sidekick/view")).toBeNull();
     expect(parseSidekickRoute("/sidekick/mai")).toEqual({ kind: "agent", agentId: "mai" });
+  });
+});
+
+describe("retired Easy Rider routes and surfaces", () => {
+  it("ignores /rider routes and rider-* surfaces in parsePresentation", () => {
+    expect(parsePresentation("/rider", "?presentation=sidebar&surface=rider-browser")).toEqual(NO_PRESENTATION);
+    expect(parsePresentation("/rider/main/1f2e", "?presentation=sidebar&surface=rider-desktop")).toEqual(
+      NO_PRESENTATION,
+    );
+    expect(parsePresentation("/rider/view", "?presentation=viewer&surface=rider-desktop")).toEqual(NO_PRESENTATION);
+    expect(parsePresentation("/sidekick", "?presentation=sidebar&surface=rider-browser")).toMatchObject({
+      sidebar: true,
+      surface: null,
+    });
+    expect(parsePresentation("/chat/main", "?presentation=compact&surface=rider-desktop")).toMatchObject({
+      compact: true,
+      surface: null,
+    });
   });
 });

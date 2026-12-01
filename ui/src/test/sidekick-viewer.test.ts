@@ -107,6 +107,14 @@ describe("buildSidekickViewerUrl", () => {
     expect(buildSidekickViewerUrl({ kind: "workspace", workspaceId: "ws-1", path: "" })).toBeNull();
     expect(buildSidekickViewerUrl({ kind: "image", url: "" })).toBeNull();
   });
+
+  it("always uses /sidekick/view even when passed a retired Easy Rider surface query", () => {
+    const url = buildSidekickViewerUrl(
+      { kind: "image", url: "https://cdn.example/a.png" },
+      "?presentation=sidebar&surface=rider-desktop&os=macOS",
+    )!;
+    expect(url.split("?")[0]).toBe("/sidekick/view");
+  });
 });
 
 describe("parseSidekickViewerQuery", () => {
