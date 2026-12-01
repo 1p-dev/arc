@@ -1,0 +1,492 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  buildOpenWaitText,
+  decideOpenWaitCheck,
+  localLiveness,
+  OPEN_WAIT_MAX_AGE_MS,
+  REPORT_WAIT_MS,
+  type CheckedWait,
+} from "../agents/open-wait-check.js";
+import type { SessionEndRow } from "../agents/session-end-notice.js";
+import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
+import type { PendingReason } from "../agents/session-pending-work.js";
+import { openJournalDb } from "../journal/database.js";
+import { ARC, arcServiceDeps, memoryJournal } from "../journal/journal.test-helpers.js";
+import {
+  markOpenWaitsEscalated,
+  markOpenWaitsTold,
+  readOpenWaitMarks,
+  readOpenWaits,
+  type OpenWait,
+} from "../journal/open-waits.js";
+import { appendJournalEntry, type JournalServiceDeps } from "../journal/service.js";
+import { createJournalStore } from "../journal/store.js";
+import { inWriteTransaction } from "../journal/write-entry.js";
+
+/**
+ * Open waits nothing will wake, at a run's end (arc-arc
+ * arc-000000000000/plans/open-work-surfaces/plan.md, S2): turned back to the
+ * session once, then told to its manager once if its next run ends with them
+ * still open, the marks kept in journal.db so a restart neither repeats nor
+ * forgets a turn.
+ */
+
+const stores = vi.hoisted(() => ({
+  db: null as DatabaseSync | null,
+  rows: new Map<string, { sessionId?: string }>(),
+  trashed: new Set<string>(),
+  endpoints: new Map<string, Record<string, unknown>>(),
+  requests: new Map<string, { status: string }>(),
+  locks: [] as Array<{ resource: string; sessionKey: string }>,
+}));
+
+vi.mock("../journal/database.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../journal/database.js")>()),
+  getJournalDb: () => stores.db,
+}));
+vi.mock("./session-utils.lookup.js", () => ({
+  loadSessionEntry: (key: string) => ({ entry: stores.rows.get(key) }),
+}));
+vi.mock("../trash/store.js", () => ({
+  isChatGenerationTrashed: (key: string) => stores.trashed.has(key),
+}));
+vi.mock("../infra/webhook-endpoints.js", () => ({
+  getEndpointById: (id: string) => stores.endpoints.get(id) ?? null,
+}));
+vi.mock("../channels/operator/registry.js", () => ({
+  getOperatorRequest: (id: string) => stores.requests.get(id) ?? null,
+}));
+vi.mock("../locks/store.js", () => ({
+  listActiveLockRows: (resource: string) => stores.locks.filter((row) => row.resource === resource),
+}));
+vi.mock("./session-end-notices.js", () => ({
+  gatewaySessionEndDeps: () => ({ pendingWork: async () => [], readRow: () => undefined }),
+}));
+
+import { checkOpenWaitsAtRunEnd, storeLiveness, type OpenWaitCheckDeps } from "./open-wait-check.js";
+
+const DAY = 24 * 60 * 60_000;
+const T0 = Date.parse("2026-12-01T09:00:00Z");
+const WORKER = ARC.worker1.sessionKey;
+const LEAD = ARC.manager.sessionKey;
+const WORKER_ROW: SessionEndRow = { spawnedBy: LEAD, label: "worker-one" };
+
+let directory: string | null = null;
+
+beforeEach(() => {
+  stores.rows.clear();
+  stores.trashed.clear();
+  stores.endpoints.clear();
+  stores.requests.clear();
+  stores.locks = [];
+});
+
+afterEach(() => {
+  stores.db?.close();
+  stores.db = null;
+  if (directory) {
+    fs.rmSync(directory, { recursive: true, force: true });
+    directory = null;
+  }
+});
+
+function useMemoryJournal(clock: () => number) {
+  const { db, store } = memoryJournal();
+  stores.db = db;
+  return arcServiceDeps(store, clock);
+}
+
+async function write(
+  deps: JournalServiceDeps,
+  raw: Record<string, unknown>,
+  sessionKey: string = WORKER,
+): Promise<number> {
+  const result = await appendJournalEntry(
+    {
+      sessionKey,
+      raw: { kind: "status", scale: "task", urgency: "routine", status: "waiting", note: "waiting", ...raw },
+      idemKey: null,
+    },
+    deps,
+  );
+  if (!result.ok) {
+    throw new Error(result.message);
+  }
+  return result.id;
+}
+
+function wait(overrides: Partial<CheckedWait> = {}): CheckedWait {
+  return {
+    entryId: 1,
+    at: T0,
+    taskId: "T-1",
+    project: "proj-build",
+    status: "waiting",
+    note: "waiting on the gate",
+    headline: null,
+    waitsOn: null,
+    liveness: { alive: false, why: "unnamed" },
+    ...overrides,
+  };
+}
+
+describe("deciding at a run's end", () => {
+  const base = { marks: new Map(), pending: [] as PendingReason[], runStartedAt: T0, hasManager: true };
+
+  it("turns back a stale wait never told, and tells the manager nothing yet", () => {
+    expect(decideOpenWaitCheck({ ...base, waits: [wait()] })).toEqual({ tell: [wait()], escalate: [] });
+  });
+
+  it("leaves a live wait alone", () => {
+    expect(decideOpenWaitCheck({ ...base, waits: [wait({ liveness: { alive: true } })] })).toEqual({
+      tell: [],
+      escalate: [],
+    });
+  });
+
+  it.each<PendingReason>(["timer", "run below", "command", "queued input", "lock wait"])(
+    "says nothing while the session has a %s",
+    (reason) => {
+      expect(decideOpenWaitCheck({ ...base, waits: [wait()], pending: [reason] })).toEqual({ tell: [], escalate: [] });
+    },
+  );
+
+  it("tells the manager of a wait told before this run began, once", () => {
+    const marks = new Map([[1, { toldAt: T0 - 1, escalatedAt: null }]]);
+    expect(decideOpenWaitCheck({ ...base, waits: [wait()], marks })).toEqual({ tell: [], escalate: [wait()] });
+    const told = new Map([[1, { toldAt: T0 - 1, escalatedAt: T0 }]]);
+    expect(decideOpenWaitCheck({ ...base, waits: [wait()], marks: told })).toEqual({ tell: [], escalate: [] });
+  });
+
+  it("does not tell the manager of a turn given after this run began, which the run has not read", () => {
+    const marks = new Map([[1, { toldAt: T0 + 1, escalatedAt: null }]]);
+    expect(decideOpenWaitCheck({ ...base, waits: [wait()], marks })).toEqual({ tell: [], escalate: [] });
+  });
+
+  it("tells no manager when there is none, or the run's start is unknown", () => {
+    const marks = new Map([[1, { toldAt: T0 - 1, escalatedAt: null }]]);
+    expect(decideOpenWaitCheck({ ...base, waits: [wait()], marks, hasManager: false }).escalate).toEqual([]);
+    expect(decideOpenWaitCheck({ ...base, waits: [wait()], marks, runStartedAt: undefined }).escalate).toEqual([]);
+  });
+});
+
+describe("a wait's liveness", () => {
+  const open = (waitsOn: OpenWait["waitsOn"], at = T0): OpenWait => ({ ...wait({ at }), waitsOn });
+
+  it("is stale with nothing named, and for a passed time or a day-old report wait", () => {
+    expect(localLiveness(open(null), T0)).toEqual({ alive: false, why: "unnamed" });
+    expect(localLiveness(open({ kind: "time", ref: new Date(T0 + 1).toISOString() }), T0)).toEqual({ alive: true });
+    expect(localLiveness(open({ kind: "time", ref: new Date(T0).toISOString() }), T0)).toEqual({
+      alive: false,
+      why: "passed",
+    });
+    expect(localLiveness(open({ kind: "report", ref: "steady-block" }), T0 + REPORT_WAIT_MS - 1)).toEqual({
+      alive: true,
+    });
+    expect(localLiveness(open({ kind: "report", ref: "steady-block" }), T0 + REPORT_WAIT_MS)).toEqual({
+      alive: false,
+      why: "stale",
+    });
+    expect(localLiveness(open({ kind: "lock", ref: "deploy-mai" }), T0)).toBeNull();
+  });
+
+  it("reads a session, a run, a question and a lock where they live", () => {
+    stores.rows.set("agent:ops:main", { sessionId: "s1" });
+    expect(storeLiveness(WORKER, open({ kind: "session", ref: "agent:ops:main" }), T0)).toEqual({ alive: true });
+    expect(storeLiveness(WORKER, open({ kind: "session", ref: "agent:gone:main" }), T0)).toMatchObject({
+      why: "missing",
+    });
+    stores.trashed.add("agent:ops:main");
+    expect(storeLiveness(WORKER, open({ kind: "session", ref: "agent:ops:main" }), T0)).toMatchObject({
+      why: "ended",
+    });
+
+    const endpoint = {
+      kind: "session_notice",
+      target: { sessionKey: WORKER },
+      revokedAt: null,
+      fireCount: 0,
+      expiresAt: T0 + 1,
+    };
+    stores.endpoints.set("ep-1", endpoint);
+    expect(storeLiveness(WORKER, open({ kind: "run", ref: "ep-1" }), T0)).toEqual({ alive: true });
+    expect(storeLiveness(ARC.worker2.sessionKey, open({ kind: "run", ref: "ep-1" }), T0)).toMatchObject({
+      why: "missing",
+    });
+    stores.endpoints.set("ep-1", { ...endpoint, fireCount: 1 });
+    expect(storeLiveness(WORKER, open({ kind: "run", ref: "ep-1" }), T0)).toMatchObject({ why: "ended" });
+    stores.endpoints.set("ep-1", { ...endpoint, expiresAt: T0 });
+    expect(storeLiveness(WORKER, open({ kind: "run", ref: "ep-1" }), T0)).toMatchObject({ why: "passed" });
+
+    stores.requests.set("q-1", { status: "pending" });
+    expect(storeLiveness(WORKER, open({ kind: "question", ref: "q-1" }), T0)).toEqual({ alive: true });
+    stores.requests.set("q-1", { status: "answered" });
+    expect(storeLiveness(WORKER, open({ kind: "question", ref: "q-1" }), T0)).toMatchObject({ why: "ended" });
+
+    stores.locks = [{ resource: "deploy-mai", sessionKey: WORKER }];
+    expect(storeLiveness(WORKER, open({ kind: "lock", ref: "deploy-mai" }), T0)).toEqual({ alive: true });
+    expect(storeLiveness(ARC.worker2.sessionKey, open({ kind: "lock", ref: "deploy-mai" }), T0)).toMatchObject({
+      why: "missing",
+    });
+  });
+
+  it("reads another session's task: alive while open, ended when it ends, missing when nobody wrote it", async () => {
+    const deps = useMemoryJournal(() => T0);
+    const named = open({ kind: "task", ref: "roll-26b" });
+    expect(storeLiveness(WORKER, named, T0)).toMatchObject({ why: "missing" });
+    await write(deps, { status: "active", taskId: "roll-26b" }, LEAD);
+    expect(storeLiveness(WORKER, named, T0)).toEqual({ alive: true });
+    await write(deps, { status: "completed", taskId: "roll-26b" }, LEAD);
+    expect(storeLiveness(WORKER, named, T0)).toMatchObject({ why: "ended" });
+  });
+});
+
+describe("reading a session's open waits", () => {
+  it("keeps its own waiting and blocked entries that are still their task's latest, within a week", async () => {
+    let now = T0 - 8 * DAY;
+    const deps = useMemoryJournal(() => now);
+    await write(deps, { taskId: "T-old" });
+    now = T0;
+    const waiting = await write(deps, { taskId: "T-wait" });
+    const blocked = await write(deps, { taskId: "T-blocked", status: "blocked" });
+    await write(deps, { taskId: "T-done" });
+    await write(deps, { taskId: "T-done", status: "completed" });
+    await write(deps, { taskId: "T-closed-by-lead" });
+    await write(deps, { taskId: "T-closed-by-lead", status: "completed" }, LEAD);
+    await write(deps, { taskId: "T-active", status: "active" });
+    await write(deps, { taskId: "T-other" }, ARC.worker2.sessionKey);
+
+    const open = readOpenWaits(stores.db as DatabaseSync, {
+      sessionKey: WORKER,
+      nowMs: T0,
+      maxAgeMs: OPEN_WAIT_MAX_AGE_MS,
+      limit: 20,
+    });
+    expect(open.map((entry) => [entry.entryId, entry.taskId, entry.status])).toEqual([
+      [blocked, "T-blocked", "blocked"],
+      [waiting, "T-wait", "waiting"],
+    ]);
+  });
+
+  it("stops at the limit", async () => {
+    const deps = useMemoryJournal(() => T0);
+    for (let n = 0; n < 5; n += 1) {
+      await write(deps, { taskId: `T-${n}` });
+    }
+    expect(
+      readOpenWaits(stores.db as DatabaseSync, { sessionKey: WORKER, nowMs: T0, maxAgeMs: DAY, limit: 3 }),
+    ).toHaveLength(3);
+  });
+});
+
+describe("the check at a run's end", () => {
+  type Harness = { deps: OpenWaitCheckDeps; delivered: DeliverSessionInputParams[]; setNow: (at: number) => void };
+
+  function checker(options: { pending?: PendingReason[]; lead?: SessionEndRow | undefined } = {}): Harness {
+    let now = T0;
+    const delivered: DeliverSessionInputParams[] = [];
+    const db = () => stores.db as DatabaseSync;
+    const deps: OpenWaitCheckDeps = {
+      now: () => now,
+      readOpenWaits: (sessionKey, nowMs) =>
+        readOpenWaits(db(), { sessionKey, nowMs, maxAgeMs: OPEN_WAIT_MAX_AGE_MS, limit: 20 }),
+      liveness: (sessionKey, entry, nowMs) => storeLiveness(sessionKey, entry, nowMs),
+      readMarks: (ids) => readOpenWaitMarks(db(), ids),
+      markTold: async (sessionKey, entryIds, at) =>
+        inWriteTransaction(db(), (handle) => markOpenWaitsTold(handle, { sessionKey, entryIds, at })),
+      markEscalated: async (entryIds, at) =>
+        inWriteTransaction(db(), (handle) => markOpenWaitsEscalated(handle, { entryIds, at })),
+      pendingWork: async () => options.pending ?? [],
+      readRow: (key) => (key === LEAD ? ("lead" in options ? options.lead : {}) : undefined),
+      deliver: async (params) => {
+        delivered.push(params);
+      },
+    };
+    return { deps, delivered, setNow: (at) => (now = at) };
+  }
+
+  it("turns an unnamed wait back to its session, once, with the task and what to do", async () => {
+    const journal = useMemoryJournal(() => T0 - 60_000);
+    const entryId = await write(journal, { taskId: "T-1480b818ebe6", headline: "Standing by for mai's report" });
+    const { deps, delivered } = checker();
+
+    const first = await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+
+    expect(first.tell.map((entry) => entry.entryId)).toEqual([entryId]);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({
+      sessionKey: WORKER,
+      input: { kind: "system", type: "open-wait", data: { to: "self", entryIds: [entryId] } },
+    });
+    const text = (delivered[0].input as { text: string }).text;
+    expect(text).toContain('task "T-1480b818ebe6", waiting since');
+    expect(text).toContain('"Standing by for mai\'s report": it names nothing that will wake you');
+    expect(text).toContain("waitsOn");
+  });
+
+  it("lists every stale wait of the session in one turn", async () => {
+    const journal = useMemoryJournal(() => T0 - 60_000);
+    await write(journal, { taskId: "T-a" });
+    await write(journal, { taskId: "T-b", status: "blocked" });
+    await write(journal, { taskId: "T-named", waitsOn: { kind: "time", ref: new Date(T0 + DAY).toISOString() } });
+    const { deps, delivered } = checker();
+
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+
+    expect(delivered).toHaveLength(1);
+    expect((delivered[0].input as { data: { taskIds: string[] } }).data.taskIds).toEqual(["T-b", "T-a"]);
+  });
+
+  it("says nothing of a named wait still open, or while the session has work going", async () => {
+    const journal = useMemoryJournal(() => T0 - 60_000);
+    stores.locks = [{ resource: "deploy-mai", sessionKey: WORKER }];
+    await write(journal, { taskId: "T-lock", waitsOn: { kind: "lock", ref: "deploy-mai" } });
+    const named = checker();
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, named.deps);
+    expect(named.delivered).toEqual([]);
+
+    await write(journal, { taskId: "T-unnamed" });
+    const busy = checker({ pending: ["timer"] });
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, busy.deps);
+    expect(busy.delivered).toEqual([]);
+  });
+
+  it("turns back a named wait whose thing has ended", async () => {
+    const journal = useMemoryJournal(() => T0 - 60_000);
+    await write(journal, { taskId: "roll-26b", status: "completed" }, LEAD);
+    await write(journal, { taskId: "T-deploy", waitsOn: { kind: "task", ref: "roll-26b" } });
+    const { deps, delivered } = checker();
+
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+
+    expect((delivered[0].input as { text: string }).text).toContain('what it waits on (task "roll-26b") has ended');
+  });
+
+  it("tells the manager once when the session's next run ends with the wait still open", async () => {
+    const journal = useMemoryJournal(() => T0 - 60_000);
+    const entryId = await write(journal, { taskId: "T-1" });
+    const { deps, delivered, setNow } = checker();
+
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+    // The run the turn started began after it was given, and ended with the wait as it was.
+    setNow(T0 + 60_000);
+    const second = await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 + 1 }, deps);
+    setNow(T0 + 120_000);
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 + 61_000 }, deps);
+
+    expect(second.escalate.map((entry) => entry.entryId)).toEqual([entryId]);
+    expect(delivered).toHaveLength(2);
+    expect(delivered[1]).toMatchObject({
+      sessionKey: LEAD,
+      input: { type: "open-wait", rollupKey: `open-wait-up:${WORKER}`, data: { to: "manager", entryIds: [entryId] } },
+    });
+    const text = (delivered[1].input as { text: string }).text;
+    expect(text).toContain(`"worker-one" (${WORKER}), below you`);
+    expect(text).toContain(new Date(T0).toISOString());
+  });
+
+  it("tells no manager that is gone or halted", async () => {
+    const journal = useMemoryJournal(() => T0 - 60_000);
+    await write(journal, { taskId: "T-1" });
+    for (const lead of [undefined, { haltedAt: T0 - 5 }]) {
+      const { deps, delivered, setNow } = checker({ lead });
+      await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+      setNow(T0 + 60_000);
+      await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 + 1 }, deps);
+      expect(delivered.filter((item) => item.sessionKey === LEAD)).toEqual([]);
+    }
+  });
+
+  it("starts over on a new entry for the task: named, it is quiet; unnamed again, it is turned back again", async () => {
+    let at = T0 - 60_000;
+    const journal = useMemoryJournal(() => at);
+    await write(journal, { taskId: "T-1" });
+    const { deps, delivered, setNow } = checker();
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+
+    at = T0 + 10_000;
+    await write(journal, { taskId: "T-1", waitsOn: { kind: "time", ref: new Date(T0 + DAY).toISOString() } });
+    setNow(T0 + 60_000);
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 + 1 }, deps);
+    expect(delivered).toHaveLength(1);
+
+    at = T0 + 70_000;
+    const again = await write(journal, { taskId: "T-1", note: "waiting again" });
+    setNow(T0 + 120_000);
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 + 61_000 }, deps);
+    expect(delivered).toHaveLength(2);
+    expect(delivered[1]).toMatchObject({ sessionKey: WORKER, input: { data: { to: "self", entryIds: [again] } } });
+  });
+
+  it("never throws: a read that fails is logged and nothing is told", async () => {
+    const { deps, delivered } = checker();
+    deps.readOpenWaits = () => {
+      throw new Error("journal.db is locked");
+    };
+    await expect(
+      checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 }, deps),
+    ).resolves.toEqual({ tell: [], escalate: [] });
+    expect(delivered).toEqual([]);
+  });
+
+  it("keeps its marks across a restart: no second turn, and the manager told on the next run's end", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "open-wait-"));
+    const file = path.join(directory, "journal.db");
+    const open = () => {
+      stores.db = openJournalDb(file);
+      return arcServiceDeps(
+        createJournalStore({ db: () => stores.db as DatabaseSync, write: async (run) => run() }),
+        () => T0 - 60_000,
+      );
+    };
+    const journal = open();
+    const entryId = await write(journal, { taskId: "T-1" });
+    const before = checker();
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, before.deps);
+    expect(before.delivered).toHaveLength(1);
+
+    // The gateway restarts: the process's memory is gone, the file stays.
+    stores.db?.close();
+    stores.db = null;
+    open();
+    const after = checker();
+    after.setNow(T0 + 60_000);
+    // The same run's end again (boot recovery), then the next run's.
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, after.deps);
+    expect(after.delivered).toEqual([]);
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 + 1 }, after.deps);
+    expect(after.delivered).toHaveLength(1);
+    expect(after.delivered[0]).toMatchObject({ sessionKey: LEAD, input: { data: { entryIds: [entryId] } } });
+    expect(readOpenWaitMarks(stores.db as DatabaseSync, [entryId]).get(entryId)).toEqual({
+      toldAt: T0,
+      escalatedAt: T0 + 60_000,
+    });
+  });
+
+  it("loses its marks with their entry when the prune deletes it", async () => {
+    const journal = useMemoryJournal(() => T0 - 60_000);
+    const entryId = await write(journal, { taskId: "T-1" });
+    const { deps } = checker();
+    await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+    const db = stores.db as DatabaseSync;
+    db.prepare("DELETE FROM journal_entries WHERE id = ?").run(entryId);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM journal_wait_checks").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("the words", () => {
+  it("quote what a model wrote, cut to a line, and name the runtime as the sender", () => {
+    const text = buildOpenWaitText([
+      wait({ headline: null, note: `line one\nline two ${"x".repeat(300)}`, waitsOn: null }),
+    ]);
+    expect(text).toContain('"line one line two');
+    expect(text).toContain("…");
+    expect(text).not.toContain("line one\nline two");
+    expect(text).toContain("comes from the runtime, not from a person");
+  });
+});
