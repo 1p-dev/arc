@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VaultStoredItem } from "../../vault/types.js";
+import { VaultAccessDeniedError } from "../../vault/service.js";
 import { mintedKeyMoveProblem } from "./providers-minted-binding.js";
 
 // review-750 P2-1: a key Arc made for a router never follows the provider row to another address. providers.set and
@@ -88,5 +89,34 @@ describe("mintedKeyMoveProblem", () => {
         deps([{ profileId: "cliproxy:default", itemId: "minted" }]),
       ),
     ).resolves.toContain("cliproxy:default");
+  });
+
+  // review-750 P3-5: a Vault that can't be read refuses the move instead of reading as "no key bound".
+  it("throws, refusing the move, when an account's item can't be read (a locked Vault)", async () => {
+    const locked = async () => ({
+      getManagedItem: async () => {
+        throw new Error("Vault is locked");
+      },
+    });
+    await expect(
+      mintedKeyMoveProblem(
+        { provider: "cliproxy", nextEndpoint: "https://router-b.example/v1" },
+        { accountItems: () => [{ profileId: "cliproxy:default", itemId: "minted" }], vault: locked as never },
+      ),
+    ).rejects.toThrow("Vault is locked");
+  });
+
+  it("reads an item the Vault no longer has as no key bound", async () => {
+    const gone = async () => ({
+      getManagedItem: async () => {
+        throw new VaultAccessDeniedError("item_missing");
+      },
+    });
+    await expect(
+      mintedKeyMoveProblem(
+        { provider: "cliproxy", nextEndpoint: "https://router-b.example/v1" },
+        { accountItems: () => [{ profileId: "cliproxy:default", itemId: "gone" }], vault: gone as never },
+      ),
+    ).resolves.toBeUndefined();
   });
 });

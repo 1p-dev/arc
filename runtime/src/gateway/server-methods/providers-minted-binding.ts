@@ -8,12 +8,15 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore, listProfilesForProvider } from "../../agents/auth-profiles.js";
 import { routerMintedEndpoint } from "../../vault/provider-credential-destination.js";
 import { getVaultService } from "../../vault/runtime.js";
+import { VaultAccessDeniedError, type VaultService } from "../../vault/service.js";
 import type { VaultStoredItem } from "../../vault/types.js";
 
 export type MintedBindingDeps = {
   /** Each account of the provider with the Vault item its key is, when it is one. */
   accountItems?: (provider: string) => Array<{ profileId: string; itemId: string }>;
   itemOf?: (itemId: string) => Promise<VaultStoredItem | undefined>;
+  /** The Vault the default `itemOf` reads (tests inject a locked one). */
+  vault?: () => Promise<Pick<VaultService, "getManagedItem">>;
 };
 
 function liveAccountItems(provider: string): Array<{ profileId: string; itemId: string }> {
@@ -29,8 +32,11 @@ function liveAccountItems(provider: string): Array<{ profileId: string; itemId: 
   return out;
 }
 
-async function liveItemOf(itemId: string): Promise<VaultStoredItem | undefined> {
-  const service = await getVaultService();
+export async function liveItemOf(
+  itemId: string,
+  vault: () => Promise<Pick<VaultService, "getManagedItem">> = getVaultService,
+): Promise<VaultStoredItem | undefined> {
+  const service = await vault();
   return await service
     .getManagedItem(
       {
@@ -42,7 +48,14 @@ async function liveItemOf(itemId: string): Promise<VaultStoredItem | undefined> 
       },
       itemId,
     )
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      // Gone (or never this Vault's): no key bound anywhere. Anything else, a locked Vault included, refuses the move
+      // rather than letting a bound key follow the row (review-750 P3-5).
+      if (error instanceof VaultAccessDeniedError) {
+        return undefined;
+      }
+      throw error;
+    });
 }
 
 function trimSlash(url: string): string {
@@ -51,7 +64,8 @@ function trimSlash(url: string): string {
 
 /**
  * Why `provider`'s row may not move to `nextEndpoint`, or undefined: some account other than `exceptProfileId` holds a
- * key Arc made for another endpoint. The answer says how to go on.
+ * key Arc made for another endpoint. The answer says how to go on. Throws when an account's item can't be read (a
+ * locked Vault): the caller refuses the move.
  */
 export async function mintedKeyMoveProblem(
   params: { provider: string; nextEndpoint: string | undefined; exceptProfileId?: string },
@@ -63,7 +77,7 @@ export async function mintedKeyMoveProblem(
     if (profileId === params.exceptProfileId) {
       continue;
     }
-    const item = await (deps.itemOf ?? liveItemOf)(itemId);
+    const item = await (deps.itemOf ?? ((id: string) => liveItemOf(id, deps.vault)))(itemId);
     const endpoint = item ? routerMintedEndpoint(item) : undefined;
     if (endpoint !== undefined && endpoint !== next) {
       bound.push({ profileId, endpoint });

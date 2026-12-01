@@ -120,4 +120,20 @@ describe("router client keys", () => {
     expect(result).toMatchObject({ ok: false, message: expect.stringContaining("Vault is locked") });
     expect(calls).toEqual([]);
   });
+
+  // review-750 P3-6: an address that can't take the key is refused before the Vault is read.
+  it("reads no management key for an address it would refuse", async () => {
+    const { calls, fetchFn } = stubRouter([{ status: 200 }]);
+    let reads = 0;
+    const readManagementKey = async () => {
+      reads += 1;
+      return { ok: true as const, secret: FAKE_MGMT };
+    };
+    for (const fn of [addRouterClientKey, removeRouterClientKey]) {
+      const result = await fn({ ...params(fetchFn, "http://router.example.test"), readManagementKey });
+      expect(result.ok).toBe(false);
+    }
+    expect(reads).toBe(0);
+    expect(calls).toEqual([]);
+  });
 });
