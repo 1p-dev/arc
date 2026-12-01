@@ -1,10 +1,10 @@
 /** @vitest-environment jsdom */
 
-import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => {
-  const request = vi.fn(async () => ({ ok: true, payload: { jobs: [], total: 0 } }));
+  const request = vi.fn(async (_method: string, _params?: unknown) => ({ ok: true, payload: { jobs: [], total: 0 } }));
   return {
     request,
     gateway: { request },
@@ -31,7 +31,12 @@ function setVisibility(value: "visible" | "hidden") {
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
+beforeEach(() => {
+  state.request.mockClear();
+});
+
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
   setVisibility("visible");
 });
