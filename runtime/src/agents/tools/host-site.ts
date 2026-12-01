@@ -281,7 +281,8 @@ async function loadMounts(): Promise<Map<string, SiteMount>> {
  */
 async function loadMountsFreshForManagement(): Promise<Map<string, SiteMount>> {
   const gs = g();
-  if (!gs.__hostSiteMounts) {
+  const cached = gs.__hostSiteMounts;
+  if (!cached) {
     return loadMounts();
   }
   try {
@@ -294,10 +295,10 @@ async function loadMountsFreshForManagement(): Promise<Map<string, SiteMount>> {
     }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
-      return gs.__hostSiteMounts;
+      return cached;
     }
   }
-  return gs.__hostSiteMounts;
+  return cached;
 }
 
 /**
