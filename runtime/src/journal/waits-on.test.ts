@@ -147,6 +147,13 @@ describe("waitsOn, as a write sends it", () => {
     });
   });
 
+  it("names a lock as the lock tool stores it, lowercased", () => {
+    expect(parse({ waitsOn: { kind: "lock", ref: "Deploy-Mai" } })).toMatchObject({
+      ok: true,
+      value: { waitsOn: { kind: "lock", ref: "deploy-mai" } },
+    });
+  });
+
   it("names what a missing ref should be", () => {
     expect(refusal({ waitsOn: { kind: "run", ref: "" } }).message).toMatch(/run_notice/);
   });
@@ -275,6 +282,33 @@ describe("a named wait's ref, checked at write", () => {
         nowMs: NOW,
       },
     );
+  });
+
+  it("checks a mixed-case lock as the lock tool stored it", async () => {
+    const check = vi.fn<NonNullable<JournalServiceDeps["checkWait"]>>(async () => ({ ok: true }));
+    const deps = depsWith(check);
+    await write(deps, { waitsOn: { kind: "lock", ref: "Deploy-Mai" } });
+    expect(check.mock.calls[0]?.[1]).toEqual({ kind: "lock", ref: "deploy-mai" });
+    expect(entries(deps)[0]).toMatchObject({ waitsOn: { kind: "lock", ref: "deploy-mai" } });
+  });
+
+  it("stores the ref the check gives back: a session's canonical key", async () => {
+    const deps = depsWith(async () => ({ ok: true, ref: "agent:ops:main" }));
+    await write(deps, { waitsOn: { kind: "session", ref: "AGENT:Ops:main" } });
+    expect(entries(deps)[0]).toMatchObject({ waitsOn: { kind: "session", ref: "agent:ops:main" } });
+  });
+
+  it("answers an identical retry as a replay, though what it names has moved on since", async () => {
+    let verdict: Awaited<ReturnType<NonNullable<JournalServiceDeps["checkWait"]>>> = { ok: true };
+    const deps = depsWith(async () => verdict);
+    const raw = { ...WAITING, waitsOn: { kind: "run", ref: "whk_0123456789abcdef01234567" } };
+    const first = await appendJournalEntry({ sessionKey: ARC.worker1.sessionKey, raw, idemKey: "call-9" }, deps);
+    verdict = { ok: false, message: "waitsOn.ref: that run has already reported back." };
+    const retry = await appendJournalEntry({ sessionKey: ARC.worker1.sessionKey, raw, idemKey: "call-9" }, deps);
+    expect(first).toMatchObject({ ok: true, duplicate: false });
+    expect(retry).toMatchObject({ ok: true, duplicate: true });
+    const fresh = await appendJournalEntry({ sessionKey: ARC.worker1.sessionKey, raw, idemKey: "call-10" }, deps);
+    expect(fresh).toMatchObject({ ok: false, field: "waitsOn.ref" });
   });
 
   it("is not checked when the entry names no wait", async () => {

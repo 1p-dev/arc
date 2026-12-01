@@ -32,6 +32,20 @@ export function inWriteTransaction<T>(db: DatabaseSync, work: (db: DatabaseSync)
   }
 }
 
+/** The row a write with this entry's duplicate key replays, if one was written within the replay window; else null. */
+export function findJournalReplay(
+  db: DatabaseSync,
+  entry: Pick<NewJournalEntry, "sessionKey" | "idemKey" | "at">,
+): { id: number; at: number } | null {
+  if (entry.idemKey === null) {
+    return null;
+  }
+  const existing = db
+    .prepare("SELECT id, at FROM journal_entries WHERE session_key = ? AND idem_key = ?")
+    .get(entry.sessionKey, entry.idemKey) as { id: number; at: number } | undefined;
+  return existing && Math.abs(entry.at - existing.at) < JOURNAL_REPLAY_WINDOW_MS ? existing : null;
+}
+
 /** The entry and its file rows, or the row it replays. */
 export function insertJournalEntry(
   db: DatabaseSync,

@@ -16,7 +16,10 @@ const TASKS: Record<string, JournalStatus> = { "roll-26b": "waiting", "roll-25":
 
 function deps(overrides: Partial<WaitRefDeps> = {}): WaitRefDeps {
   return {
-    sessionRow: (key) => (key === "agent:ops:main" || key === WRITER ? { sessionId: "s1" } : undefined),
+    sessionRow: (key) => {
+      const canonicalKey = key.toLowerCase();
+      return canonicalKey === "agent:ops:main" || canonicalKey === WRITER ? { sessionId: "s1", canonicalKey } : undefined;
+    },
     trashed: () => false,
     taskStatus: (taskId, project) => (project === "proj-build" ? (TASKS[taskId] ?? null) : null),
     otherTaskWriters: () => 1,
@@ -132,7 +135,6 @@ describe("the write's check", () => {
   it.each<[JournalWait, RegExp]>([
     [{ kind: "session", ref: "agent:typo:main" }, /no session here has that key/],
     [{ kind: "task", ref: "roll-25" }, /already ended/],
-    [{ kind: "task", ref: "nobody-wrote-this" }, /no entry in your project/],
     [{ kind: "run", ref: "whk_gone" }, /no run_notice of yours/],
     [{ kind: "question", ref: "q-9" }, /no operator question of yours/],
     [{ kind: "lock", ref: "runner-host-runner" }, /neither hold nor wait/],
@@ -152,6 +154,25 @@ describe("the write's check", () => {
     ] as JournalWait[]) {
       expect(checkWaitRef(WRITER, wait, CONTEXT, deps())).toEqual({ ok: true });
     }
+  });
+
+  it("warns, and takes, a task nobody has journaled yet: the hand-off before a worker's first entry", () => {
+    expect(checkWaitRef(WRITER, { kind: "task", ref: "nobody-wrote-this" }, CONTEXT, deps())).toEqual({
+      ok: true,
+      warning: expect.stringMatching(/no entry in your project has that taskId yet/),
+    });
+  });
+
+  it("gives a session ref back as the store names it, to be stored so", () => {
+    expect(checkWaitRef(WRITER, { kind: "session", ref: "AGENT:Ops:main" }, CONTEXT, deps())).toEqual({
+      ok: true,
+      ref: "agent:ops:main",
+    });
+    expect(checkWaitRef(WRITER, { kind: "session", ref: WRITER.toUpperCase() }, CONTEXT, deps())).toEqual({
+      ok: true,
+      warning: expect.stringMatching(/your own session/),
+      ref: WRITER,
+    });
   });
 
   it("warns, and takes, a wait on the writer's own session or a task only it has written", () => {

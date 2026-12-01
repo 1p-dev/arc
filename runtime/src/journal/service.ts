@@ -193,27 +193,31 @@ export async function appendJournalEntry(
     return made;
   }
   let warning = made.warning;
-  if (made.entry.waitsOn && deps.checkWait) {
-    const checked = await deps.checkWait(made.entry.sessionKey, made.entry.waitsOn, {
-      project: made.entry.project,
-      nowMs: made.entry.at,
-    });
+  let entry = made.entry;
+  // A replay is answered as one before the wait is checked again: what it names may have moved on since the write it
+  // repeats (review of #722).
+  if (entry.waitsOn && deps.checkWait && !deps.store.findReplay?.(entry)) {
+    const checked = await deps.checkWait(entry.sessionKey, entry.waitsOn, { project: entry.project, nowMs: entry.at });
     if (!checked.ok) {
       return { ok: false, code: "invalid_field", field: "waitsOn.ref", message: checked.message };
     }
     if (checked.warning) {
       warning = warning ? `${warning} ${checked.warning}` : checked.warning;
     }
+    if (checked.ref && checked.ref !== entry.waitsOn.ref) {
+      // Stored as the store names it (a session's canonical key), so a later lookup by it matches.
+      entry = { ...entry, waitsOn: { ...entry.waitsOn, ref: checked.ref } };
+    }
   }
-  const written = await deps.store.append(made.entry);
+  const written = await deps.store.append(entry);
   if (!written.duplicate) {
-    announceEntry(made.entry, written.id);
+    announceEntry(entry, written.id);
   }
   return {
     ok: true,
     ...written,
     identity: made.identity,
-    taskId: made.entry.taskId,
+    taskId: entry.taskId,
     ...(warning ? { warning } : {}),
   };
 }

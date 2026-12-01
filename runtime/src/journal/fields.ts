@@ -18,6 +18,7 @@
  * review of lane C, finding 3).
  */
 
+import { readLockResource } from "../locks/validate.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import type { ArcRole } from "../sessions/session-role.js";
 import { hasJournalControlCharacter } from "./control-characters.js";
@@ -372,6 +373,13 @@ function parseWaitsOn(
       "waitsOn.ref",
       "waitsOn.ref looks like a secret, which is never stored: for a run, send the id run_notice gives you, never its URL.",
     );
+  }
+  if (waitKind.value === "lock") {
+    // As the lock tool stores the name (lowercased), so the check and a later lookup match the lock's rows.
+    const resource = readLockResource(ref.value);
+    return typeof resource === "string"
+      ? { ok: true, value: { kind: "lock", ref: resource } }
+      : refuse("waitsOn.ref", `a lock wait names a lock: ${resource.error}.`);
   }
   if (waitKind.value === "run" && !RUN_ENDPOINT_ID.test(ref.value)) {
     return refuse(

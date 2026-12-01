@@ -32,7 +32,8 @@ export type WaitRefStatus =
   | "missing";
 
 export type WaitRefDeps = {
-  sessionRow: (sessionKey: string) => { sessionId?: string } | undefined;
+  /** The session's row and its key as the store names it; undefined when there is none. */
+  sessionRow: (sessionKey: string) => { sessionId?: string; canonicalKey: string } | undefined;
   trashed: (sessionKey: string, sessionId: string) => boolean;
   taskStatus: (taskId: string, project: string | null) => JournalStatus | null;
   /** Sessions other than `writer` that wrote this task in `project`. */
@@ -46,7 +47,12 @@ const ENDS: ReadonlySet<string> = new Set(["completed", "stopped", "failed"]);
 
 export function defaultWaitRefDeps(): WaitRefDeps {
   return {
-    sessionRow: (sessionKey) => loadSessionEntry(sessionKey).entry ?? undefined,
+    sessionRow: (sessionKey) => {
+      const loaded = loadSessionEntry(sessionKey);
+      return loaded.entry
+        ? { ...(loaded.entry.sessionId ? { sessionId: loaded.entry.sessionId } : {}), canonicalKey: loaded.canonicalKey }
+        : undefined;
+    },
     trashed: isChatGenerationTrashed,
     taskStatus: (taskId, project) =>
       createTaskLatestReader(getJournalDb(), { kind: null, minScale: null, minUrgency: null, untilMs: null })(
@@ -81,7 +87,7 @@ export function resolveWaitRef(
       if (!row) {
         return "missing";
       }
-      return row.sessionId && deps.trashed(wait.ref, row.sessionId) ? "ended" : "open";
+      return row.sessionId && deps.trashed(row.canonicalKey, row.sessionId) ? "ended" : "open";
     }
     case "task": {
       const status = deps.taskStatus(wait.ref, context.project);
@@ -114,7 +120,8 @@ export function resolveWaitRef(
   }
 }
 
-export type WaitRefCheck = { ok: true; warning?: string } | { ok: false; message: string };
+/** `ref`: the ref as it is to be stored, when the store names it otherwise (a session's canonical key). */
+export type WaitRefCheck = { ok: true; warning?: string; ref?: string } | { ok: false; message: string };
 
 const REFUSALS: Record<Exclude<JournalWait["kind"], "time" | "report">, Partial<Record<WaitRefStatus, string>>> = {
   session: {
@@ -122,7 +129,7 @@ const REFUSALS: Record<Exclude<JournalWait["kind"], "time" | "report">, Partial<
     ended: "that session has been closed (moved to the Trash), so it will not answer.",
   },
   task: {
-    missing: "no entry in your project has that taskId: send the taskId the other session journals its work under.",
+    // A task nobody has journaled yet is a warning (a hand-off before the worker's first entry), not a refusal.
     ended: "that task has already ended; read its last entry rather than wait on it.",
   },
   run: {
@@ -154,8 +161,19 @@ export function checkWaitRef(
   if (refusal) {
     return { ok: false, message: `waitsOn.ref: ${refusal}` };
   }
-  if (wait.kind === "session" && wait.ref === writer) {
-    return { ok: true, warning: "waitsOn names your own session: nothing but you will move it." };
+  if (wait.kind === "session") {
+    const canonical = deps.sessionRow(wait.ref)?.canonicalKey ?? wait.ref;
+    const ref = canonical !== wait.ref ? { ref: canonical } : {};
+    return canonical === writer
+      ? { ok: true, warning: "waitsOn names your own session: nothing but you will move it.", ...ref }
+      : { ok: true, ...ref };
+  }
+  if (wait.kind === "task" && status === "missing") {
+    return {
+      ok: true,
+      warning:
+        "no entry in your project has that taskId yet; it is stored, and read again when your run ends: if it never appears, you will be asked to name what you wait on.",
+    };
   }
   if (wait.kind === "task" && deps.otherTaskWriters(wait.ref, context.project, writer) === 0) {
     return {
