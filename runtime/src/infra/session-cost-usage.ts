@@ -14,6 +14,7 @@ import {
 } from "../config/sessions/artifacts.js";
 import { resolveSessionFilePath, resolveSessionTranscriptsDirForAgent } from "../config/sessions/paths.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { getSessionDirInventory } from "../gateway/session-dir-inventory-cache.js";
 import { isTypedSystemEntry } from "../sessions/system-entry-reader.js";
 import { stripEnvelope, stripMessageIdHints } from "../shared/chat-envelope.js";
 import { countToolResults, extractToolCallNames } from "../utils/transcript-tools.js";
@@ -333,23 +334,22 @@ export function resolveExistingUsageSessionFile(params: {
   try {
     const sessionsDir = candidate ? path.dirname(candidate) : resolveSessionTranscriptsDirForAgent(params.agentId);
     const baseFileName = `${sessionId}.jsonl`;
-    const entries = fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((entry) => {
-      return (
-        entry.isFile() &&
-        (entry.name === baseFileName ||
-          entry.name.startsWith(`${baseFileName}.reset.`) ||
-          entry.name.startsWith(`${baseFileName}.deleted.`))
-      );
-    });
+    const inventory = getSessionDirInventory(sessionsDir);
+    const entries = (inventory.namesByCandidateBase.get(baseFileName) ?? []).filter(
+      (name) =>
+        inventory.entryKind.get(name) === "file" &&
+        (name === baseFileName ||
+          name.startsWith(`${baseFileName}.reset.`) ||
+          name.startsWith(`${baseFileName}.deleted.`)),
+    );
 
-    const primary = entries.find((entry) => entry.name === baseFileName);
+    const primary = entries.find((name) => name === baseFileName);
     if (primary) {
-      return path.join(sessionsDir, primary.name);
+      return path.join(sessionsDir, primary);
     }
 
     const latestArchive = entries
-      .filter((entry) => isSessionArchiveArtifactName(entry.name))
-      .map((entry) => entry.name)
+      .filter((name) => isSessionArchiveArtifactName(name))
       .toSorted((a, b) => {
         const tsA = parseSessionArchiveTimestamp(a, "deleted") ?? parseSessionArchiveTimestamp(a, "reset") ?? 0;
         const tsB = parseSessionArchiveTimestamp(b, "deleted") ?? parseSessionArchiveTimestamp(b, "reset") ?? 0;
