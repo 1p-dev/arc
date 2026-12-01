@@ -34,7 +34,7 @@ export const FULL_UTILIZATION = 100;
  * recovery.
  */
 export function usageSnapshotShowsAvailableCapacity(snapshot: ProviderUsageSnapshot | null, now: number): boolean {
-  if (!snapshot) {
+  if (!snapshot || snapshot.resting) {
     return false;
   }
   const activeBoundedWindows = snapshot.windows.filter(
@@ -45,6 +45,9 @@ export function usageSnapshotShowsAvailableCapacity(snapshot: ProviderUsageSnaps
   }
   if (snapshot.extraUsage?.canServe === true) {
     return true;
+  }
+  if (snapshot.windows.some((window) => window.blocked === true)) {
+    return false;
   }
   return activeBoundedWindows.every((window) => window.usedPercent < FULL_UTILIZATION);
 }

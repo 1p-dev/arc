@@ -155,4 +155,18 @@ describe("usageMeterStrategy with Anthropic extra usage", () => {
 
     expect(usageSnapshotShowsAvailableCapacity(usage, NOW)).toBe(false);
   });
+
+  it("reads no capacity when resting or carrying an explicitly blocked window", () => {
+    const resting: ProviderUsageSnapshot = {
+      ...ctx("cliproxy", [{ label: "5h", usedPercent: 10, resetAt: FIVE_H }]).usage!,
+      resting: { until: FIVE_H, reason: "rate_limit" },
+    };
+    expect(usageSnapshotShowsAvailableCapacity(resting, NOW)).toBe(false);
+
+    const untimedBlocked = ctx("cliproxy", [
+      { label: "5h", usedPercent: 10, resetAt: FIVE_H },
+      { label: "Claude Code", usedPercent: 100, blocked: true },
+    ]).usage!;
+    expect(usageSnapshotShowsAvailableCapacity(untimedBlocked, NOW)).toBe(false);
+  });
 });
