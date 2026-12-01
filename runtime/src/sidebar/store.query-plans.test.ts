@@ -72,7 +72,7 @@ function seed(count: number, analyze: boolean): void {
 function plansOf(options: SidebarChatListOptions): string[][] {
   const real = getPlayerOneDb();
   const plans: string[][] = [];
-  const recording = new Proxy(real, {
+  const recording: DatabaseSync = new Proxy(real, {
     get(target, property) {
       if (property === "prepare") {
         return (sql: string) => {
@@ -91,7 +91,7 @@ function plansOf(options: SidebarChatListOptions): string[][] {
       }
       return Reflect.get(target, property, target) as unknown;
     },
-  }) as DatabaseSync;
+  });
   listSidebarChats(options, recording);
   return plans;
 }
