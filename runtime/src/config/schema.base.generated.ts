@@ -11092,7 +11092,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "diagnostics.reportOwner": {
       label: "Diagnostics Report Owner",
-      help: "Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. When unset, reports with no subscriber write only a pointer line to the gateway log; when set, one visible waiting journal entry is written as this owner with the file name, size and block count only (never frames or paths).",
+      help: "Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. When unset (or when a report records 0 blocks), reports with no subscriber write only a pointer line to the gateway log; when set and at least one block was recorded, one visible waiting journal entry is written as this owner with the file name, size and block count only (never frames or paths).",
       tags: ["access", "observability"],
     },
     "diagnostics.otel.enabled": {
