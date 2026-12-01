@@ -70,7 +70,7 @@ const ROWS = [
     connectableByAgent: true,
     card: {
       auth: "api_key",
-      description: "Hosted multi-model router billed through Player One (Claude, GPT, Gemini, Grok)",
+      description: "AI included with your Player One plan",
       keyPlaceholder: "Player One Provider client key",
       keyHelp: {
         url: "https://providers.1p.dev/v0/resource/plugins/cpa-key-billing/ui#account",
@@ -107,6 +107,10 @@ beforeEach(() => {
     if (method === "providers.connect") {
       const provider = (params.provider as { id?: string } | undefined)?.id ?? "unknown";
       return { ok: true, payload: { ok: true, profileId: `${provider}:default`, provider } };
+    }
+    if (method === "providers.plans.check") {
+      // A self-hosted install: no plan source, so the Player One Provider card offers its key form.
+      return { ok: true, payload: { status: "no-source" } };
     }
     if (method === "models.flushCaches") {
       return { ok: true, payload: { ok: true } };
@@ -169,7 +173,10 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     fireEvent.change(search, { target: { value: "" } });
     const p1Card = cardOf("player-one-provider")!;
     expect(p1Card).toHaveTextContent("Player One");
-    expect(p1Card).toHaveTextContent("API key");
+    // It comes with the Player One plan: "Included", and no billing chip of its own (A-1201-11).
+    expect(p1Card).toHaveTextContent("Included");
+    expect(p1Card).not.toHaveTextContent("API key");
+    expect(p1Card.querySelector("[data-billing]")).toBeNull();
     expect(p1Card.querySelector("img")?.getAttribute("src")).toBe("/icon-192.png");
   });
 
@@ -230,6 +237,7 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     await waitFor(() => expect(hasCard("player-one-provider")).toBe(true));
 
     fireEvent.click(cardOf("player-one-provider")!);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect with a key" }));
     const keyInput = await screen.findByLabelText("API key");
     expect(screen.getByRole("link", { name: /Open your Player One Provider account/ })).toHaveAttribute(
       "href",
