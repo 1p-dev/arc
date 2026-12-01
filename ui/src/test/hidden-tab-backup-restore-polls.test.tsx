@@ -241,7 +241,7 @@ describe("backup and restore hidden-tab polling rules (T-1201)", () => {
     await waitFor(() => expect(mocks.previewImport).toHaveBeenCalledWith("imp-1"));
   });
 
-  it("useRestoreFlow pauses while hidden once settled on preview and catches up on show", async () => {
+  it("useRestoreFlow pauses while hidden once settled and catches up on show", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mocks.importStatus.mockResolvedValue(
       importStatusFixture({
@@ -263,7 +263,7 @@ describe("backup and restore hidden-tab polling rules (T-1201)", () => {
     );
 
     const { result } = renderHook(() => useRestoreFlow({ intent: "restore", importId: "imp-2" }));
-    await waitFor(() => expect(result.current.state.phase).toBe("preview"));
+    await waitFor(() => expect(result.current.state.phase).toBe("merge"));
     const callsWhenSettled = mocks.importStatus.mock.calls.length;
 
     act(() => setVisibility("hidden"));
