@@ -159,11 +159,11 @@ describe("a derived account's turn names its prefix on every wire", () => {
 
 describe("the router's trace is checked against the derived account", () => {
   it.each([
-    ["the account's own", REF, 0],
-    ["another account's", OTHER_REF, 1],
+    ["the account's own", 0, REF],
+    ["another account's", 1, OTHER_REF],
   ] as const)(
     "a turn the router says %s auth index served logs %i routing bug(s)",
-    async (_label, served, warnings) => {
+    async (_label, warnings, served) => {
       const router = await startRouter(`20261201000000-${served}-${REQUEST_ID}`);
       const warn = vi.fn();
       const streamFn = createRouterAccountTraceCheckWrapper(
