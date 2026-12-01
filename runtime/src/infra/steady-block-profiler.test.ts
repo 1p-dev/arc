@@ -73,7 +73,9 @@ describe("the steady-state block profiler", () => {
     expect(fs.readFileSync(report, "utf8")).toMatch(/^steady cpu report: capture/);
     // The shared log: exactly one pointer line, with no frame, chunk or stack in it.
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^\[event-loop\] steady cpu report written privately: \S+ \(\d+ block\(s\)\)$/);
+    expect(lines[0]).toMatch(
+      /^\[event-loop\] steady cpu report written privately: steady-blocks-[\w-]+\.txt, \d+ bytes, \d+ block\(s\), in the private diagnostics directory$/,
+    );
     expect(lines[0]).not.toMatch(/ <- |dist\/|src\/|node:|\(native\)/);
   });
 
@@ -260,5 +262,47 @@ describe("the report's caller chains", () => {
     }
     // The store's own layers (one file) do not use up the depth: the chain reaches the loop and its caller.
     expect(report).toContain("cloneStore dist/store.js:1 <- loopOverRows dist/usage.js:1 <- outer dist/server.js:1");
+  });
+
+  // mai runs an npm-installed gateway, so every frame of ours sits under node_modules/player-one/dist. Until this,
+  // those frames never counted as ours and every report on mai named the self frame alone (T-1480b818ebe6).
+  it("names callers in an npm-installed gateway, and never counts another package's frames as ours", () => {
+    const installed = "file:///home/op/.npm-global/lib/node_modules/player-one/dist";
+    const maiShaped: CpuProfile = {
+      nodes: [
+        frame(1, "(root)", "", [2]),
+        frame(2, "Kn", `${installed}/gateway-cli-7bSnmm-4.js`, [3]),
+        frame(
+          3,
+          "emit",
+          "file:///home/op/.npm-global/lib/node_modules/player-one/node_modules/ws/lib/websocket.js",
+          [4],
+        ),
+        frame(4, "Ot", `${installed}/pi-embedded-C1ddbpF1.js`, [5]),
+        frame(5, "Tn", `${installed}/store-BVsQ3faE.js`, [6]),
+        frame(6, "Ut", `${installed}/store-BVsQ3faE.js`, [7]),
+        frame(7, "z", `${installed}/store-BVsQ3faE.js`, [8]),
+        frame(8, "structuredClone", "node:internal/worker/js_transferable"),
+      ],
+      startTime: 0,
+      endTime: 2_000_000,
+      samples: Array.from({ length: 200 }, () => 8),
+      timeDeltas: Array.from({ length: 200 }, () => 10_000),
+    };
+    const report = formatSteadyReport(
+      {
+        id: "abcdef12-0001",
+        owner: "steady-block",
+        reason: "stopped",
+        elapsedMs: 2000,
+        profile: maiShaped,
+        stoppedAtMs: 10_000,
+      },
+      [{ index: 1, endedAtMs: 10_000, endedAtUptimeS: 1, lagMs: 1500, openSteps: [] }],
+    );
+    // The store's layers collapse, the dependency frame (ws) is skipped, and the chain reaches our loop and its caller.
+    expect(report).toContain("z dist/store.js:1 <- Ot dist/pi-embedded.js:1 <- Kn dist/gateway-cli.js:1");
+    expect(report).not.toContain("websocket.js:1 <-");
+    expect(report).not.toContain("<- emit");
   });
 });
