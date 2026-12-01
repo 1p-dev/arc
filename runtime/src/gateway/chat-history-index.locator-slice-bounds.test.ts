@@ -9,7 +9,7 @@ import {
   prioritizeSessionLocator,
   readHistoryPage,
   resetSessionLocatorCatchupRuntimeForTests,
-  runSessionLocatorCatchupSliceForTests,
+  runSessionLocatorCatchupSlice,
   SESSION_LOCATOR_CATCHUP_TASK,
   startSessionLocatorCatchupWorker,
   stopSessionLocatorCatchupWorker,
@@ -118,7 +118,7 @@ describe("session locator catch-up slices", () => {
     );
     prioritizeSessionLocator(sessionKey, "watched");
 
-    const first = runSessionLocatorCatchupSliceForTests();
+    const first = runSessionLocatorCatchupSlice();
 
     expect(first).toMatchObject({ status: "indexing", sessionKey, rows: 3, cursorSeq: 3 });
     expect(offsetBytes(sessionId, 3)).toBeLessThanOrEqual(LOCATOR_CATCHUP_SLICE_MAX_BYTES);
@@ -126,7 +126,7 @@ describe("session locator catch-up slices", () => {
     // The walk resumes where the budget stopped it and still finishes.
     let last = first;
     for (let slice = 0; slice < 10 && last.status === "indexing"; slice += 1) {
-      last = runSessionLocatorCatchupSliceForTests();
+      last = runSessionLocatorCatchupSlice();
     }
     expect(last).toMatchObject({ status: "ready", sessionKey, cursorSeq: 20 });
   });
@@ -137,7 +137,7 @@ describe("session locator catch-up slices", () => {
     seedLegacyLocator(sessionId, sessionKey, [LOCATOR_CATCHUP_SLICE_MAX_BYTES * 2, 10, 10]);
     prioritizeSessionLocator(sessionKey, "watched");
 
-    expect(runSessionLocatorCatchupSliceForTests()).toMatchObject({ status: "indexing", rows: 1, cursorSeq: 1 });
-    expect(runSessionLocatorCatchupSliceForTests()).toMatchObject({ status: "ready", rows: 2, cursorSeq: 3 });
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({ status: "indexing", rows: 1, cursorSeq: 1 });
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({ status: "ready", rows: 2, cursorSeq: 3 });
   });
 });
