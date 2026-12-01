@@ -765,6 +765,8 @@ export async function connectReq(
     password?: string;
     /** An Arc app's credential (`apps/app-credential.ts`); pair it with `device: null` and `skipDefaultAuth`. */
     appCredential?: string;
+    /** An instance token from the platform (`platform-token.ts`); pair it with `skipDefaultAuth`. Signed like the rest. */
+    platformToken?: string;
     skipDefaultAuth?: boolean;
     minProtocol?: number;
     maxProtocol?: number;
@@ -823,7 +825,7 @@ export async function connectReq(
   const password = opts?.password ?? defaultPassword;
   // Same precedence the server uses to rebuild the signed payload
   // (`resolveSignatureToken` in handshake-auth-helpers.ts).
-  const authTokenForSignature = token ?? deviceToken ?? bootstrapToken;
+  const authTokenForSignature = token ?? deviceToken ?? bootstrapToken ?? opts?.platformToken;
   const requestedScopes = Array.isArray(opts?.scopes) ? opts.scopes : role === "operator" ? ["operator.admin"] : [];
   if (opts?.skipConnectChallengeNonce && opts?.device === undefined) {
     throw new Error("skipConnectChallengeNonce requires an explicit device override");
@@ -885,13 +887,19 @@ export async function connectReq(
         role,
         scopes: requestedScopes,
         auth:
-          token || password || deviceToken || bootstrapToken || opts?.appCredential !== undefined
+          token ||
+          password ||
+          deviceToken ||
+          bootstrapToken ||
+          opts?.appCredential !== undefined ||
+          opts?.platformToken !== undefined
             ? {
                 token,
                 deviceToken,
                 bootstrapToken,
                 password,
                 appCredential: opts?.appCredential, // secret-scan-ok -- the wire field, not a value
+                platformToken: opts?.platformToken, // secret-scan-ok -- the wire field, not a value
               }
             : undefined,
         device,

@@ -1163,27 +1163,33 @@ export interface SessionContextUsageResult {
 
 export function useSessionContextUsage(
   sessionKey: string | null | undefined,
+  options?: { enabled?: boolean },
 ): SessionContextUsageResult | null {
+  const enabled = options?.enabled !== false;
   const gw = useContext(GatewayContext);
   const [usage, setUsage] = useState<SessionContextUsageResult | null>(null);
+  const activeKeyRef = useRef<string | null | undefined>(sessionKey);
+  activeKeyRef.current = enabled ? sessionKey : null;
 
   const doFetch = useCallback(() => {
-    if (!sessionKey || gw.status !== "connected") return;
-    gw.request("session_index.context_usage", { sessionKey }).then(
+    if (!enabled || !sessionKey || gw.status !== "connected") return;
+    const requestedKey = sessionKey;
+    gw.request("session_index.context_usage", { sessionKey: requestedKey }).then(
       (res) => {
+        if (activeKeyRef.current !== requestedKey) return;
         if (res.ok) setUsage(res.payload as SessionContextUsageResult);
       },
       () => {},
     );
-  }, [gw, sessionKey]);
+  }, [enabled, gw, sessionKey]);
 
   useEffect(() => {
     // Clear stale data when switching sessions so we never show another
     // thread's usage for a frame, then fetch the new one.
     setUsage(null);
-    if (!sessionKey) return;
+    if (!enabled || !sessionKey) return;
     doFetch();
-  }, [sessionKey, doFetch]);
+  }, [enabled, sessionKey, doFetch]);
 
   // Refetch when THIS session's index row changes (post-turn / compaction).
   // The broadcast's entityId is the sessionKey; ignore other sessions to avoid
@@ -1191,11 +1197,12 @@ export function useSessionContextUsage(
   useOrchestrationEvents(
     useCallback(
       (event) => {
+        if (!enabled) return;
         if (event.type !== "session_index.updated") return;
         if (event.entityId && event.entityId !== sessionKey) return;
         doFetch();
       },
-      [sessionKey, doFetch],
+      [enabled, sessionKey, doFetch],
     ),
   );
 

@@ -38274,6 +38274,21 @@
       "hasChildren": false
     },
     {
+      "path": "diagnostics.reportOwner",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access",
+        "observability"
+      ],
+      "label": "Diagnostics Report Owner",
+      "help": "Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. When unset (or when a report records 0 blocks), reports with no subscriber write only a pointer line to the gateway log; when set and at least one block was recorded, one visible waiting journal entry is written as this owner with the file name, size and block count only (never frames or paths).",
+      "hasChildren": false
+    },
+    {
       "path": "diagnostics.stuckSessionWarnMs",
       "kind": "core",
       "type": "integer",
@@ -38620,6 +38635,20 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "gateway.auth.platformDeviceSignIn",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "network"
+      ],
+      "label": "Gateway Device Sign-In Through Player One",
+      "help": "Lets phones and other devices signed in to the Player One platform connect with instance tokens the platform mints for this instance, with no pairing approval. Unset, it is on when sign-in with Player One is configured and off otherwise; set false to make every device pair the old way. Pairing keeps working either way for devices that do not sign in through the platform. Takes effect on restart.",
       "hasChildren": false
     },
     {

@@ -270,6 +270,27 @@ export async function removePushRegistrationsForDevices(
 }
 
 /**
+ * A device whose person changed keeps only that person's rows: the others were bound to another person's chats. A row
+ * the new person registered while the change was being recorded stays. Returns how many rows went.
+ */
+export async function removePushRegistrationsOfOtherUsers(params: {
+  deviceId: string;
+  userId: string;
+  baseDir?: string;
+}): Promise<number> {
+  const deviceId = params.deviceId.trim();
+  return await withLock(async () => {
+    const all = await loadState(params.baseDir);
+    const kept = all.filter((row) => row.deviceId !== deviceId || row.userId === params.userId);
+    const removed = all.length - kept.length;
+    if (removed > 0) {
+      await persistState(kept, params.baseDir);
+    }
+    return removed;
+  });
+}
+
+/**
  * The provider said this token is gone (uninstalled, or replaced). Drops the
  * row that still holds exactly this token; a newer token the phone registered
  * while the send was in flight is a different row and stays.

@@ -43,6 +43,8 @@ describe("isSidekickExtensionOrigin", () => {
   it("accepts the Sidekick extension by its pinned id and no other extension", () => {
     expect(SIDEKICK_EXTENSION_ORIGINS).toContain("chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb");
     expect(isSidekickExtensionOrigin("chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb")).toBe(true);
+    expect(isSidekickExtensionOrigin("chrome-extension://ecdpgfpopkcokiccodcgangjmopnppnp")).toBe(true);
+    expect(isSidekickExtensionOrigin("chrome-extension://flnabefpklgfgenlnjgkibgiieliholn")).toBe(false);
     expect(isSidekickExtensionOrigin("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).toBe(false);
     expect(isSidekickExtensionOrigin("moz-extension://3f1c2a0e-1234-4c5d-9e8f-0a1b2c3d4e5f")).toBe(false);
     expect(isSidekickExtensionOrigin("https://host.example.com")).toBe(false);
@@ -71,6 +73,20 @@ describe("readHostMessage", () => {
     expect(readHostMessage({ source: parent, origin, data: { type: SIDEKICK_FRAME_SIGN_IN, url: "" } }, parent)).toBeNull();
     expect(readHostMessage({ source: parent, origin, data: { type: "sidekick:signed-in" } }, parent)).toBeNull();
     expect(readHostMessage({ source: parent, origin, data: "sidekick:sign-out" }, parent)).toBeNull();
+    // Retired Easy Rider frame messages are ignored.
+    expect(
+      readHostMessage(
+        { source: parent, origin, data: { type: "easy-rider:sign-in", url: "wss://host.example.com/ws", bootstrapToken: "one-time" } },
+        parent,
+      ),
+    ).toBeNull();
+    expect(readHostMessage({ source: parent, origin, data: { type: "easy-rider:sign-out" } }, parent)).toBeNull();
+    expect(
+      readHostMessage({ source: parent, origin, data: { type: "easy-rider:front-tab", site: { host: "a.b", title: "A" } } }, parent),
+    ).toBeNull();
+    expect(
+      readHostMessage({ source: parent, origin, data: { type: "easy-rider:show-chat", path: "/sidekick/main" } }, parent),
+    ).toBeNull();
   });
 });
 

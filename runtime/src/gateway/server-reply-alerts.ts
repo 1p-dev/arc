@@ -6,6 +6,7 @@ import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   createReplyAlertService,
+  isWorkerReplySessionKey,
   type ChatViewer,
   type ReplyAlertService,
   type ReplyChatFacts,
@@ -17,6 +18,7 @@ import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { deriveChatKind } from "../sessions/session-kind.js";
 import { hasDynamicSurface } from "../sessions/surface-presence.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient } from "../utils/message-channel.js";
+import type { PlatformTokenConnection } from "./platform-token-connection.js";
 import { peekProcessPlayerOneAuthService } from "./player-one-auth-process.js";
 import type { ConnectParams } from "./protocol/index.js";
 
@@ -39,6 +41,8 @@ const log = createSubsystemLogger("reply-alerts");
 export type ReplyAlertGatewayConnection = {
   connId: string;
   connect: Pick<ConnectParams, "client" | "device" | "role">;
+  /** A phone signed in to the platform: the person its instance token named (`platform-token-connection.ts`). */
+  internal?: { platformToken?: Pick<PlatformTokenConnection, "subject"> };
 };
 
 export type GatewayReplyAlertsParams = {
@@ -62,7 +66,9 @@ export function listChatViewers(params: GatewayReplyAlertsParams, sessionKey: st
       continue;
     }
     const deviceId = connection.connect.device?.id?.trim() || null;
-    viewers.push({ deviceId, userId: (deviceId && auth?.getUserByDeviceId(deviceId)?.id) || null });
+    const userId =
+      connection.internal?.platformToken?.subject ?? ((deviceId && auth?.getUserByDeviceId(deviceId)?.id) || null);
+    viewers.push({ deviceId, userId });
   }
   return viewers;
 }
@@ -90,6 +96,8 @@ export function readReplyChatFacts(sessionKey: string): ReplyChatFacts {
     // Project lookup is best-effort for tagging.
   }
   const pretend = pretendOriginOf({ kind: "agent", agentId, sessionKey });
+  const hasParent = Boolean(row?.leadKey?.trim()) || (row?.depth ?? 0) > 0;
+  const workerSession = isWorkerReplySessionKey(sessionKey) || hasParent;
   return {
     chatKind: row?.chatKind ?? deriveChatKind(sessionKey),
     agentId,
@@ -99,6 +107,7 @@ export function readReplyChatFacts(sessionKey: string): ReplyChatFacts {
     voiceCallLive: hasDynamicSurface(sessionKey, "voice"),
     ...(projectId ? { projectId } : {}),
     ...(pretend ? { pretend: true } : {}),
+    ...(workerSession ? { workerSession: true } : {}),
   };
 }
 

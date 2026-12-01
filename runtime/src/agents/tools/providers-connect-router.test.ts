@@ -45,9 +45,11 @@ function harness(
     discardThrows?: boolean;
     linkThrows?: boolean;
     rowGoneAfterConnect?: boolean;
+    namingFails?: boolean;
   } = {},
 ) {
   const log: string[] = [];
+  const namings: string[] = [];
   const checks: RouterManagementKeyCheck[] = [];
   const connects: Array<Record<string, unknown>> = [];
   const stores: Array<Record<string, unknown>> = [];
@@ -115,8 +117,20 @@ function harness(
         throw new Error("store write failed");
       }
     },
+    nameAccounts: async (provider: string, params: { by: string }) => {
+      namings.push(`${provider} ${params.by}`);
+      return over.namingFails
+        ? { ok: false as const, code: "write_failed" as const, message: "Naming stopped: HTTP 500." }
+        : {
+            ok: true as const,
+            named: [{ ref: "r1", prefix: "a1" }],
+            unverified: [],
+            skipped: [],
+            unknown: ["r9"],
+          };
+    },
   };
-  return { deps, log, checks, connects, stores };
+  return { deps, log, checks, connects, stores, namings };
 }
 
 async function confirmed(deps: ConnectRouterDeps, call: Record<string, unknown> = CALL) {
@@ -142,6 +156,9 @@ describe("providers connect_router", () => {
     expect(String(answer.message)).toContain('"router management key" (mgmt-1)');
     expect(String(answer.message)).toContain("router.example.test");
     expect(String(answer.message)).toContain(ENDPOINT);
+    // The same confirm names the router's accounts, and says other apps on the router will see the names (D-1201).
+    expect(String(answer.message)).toContain("name each account behind the router that has no name yet: a1, a2");
+    expect(String(answer.message)).toContain("Other apps that use this router will see these names too");
     expect(log).toEqual([]);
     expect(checks).toEqual([
       { mode: "owner-held", projectId: "project-a", noProjectId: "00000000-0000-0000-0000-000000000000" },
@@ -149,8 +166,13 @@ describe("providers connect_router", () => {
   });
 
   it("makes the key, adds it to the router, connects it bound to the endpoint and links the management key", async () => {
-    const { deps, log, connects, stores } = harness();
+    const { deps, log, connects, stores, namings } = harness();
     const done = await confirmed(deps);
+    // Naming runs after the confirmed connect and link, once.
+    expect(namings).toEqual(["cliproxy agent:main"]);
+    expect(done.naming).toMatchObject({ ok: true, named: [{ ref: "r1", prefix: "a1" }] });
+    expect(String(done.note)).toContain("Named 1 account behind the router (a1)");
+    expect(String(done.note)).toContain("1 account were left as they are");
     expect(done).toMatchObject({ status: "ok", profile: "cliproxy:default", baseUrl: ENDPOINT });
     expect(log).toEqual(["store", "add https://router.example.test true mgmt-1", "connect", "link mgmt-1 agent:main"]);
     expect(stores).toEqual([
@@ -178,10 +200,27 @@ describe("providers connect_router", () => {
       position: 0,
       meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
     };
-    const { deps, log } = harness({ record });
+    const { deps, log, namings } = harness({ record });
     const done = (await executeConnectRouter(CALL, CTX, deps)) as Record<string, unknown>;
     expect(done).toMatchObject({ status: "ok" });
     expect(log).not.toContain("link mgmt-1 agent:main");
+    // No confirm was asked, so nothing is named: the agent is pointed at name_router_accounts, which asks.
+    expect(namings).toEqual([]);
+    expect(String(done.note)).toContain("providers name_router_accounts names them (it asks first)");
+  });
+
+  it("keeps the connection when naming fails, and says so", async () => {
+    const { deps, namings } = harness({ namingFails: true });
+    const done = await confirmed(deps);
+    expect(done).toMatchObject({ status: "ok", profile: "cliproxy:default" });
+    expect(namings).toHaveLength(1);
+    expect(String(done.note)).toContain("Naming the router's accounts did not finish: Naming stopped: HTTP 500.");
+  });
+
+  it("names nothing when the management key could not be linked", async () => {
+    const { deps, namings } = harness({ linkThrows: true });
+    await confirmed(deps);
+    expect(namings).toEqual([]);
   });
 
   it("never moves an existing connection to another router, and touches nothing before saying so", async () => {

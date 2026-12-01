@@ -9,12 +9,9 @@ metadata:
     always: false
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): One-screen entry for Sidekick, reached from common-router. Children in skill-data, unsearchable, loaded by name from here.
-# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
 # Sidekick
-
-Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
 
 Sidekick is the companion app that pairs a Windows PC or Mac to this instance, and the service that pairs a Linux server. A person can pair several, the one they are sitting at and others they name (the office PC, the NAS), each with its own access and its own line in this chat, a system message written when the chat starts and again whenever that computer connects, disconnects or changes access. The newest line for a computer is how it is now:
 

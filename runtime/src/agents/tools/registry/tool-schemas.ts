@@ -406,12 +406,16 @@ export const JobRunInput = {
         "Replace the sealed Flowdown workflow on a run that is STILL LIVE. Only needed when the correction was discovered after the job stopped awaiting operator input, which is the one case job_provide_input cannot serve. The in-flight compile stage is rebound to the new seal and its worker and finished work are kept. Omit for a terminal run: that path clears the stages instead, because their workers are already gone.",
     },
     workflow: {
-      ...JobCreateInput.properties.workflow,
+      type: "object",
       description:
-        "Re-sealed workflow for a Flowdown correction on this job. Before the first accepted build, use operation compile without baseBuildId. After acceptance, use operation revise with the latest accepted baseBuildId. The server replaces the verified workflow before resuming the original coordinator.",
-      required: ["kind", "operation", "flowPath", "operatorPreflight", "dispatchPermit"],
+        "Re-sealed Flowdown workflow for a correction on this job. Pass the same permit shape as job_create.workflow (flowPath, credentials, workspaceId, operatorPreflight, readiness when required, and dispatchPermit from flowdown_check_capabilities), plus operation ('compile' before the first accepted build without baseBuildId, or 'revise' after acceptance with the latest accepted baseBuildId). Verified server-side before resuming the original coordinator.",
+      required: ["kind", "operation"],
       properties: {
-        ...JobCreateInput.properties.workflow.properties,
+        kind: {
+          type: "string",
+          enum: ["flowdown-compile"],
+          description: "Identifies this as a managed Flowdown compile job.",
+        },
         operation: {
           type: "string",
           enum: ["compile", "revise"],
@@ -1477,11 +1481,7 @@ export const PanelCommandInput = {
     },
     templateId: {
       type: "string",
-      description:
-        "For 'forge.select_template': id of the template to load directly into preview. Use this whenever the operator " +
-        "has named or pointed at one specific template ('Logan', 'the deal strategist', 'show me that one'). " +
-        "Works from any state (filter active or not) -- skips the gallery and loads the preview card. " +
-        "Template ids are kebab-case slugs as returned by the forge_templates search (e.g. 'account-executive', 'blog-writer').",
+      description: "For 'forge.select_template': kebab-case template slug to open in preview (see `forge` skill).",
     },
     domains: {
       type: "array",
@@ -1492,10 +1492,7 @@ export const PanelCommandInput = {
     templateIds: {
       type: "array",
       items: { type: "string" },
-      description:
-        "For 'forge.gallery.filter': the primary matching surface. Pass the ids you picked from the verbose forge_templates " +
-        "search results after reasoning about the operator's intent. Keep the list small (3-6 ids) and ordered by best fit. " +
-        "If only one template clearly fits, use 'forge.select_template' instead to jump straight to preview.",
+      description: "For 'forge.gallery.filter': ordered list of curated template slugs from the `forge` skill search.",
     },
   },
 } as const;

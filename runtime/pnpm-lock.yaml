@@ -144,6 +144,9 @@ importers:
       jiti:
         specifier: ^2.7.0
         version: 2.7.0
+      jose:
+        specifier: 6.2.12
+        version: 6.2.12
       json5:
         specifier: ^2.2.3
         version: 2.2.3
@@ -294,6 +297,8 @@ importers:
   extensions/byteplus: {}
 
   extensions/chutes: {}
+
+  extensions/cliproxy: {}
 
   extensions/cloudflare-ai-gateway: {}
 
@@ -614,6 +619,8 @@ importers:
       player-one:
         specifier: workspace:*
         version: link:../..
+
+  extensions/player-one-provider: {}
 
   extensions/qianfan: {}
 

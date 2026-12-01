@@ -1510,9 +1510,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         available.push({
           id,
           label: plugin.label || id,
+          ...(plugin.description ? { description: plugin.description } : {}),
           authKinds,
           // The agent can link a captured ref; oauth + device_code need the browser.
           connectableByAgent: authKinds.some((kind) => kind === "api_key" || kind === "token"),
+          ...(plugin.fromExtension ? { fromExtension: true } : {}),
           ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
         });
       }

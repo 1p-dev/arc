@@ -19,13 +19,12 @@
  *
  * Nothing here touches React or the gateway.
  */
-import { LEGACY_SIDEKICK_VIEW_ROUTE, SIDEKICK_VIEW_ROUTE } from "./chat-routes";
+import { SIDEKICK_VIEW_ROUTE } from "./chat-routes";
 import {
   PRESENTATION_ENV_KEYS,
   PRESENTATION_PARAM,
   SURFACE_PARAM,
   VIEWER_PRESENTATION,
-  isLegacySidekickHost,
 } from "./presentation";
 import { sidekickPreviewFileName, type SidekickPreviewSource } from "./sidekick-preview";
 
@@ -90,10 +89,7 @@ export function buildSidekickViewerUrl(source: SidekickPreviewSource, carry = ""
   }
   params.set(PRESENTATION_PARAM, VIEWER_PRESENTATION);
 
-  // An Easy Rider build opens a native viewer for its own viewer path only,
-  // and sends any other to the default browser.
-  const route = isLegacySidekickHost(carry) ? LEGACY_SIDEKICK_VIEW_ROUTE : SIDEKICK_VIEW_ROUTE;
-  return `${route}?${params.toString()}`;
+  return `${SIDEKICK_VIEW_ROUTE}?${params.toString()}`;
 }
 
 /**

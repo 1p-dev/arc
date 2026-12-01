@@ -18,11 +18,13 @@ import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
 import type {
   EnrichedRouterModel,
+  ProviderAssignRouterAccountPrefixesContext,
   ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
   ProviderReadRouterManagementContext,
   ProviderRouterWireBaseUrlsFn,
+  RouterAccountNamingWrite,
   RouterAccountRoute,
   RouterCapabilityReport,
   RouterManagementRead,
@@ -1410,6 +1412,8 @@ export type ProviderPlugin = {
   id: string;
   pluginId?: string;
   label: string;
+  /** Optional short description shown on the Add an account chooser card and connect dialog. */
+  description?: string;
   docsPath?: string;
   aliases?: string[];
   /**
@@ -1605,6 +1609,13 @@ export type ProviderPlugin = {
    * before `describeUpstreams` sees them.
    */
   readRouterManagement?: (ctx: ProviderReadRouterManagementContext) => Promise<RouterManagementRead>;
+  /**
+   * Names accounts behind a router through its management API (A-1201-12): one allow-listed write per account, with
+   * the same key, root and guarded fetch as `readRouterManagement`, and only on the same bundled owner. Core decides
+   * which accounts and which names; the plugin writes each in order, never one the router shows as already named, and
+   * stops at the first failure.
+   */
+  assignRouterAccountPrefixes?: (ctx: ProviderAssignRouterAccountPrefixesContext) => Promise<RouterAccountNamingWrite>;
   /**
    * Provider-owned binary thinking toggle.
    *

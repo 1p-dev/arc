@@ -363,6 +363,36 @@ export interface SessionContextUsage {
   source: "last-turn" | "cumulative-capped" | "cumulative" | "none";
 }
 
+/**
+ * Canonical empty context-usage snapshot for a valid session key that has no
+ * `session_index` row or session store entry yet (for example an unsaved side
+ * chat or brand-new chat before its first turn).
+ */
+export function emptySessionContextUsage(sessionKey: string): SessionContextUsage {
+  return {
+    sessionKey,
+    model: null,
+    modelProvider: null,
+    modelOverride: null,
+    providerOverride: null,
+    authProfileId: null,
+    thinkingLevel: null,
+    fastMode: null,
+    usageModel: null,
+    usageModelProvider: null,
+    measuredOnEffective: null,
+    contextWindow: null,
+    contextWindowSource: "none",
+    lastTurnPromptTokens: 0,
+    inputTokens: 0,
+    tokenUsage: { supported: false, schemaVersion: 0 },
+    effective: 0,
+    pct: null,
+    bucket: "unknown",
+    source: "none",
+  };
+}
+
 export async function getSessionContextUsage(sessionKey: string): Promise<SessionContextUsage | null> {
   if (!sessionKey) {
     return null;

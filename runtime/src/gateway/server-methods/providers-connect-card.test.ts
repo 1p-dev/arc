@@ -30,7 +30,7 @@ import { connectCardFields, providersHandlers } from "./providers.js";
  */
 
 const state = vi.hoisted(() => ({
-  plugins: [] as Array<{ id: string; label: string; authKinds: string[] }>,
+  plugins: [] as Array<{ id: string; label: string; description?: string; authKinds: string[]; fromExtension?: true }>,
   upserts: [] as Array<{ profileId: string; credential: { metadata?: Record<string, string> } }>,
   linked: [] as unknown[],
   discovered: [] as Array<{ target: unknown; apiKey?: string }>,
@@ -332,6 +332,33 @@ describe("providers.available, the connectable list", () => {
     expect(byId.get(api)?.newAccount).toEqual(newAccountPreview(api));
     expect(byId.get(plan)?.newAccount).toEqual(newAccountPreview(plan));
     expect(byId.get("custom")?.newAccount).toEqual(newAccountPreview("custom"));
+    expect(byId.get(api)).not.toHaveProperty("fromExtension");
+    expect(byId.get(api)).not.toHaveProperty("description");
+  });
+
+  it("forwards extension provenance and description on providers.available rows when supplied", async () => {
+    state.plugins = [
+      {
+        id: api,
+        label: "Fixture API (swapped pack)",
+        description: "Swapped pack sign-in description",
+        authKinds: ["oauth"],
+        fromExtension: true,
+      },
+      { id: plan, label: "Fixture Plan (bundled)", authKinds: ["api_key"] },
+    ];
+    const [okay, payload] = await call("providers.available", {});
+    expect(okay).toBe(true);
+    const rows = (payload as { providers: Array<Record<string, unknown>> }).providers;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+
+    expect(byId.get(api)).toMatchObject({
+      label: "Fixture API (swapped pack)",
+      description: "Swapped pack sign-in description",
+      fromExtension: true,
+    });
+    expect(byId.get(plan)).not.toHaveProperty("fromExtension");
+    expect(byId.get(plan)).not.toHaveProperty("description");
   });
 });
 

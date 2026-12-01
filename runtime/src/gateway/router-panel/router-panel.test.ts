@@ -9,7 +9,7 @@ import {
 import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeProvidersStore,
   getProvider,
@@ -223,12 +223,13 @@ describe("router-panel signin store", () => {
 });
 
 describe("routers.panel.* RPCs & scopes", () => {
-  it("registers all four methods under ADMIN_SCOPE", () => {
+  it("registers all five methods under ADMIN_SCOPE", () => {
     for (const method of [
       "routers.panel.status",
       "routers.panel.setManagementKey",
       "routers.panel.clearManagementKey",
       "routers.panel.signin",
+      "routers.panel.nameAccounts",
     ]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe("operator.admin");
       expect(isAdminOnlyMethod(method), method).toBe(true);
@@ -254,7 +255,12 @@ describe("routers.panel.* RPCs & scopes", () => {
       },
     };
     let routerOrigin: string | undefined = undefined;
+    const namings: string[] = [];
     const handlers = createRouterPanelRpcHandlers({
+      nameAccounts: async (provider) => {
+        namings.push(provider);
+        return { ok: true, named: [], unverified: [], skipped: [], unknown: [] };
+      },
       resolveRouterOrigin: () => routerOrigin,
       getProvider: (id) => stored[id],
       upsertProvider: (rec) => {
@@ -291,6 +297,13 @@ describe("routers.panel.* RPCs & scopes", () => {
     const fromAgent = await call("routers.panel.signin", { instanceId: "cliproxy" }, makeAgentToolClient());
     expect(fromAgent.ok).toBe(false);
     expect(fromAgent.error?.message).toContain("operator-only");
+    // Naming the router's accounts is the operator's dialog alone (A-1201-12): an agent names them with its own confirm.
+    const namingFromAgent = await call("routers.panel.nameAccounts", { instanceId: "cliproxy" }, makeAgentToolClient());
+    expect(namingFromAgent.ok).toBe(false);
+    expect(namingFromAgent.error?.message).toContain("operator-only");
+    const namingNonRouter = await call("routers.panel.nameAccounts", { instanceId: "openai" });
+    expect(namingNonRouter.ok).toBe(false);
+    expect(namings).toEqual([]);
 
     // Non-cliproxy provider is refused.
     const nonRouter = await call("routers.panel.setManagementKey", {
@@ -1251,6 +1264,182 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       expect(await res.text()).toContain("Vault is locked");
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  it("refuses empty, whitespace, and placeholder management keys at link time, Vault read, and HTTP proxy before any upstream call", async () => {
+    // 1. Link-time validation (operator-link and owner-held) refuses blank and placeholder Vault items up front,
+    // while linked-mode status checks remain metadata-only.
+    for (const blank of ["", "   ", "\t\r\n"]) {
+      const opLink = await validateRouterManagementKeyVaultItem("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(blank, "utf8")),
+      });
+      expect(opLink, `operator-link ${JSON.stringify(blank)}`).toEqual({
+        ok: false,
+        code: "empty",
+        message: "Router management key is empty: relink it on Accounts",
+      });
+
+      const ownerLink = await validateRouterManagementKeyVaultItem(
+        "dummy-vault-item-1",
+        {
+          getService: async () =>
+            makeMockVaultService(makeVaultItem({ projectId: "project-a" }), Buffer.from(blank, "utf8")),
+        },
+        { mode: "owner-held", projectId: "project-a", noProjectId: "project-default" },
+      );
+      expect(ownerLink, `owner-held ${JSON.stringify(blank)}`).toEqual({
+        ok: false,
+        code: "empty",
+        message: "Router management key is empty: relink it on Accounts",
+      });
+
+      const read = await readRouterManagementKeySecret("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(blank, "utf8")),
+      });
+      expect(read, `read ${JSON.stringify(blank)}`).toEqual({
+        ok: false,
+        code: "empty",
+        message: "Router management key is empty: relink it on Accounts",
+      });
+    }
+
+    for (const placeholder of ["undefined", "null", "${MANAGEMENT_KEY}", "vault:item-1"]) {
+      const opLink = await validateRouterManagementKeyVaultItem("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(placeholder, "utf8")),
+      });
+      expect(opLink, `operator-link ${placeholder}`).toEqual({
+        ok: false,
+        code: "placeholder",
+        message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+      });
+
+      const read = await readRouterManagementKeySecret("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(placeholder, "utf8")),
+      });
+      expect(read, `read ${placeholder}`).toEqual({
+        ok: false,
+        code: "placeholder",
+        message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+      });
+    }
+
+    const materialReadSpy = vi.fn(async () => Buffer.from("", "utf8"));
+    const linkedMetaOnly = await validateRouterManagementKeyVaultItem(
+      "dummy-vault-item-1",
+      {
+        getService: async () =>
+          ({
+            getManagedItem: async () => makeVaultItem({}),
+            readManagedMaterialForValidation: materialReadSpy,
+          }) as unknown as VaultService,
+      },
+      { mode: "linked" },
+    );
+    expect(linkedMetaOnly.ok).toBe(true);
+    expect(materialReadSpy).not.toHaveBeenCalled();
+
+    // 2. HTTP proxy refuses empty/whitespace/placeholder secrets returned by readManagementKey with 503 and 0 fetch calls.
+    const cases = [
+      {
+        label: "empty secret",
+        result: { ok: true as const, secret: "" },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "spaces secret",
+        result: { ok: true as const, secret: "   " },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "tab/newline secret",
+        result: { ok: true as const, secret: "\t\r\n" },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "vault empty code",
+        result: {
+          ok: false as const,
+          code: "empty" as const,
+          message: "Router management key is empty: relink it on Accounts",
+        },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "placeholder undefined secret",
+        result: { ok: true as const, secret: "undefined" },
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+      {
+        label: "placeholder vault ref secret",
+        result: { ok: true as const, secret: "vault:item-1" }, // secret-scan-ok: inert placeholder fixture
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+      {
+        label: "placeholder template secret",
+        result: { ok: true as const, secret: "${MANAGEMENT_KEY}" },
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+      {
+        label: "vault placeholder code",
+        result: {
+          ok: false as const,
+          code: "placeholder" as const,
+          message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+        },
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+    ];
+    for (const tc of cases) {
+      let srvOrigin = "";
+      const upstreamFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      const handler = createRouterPanelHttpHandler({
+        resolveRouterOrigin: () => srvOrigin,
+        getProvider: (id) =>
+          id === "cliproxy"
+            ? {
+                id: "cliproxy",
+                type: "cliproxy",
+                baseUrl: "http://127.0.0.1:8317/v1",
+                enabled: true,
+                discovery: true,
+                position: 0,
+                meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, pinnedSha256: FIXTURE_SHA256 } },
+              }
+            : undefined,
+        readManagementKey: async () => tc.result,
+        fetchImpl: upstreamFetch as unknown as typeof fetch,
+      });
+      const srv = createServer((req, res) => {
+        void handler(req, res);
+      });
+      await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+      srvOrigin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      try {
+        const binding = {
+          instanceId: "cliproxy",
+          managementKeyVaultItemId: VAULT_ITEM_ID,
+          upstreamRoot: "http://127.0.0.1:8317",
+        };
+        const { code } = mintRouterSigninCode(binding);
+        const redeemed = redeemRouterSigninCode(code, binding);
+        if (!redeemed) {
+          throw new Error("expected redeemed session");
+        }
+        const res = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/config`, {
+          headers: {
+            Cookie: `p1_router_ui=${redeemed.sessionToken}`,
+            Authorization: `Bearer ${redeemed.csrfToken}`,
+            Origin: srvOrigin,
+            "Sec-Fetch-Site": "same-origin",
+          },
+        });
+        expect(res.status, tc.label).toBe(503);
+        expect(await res.text(), tc.label).toBe(tc.expectedBody);
+        expect(upstreamFetch, tc.label).not.toHaveBeenCalled();
+      } finally {
+        await new Promise<void>((resolve) => srv.close(() => resolve()));
+      }
     }
   });
 });

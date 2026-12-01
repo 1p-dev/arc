@@ -70,31 +70,10 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
     name: "panel_command",
     label: "Panel Command",
     description:
-      "Steer what an open tab shows, or move the operator's page. Open and close tabs with the `panels` tool; " +
-      "these commands act inside a tab that is already open -- for example, after editing a Flowdown flow file " +
-      "you can focus on the step you changed so they see it at once. Commands run immediately in the operator's " +
-      "browser and have no side effects on the server. " +
-      "Flowdown commands: " +
-      "'flowdown.focus_step' (requires stepName - pans and selects a step), " +
-      "'flowdown.zoom_fit' (fits the whole graph into view), " +
-      "'flowdown.zoom_in' / 'flowdown.zoom_out', " +
-      "'flowdown.reset_view' (restores 100% zoom and origin pan), " +
-      "'flowdown.clear_selection' (deselects the currently selected step), " +
-      "'flowdown.push_subflow' (requires workspaceId + path - stacks a sub-flow on top of the current), " +
-      "'flowdown.pop_subflow' (returns to the previous sub-flow). " +
-      'Forge commands steer the read-only agent CATALOGUE (open it with panels open kind="forge"; two modes, ' +
-      "gallery = browsing tiles, preview = one tile, both read-only). Creation happens in chat via the `agent_forge` " +
-      "tool, not the pane -- there are no editing verbs. " +
-      "'forge.gallery.filter' (optional templateIds/domains - filters visible tiles; pass curated ids picked from a raw, verbose forge_templates context_search, not raw query strings), " +
-      "'forge.gallery.clear_filter' (resets the gallery to show all templates), " +
-      "'forge.select_template' (requires templateId - flips gallery -> preview with that template loaded), " +
-      "'forge.back_to_gallery' (returns from preview to the gallery). " +
-      "Other: " +
-      "'page.navigate' (requires path - a root-relative UI route like /admin/models) moves the operator's " +
-      "current browser page. CONSENT IS MANDATORY: call it only when the operator explicitly asked to be taken " +
-      "somewhere, or has just said yes to your offer. In every other case give them a root-relative markdown " +
-      "link instead -- clicking it is their consent. Web UI only: with no browser viewing this session the " +
-      "command lands nowhere. Take routes from the web-ui-pages skill; never guess one.",
+      "Steer what an open tab shows, or move the operator's page. Open and close tabs with the `panels` tool; these commands act inside a tab that is already open, run immediately in the operator's browser, and have no side effects on the server. " +
+      "Flowdown commands: 'flowdown.focus_step' (requires stepName, pans and selects a step), 'flowdown.zoom_fit' (fits the whole graph), 'flowdown.zoom_in' / 'flowdown.zoom_out', 'flowdown.reset_view' (100% zoom and origin pan), 'flowdown.clear_selection', 'flowdown.push_subflow' (requires workspaceId and path), 'flowdown.pop_subflow'. " +
+      "Forge commands steer an open read-only Forge catalogue tab (load the `forge` skill for template search, filtering, and creation via `agent_forge`): 'forge.gallery.filter' (optional templateIds or domains), 'forge.gallery.clear_filter', 'forge.select_template' (requires templateId), 'forge.back_to_gallery'. " +
+      "Other: 'page.navigate' (requires path, a root-relative UI route like /admin/models) moves the operator's current browser page. CONSENT IS MANDATORY: call it only when the operator explicitly asked to be taken somewhere, or has just said yes to your offer. In every other case give them a root-relative markdown link instead, because clicking it is their consent. Web UI only: with no browser viewing this session the command lands nowhere. Take routes from the web-ui-pages skill; never guess one.",
     parameters: PanelCommandInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const command = params.command as string | undefined;
