@@ -2597,6 +2597,8 @@ async function agentCommandInternalAdmitted(
         cfg,
         provider,
         model,
+        // The chat's own pin rotates through every account that serves it before another model (T-15b94974f8f3).
+        ...(pinRan ? { pickedModel: true } : {}),
         runId,
         agentDir,
         includeFallbackTransition: true,

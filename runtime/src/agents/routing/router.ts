@@ -1,7 +1,7 @@
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
-import { orderSameModelRows } from "../../canon/provider-preference.js";
+import { orderSubscriptionsFirst } from "../../canon/provider-preference.js";
 import { curatedModelsForRole, isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
@@ -20,7 +20,7 @@ import {
   modelKey,
   normalizeProviderIdForAuth,
   resolveModelRefFromString,
-  sameModelRotationFor,
+  subscriptionAlternativeFor,
   type ThinkLevel,
 } from "../model-selection.js";
 import { normalizeProviderId } from "../provider-id.js";
@@ -1924,14 +1924,13 @@ function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes): Resolu
 }
 
 /**
- * The same-model step (canon/provider-preference.ts), the one place it is
- * taken: every row of the chain is tried on every account row that serves the
- * same model, in the one Accounts order, before the next model
- * (T-15b94974f8f3): rows ranked ahead of it go just before it, the rest just
- * after. Each added row must itself be one the rule lets run by itself for chat
- * and have an account that could take the turn now (`sameModelRotationFor`),
- * so a row switched off for chat, or resting, is never added. An added row
- * takes the level written on the row it serves. A pick by need is left as it is, so its
+ * The subscription step (canon/provider-preference.ts), the one place it is
+ * taken: no per-token row is tried before a subscription that serves the same
+ * model and that the operator's provider order puts first; the row stays in
+ * the chain after it. The subscription must itself be one the rule lets run
+ * by itself for chat (`subscriptionAlternativeFor`), so a subscription
+ * switched off for chat is never put ahead. A subscription put ahead takes the
+ * level written on the row it serves. A pick by need is left as it is, so its
  * route keeps the job's account and credential (`authProfile`); the walk
  * cannot tell a need's chain from another and may still put a judged
  * subscription ahead of it, as it did before.
@@ -1962,20 +1961,16 @@ function putSubscriptionsFirst(params: {
     unavailable: params.compiled.unavailable,
     providerOrder: params.compiled.providerOrder ?? [],
   };
-  // Every row of the same model in the one Accounts order, before any other model (T-15b94974f8f3).
-  const ordered = orderSameModelRows(rows, {
+  const ordered = orderSubscriptionsFirst(rows, {
     key: (row) => row.raw,
-    rowsFor: (row) => {
-      const { ahead, behind } = sameModelRotationFor(row.ref, params.cfg, facts);
-      const asRow = (ref: ModelRef): Row => {
-        const raw = modelKey(ref.provider, ref.model);
-        // A row the chain already names keeps its own level; an added one takes the level of the row it serves.
-        if (!servedFor.has(raw) && !rows.some((own) => own.raw === raw)) {
-          servedFor.set(raw, row.raw);
-        }
-        return { ref, raw };
-      };
-      return { ahead: ahead.map(asRow), behind: behind.map(asRow) };
+    subscriptionFor: (row) => {
+      const alternative = subscriptionAlternativeFor(row.ref, params.cfg, facts);
+      if (!alternative) {
+        return undefined;
+      }
+      const raw = modelKey(alternative.provider, alternative.model);
+      servedFor.set(raw, row.raw);
+      return { ref: alternative, raw };
     },
   });
   if (ordered.every((row, index) => row.raw === rows[index]?.raw) && ordered.length === rows.length) {

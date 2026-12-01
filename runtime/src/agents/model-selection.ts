@@ -27,6 +27,7 @@ import { modelKey } from "./model-key.js";
 // itself lives in the leaf module that the routing store can also afford.
 export { modelKey };
 import { compareServingProviders, preferredSubscription } from "../canon/provider-preference.js";
+import { evaluateStoredCredentialEligibility } from "./auth-profiles/credential-state.js";
 import { listProfilesForProvider } from "./auth-profiles/profiles.js";
 import { profileRoutabilityOfKind } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
@@ -277,9 +278,11 @@ function canonicalModelOfRow(
 }
 
 /**
- * The stored accounts of `provider` that could take a turn of `modelId` now: routable for chat for that model (not
- * one used only when picked) and not resting, cooling or switched off (the canon's one availability verdict). Undefined
- * when the provider holds no stored account (a keyless or local endpoint), which the row judge alone decides.
+ * The stored accounts of `provider` that could take a turn of `modelId` now: a credential routing can use (not a
+ * machine sign-in, an empty one or an environment reference: evaluateStoredCredentialEligibility, as the rest of
+ * routing), routable for chat for that model (not one used only when picked) and not resting, cooling or switched off
+ * (the canon's one availability verdict). Undefined when the provider holds no stored account (a keyless or local
+ * endpoint), which the row judge alone decides.
  */
 function usableAccountsOf(
   store: AuthProfileStore,
@@ -293,9 +296,19 @@ function usableAccountsOf(
   }
   return accounts.filter(
     (profileId) =>
+      store.profiles[profileId] !== undefined &&
+      evaluateStoredCredentialEligibility({ credential: store.profiles[profileId], now }).eligible && // secret-scan-ok: a stored account passed by reference, no value
       profileRoutabilityOfKind({ store, profileId, kind: "chat", modelId })?.routable === true &&
       !isProfileInCooldown(store, profileId, now),
   );
+}
+
+/** The store narrowed to some accounts, for reading how those accounts bill. */
+function billedByAccounts(
+  store: AuthProfileStore,
+  profileIds: readonly string[],
+): Pick<AuthProfileStore, "profiles" | "ownerBilling"> {
+  return { profiles: Object.fromEntries(profileIds.map((id) => [id, store.profiles[id]])), ownerBilling: store.ownerBilling };
 }
 
 /**
@@ -320,7 +333,11 @@ function sameModelServing(
   const current = normalizeProviderId(ref.provider);
   // The same model through a router: router ids differ from the catalogue's (cliproxy/gemini-4-neon-xhigh for
   // player-one-provider/gemini-4-neon), so a bare-id match never finds them.
-  const routed = discoveredRowsServingCanonical(model.canonical);
+  // Asked by the model's canonical ref and by each curated row of it, so a row whose maker the catalogue does not
+  // name (openai-codex/gpt-6-sol, with the router's row mapped to openai/gpt-6-sol) still finds it: a few map reads.
+  const routed = [
+    ...new Set([model.canonical, ...model.curated.map((row) => `${row.provider}/${row.id}`)]),
+  ].flatMap((canonical) => discoveredRowsServingCanonical(canonical));
   const others = [...model.curated, ...routed].filter((row) => normalizeProviderId(row.provider) !== current);
   if (others.length === 0) {
     return undefined;
@@ -352,9 +369,7 @@ function sameModelServing(
       continue;
     }
     seen.add(key);
-    const billedBy = usable
-      ? { profiles: Object.fromEntries(usable.map((id) => [id, store.profiles[id]])), ownerBilling: store.ownerBilling }
-      : store;
+    const billedBy = usable ? billedByAccounts(store, usable) : store;
     // With the row's id: a router or custom connection can be Flat rate for one model only (canon/owner-billing.ts).
     rows.push({
       provider: row.provider,
@@ -365,11 +380,14 @@ function sameModelServing(
   if (rows.length === 0) {
     return undefined;
   }
+  // How the asked row bills, read the same way: a resting plan account beside a usable key leaves it per use.
+  const currentUsable = usableAccountsOf(store, ref.provider, ref.model, now);
+  const currentBilledBy = currentUsable && currentUsable.length > 0 ? billedByAccounts(store, currentUsable) : store;
   return {
     current: {
       provider: ref.provider,
       id: ref.model,
-      subscription: isSubscriptionServedByStore(ref.provider, store, ref.model),
+      subscription: isSubscriptionServedByStore(ref.provider, currentBilledBy, ref.model),
     },
     rows,
     order: facts.providerOrder ?? readRoutingTable().providerOrder ?? [],

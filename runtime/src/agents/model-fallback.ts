@@ -79,6 +79,7 @@ import {
   resolveConfiguredModelRef,
   resolveModelRefFromString,
   sameModelRotationFor,
+  subscriptionAlternativeFor,
 } from "./model-selection.js";
 import { noModelToRunOnFailure } from "./no-model-failure.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
@@ -777,6 +778,8 @@ function resolveFallbackCandidates(params: {
   fallbacksOverride?: string[];
   /** The one rule for a chat row, for the subscription step. */
   judge?: ChatRowJudge;
+  /** The requested model is the chat's pick (a pin), not a route's row: it rotates through every account first. */
+  pickedModel?: boolean;
 }): ModelCandidate[] {
   // The router's default fills a half the caller left empty. With no route
   // either (no provider connected) there is no model to try, and the walk
@@ -849,21 +852,27 @@ function resolveFallbackCandidates(params: {
     addExplicitCandidate({ provider: primary.provider, model: primary.model });
   }
 
-  // A picked model is tried on every account row that serves it, in the one
-  // Accounts order, before any other model (T-15b94974f8f3; Frank 1 Dec 13:29):
-  // rows ranked ahead of a candidate go just before it, the rest just after it
-  // (canon/provider-preference.ts). The router takes the same step for the
-  // route's chain, so this changes only a pin, which no chain carried.
+  // No per-token key is tried before a subscription that serves the same model
+  // and that the operator's provider order puts first; the key stays in the
+  // walk after it (canon/provider-preference.ts). The router took the same step
+  // for the route's chain, so this changes only a pin, which no chain carried.
+  // A picked model (a chat's pin) is more: it is tried on every account row
+  // that serves it, in the one Accounts order, before any other model (D-1201;
+  // Frank 1 Dec 13:29; T-15b94974f8f3). A route's own chain keeps its order.
+  const toCandidate = (ref: { provider: string; model: string }): ModelCandidate => ({
+    provider: ref.provider,
+    model: ref.model,
+  });
   return orderSameModelRows(candidates, {
     key: (candidate) => modelKey(candidate.provider, candidate.model),
     rowsFor: (candidate) => {
-      const { ahead, behind } = sameModelRotationFor(
-        { provider: candidate.provider, model: candidate.model },
-        params.cfg,
-        params.judge ? { judge: params.judge } : {},
-      );
-      const toCandidate = (ref: { provider: string; model: string }) => ({ provider: ref.provider, model: ref.model });
-      return { ahead: ahead.map(toCandidate), behind: behind.map(toCandidate) };
+      const facts = params.judge ? { judge: params.judge } : {};
+      if (params.pickedModel && sameModelCandidate(candidate, normalizedPrimary)) {
+        const { ahead, behind } = sameModelRotationFor(candidate, params.cfg, facts);
+        return { ahead: ahead.map(toCandidate), behind: behind.map(toCandidate) };
+      }
+      const alternative = subscriptionAlternativeFor(candidate, params.cfg, facts);
+      return { ahead: alternative ? [toCandidate(alternative)] : [], behind: [] };
     },
   });
 }
@@ -1155,6 +1164,11 @@ export async function runWithModelFallback<T>(params: {
   cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
+  /**
+   * The model is the chat's own pick (a pin), not a route's row: the walk tries it on every account row that serves
+   * it, in the one Accounts order, before any other model (T-15b94974f8f3). A route's chain keeps its own order.
+   */
+  pickedModel?: boolean;
   runId?: string;
   agentDir?: string;
   /** Optional explicit fallbacks list; when provided (even empty), replaces the fallbacks the router gives for an empty context. */
@@ -1238,6 +1252,7 @@ export async function runWithModelFallback<T>(params: {
         model: params.model,
         fallbacksOverride: params.fallbacksOverride,
         judge,
+        ...(params.pickedModel ? { pickedModel: true } : {}),
       }),
       judge,
       requested: requestedCandidate(params.provider, params.model),
