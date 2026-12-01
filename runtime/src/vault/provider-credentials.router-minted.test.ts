@@ -198,9 +198,9 @@ describe("router-minted client keys", () => {
 
     it("names both as the operator's alone", () => {
       const minted = own({ sourceType: ROUTER_MINTED_SOURCE_TYPE, provider: "cliproxy", boundEndpoint: ROUTER });
-      expect(operatorOnlyMetadataChange(own({ sourceType: "agent-import" }), own({ sourceType: ROUTER_MINTED_SOURCE_TYPE }))).toBe(
-        "source",
-      );
+      expect(
+        operatorOnlyMetadataChange(own({ sourceType: "agent-import" }), own({ sourceType: ROUTER_MINTED_SOURCE_TYPE })),
+      ).toBe("source");
       expect(
         operatorOnlyMetadataChange(minted, {
           ...minted,

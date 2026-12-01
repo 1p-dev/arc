@@ -1,4 +1,5 @@
 import { oauthVaultSourceId } from "./oauth-credentials.js";
+import { ROUTER_MINTED_SOURCE_TYPE } from "./provenance.js";
 import {
   type KeyLinkConfirmFacts,
   linkConfirmed,
@@ -7,7 +8,6 @@ import {
   type ProviderCredentialDestination,
   providerCredentialDestinationProblem,
 } from "./provider-credential-destination.js";
-import { ROUTER_MINTED_SOURCE_TYPE } from "./provenance.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "./types.js";

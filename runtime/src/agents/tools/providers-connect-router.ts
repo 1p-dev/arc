@@ -15,7 +15,11 @@
  */
 
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
-import { addRouterClientKey, removeRouterClientKey, routerManagementWriteRoot } from "../../gateway/router-panel/client-key.js";
+import {
+  addRouterClientKey,
+  removeRouterClientKey,
+  routerManagementWriteRoot,
+} from "../../gateway/router-panel/client-key.js";
 import {
   isCliProxyProviderRecord,
   normalizeRouterUpstreamRootUrl,
@@ -173,29 +177,29 @@ export async function executeConnectRouter(
   const verdict: Verdict = alreadyThere
     ? { ok: true, recordConfirmed: () => {} }
     : connectRouterConfirm({
-    confirm: toolCallConfirmOf("providers", params),
-    sessionKey: ctx.sessionKey,
-    runId: ctx.runId,
-    now: (deps.now ?? Date.now)(),
-    facts: {
-      provider,
-      label,
-      host,
-      endpoint,
-      itemId: validated.item.id,
-      itemName: validated.item.name,
-      itemKind: validated.facts.kind,
-      sourceType: validated.facts.sourceType,
-      fingerprint: [
-        validated.item.id,
-        validated.facts.version,
-        validated.facts.materialFingerprint,
-        provider,
-        label,
-        routerRoot,
-      ].join("\u0000"),
-    },
-  });
+        confirm: toolCallConfirmOf("providers", params),
+        sessionKey: ctx.sessionKey,
+        runId: ctx.runId,
+        now: (deps.now ?? Date.now)(),
+        facts: {
+          provider,
+          label,
+          host,
+          endpoint,
+          itemId: validated.item.id,
+          itemName: validated.item.name,
+          itemKind: validated.facts.kind,
+          sourceType: validated.facts.sourceType,
+          fingerprint: [
+            validated.item.id,
+            validated.facts.version,
+            validated.facts.materialFingerprint,
+            provider,
+            label,
+            routerRoot,
+          ].join("\u0000"),
+        },
+      });
   if (!verdict.ok) {
     return err(verdict.error, verdict.message);
   }
