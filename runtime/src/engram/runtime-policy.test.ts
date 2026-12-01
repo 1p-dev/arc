@@ -126,6 +126,9 @@ describe("Engram runtime policy", () => {
       // A run ended with waits nothing will wake: the session names them or closes
       // the task, and a manager nudges the session below; both write with tools.
       "open-wait",
+      // A named wait's subject ended or arrived: the session carries on with the
+      // work that waited for it. Engram still gets no exception.
+      "wait-ended",
       // The operator's request on a Fast voice call, passed on with ask_agent:
       // the turn is the agent doing it. Engram still gets no exception.
       "voice-request",

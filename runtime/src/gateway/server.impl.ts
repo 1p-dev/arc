@@ -200,6 +200,7 @@ import { tellHarnessesOfLostWork } from "./harness-work-lost.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
+import { registerJournalWaitWakeHandler } from "./journal-wait-wake.js";
 import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 import { writeManagerStopNotice } from "./manager-stop-notice.js";
@@ -2690,6 +2691,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // than relied on to have been imported: a handler the reload cannot find
       // makes every record unactionable, silently.
       registerExecWakeHandler();
+      registerJournalWaitWakeHandler();
       // Scheduled, not run: the ledger waits for the readiness marker and a
       // quiet event loop before it opens a turn, and then paces what it sends.
       // Nothing here blocks boot.
