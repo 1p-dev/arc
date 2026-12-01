@@ -49,6 +49,9 @@ export type JournalRow = {
   runtime: number;
   /** The entry's headline; null when it has none, as on every entry written before headlines. */
   headline: string | null;
+  /** What a waiting or blocked status waits on; both null when it names nothing, as on every entry written before waits. */
+  wait_kind: string | null;
+  wait_ref: string | null;
   /** The file-name walk only: the path of the file row that matched. */
   matched_path?: string;
 };
@@ -63,9 +66,9 @@ export type JournalScanPlan = {
 };
 
 const COLUMNS =
-  "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc, project, runtime, headline";
+  "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc, project, runtime, headline, wait_kind, wait_ref";
 const E_COLUMNS =
-  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams, e.kind, e.scale, e.urgency, e.arc, e.project, e.runtime, e.headline";
+  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams, e.kind, e.scale, e.urgency, e.arc, e.project, e.runtime, e.headline, e.wait_kind, e.wait_ref";
 
 /** The walks that go through a side table, joined back to the entry: a file name, or a team. */
 const SIDE_WALKS = {

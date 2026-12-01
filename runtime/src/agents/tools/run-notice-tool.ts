@@ -94,6 +94,8 @@ export function createRunNoticeTool(
       }
       const livePayload = {
         status: "ok",
+        // Not secret: the URL's last segment is the credential, not this id. A journal wait names the run by it.
+        id: minted.id,
         url: minted.url,
         expiresAt: expiresAtIso,
         message:

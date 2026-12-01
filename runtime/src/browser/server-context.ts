@@ -119,6 +119,111 @@ function createProfileContext(opts: ContextOptions, profile: ResolvedBrowserProf
   };
 }
 
+async function inspectProfileStatus(params: {
+  opts: ContextOptions;
+  current: BrowserServerState;
+  name: string;
+  probeStopped: boolean;
+  signal?: AbortSignal;
+}): Promise<ProfileStatus | null> {
+  const { opts, current, name, probeStopped, signal } = params;
+  signal?.throwIfAborted();
+  // A person's own browser behind a CDP relay is an attachment, not a
+  // profile anybody manages: it cannot be linked, defaulted or deleted, it
+  // exists only while their browser is attached, and its URL carries the
+  // token that keeps other processes off that endpoint. `browser status`
+  // on the node answers what an agent needs to know about it instead.
+  if (isCdpRelayProfileName(name)) {
+    return null;
+  }
+  const profileState = current.profiles.get(name);
+  const profile = resolveProfile(current.resolved, name) ?? profileState?.profile;
+  if (!profile) {
+    return null;
+  }
+  const capabilities = getBrowserProfileCapabilities(profile);
+
+  let tabCount: number | null = null;
+  let running = false;
+
+  if (capabilities.usesChromeMcp) {
+    // Profile enumeration must remain side-effect free. Attaching here can
+    // cold-start npx and consume the caller's whole request budget.
+    running = isChromeMcpSessionReady(profile.name, profile.userDataDir);
+  } else if (profileState?.running) {
+    running = true;
+    try {
+      const profileCtx = createProfileContext(opts, profile);
+      const tabs = await profileCtx.listTabs();
+      tabCount = tabs.filter((t) => t.type === "page").length;
+    } catch {
+      // Browser might not be responsive
+    }
+  } else if (probeStopped) {
+    // Check if something is listening on the port
+    try {
+      const reachable = await isChromeReachable(profile.cdpUrl, 200, current.resolved.ssrfPolicy);
+      if (reachable) {
+        running = true;
+        try {
+          const profileCtx = createProfileContext(opts, profile);
+          const tabs = await profileCtx.listTabs();
+          tabCount = tabs.filter((t) => t.type === "page").length;
+        } catch {
+          // Reachability proves the browser is running, but not its tab count.
+        }
+      }
+    } catch {
+      // Not reachable
+    }
+  }
+
+  return {
+    name,
+    transport: capabilities.usesChromeMcp ? "chrome-mcp" : "cdp",
+    cdpPort: capabilities.usesChromeMcp ? null : profile.cdpPort,
+    cdpUrl: capabilities.usesChromeMcp ? null : profile.cdpUrl,
+    color: profile.color,
+    driver: profile.driver,
+    running,
+    tabCount,
+    isDefault: name === current.resolved.defaultProfile,
+    isRemote: !profile.cdpIsLoopback,
+    missingFromConfig: !(name in current.resolved.profiles) || undefined,
+    reconcileReason: profileState?.reconcile?.reason ?? null,
+  };
+}
+
+/**
+ * Enumerate browser profile statuses. Probes run concurrently across profiles
+ * while preserving profile order. When `probeStopped` is false (used by
+ * resource diagnostics polls), stopped profiles are not probed with a 200 ms
+ * port timeout.
+ */
+export async function listBrowserProfileStatuses(
+  opts: ContextOptions,
+  options: { signal?: AbortSignal; probeStopped?: boolean } = {},
+): Promise<ProfileStatus[]> {
+  const { signal, probeStopped = true } = options;
+  signal?.throwIfAborted();
+  const current = opts.getState();
+  if (!current) {
+    throw new Error("Browser server not started");
+  }
+  refreshResolvedBrowserConfigFromDisk({
+    current,
+    refreshConfigFromDisk: opts.refreshConfigFromDisk === true,
+    mode: "cached",
+  });
+
+  const names = listKnownProfileNames(current);
+  const inspected = await Promise.all(
+    names.map((name) => inspectProfileStatus({ opts, current, name, probeStopped, signal })),
+  );
+  signal?.throwIfAborted();
+  return inspected.filter((entry): entry is ProfileStatus => entry !== null);
+}
+
 export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteContext {
   const refreshConfigFromDisk = opts.refreshConfigFromDisk === true;
 
@@ -148,86 +253,8 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
     return createProfileContext(opts, profile);
   };
 
-  const listProfiles = async (signal?: AbortSignal): Promise<ProfileStatus[]> => {
-    signal?.throwIfAborted();
-    const current = state();
-    refreshResolvedBrowserConfigFromDisk({
-      current,
-      refreshConfigFromDisk,
-      mode: "cached",
-    });
-    const result: ProfileStatus[] = [];
-
-    for (const name of listKnownProfileNames(current)) {
-      signal?.throwIfAborted();
-      // A person's own browser behind a CDP relay is an attachment, not a
-      // profile anybody manages: it cannot be linked, defaulted or deleted, it
-      // exists only while their browser is attached, and its URL carries the
-      // token that keeps other processes off that endpoint. `browser status`
-      // on the node answers what an agent needs to know about it instead.
-      if (isCdpRelayProfileName(name)) {
-        continue;
-      }
-      const profileState = current.profiles.get(name);
-      const profile = resolveProfile(current.resolved, name) ?? profileState?.profile;
-      if (!profile) {
-        continue;
-      }
-      const capabilities = getBrowserProfileCapabilities(profile);
-
-      let tabCount: number | null = null;
-      let running = false;
-      const profileCtx = createProfileContext(opts, profile);
-
-      if (capabilities.usesChromeMcp) {
-        // Profile enumeration must remain side-effect free. Attaching here can
-        // cold-start npx and consume the caller's whole request budget.
-        running = isChromeMcpSessionReady(profile.name, profile.userDataDir);
-      } else if (profileState?.running) {
-        running = true;
-        try {
-          const tabs = await profileCtx.listTabs();
-          tabCount = tabs.filter((t) => t.type === "page").length;
-        } catch {
-          // Browser might not be responsive
-        }
-      } else {
-        // Check if something is listening on the port
-        try {
-          const reachable = await isChromeReachable(profile.cdpUrl, 200, current.resolved.ssrfPolicy);
-          if (reachable) {
-            running = true;
-            try {
-              const tabs = await profileCtx.listTabs();
-              tabCount = tabs.filter((t) => t.type === "page").length;
-            } catch {
-              // Reachability proves the browser is running, but not its tab count.
-            }
-          }
-        } catch {
-          // Not reachable
-        }
-      }
-
-      result.push({
-        name,
-        transport: capabilities.usesChromeMcp ? "chrome-mcp" : "cdp",
-        cdpPort: capabilities.usesChromeMcp ? null : profile.cdpPort,
-        cdpUrl: capabilities.usesChromeMcp ? null : profile.cdpUrl,
-        color: profile.color,
-        driver: profile.driver,
-        running,
-        tabCount,
-        isDefault: name === current.resolved.defaultProfile,
-        isRemote: !profile.cdpIsLoopback,
-        missingFromConfig: !(name in current.resolved.profiles) || undefined,
-        reconcileReason: profileState?.reconcile?.reason ?? null,
-      });
-    }
-
-    signal?.throwIfAborted();
-    return result;
-  };
+  const listProfiles = async (signal?: AbortSignal): Promise<ProfileStatus[]> =>
+    await listBrowserProfileStatuses(opts, { signal, probeStopped: true });
 
   const listNativeRuntimes = (nowMs = Date.now()): NativeBrowserRuntimeInfo[] => {
     const current = state();

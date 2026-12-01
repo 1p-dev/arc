@@ -8,6 +8,7 @@ import type { JournalScopeResolved } from "./query-plan.js";
 import { parseJournalRead } from "./read-filters.js";
 import type { JournalPage } from "./read-page.js";
 import { createJournalStore, type JournalStore, type NewJournalEntry } from "./store.js";
+import type { WaitRefCheck } from "./wait-refs.js";
 
 /**
  * The arc journal's two operations, shared by the `journal` tool and the
@@ -24,6 +25,15 @@ export type JournalServiceDeps = {
   branch: JournalBranchReader;
   /** A project's id from its id or exact name; null when it names no single project. */
   findProject: (idOrName: string) => string | null;
+  /**
+   * A named wait's ref, read where it lives and held nowhere (`wait-refs.ts`). Absent, a write's wait is checked for
+   * its shape only.
+   */
+  checkWait?: (
+    writer: string,
+    wait: NonNullable<NewJournalEntry["waitsOn"]>,
+    context: { project: string | null; nowMs: number },
+  ) => Promise<WaitRefCheck>;
 };
 
 /** `resolveProjectIdByIdOrName`, with a name that matches no project, or several, as null. */
@@ -52,6 +62,11 @@ export function defaultJournalServiceDeps(): JournalServiceDeps {
     identify: identifyJournalSession,
     branch: readJournalBranch,
     findProject: findProjectInStore,
+    checkWait: async (writer, wait, context) => {
+      // Loaded on the first write that names a wait: the stores it reads are no journal importer's to load.
+      const { checkWaitRef } = await import("./wait-refs.runtime.js");
+      return checkWaitRef(writer, wait, context);
+    },
   };
 }
 
@@ -118,6 +133,8 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
         fields.files,
         // Only when given, so a write without one keeps the key it had before headlines existed.
         ...(fields.headline ? [fields.headline] : []),
+        // The same: a write naming no wait keeps the key it had before waits existed.
+        ...(fields.waitsOn ? [fields.waitsOn.kind, fields.waitsOn.ref] : []),
       ]),
     )
     .digest("base64url")
@@ -132,7 +149,8 @@ function entryOf(
   params: WriteParams,
   deps: JournalServiceDeps,
 ): { ok: true; entry: NewJournalEntry; identity: JournalIdentity; warning: string | null } | JournalRefusal {
-  const fields = parseJournalWrite(params.raw);
+  const at = deps.now();
+  const fields = parseJournalWrite(params.raw, { nowMs: at });
   if (!fields.ok) {
     return { ok: false, code: "invalid_field", field: fields.field, message: fields.message };
   }
@@ -141,7 +159,7 @@ function entryOf(
     return unknownSession(params.sessionKey);
   }
   const entry: NewJournalEntry = {
-    at: deps.now(),
+    at,
     who: identity.who,
     sessionKey: identity.sessionKey,
     managerKey: identity.managerKey,
@@ -160,6 +178,7 @@ function entryOf(
     project: identity.project,
     runtime: false,
     headline: fields.value.headline ?? null,
+    waitsOn: fields.value.waitsOn ?? null,
   };
   return { ok: true, entry, identity, warning: fields.value.warning };
 }
@@ -173,16 +192,33 @@ export async function appendJournalEntry(
   if (!made.ok) {
     return made;
   }
-  const written = await deps.store.append(made.entry);
+  let warning = made.warning;
+  let entry = made.entry;
+  // A replay is answered as one before the wait is checked again: what it names may have moved on since the write it
+  // repeats (review of #722).
+  if (entry.waitsOn && deps.checkWait && !deps.store.findReplay?.(entry)) {
+    const checked = await deps.checkWait(entry.sessionKey, entry.waitsOn, { project: entry.project, nowMs: entry.at });
+    if (!checked.ok) {
+      return { ok: false, code: "invalid_field", field: "waitsOn.ref", message: checked.message };
+    }
+    if (checked.warning) {
+      warning = warning ? `${warning} ${checked.warning}` : checked.warning;
+    }
+    if (checked.ref && checked.ref !== entry.waitsOn.ref) {
+      // Stored as the store names it (a session's canonical key), so a later lookup by it matches.
+      entry = { ...entry, waitsOn: { ...entry.waitsOn, ref: checked.ref } };
+    }
+  }
+  const written = await deps.store.append(entry);
   if (!written.duplicate) {
-    announceEntry(made.entry, written.id);
+    announceEntry(entry, written.id);
   }
   return {
     ok: true,
     ...written,
     identity: made.identity,
-    taskId: made.entry.taskId,
-    ...(made.warning ? { warning: made.warning } : {}),
+    taskId: entry.taskId,
+    ...(warning ? { warning } : {}),
   };
 }
 

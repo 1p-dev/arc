@@ -41,6 +41,115 @@ export async function listJobs(_base?: string): Promise<Job[]> {
 }
 
 /**
+ * Active jobs only, backed by `idx_jobs_status`, without `attachJobCounts`.
+ * Used by `job.healthCheck` (polled every 15 s per open tab) so historical
+ * completed/cancelled jobs are never scanned or hydrated on a poll.
+ */
+export async function listActiveJobs(): Promise<Job[]> {
+  const db = getOrchestrationDb();
+  const rows = db.prepare("SELECT * FROM jobs WHERE status = 'active' ORDER BY updatedAt DESC").all() as Record<
+    string,
+    unknown
+  >[];
+  return rows.map(rowToJob);
+}
+
+type TerminalPendingCache = {
+  db: ReturnType<typeof getOrchestrationDb>;
+  version: number;
+  fingerprint: string;
+  pendingIds: string[];
+};
+
+let jobsWriteVersion = 0;
+let terminalPendingCache: TerminalPendingCache | null = null;
+
+function noteJobsTableMutated(): void {
+  jobsWriteVersion += 1;
+}
+
+function readJobsTableFingerprint(db: ReturnType<typeof getOrchestrationDb>): string {
+  const stats = db
+    .prepare("SELECT COUNT(*) AS cnt, MAX(rowid) AS maxRowId, MAX(updatedAt) AS maxUpdatedAt FROM jobs")
+    .get() as { cnt?: number; maxRowId?: number | null; maxUpdatedAt?: string | null } | undefined;
+  const dv = db.prepare("PRAGMA data_version").get() as { data_version?: number } | undefined;
+  return `${stats?.cnt ?? 0}:${stats?.maxRowId ?? 0}:${stats?.maxUpdatedAt ?? ""}:${dv?.data_version ?? 0}`;
+}
+
+/**
+ * Jobs the 30 s orchestrator sweep actually needs to inspect:
+ *   1. All `status = 'active'` jobs (via `idx_jobs_status`), and
+ *   2. Any `completed` or `cancelled` job that still has an undelivered
+ *      operator completion/cancellation callback.
+ *
+ * Skips `attachJobCounts` (unused by the sweep) and caches the pending
+ * terminal-notification ID set keyed on `(db, jobsWriteVersion, table
+ * fingerprint)` so steady-state ticks never scan historical completed or
+ * cancelled rows.
+ */
+export async function listJobsForOrchestratorSweep(): Promise<Job[]> {
+  const db = getOrchestrationDb();
+  const activeRows = db.prepare("SELECT * FROM jobs WHERE status = 'active' ORDER BY updatedAt DESC").all() as Record<
+    string,
+    unknown
+  >[];
+
+  const fingerprint = readJobsTableFingerprint(db);
+  let terminalRows: Record<string, unknown>[];
+  if (
+    terminalPendingCache &&
+    terminalPendingCache.db === db &&
+    terminalPendingCache.version === jobsWriteVersion &&
+    terminalPendingCache.fingerprint === fingerprint
+  ) {
+    if (terminalPendingCache.pendingIds.length === 0) {
+      terminalRows = [];
+    } else {
+      const placeholders = terminalPendingCache.pendingIds.map(() => "?").join(",");
+      terminalRows = db
+        .prepare(`SELECT * FROM jobs WHERE id IN (${placeholders}) ORDER BY updatedAt DESC`)
+        .all(...terminalPendingCache.pendingIds) as Record<string, unknown>[];
+    }
+  } else {
+    terminalRows = db
+      .prepare(
+        `SELECT * FROM jobs
+         WHERE (
+           status = 'completed'
+           AND (operatorSession IS NOT NULL OR createdBySession IS NOT NULL)
+           AND (
+             orchestrator IS NULL
+             OR (
+               json_extract(orchestrator, '$.completionNotifiedAt') IS NULL
+               AND json_extract(orchestrator, '$.completionNotifyAbandonedAt') IS NULL
+             )
+           )
+         ) OR (
+           status = 'cancelled'
+           AND (operatorSession IS NOT NULL OR createdBySession IS NOT NULL)
+           AND (
+             orchestrator IS NULL
+             OR (
+               json_extract(orchestrator, '$.cancellationNotifiedAt') IS NULL
+               AND json_extract(orchestrator, '$.cancellationNotifyAbandonedAt') IS NULL
+             )
+           )
+         )
+         ORDER BY updatedAt DESC`,
+      )
+      .all() as Record<string, unknown>[];
+    terminalPendingCache = {
+      db,
+      version: jobsWriteVersion,
+      fingerprint,
+      pendingIds: terminalRows.map((row) => String(row.id)),
+    };
+  }
+
+  return [...activeRows, ...terminalRows].map(rowToJob);
+}
+
+/**
  * Aggregate active-run count for the header badge: runs in status 'active' that
  * belong to a job whose status is also 'active'. Matches the UI's previous
  * derivation (summing counts.runsActive over active jobs) but as a single COUNT
@@ -357,6 +466,7 @@ export function persistJobRecord(job: Job): void {
     job.scheduledJobs?.length ? JSON.stringify(job.scheduledJobs) : null,
     job.scheduledJobs?.length && job.scheduledJobMakers ? JSON.stringify(job.scheduledJobMakers) : null,
   );
+  noteJobsTableMutated();
 }
 
 export function publishJobSaved(jobId: string): void {
@@ -475,6 +585,7 @@ export async function clearJobs(_base?: string): Promise<ClearJobsResult> {
     db.prepare("DELETE FROM flow_compile_dispatches").run();
 
     db.exec("COMMIT");
+    noteJobsTableMutated();
     return {
       jobs: jobsResult.changes ?? 0,
       runs: runsResult.changes ?? 0,
@@ -669,6 +780,9 @@ export async function deleteJob(jobId: string): Promise<{ deleted: boolean; work
       );
     }
     db.exec("COMMIT");
+    if (committed) {
+      noteJobsTableMutated();
+    }
   } catch (err) {
     db.exec("ROLLBACK");
     throw err;

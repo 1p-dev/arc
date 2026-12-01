@@ -1,5 +1,7 @@
 import type { GatewayClient } from "./client";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
+import { parseRouterAccount, type RouterAccountFacts } from "@/lib/routerDerivedAccount";
+export type { RouterAccountFacts };
 
 /**
  * Account identity parsed by the runtime for an OAuth provider (Claude /
@@ -28,6 +30,8 @@ export type ProviderAccount = {
    *  `until` null = until turned back on; otherwise epoch ms. Read it through
    *  `isDisableStanding` -- never by truthiness. */
   disabled?: OperatorAccountDisable;
+  /** Facts from `onboard.status` when this profile was derived from an account behind a router (S6). */
+  routerAccount?: RouterAccountFacts;
 };
 
 /** Durable operator intent on one account: not to be used, for a time or
@@ -124,6 +128,7 @@ export type ProviderProfileRow = {
   type?: string;
   customName?: string;
   disabled?: OperatorAccountDisable;
+  routerAccount?: RouterAccountFacts;
 };
 
 /** Static usage kind declared by a provider's plugin manifest (`providerUsage[id].usageKind`) on `onboard.status`. */
@@ -212,6 +217,8 @@ type OnboardProvider = {
   usageLabel?: string;
   /** Cached upstream families behind a linked router, attached by onboard.status. */
   routerUpstreams?: ProviderRouterUpstreamSummary[];
+  /** Router-derived account metadata attached by onboard.status (S6). */
+  routerAccount?: unknown;
 };
 
 // onboard.status reads from disk (plus a cooldown-guarded backfill), so it's
@@ -315,6 +322,7 @@ export async function loadProviderAccounts(
           // ever disagreeing about it.
           if (p.providerSwitchedOff && p.provider) switchedOff.add(p.provider.toLowerCase());
           if (p.provider && !providerIds.includes(p.provider)) providerIds.push(p.provider);
+          const routerAccount = parseRouterAccount(p.routerAccount);
           const isProfileRow =
             p.source === "profile" ||
             (!p.source && Boolean(p.id) && !p.id.startsWith("env:") && !p.id.endsWith(":config"));
@@ -325,6 +333,7 @@ export async function loadProviderAccounts(
               ...(p.type ? { type: p.type } : {}),
               ...(p.customName ? { customName: p.customName } : {}),
               ...(p.disabled ? { disabled: p.disabled } : {}),
+              ...(routerAccount ? { routerAccount } : {}),
             };
           }
           if (p.provider && (p.usageKind === "cpa-key-billing" || p.usageKind === "router-accounts")) {
@@ -336,7 +345,7 @@ export async function loadProviderAccounts(
               routerUpstreams[key] = p.routerUpstreams;
             }
           }
-          if (!p.account && !p.customName) continue;
+          if (!p.account && !p.customName && !routerAccount) continue;
           // Tag the account with its profile id (onboard's per-profile entry id)
           // and provider so a chip can be matched back to it.
           const account: ProviderAccount = {
@@ -348,6 +357,7 @@ export async function loadProviderAccounts(
             profileId: p.id,
             customName: p.customName,
             disabled: p.disabled,
+            ...(routerAccount ? { routerAccount } : {}),
           };
           // byProfile keeps EVERY account (the per-chip join source).
           byProfile[p.id] = account;

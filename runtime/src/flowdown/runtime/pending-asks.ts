@@ -12,12 +12,47 @@ import {
   runOrchestrationWrite,
   sqlParams,
 } from "../../player-one-db/orchestration-store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { NON_TERMINAL_RUN_STATUSES } from "../store/runs.js";
 import { type AskKind, type FlowEvent, type PendingAsk, type PendingAskStatus } from "./types.js";
 
 const TERMINAL_ASK_STATUSES: readonly PendingAskStatus[] = ["completed", "timed_out", "cancelled", "failed"];
 const TERMINAL_ASK_STATUS_SQL = TERMINAL_ASK_STATUSES.map((status) => `'${status}'`).join(",");
+
+export type PendingAskTerminalHook = (ask: PendingAsk) => void | Promise<void>;
+
+const terminalHooks = resolveGlobalSingleton(
+  Symbol.for("player-one.flowdown.pending-asks.terminal-hooks"),
+  () => new Map<string, PendingAskTerminalHook>(),
+);
+
+/**
+ * Register a callback invoked whenever a pending ask transitions from open to
+ * a non-completed terminal state (`cancelled`, `failed`, or `timed_out`).
+ * Keyed by `id` so repeated registrations in boot or tests overwrite cleanly.
+ */
+export function registerPendingAskTerminalHook(id: string, hook: PendingAskTerminalHook): void {
+  terminalHooks.set(id, hook);
+}
+
+function notifyTerminalHooks(ask: PendingAsk | null): void {
+  if (!ask) {
+    return;
+  }
+  for (const hook of terminalHooks.values()) {
+    try {
+      const maybePromise = hook(ask);
+      if (maybePromise && typeof (maybePromise as PromiseLike<unknown>).then === "function") {
+        void Promise.resolve(maybePromise).catch(() => {
+          // Cleanup hooks are best-effort and must never fail ask state writes.
+        });
+      }
+    } catch {
+      // Cleanup hooks are best-effort and must never fail ask state writes.
+    }
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The idle timer rule
@@ -435,17 +470,22 @@ export function markTimedOut(correlationId: string, reason: "idle" | "hard_deadl
     return ask;
   }
   const now = nowIso();
-  getDb()
+  const res = getDb()
     .prepare(
       `UPDATE pending_asks
          SET status = 'timed_out',
              failureReason = ?,
              lastActivityAt = ?,
              completedAt = ?
-         WHERE correlationId = ?`,
+         WHERE correlationId = ?
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})`,
     )
     .run(...sqlParams(reason, now, now, correlationId));
-  return getAskByCorrelationId(correlationId);
+  const updated = getAskByCorrelationId(correlationId);
+  if (Number(res.changes) > 0) {
+    notifyTerminalHooks(updated);
+  }
+  return updated;
 }
 
 export function markFailed(correlationId: string, reason: string, detail?: Record<string, unknown>): PendingAsk | null {
@@ -457,7 +497,7 @@ export function markFailed(correlationId: string, reason: string, detail?: Recor
     return ask;
   }
   const now = nowIso();
-  getDb()
+  const res = getDb()
     .prepare(
       `UPDATE pending_asks
          SET status = 'failed',
@@ -465,10 +505,15 @@ export function markFailed(correlationId: string, reason: string, detail?: Recor
              resultPayload = ?,
              lastActivityAt = ?,
              completedAt = ?
-         WHERE correlationId = ?`,
+         WHERE correlationId = ?
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})`,
     )
     .run(...sqlParams(reason, detail == null ? null : JSON.stringify({ reason, detail }), now, now, correlationId));
-  return getAskByCorrelationId(correlationId);
+  const updated = getAskByCorrelationId(correlationId);
+  if (Number(res.changes) > 0) {
+    notifyTerminalHooks(updated);
+  }
+  return updated;
 }
 
 export function markCancelled(correlationId: string, reason: string): PendingAsk | null {
@@ -480,17 +525,22 @@ export function markCancelled(correlationId: string, reason: string): PendingAsk
     return ask;
   }
   const now = nowIso();
-  getDb()
+  const res = getDb()
     .prepare(
       `UPDATE pending_asks
          SET status = 'cancelled',
              failureReason = ?,
              lastActivityAt = ?,
              completedAt = ?
-         WHERE correlationId = ?`,
+         WHERE correlationId = ?
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})`,
     )
     .run(...sqlParams(reason, now, now, correlationId));
-  return getAskByCorrelationId(correlationId);
+  const updated = getAskByCorrelationId(correlationId);
+  if (Number(res.changes) > 0) {
+    notifyTerminalHooks(updated);
+  }
+  return updated;
 }
 
 // ---------------------------------------------------------------------------

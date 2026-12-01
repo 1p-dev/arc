@@ -946,12 +946,50 @@ function stmt(s: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {
  * store directory so isolation is preserved.
  */
 export function sessionStoreNamespace(storePath: string): string {
+  const known = namespaceByStorePath.get(storePath);
+  if (known !== undefined) {
+    return known;
+  }
   const norm = storePath.replace(/\\/g, "/");
   const m = norm.match(/\/agents\/([^/]+)\/sessions\//);
-  if (m?.[1]) {
-    return m[1];
+  // A relative path resolves against the working directory, so only an
+  // absolute one is remembered.
+  const namespace = m?.[1] ?? path.dirname(path.resolve(storePath));
+  if (m?.[1] || path.isAbsolute(storePath)) {
+    if (namespaceByStorePath.size >= NAMESPACE_MEMO_LIMIT) {
+      namespaceByStorePath.clear();
+    }
+    namespaceByStorePath.set(storePath, namespace);
   }
-  return path.dirname(path.resolve(storePath));
+  return namespace;
+}
+
+// A group walk asks for every agent's namespace once per member (the parent
+// lookup spans all stores), so the parse is remembered per store path. The set
+// of store paths is the set of agent stores, so the limit is only a backstop.
+const NAMESPACE_MEMO_LIMIT = 4_096;
+const namespaceByStorePath = new Map<string, string>();
+
+type SessionNamespaceWriteListener = (namespace: string) => void;
+const namespaceWriteListeners = new Set<SessionNamespaceWriteListener>();
+
+/**
+ * Hear every namespace a session row is written under. The store-target cache
+ * (`targets.ts`) uses it to notice a write for an agent it does not list yet,
+ * without walking the agents folder on every read. A listener must be O(1):
+ * it runs on the hot write path.
+ */
+export function onSessionNamespaceWrite(listener: SessionNamespaceWriteListener): () => void {
+  namespaceWriteListeners.add(listener);
+  return () => {
+    namespaceWriteListeners.delete(listener);
+  };
+}
+
+function noteNamespaceWrite(namespace: string): void {
+  for (const listener of namespaceWriteListeners) {
+    listener(namespace);
+  }
 }
 
 function serializeEntry(entry: SessionEntry): string {
@@ -1912,6 +1950,7 @@ export function dbUpsertEntry(storePath: string, sessionKey: string, entry: Sess
   }
   const ns = sessionStoreNamespace(storePath);
   stmt(s, UPSERT_SQL).run(ns, sessionKey, entry.updatedAt ?? 0, serializeEntry(entry));
+  noteNamespaceWrite(ns);
   return true;
 }
 
@@ -2020,6 +2059,7 @@ export function dbReplaceAllEntries(storePath: string, store: Record<string, Ses
       }
     }
     s.db.exec("COMMIT");
+    noteNamespaceWrite(ns);
   } catch (err) {
     try {
       s.db.exec("ROLLBACK");

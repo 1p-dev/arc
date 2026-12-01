@@ -150,24 +150,32 @@ function AccountHeader({
   const named = Boolean(account?.customName?.trim());
   const subtitle = chip.routerFamily
     ? [`via ${chip.routerFamily.routerLabel}`]
-    : [
-        label.startsWith(chip.family) ? undefined : chip.family,
-        named ? account?.email : undefined,
-        account?.orgName,
-      ].filter((part): part is string => Boolean(part));
+    : chip.routerAccount
+      ? [
+          chip.routerAccount.familyLabel && !label.startsWith(chip.routerAccount.familyLabel)
+            ? chip.routerAccount.familyLabel
+            : undefined,
+          named && account?.routerAccount?.label && account.routerAccount.label !== label
+            ? account.routerAccount.label
+            : undefined,
+          `via ${chip.routerAccount.routerLabel}`,
+        ].filter((part): part is string => Boolean(part))
+      : [
+          label.startsWith(chip.family) ? undefined : chip.family,
+          named ? account?.email : undefined,
+          account?.orgName,
+        ].filter((part): part is string => Boolean(part));
   const verified = Boolean(account?.email) && account !== null && detailFlag(account, "emailVerified");
 
   const body = (
     <span className="flex min-w-0 items-start gap-3">
       <ProviderLogo
         providerId={
-          chip.routerFamily?.company
-            ? chip.routerFamily.company
-            : chip.family === "Google"
-              ? "google"
-              : headerChipProviderId(chip)
+          chip.routerFamily?.company ??
+          chip.routerAccount?.company ??
+          (chip.family === "Google" ? "google" : headerChipProviderId(chip))
         }
-        name={chip.routerFamily?.label ?? chip.family}
+        name={chip.routerFamily?.label ?? chip.routerAccount?.familyLabel ?? chip.family}
         className="mt-0.5 h-9 w-9 rounded-[10px]"
       />
       <span className="block min-w-0 flex-1">
@@ -192,11 +200,13 @@ function AccountHeader({
         {/* A harness sign-in's plan (or a cpa-key-billing / router-family plan) comes directly from its usage snapshot. */}
         <AccountTags
           plan={
-            chip.provider?.signIn || isCpaKeyBillingUsage(chip.provider) || chip.routerFamily
-              ? chip.provider?.plan
-              : account
-                ? planTierLabel(account)
-                : undefined
+            chip.routerAccount
+              ? chip.routerAccount.planName
+              : chip.provider?.signIn || isCpaKeyBillingUsage(chip.provider) || chip.routerFamily
+                ? chip.provider?.plan
+                : account
+                  ? planTierLabel(account)
+                  : undefined
           }
           uses={uses}
           account={account}
@@ -279,40 +289,45 @@ export function AccountStatusDetail({
         onStatusRefresh={onStatusRefresh}
       />
 
-      <div className="border-t border-border">
-        {chip.provider ? (
-          (() => {
-            const router = isRouterUsage(chip.provider);
-            const hasRouterAccounts = (chip.provider.routerAccounts?.length ?? 0) > 0;
-            const hasFailure = Boolean(chip.provider.error || chip.provider.issue || chip.provider.refreshIssue);
-            const showUsagePanel = !router || chip.provider.windows.length > 0 || hasFailure || !hasRouterAccounts;
-            const showRouterPanel = router && (hasRouterAccounts || (!hasFailure && !chip.provider.refreshing));
-            return (
-              <>
-                {showUsagePanel ? <ProviderUsagePanel provider={chip.provider} /> : null}
-                {showRouterPanel ? (
-                  <div className={showUsagePanel ? "border-t border-border" : undefined}>
-                    <RouterAccountsPanel
-                      accounts={chip.provider.routerAccounts ?? []}
-                      familyLabel={chip.routerFamily?.label}
-                      routerLabel={chip.routerFamily?.routerLabel}
-                      now={now}
-                    />
-                  </div>
-                ) : null}
-              </>
-            );
-          })()
-        ) : chip.countsTokens ? (
-          <TokenUsagePanel name={chip.family} tokenUsage={chip.tokenUsage} />
-        ) : chip.routerFamily ? (
-          <p className="px-4 py-3 text-[13px] text-muted-foreground">
-            Waiting for the first usage reading from {chip.routerFamily.routerLabel}.
-          </p>
-        ) : (
-          <p className="px-4 py-3 text-[13px] text-muted-foreground">Usage information is not available yet.</p>
-        )}
-      </div>
+      {(() => {
+        if (!chip.provider) {
+          return (
+            <div className="border-t border-border">
+              {chip.countsTokens ? (
+                <TokenUsagePanel name={chip.family} tokenUsage={chip.tokenUsage} />
+              ) : chip.routerFamily || chip.routerAccount ? (
+                <p className="px-4 py-3 text-[13px] text-muted-foreground">
+                  Waiting for the first usage reading from {(chip.routerFamily ?? chip.routerAccount)!.routerLabel}.
+                </p>
+              ) : (
+                <p className="px-4 py-3 text-[13px] text-muted-foreground">Usage information is not available yet.</p>
+              )}
+            </div>
+          );
+        }
+        const router = isRouterUsage(chip.provider);
+        const hasRouterAccounts = (chip.provider.routerAccounts?.length ?? 0) > 0;
+        const hasFailure = Boolean(chip.provider.error || chip.provider.issue || chip.provider.refreshIssue);
+        const restingOnly = !router && Boolean(chip.provider.resting) && chip.provider.windows.length === 0 && !chip.provider.balance && !hasFailure;
+        if (restingOnly) return null;
+        const showUsagePanel = !router || chip.provider.windows.length > 0 || hasFailure || !hasRouterAccounts;
+        const showRouterPanel = router && (hasRouterAccounts || (!hasFailure && !chip.provider.refreshing));
+        return (
+          <div className="border-t border-border">
+            {showUsagePanel ? <ProviderUsagePanel provider={chip.provider} /> : null}
+            {showRouterPanel ? (
+              <div className={showUsagePanel ? "border-t border-border" : undefined}>
+                <RouterAccountsPanel
+                  accounts={chip.provider.routerAccounts ?? []}
+                  familyLabel={chip.routerFamily?.label}
+                  routerLabel={chip.routerFamily?.routerLabel}
+                  now={now}
+                />
+              </div>
+            ) : null}
+          </div>
+        );
+      })()}
 
       {statusUrl && (
         <a

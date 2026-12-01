@@ -152,8 +152,8 @@ export function cooldownForChip(
   return profileId ? (cooldowns[profileId] ?? null) : null;
 }
 
-/** A chip's pause: its account's cooldown, or, for a harness's own sign-in (Antigravity CLI), the resting state its
- *  usage entry carries. The latter has no profileId, so nothing offers to clear it. */
+/** A chip's pause: its account's cooldown, or an external pause carried by the snapshot (a harness's own sign-in
+ *  resting, or a cooling router account). The latter has no profileId, so nothing offers to clear it. */
 export function chipCooldown(
   cooldowns: Record<string, ProviderAccountCooldown>,
   chip: HeaderChip,
@@ -169,9 +169,9 @@ export function chipCooldown(
       reason: "rate_limit",
     };
   }
-  const resting = chip.provider?.signIn ? chip.provider.resting : undefined;
+  const resting = chip.provider?.resting;
   return resting
-    ? { profileId: "", provider: chip.provider.provider, label: chip.name ?? chip.family, until: resting.until, reason: resting.reason }
+    ? { profileId: "", provider: chip.provider!.provider, label: chip.name ?? chip.family, until: resting.until, reason: resting.reason }
     : null;
 }
 
@@ -206,6 +206,22 @@ export type RouterFamilyChipMeta = {
   state?: RouterFamilyNonServingState;
 };
 
+/** Metadata for one per-account tile derived from a router (`cliproxy:<prefix>`, S6 / D-1201). */
+export type RouterAccountChipMeta = {
+  /** Router-side prefix (`"a1"`, `"d2"`). */
+  prefix: string;
+  /** Router credential type (`"claude"`, `"codex"`, `"antigravity"`, `"xai"`, ...). */
+  type?: string;
+  /** Upstream company (`"anthropic"`, `"openai"`, `"google"`, `"xai"`), for its brand glyph. */
+  company?: string;
+  /** Display name of the router serving this account ("CLIProxyAPI"), rendered as "via <routerLabel>". */
+  routerLabel: string;
+  /** Upstream family label when known ("Claude Code", "Codex", "Antigravity", "Grok"). */
+  familyLabel?: string;
+  /** Marketed plan name ("Claude Max", "ChatGPT Plus", or router plan string), matching Accounts. */
+  planName?: string;
+};
+
 export type HeaderChip = {
   key: string;
   /** Provider-family name -- drives the glyph, status link and cooldown lookup. */
@@ -214,8 +230,10 @@ export type HeaderChip = {
   providerId?: string;
   /** Usage kind carried onto placeholder tiles before a usage snapshot arrives. */
   usageKind?: ProviderUsageSnapshot["usageKind"];
-  /** Present on a per-family router tile ("Claude Code" via CLIProxyAPI). */
+  /** Present on a per-family router tile ("Claude Code" via CLIProxyAPI) when the router has no derived accounts. */
   routerFamily?: RouterFamilyChipMeta;
+  /** Present on a per-account router-derived tile (`cliproxy:<prefix>` via CLIProxyAPI). */
+  routerAccount?: RouterAccountChipMeta;
   profileId?: string;
   provider: ProviderUsageSnapshot | null;
   percents: number[];
@@ -669,14 +687,16 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     const repeated = (totals.get(chip.family) ?? 0) > 1;
     const customName = chip.account?.customName?.trim();
     // The account's name by the one rule: its name, else its email, else the provider's (told apart by a number
-    // when the family repeats).
+    // when the family repeats). A router-derived account names itself as the Accounts page names it.
     const label = chip.routerFamily
       ? chip.routerFamily.label
-      : accountDisplayName({
-          accountName: customName || chip.name,
-          email: chip.account?.email,
-          providerName: repeated ? `${chip.family} ${index}` : chip.family,
-        });
+      : chip.routerAccount
+        ? customName || chip.name || `${chip.routerAccount.routerLabel} ${chip.routerAccount.prefix}`
+        : accountDisplayName({
+            accountName: customName || chip.name,
+            email: chip.account?.email,
+            providerName: repeated ? `${chip.family} ${index}` : chip.family,
+          });
     const identity =
       chip.account?.customName ?? chip.account?.email ?? chip.account?.planLabel ?? chip.name;
     return {
@@ -684,11 +704,13 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
       label,
       title: chip.routerFamily
         ? `${chip.routerFamily.label} (via ${chip.routerFamily.routerLabel})`
-        : chip.family === "Router"
-          ? (chip.name ?? chip.family)
-          : identity
-            ? `${chip.family}: ${identity}`
-            : chip.family,
+        : chip.routerAccount
+          ? `${label} (via ${chip.routerAccount.routerLabel})`
+          : chip.family === "Router"
+            ? (chip.name ?? chip.family)
+            : identity
+              ? `${chip.family}: ${identity}`
+              : chip.family,
       chip,
     };
   });
@@ -742,6 +764,16 @@ export function resolveHeaderProviderAlert(
         },
       };
     }
+  }
+
+  // A router-derived account's own non-serving state (`routerAccountStatus`) stays apart from the router's
+  // refresh state so a stale router read carrying `refreshIssue` never masks Signed out or Error into Idle.
+  const routerAccountStatus = chip.provider?.routerAccountStatus;
+  if (routerAccountStatus === "needs-sign-in") {
+    return { kind: "error", error: "Signed out" };
+  }
+  if (routerAccountStatus === "error") {
+    return { kind: "error", error: "Account unavailable" };
   }
 
   // New snapshots separate refresh failures from account health. Ignore the

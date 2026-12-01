@@ -177,6 +177,7 @@ class MockGatewayClient {
       routeThinking: this.historyPayload.routeThinking ?? null,
       fastMode: this.historyPayload.fastMode ?? null,
       modelFallback: this.historyPayload.modelFallback ?? null,
+      accountBilling: this.historyPayload.accountBilling ?? [],
     };
   }
 
@@ -3362,6 +3363,45 @@ describe("useChatSync", () => {
 
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
     expect(JSON.stringify(result.current.messages)).toContain("replacement reply survives");
+  });
+
+  // T-cbf778d4a8f4 (review-748 P1-3): an open chat's turn that ended on another account (a plan sign-in to the same
+  // provider's key) says so on the chip when the turn ends: the end's activity read carries `accountBilling`.
+  it("takes the chat's account billing from the activity read at a turn's end", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:account-billing-at-end";
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [{ role: "user", content: "first question", __playerOne: { id: "u-1", seq: 1 } }],
+      accountBilling: [{ provider: "xai", billing: "in_your_plan" }],
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    await waitFor(() =>
+      expect(result.current.sessionAccountBilling).toEqual([{ provider: "xai", billing: "in_your_plan" }]),
+    );
+
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "start" } });
+    });
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      accountBilling: [{ provider: "xai", billing: "pay_per_use" }],
+    };
+    const activityCallsBefore = gateway.request.mock.calls.filter(([m]) => m === "chat.activity").length;
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "end" } });
+    });
+    await waitFor(() => {
+      expect(gateway.request.mock.calls.filter(([m]) => m === "chat.activity").length)
+        .toBeGreaterThan(activityCallsBefore);
+    }, { timeout: 4_000 });
+    await waitFor(() =>
+      expect(result.current.sessionAccountBilling).toEqual([{ provider: "xai", billing: "pay_per_use" }]),
+    );
   });
 
   // T-614c41700827: a finished reply drew twice, the second copy stuck on
