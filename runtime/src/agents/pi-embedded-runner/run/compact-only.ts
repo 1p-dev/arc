@@ -28,6 +28,8 @@ export type CompactOnlyRunRequest = {
   requestedBy?: string;
   /** With `auto`: why the runtime asked (the trigger at a turn's end, idle), recorded on the same entry. */
   autoCause?: CompactionAutoCause;
+  /** Pin ids confirmed at the `oc_subagents compact` gate for an agent-asked compaction. */
+  confirmedPins?: readonly string[];
   /**
    * Compact on the run's own provider, model and account, or not at all: no
    * other model, and no other account of the provider. Idle compacts where the

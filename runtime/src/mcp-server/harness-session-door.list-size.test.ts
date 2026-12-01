@@ -4,7 +4,10 @@ import { join } from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { recordChosenAgentProfile } from "../agents/agent-profiles/store.js";
+import { createSaveMemoryTool } from "../agents/memory/save-memory.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { clearCoreToolFactoriesForTest, registerCoreToolFactory } from "../plugins/core-registrations.js";
+import { workspaceCallerContext } from "../workspaces/access.js";
 import {
   ensureHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
@@ -13,18 +16,21 @@ import { connectHarnessSession } from "./harness-session/in-process.test-helpers
 import { resetMcpRateLimitsForTests } from "./request-budget.js";
 
 /**
- * What a harness session's MCP costs it up front (lane U, 22 Nov 2026). Before, every agent tool its door serves was
+ * What a harness session's MCP costs it up front (lane U, 22 Nov 2026; updated 1 Dec 2026 under D-1201 B3 to include
+ * `save_memory`, matching the real 8-tool live harness short list). Before lane U, every agent tool its door serves was
  * listed: 107 tools and about 247,000 characters for one harness agent on a test instance, some 60,000 tokens a
  * session, and more than Copilot CLI on GPT-4.1 has room for. Now its list is `manager_respond`, `journal`,
- * `context_search`, the three that reach the rest and its one messaging tool. Measured here with the real agent tools, door and server, the agent's policy
- * opened to everything (the most a harness could be served); the whole list is what the session lists once it has
- * loaded every tool, which is what every session listed before.
+ * `context_search`, the three that reach the rest, its one messaging tool, and `save_memory`. Measured here with the
+ * real agent tools, door and server, the agent's policy opened to everything (the most a harness could be served); the
+ * whole list is what the session lists once it has loaded every tool, which is what every session listed before.
  */
 
 const SESSION = "agent:claude:acp:33333333-3333-4333-8333-333333333333";
 
-/** The short list's ceiling, in characters of the `tools` JSON (22,075 on 22 Nov 2026, `teammate` and `journal` the most). */
-const SHORT_LIST_MAX_CHARS = 24_000;
+/** The standalone 7-tool short list ceiling, in characters of the `tools` JSON (13,217 on 1 Dec 2026 under B2 option b). */
+const SHORT_LIST_7_MAX_CHARS = 15_000;
+/** The live 8-tool short list ceiling (including `save_memory`), in characters of the `tools` JSON (16,274 on 1 Dec 2026). */
+const SHORT_LIST_8_MAX_CHARS = 18_000;
 
 const loaded = vi.hoisted(() => new Map<string, string[]>());
 
@@ -77,26 +83,33 @@ beforeAll(async () => {
   await recordChosenAgentProfile({ agentId: "claude", profile: "harness" });
   resetMcpRateLimitsForTests();
   resetHarnessSessionCredentialsForTests();
+  clearCoreToolFactoriesForTest();
+  registerCoreToolFactory((ctx) => createSaveMemoryTool(ctx.workspaceDir, workspaceCallerContext(ctx)), "save_memory");
 });
 
 afterAll(() => {
+  clearCoreToolFactoriesForTest();
   resetHarnessSessionCredentialsForTests();
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
-async function listJson(client: Client): Promise<{ names: string[]; chars: number; each: string }> {
+async function listJson(
+  client: Client,
+): Promise<{ names: string[]; chars: number; charsWithoutSaveMemory: number; each: string }> {
   const { tools } = await client.listTools();
+  const withoutSaveMemory = tools.filter((tool) => tool.name !== "save_memory");
   return {
     names: tools.map((tool) => tool.name),
     chars: JSON.stringify(tools).length,
+    charsWithoutSaveMemory: JSON.stringify(withoutSaveMemory).length,
     each: tools.map((tool) => `${tool.name}=${JSON.stringify(tool).length}`).join(" "),
   };
 }
 
 describe("a harness session's list, measured", () => {
-  it("lists a short list, and the rest is still there to load", async () => {
+  it("lists the live 8-tool short list including save_memory, and the rest is still there to load", async () => {
     ensureHarnessSessionCredential({ sessionKey: SESSION, agent: "claude" });
     const client = await connectHarnessSession(SESSION);
     const short = await listJson(client);
@@ -112,14 +125,20 @@ describe("a harness session's list, measured", () => {
 
     if (process.env.HARNESS_LIST_SIZE_REPORT) {
       process.stdout.write(
-        `harness list size: short ${short.names.length} tools ${short.chars} chars; whole ${whole.names.length} tools ${whole.chars} chars\nshort: ${short.each}\nwhole: ${whole.each}\n`,
+        `harness list size: live ${short.names.length} tools ${short.chars} chars (7-tool without save_memory ${short.charsWithoutSaveMemory} chars); whole ${whole.names.length} tools ${whole.chars} chars\nshort: ${short.each}\nwhole: ${whole.each}\n`,
       );
     }
-    // The standalone agent tools alone, without the plugins' (which a live instance adds): more than the short list.
+    // The standalone agent tools plus save_memory (the live 8-tool harness kernel, with teammate_send at startup and
+    // full teammate loaded on demand).
     expect(names.length).toBeGreaterThan(15);
-    expect(short.names.length).toBeLessThan(12);
-    expect(short.chars).toBeLessThan(SHORT_LIST_MAX_CHARS);
+    expect(short.names).toContain("save_memory");
+    expect(short.names).toContain("teammate_send");
+    expect(short.names).not.toContain("teammate");
+    expect(short.names.length).toBe(8);
+    expect(short.charsWithoutSaveMemory).toBeLessThan(SHORT_LIST_7_MAX_CHARS);
+    expect(short.chars).toBeLessThan(SHORT_LIST_8_MAX_CHARS);
     expect(whole.names).toEqual(expect.arrayContaining(names));
+    expect(whole.names).toContain("teammate");
     expect(whole.chars).toBeGreaterThan(short.chars * 2);
   });
 });

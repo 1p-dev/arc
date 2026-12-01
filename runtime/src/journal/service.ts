@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { emitArcChanged } from "../arc-live/events.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProjectIdByIdOrName } from "../projects/store.js";
 import { readJournalBranch, type JournalBranchReader } from "./branch.js";
 import { JOURNAL_ALL_PROJECTS, parseJournalWrite, type JournalStatus, type JournalWriteFields } from "./fields.js";
@@ -34,6 +35,12 @@ export type JournalServiceDeps = {
     wait: NonNullable<NewJournalEntry["waitsOn"]>,
     context: { project: string | null; nowMs: number },
   ) => Promise<WaitRefCheck>;
+  /**
+   * Called after a non-duplicate entry commits: wakes open `task` waiters when a task's status changed, cancels
+   * superseded `time` waits for that task, and schedules a `journal-wait` durable wake when the entry waits on a
+   * `time` (`gateway/wait-wakes.ts`).
+   */
+  afterAppend?: (entry: NewJournalEntry, written: { id: number; at: number }) => Promise<void>;
 };
 
 /** `resolveProjectIdByIdOrName`, with a name that matches no project, or several, as null. */
@@ -66,6 +73,14 @@ export function defaultJournalServiceDeps(): JournalServiceDeps {
       // Loaded on the first write that names a wait: the stores it reads are no journal importer's to load.
       const { checkWaitRef } = await import("./wait-refs.runtime.js");
       return checkWaitRef(writer, wait, context);
+    },
+    afterAppend: async (entry, written) => {
+      if (!entry.taskId && entry.waitsOn?.kind !== "time") {
+        return;
+      }
+      // Loaded lazily on a write that can wake or schedule a wait: keeps session-input out of journal's import graph.
+      const { notifyJournalWriteWaiters } = await import("../gateway/wait-wakes.runtime.js");
+      await notifyJournalWriteWaiters(entry, written);
     },
   };
 }
@@ -102,6 +117,8 @@ export type JournalQueryResult =
       branchTruncated: boolean;
     }
   | JournalRefusal;
+
+const log = createSubsystemLogger("journal");
 
 const unknownSession = (sessionKey: string): JournalRefusal => ({
   ok: false,
@@ -212,6 +229,15 @@ export async function appendJournalEntry(
   const written = await deps.store.append(entry);
   if (!written.duplicate) {
     announceEntry(entry, written.id);
+    if (deps.afterAppend) {
+      try {
+        await deps.afterAppend(entry, written);
+      } catch (error) {
+        log.warn(
+          `journal wait wake failed after entry ${written.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
   }
   return {
     ok: true,

@@ -58,7 +58,7 @@ import {
   untrackSessionBrowserTab,
 } from "../../browser/session-tab-registry.js";
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
-import { normalizeLegacyBrowserProfileName, normalizeLegacySidekickErrorCode } from "../../canon/legacy-names.js";
+import { normalizeLegacyBrowserProfileName } from "../../canon/legacy-names.js";
 import { resolvePlayerOneManagedBrowserRoots } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
@@ -677,11 +677,9 @@ function createBrowserNodeInvoke(nodeId: string): CdpRelayNodeInvoke {
     } catch (err) {
       const code = readNodeErrorCode(err);
       const message = err instanceof Error ? err.message : String(err);
-      // An Easy Rider build's refusal code reads as the Sidekick one it now is;
-      // the message loses the code as the node wrote it.
       return {
         ok: false,
-        error: { code: normalizeLegacySidekickErrorCode(code), message: withoutLeadingCode(message, code) },
+        error: { code, message: withoutLeadingCode(message, code) },
       };
     }
   };
@@ -1046,24 +1044,11 @@ export function createBrowserTool(opts?: {
     label: "Browser",
     name: "browser",
     description: [
-      "Control persistent managed browsers, named profiles, human login handoffs, tabs, snapshots, screenshots and actions.",
-      `Name the browser on every call that touches a page or a tab, and on start and stop: profile=<name> for a managed browser on this instance, or node=<name> for the person's own browser (the name on its standing line, [Sidekick in <name>: ...]) or a node-hosted one${opts?.sandboxBridgeUrl ? ', or target="sandbox" for your own sandbox browser' : ""}. A call that names none is refused, and the refusal lists every browser you can name with this Project's default profile marked. status, profiles, sessions, login_status and finish_login need no name.`,
-      "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser window, though not each other's tabs.",
-      "Tabs belong to the chat that opened them, and to the sub-agents it spawned: addressing another chat's tab is refused, and omitting targetId gives you one of your own tabs (a new one when you have none). Tabs a person opened, or tabs left by an earlier gateway run, belong to nobody and stay usable by anyone.",
-      "Use claim with a targetId to take a tab over from another chat when the operator wants this chat to continue on that page. Ask them before claiming and say which page it is: the other chat loses the tab, and if it is mid-task there it will find its page gone. Claiming a tab nobody owns needs no permission. A tab your own chat or one of its sub-agents already holds is yours already, so claiming it changes nothing and takenFromAnotherChat comes back false.",
-      "When several Projects run browser work at the same time and the operator wants their windows kept apart as well as their tabs, give each Project its own profile with create_profile + link_profile + set_default_profile. Say first that each extra profile is a separate Chromium and costs roughly 200 MB of memory while it runs, so this suits a few busy Projects rather than every Project.",
-      "Use sessions to inspect the warm host browsers without starting one: the managed profile's running browser and any cached chrome-mcp session, each with idleMs, activeCalls, owned and stoppable. Release one with stop and its profile; a stopped managed browser keeps its logins and relaunches on the next call. Idle browsers are also stopped automatically after the idle limit, sooner under memory pressure.",
-      'A "tab not found" refusal names the cause (the id is not open, the browser stopped answering and was restarted, or the page stopped answering and was closed by the browser\'s recovery) and lists the open tabs; a page whose renderer is not answering fails a snapshot or screenshot within seconds with that diagnosis. Reload or close that tab instead of retrying the same call.',
-      "Sandboxed agents may use `player-one` and profiles linked to this Project without broad host-browser access.",
-      "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
-      "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. During human control, status, tabs, snapshots, screenshots and console inspection remain available, but actions that could change the page are blocked. Arc's Hand back signal says the person is finished, releases the interaction lock and wakes this session; use finish_login when the person confirms through chat instead.",
-      'For a new human-input handoff, load the browser-login skill before calling start_login. In Arc webchat, make panels available first (tools_load({ tools: ["panels"] }) if needed); after a new start_login returns, call panels({ action: "open", kind: "browser", title: "Browser", url: "<returned url>" }) before saying the browser is ready. A text reply or ordinary link does not open a tab. Exception: when a browser-control-request asks you to upgrade an already-open View only browser tab, call only start_login and do not open another tab; the existing tab upgrades automatically.',
-      "start_login, observe and login_status return the persistent downloadDir and completed downloads with exact sourcePath values. Use login_status after a remote-browser download when the file must be inspected, processed or copied into a workspace.",
-      'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
-      "The person's own browser (Sidekick in their Chrome, Brave or Edge) is the tab in front of them, signed in as them. They are asked before it is touched, may refuse, and see their browser's debugging banner while it is held. A result from a node says which browser it ran in. Load sidekick-use before working there; tabs lists all of their tabs and a targetId from it works in another one, open, focus and close need a tick of their own, and stop lets go of their browser rather than stopping it.",
-      "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
-      'For actionable, self-resolving refs, use snapshotFormat="ai" with refs="aria" (Playwright aria-ref ids such as e12). snapshotFormat="aria" is inspection-only and returns raw Chrome AX node ids such as ax12, which cannot be passed to act. Requests containing refs are automatically normalised to snapshotFormat="ai".',
-      'To click, type into or choose something, name it with act find instead of a ref ({kind:"click", find:"the Continue button under the delivery address"}), and use act steps for a login or a form (up to 8 steps in one call). Another model picks the element from the page, so you need no snapshot first; the result says what was pressed, and when it is not sure it presses nothing and lists the closest elements to pass as ref. Pick the mode by what you know: one obvious target, so act find with no snapshot first; a known flow or form, so steps with find, or steps with a ref for each when you already hold the refs (they run as one batch: never take a snapshot and then send single ref acts); an unfamiliar flow over several pages, so act goal and doneWhen (a decision model does a short task on one site in one call, at most 16 actions, never presses pay, order, send, delete or publish, hands those back with the snapshot, and reports every step). A click refused as covered means a pop-up or a prompt from the browser itself sits on it: dismiss what covers it (find and steps already try its dismiss control once) and click again; never get past it with evaluate. To confirm an act worked, add expect: what the page should then show ({kind:"click", find:"Add to cart", expect:"the cart shows 1 item"}); the result says yes, no or not sure without a snapshot. To read one thing from a page, ask it: {action:"snapshot", read:"the item total"} returns the passage that answers it, copied from the page, instead of the whole page. Take a full snapshot to read widely, and use ref when you already hold one. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.',
+      "Control persistent managed browsers, named profiles, human login handoffs, tabs, snapshots, screenshots, and actions.",
+      `Name the browser on every call that touches a page or a tab, and on start and stop: profile=<name> for a managed browser on this instance, or node=<name> for the person's own browser (the name on its standing line, [Sidekick in <name>: ...]) or a node-hosted one${opts?.sandboxBridgeUrl ? ', or target="sandbox" for your own sandbox browser' : ""}. A call that names none is refused, and the refusal lists every browser you can name with this Project's default profile marked. status, profiles, sessions, login_status, and finish_login need no name.`,
+      "Manage profiles with create_profile, link_profile, set_default_profile, and delete_profile; inspect warm host browsers with sessions and release one with stop (keeps logins). Ask the operator before using claim on another chat's tab. On a 'tab not found' or unresponsive-renderer error, reload or close the tab instead of retrying.",
+      "Keep routine work unobserved. Load the browser-login skill before calling observe or start_login for a human handoff, and for multi-profile or local-host browser rules. Sidekick browsers: They are asked before it is touched, may refuse. Load sidekick-use before working there (stop releases it without closing it).",
+      'Acting rules: keep the same tab by passing targetId from snapshots; use snapshotFormat="ai" with refs="aria" for actionable refs (snapshotFormat="aria" is inspection-only). Prefer act find for one obvious target, steps (up to 8) for a known form or flow (with find, or with refs you already hold; never send single ref acts after a snapshot), and goal with doneWhen (up to 16 actions; never presses pay, order, send, delete, or publish) for unfamiliar multi-page flows. If a click is refused as covered, dismiss the pop-up and click again; never bypass it with evaluate. Add expect to verify an act without a snapshot, use snapshot read to extract one answer, and avoid act:wait unless no reliable UI state exists.',
       hostHint,
     ].join(" "),
     parameters: BrowserToolSchema,
@@ -1541,7 +1526,7 @@ export function createBrowserTool(opts?: {
                 relayRefusal ||
                 holdToProxy ||
                 request.holdToProxy ||
-                normalizeLegacySidekickErrorCode(readNodeErrorCode(err)) !== SIDEKICK_UNKNOWN_COMMAND
+                readNodeErrorCode(err) !== SIDEKICK_UNKNOWN_COMMAND
               ) {
                 throw err;
               }
@@ -1970,8 +1955,7 @@ export function createBrowserTool(opts?: {
               locate: opts?.locate ?? null,
               maskedByExtension,
               nodeId: nodeTarget?.nodeId,
-              isUnknownCommand: (error) =>
-                normalizeLegacySidekickErrorCode(readNodeErrorCode(error)) === SIDEKICK_UNKNOWN_COMMAND,
+              isUnknownCommand: (error) => readNodeErrorCode(error) === SIDEKICK_UNKNOWN_COMMAND,
             });
           }
           if (isLocateRequest(request)) {
@@ -1982,8 +1966,7 @@ export function createBrowserTool(opts?: {
               proxyRequest,
               locate: opts?.locate ?? null,
               nodeId: nodeTarget?.nodeId,
-              isUnknownCommand: (error) =>
-                normalizeLegacySidekickErrorCode(readNodeErrorCode(error)) === SIDEKICK_UNKNOWN_COMMAND,
+              isUnknownCommand: (error) => readNodeErrorCode(error) === SIDEKICK_UNKNOWN_COMMAND,
               secretProbe,
             });
           }

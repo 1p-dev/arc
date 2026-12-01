@@ -101,6 +101,8 @@ const ADVERTISED = [
   "arc.needs",
   "arc.tree",
   "arc.waiting",
+  // A connection on an instance token hands over the next one (server-methods/auth-renew.ts); a phone checks for it.
+  "auth.renew",
   "browser.request",
   "channel.allow.list",
   "channel.allow.remove",
@@ -482,6 +484,7 @@ const ADVERTISED = [
   "push.unregister",
   "queue.pause",
   "routers.panel.clearManagementKey",
+  "routers.panel.nameAccounts",
   "routers.panel.setManagementKey",
   "routers.panel.signin",
   "routers.panel.status",

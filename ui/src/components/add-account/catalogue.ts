@@ -1,4 +1,4 @@
-import { ALL_PROVIDER_DEFS, catalogueIdOf, genericProviderDefs, setupIdForProvider } from "@/components/setup/provider-defs";
+import { catalogueIdOf, providerDefs, setupIdForProvider } from "@/components/setup/provider-defs";
 import type { MemoryProviderChoice } from "@/gateway/memoryAccountsApi";
 import type { BillingPhrase } from "@/lib/billingPhrase";
 import { groupsServing, type ProviderGroupId } from "@/lib/provider-groups";
@@ -56,7 +56,7 @@ export function providerChoices(
 ): ProviderChoice[] {
   const byId = new Map(rows.map((row) => [row.id, row] as const));
   const includeHidden = opts?.includeHidden === true;
-  const cards = [...ALL_PROVIDER_DEFS, ...genericProviderDefs(rows)]
+  const cards = providerDefs(rows)
     .filter((def) => includeHidden || !def.hiddenFromAdd)
     .map((def): ProviderChoice => {
     const method: ConnectMethod =

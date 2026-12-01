@@ -268,8 +268,59 @@ describe("resolvePluginProviders", () => {
         expect.objectContaining({ onlyPluginIds: ["beta", "workspace-provider"], activate: false }),
       );
       expect(rows).toEqual([
-        { id: "beta", label: "Beta (config)", authKinds: ["token"] },
-        { id: "workspace-provider", label: "Workspace", authKinds: ["api_key"] },
+        { id: "beta", label: "Beta (config)", authKinds: ["token"], fromExtension: true },
+        { id: "workspace-provider", label: "Workspace", authKinds: ["api_key"], fromExtension: true },
+        { id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] },
+      ]);
+    });
+
+    it("includes trimmed description and fromExtension on non-bundled provider entries, omitting blank descriptions", () => {
+      loadPluginManifestRegistryMock.mockReturnValue({
+        plugins: [
+          manifestPlugin("alpha"),
+          { id: "custom-pack", providers: ["custom-a", "custom-b"], origin: "config" },
+        ],
+        diagnostics: [],
+      });
+      loadPlayerOnePluginsMock.mockReturnValue({
+        providers: [
+          {
+            pluginId: "custom-pack",
+            provider: {
+              id: "custom-a",
+              label: "Custom A",
+              description: "  Swapped Codex OAuth  ",
+              auth: [{ kind: "oauth" }],
+            },
+          },
+          {
+            pluginId: "custom-pack",
+            provider: {
+              id: "custom-b",
+              label: "Custom B",
+              description: "   ",
+              auth: [{ kind: "api_key" }],
+            },
+          },
+        ],
+      });
+
+      const rows = resolveAvailableProviders({ config: {} });
+
+      expect(rows).toEqual([
+        {
+          id: "custom-a",
+          label: "Custom A",
+          description: "Swapped Codex OAuth",
+          authKinds: ["oauth"],
+          fromExtension: true,
+        },
+        {
+          id: "custom-b",
+          label: "Custom B",
+          authKinds: ["api_key"],
+          fromExtension: true,
+        },
         { id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] },
       ]);
     });

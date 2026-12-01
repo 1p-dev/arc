@@ -681,6 +681,27 @@ describe("device pairing tokens", () => {
     ).resolves.toEqual({ ok: true });
   });
 
+  test("rotates a node token when the pairing recorded no scopes at all, and the old one stops working", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await setupPairedNodeDevice(baseDir);
+    const before = requireToken((await getPairedDevice("device-1", baseDir))?.tokens?.node?.token);
+
+    const rotated = await rotateDeviceToken({ deviceId: "device-1", role: "node", baseDir });
+    expect(rotated.ok).toBe(true);
+    const after = requireToken((await getPairedDevice("device-1", baseDir))?.tokens?.node?.token);
+    expect(after).not.toBe(before);
+    await expect(
+      verifyDeviceToken({ deviceId: "device-1", token: before, role: "node", scopes: [], baseDir }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      verifyDeviceToken({ deviceId: "device-1", token: after, role: "node", scopes: [], baseDir }),
+    ).resolves.toEqual({ ok: true });
+    // Still no scope on such a record.
+    await expect(
+      rotateDeviceToken({ deviceId: "device-1", role: "node", scopes: ["operator.read"], baseDir }),
+    ).resolves.toEqual({ ok: false, reason: "scope-outside-approved-baseline" });
+  });
+
   test("refuses a scope-bearing request from a node device that recorded no scopes", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedNodeDevice(baseDir);

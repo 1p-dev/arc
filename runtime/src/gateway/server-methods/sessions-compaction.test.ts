@@ -257,6 +257,7 @@ describe("sessions.compaction.get", () => {
       cancel: () => {},
       rearmAll: async () => ({ scanned: 0, armed: 0, due: 0, cold: 0 }),
       checks: (key) => (key === SESSION_KEY ? checks : {}),
+      failures: () => [],
       settled: async () => {},
       stop: () => {},
     });

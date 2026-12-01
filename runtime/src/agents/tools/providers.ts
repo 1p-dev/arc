@@ -40,9 +40,11 @@ import { readAccountUsage } from "./account-usage-load.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { executeAgentUse } from "./providers-agent-use.js";
+import { executeConnectRouter } from "./providers-connect-router.js";
 import { executeDisconnect } from "./providers-disconnect.js";
 import { connectWithKeyLinkConfirm, KeyLinkAnswer, type KeyLinkToolContext } from "./providers-key-link.js";
 import { withMachineSignInLine } from "./providers-machine-sign-in.js";
+import { executeNameRouterAccounts } from "./providers-name-router-accounts.js";
 import { executeRetarget } from "./providers-retarget.js";
 import { routerAccountsForAgent } from "./providers-router-accounts.js";
 import { executeLinkRouterKey } from "./providers-router-key.js";
@@ -51,7 +53,6 @@ import { executeSetBilling } from "./providers-set-billing.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
 import { executeUseFor } from "./providers-use-for.js";
 import { CALL_CONFIRM_PROPERTIES } from "./registry/tool-schemas.js";
-import { OUTSIDE_ROUTING_TOOL_RULE } from "./routing-row-words.js";
 
 const NativeVaultRefSchema = {
   type: "object",
@@ -471,8 +472,7 @@ export function createProvidersTool(ctx?: {
     name: "providers",
     label: "Connect AI providers (discover models + link a Vault key)",
     description:
-      "Connect an AI provider by a native credentialRef: any active, permanent API-key item in the Vault, whether captured with a secret field or already there (oc_vault search returns its `ref`); linking reads no value. An existing key goes only to its provider's own endpoints; a custom endpoint takes a key captured for it. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts (each with `usage`: every usage value held for it, such as its 5h and weekly windows' used percent and reset, limits reached, extra usage, balance, the reading's age and any refresh issue or cooldown), failover order, active router issues, models currently skipped by automatic routing, and each account's `usedFor`: a row for each kind it serves (`label`: Chat, Decisions, Web search, Making images, Describing images, Describing video, Reading PDFs, Transcription, Spoken replies, Live calls, Embeddings), saying how that use bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra) and whether Arc uses the account for it by itself (`routable`, used automatically) or only when it is picked, exactly as the account's Used for panel on the Accounts page shows it, plus `turnedOff`: the provider's models the operator turned off for that kind on its page, which serve nothing there. action=used_for (profileId, or provider for each of its accounts): those rows alone; answer 'what is this key used for?' from them, never from your own reading of the account. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. With provider 'player-one-provider', discover instead asks the platform which Player One AI plans this install has (Player One Cloud only) and brings their accounts in line, with or without a baseUrl, and never lists that endpoint's models; a plan's model shows as Player One AI. DECISION MODELS: a decisions server for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default, the rest its fallbacks in order); `judgementApi` names the wire it speaks (OpenAI's Decisions API, POST {base}/decisions, unless given), and `rank` where it stands among the built-in fallback decision models (left out: ahead of them all). The decide tool then uses it, after any built-in decision model provider's leading model. It never takes chat. action=connect: link a Vault key by its ref. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. A NEW account you connect starts with every use that can bill off (held) until the operator says yes to it; linking a key to an existing label keeps the places that account had. The answer lists its uses as they stand and which are held. action=use_for (profileId, or provider with one account; kinds: the routing kinds to use it for automatically, left out: what the last step of adding it proposes; reason: one sentence for the card) finishes that setup in the chat: a use that cannot bill is switched on at once; one that can bill raises a card in this chat showing the account, the kinds, how it bills, a typical cost, what it receives and the provider's terms and data pages, with Allow and Not now, and nothing changes until Allow, which writes exactly what the last step writes. You are told the answer in the chat. Offer it when the operator wants a paying account used, rather than sending them to the Accounts page; never switch on a use that can bill any other way. action=set_order changes per-provider account priority. action=set_place sets one account's (profileId) place for one kind (`kind`, chat when left out): routable (used automatically: Arc picks it by itself for the kind and fails over to it, in the account order) or not_routable (only when picked: never picked or failed over to, still used when chosen on purpose, such as a pin or a call that names the model). A place is decided ONCE for each kind, when the account is added (a key beside a plan that covers the kind starts only when picked), and nothing re-evaluates it later. The chat row of `list` also says `routable` and, when it is not, `notRoutableReason`; `place` is what is stored. If nothing used automatically serves, the chat reads Select a model and a job fails with a card naming the fix. Moving an account DOWN for a kind is yours to do; when it was the provider's last account on for the kind, the models allowed one by one from it are switched off too, and the answer names them. Moving one UP is use_for for that one kind (a use that can bill asks on the card); the one other way is chat, with the `grant` the notice's Make them routable button puts in the chat it opens. Never invent or repeat a grant. action=disconnect removes a connected provider. When harness agents, cron jobs, chats, routing chains or settings still name it, it asks to confirm and names them with counts: retarget them first, or confirm to disconnect anyway. Disconnecting Player One Provider while it holds Player One AI's plan accounts asks to confirm too, since Player One AI may be the only AI. action=test (profileId, or provider for the account that would serve now) runs Test on that one account, the same test as Test on the Accounts page: a one-line chat with the provider's cheapest chat model, else the provider's own key check or cheapest call (a 1-result Brave search, Tavily's usage), else a check that its address answers; the answer says which test ran and what it found, or why it failed in the provider's own words. A chat or search test can cost a fraction of a cent. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Admin → Accounts. Say so rather than implying you can do it. OAuth/subscription providers still require Admin → Accounts, with one exception: GitHub Copilot's Sign in with GitHub. action=sign_in (provider 'github-copilot'; profileId to sign an account back in), from the operator's own chat only, puts a card in this chat with GitHub's code and page: they enter the code on GitHub and approve Arc there, which only they can do, and Arc stores the account by itself. You never see a token, and never write a code or a link yourself. action=sign_in_status (signInId from sign_in) says whether it is waiting, done (with the GitHub login, the account's profileId and uses), declined, expired or failed. action=agent_use (profileId, allowed) sets a sign-in account's \"Let my agents use it\" switch, its `agentUse` on `list`: off, its coding-harness agents take work only from a person's own chat with them. Main/owner only. action=retarget (provider: the old connection, to: the one to move onto) moves every place that names the old connection onto the new one: routing chains and the default, the provider order, harness pools, pinned chats and their accounts, 1p.json model settings. The first call is the dry run (dryRun: true for it alone): it lists each reference and what it becomes, and what is kept (the old connection and its accounts, for disconnect after). Show it to the operator before you apply it. action=link_router_key (vaultItem: the `ref` oc_vault search returns; provider: the router, cliproxy when left out) makes a Vault item the owner already holds a CLIProxyAPI router's management key, which turns on its usage in the header and its panel; it asks to confirm, and never reads or shows the key. action=set_billing (profileId: a router or custom account; billing: pay_per_use, flat_rate, free, or not_set to clear it; modelId: for one model only; clearModelOverrides: true drops every per-model setting) sets how it bills, as its billing setting on Accounts does. Pay per use and Not set ask you to confirm. Flat rate and Free stop it counting as able to bill (no approval cards or billing holds, cost reads zero), so they raise a card in this chat for the operator's Allow, and nothing changes before it. Billing never switches a use on or off. " +
-      OUTSIDE_ROUTING_TOOL_RULE,
+      "Connect and manage AI providers using a native Vault reference (`credentialRef` from a secret form field or `oc_vault` search). Linking reads no secret value; never accept, request, resolve, or forward a raw key or legacy `vault:` token. Existing keys bind only to their own provider's endpoints; custom endpoints need a key captured for them. Load the `models-providers` skill for data-terms consent, Used-for billing rules, and GitHub Copilot sign-in steps. Actions: `list` (default) returns connected providers, accounts, usage windows, failover order, active router issues, skipped models, `usedFor` rows, and `turnedOff` models. `used_for` returns an account's per-kind rows alone (answer what a key is used for from it). `available` lists installed provider types plus custom OpenAI-compatible and Ollama options. `discover` fetches live models from a custom `baseUrl` (`apiType='decisions'` connects a custom decisions server; see `decision-provider-setup`). With `provider: 'player-one-provider'`, `discover` instead checks which Player One AI plans this install has (Player One Cloud only), with or without a `baseUrl`, and never lists that endpoint's models; a plan's model shows as Player One AI. `connect` links a Vault key (`provider` for a known provider, `name` and `baseUrl` for custom; distinct `label` adds another account, same `label` replaces its key and keeps places; new accounts hold billing uses). `use_for` enables automatic kinds in chat (raises an approval card for any kind that can bill). `set_order` sets per-provider account failover priority. `set_place` moves one account down to `not_routable` for a kind, or up via `use_for` or the chat notice grant. `disconnect` removes a provider (confirms with counts when still in use, and when it holds Player One AI's plan accounts, since Player One AI may be the only AI). `test` runs a live account check (may cost a fraction of a cent). `cooldowns` and `clear_cooldown` inspect or lift account cooldowns. `sign_in` and `sign_in_status` run GitHub Copilot device sign-in from the operator's chat only. `agent_use` (main or owner only) toggles a sign-in account's \"Let my agents use it\" switch. `retarget` moves references onto another connection (run `dryRun: true` first, then apply with confirm). `link_router_key` links a Vault management key to a CLIProxyAPI router (confirms first). `connect_router` (`baseUrl`, `managementKey` Vault ref, optional `provider` defaulting to `cliproxy`) connects a remote CLIProxyAPI router by minting an endpoint-bound client key in the Vault, adding it to the router, connecting it, and linking the management key without exposing the key (asks to confirm once, naming the management key and host, unless already connected there with that key); that confirm also has Arc name each account behind the router that has no name yet (a1, a2…), which other apps on the router see too. `name_router_accounts` (optional `provider`, default `cliproxy`) names them later, after its own confirm; accounts that already have a name keep it. `set_billing` sets how a router or custom account bills (`flat_rate` and `free` raise an approval card; `pay_per_use` and `not_set` confirm). Safety stop: you can see a `disabled` account on `list` but CANNOT change it (only the operator can switch accounts on or off on Admin → Accounts). Never pick an outside-routing or paying use without operator approval.",
     parameters: {
       type: "object",
       properties: {
@@ -496,6 +496,8 @@ export function createProvidersTool(ctx?: {
             "agent_use",
             "retarget",
             "link_router_key",
+            "connect_router",
+            "name_router_accounts",
             "set_billing",
           ],
           description: "What to do. Defaults to 'list'.",
@@ -509,7 +511,7 @@ export function createProvidersTool(ctx?: {
           type: "string",
           enum: ["routable", "not_routable"],
           description:
-            "set_place: where to put the account (profileId) for one kind. 'routable' (used automatically): Arc may pick it by itself for the kind and fail over to it; the operator's, except for chat with the notice's grant. 'not_routable' (only when picked): never picked or failed over to for the kind, only when chosen on purpose.",
+            "set_place: 'routable' (used automatically; operator only, except chat with the notice's grant) or 'not_routable' (only when picked).",
         },
         kind: {
           type: "string",
@@ -552,6 +554,11 @@ export function createProvidersTool(ctx?: {
           description:
             "link_router_key: the Vault item holding the router's management key, as oc_vault search returns its `ref`.",
         },
+        managementKey: {
+          ...NativeVaultRefSchema,
+          description:
+            "connect_router: the Vault item holding the router's management key, as oc_vault search returns its `ref`.",
+        },
         dryRun: { type: "boolean", description: "retarget: list the references only." },
         confirm: CALL_CONFIRM_PROPERTIES.confirm,
         signInId: {
@@ -587,7 +594,7 @@ export function createProvidersTool(ctx?: {
         credentialRef: {
           ...NativeVaultRefSchema,
           description:
-            "discover (optional) / connect (required): native VaultRef of an active, permanent API-key item in the Vault: a secret field's capture, or the `ref` oc_vault search returns for a key already there. Raw strings and legacy vault: tokens are invalid.",
+            "discover (optional) or connect (required): native VaultRef of an active, permanent API-key item in the Vault (see description).",
         },
         projectId: {
           type: "string",
@@ -1098,6 +1105,20 @@ export function createProvidersTool(ctx?: {
               agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
               sandboxed: ctx?.sandboxed === true,
               ...(ctx?.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
+            });
+          case "connect_router":
+            return await executeConnectRouter(params, {
+              sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
+              runId: (typeof ctx?.runId === "string" && ctx.runId) || ctx?.operatorDeviceTurn?.runId || "",
+              agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
+              sandboxed: ctx?.sandboxed === true,
+            });
+          case "name_router_accounts":
+            return await executeNameRouterAccounts(params, {
+              sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
+              runId: (typeof ctx?.runId === "string" && ctx.runId) || ctx?.operatorDeviceTurn?.runId || "",
+              agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
+              sandboxed: ctx?.sandboxed === true,
             });
           case "link_router_key":
             return await executeLinkRouterKey(params, {

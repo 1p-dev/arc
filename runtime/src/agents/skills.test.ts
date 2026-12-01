@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../config/config.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
 import { createFixtureSuite } from "../test-utils/fixture-suite.js";
 import { createTempHomeEnv, type TempHomeEnv } from "../test-utils/temp-home.js";
@@ -415,6 +416,156 @@ describe("applySkillEnvOverrides", () => {
         expect(process.env.ENV_KEY).toBeUndefined();
       }
     });
+  });
+
+  it("skips disabled skills with unresolved SecretRefs or env overrides", async () => {
+    const workspaceDir = await makeWorkspace();
+    await writeEnvSkill(workspaceDir);
+
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const unresolvedRefConfig: PlayerOneConfig = {
+      skills: {
+        entries: {
+          "env-skill": {
+            enabled: false,
+            apiKey: {
+              source: "file",
+              provider: "default",
+              id: "/skills/entries/env-skill/apiKey",
+            },
+            env: {
+              ENV_KEY: {
+                source: "file",
+                provider: "default",
+                id: "/skills/entries/env-skill/env/ENV_KEY",
+              },
+            },
+          },
+        },
+      },
+    };
+    const plaintextDisabledConfig: PlayerOneConfig = {
+      skills: {
+        entries: {
+          "env-skill": {
+            enabled: false,
+            apiKey: "disabled-key", // secret-scan-ok -- synthetic test fixture
+            env: { ENV_KEY: "disabled-env" },
+          },
+        },
+      },
+    };
+    const snapshot = buildWorkspaceSkillSnapshot(workspaceDir, {
+      ...resolveTestSkillDirs(workspaceDir),
+      config: { skills: { entries: { "env-skill": { apiKey: "snap-key" } } } }, // pragma: allowlist secret
+    });
+
+    withClearedEnv(["ENV_KEY"], () => {
+      const restoreEntries = applySkillEnvOverrides({ skills: entries, config: unresolvedRefConfig });
+      const restorePlain = applySkillEnvOverrides({ skills: entries, config: plaintextDisabledConfig });
+      const restoreSnap = applySkillEnvOverridesFromSnapshot({ snapshot, config: unresolvedRefConfig });
+      const restoreSnapPlain = applySkillEnvOverridesFromSnapshot({ snapshot, config: plaintextDisabledConfig });
+      try {
+        expect(process.env.ENV_KEY).toBeUndefined();
+        expect(getActiveSkillEnvKeys().has("ENV_KEY")).toBe(false);
+      } finally {
+        restoreSnapPlain();
+        restoreSnap();
+        restorePlain();
+        restoreEntries();
+      }
+    });
+  });
+
+  it("skips a skill whose env override fails with one warning naming it, while keeping other skills", async () => {
+    const workspaceDir = await makeWorkspace();
+    await writeSkill({
+      dir: path.join(workspaceDir, "skills", "broken-skill"),
+      name: "broken-skill",
+      description: "Broken secret ref",
+      metadata: '{"player-one":{"primaryEnv":"BROKEN_SKILL_KEY"}}',
+    });
+    await writeSkill({
+      dir: path.join(workspaceDir, "skills", "healthy-skill"),
+      name: "healthy-skill",
+      description: "Healthy skill",
+      metadata: '{"player-one":{"primaryEnv":"HEALTHY_SKILL_KEY"}}',
+    });
+
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const config: PlayerOneConfig = {
+      skills: {
+        entries: {
+          "broken-skill": {
+            apiKey: {
+              source: "vault",
+              provider: "player-one",
+              id: "secret-ref-should-not-leak",
+            },
+          },
+          "healthy-skill": {
+            apiKey: "healthy-key", // secret-scan-ok -- synthetic test fixture
+          },
+        },
+      },
+    };
+    const snapshot = buildWorkspaceSkillSnapshot(workspaceDir, {
+      ...resolveTestSkillDirs(workspaceDir),
+      config: {
+        skills: {
+          entries: {
+            "broken-skill": { apiKey: "snap-broken" }, // secret-scan-ok -- synthetic test fixture
+            "healthy-skill": { apiKey: "healthy-key" }, // secret-scan-ok -- synthetic test fixture
+          },
+        },
+      },
+    });
+
+    const warnings: string[] = [];
+    setLoggerOverride({ level: "warn", file: path.join(workspaceDir, "gateway.log") });
+    const removeTransport = registerLogTransport((record) => {
+      const meta = record._meta as { logLevelName?: string } | undefined;
+      if (meta?.logLevelName === "WARN") {
+        warnings.push(
+          Object.entries(record)
+            .filter(([k]) => /^\d+$/.test(k))
+            .map(([, v]) => String(v))
+            .join(" "),
+        );
+      }
+    });
+
+    try {
+      withClearedEnv(["BROKEN_SKILL_KEY", "HEALTHY_SKILL_KEY"], () => {
+        const restoreEntries = applySkillEnvOverrides({ skills: entries, config });
+        try {
+          expect(process.env.BROKEN_SKILL_KEY).toBeUndefined();
+          expect(process.env.HEALTHY_SKILL_KEY).toBe("healthy-key");
+        } finally {
+          restoreEntries();
+        }
+      });
+
+      withClearedEnv(["BROKEN_SKILL_KEY", "HEALTHY_SKILL_KEY"], () => {
+        const restoreSnap = applySkillEnvOverridesFromSnapshot({ snapshot, config });
+        try {
+          expect(process.env.BROKEN_SKILL_KEY).toBeUndefined();
+          expect(process.env.HEALTHY_SKILL_KEY).toBe("healthy-key");
+        } finally {
+          restoreSnap();
+        }
+      });
+    } finally {
+      removeTransport();
+      resetLogger();
+    }
+
+    const skillWarnings = warnings.filter((line) => line.includes("Skipping skill env overrides for broken-skill:"));
+    expect(skillWarnings).toHaveLength(2);
+    for (const line of skillWarnings) {
+      expect(line).toContain("broken-skill");
+      expect(line).not.toContain("secret-ref-should-not-leak");
+    }
   });
 
   it("blocks unsafe env overrides but allows declared secrets", async () => {

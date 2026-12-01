@@ -629,13 +629,10 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "workflow": {
         "type": "object",
-        "description": "Re-sealed workflow for a Flowdown correction on this job. Before the first accepted build, use operation compile without baseBuildId. After acceptance, use operation revise with the latest accepted baseBuildId. The server replaces the verified workflow before resuming the original coordinator.",
+        "description": "Re-sealed Flowdown workflow for a correction on this job. Pass the same permit shape as job_create.workflow (flowPath, credentials, workspaceId, operatorPreflight, readiness when required, and dispatchPermit from flowdown_check_capabilities), plus operation ('compile' before the first accepted build without baseBuildId, or 'revise' after acceptance with the latest accepted baseBuildId). Verified server-side before resuming the original coordinator.",
         "required": [
           "kind",
-          "operation",
-          "flowPath",
-          "operatorPreflight",
-          "dispatchPermit"
+          "operation"
         ],
         "properties": {
           "kind": {
@@ -652,205 +649,6 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
               "revise"
             ],
             "description": "Use compile to continue a corrected attempt that has no accepted build; use revise for a focused correction to the latest accepted build."
-          },
-          "flowPath": {
-            "type": "string",
-            "description": "FLOW.md path checked during operator pre-flight."
-          },
-          "credentials": {
-            "type": "array",
-            "description": "The credential identities you resolved in the build chat, exactly as passed to flowdown_check_capabilities. Catalogue connection: {name, connectionRef: {source, provider, adapter, id}, capability, access?} where capability is the adapter's published id (gmail, calendar, drive) and the level goes in access. Long-tail: {name, bindingId, consumer, purpose}. The compiler reads these from the sealed snapshot; it cannot reach the catalogue itself.",
-            "items": {
-              "type": "object",
-              "required": [
-                "name"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9_-]{0,63}$",
-                  "description": "Binding name the artifact uses with rt.credentials."
-                },
-                "connectionRef": {
-                  "type": "object",
-                  "description": "Catalogue connection. The connection's vault item id is this id.",
-                  "required": [
-                    "source",
-                    "provider",
-                    "adapter",
-                    "id"
-                  ],
-                  "properties": {
-                    "source": {
-                      "type": "string",
-                      "enum": [
-                        "connection"
-                      ]
-                    },
-                    "provider": {
-                      "type": "string",
-                      "enum": [
-                        "player-one"
-                      ]
-                    },
-                    "adapter": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
-                      "description": "Catalogue adapter id, e.g. google-workspace."
-                    },
-                    "id": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 200
-                    }
-                  }
-                },
-                "capability": {
-                  "type": "string",
-                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
-                  "description": "The adapter's published capability id: lowercase letters, digits, hyphens (gmail, calendar, drive, …). The access level is NOT part of it."
-                },
-                "access": {
-                  "type": "string",
-                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
-                  "description": "readonly or readwrite (adapter-specific variants allowed)."
-                },
-                "bindingId": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "Long-tail only: an opaque broker binding minted FOR the flow."
-                },
-                "consumer": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "purpose": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              }
-            }
-          },
-          "workspaceId": {
-            "type": "string",
-            "description": "Optional Workspace id used to resolve and authorise flowPath."
-          },
-          "operatorPreflight": {
-            "type": "object",
-            "required": [
-              "version",
-              "sourceHash",
-              "reviewHash",
-              "token"
-            ],
-            "properties": {
-              "version": {
-                "type": "number",
-                "enum": [
-                  1
-                ]
-              },
-              "sourceHash": {
-                "type": "string",
-                "description": "Current sourceHash from flowdown_check_capabilities."
-              },
-              "reviewHash": {
-                "type": "string",
-                "description": "Current reviewHash from flowdown_check_capabilities."
-              },
-              "token": {
-                "type": "string",
-                "description": "Current token from flowdown_check_capabilities."
-              }
-            }
-          },
-          "readiness": {
-            "type": "object",
-            "description": "Source-bound prebuild result from flowdown_check_readiness. Required for channel, webhook, event and poller ingress; omitted for manual and schedule-only flows.",
-            "required": [
-              "version",
-              "reportId",
-              "sourceHash",
-              "ingressContractDigest",
-              "readyForBuild",
-              "generatedAt"
-            ],
-            "properties": {
-              "version": {
-                "type": "number",
-                "enum": [
-                  1
-                ]
-              },
-              "reportId": {
-                "type": "string"
-              },
-              "sourceHash": {
-                "type": "string"
-              },
-              "ingressContractDigest": {
-                "type": "string"
-              },
-              "readyForBuild": {
-                "type": "boolean"
-              },
-              "generatedAt": {
-                "type": "string"
-              }
-            }
-          },
-          "dispatchPermit": {
-            "type": "object",
-            "description": "Final versioned permit from flowdown_check_capabilities. It is emitted only when the operator marker, capabilities and any required prebuild readiness record pass together.",
-            "required": [
-              "version",
-              "sourceHash",
-              "reviewHash",
-              "capabilityReportDigest",
-              "capabilitiesReady",
-              "externalIngress",
-              "readinessReportId",
-              "token"
-            ],
-            "properties": {
-              "version": {
-                "type": "number",
-                "enum": [
-                  1
-                ]
-              },
-              "sourceHash": {
-                "type": "string"
-              },
-              "reviewHash": {
-                "type": "string"
-              },
-              "capabilityReportDigest": {
-                "type": "string"
-              },
-              "capabilitiesReady": {
-                "type": "boolean",
-                "enum": [
-                  true
-                ]
-              },
-              "externalIngress": {
-                "type": "boolean"
-              },
-              "readinessReportId": {
-                "anyOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "string"
-                  }
-                ]
-              },
-              "token": {
-                "type": "string"
-              }
-            }
           },
           "baseBuildId": {
             "type": "string",
@@ -2266,7 +2064,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
           "forge.back_to_gallery",
           "page.navigate"
         ],
-        "description": "A command for a tab that is already open, or for the operator's page. Open and close tabs with the \`panels\` tool. 'flowdown.*' commands control a flow tab (open one with panels open kind=\\"flow\\"). To show the operator the agent CATALOGUE when they want to browse or create an agent, open it with panels open kind=\\"forge\\" (web UI only). 'forge.*' commands then drive that catalogue, which is a BROWSE/SELECT visualiser with two read-only modes: gallery (browsing template tiles) and preview (looking at one template). It does NOT create anything -- there are no 'Forge this' / 'Create agent' buttons and no editable card. To actually create the agent the operator picked, call the \`agent_forge\` TOOL in chat with the selected pack id once they confirm (see the agent-router / forge skills). Intent routing in gallery mode: if the operator DESCRIBES what they want ('a blog writer', 'someone for MEDDPICC', 'help with app store'), you MUST match via context_search({ keywords: '<their words>', providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true }) -- verbose returns the full section per matching template -- then reason over the sections, pick 3-6 best-fit ids, and pass them as 'templateIds' to 'forge.gallery.filter'. That search is the ONLY matching surface -- do not guess ids, do not pass raw phrases. If the operator NAMES a specific template ('Logan', 'the deal strategist', 'show me Corin'), use 'forge.select_template' to jump straight to preview. If the operator is already in preview and PIVOTS to a new intent, call 'forge.back_to_gallery' first, then filter. 'forge.gallery.clear_filter' resets the gallery. 'forge.back_to_gallery' returns from preview. The pane is read-only -- there are no editing verbs; gather any field variations (sandbox, channel, name...) in chat and pass them to \`agent_forge\`. 'page.navigate' (with 'path', a root-relative UI route like /admin/models) moves the operator's browser page -- webchat only, and only when the operator explicitly asked to be taken somewhere or accepted your offer; otherwise give a root-relative markdown link."
+        "description": "Command to run inside an open tab or on the operator's page (open tabs first with \`panels\`): \`flowdown.*\` for an open flow tab; \`forge.gallery.filter\`, \`forge.gallery.clear_filter\`, \`forge.select_template\`, \`forge.back_to_gallery\` for an open read-only Forge catalogue tab; \`page.navigate\` (with \`path\`, webchat only) when the operator asked or agreed to be taken to a page. Follow the full routing rules in this tool's description."
       },
       "stepName": {
         "type": "string",
@@ -2286,7 +2084,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "templateId": {
         "type": "string",
-        "description": "For 'forge.select_template': id of the template to load directly into preview. Use this whenever the operator has named or pointed at one specific template ('Logan', 'the deal strategist', 'show me that one'). Works from any state (filter active or not) -- skips the gallery and loads the preview card. Template ids are kebab-case slugs as returned by the forge_templates search (e.g. 'account-executive', 'blog-writer')."
+        "description": "For 'forge.select_template': kebab-case template slug to open in preview (see \`forge\` skill)."
       },
       "domains": {
         "type": "array",
@@ -2300,7 +2098,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
         "items": {
           "type": "string"
         },
-        "description": "For 'forge.gallery.filter': the primary matching surface. Pass the ids you picked from the verbose forge_templates search results after reasoning about the operator's intent. Keep the list small (3-6 ids) and ordered by best fit. If only one template clearly fits, use 'forge.select_template' instead to jump straight to preview."
+        "description": "For 'forge.gallery.filter': ordered list of curated template slugs from the \`forge\` skill search."
       }
     }
   },
