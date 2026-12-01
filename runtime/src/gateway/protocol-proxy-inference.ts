@@ -184,24 +184,69 @@ async function resolveEligibleModel(params: {
   };
 }
 
+export type ProtocolProxyModelFilter = {
+  /** Only resolve rows whose `model.provider` matches this exact provider id. */
+  provider?: string;
+  /** Only resolve rows whose connection-wire `model.api` matches this wire. */
+  api?: string;
+  /** Only resolve rows whose `model.id` is in this set. */
+  modelIds?: readonly string[];
+  /** Exclude providers matching this predicate before resolving auth. */
+  excludeProvider?: (provider: string) => boolean;
+  /** Stop after the first eligible model is resolved (existence checks). */
+  stopAtFirst?: boolean;
+};
+
 /**
  * The models the endpoint serves the calling key. A provider whose accounts serve only harness sessions (GitHub
  * Copilot) is left out for any other key; with no caller named, the caller is not a harness.
+ *
+ * When `filter` is provided, rows outside the filter are dropped BEFORE any
+ * credential/auth-store lookup, and a qualified `(provider, modelIds)` filter
+ * uses direct `registry.find` lookup instead of scanning the full catalogue.
  */
 export async function listProtocolProxyModels(
   cfg?: PlayerOneConfig,
   caller: ProtocolProxyCaller = { harness: false },
+  filter?: ProtocolProxyModelFilter,
 ): Promise<ProtocolProxyModel[]> {
   const agentDir = resolvePlayerOneCodingAgentDir();
   const registry = await loadRawRegistry();
   const unique = new Map<string, Model<Api>>();
-  for (const row of registry.getAll()) {
+  const modelIdSet = filter?.modelIds ? new Set(filter.modelIds) : undefined;
+
+  const considerRow = (row: Model<Api>) => {
+    if (filter?.provider && row.provider !== filter.provider) {
+      return;
+    }
+    if (modelIdSet && !modelIdSet.has(row.id)) {
+      return;
+    }
+    if (filter?.excludeProvider?.(row.provider)) {
+      return;
+    }
     // Each row on the region, base URL and API its provider's connection chose, as on an agent's turn (#165).
     const model = onConnectionWire(row, cfg);
+    if (filter?.api && model.api !== filter.api) {
+      return;
+    }
     if (!hasImmutableTransport(model) || !endpointServesProvider(model.provider, caller)) {
-      continue;
+      return;
     }
     unique.set(`${model.provider}/${model.id}`, model);
+  };
+
+  if (filter?.provider && filter.modelIds && filter.modelIds.length > 0) {
+    for (const modelId of new Set(filter.modelIds)) {
+      const row = registry.find(filter.provider, modelId) as Model<Api> | null;
+      if (row && row.provider === filter.provider && row.id === modelId) {
+        considerRow(row);
+      }
+    }
+  } else {
+    for (const row of registry.getAll()) {
+      considerRow(row);
+    }
   }
 
   // One resolution per provider AND per answer to "may a sign-in be carried
@@ -246,6 +291,9 @@ export async function listProtocolProxyModels(
       apiKey: auth.apiKey,
       stream: provider.stream,
     });
+    if (filter?.stopAtFirst) {
+      break;
+    }
   }
   return eligible.toSorted((a, b) => a.id.localeCompare(b.id));
 }

@@ -218,14 +218,63 @@ export async function resolveStrictAnthropicModel(params: {
    */
   harness?: { main?: { provider?: string; id: string }; session?: HarnessEndpointModels };
 }): Promise<StrictAnthropicTarget> {
-  const models = (await listProtocolProxyModels(params.cfg)).filter(isForwardableAnthropicWire);
+  const qualified = parseProtocolProxyModel(params.requested);
+  const main = params.harness?.main;
+
+  // Resolve only the requested model id (and the harness fallback id, if any)
+  // on the Anthropic Messages wire rather than enumerating and authenticating
+  // every provider in the catalogue on each request.
+  const wantedIds = qualified
+    ? [qualified.model]
+    : main?.id && main.id !== params.requested
+      ? [params.requested, main.id]
+      : [params.requested];
+
+  const models =
+    qualified && providerNeedsDispatchSeam(qualified.provider)
+      ? []
+      : (
+          await listProtocolProxyModels(
+            params.cfg,
+            { harness: false },
+            {
+              api: "anthropic-messages",
+              ...(qualified ? { provider: qualified.provider } : {}),
+              modelIds: wantedIds,
+              excludeProvider: providerNeedsDispatchSeam,
+            },
+          )
+        ).filter(isForwardableAnthropicWire);
+
   if (models.length === 0) {
+    // Error path only: distinguish "no connected Anthropic account at all" from
+    // "this specific model is unavailable" by probing until the first connected
+    // Anthropic-wire provider responds.
+    const anyAnthropic = (
+      await listProtocolProxyModels(
+        params.cfg,
+        { harness: false },
+        {
+          api: "anthropic-messages",
+          excludeProvider: providerNeedsDispatchSeam,
+          stopAtFirst: true,
+        },
+      )
+    ).filter(isForwardableAnthropicWire);
+    if (anyAnthropic.length === 0) {
+      throw new ProtocolRequestError(
+        404,
+        "This instance has no connected Anthropic account, so it serves no models on this endpoint. Any kind of Anthropic account serves it: a Claude subscription or an Anthropic API key.",
+      );
+    }
+    if (qualified) {
+      throw new ProtocolRequestError(404, `Requested model "${params.requested}" is unavailable on this endpoint.`);
+    }
     throw new ProtocolRequestError(
       404,
-      "This instance has no connected Anthropic account, so it serves no models on this endpoint. Any kind of Anthropic account serves it: a Claude subscription or an Anthropic API key.",
+      `Requested model "${params.requested}" is unavailable on this endpoint. It serves Anthropic models only; use the translating endpoint for other families.`,
     );
   }
-  const qualified = parseProtocolProxyModel(params.requested);
   if (qualified) {
     const match = models.find(
       (entry) => entry.model.provider === qualified.provider && entry.model.id === qualified.model,
@@ -236,7 +285,6 @@ export async function resolveStrictAnthropicModel(params: {
     return { resolved: match, upstreamId: match.model.id, rewritten: true, swapped: false };
   }
   const candidates = models.filter((entry) => entry.model.id === params.requested);
-  const main = params.harness?.main;
   if (candidates.length === 0 && main) {
     // The provider the session's model was read from, so a harness never leaves its own pool.
     const own = models.find(
