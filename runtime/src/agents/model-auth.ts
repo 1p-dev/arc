@@ -32,6 +32,7 @@ import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId } from "./model-selection.js";
+import { derivedProfilesNotServingModel } from "./providers/router-derived-models.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import {
   TEST_HARNESS_API_KEY,
@@ -263,6 +264,8 @@ export function hasVaultCutoverForProvider(
 // auth-profiles, never in curated-models.ts.
 export async function resolveApiKeyForProvider(params: {
   provider: string;
+  /** Optional model id; when set, derived router accounts that do not serve it are skipped. */
+  modelId?: string;
   cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
@@ -346,7 +349,19 @@ export async function resolveApiKeyForProvider(params: {
   if (refused && params.routableFor) {
     throw new AccountKeptOutError(provider, params.routableFor);
   }
-  for (const candidate of order) {
+  const nonServing =
+    params.modelId && order.length > 0
+      ? new Set(
+          derivedProfilesNotServingModel({
+            provider,
+            modelId: params.modelId,
+            profileIds: order,
+            storedProfiles: store.profiles as Record<string, unknown>,
+          }),
+        )
+      : undefined;
+  const servingOrder = nonServing && nonServing.size > 0 ? order.filter((id) => !nonServing.has(id)) : order;
+  for (const candidate of servingOrder) {
     try {
       const resolved = await resolveApiKeyForProfile({
         cfg,
@@ -562,6 +577,7 @@ export async function getApiKeyForModel(params: {
 }): Promise<ResolvedProviderAuth> {
   const auth = await resolveApiKeyForProvider({
     provider: params.model.provider,
+    modelId: params.model.id,
     cfg: params.cfg,
     profileId: params.profileId,
     preferredProfile: params.preferredProfile,

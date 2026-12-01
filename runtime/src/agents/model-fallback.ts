@@ -86,6 +86,7 @@ import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
+import { derivedProfilesNotServingModel } from "./providers/router-derived-models.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
@@ -1478,13 +1479,26 @@ export async function runWithModelFallback<T>(params: {
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     if (authStore) {
-      const profileIds = resolveAuthProfileOrder({
+      const rawProfileIds = resolveAuthProfileOrder({
         cfg: params.cfg,
         store: authStore,
         provider: candidate.provider,
         routableFor: "chat",
         ...(params.namedProfileId ? { named: [params.namedProfileId] } : {}),
       });
+      const nonServing =
+        rawProfileIds.length > 0
+          ? new Set(
+              derivedProfilesNotServingModel({
+                provider: candidate.provider,
+                modelId: candidate.model,
+                profileIds: rawProfileIds,
+                storedProfiles: authStore.profiles as Record<string, unknown>,
+              }),
+            )
+          : undefined;
+      const profileIds =
+        nonServing && nonServing.size > 0 ? rawProfileIds.filter((id) => !nonServing.has(id)) : rawProfileIds;
       for (const id of profileIds) {
         consideredProfileIds.add(id);
       }
