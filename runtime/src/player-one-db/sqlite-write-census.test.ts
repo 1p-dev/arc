@@ -811,7 +811,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // ---- team-chat.db (1) ----
   "agents/team-chat/thread-store.ts": { store: "team-chat.db", route: "sync" },
 
-  // ---- journal.db (6) ----
+  // ---- journal.db (7) ----
   // The arc journal (private-repo/1p/plans/arc/): each entry and its file rows in one
   // BEGIN IMMEDIATE on the slot; the background prune one bounded batch (prune-batch.ts), then
   // one bounded incremental_vacuum step, per slot call.
@@ -820,6 +820,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "journal.db",
     route: "sync",
     note: "the prune's batch statement (one DELETE of at most 100 of the oldest entries past the cap, its file rows cascading), called only from inside journal/store.ts's pruneBatch, which runs it through runJournalDbWrite.",
+  },
+  "journal/open-waits.ts": {
+    store: "journal.db",
+    route: "sync",
+    note: "the open-wait check's marks (journal_wait_checks: told and escalated times), called only from gateway/open-wait-check.ts, which runs each inside inWriteTransaction through runJournalDbWrite.",
   },
   "journal/project-backfill.ts": {
     store: "journal.db",
