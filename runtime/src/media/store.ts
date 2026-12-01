@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, type Stats } from "node:fs";
 import fs from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -189,7 +189,7 @@ function lruSetMediaDir(dir: string, entry: CachedMediaDir): void {
   }
 }
 
-function sameMediaDirStat(cached: CachedMediaDir, dirStat: Awaited<ReturnType<typeof fs.lstat>>): boolean {
+function sameMediaDirStat(cached: CachedMediaDir, dirStat: Stats): boolean {
   return (
     cached.dev === dirStat.dev &&
     cached.ino === dirStat.ino &&
@@ -198,11 +198,7 @@ function sameMediaDirStat(cached: CachedMediaDir, dirStat: Awaited<ReturnType<ty
   );
 }
 
-function matchesCachedMediaDir(
-  cached: CachedMediaDir,
-  dirStat: Awaited<ReturnType<typeof fs.lstat>>,
-  now: number,
-): boolean {
+function matchesCachedMediaDir(cached: CachedMediaDir, dirStat: Stats, now: number): boolean {
   if (!sameMediaDirStat(cached, dirStat)) {
     return false;
   }
