@@ -1,4 +1,3 @@
-import { LEGACY_SIDEKICK_ROUTE } from "../canon/legacy-names.js";
 import { isReadHttpMethod } from "./control-ui-http-utils.js";
 
 export type ControlUiRequestClassification =
@@ -74,17 +73,11 @@ export function classifyControlUiRequest(params: {
  * and runtime/scripts/generate-ui-nginx-policy.ts turns this table into the
  * nginx `map` that image uses. Generated from here rather than transcribed, so
  * a new presentation route reaches the tenant image by editing this array.
- *
- * An Easy Rider build, still installed while Sidekick waits for its signing
- * keys, loads the panel and the viewer under their old base, `/rider`
- * (operator ruling 45). Those two routes are framed the same way.
  */
 export const SIDEKICK_PRESENTATION_ROUTES = [
   { presentation: "compact", base: "/chat" },
   { presentation: "sidebar", base: "/sidekick" },
   { presentation: "viewer", base: "/sidekick/view" },
-  { presentation: "sidebar", base: LEGACY_SIDEKICK_ROUTE },
-  { presentation: "viewer", base: `${LEGACY_SIDEKICK_ROUTE}/view` },
 ] as const;
 
 /**
@@ -136,7 +129,6 @@ export const KNOWN_UI_ROUTE_PREFIXES = [
   "/projects",
   // A read-only copy's way in for people signed in to this instance (sharing/readonly/signin.ts).
   "/read",
-  LEGACY_SIDEKICK_ROUTE,
   "/search",
   "/sidekick",
   "/test-bootstrap",
@@ -203,7 +195,7 @@ export const ASSET_FILE_EXTENSIONS = [
  * of its session key, and several of these extensions are also internet
  * domains (`.md`, `.zip`, `.mov`): an email from jane@clinic.md is the chat
  * `/chat/agent/main/email/default/direct/jane%40clinic.md`. The Sidekick and
- * Rider routes carry the same keys, and others carry workspace, flow and
+ * Sidekick routes carry the same keys, and others carry workspace, flow and
  * memory names. Such a path gets the shell with 200 and the app's router
  * decides, as it did before #9.
  */

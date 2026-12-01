@@ -58,7 +58,7 @@ import {
   untrackSessionBrowserTab,
 } from "../../browser/session-tab-registry.js";
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
-import { normalizeLegacyBrowserProfileName, normalizeLegacySidekickErrorCode } from "../../canon/legacy-names.js";
+import { normalizeLegacyBrowserProfileName } from "../../canon/legacy-names.js";
 import { resolvePlayerOneManagedBrowserRoots } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
@@ -677,11 +677,9 @@ function createBrowserNodeInvoke(nodeId: string): CdpRelayNodeInvoke {
     } catch (err) {
       const code = readNodeErrorCode(err);
       const message = err instanceof Error ? err.message : String(err);
-      // An Easy Rider build's refusal code reads as the Sidekick one it now is;
-      // the message loses the code as the node wrote it.
       return {
         ok: false,
-        error: { code: normalizeLegacySidekickErrorCode(code), message: withoutLeadingCode(message, code) },
+        error: { code, message: withoutLeadingCode(message, code) },
       };
     }
   };
@@ -1541,7 +1539,7 @@ export function createBrowserTool(opts?: {
                 relayRefusal ||
                 holdToProxy ||
                 request.holdToProxy ||
-                normalizeLegacySidekickErrorCode(readNodeErrorCode(err)) !== SIDEKICK_UNKNOWN_COMMAND
+                readNodeErrorCode(err) !== SIDEKICK_UNKNOWN_COMMAND
               ) {
                 throw err;
               }
@@ -1970,8 +1968,7 @@ export function createBrowserTool(opts?: {
               locate: opts?.locate ?? null,
               maskedByExtension,
               nodeId: nodeTarget?.nodeId,
-              isUnknownCommand: (error) =>
-                normalizeLegacySidekickErrorCode(readNodeErrorCode(error)) === SIDEKICK_UNKNOWN_COMMAND,
+              isUnknownCommand: (error) => readNodeErrorCode(error) === SIDEKICK_UNKNOWN_COMMAND,
             });
           }
           if (isLocateRequest(request)) {
@@ -1982,8 +1979,7 @@ export function createBrowserTool(opts?: {
               proxyRequest,
               locate: opts?.locate ?? null,
               nodeId: nodeTarget?.nodeId,
-              isUnknownCommand: (error) =>
-                normalizeLegacySidekickErrorCode(readNodeErrorCode(error)) === SIDEKICK_UNKNOWN_COMMAND,
+              isUnknownCommand: (error) => readNodeErrorCode(error) === SIDEKICK_UNKNOWN_COMMAND,
               secretProbe,
             });
           }

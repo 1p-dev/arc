@@ -3,7 +3,6 @@ import os from "node:os";
 import type { WebSocket } from "ws";
 import { getAppCredentialStore } from "../../../apps/app-credential.js";
 import { APP_CONNECT_REFUSED_EVT, appsLog } from "../../../apps/apps-log.js";
-import { normalizeLegacyNodeCaps } from "../../../canon/legacy-names.js";
 import { loadConfig } from "../../../config/config.js";
 import { resolveControlUiHostHeaderOriginFallback } from "../../../config/gateway-control-ui-defaults.js";
 import {
@@ -395,12 +394,6 @@ export function attachGatewayWsMessageHandler(params: {
 
         const frame = parsed;
         const connectParams = frame.params as ConnectParams;
-        // An installed Sidekick from before the rename declares its caps under
-        // the old namespace; every reader downstream takes them as ours (ruling
-        // 45). Caps are not covered by the device signature.
-        if (Array.isArray(connectParams.caps)) {
-          connectParams.caps = normalizeLegacyNodeCaps(connectParams.caps);
-        }
         // The machine phrase reaches the agent's prompt, so it is cleaned once,
         // here, and every later reader (the pairing record, the node registry,
         // the standing Sidekick line) takes what this left. A phrase that survives
