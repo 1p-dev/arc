@@ -58,7 +58,9 @@ describe("afterChatUseMayHaveStarted", () => {
   it("returns at once and never throws, whether the removal throws, rejects or the line cannot be written", async () => {
     let finish: (value: OwnAccountPlanRemoval) => void = () => {};
     const slow = hookDeps(() => new Promise<OwnAccountPlanRemoval>((resolve) => (finish = resolve)));
-    expect(afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, slow)).toBeUndefined();
+    expect(
+      afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, slow),
+    ).toBeUndefined();
     expect(slow.append).not.toHaveBeenCalled();
     finish({ status: "removed", planIds: ["trial"], notified: false });
     await settle();
@@ -67,14 +69,20 @@ describe("afterChatUseMayHaveStarted", () => {
     const throwing = hookDeps(() => {
       throw new Error("vault locked");
     });
-    expect(() => afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, throwing)).not.toThrow();
+    expect(() =>
+      afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, throwing),
+    ).not.toThrow();
     const rejecting = hookDeps(async () => {
       throw new Error("store unreadable");
     });
-    expect(() => afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, rejecting)).not.toThrow();
+    expect(() =>
+      afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, rejecting),
+    ).not.toThrow();
     const lineFails = hookDeps(async () => ({ status: "removed", planIds: ["trial"], notified: true }));
     lineFails.append.mockRejectedValueOnce(new Error("no main session"));
-    expect(() => afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, lineFails)).not.toThrow();
+    expect(() =>
+      afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, lineFails),
+    ).not.toThrow();
     await settle();
     expect(lineFails.append).toHaveBeenCalledTimes(1);
   });

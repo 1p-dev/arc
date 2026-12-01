@@ -241,7 +241,10 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
     });
     const { profileId } = cbRespond.mock.calls[0][1] as { profileId: string };
     expect(broadcast).toHaveBeenCalledOnce();
-    expect(ownAccountHook.afterChatUseMayHaveStarted).toHaveBeenCalledExactlyOnceWith({ profileId, wasRoutableForChat: false });
+    expect(ownAccountHook.afterChatUseMayHaveStarted).toHaveBeenCalledExactlyOnceWith({
+      profileId,
+      wasRoutableForChat: false,
+    });
 
     const store = readCanonicalStore();
     expect(store.profiles[profileId]).toMatchObject({ type: "oauth", provider: "anthropic" });
@@ -544,7 +547,10 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
     expect(JSON.stringify(doneStatus.mock.calls)).not.toContain(DEVICE_CODE);
 
     const { profileId } = doneStatus.mock.calls[0][1] as { profileId: string };
-    expect(ownAccountHook.afterChatUseMayHaveStarted).toHaveBeenCalledExactlyOnceWith({ profileId, wasRoutableForChat: false });
+    expect(ownAccountHook.afterChatUseMayHaveStarted).toHaveBeenCalledExactlyOnceWith({
+      profileId,
+      wasRoutableForChat: false,
+    });
     const store = readCanonicalStore();
     expect(store.profiles[profileId]).toMatchObject({
       type: "oauth",

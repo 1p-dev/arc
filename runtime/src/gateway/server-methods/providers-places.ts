@@ -13,6 +13,7 @@ import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
 import { machineSignInHarnessOfProvider } from "../../canon/machine-sign-in.js";
 import { providerFromProfileId } from "../../canon/provider-account-subject.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { afterChatUseMayHaveStarted, isRoutableOwnChatAccountNow } from "../player-one-plans-own-account.js";
 import {
   ErrorCodes,
   errorShape,
@@ -23,7 +24,6 @@ import {
   validateProvidersUsedForParams,
 } from "../protocol/index.js";
 import { redeemRoutableGrant } from "../routable-keys-notice.js";
-import { afterChatUseMayHaveStarted, isRoutableOwnChatAccountNow } from "../player-one-plans-own-account.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import { currentProviderOrders, forgetProviderOrders, providerPosition } from "./kind-positions.js";
 import type { GatewayRequestHandlers } from "./types.js";

@@ -53,12 +53,12 @@ import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profile
 import type { AuthProfileCredential } from "../auth-profiles/types.js";
 import { emitCatalogChanged } from "./events.js";
 import { getKnownProvider } from "./known-providers.js";
-import { hasRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
 import {
   parsePendingPlanEvents,
   PLAYER_ONE_PLAN_NOTIFY_TIMEOUT_MS,
   sendPendingPlanEvents,
 } from "./player-one-plan-events.js";
+import { hasRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
 import { getProvider, type ProviderRecord, upsertProvider } from "./store.js";
 
 const log = createSubsystemLogger("agents/player-one-plans");

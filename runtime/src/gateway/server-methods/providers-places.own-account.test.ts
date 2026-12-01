@@ -45,7 +45,9 @@ vi.mock("./kind-positions.js", () => ({
 const { providerPlacesHandlers, switchOnAccountUses } = await import("./providers-places.js");
 
 const operatorUi = {
-  connect: { client: { id: "player-one-control-ui", displayName: "Player One", version: "1", platform: "test", mode: "ui" } },
+  connect: {
+    client: { id: "player-one-control-ui", displayName: "Player One", version: "1", platform: "test", mode: "ui" },
+  },
 } as unknown as GatewayClient;
 
 async function call(method: string, params: unknown) {
@@ -66,10 +68,14 @@ const KEY = "openai:key";
 
 beforeEach(() => {
   state.remove.mockClear();
-  place.placeAccountForKind.mockReset().mockImplementation(async (p: { profileId: string; kind: string }) =>
-    p.kind === "chat" ? routableForChat(p.profileId) : { found: true, clearedAllowed: [] },
-  );
-  place.confirmAccountPlaces.mockReset().mockImplementation(async (p: { profileId: string }) => routableForChat(p.profileId));
+  place.placeAccountForKind
+    .mockReset()
+    .mockImplementation(async (p: { profileId: string; kind: string }) =>
+      p.kind === "chat" ? routableForChat(p.profileId) : { found: true, clearedAllowed: [] },
+    );
+  place.confirmAccountPlaces
+    .mockReset()
+    .mockImplementation(async (p: { profileId: string }) => routableForChat(p.profileId));
   place.clearAccountPlace.mockReset();
   state.store = {
     version: 1,
@@ -83,7 +89,10 @@ beforeEach(() => {
 
 describe("switching a held chat use on removes Player One AI", () => {
   it("the last step's confirmPlaces", async () => {
-    const [ok] = await call("providers.confirmPlaces", { profileId: KEY, places: [{ kind: "chat", place: "routable" }] });
+    const [ok] = await call("providers.confirmPlaces", {
+      profileId: KEY,
+      places: [{ kind: "chat", place: "routable" }],
+    });
     expect(ok).toBe(true);
     await settle();
     expect(state.remove).toHaveBeenCalledExactlyOnceWith(KEY);
@@ -96,12 +105,16 @@ describe("switching a held chat use on removes Player One AI", () => {
     await settle();
     expect(state.remove).not.toHaveBeenCalled();
 
-    expect((await call("providers.setAccountPlace", { profileId: KEY, kind: "chat", place: "routable" }))[0]).toBe(true);
+    expect((await call("providers.setAccountPlace", { profileId: KEY, kind: "chat", place: "routable" }))[0]).toBe(
+      true,
+    );
     await settle();
     expect(state.remove).toHaveBeenCalledExactlyOnceWith(KEY);
 
     state.remove.mockClear();
-    expect((await call("providers.setAccountPlace", { profileId: KEY, kind: "chat", place: "routable" }))[0]).toBe(true);
+    expect((await call("providers.setAccountPlace", { profileId: KEY, kind: "chat", place: "routable" }))[0]).toBe(
+      true,
+    );
     await settle();
     expect(state.remove).not.toHaveBeenCalled();
   });
@@ -114,7 +127,10 @@ describe("switching a held chat use on removes Player One AI", () => {
 
   it("answers ok when the removal fails", async () => {
     state.remove.mockRejectedValue(new Error("vault locked"));
-    const [ok] = await call("providers.confirmPlaces", { profileId: KEY, places: [{ kind: "chat", place: "routable" }] });
+    const [ok] = await call("providers.confirmPlaces", {
+      profileId: KEY,
+      places: [{ kind: "chat", place: "routable" }],
+    });
     expect(ok).toBe(true);
     await settle();
     expect(state.remove).toHaveBeenCalledTimes(1);
