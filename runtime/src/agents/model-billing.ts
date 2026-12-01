@@ -320,7 +320,8 @@ export function billingPhraseOfAccount(
   if (explicit && explicit.mode !== "not_set") {
     return billingPhraseOfRow({ accountKind: undefined, ownerBilling: explicit.mode });
   }
-  const accountProvider = typeof credential.provider === "string" && credential.provider ? credential.provider : provider;
+  const accountProvider =
+    typeof credential.provider === "string" && credential.provider ? credential.provider : provider;
   return billingPhraseOfRow({
     accountKind: accountKindForCredential(provider, credential, setting, modelId),
     keyless: false,

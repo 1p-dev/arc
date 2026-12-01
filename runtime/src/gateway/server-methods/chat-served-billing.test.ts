@@ -41,7 +41,11 @@ function writeStore(): void {
 
 type Row = Parameters<typeof chatAccountBilling>[0];
 
-function row(fields: { next?: string; last?: { provider: string; model: string; account?: string }; sessionId?: string }): Row {
+function row(fields: {
+  next?: string;
+  last?: { provider: string; model: string; account?: string };
+  sessionId?: string;
+}): Row {
   return {
     sessionId: "s1",
     ...(fields.next ? { authProfileOverride: fields.next } : {}),

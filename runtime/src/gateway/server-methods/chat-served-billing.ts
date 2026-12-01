@@ -30,7 +30,11 @@ export function chatAccountBilling(entry: ChatAccountRow | undefined): ChatAccou
       }
       const sameProvider = (value: string | undefined) => value?.trim().toLowerCase() === provider;
       // A router's per-model billing needs the model: the one the chat last ran on this provider, else its own.
-      const model = sameProvider(last?.provider) ? last?.model : sameProvider(entry.modelProvider) ? entry.model : undefined;
+      const model = sameProvider(last?.provider)
+        ? last?.model
+        : sameProvider(entry.modelProvider)
+          ? entry.model
+          : undefined;
       const billing = billingPhraseOfAccount(provider, id, model);
       if (billing) {
         rows.push({ provider, billing });
