@@ -28,6 +28,20 @@ export interface RouterPanelMeta {
   managementKeyVaultItemId?: string;
   /** Optional operator-pinned SHA-256 hex digest for a verified custom `management.html` build. */
   pinnedSha256?: string;
+  /**
+   * The number the next account Arc names on this router takes (`a<n>`, A-1201-12). Only ever goes up, and survives
+   * a key being cleared or relinked, so a name Arc gave is never given again.
+   */
+  nextAccountNumber?: number;
+}
+
+/** The highest account number Arc keeps count of; beyond it naming stops. */
+export const MAX_ROUTER_ACCOUNT_NUMBER = 9_999_999;
+
+function accountNumberOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= MAX_ROUTER_ACCOUNT_NUMBER + 1
+    ? value
+    : undefined;
 }
 
 export function isValidRouterInstanceId(value: unknown): value is string {
@@ -130,12 +144,14 @@ export function readRouterPanelMeta(meta: Record<string, unknown> | undefined): 
       ? rec.managementKeyVaultItemId.trim()
       : undefined;
   const pinnedSha256 = normalizePinnedSha256(rec.pinnedSha256);
-  if (!managementKeyVaultItemId && !pinnedSha256) {
+  const nextAccountNumber = accountNumberOf(rec.nextAccountNumber);
+  if (!managementKeyVaultItemId && !pinnedSha256 && !nextAccountNumber) {
     return undefined;
   }
   return {
     ...(managementKeyVaultItemId ? { managementKeyVaultItemId } : {}),
     ...(pinnedSha256 ? { pinnedSha256 } : {}),
+    ...(nextAccountNumber ? { nextAccountNumber } : {}),
   };
 }
 
@@ -144,11 +160,16 @@ export function withRouterPanelMeta(
   next: RouterPanelMeta | undefined,
 ): Record<string, unknown> | undefined {
   const base: Record<string, unknown> = meta && typeof meta === "object" && !Array.isArray(meta) ? { ...meta } : {};
+  // The account counter is kept whatever `next` says, and only goes up: a name Arc gave is never given again.
+  const counter =
+    Math.max(accountNumberOf(next?.nextAccountNumber) ?? 0, readRouterPanelMeta(meta)?.nextAccountNumber ?? 0) ||
+    undefined;
   const cleaned =
-    next && (next.managementKeyVaultItemId || next.pinnedSha256)
+    next?.managementKeyVaultItemId || next?.pinnedSha256 || counter
       ? {
-          ...(next.managementKeyVaultItemId ? { managementKeyVaultItemId: next.managementKeyVaultItemId } : {}),
-          ...(next.pinnedSha256 ? { pinnedSha256: next.pinnedSha256 } : {}),
+          ...(next?.managementKeyVaultItemId ? { managementKeyVaultItemId: next.managementKeyVaultItemId } : {}),
+          ...(next?.pinnedSha256 ? { pinnedSha256: next.pinnedSha256 } : {}),
+          ...(counter ? { nextAccountNumber: counter } : {}),
         }
       : undefined;
   if (cleaned) {

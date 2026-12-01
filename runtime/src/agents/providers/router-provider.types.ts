@@ -346,3 +346,32 @@ export type ProviderReadRouterManagementContext = {
   timeoutMs: number;
   fetchFn: typeof fetch;
 };
+
+/**
+ * One name Arc gives an account behind a router (A-1201-12): the account's ref (`auth_index`) and the prefix to set.
+ * An empty prefix takes back a name the same naming run gave, after a later write in that run failed.
+ */
+export type RouterAccountNameAssignment = { ref: string; prefix: string };
+
+/** What became of one assignment. `skipped`: the router showed the account already named, or couldn't tell. */
+export type RouterAccountNameOutcome = {
+  ref: string;
+  prefix: string;
+  outcome: "named" | "cleared" | "skipped" | "failed";
+  /** The router's HTTP status, on a failed write. */
+  status?: number;
+  reason?: string;
+};
+
+/**
+ * What the bundled plugin's `assignRouterAccountPrefixes` did, in the order asked. Not ok when a write failed or was
+ * refused: it stops there, and every assignment after it is left undone (absent from `results`).
+ */
+export type RouterAccountNamingWrite =
+  | { ok: true; results: RouterAccountNameOutcome[] }
+  | { ok: false; error: string; results: RouterAccountNameOutcome[] };
+
+/** `assignRouterAccountPrefixes` context: the read's own context (key, root, guarded fetch), plus what to name. */
+export type ProviderAssignRouterAccountPrefixesContext = ProviderReadRouterManagementContext & {
+  assignments: readonly RouterAccountNameAssignment[];
+};

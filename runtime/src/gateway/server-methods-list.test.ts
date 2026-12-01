@@ -481,6 +481,7 @@ const ADVERTISED = [
   "push.unregister",
   "queue.pause",
   "routers.panel.clearManagementKey",
+  "routers.panel.nameAccounts",
   "routers.panel.setManagementKey",
   "routers.panel.signin",
   "routers.panel.status",
