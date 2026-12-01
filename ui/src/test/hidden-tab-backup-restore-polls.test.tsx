@@ -71,6 +71,7 @@ function rollingStatus(exportId: string, partNumbers: number[]): ExportStatusRes
       partNumber,
       filename: `backup-${exportId}-part-${partNumber}.tar`,
       bytes: 1024,
+      sha256: null,
       state: "ready",
       downloadUrl: `/download/${exportId}/part-${partNumber}`,
     })),
@@ -90,7 +91,7 @@ function rollingStatus(exportId: string, partNumbers: number[]): ExportStatusRes
 function importStatusFixture(overrides: Partial<ImportStatusResponse> = {}): ImportStatusResponse {
   return {
     importId: "imp-1",
-    status: "receiving",
+    status: "uploading",
     phase: "receiving",
     source: "upload",
     progress: { entitiesDone: 0, entitiesTotal: 1 },
@@ -173,7 +174,7 @@ describe("backup and restore hidden-tab polling rules (T-1201)", () => {
       partCount: 2,
       totalBytes: 2048,
       section: null,
-      selection: { mode: "all", except: [] },
+      selection: {},
       expiresAt: null,
       error: null,
     };
@@ -212,7 +213,7 @@ describe("backup and restore hidden-tab polling rules (T-1201)", () => {
     mocks.importStatus.mockImplementation(async () => {
       call += 1;
       return call === 1
-        ? importStatusFixture({ status: "receiving", phase: "receiving" })
+        ? importStatusFixture({ status: "uploading", phase: "receiving" })
         : importStatusFixture({ status: "staged", phase: "receiving" });
     });
     mocks.previewImport.mockResolvedValue({});
@@ -234,7 +235,7 @@ describe("backup and restore hidden-tab polling rules (T-1201)", () => {
     mocks.importStatus.mockResolvedValue(
       importStatusFixture({
         status: "previewed",
-        phase: "preview",
+        phase: "previewing",
         preview: {
           summary: {
             sourceRuntimeVersion: "4.0.47",
