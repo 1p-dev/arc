@@ -267,7 +267,10 @@ function upstreamSeedFor(
  * Resolve the canonical upstream family (`id`, `label`, `kind`, `company`) for a CLIProxyAPI credential entry,
  * sharing the single `CREDENTIAL_TYPES` mapping used by model-picker grouping (`describeCliProxyUpstreamsFromManagement`).
  */
-export function resolveCliProxyCredentialUpstream(type: string, signIn: boolean): CliProxyCredentialUpstream | undefined {
+export function resolveCliProxyCredentialUpstream(
+  type: string,
+  signIn: boolean,
+): CliProxyCredentialUpstream | undefined {
   return upstreamSeedFor({ type, signIn });
 }
 

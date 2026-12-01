@@ -10,8 +10,8 @@ import {
 import { recordOAuthConnectResult } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
-import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
+import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
