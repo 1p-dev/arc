@@ -1038,9 +1038,9 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
     await expect(
       validateRouterManagementKeyVaultItem("dummy-vault-item-1", { getService: captureService }, { mode: "linked" }),
     ).resolves.toMatchObject({ ok: true });
-    await expect(readRouterManagementKeySecret("dummy-vault-item-1", { getService: captureService })).resolves.toMatchObject(
-      { ok: true },
-    );
+    await expect(
+      readRouterManagementKeySecret("dummy-vault-item-1", { getService: captureService }),
+    ).resolves.toMatchObject({ ok: true });
     await expect(
       validateRouterManagementKeyVaultItem("dummy-vault-item-1", { getService: captureService }),
     ).resolves.toMatchObject({ ok: false, code: "unsafe_provenance" });

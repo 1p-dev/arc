@@ -131,18 +131,29 @@ describe("router-minted client keys", () => {
 
   // review-750 P1-1: no other rule (the row's stored address, a known endpoint, no endpoint named) sends it on.
   it.each([
-    ["the row's stored address is the new one", { baseUrl: "https://router-b.example/v1", storedBaseUrl: "https://router-b.example/v1" }],
-    ["the new one is an official endpoint", { baseUrl: "https://router-b.example/v1", official: ["https://router-b.example/v1"] }],
+    [
+      "the row's stored address is the new one",
+      { baseUrl: "https://router-b.example/v1", storedBaseUrl: "https://router-b.example/v1" },
+    ],
+    [
+      "the new one is an official endpoint",
+      { baseUrl: "https://router-b.example/v1", official: ["https://router-b.example/v1"] },
+    ],
     ["no endpoint is named", { ownEndpoint: true, knownProvider: true, ownBaseUrl: "https://router-b.example/v1" }],
   ])("refuses another endpoint when %s", async (_name, destination) => {
     const { item } = await mint();
-    await expect(link(item.id, "cliproxy", destination)).rejects.toThrow(/Arc made for cliproxy at .* and it goes only there/);
+    await expect(link(item.id, "cliproxy", destination)).rejects.toThrow(
+      /Arc made for cliproxy at .* and it goes only there/,
+    );
   });
 
   it("refuses a stale binding left after a locked disconnect, at the router the row now names", async () => {
     const { item } = await mint();
     await expect(
-      link(item.id, "cliproxy", { baseUrl: "https://router-b.example/v1", storedBaseUrl: "https://router-b.example/v1" }),
+      link(item.id, "cliproxy", {
+        baseUrl: "https://router-b.example/v1",
+        storedBaseUrl: "https://router-b.example/v1",
+      }),
     ).rejects.toThrow(/run providers connect_router with that address/);
   });
 
@@ -159,11 +170,19 @@ describe("router-minted client keys", () => {
     } as unknown as VaultService;
     await expect(
       storeRouterMintedClientKey(
-        { provider: "cliproxy", label: "default", value: FAKE_CLIENT_KEY, boundEndpoint: ROUTER, projectId: "project-a" },
+        {
+          provider: "cliproxy",
+          label: "default",
+          value: FAKE_CLIENT_KEY,
+          boundEndpoint: ROUTER,
+          projectId: "project-a",
+        },
         { service: failing, context: { ...operator, projectId: "project-a" } },
       ),
     ).rejects.toThrow("grant failed");
-    await expect(routerMintedClientKeyExists("cliproxy", "default", { service, context: operator })).resolves.toBe(false);
+    await expect(routerMintedClientKeyExists("cliproxy", "default", { service, context: operator })).resolves.toBe(
+      false,
+    );
     await expect(mint()).resolves.toBeTruthy();
   });
 

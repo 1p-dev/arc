@@ -3,7 +3,9 @@ import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import type { GatewayClient } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
-  mintedKeyMoveProblem: vi.fn(async (_params: Record<string, unknown>) => "cliproxy:default uses a client key Arc made"),
+  mintedKeyMoveProblem: vi.fn(
+    async (_params: Record<string, unknown>) => "cliproxy:default uses a client key Arc made",
+  ),
   getProvider: vi.fn(),
   upsertProvider: vi.fn(),
   clearProviderOwnerBilling: vi.fn(async () => ["my-router:default"]),

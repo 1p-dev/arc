@@ -17,9 +17,8 @@ const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
 const { executeConnectRouter } = await import("./providers-connect-router.js");
 type ConnectRouterDeps = NonNullable<Parameters<typeof executeConnectRouter>[2]>;
 const { addRouterClientKey } = await import("../../gateway/router-panel/client-key.js");
-const { readRouterManagementKeySecret, validateRouterManagementKeyVaultItem } = await import(
-  "../../gateway/router-panel/vault-key.js"
-);
+const { readRouterManagementKeySecret, validateRouterManagementKeyVaultItem } =
+  await import("../../gateway/router-panel/vault-key.js");
 
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 const CALL = {
@@ -153,12 +152,7 @@ describe("providers connect_router", () => {
     const { deps, log, connects, stores } = harness();
     const done = await confirmed(deps);
     expect(done).toMatchObject({ status: "ok", profile: "cliproxy:default", baseUrl: ENDPOINT });
-    expect(log).toEqual([
-      "store",
-      "add https://router.example.test true mgmt-1",
-      "connect",
-      "link mgmt-1 agent:main",
-    ]);
+    expect(log).toEqual(["store", "add https://router.example.test true mgmt-1", "connect", "link mgmt-1 agent:main"]);
     expect(stores).toEqual([
       { provider: "cliproxy", label: "default", value: FAKE_CLIENT, boundEndpoint: ENDPOINT, projectId: "project-a" },
     ]);
@@ -370,7 +364,8 @@ describe("providers connect_router", () => {
       addRouterClientKey({
         ...params,
         fetchFn: (async (_url: string | URL | Request, init?: RequestInit) => {
-          sent.push(String((init?.headers as Record<string, string>).Authorization));
+          const headers = (init?.headers ?? {}) as Record<string, string>;
+          sent.push(String(headers.Authorization));
           return new Response("{}", { status: 200 });
         }) as typeof fetch,
       });
@@ -380,19 +375,15 @@ describe("providers connect_router", () => {
     expect(log).toContain("read true");
     // An expiring capture stays refused.
     const expiring = { ...capture, expiresAt: 9_999_999 };
-    const refused = (await executeConnectRouter(
-      CALL,
-      CTX,
-      {
-        ...deps,
-        validate: (id: string, check: RouterManagementKeyCheck) =>
-          validateRouterManagementKeyVaultItem(
-            id,
-            { getService: async () => ({ getManagedItem: async () => expiring }) as never },
-            check,
-          ),
-      },
-    )) as Record<string, unknown>;
+    const refused = (await executeConnectRouter(CALL, CTX, {
+      ...deps,
+      validate: (id: string, check: RouterManagementKeyCheck) =>
+        validateRouterManagementKeyVaultItem(
+          id,
+          { getService: async () => ({ getManagedItem: async () => expiring }) as never },
+          check,
+        ),
+    })) as Record<string, unknown>;
     expect(refused).toMatchObject({ status: "error", error: "refused" });
   });
 });

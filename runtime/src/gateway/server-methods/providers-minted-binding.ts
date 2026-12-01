@@ -4,8 +4,8 @@
  * included (review-750 P2-1). `providers.set` and `providers.connect` ask this before they move a row, whoever calls.
  */
 
-import { ensureAuthProfileStore, listProfilesForProvider } from "../../agents/auth-profiles.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { ensureAuthProfileStore, listProfilesForProvider } from "../../agents/auth-profiles.js";
 import { routerMintedEndpoint } from "../../vault/provider-credential-destination.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultStoredItem } from "../../vault/types.js";
