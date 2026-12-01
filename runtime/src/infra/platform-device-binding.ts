@@ -14,10 +14,11 @@
  * A record that changes person takes its push registrations away with the old person, since they were bound to that
  * person's chats.
  *
- * Such a device is handed an operator device token too, for the HTTP routes it uses (uploads, signed file links,
- * Vault answers), and that token dies with its platform sign-in (contract v1.1): it is rotated, never revoked, when the
- * device's last operator connection closes, and for every such device when the gateway starts, so a device the
- * platform ended keeps no credential here once its last instance token has run out.
+ * Such a device is handed a device token too in each role it connects in (the operator's for the HTTP routes it uses:
+ * uploads, signed file links, Vault answers), and those tokens die with its platform sign-in (contract v1.1): each is
+ * rotated, never revoked, when the device's last connection in its role closes, and every one of every such device
+ * when the gateway starts, so a device the platform ended keeps no credential here once its last instance token has
+ * run out, whether or not the gateway still takes instance tokens.
  */
 
 import {
@@ -49,7 +50,7 @@ export async function bindPairedDeviceToPlatform(params: {
     return { ok: false, reason: "missing" };
   }
   const previous = outcome.previous;
-  // The binding is written once hello-ok has gone out, so the phone may already have registered for its new person.
+  // Only the old person's registrations go: one the phone made for its new person on an earlier connect stays.
   if (previous && previous.subject !== binding.subject) {
     await removePushRegistrationsOfOtherUsers({ deviceId, userId: binding.subject, baseDir });
   }
@@ -68,18 +69,24 @@ export async function retirePlatformDeviceToken(
   return (await rotateDeviceToken({ deviceId, role, baseDir })).ok;
 }
 
-/** At start no connection is live, so no platform device's operator token may still work. Answers how many went. */
+/**
+ * At start no connection is live, so no platform device's token may still work, in any role: the operator token for
+ * the HTTP routes and the node token alike. Answers how many devices had one to go.
+ */
 export async function retireAllPlatformDeviceTokens(baseDir?: string): Promise<number> {
   const { paired } = await listDevicePairing(baseDir);
   let retired = 0;
   for (const device of paired) {
-    const operator = device.tokens?.operator;
-    if (
-      device.platformSignIn &&
-      operator &&
-      !operator.revokedAtMs &&
-      (await retirePlatformDeviceToken(device.deviceId, baseDir))
-    ) {
+    if (!device.platformSignIn) {
+      continue;
+    }
+    let any = false;
+    for (const [role, token] of Object.entries(device.tokens ?? {})) {
+      if (token && !token.revokedAtMs && (await retirePlatformDeviceToken(device.deviceId, baseDir, role))) {
+        any = true;
+      }
+    }
+    if (any) {
       retired += 1;
     }
   }

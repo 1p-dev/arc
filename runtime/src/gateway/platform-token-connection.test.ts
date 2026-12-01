@@ -76,20 +76,29 @@ describe("closing a connection on an instance token", () => {
     ...(signedIn ? { internal: { platformToken } } : {}),
   });
 
+  const node = (deviceId: string) => ({
+    connect: { role: "node", device: { id: deviceId } },
+    internal: { platformToken },
+  });
+
   it("retires the device's operator token when it was the device's last operator connection", () => {
     const closing = operator("phone");
-    expect(closeRetiresPlatformDeviceToken(closing, [closing, operator("laptop")])).toBe(true);
+    expect(closeRetiresPlatformDeviceToken(closing, [closing, operator("laptop"), node("phone")])).toBe("operator");
   });
 
   it("leaves it to a newer operator connection of the same device, as a reconnect has", () => {
     const closing = operator("phone");
-    expect(closeRetiresPlatformDeviceToken(closing, [closing, operator("phone")])).toBe(false);
+    expect(closeRetiresPlatformDeviceToken(closing, [closing, operator("phone")])).toBeNull();
   });
 
-  it("leaves it when the closing connection is the phone's node, or did not sign in with an instance token", () => {
-    const node = { connect: { role: "node", device: { id: "phone" } }, internal: { platformToken } };
-    expect(closeRetiresPlatformDeviceToken(node, [node])).toBe(false);
+  it("retires the phone's node token with its last node connection, and leaves it to a newer one", () => {
+    const closing = node("phone");
+    expect(closeRetiresPlatformDeviceToken(closing, [closing, operator("phone")])).toBe("node");
+    expect(closeRetiresPlatformDeviceToken(closing, [closing, node("phone")])).toBeNull();
+  });
+
+  it("leaves it when the closing connection did not sign in with an instance token", () => {
     const paired = operator("browser", false);
-    expect(closeRetiresPlatformDeviceToken(paired, [paired])).toBe(false);
+    expect(closeRetiresPlatformDeviceToken(paired, [paired])).toBeNull();
   });
 });

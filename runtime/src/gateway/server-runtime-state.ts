@@ -203,16 +203,16 @@ export async function createGatewayRuntimeState(params: {
       );
     }
     setProcessPlatformTokenVerifier(platformDeviceSignIn.enabled ? playerOneOidc : null);
-    // No connection is live yet, so no such device's operator token may still open an HTTP route (contract v1.1).
+    // No connection is live yet, so no such device's token may still open an HTTP route or a node connection (contract v1.1).
     // Before the listeners open, so a device connecting at once is handed a token this does not then rotate away. It
     // runs with the setting off too: a record bound to a platform device keeps no working token across a restart.
     try {
       const retired = await retireAllPlatformDeviceTokens();
       if (retired > 0) {
-        params.log.info(`gateway: retired the operator tokens of ${retired} devices signed in to the platform`);
+        params.log.info(`gateway: retired the device tokens of ${retired} devices signed in to the platform`);
       }
     } catch (err) {
-      params.log.warn(`gateway: retiring platform devices' operator tokens failed: ${String(err)}`);
+      params.log.warn(`gateway: retiring platform devices' tokens failed: ${String(err)}`);
     }
     // A platform-backed session that ended without a sign-out leaves the
     // browser holding a device token that still carries its connection. Rotate

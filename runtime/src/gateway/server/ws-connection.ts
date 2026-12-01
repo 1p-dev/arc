@@ -288,10 +288,11 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
           });
         }
       }
-      // A device signed in to the platform holds its operator token for the HTTP routes only while it is here on an
-      // instance token: the token dies with its last operator connection (contract v1.1, `platform-device-binding.ts`).
-      if (client && closingDeviceId && closeRetiresPlatformDeviceToken(client, clients)) {
-        void retirePlatformDeviceToken(closingDeviceId).catch((err) => {
+      // A device signed in to the platform holds its device tokens only while it is here on an instance token: each role's
+      // dies with its last connection in that role (contract v1.1, `platform-device-binding.ts`).
+      const retiringRole = client && closingDeviceId ? closeRetiresPlatformDeviceToken(client, clients) : null;
+      if (closingDeviceId && retiringRole) {
+        void retirePlatformDeviceToken(closingDeviceId, undefined, retiringRole).catch((err) => {
           logWsControl.warn(`failed to retire the device token of ${closingDeviceId}: ${formatError(err)}`);
         });
       }

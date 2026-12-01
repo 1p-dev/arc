@@ -1750,7 +1750,9 @@ export async function rotateDeviceToken(params: {
     const { device, role, tokens, existing } = context;
     const requestedScopes = normalizeDeviceAuthScopes(params.scopes ?? existing?.scopes ?? device.scopes);
     const approvedScopes = resolveApprovedDeviceScopeBaseline(device);
-    if (!approvedScopes) {
+    // A node pairs with no scopes and its record keeps no baseline (`roleAllowsAbsentApprovedScopeBaseline`), so its
+    // zero-scope token rotates like `ensureDeviceToken` issues it; an operator record without one stays refused.
+    if (!approvedScopes && !roleAllowsAbsentApprovedScopeBaseline(role)) {
       return { ok: false, reason: "missing-approved-scope-baseline" };
     }
     if (

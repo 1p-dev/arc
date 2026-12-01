@@ -84,23 +84,25 @@ type LiveConnection = {
 };
 
 /**
- * Whether a closing connection takes its device's operator token with it (`retirePlatformDeviceToken`): it signed in
- * with an instance token as an operator, and no other operator connection of the same device is still live. A phone
- * reconnecting opens its new socket before the old one closes, so the old close must leave the token the new one holds.
+ * The role whose device token a closing connection takes with it (`retirePlatformDeviceToken`), or null: it signed in
+ * with an instance token, and no other connection of the same device in the same role is still live. Every role: the
+ * operator token a phone uses for the HTTP routes, and the node token its hello-ok handed it as a node, which would
+ * otherwise open a node connection on its own once instance tokens are no longer taken. A phone reconnecting opens its
+ * new socket before the old one closes, so the old close must leave the token the new one holds.
  */
-export function closeRetiresPlatformDeviceToken(closing: LiveConnection, live: Iterable<LiveConnection>): boolean {
+export function closeRetiresPlatformDeviceToken(
+  closing: LiveConnection,
+  live: Iterable<LiveConnection>,
+): string | null {
   const deviceId = closing.connect.device?.id;
-  if (!closing.internal?.platformToken || !deviceId || (closing.connect.role ?? "operator") !== "operator") {
-    return false;
+  if (!closing.internal?.platformToken || !deviceId) {
+    return null;
   }
+  const role = closing.connect.role ?? "operator";
   for (const other of live) {
-    if (
-      other !== closing &&
-      other.connect.device?.id === deviceId &&
-      (other.connect.role ?? "operator") === "operator"
-    ) {
-      return false;
+    if (other !== closing && other.connect.device?.id === deviceId && (other.connect.role ?? "operator") === role) {
+      return null;
     }
   }
-  return true;
+  return role;
 }

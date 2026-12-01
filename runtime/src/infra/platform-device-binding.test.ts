@@ -155,7 +155,7 @@ describe("binding a record to the platform device it signed in as", () => {
     expect(await listPushRegistrations(baseDir)).toEqual([]);
   });
 
-  it("keeps the push registration the new person made before the change was written, as a phone does after hello-ok", async () => {
+  it("keeps the push registration the new person already holds when the record changes person", async () => {
     await pair("arc-key-a");
     await registerPhone("arc-key-a", "person-1");
     await bindPairedDeviceToPlatform({
@@ -163,7 +163,7 @@ describe("binding a record to the platform device it signed in as", () => {
       binding: { deviceId: "device-1", subject: "person-1" },
       baseDir,
     });
-    // The handshake writes the binding only once hello-ok is out, so the phone's registration can come first.
+    // Only the old person's registrations belonged to the other person's chats.
     await registerPhone("arc-key-a", "person-2");
     await bindPairedDeviceToPlatform({
       deviceId: "arc-key-a",
@@ -219,7 +219,7 @@ describe("revoking a record signed in through the platform", () => {
   });
 });
 
-describe("the operator token of a device signed in to the platform", () => {
+describe("the device tokens of a device signed in to the platform", () => {
   it("is rotated at start for every such device, and for no other", async () => {
     await pair("arc-key-a");
     await pair("arc-key-b");
@@ -240,5 +240,24 @@ describe("the operator token of a device signed in to the platform", () => {
     expect(a?.tokens?.operator?.revokedAtMs).toBeUndefined();
     expect(await isDeviceRevoked("arc-key-a", baseDir)).toBe(false);
     expect((await getPairedDevice("arc-key-b", baseDir))?.tokens?.operator?.token).toBe(before.b);
+  });
+
+  it("are rotated at start in every role, the phone's node token as well as its operator token", async () => {
+    await pair("arc-key-a");
+    await pair("arc-key-a", "node", []);
+    await bindPairedDeviceToPlatform({
+      deviceId: "arc-key-a",
+      binding: { deviceId: "device-1", subject: "person-1" },
+      baseDir,
+    });
+    const before = (await getPairedDevice("arc-key-a", baseDir))?.tokens;
+    expect(before?.operator?.token).toBeDefined();
+    expect(before?.node?.token).toBeDefined();
+
+    expect(await retireAllPlatformDeviceTokens(baseDir)).toBe(1);
+    const after = (await getPairedDevice("arc-key-a", baseDir))?.tokens;
+    expect(after?.operator?.token).not.toBe(before?.operator?.token);
+    expect(after?.node?.token).not.toBe(before?.node?.token);
+    expect(after?.node?.revokedAtMs).toBeUndefined();
   });
 });
