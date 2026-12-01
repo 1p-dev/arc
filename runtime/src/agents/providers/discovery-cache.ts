@@ -682,9 +682,7 @@ export async function refreshProviderDiscoveryNow(opts?: {
     clearTransientTargets();
     const allProviders = opts?.providers ?? discoverableProviders();
     const selectedProviders =
-      targets && targets.length > 0
-        ? allProviders.filter((p) => targets.includes(p.id))
-        : allProviders;
+      targets && targets.length > 0 ? allProviders.filter((p) => targets.includes(p.id)) : allProviders;
     if (selectedProviders.length === 0) {
       return;
     }
