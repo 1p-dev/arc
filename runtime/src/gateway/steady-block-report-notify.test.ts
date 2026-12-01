@@ -240,7 +240,10 @@ describe("steady-block report notify (S4)", () => {
     });
 
     // Visible row (runtime = false), waiting status, waitsOn unset, privacy-clean note.
-    const page = queryJournal({ readerSessionKey: LEAD_KEY, raw: { scope: "branch" }, maxBytes: 16_000 }, h.serviceDeps);
+    const page = queryJournal(
+      { readerSessionKey: LEAD_KEY, raw: { scope: "branch" }, maxBytes: 16_000 },
+      h.serviceDeps,
+    );
     expect(page.ok).toBe(true);
     if (page.ok) {
       expect(page.page.entries).toHaveLength(1);
