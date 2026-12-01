@@ -255,7 +255,9 @@ export type SameModelRow = { provider: string; id: string; subscription: boolean
  * else by itself. A router row answers by the canonical model its discovery verified. A custom or uncurated provider
  * reusing a curated model id answers nothing (#612): it names a distinct endpoint and never folds.
  */
-function canonicalModelOfRow(ref: ModelRef): { canonical: string; curated: Array<{ provider: string; id: string }> } | undefined {
+function canonicalModelOfRow(
+  ref: ModelRef,
+): { canonical: string; curated: Array<{ provider: string; id: string }> } | undefined {
   const current = normalizeProviderId(ref.provider);
   const byId = curatedBareModelCandidates(ref.model);
   const asked = byId.find((candidate) => normalizeProviderId(candidate.provider) === current);
@@ -354,13 +356,21 @@ function sameModelServing(
       ? { profiles: Object.fromEntries(usable.map((id) => [id, store.profiles[id]])), ownerBilling: store.ownerBilling }
       : store;
     // With the row's id: a router or custom connection can be Flat rate for one model only (canon/owner-billing.ts).
-    rows.push({ provider: row.provider, id: row.id, subscription: isSubscriptionServedByStore(row.provider, billedBy, row.id) });
+    rows.push({
+      provider: row.provider,
+      id: row.id,
+      subscription: isSubscriptionServedByStore(row.provider, billedBy, row.id),
+    });
   }
   if (rows.length === 0) {
     return undefined;
   }
   return {
-    current: { provider: ref.provider, id: ref.model, subscription: isSubscriptionServedByStore(ref.provider, store, ref.model) },
+    current: {
+      provider: ref.provider,
+      id: ref.model,
+      subscription: isSubscriptionServedByStore(ref.provider, store, ref.model),
+    },
     rows,
     order: facts.providerOrder ?? readRoutingTable().providerOrder ?? [],
   };
@@ -386,7 +396,7 @@ export function sameModelRotationFor(
     if (!serving) {
       return none;
     }
-    const sorted = [...serving.rows].sort((a, b) => compareServingProviders(a, b, serving.order));
+    const sorted = serving.rows.toSorted((a, b) => compareServingProviders(a, b, serving.order));
     const toRef = (row: SameModelRow) => normalizeModelRef(row.provider, row.id);
     return {
       ahead: sorted.filter((row) => compareServingProviders(row, serving.current, serving.order) < 0).map(toRef),
