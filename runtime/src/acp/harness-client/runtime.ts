@@ -21,6 +21,7 @@ import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } 
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readHarnessSessionReporting } from "../../gateway/harness-pool/reporting-store.js";
 import { recordHarnessSessionsAtStop, type StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
+import { describeNodeProcessStreamSlots, nodeProcessStreamSlots } from "../../infra/node-process-streams.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
@@ -320,6 +321,16 @@ export class ArcHarnessRuntime implements AcpRuntime {
 
   async *runTurn(input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
     const session = await this.sessionFor(input.handle);
+    // In use from before it opens to the turn's end: a computer's full cap never reclaims a session mid-turn.
+    const endUse = session.beginUse();
+    try {
+      yield* this.runTurnOn(session, input);
+    } finally {
+      endUse();
+    }
+  }
+
+  private async *runTurnOn(session: HarnessLiveSession, input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
     const restingRefusal = this.restingRefusal(
       session.plan.sessionKey,
       session.plan.definition,
@@ -515,7 +526,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
   async doctor(): Promise<AcpRuntimeDoctorReport> {
     return {
       ok: true,
-      message: `Arc's ACP client is running (${this.sessions.size} open sessions, ${this.pool.size} adapter processes).`,
+      message:
+        `Arc's ACP client is running (${this.sessions.size} open sessions, ${this.pool.size} adapter processes).` +
+        describeNodeProcessStreamSlots(nodeProcessStreamSlots()),
     };
   }
 
@@ -612,6 +625,19 @@ export class ArcHarnessRuntime implements AcpRuntime {
       );
       return "failed";
     }
+  }
+
+  /**
+   * Ends what the session runs, its own adapter process included, and keeps it to open again, resumed, at its next
+   * turn: a stop or a halt between turns (`AcpSessionManager.endSessionProcesses`). A turn running is left alone: its
+   * own stop ends it (`turn.ts`).
+   */
+  async endProcesses(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void> {
+    const session = this.sessions.get(input.handle.sessionKey);
+    if (!session || session.idleSince() === undefined) {
+      return;
+    }
+    await session.endProcesses(input.reason);
   }
 
   async close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void> {
@@ -712,7 +738,12 @@ export class ArcHarnessRuntime implements AcpRuntime {
 
   private async currentSession(handle: AcpRuntimeHandle): Promise<HarnessLiveSession> {
     const session = await this.sessionFor(handle);
-    await session.ensureCurrent();
+    const endUse = session.beginUse();
+    try {
+      await session.ensureCurrent();
+    } finally {
+      endUse();
+    }
     return session;
   }
 

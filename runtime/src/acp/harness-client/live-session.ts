@@ -30,6 +30,7 @@ import { rememberOwnOfferedModels } from "../../agents/harness-chat-model/own-of
 import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
 import { type HarnessDefinition, harnessOwnDefaultModel } from "../../canon/harnesses/index.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import type { NodeProcessStreamHolder } from "../../infra/node-process-streams.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { type HarnessNudgeDeliver, HarnessNudges } from "../harness-nudge/engine.js";
@@ -190,6 +191,10 @@ export class HarnessLiveSession {
   private readonly serverPassword: string | undefined;
   /** Forgets the server password as one of the session's secrets its chat is masked of (`session-secrets.ts`). */
   private readonly releaseOnClose: () => void;
+  /** Arc's uses of it under way: a turn from its start (before it opens) to its end, a control (`beginUse`). */
+  private uses = 0;
+  /** When it was last let go by a use, or made: how long it has been idle, for a reclaim at a computer's cap. */
+  private lastUsedAt = Date.now();
 
   private constructor(
     readonly plan: HarnessSessionPlan,
@@ -324,6 +329,56 @@ export class HarnessLiveSession {
 
   get connection(): HarnessConnection | undefined {
     return this.opened?.connection;
+  }
+
+  /**
+   * Arc is using it from now until the answer is called: a turn, from before it opens to its end, or a control. While
+   * any use is under way its process is never reclaimed (`idleSince`).
+   */
+  beginUse(): () => void {
+    this.uses += 1;
+    let ended = false;
+    return () => {
+      if (ended) {
+        return;
+      }
+      ended = true;
+      this.uses = Math.max(0, this.uses - 1);
+      this.lastUsedAt = Date.now();
+    };
+  }
+
+  /**
+   * Since when nothing has used it (epoch ms), or undefined while something does: one of Arc's uses, a turn's sink, a
+   * turn the harness started on its own, or an open under way.
+   */
+  idleSince(): number | undefined {
+    if (this.uses > 0 || this.sink !== undefined || this.opening || this.ownTurns.running) {
+      return undefined;
+    }
+    return this.lastUsedAt;
+  }
+
+  /**
+   * Who holds the process stream its adapter runs on, on a paired computer (`infra/node-process-streams.ts`): this
+   * session, whose own process an open that hit the computer's cap may end while it is idle, as a stop ends it, to be
+   * started again and the session resumed at its next turn. A shared adapter is named by its harness, never reclaimed.
+   */
+  private streamHolder(poolKey: string | undefined): NodeProcessStreamHolder {
+    if (poolKey || !harnessNeedsOwnProcess(this.plan.definition)) {
+      return { owner: `${this.plan.definition.id} shared adapter` };
+    }
+    return {
+      owner: this.plan.sessionKey,
+      idleSince: () => (this.opened ? this.idleSince() : undefined),
+      reclaim: async () => {
+        // Checked again where nothing can come between the check and the end: a turn that began meanwhile keeps it.
+        if (this.idleSince() === undefined) {
+          return;
+        }
+        await this.endProcesses("reclaimed");
+      },
+    };
   }
 
   /** Whether one of Arc's turns runs on it now: its sink is set from the turn's prompt to its end (`turn.ts`). */
@@ -577,7 +632,7 @@ export class HarnessLiveSession {
     return await this.deps.connect({
       definition: this.plan.definition,
       poolKey: prepared.poolKey,
-      launch: prepared.launch,
+      launch: { ...prepared.launch, holder: this.streamHolder(prepared.poolKey) },
       ...(this.computerSide ? { transport: this.computerSide.transport } : {}),
     });
   }

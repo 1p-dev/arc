@@ -304,5 +304,12 @@ export interface AcpRuntime {
   /** Whether `steer` can reach the session's agent now: an open session whose agent offers steering. */
   offersSteering?(input: { handle: AcpRuntimeHandle }): boolean;
 
+  /**
+   * Ends the processes the session keeps between turns (its own adapter process, on a paired computer a process
+   * stream that counts against that computer's cap) and keeps the session, to open again and resume at its next turn.
+   * Does nothing while a turn runs on it. Absent, a backend keeps them until `close`.
+   */
+  endProcesses?(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void>;
+
   close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void>;
 }

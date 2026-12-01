@@ -254,12 +254,42 @@ export class AcpSessionManager {
     this.releaseKeyFiles(sessionKey, "stopped");
     const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
     if (!activeTurn || activeTurn.abortController.signal.aborted) {
+      // Between turns its adapter process goes too, as the cut of a running turn ends it (`turn.ts`).
+      this.endSessionProcesses(sessionKey, "stopped");
       return false;
     }
     if (activeTurn.cancelState) {
       activeTurn.cancelState.cancelled = true;
     }
     activeTurn.abortController.abort(makeAbortReason("manager_stop"));
+    return true;
+  }
+
+  /**
+   * A stop or a halt of a session with no turn running (`cancelTurnForStop`, the branch halt): the processes its
+   * runtime keeps between turns end, its own adapter process included, and it keeps its handle and ACP session, so
+   * its manager's next message opens it again, resumed. Without this a halted or killed harness on a paired computer
+   * kept its process stream, and the computer's cap of 16 filled with sessions nobody would use again (mai, 1 Dec
+   * 2026). Queued behind any turn of the session, which ends its own processes when it is cut. False when this
+   * process holds no runtime for it.
+   */
+  endSessionProcesses(sessionKey: string, why: string): boolean {
+    const actorKey = normalizeActorKey(sessionKey);
+    if (!this.runtimeCache.has(actorKey)) {
+      return false;
+    }
+    void this.actorQueue
+      .run(actorKey, async () => {
+        const cached = this.runtimeCache.peek(actorKey);
+        if (!cached?.runtime.endProcesses || this.activeTurnBySession.has(actorKey)) {
+          return;
+        }
+        await cached.runtime.endProcesses({ handle: cached.handle, reason: why });
+        log.info(`evt=acp-session-processes-ended session=${sessionKey} why=${why}`);
+      })
+      .catch((error: unknown) => {
+        log.warn(`evt=acp-session-processes-end-failed session=${sessionKey} why=${why} error=${String(error)}`);
+      });
     return true;
   }
 

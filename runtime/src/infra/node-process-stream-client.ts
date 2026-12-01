@@ -13,10 +13,13 @@ import { NodeProcessStreamRelay } from "./node-process-stream-relay.js";
 import {
   nodeProcessStreamCountForNode,
   nodeProcessStreamSlotGeneration,
+  nodeProcessStreamSlotsFor,
   notifyNodeProcessStreamSlotFreed,
   onNodeProcessStreamSlotFreed,
+  reclaimableNodeProcessStream,
   registerNodeProcessStream,
   type NodeProcessStreamExit,
+  type NodeProcessStreamHolder,
 } from "./node-process-streams.js";
 import type { RelayServer } from "./relay-connection.js";
 import {
@@ -85,6 +88,11 @@ export type NodeProcessLaunch = {
     /** Which endpoint shape Sidekick answers: a POSIX Unix socket (`unix`, default) or a Windows named pipe (`pipe`). */
     kind?: NodeProcessRelayKind;
   };
+  /**
+   * Who holds the stream's slot on the computer (`node-process-streams.ts`): named when the cap refuses an open, and
+   * reclaimed, when idle, for an open that hit the cap. Never sent to the computer.
+   */
+  holder?: NodeProcessStreamHolder;
 };
 
 export type NodeProcessStream = {
@@ -155,6 +163,46 @@ async function waitForStreamSlot(nodeId: string, delayMs: number, seenGeneration
       done();
     }
   });
+}
+
+/**
+ * Let go of the idle stream on `nodeId` idle longest, for an open the cap refused. True when one was ended, so the
+ * open is asked again at once. Logged at warn with the owner let go, since its next use starts it again.
+ */
+async function reclaimSlot(nodeId: string, forStreamId: string, forOwner: string | undefined): Promise<boolean> {
+  const victim = reclaimableNodeProcessStream({
+    nodeId,
+    exceptStreamId: forStreamId,
+    ...(forOwner !== undefined ? { exceptOwner: forOwner } : {}),
+  });
+  if (!victim) {
+    return false;
+  }
+  log.warn(
+    `evt=process-stream-slot-reclaimed node=${nodeId} stream=${processStreamLogTag(victim.streamId)} owner=${victim.holder.owner} idleMs=${Math.max(0, Date.now() - victim.idleSince)} for=${forOwner ?? "unnamed"}`,
+  );
+  try {
+    await victim.holder.reclaim();
+  } catch (error) {
+    log.warn(
+      `evt=process-stream-slot-reclaim-failed node=${nodeId} owner=${victim.holder.owner} error=${JSON.stringify(String(error))}`,
+    );
+    return false;
+  }
+  return true;
+}
+
+const MAX_NAMED_HOLDERS = 16;
+
+/** The sentence a cap refusal ends with: who holds the computer's slots, as the gateway knows them. */
+export function describeSlotHolders(owners: readonly string[], unnamed: number): string {
+  if (owners.length === 0 && unnamed === 0) {
+    return "This gateway holds none of them, so they are another gateway's or still ending on the computer.";
+  }
+  const named = owners.slice(0, MAX_NAMED_HOLDERS);
+  const more = owners.length - named.length + unnamed;
+  const list = [...named, ...(more > 0 ? [`${more} more with no session named`] : [])].join(", ");
+  return `This gateway's streams there are held by: ${list}. Stop or end one of those sessions to free a slot.`;
 }
 
 /** A stream as a log line names it: never its id, which is the handle that drives it. */
@@ -242,6 +290,7 @@ export async function openNodeProcessStream(
 
   release = registerNodeProcessStream(streamId, {
     nodeId,
+    ...(launch.holder ? { holder: launch.holder } : {}),
     onOutput: (stream, data) => {
       if (stream === "stderr") {
         stderr = Buffer.concat([stderr, Buffer.from(data)]).subarray(-STDERR_TAIL_BYTES);
@@ -288,6 +337,7 @@ export async function openNodeProcessStream(
   const basePollMs = Math.max(1, deps.streamLimitPollMs ?? DEFAULT_STREAM_LIMIT_POLL_MS);
   const limitGiveUpAt = Date.now() + limitWaitMs;
   let waitedForSlot = false;
+  let reclaimed = false;
   let pollMs = basePollMs;
   let genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
   let opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
@@ -308,6 +358,15 @@ export async function openNodeProcessStream(
         `evt=process-stream-wait-slot node=${nodeId} stream=${tag} gatewayTrackedStreams=${gatewayTrackedStreams}`,
       );
     }
+    // The cap is full: the stream of the holder idle longest is let go for this one, never one in use. Its owner
+    // starts it again at its next use, as after a restart. One per open: a slot still ending on the computer is
+    // waited for below, rather than letting go of every idle session in turn.
+    if (!reclaimed && (await reclaimSlot(nodeId, streamId, launch.holder?.owner))) {
+      reclaimed = true;
+      genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
+      opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+      continue;
+    }
     if (nodeProcessStreamSlotGeneration(nodeId) === genBeforeOpen) {
       const remaining = limitGiveUpAt - Date.now();
       if (remaining <= 0) {
@@ -326,8 +385,14 @@ export async function openNodeProcessStream(
   if (!opened.ok) {
     finish("refused", null);
     if (opened.error.code === SIDEKICK_STREAM_LIMIT) {
+      const slots = nodeProcessStreamSlotsFor(nodeId);
       log.warn(
-        `evt=process-stream-limit-refused node=${nodeId} stream=${tag} waited=${waitedForSlot} gatewayTrackedStreams=${nodeProcessStreamCountForNode(nodeId)}`,
+        `evt=process-stream-limit-refused node=${nodeId} stream=${tag} waited=${waitedForSlot} gatewayTrackedStreams=${slots.count} holders=${JSON.stringify(slots.owners)} unnamed=${slots.unnamed}`,
+      );
+      throw new NodeProcessStreamError(
+        SIDEKICK_STREAM_LIMIT,
+        `${opened.error.message.replace(/\.*$/u, "")}. ${describeSlotHolders(slots.owners, slots.unnamed)}`,
+        opened.error.details,
       );
     }
     throw opened.error;
