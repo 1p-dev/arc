@@ -308,7 +308,10 @@ function billedByAccounts(
   store: AuthProfileStore,
   profileIds: readonly string[],
 ): Pick<AuthProfileStore, "profiles" | "ownerBilling"> {
-  return { profiles: Object.fromEntries(profileIds.map((id) => [id, store.profiles[id]])), ownerBilling: store.ownerBilling };
+  return {
+    profiles: Object.fromEntries(profileIds.map((id) => [id, store.profiles[id]])),
+    ownerBilling: store.ownerBilling,
+  };
 }
 
 /**
@@ -335,9 +338,9 @@ function sameModelServing(
   // player-one-provider/gemini-4-neon), so a bare-id match never finds them.
   // Asked by the model's canonical ref and by each curated row of it, so a row whose maker the catalogue does not
   // name (openai-codex/gpt-6-sol, with the router's row mapped to openai/gpt-6-sol) still finds it: a few map reads.
-  const routed = [
-    ...new Set([model.canonical, ...model.curated.map((row) => `${row.provider}/${row.id}`)]),
-  ].flatMap((canonical) => discoveredRowsServingCanonical(canonical));
+  const routed = [...new Set([model.canonical, ...model.curated.map((row) => `${row.provider}/${row.id}`)])].flatMap(
+    (canonical) => discoveredRowsServingCanonical(canonical),
+  );
   const others = [...model.curated, ...routed].filter((row) => normalizeProviderId(row.provider) !== current);
   if (others.length === 0) {
     return undefined;
