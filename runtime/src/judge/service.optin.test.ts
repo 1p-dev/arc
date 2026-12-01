@@ -150,6 +150,7 @@ describe("`limited` judgement models outside the chain", () => {
       kind: "judgement",
       onPurpose: true,
       automatic: false,
+      modelId: "chat-1",
     });
     expect(judgeSpy).toHaveBeenCalledOnce();
   });

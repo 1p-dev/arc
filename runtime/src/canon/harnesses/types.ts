@@ -532,6 +532,12 @@ export type HarnessDefinition = {
      * a process of the harness's own session; elsewhere from any process of the computer's account (lane L, decision 4).
      */
     serversInSession?: boolean;
+    /**
+     * Whether the harness starts and lists its `stdio-bridge` MCP servers during `session/new` and `session/resume`,
+     * and can still answer `session/new` OK after silently dropping a server whose discovery timed out (Antigravity CLI
+     * 1.5.18, T-137011162840). Where true, Arc verifies a bridge connection attached before sending `session/prompt`.
+     */
+    attachesAtOpen?: boolean;
     quirks: readonly HarnessMcpQuirk[];
   };
   /** Where it reads Agent Skills, for the person's own harness: the user's folder and a project's. */

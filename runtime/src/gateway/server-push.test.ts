@@ -17,6 +17,8 @@ import {
  */
 
 const CHAT = "agent:main:webchat:6f0c2d5e";
+/** A phone registration's collapse-id and chatRef key, made up for the test. */
+const REF_KEY = Buffer.alloc(32, 7).toString("base64url");
 
 function connection(
   connId: string,
@@ -203,9 +205,15 @@ describe("mapping a notification delivery to a phone push request", () => {
       previewSource: "Test notification from Communication page",
     });
 
-    const fcm = buildFcmPushMessage(mapped, { preview: false, token: "fcm-tok" }, { allowPreviews: false, nowMs: 1 });
+    const fcm = buildFcmPushMessage(
+      mapped,
+      { preview: false, token: "fcm-tok", refKey: REF_KEY },
+      { allowPreviews: false, nowMs: 1 },
+    );
     expect(fcm.message.android).toMatchObject({ notification: { channel_id: "requests" } });
-    expect(pushCollapseId(mapped)).toBe(pushCollapseId({ kind: "notice", title: "Ready", requestId: "op_test" }));
+    expect(pushCollapseId(mapped, REF_KEY)).toBe(
+      pushCollapseId({ kind: "notice", title: "Ready", requestId: "op_test" }, REF_KEY),
+    );
   });
 
   it("pins byte-identical APNs categories and request shapes for options + separate recommendation", () => {
@@ -225,7 +233,11 @@ describe("mapping a notification delivery to a phone push request", () => {
       resolveName,
     );
     expect(threePlusRec.request).toEqual({ kind: "choice", options: ["A", "B", "C"] });
-    const apnsThree = buildApnsPushMessage(threePlusRec, { preview: true }, { allowPreviews: true, nowMs: 1 });
+    const apnsThree = buildApnsPushMessage(
+      threePlusRec,
+      { preview: true, refKey: REF_KEY },
+      { allowPreviews: true, nowMs: 1 },
+    );
     expect(apnsThree.payload).toMatchObject({
       aps: { category: "request.op:op_3" },
       requestKind: "choice",
@@ -247,7 +259,11 @@ describe("mapping a notification delivery to a phone push request", () => {
       resolveName,
     );
     expect(noOptionsWithRec.request).toEqual({ kind: "text" });
-    const apnsText = buildApnsPushMessage(noOptionsWithRec, { preview: true }, { allowPreviews: true, nowMs: 1 });
+    const apnsText = buildApnsPushMessage(
+      noOptionsWithRec,
+      { preview: true, refKey: REF_KEY },
+      { allowPreviews: true, nowMs: 1 },
+    );
     expect(apnsText.payload).toMatchObject({
       aps: { category: "requests" },
       requestKind: "text",
