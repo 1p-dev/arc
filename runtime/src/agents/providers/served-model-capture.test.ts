@@ -1,6 +1,8 @@
 // Player One AI (A-1201-11, A4): servedModel captured on all four wires for
 // player-one-provider, kept out of every visible surface for plan accounts,
 // and kept verbatim for a customer's own cliproxy router and manual keys.
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +14,10 @@ import { sanitizeChatHistoryMessages } from "../../gateway/chat-history-policy.j
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "../../gateway/usage-db/database.js";
 import { recordSessionTurn } from "../../gateway/usage-db/session-turns.js";
 import { listUsageEvents, listUsageRollups, summariseCostUsageRollups } from "../../gateway/usage-db/store.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { mapTranscriptEntryForDebug } from "../../sessions/transcript-read.js";
+import { saveAuthProfileStore } from "../auth-profiles.js";
 import { getApiProvider, registerBuiltInApiProviders } from "../pi-api-registry.js";
 import { sanitizeHistoryMessage } from "../tools/sessions-history-format.js";
 import { createWhoamiTool } from "../tools/whoami-tool.js";
@@ -37,7 +42,20 @@ let usageDir = "";
 
 beforeEach(() => {
   usageDir = mkdtempSync(join(tmpdir(), "p1-served-model-"));
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", usageDir);
+  vi.stubEnv("PLAYER_ONE_AGENT_DIR", usageDir);
+  setPlayerOneDbPathForTests(join(usageDir, "1p.db"));
+  migratePlayerOneDb(getPlayerOneDb());
   setUsageDbPathForTests(join(usageDir, "usage.db"));
+  saveAuthProfileStore(
+    {
+      version: 1,
+      profiles: {
+        "player-one-provider:plan-trial": { type: "api_key", provider: P1, key: KEY },
+      },
+    },
+    usageDir,
+  );
   registerBuiltInApiProviders();
 });
 
@@ -45,6 +63,8 @@ afterEach(() => {
   applyPlayerOnePlanModel(undefined);
   closeUsageDb();
   setUsageDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(usageDir, { recursive: true, force: true });
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -309,7 +329,6 @@ describe("Player One AI plan row: servedModel recorded internally, real id never
       ).not.toContain(servedName);
 
       // whoami stays on player-one-ai and never leaks the real served model or wire id.
-      vi.stubEnv("PLAYER_ONE_STATE_DIR", usageDir);
       const whoami = await createWhoamiTool({
         modelProvider: message.provider,
         modelId: message.model,
