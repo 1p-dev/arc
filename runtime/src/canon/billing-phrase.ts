@@ -25,6 +25,7 @@
  */
 
 import type { AccountKind } from "./account-kind.js";
+import type { OwnerBillingMode } from "./owner-billing.js";
 
 export const BILLING_PHRASES = ["in_your_plan", "included", "free", "pay_per_use", "plan_can_cost_extra"] as const;
 export type BillingPhrase = (typeof BILLING_PHRASES)[number];
@@ -86,7 +87,18 @@ export function billingPhraseOfRow(facts: {
   keyless?: boolean;
   /** The kind is one this plan charges apart, or the account is drawing on paid extra usage. */
   chargedApart?: boolean;
+  /** Explicit operator billing mode on a router or custom connection (`canon/owner-billing.ts`). */
+  ownerBilling?: OwnerBillingMode;
 }): BillingPhrase {
+  if (facts.ownerBilling === "flat_rate") {
+    return "in_your_plan";
+  }
+  if (facts.ownerBilling === "free") {
+    return "free";
+  }
+  if (facts.ownerBilling === "pay_per_use") {
+    return "pay_per_use";
+  }
   if (facts.keyless === true) {
     return "free";
   }

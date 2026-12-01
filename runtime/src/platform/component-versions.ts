@@ -112,7 +112,7 @@ function isReleaseTag(v: unknown): v is string {
  * non-CI Docker fallback all encode the build's UTC timestamp there. Returns
  * undefined when the string carries no such stamp.
  */
-function devDateFromStamp(v: string): string | undefined {
+export function devDateFromStamp(v: string): string | undefined {
   const m = v.match(/-dev\.(\d{12})/);
   if (!m) {
     return undefined;

@@ -1,0 +1,22 @@
+{
+  "id": "google-antigravity",
+  "providers": ["google-antigravity"],
+  "providerLabels": {
+    "google-antigravity": "Google Antigravity"
+  },
+  "providerSignIn": {
+    "google-antigravity": {
+      "harnessSignIn": "antigravity"
+    }
+  },
+  "providerAgentUse": {
+    "google-antigravity": {
+      "default": "off"
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

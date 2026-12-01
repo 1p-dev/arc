@@ -12,6 +12,7 @@ import { listRefModels } from "../../agents/routing/list-ref.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
+import { machineSignInProviderOfHarness } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
 
@@ -45,7 +46,7 @@ export function harnessPoolProviders(
   reads: PoolProviderReads,
 ): string[] {
   // A harness on its own sign-in is served by its sign-in's accounts alone, one per computer; it never routes.
-  const ownSignIn = ownSignInProviderOf(harness);
+  const ownSignIn = ownSignInProviderOf(harness) ?? machineSignInProviderOfHarness(harness);
   if (ownSignIn) {
     return [ownSignIn];
   }

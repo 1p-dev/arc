@@ -3,9 +3,10 @@
  * on that channel (infra/exec-approval-chat.ts).
  *
  * Two sources, either enough:
- * - the operator's own entry for that channel in the operator channel config
- *   (`operator.json`, the address `operator_ask` reaches them at: a Telegram
- *   `chat_id`, a Discord or Slack `user_id`), for the same account or none;
+ * - the operator's own entry for that channel on their primary contact card
+ *   (via `readOperatorChannelConfig`, the address `operator_ask` reaches them
+ *   at: a Telegram `chat_id`, a Discord or Slack `user_id`), for the same
+ *   account or none;
  * - the owner verdict the channel's commands already use, by identity alone
  *   (`resolveCommandAuthorization`): `commands.ownerAllowFrom`, or the paired
  *   owner the channel's allow list names.

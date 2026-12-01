@@ -50,4 +50,42 @@ describe("sensitive tool results", () => {
       details: { sensitive: true, redacted: true },
     });
   });
+
+  it("supports a custom redacted metadata projection without leaking it to live JSON serialization", () => {
+    const livePayload = { status: "ok", url: "https://arc.example.com/webhooks/rn_SensitiveProj01234567" };
+    const result = {
+      role: "toolResult",
+      toolCallId: "call-rn",
+      toolName: "run_notice",
+      content: [{ type: "text", text: JSON.stringify(livePayload) }],
+      details: createSensitiveToolResultDetails(livePayload, {
+        text: JSON.stringify({ status: "ok", url: "[run_notice callback URL redacted]", redacted: true }),
+        details: { status: "ok", id: "whk_proj", url: "[run_notice callback URL redacted]" },
+      }),
+    };
+
+    // Live JSON serialization keeps the full live payload and omits the symbol projection.
+    expect(JSON.parse(JSON.stringify(result.details))).toEqual(livePayload);
+
+    const redacted = redactSensitiveToolResult(result);
+    expect(JSON.stringify(redacted)).not.toContain("rn_SensitiveProj01234567");
+    expect(redacted).toMatchObject({
+      role: "toolResult",
+      toolCallId: "call-rn",
+      toolName: "run_notice",
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ status: "ok", url: "[run_notice callback URL redacted]", redacted: true }),
+        },
+      ],
+      details: {
+        status: "ok",
+        id: "whk_proj",
+        url: "[run_notice callback URL redacted]",
+        sensitive: true,
+        redacted: true,
+      },
+    });
+  });
 });

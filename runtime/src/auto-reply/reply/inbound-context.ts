@@ -44,6 +44,7 @@ export function finalizeInboundContext<T extends Record<string, unknown>>(
     normalizeInboundTextNewlines(typeof normalized.Body === "string" ? normalized.Body : ""),
   );
   normalized.RawBody = normalizeTextField(normalized.RawBody);
+  normalized.PlainBody = normalizeTextField(normalized.PlainBody);
   normalized.CommandBody = normalizeTextField(normalized.CommandBody);
   normalized.Transcript = normalizeTextField(normalized.Transcript);
   normalized.ThreadStarterBody = normalizeTextField(normalized.ThreadStarterBody);

@@ -111,8 +111,8 @@ html[data-phone-shell]:has(.phone-frame [data-page-shell-sticky-header]) {
 
 /*
  * One wash on a phone page with the top row: the frame wears it from the screen's top, behind the clock, the top row
- * and the page, and a page's own (PageShell, the chat page, the Dashboard) steps aside inside it. Two gradients
- * anchored to two boxes would meet in a seam under the top row, as on the Search page (index.css, .search-page).
+ * and the page, and a page's own (PageShell, Search, Dashboard) steps aside inside it. Two gradients anchored to two
+ * boxes would meet in a seam under the top row, as on the Search page (index.css, .search-page).
  */
 .phone-frame.page-backdrop .page-backdrop {
   background-color: transparent;
@@ -132,6 +132,14 @@ html[data-phone-shell]:has(.phone-frame [data-page-shell-sticky-header]) {
   background-image:
     linear-gradient(to bottom, hsl(var(--top-edge, var(--background))), hsl(var(--top-edge, var(--background)) / 0) 112px),
     var(--page-wash);
+}
+
+/*
+ * Flat pages (chat sessions, Jobs Team tab) wear no .page-backdrop of their own: clear the frame's wash and top fade
+ * too so the clock strip, top row and chat thread stay one flat page colour with no seam.
+ */
+.phone-frame.page-backdrop:not(:has([data-phone-page] .page-backdrop)) {
+  background-image: none;
 }
 
 /* The top row and the page under it: the box the sidebar icon, the corner and the Menu's swipe edge stand in. */

@@ -126,4 +126,44 @@ describe("whoami current-run identity", () => {
       automaticRouting: { status: "eligible" },
     });
   });
+
+  it("never leaks the previous model window mid-turn after switching to an unknown-window model", async () => {
+    getSessionContextUsageMock.mockResolvedValue({
+      model: "claude-opus-5",
+      modelProvider: "anthropic",
+      modelOverride: "mystery-private-llm",
+      providerOverride: "custom-local",
+      usageModel: "claude-opus-5",
+      usageModelProvider: "anthropic",
+      measuredOnEffective: false,
+      authProfileId: null,
+      thinkingLevel: null,
+      fastMode: false,
+      contextWindow: 1_000_000,
+      contextWindowSource: "usage-model-policy",
+      dispatchContextWindow: 200_000,
+      dispatchContextWindowEstimated: true,
+      pct: 40.2,
+      bucket: "ok",
+    });
+
+    const tool = createWhoamiTool({
+      sessionKey: "agent:main:aa:test-switch-unknown",
+      modelProvider: "custom-local",
+      modelId: "mystery-private-llm",
+    });
+
+    const result = (await tool.execute("call_switch", {})) as Record<string, unknown>;
+    expect(result).toMatchObject({
+      status: "ok",
+      model: "mystery-private-llm",
+      provider: "custom-local",
+      contextWindow: 200_000,
+      contextWindowEstimated: true,
+      contextPct: null,
+      contextBucket: "unknown",
+    });
+    expect(String(result.note ?? "")).toContain("Model switched to mystery-private-llm");
+    expect(String(result.note ?? "")).toContain("estimated default");
+  });
 });

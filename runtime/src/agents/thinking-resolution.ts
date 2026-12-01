@@ -141,12 +141,18 @@ export function resolveAttemptThinking(params: AttemptThinkingParams): AttemptTh
     catalogue: resolveThinkingDefaultForModel({
       provider: params.provider,
       model: params.model,
+      cfg: params.cfg,
       // Callers hand over whatever catalogue they hold; only a real list can
       // answer the uncurated-model question, anything else is "no catalogue".
       catalog: Array.isArray(params.catalog) ? params.catalog : undefined,
     }),
   });
-  const reconciled = reconcileThinkLevel({ level: chosen.level, provider: params.provider, model: params.model });
+  const reconciled = reconcileThinkLevel({
+    level: chosen.level,
+    provider: params.provider,
+    model: params.model,
+    cfg: params.cfg,
+  });
   return {
     level: reconciled.level,
     source: chosen.source,

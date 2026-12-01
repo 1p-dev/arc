@@ -2,6 +2,7 @@ import amazonBedrockPlugin from "../../../extensions/amazon-bedrock/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import byteplusPlugin from "../../../extensions/byteplus/index.js";
 import chutesPlugin from "../../../extensions/chutes/index.js";
+import cliproxyPlugin from "../../../extensions/cliproxy/index.js";
 import cloudflareAiGatewayPlugin from "../../../extensions/cloudflare-ai-gateway/index.js";
 import copilotProxyPlugin from "../../../extensions/copilot-proxy/index.js";
 import deepgramPlugin from "../../../extensions/deepgram/index.js";
@@ -9,6 +10,7 @@ import deepseekPlugin from "../../../extensions/deepseek/index.js";
 import elevenLabsPlugin from "../../../extensions/elevenlabs/index.js";
 import falPlugin from "../../../extensions/fal/index.js";
 import githubCopilotPlugin from "../../../extensions/github-copilot/index.js";
+import googleAntigravityPlugin from "../../../extensions/google-antigravity/index.js";
 import googlePlugin from "../../../extensions/google/index.js";
 import groqPlugin from "../../../extensions/groq/index.js";
 import huggingFacePlugin from "../../../extensions/huggingface/index.js";
@@ -349,11 +351,13 @@ const bundledProviderPlugins = dedupePlugins([
   anthropicPlugin,
   byteplusPlugin,
   chutesPlugin,
+  cliproxyPlugin,
   cloudflareAiGatewayPlugin,
   copilotProxyPlugin,
   deepseekPlugin,
   githubCopilotPlugin,
   falPlugin,
+  googleAntigravityPlugin,
   googlePlugin,
   huggingFacePlugin,
   kilocodePlugin,

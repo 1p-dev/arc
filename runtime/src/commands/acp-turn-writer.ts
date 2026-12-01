@@ -9,6 +9,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { harnessSessionSecrets } from "../acp/harness-client/session-secrets.js";
 import {
   flushSessionManagerWithoutAssistant,
   prepareSessionManagerForRun,
@@ -161,7 +162,10 @@ export function createAcpTurnTranscriptWriter(
     },
     now: () => Date.now(),
     subagentSessionKey: (childSessionId) => harnessSubagentSessionKey(params.sessionKey, childSessionId),
-    storedSecrets: () => secretValues,
+    storedSecrets: () => {
+      const live = harnessSessionSecrets(params.sessionKey);
+      return live.length > 0 ? [...secretValues, ...live] : secretValues;
+    },
     // A notice with the turn's failure stands for it: the gateway's entry for that failure has this key, and is not
     // written beside it (`gateway/server-chat.ts`).
     noticeKey: (notice) =>

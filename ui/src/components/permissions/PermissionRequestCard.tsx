@@ -113,6 +113,11 @@ type Change =
   | HarnessPoolChange
   /** Chats deleted for good from the Trash; the question names the scope and the exact count. */
   | { kind: "trash-purge"; count: number }
+  /**
+   * How a router or custom connection bills, set so it stops counting as able to bill (runtime
+   * canon/permission-requests-billing.ts); the question names the account, the model and the change.
+   */
+  | { kind: "account-billing"; provider: string; mode?: string; clearModelOverrides?: true }
   /** A shared instruction file's whole new text; the question names the file and who reads it. */
   | { kind: "instructions-edit"; content: string }
   | { kind: "unknown" };
@@ -187,6 +192,15 @@ function readChange(value: unknown): Change {
       return readAccountPlaceChange(raw) ?? { kind: "unknown" };
     case "harness-pool":
       return readHarnessPoolChange(raw) ?? { kind: "unknown" };
+    case "account-billing":
+      return typeof raw.provider === "string" && raw.provider
+        ? {
+            kind: "account-billing",
+            provider: raw.provider,
+            ...(typeof raw.mode === "string" ? { mode: raw.mode } : {}),
+            ...(raw.clearModelOverrides === true ? { clearModelOverrides: true as const } : {}),
+          }
+        : { kind: "unknown" };
     case "trash-purge":
       return typeof raw.count === "number" && Number.isInteger(raw.count) && raw.count > 0
         ? { kind: "trash-purge", count: raw.count }
@@ -236,6 +250,7 @@ function ChangeIcon({ change }: { change: Change }) {
     change.kind === "model-default" ||
     change.kind === "model-pin" ||
     change.kind === "account-place" ||
+    change.kind === "account-billing" ||
     change.kind === "harness-pool"
   ) {
     return <ProviderLogo
@@ -286,6 +301,18 @@ function ChangeDetail({ change }: { change: Change }) {
   if (change.kind === "harness-pool") {
     // Named as Accounts names the provider, which the page's own dialog says too.
     return <HarnessPoolTerms change={change} biller={providerDisplayName(change.provider)} />;
+  }
+  if (change.kind === "account-billing") {
+    return (
+      <p data-permission-request-billing-note className="mt-1 text-[11px] text-muted-foreground">
+        {change.mode === "free"
+          ? "Free: no approval cards or billing holds for it, and its recorded cost reads zero."
+          : change.mode === "flat_rate"
+            ? "Flat rate reads In your plan: no approval cards or billing holds for it, and its recorded cost reads zero."
+            : "Those models then bill as the connection does: no approval cards or billing holds for them."}{" "}
+        Nothing is written if its billing changes before you answer.
+      </p>
+    );
   }
   if (change.kind === "trash-purge") {
     return (
@@ -554,7 +581,8 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
 
   const soon = expiresAtMs !== undefined && now >= expiresAtMs - EXPIRES_SOON_MS;
   // A card that asks for a yes on terms (an account that bills) says Allow and Not now; the rest, Approve and No.
-  const asksForYes = change.kind === "account-place" || change.kind === "harness-pool";
+  const asksForYes =
+    change.kind === "account-place" || change.kind === "account-billing" || change.kind === "harness-pool";
   const deletes = change.kind === "trash-purge";
 
   return (
@@ -594,6 +622,8 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
                   ? "Let the agent use this model once"
                   : change.kind === "account-place"
                     ? "Use it automatically for these, on these terms"
+                  : change.kind === "account-billing"
+                    ? "Set how it bills, as asked"
                     : change.kind === "harness-pool"
                       ? `Add it to ${change.harnessLabel}'s accounts, on these terms`
                       : "Make this change now"

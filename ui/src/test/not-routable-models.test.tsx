@@ -206,7 +206,9 @@ describe("Agent Models' Default tab", () => {
 
   it("reads how a model bills as models.list sends it: a pay-per-use model wears its chip, asks before it is switched on, and Cancel writes nothing", async () => {
     const { onSetSwitch } = renderDefault({ accounts: KEY_ON, switches: { allowed: new Set(), blocked: new Set([keyOf(THINKER)]) } });
-    expect(within(group(FLAGSHIP.provider)).getByText("Pay per use")).toHaveAttribute("data-billing", "pay_per_use");
+    // The model's own row, not its group: the open group's header and every row in it each wear a chip (A-1129-01).
+    const row = document.querySelector(`[data-chat-model="${keyOf(THINKER)}"]`) as HTMLElement;
+    expect(within(row).getByText("Pay per use")).toHaveAttribute("data-billing", "pay_per_use");
     fireEvent.click(switchFor(THINKER));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Pay per use");

@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { agySignInAccountOf, applyAgySignIn } from "../../acp/harness-client/antigravity/account.js";
 import { HARNESSES, type HarnessId } from "../../canon/harnesses/index.js";
 import { GOOGLE_ANTIGRAVITY_PROVIDER } from "../../canon/machine-sign-in.js";
 import type { MachineRecord } from "../../machines/types.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { applyMachineSignIn, machineSignInAccountOf } from "./machine-sign-in-account.js";
 import type { OwnSignInSetupDeps } from "./setup-own-sign-in.js";
 import type { HarnessReadinessDeps } from "./setup-readiness-read.js";
 import { reportHarnessSetup } from "./setup-report.js";
@@ -41,7 +41,7 @@ function row(harness: HarnessId, machine: string | null): AgentHarnessRow {
 function setup(agent: AgentHarnessRow, chatSaw?: "turn-ok" | "expired") {
   const store: AuthProfileStore = { version: 1, profiles: {} };
   if (chatSaw) {
-    applyAgySignIn(store, {
+    applyMachineSignIn(store, {
       provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: NODE,
       computerName: "studio",
@@ -51,16 +51,16 @@ function setup(agent: AgentHarnessRow, chatSaw?: "turn-ok" | "expired") {
   }
   const ownSignIn: OwnSignInSetupDeps = {
     machine: (name) => ({ studio: STUDIO, box: SSH })[name],
-    account: vi.fn((nodeId: string) => agySignInAccountOf(store, nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)),
+    account: vi.fn((nodeId: string) => machineSignInAccountOf(store, nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)),
     tell: vi.fn(async ({ nodeId, computerName, told }) => {
-      applyAgySignIn(store, {
+      applyMachineSignIn(store, {
         provider: GOOGLE_ANTIGRAVITY_PROVIDER,
         nodeId,
         computerName,
         now: NOW + 1,
         change: { kind: "told", ...told },
       });
-      return agySignInAccountOf(store, nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
+      return machineSignInAccountOf(store, nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
     }),
   };
   const readiness = {
@@ -105,7 +105,7 @@ describe("harness_setup for Antigravity CLI", () => {
   it("keeps a told email on the account, marked as told and never checked", async () => {
     const { store, run } = setup(row("antigravity", "studio"), "turn-ok");
     const report = await run({ email: "sam@example.com" });
-    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       email: "sam@example.com",
       metadata: { emailTold: "1" },
     });
@@ -115,7 +115,7 @@ describe("harness_setup for Antigravity CLI", () => {
   it("keeps a told status, creating the account: needs-verifying is the operator's step", async () => {
     const { store, run } = setup(row("antigravity", "studio"));
     const report = await run({ status: "needs-verifying", email: "sam@example.com" });
-    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       status: "needs-verifying",
       email: "sam@example.com",
     });
@@ -133,7 +133,7 @@ describe("harness_setup for Antigravity CLI", () => {
   it("refuses an email that is not an address, and keeps the rest", async () => {
     const { store, run } = setup(row("antigravity", "studio"), "turn-ok");
     const report = await run({ email: "not an email" });
-    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.email).toBeUndefined();
+    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.email).toBeUndefined();
     expect(report.ownSignIn?.emailRefused).toBe(true);
   });
 

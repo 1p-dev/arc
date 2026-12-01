@@ -1,4 +1,4 @@
-import type { PluginDiagnostic, ProviderAuthMethod, ProviderPlugin } from "./types.js";
+import type { PluginDiagnostic, ProviderAuthMethod, ProviderConnectionAttachment, ProviderPlugin } from "./types.js";
 
 function pushProviderDiagnostic(params: {
   level: PluginDiagnostic["level"];
@@ -298,5 +298,55 @@ export function normalizeRegisteredProvider(params: {
     ...(catalog ? { catalog } : {}),
     ...(!catalog && discovery ? { discovery } : {}),
     ...(wizard ? { wizard } : {}),
+  };
+}
+
+export function normalizeRegisteredProviderAttachment(params: {
+  pluginId: string;
+  source: string;
+  attachment: ProviderConnectionAttachment;
+  pushDiagnostic: (diag: PluginDiagnostic) => void;
+}): ProviderConnectionAttachment | null {
+  const providerId = normalizeText(params.attachment.providerId);
+  if (!providerId) {
+    pushProviderDiagnostic({
+      level: "error",
+      pluginId: params.pluginId,
+      source: params.source,
+      message: "provider attachment registration missing providerId",
+      pushDiagnostic: params.pushDiagnostic,
+    });
+    return null;
+  }
+
+  const auth = params.attachment.auth
+    ? normalizeProviderAuthMethods({
+        providerId,
+        pluginId: params.pluginId,
+        source: params.source,
+        auth: params.attachment.auth,
+        pushDiagnostic: params.pushDiagnostic,
+      })
+    : undefined;
+  const envVars = normalizeTextList(params.attachment.envVars);
+  const deprecatedProfileIds = normalizeTextList(params.attachment.deprecatedProfileIds);
+  const familyHarnesses = normalizeTextList(
+    params.attachment.familyHarnesses ? [...params.attachment.familyHarnesses] : undefined,
+  );
+  const {
+    providerId: _ignoredProviderId,
+    auth: _ignoredAuth,
+    envVars: _ignoredEnvVars,
+    deprecatedProfileIds: _ignoredDeprecated,
+    familyHarnesses: _ignoredFamilyHarnesses,
+    ...rest
+  } = params.attachment;
+  return {
+    ...rest,
+    providerId,
+    ...(auth && auth.length > 0 ? { auth } : {}),
+    ...(envVars ? { envVars } : {}),
+    ...(deprecatedProfileIds ? { deprecatedProfileIds } : {}),
+    ...(familyHarnesses ? { familyHarnesses } : {}),
   };
 }

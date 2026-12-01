@@ -26,7 +26,45 @@ export type ProviderCredentialDestination = {
    * for something else (git, the GitHub CLI, an MCP server). Its known entry says so (`attributedKeysOnly`).
    */
   attributedOnly?: boolean;
+  /** The known provider's own default endpoint, which a connection naming none (`ownEndpoint`) calls. */
+  ownBaseUrl?: string;
+  /**
+   * Where `itemId` goes today as the key of `provider`'s accounts: the endpoints of that provider's stored connection,
+   * or of its known entry when the connection stores none. Empty when the item is the key of none of its accounts.
+   */
+  itemEndpointsVia?: (provider: string, itemId: string) => readonly string[];
+  /** The link a confirm step answered for (`KeyLinkConfirmFacts`): it goes ahead only when it names the same item and host. */
+  confirmedLink?: ConfirmedKeyLink;
 };
+
+/** What a confirmed link names: the Vault item and the host (a URL origin) the connection sends it to. */
+export type ConfirmedKeyLink = { itemId: string; host: string };
+
+/**
+ * A link that goes ahead only after a confirm (Frank's "don't lock agents down; confirm instead"), and what the confirm
+ * names. `other-provider`: a key stored for another provider, to the host that provider already sends it to.
+ * `own-import`: a key the asking agent put in the Vault itself, to a custom endpoint.
+ */
+export type KeyLinkConfirmFacts = {
+  reason: "other-provider" | "own-import";
+  itemId: string;
+  itemTitle: string;
+  itemVersion: number;
+  /** The provider the item was stored for (`other-provider`). */
+  originalProvider?: string;
+  /** The agent that put the item in the Vault (`own-import`), and whether it was made by the Vault's generate. */
+  createdBy?: string;
+  generated?: boolean;
+  /** The provider being connected. */
+  provider: string;
+  /** The URL origin (scheme, host and port) the connection sends the key to. */
+  host: string;
+  /** That origin with the endpoint's path: where on the host the key goes. */
+  endpoint: string;
+};
+
+/** The tag a phone line's own secrets carry (`voice/telephony/secrets.ts`). */
+const PHONE_LINE_TAG = "phone-line";
 
 /** How long after capture an item counts as typed for the connection being made now. */
 export const FRESH_CAPTURE_WINDOW_MS = 30 * 60_000;
@@ -135,4 +173,184 @@ export function providerCredentialDestinationProblem(params: {
     return undefined;
   }
   return "credentialRef is a key already in the Vault, and a custom endpoint takes only a key entered for it: enter the key for this endpoint (the Accounts page, or a secret field)";
+}
+
+/** The URL origin (scheme, host and port) of an http(s) endpoint, or undefined for anything else. */
+export function endpointOrigin(url: string | undefined): string | undefined {
+  if (!url?.trim()) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return undefined;
+    }
+    if (parsed.username || parsed.password) {
+      return undefined;
+    }
+    return parsed.origin.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * An endpoint as the link rule compares it: its origin and its path segments, dot segments resolved by the URL parser
+ * and trailing slashes dropped. Undefined for anything `endpointOrigin` refuses, and for an endpoint with a query or a
+ * fragment, which no base address carries.
+ */
+export function endpointScope(
+  url: string | undefined,
+): { origin: string; segments: string[]; endpoint: string } | undefined {
+  const origin = endpointOrigin(url);
+  if (!origin || !url) {
+    return undefined;
+  }
+  const parsed = new URL(url.trim());
+  if (parsed.search || parsed.hash || url.includes("?") || url.includes("#")) {
+    return undefined;
+  }
+  const path = parsed.pathname.replace(/\/+$/u, "");
+  const segments = path ? path.split("/").slice(1) : [];
+  // A segment that a server could decode into a separator or a dot segment (`..%2F..%2Facct`, `%5C`) hides a path
+  // the prefix rule cannot see.
+  if (segments.some(hidesPath)) {
+    return undefined;
+  }
+  return { origin, segments, endpoint: `${origin}${path}` };
+}
+
+/** Whether a path segment decodes to a separator or a dot segment, or does not decode at all. */
+function hidesPath(segment: string): boolean {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    return true;
+  }
+  return decoded.includes("/") || decoded.includes("\\") || decoded === "." || decoded === "..";
+}
+
+/** One path is the other's start, on whole segments: `/` and `/v1` share a service, `/v1/a` and `/v1/b` do not. */
+function sameServicePath(a: readonly string[], b: readonly string[]): boolean {
+  const shorter = a.length <= b.length ? a : b;
+  const longer = shorter === a ? b : a;
+  return shorter.every((segment, index) => segment === longer[index]);
+}
+
+/** The endpoint the connection will call: the one named, or the known provider's own default. */
+function destinationEndpoint(destination: ProviderCredentialDestination): string | undefined {
+  if (destination.baseUrl?.trim()) {
+    return destination.baseUrl;
+  }
+  return destination.ownEndpoint ? destination.ownBaseUrl : undefined;
+}
+
+/**
+ * A key whose provenance names another provider (`originalProvider`), checked before the link. It may go only to an
+ * endpoint where it already goes: the destination must be on an origin its original provider sends it to today, as the
+ * key of one of that provider's accounts (`itemEndpointsVia`), with one path the other's start on whole segments. So the
+ * same service under a new connection (1p-provider's key at `/` to player-one-provider at `/v1`, both on
+ * providers.1p.dev) links after a confirm, while another host, or another tenant's path on a host that splits tenants
+ * by path (`/v1/<account>/...`), never takes it: an agent still cannot point an existing key at a destination of its
+ * choosing. Names alone decide nothing. `facts` is what the confirm names; `problem` is a refusal.
+ */
+export function otherProviderKeyLink(params: {
+  provider: string;
+  originalProvider: string;
+  item: VaultStoredItem;
+  destination: ProviderCredentialDestination;
+}): { facts: KeyLinkConfirmFacts } | { problem: string } {
+  const { provider, originalProvider, item, destination } = params;
+  const refused = `credentialRef provenance belongs to a different provider (${originalProvider})`;
+  if (destination.attributedOnly) {
+    return {
+      problem: `${refused}, and ${provider} takes only a key entered for it. Enter it for ${provider} (its card on Accounts, or a secret field asked for it)`,
+    };
+  }
+  const endpoint = destinationEndpoint(destination);
+  const target = endpointScope(endpoint);
+  if (!endpoint || !target) {
+    return { problem: `${refused}, and this connection names no endpoint it could be checked against` };
+  }
+  const host = target.origin;
+  if (destination.knownProvider && !destination.official.map(trimSlash).includes(trimSlash(endpoint))) {
+    return {
+      problem: `${refused}, and ${provider} is a known provider whose connections call only its own endpoints`,
+    };
+  }
+  const usedAt = (destination.itemEndpointsVia?.(originalProvider, item.id) ?? [])
+    .map(endpointScope)
+    .filter((scope): scope is NonNullable<typeof scope> => scope !== undefined);
+  if (!usedAt.some((used) => used.origin === host && sameServicePath(used.segments, target.segments))) {
+    const where =
+      usedAt.length > 0
+        ? `${originalProvider} sends it to ${[...new Set(usedAt.map((used) => used.endpoint))].join(", ")}`
+        : `it is the key of no ${originalProvider} account`;
+    return {
+      problem: `${refused}: it may go only to an endpoint it already goes to, and ${where}, not ${target.endpoint}. A key goes to a new endpoint only when it is entered for it (the Accounts page, or a secret field)`,
+    };
+  }
+  return {
+    facts: {
+      reason: "other-provider",
+      itemId: item.id,
+      itemTitle: item.metadata.title,
+      itemVersion: item.currentVersion,
+      originalProvider,
+      provider,
+      host,
+      endpoint: target.endpoint,
+    },
+  };
+}
+
+/**
+ * A key the asking agent put in the Vault itself (its own `agent-import`, which is also how the Vault's generate saves a
+ * value), to a custom endpoint, after a confirm; undefined when the item is not one. That agent can already send the
+ * value anywhere with `vault:{id}` in a command, so the destination rule protects nothing there. Another agent's
+ * import, an environment import and anything the operator typed keep the rule.
+ */
+export function ownImportKeyLink(params: {
+  provider: string;
+  item: VaultStoredItem;
+  destination: ProviderCredentialDestination;
+}): { facts: KeyLinkConfirmFacts } | undefined {
+  const { provider, item, destination } = params;
+  const provenance = item.metadata.provenance;
+  const requestedBy = destination.requestedBy?.trim();
+  const target = endpointScope(destination.baseUrl);
+  if (
+    !requestedBy ||
+    !target ||
+    destination.knownProvider ||
+    destination.attributedOnly ||
+    provenance?.sourceType !== "agent-import" ||
+    provenance.provider?.trim() ||
+    item.creator.principalType !== "agent" ||
+    item.creator.principalId !== requestedBy ||
+    // A phone line's secret is minted for the line, not a value the agent made to use elsewhere.
+    item.metadata.tags.includes(PHONE_LINE_TAG)
+  ) {
+    return undefined;
+  }
+  return {
+    facts: {
+      reason: "own-import",
+      itemId: item.id,
+      itemTitle: item.metadata.title,
+      itemVersion: item.currentVersion,
+      createdBy: requestedBy,
+      generated: item.metadata.tags.includes("agent-generated"),
+      provider,
+      host: target.origin,
+      endpoint: target.endpoint,
+    },
+  };
+}
+
+/** Whether the confirm the destination carries answers for exactly this link. */
+export function linkConfirmed(facts: KeyLinkConfirmFacts, destination: ProviderCredentialDestination): boolean {
+  const confirmed = destination.confirmedLink;
+  return confirmed !== undefined && confirmed.itemId === facts.itemId && confirmed.host === facts.host;
 }

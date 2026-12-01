@@ -10,6 +10,7 @@ import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { useGateway } from "@/gateway/hooks";
 import { useOperatorRequests, type OperatorRequest } from "@/gateway/jobsApi";
+import { isUrgentNotificationLevel } from "@/lib/notification-level";
 import { QuestionContext, QuestionTitle } from "@/components/operator/QuestionText";
 import { questionPlain } from "@/lib/question-text";
 import { operatorAnswerSource } from "@/lib/operator-answer";
@@ -102,7 +103,7 @@ type ChannelSpec = {
 // `api.runtime.channel.<id>.sendMessage<Channel>(to, text, opts?)` and add
 // both here and to CHANNEL_SEND_FN in plugin/index.ts.
 const CHANNEL_CATALOGUE: ChannelSpec[] = [
-  { id: "in-app",    label: "In-app bell", blurb: "Always on. Notifications appear in the bell icon and on this page.",      fields: [] },
+  { id: "in-app",    label: "In-app bell", blurb: "The inbox always records every item on this page; the active mode picks when the browser bell alerts.", fields: [] },
   { id: "telegram",  label: "Telegram",    blurb: "DM the operator on Telegram. Needs their chat id.",                        fields: [{ key: "chat_id", label: "Chat ID",        placeholder: "e.g. 123456789 (ask @userinfobot on Telegram)" }, { key: "account", label: "Bot account",      placeholder: "optional — which bot to send from", optional: true }] },
   { id: "slack",     label: "Slack",       blurb: "DM via a configured Slack workspace.",                                     fields: [{ key: "user_id", label: "Slack user ID",  placeholder: "e.g. U01ABC" },                                 { key: "account", label: "Workspace",       placeholder: "optional — which Slack account", optional: true }] },
   { id: "whatsapp",  label: "WhatsApp",    blurb: "DM over WhatsApp. Run the whatsapp-connect skill first.",                  fields: [{ key: "jid",     label: "JID",             placeholder: "e.g. 447700900456@c.us" },                       { key: "account", label: "Account",         placeholder: "optional", optional: true }] },
@@ -117,12 +118,12 @@ const CATALOGUE_BY_ID: Record<string, ChannelSpec> = Object.fromEntries(CHANNEL_
 // Urgency tiers -- plain-language labels, backed by the config tier keys.
 // ---------------------------------------------------------------------------
 
-type Tier = { key: "critical" | "normal" | "fyi"; label: string; blurb: string };
+type Tier = { key: "urgent" | "normal" | "low"; legacyKey?: "critical" | "fyi"; label: string; blurb: string };
 
 const TIERS: Tier[] = [
-  { key: "critical", label: "Urgent",   blurb: "Wake me up. Use every channel I have toggled on here." },
-  { key: "normal",   label: "Normal",   blurb: "Work-hours visibility. Most asks land here." },
-  { key: "fyi",      label: "Quiet",    blurb: "Low priority. Usually just the in-app bell." },
+  { key: "urgent", legacyKey: "critical", label: "Urgent", blurb: "Wake me up. Use every channel I have toggled on here." },
+  { key: "normal",                        label: "Normal", blurb: "Work-hours visibility. Most asks land here." },
+  { key: "low",    legacyKey: "fyi",      label: "Low",    blurb: "Low priority. Usually just the in-app bell." },
 ];
 
 // ---------------------------------------------------------------------------
@@ -134,7 +135,38 @@ type ChannelTarget = Record<string, string>;
  * normalised from the runtime.
  */
 type ChannelTargets = Record<string, ChannelTarget[]>;
-type Routing = Partial<Record<"default" | Tier["key"], string[]>>;
+type Routing = Partial<Record<"default" | Tier["key"] | NonNullable<Tier["legacyKey"]>, string[]>>;
+type UnverifiedOperatorChannel = {
+  id?: string;
+  channel: string;
+  address: string;
+  account?: string | null;
+  label?: string | null;
+  verified?: boolean;
+  verifiedBy?: string | null;
+  carriesRouting?: boolean;
+};
+
+function readTierChannels(routing: Routing, tier: Tier): string[] {
+  const canonical = routing[tier.key];
+  if (canonical !== undefined) return canonical;
+  if (tier.legacyKey && routing[tier.legacyKey] !== undefined) return routing[tier.legacyKey] ?? [];
+  return [];
+}
+
+function stripChannelFromRouting(routing: Routing, channelId: string): Routing {
+  const next: Routing = {};
+  for (const tier of TIERS) {
+    const existing = routing[tier.key] ?? (tier.legacyKey ? routing[tier.legacyKey] : undefined);
+    if (Array.isArray(existing)) {
+      next[tier.key] = existing.filter((c) => c !== channelId);
+    }
+  }
+  if (Array.isArray(routing.default)) {
+    next.default = routing.default.filter((c) => c !== channelId);
+  }
+  return next;
+}
 
 const ALERTS_ASSIST_DEF = defineAssist({
   id: "manage-alerts",
@@ -169,6 +201,7 @@ export default function Alerts() {
   const gw = useGateway();
   const [channels, setChannels] = useState<ChannelTargets>({});
   const [routing, setRouting] = useState<Routing>({});
+  const [unverifiedChannels, setUnverifiedChannels] = useState<UnverifiedOperatorChannel[]>([]);
   const [loading, setLoading] = useState(true);
 
   // UI state
@@ -190,9 +223,14 @@ export default function Alerts() {
   const refreshConfig = useCallback(async () => {
     const res = await gw.request("operator.getConfig");
     if (res.ok && res.payload) {
-      const payload = res.payload as { channels?: ChannelTargets; routing?: Routing };
+      const payload = res.payload as {
+        channels?: ChannelTargets;
+        routing?: Routing;
+        unverifiedChannels?: UnverifiedOperatorChannel[];
+      };
       setChannels(payload.channels ?? {});
       setRouting(payload.routing ?? {});
+      setUnverifiedChannels(Array.isArray(payload.unverifiedChannels) ? payload.unverifiedChannels : []);
     }
     setLoading(false);
   }, [gw]);
@@ -210,9 +248,18 @@ export default function Alerts() {
     setSaveError(null);
     const res = await gw.request("operator.setConfig", patch);
     if (res.ok && res.payload) {
-      const payload = res.payload as { channels?: ChannelTargets; routing?: Routing };
+      const payload = res.payload as {
+        channels?: ChannelTargets;
+        routing?: Routing;
+        unverifiedChannels?: UnverifiedOperatorChannel[];
+      };
       setChannels(payload.channels ?? {});
       setRouting(payload.routing ?? {});
+      if (Array.isArray(payload.unverifiedChannels)) {
+        setUnverifiedChannels(payload.unverifiedChannels);
+      } else if ("unverifiedChannels" in payload) {
+        setUnverifiedChannels([]);
+      }
       return true;
     }
     const errPayload = (res.payload ?? {}) as { error?: string; message?: string };
@@ -270,10 +317,7 @@ export default function Alerts() {
     if (next.length === 0) {
       // Channel now has no targets -- disable it fully and strip from routing.
       await saveConfig({ channels: { [channelId]: null } as Record<string, null> });
-      const nextRouting: Routing = {};
-      for (const [k, v] of Object.entries(routing)) {
-        if (Array.isArray(v)) nextRouting[k as keyof Routing] = v.filter((c) => c !== channelId);
-      }
+      const nextRouting = stripChannelFromRouting(routing, channelId);
       if (Object.keys(nextRouting).length > 0) await saveConfig({ routing: nextRouting });
     } else {
       await saveConfig({ channels: { [channelId]: next } });
@@ -283,18 +327,15 @@ export default function Alerts() {
   const disableChannel = useCallback(async (id: string) => {
     if (id === "in-app") return;
     await saveConfig({ channels: { [id]: null } as Record<string, null> });
-    const nextRouting: Routing = {};
-    for (const [k, v] of Object.entries(routing)) {
-      if (Array.isArray(v)) nextRouting[k as keyof Routing] = v.filter((c) => c !== id);
-    }
+    const nextRouting = stripChannelFromRouting(routing, id);
     if (Object.keys(nextRouting).length > 0) await saveConfig({ routing: nextRouting });
   }, [routing, saveConfig]);
 
-  const toggleTier = useCallback(async (tier: Tier["key"], channelId: string) => {
-    const current = new Set(routing[tier] ?? []);
+  const toggleTier = useCallback(async (tier: Tier, channelId: string) => {
+    const current = new Set(readTierChannels(routing, tier));
     if (current.has(channelId)) current.delete(channelId);
     else current.add(channelId);
-    await saveConfig({ routing: { [tier]: Array.from(current) } });
+    await saveConfig({ routing: { [tier.key]: Array.from(current) } });
   }, [routing, saveConfig]);
 
   /**
@@ -411,6 +452,26 @@ export default function Alerts() {
         </Notice>
       )}
 
+      {unverifiedChannels.length > 0 && (
+        <Notice tone="warning" accent>
+          <NoticeTitle>Not verified: alerts to you don&rsquo;t go here until you verify it.</NoticeTitle>
+          <NoticeText>
+            These channel rows on your contact card are not verified as yours yet, so alerts and flows to you will skip them until verified:
+          </NoticeText>
+          <ul className="mt-2 space-y-1 text-xs text-foreground">
+            {unverifiedChannels.map((row) => {
+              const label = CATALOGUE_BY_ID[row.channel]?.label ?? row.channel;
+              return (
+                <li key={row.id ?? `${row.channel}:${row.address}`}>
+                  <span className="font-semibold">{label}</span>: <span className="font-mono">{row.address}</span>
+                  {row.label ? <span className="text-muted-foreground"> ({row.label})</span> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </Notice>
+      )}
+
       {/* Waiting for you -- only renders when non-empty */}
       {pendingRequests.length > 0 && (
         <Notice tone="warning" accent>
@@ -440,11 +501,11 @@ export default function Alerts() {
           {activeTab === "routing" && (
             <section className="!mt-6">
               <p className="text-sm text-muted-foreground mb-6 max-w-2xl">
-                Pick which channels get which kinds of notification. The in-app bell is always included as a backup.
+                Pick which channels get which kinds of notification in Current mode. The inbox always records every item; whether the browser bell alerts depends on your active mode.
               </p>
               <div className="space-y-3">
                 {TIERS.map((tier) => {
-                  const selected = new Set(routing[tier.key] ?? []);
+                  const selected = new Set(readTierChannels(routing, tier));
                   return (
                     <div key={tier.key} className="rounded-lg bg-card shadow-surface p-5">
                       <div className="mb-4">
@@ -459,14 +520,14 @@ export default function Alerts() {
                           return (
                             <button
                               key={id}
-                              onClick={() => { if (!forced) void toggleTier(tier.key, id); }}
+                              onClick={() => { if (!forced) void toggleTier(tier, id); }}
                               disabled={forced}
                               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                                 active
                                   ? "bg-[color-mix(in_srgb,hsl(var(--brand-icon))_12%,hsl(var(--card)))] text-brand-icon"
                                   : "bg-card shadow-surface text-muted-foreground hover:bg-accent"
                               } ${forced ? "cursor-default" : "cursor-pointer"}`}
-                              title={forced ? "In-app is always included" : active ? "Click to remove" : "Click to add"}
+                              title={forced ? "Included in Current mode" : active ? "Click to remove" : "Click to add"}
                             >
                               {active && <Check className="w-3 h-3" />}
                               {spec?.label ?? id}
@@ -492,7 +553,7 @@ export default function Alerts() {
           {activeTab === "channels" && (
             <section className="!mt-6">
               <p className="text-sm text-muted-foreground mb-6 max-w-2xl">
-                Toggle on every place you want to receive messages. Each channel can have several contacts (e.g. two Telegram chats, or work &amp; personal email). The in-app bell is always on.
+                Toggle on every place you want to receive messages. Each channel can have several contacts (e.g. two Telegram chats, or work &amp; personal email). The inbox always records every item.
               </p>
               <div className="grid gap-4">
               {CHANNEL_CATALOGUE.map((spec) => {
@@ -501,6 +562,7 @@ export default function Alerts() {
                 const targets = channels[spec.id] ?? [];
                 const isExpanded = expandedId === spec.id;
                 const perTarget = targetErrors[spec.id] ?? {};
+                const unverifiedForChannel = unverifiedChannels.filter((row) => row.channel === spec.id);
 
                 return (
                   <div
@@ -539,12 +601,18 @@ export default function Alerts() {
                             </span>
                           )}
                           {spec.id === "in-app" && (
-                            <span className="text-[11px] text-muted-foreground">always on</span>
+                            <span className="text-[11px] text-muted-foreground">inbox always records</span>
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5 leading-snug truncate">
                           {enabled && targets.length === 0 ? "" : spec.blurb}
                         </p>
+                        {unverifiedForChannel.length > 0 && (
+                          <p className="text-xs text-[hsl(var(--notice-icon))] mt-1 leading-snug">
+                            Not verified: alerts to you don&rsquo;t go here until you verify it (
+                            {unverifiedForChannel.map((row) => row.address).join(", ")}).
+                          </p>
+                        )}
                       </div>
                       <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                         {/* Messaging offers the same button on the same
@@ -727,7 +795,14 @@ export default function Alerts() {
                       {history.slice(0, 50).map((r) => (
                         <tr key={r.id} className="border-t border-border hover:bg-muted/30 transition-colors">
                           <td className="px-4 py-3 text-muted-foreground whitespace-nowrap text-xs">{new Date(r.createdAt).toLocaleString()}</td>
-                          <td className="px-4 py-3 text-foreground truncate max-w-[24rem] text-xs" title={questionPlain(r.question)}>{questionPlain(r.question)}</td>
+                          <td className="px-4 py-3 text-foreground max-w-[24rem] text-xs">
+                            <div className="truncate" title={questionPlain(r.question)}>{questionPlain(r.question)}</div>
+                            {isUrgentNotificationLevel(r.urgency) && r.reason?.trim() ? (
+                              <div data-testid="alert-history-reason" className="truncate text-[11px] font-medium text-destructive mt-0.5" title={r.reason.trim()}>
+                                Urgent: {r.reason.trim()}
+                              </div>
+                            ) : null}
+                          </td>
                           <td className="px-4 py-3">
                             <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               r.status === "answered" ? "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]" :
@@ -781,6 +856,11 @@ function PendingRow({
     <div className={cn(noticeClassName({}, false), "px-[14px] py-3")}>
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="min-w-0">
+          {isUrgentNotificationLevel(request.urgency) && request.reason?.trim() ? (
+            <p data-testid="alert-request-reason" className="text-xs font-medium text-destructive mb-1 break-words">
+              Urgent: {request.reason.trim()}
+            </p>
+          ) : null}
           <p className="text-sm text-foreground whitespace-pre-wrap break-words leading-relaxed">
             <QuestionTitle text={request.question} />
           </p>

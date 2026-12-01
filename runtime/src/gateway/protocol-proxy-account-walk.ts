@@ -6,6 +6,7 @@ import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
+import { isRouterDerivedProfile } from "../agents/providers/router-management-view.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
 import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
@@ -109,9 +110,14 @@ export function createAccountWalk(
   const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
   const store = params.store ?? ensureAuthProfileStore(agentDir);
   const keysOnly = params.apiKeyOnly === true;
-  // Accounts the wire cannot carry are never offered: they count as tried from the start.
+  // Accounts the wire cannot carry are never offered: they count as tried from the start. So are the accounts derived
+  // from the accounts behind a router (cliproxy:a1, full-integration S5): a proxy forwards the caller's body with its
+  // plain model id, which the router serves from its pool, so the call is the connection's own account's, never
+  // booked (usage, cooldowns) to one account behind the router that may not have served it.
   const tried = new Set<string>(
-    keysOnly ? Object.keys(store.profiles).filter((id) => store.profiles[id]?.type !== "api_key") : [],
+    Object.keys(store.profiles).filter(
+      (id) => (keysOnly && store.profiles[id]?.type !== "api_key") || isRouterDerivedProfile(store.profiles, id),
+    ),
   );
   let handedOut = 0;
   let probeSpent = false;

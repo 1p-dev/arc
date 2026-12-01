@@ -112,6 +112,8 @@ export type EmbeddedPiCompactResult = {
     firstKeptEntryId: string;
     tokensBefore: number;
     tokensAfter?: number;
+    /** True when compaction proved non-reductive (e.g. transcript grew past sanity baseline). */
+    nonReductive?: boolean;
     details?: unknown;
   };
 };

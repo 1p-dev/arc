@@ -93,6 +93,23 @@ export type JudgementApi = (typeof JUDGEMENT_APIS)[number];
 export const JUDGEMENT_API_MIN_RUNTIME = "4.0.25";
 
 /**
+ * The first release that resolves row-level `inheritsFrom` pointers (`<provider>/<modelId>`).
+ * Every row declaring `inheritsFrom` must carry `minRuntimeVersion` at or above this version
+ * so older runtimes (`<= 4.0.44`, including the v4.0.44 Beta hotfix) drop the row before
+ * validation rather than failing the catalogue.
+ */
+export const INHERITS_FROM_MIN_RUNTIME = "4.0.45";
+
+/**
+ * First runtime release that honours `manualOnly: true` on a catalogue row.
+ * An older runtime ignores unknown fields on lenient reads and would treat the
+ * row as automatic (entering Auto, role chains, need picks and implicit-default
+ * ranking). v4.0.44 is the Codex-only Beta hotfix (without main features), so
+ * `manualOnly` rows gate at 4.0.45+.
+ */
+export const MANUAL_ONLY_MIN_RUNTIME = "4.0.45";
+
+/**
  * Where a speed comes from (`speedSource.basis` on a provider, `speedBasis` on
  * a row that differs from its provider):
  *   - `measured`: a dated measurement of this endpoint (a third party's, which
@@ -748,6 +765,15 @@ export interface CuratedModel extends CuratedModelMeta {
    */
   recommended?: boolean;
   /**
+   * Opt-in manual selection only. Keeps truthful capability grades and explicit
+   * selection/pinning under all existing account, billing and operator controls,
+   * while excluding the row from every automatic selector (Auto candidates,
+   * capability role chains, need picks/fallbacks, media/image/judgement chains,
+   * and implicit-default provider ranking). Cannot be combined with `recommended`
+   * and requires `minRuntimeVersion >= MANUAL_ONLY_MIN_RUNTIME`.
+   */
+  manualOnly?: boolean;
+  /**
    * The oldest runtime release that understands this row. An older runtime
    * drops the row before validating the file, so a row that needs a new field
    * cannot make every older instance refuse the whole catalogue. A row that
@@ -756,6 +782,15 @@ export interface CuratedModel extends CuratedModelMeta {
    * satisfy every minimum.
    */
   minRuntimeVersion?: string;
+  /**
+   * Canonical maker row `<provider>/<modelId>` whose shared model facts
+   * (`family`, `contextWindow`, `maxTokens`, `input`, `reasoning`, `capabilities`,
+   * `effort`, request contract, `tokenizerFamily`, `releasedAt`, `knowledgeCutoff`,
+   * and borrowed `grades`) this row inherits without duplication. Gated by
+   * `minRuntimeVersion >= INHERITS_FROM_MIN_RUNTIME`; also populates the row's
+   * canonical reference for provider-ID-agnostic cache/effort/contract wrappers.
+   */
+  inheritsFrom?: string;
   /** Catalogue/display provider id (also the dispatch provider for registry rows). */
   provider: string;
   /** Dispatch adapter; absent = display/discovery-only (not registry-registerable). */
@@ -1429,18 +1464,31 @@ function versionCore(version: string): [number, number, number] | undefined {
 }
 
 /**
+ * The stamp a bare-metal host build carries: `<base>-dev.<YYYYMMDDHHMM>.<sha>`
+ * (`scripts/deploy/remote/build-on-host.sh`). Its base is a nearby release
+ * tag, not what the build holds: mai on main stamped 4.0.43-dev while its code
+ * served rows floored at 4.0.45 (T-3b8e6c1d4f27).
+ */
+const DEPLOY_DEV_STAMP = /-dev\.\d{12}\.[0-9a-f]{7,40}$/;
+
+/**
  * Whether a runtime at `running` understands a row that needs `minimum`.
  *
- * A development build (core version 0.0.0, which is every unstamped build and
- * every `0.0.0-dev.*` stamp) satisfies every minimum: it runs main, which is
- * never older than a published row. An unreadable running version is treated
- * the same way, since refusing rows on a version we cannot read would drop
- * models from a working instance.
+ * A development build satisfies every minimum: it runs main, which is never
+ * older than a published row, and main's floors name the next release, often
+ * not tagged yet. That is core version 0.0.0 (every unstamped build and every
+ * `0.0.0-dev.*` image stamp) and every deploy dev stamp, whatever its base. A
+ * release stamp (no `-dev.<UTC>.<sha>`) compares numerically. An unreadable
+ * running version is treated as a development build, since refusing rows on a
+ * version we cannot read would drop models from a working instance.
+ *
+ * The accepted cost: a host build of a lane commit off older main also passes
+ * every floor. Dev lanes are recent main plus a PR, so that is acceptable.
  */
 export function runtimeSatisfiesMinimum(running: string, minimum: string): boolean {
   const have = versionCore(running);
   const need = versionCore(minimum);
-  if (!have || (have[0] === 0 && have[1] === 0 && have[2] === 0)) {
+  if (!have || (have[0] === 0 && have[1] === 0 && have[2] === 0) || DEPLOY_DEV_STAMP.test(running.trim())) {
     return true;
   }
   if (!need) {
@@ -1550,7 +1598,9 @@ const ROW_FIELDS = [
   "harnessNames",
   "imageGeometry",
   "recommended",
+  "manualOnly",
   "minRuntimeVersion",
+  "inheritsFrom",
   "api",
   "reasoning",
   "input",
@@ -2050,13 +2100,28 @@ function checkBedrockReasoningLevels(value: Record<string, unknown>, label: stri
   }
 }
 
-function checkRow(value: unknown, at: string, errors: string[]): void {
+const INHERITS_FROM_REF = /^[a-z0-9][a-z0-9-]*\/[^\s]+$/;
+
+function checkRow(
+  value: unknown,
+  at: string,
+  errors: string[],
+  options: { allowPartialInherited?: boolean } = {},
+): void {
   if (!isObject(value)) {
     errors.push(`${at} is not an object`);
     return;
   }
   const label = typeof value.id === "string" ? `${at} (${value.id})` : at;
-  checkKeys(value, ROW_FIELDS, ROW_REQUIRED, label, errors);
+  const hasInheritsFrom = value.inheritsFrom !== undefined;
+  const partialInherited = options.allowPartialInherited === true && hasInheritsFrom;
+  checkKeys(
+    value,
+    ROW_FIELDS,
+    partialInherited ? (["id", "name", "inheritsFrom", "minRuntimeVersion"] as const) : ROW_REQUIRED,
+    label,
+    errors,
+  );
   if (!isNonEmptyString(value.id) || value.id !== value.id.trim()) {
     errors.push(`${label}.id must be a non-empty string without surrounding space`);
   }
@@ -2067,24 +2132,57 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
   if (value.recommended !== undefined) {
     checkBoolean(value.recommended, `${label}.recommended`, errors);
   }
+  if (value.manualOnly !== undefined) {
+    checkBoolean(value.manualOnly, `${label}.manualOnly`, errors);
+    if (value.manualOnly === true) {
+      if (value.recommended === true) {
+        errors.push(`${label} cannot be both recommended and manualOnly`);
+      }
+      if (
+        typeof value.minRuntimeVersion !== "string" ||
+        !runtimeSatisfiesMinimum(value.minRuntimeVersion, MANUAL_ONLY_MIN_RUNTIME)
+      ) {
+        errors.push(
+          `${label}.manualOnly needs minRuntimeVersion ${MANUAL_ONLY_MIN_RUNTIME} or later: an older runtime ignores unknown fields and would route the row automatically`,
+        );
+      }
+    }
+  }
   if (value.minRuntimeVersion !== undefined) {
     if (typeof value.minRuntimeVersion !== "string" || !RELEASE_VERSION.test(value.minRuntimeVersion)) {
       errors.push(`${label}.minRuntimeVersion must be a release version like 0.3.220`);
     }
   }
+  if (hasInheritsFrom) {
+    if (typeof value.inheritsFrom !== "string" || !INHERITS_FROM_REF.test(value.inheritsFrom)) {
+      errors.push(`${label}.inheritsFrom must be "<provider>/<modelId>" with no whitespace`);
+    }
+    if (
+      typeof value.minRuntimeVersion !== "string" ||
+      !runtimeSatisfiesMinimum(value.minRuntimeVersion, INHERITS_FROM_MIN_RUNTIME)
+    ) {
+      errors.push(
+        `${label}.inheritsFrom needs minRuntimeVersion ${INHERITS_FROM_MIN_RUNTIME} or later: an older runtime drops a row whose inheritsFrom pointer it does not know`,
+      );
+    }
+  }
   if (value.api !== undefined) {
     checkOneOf(value.api, CURATED_MODEL_APIS, `${label}.api`, errors);
-    if (value.cost === undefined) {
+    if (!partialInherited && value.cost === undefined) {
       errors.push(`${label} has an api but no cost (pi-ai reads cost.input unguarded)`);
     }
   }
-  checkBoolean(value.reasoning, `${label}.reasoning`, errors);
-  if (!Array.isArray(value.input) || value.input.length === 0) {
-    errors.push(`${label}.input must be a non-empty array`);
-  } else {
-    value.input.forEach((kind, i) => checkOneOf(kind, INPUT_KINDS, `${label}.input[${i}]`, errors));
-    if (new Set(value.input).size !== value.input.length) {
-      errors.push(`${label}.input repeats a kind`);
+  if (!partialInherited || value.reasoning !== undefined) {
+    checkBoolean(value.reasoning, `${label}.reasoning`, errors);
+  }
+  if (!partialInherited || value.input !== undefined) {
+    if (!Array.isArray(value.input) || value.input.length === 0) {
+      errors.push(`${label}.input must be a non-empty array`);
+    } else {
+      value.input.forEach((kind, i) => checkOneOf(kind, INPUT_KINDS, `${label}.input[${i}]`, errors));
+      if (new Set(value.input).size !== value.input.length) {
+        errors.push(`${label}.input repeats a kind`);
+      }
     }
   }
   for (const field of ["contextWindow", "maxTokens"] as const) {
@@ -2105,21 +2203,25 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
       }
     }
   }
-  if (!isNonEmptyString(value.tokenizerFamily)) {
+  if ((!partialInherited || value.tokenizerFamily !== undefined) && !isNonEmptyString(value.tokenizerFamily)) {
     errors.push(`${label}.tokenizerFamily must be a non-empty string`);
   }
-  if (!isObject(value.capabilities)) {
-    errors.push(`${label}.capabilities must be an object`);
-  } else {
-    checkKeys(value.capabilities, MODEL_ROLES, ["agentic"], `${label}.capabilities`, errors);
-    for (const [role, grade] of Object.entries(value.capabilities)) {
-      checkOneOf(grade, CAPABILITY_GRADES, `${label}.capabilities.${role}`, errors);
+  if (!partialInherited || value.capabilities !== undefined) {
+    if (!isObject(value.capabilities)) {
+      errors.push(`${label}.capabilities must be an object`);
+    } else {
+      checkKeys(value.capabilities, MODEL_ROLES, ["agentic"], `${label}.capabilities`, errors);
+      for (const [role, grade] of Object.entries(value.capabilities)) {
+        checkOneOf(grade, CAPABILITY_GRADES, `${label}.capabilities.${role}`, errors);
+      }
     }
   }
   checkImageGeometry(value, label, errors);
   checkJudgementFallbackRank(value, label, errors);
   checkJudgementLimits(value, label, errors);
-  checkEffort(value.effort, `${label}.effort`, errors);
+  if (!partialInherited || value.effort !== undefined) {
+    checkEffort(value.effort, `${label}.effort`, errors);
+  }
   if (value.fast !== undefined) {
     const fast = value.fast;
     if (!isObject(fast)) {
@@ -2401,6 +2503,11 @@ export function checkSourceProviderFile(
         );
       }
       if (!options.requireGrades) {
+        return;
+      }
+      if (row.inheritsFrom !== undefined) {
+        // Inherited rows borrow grades and family from their target maker row
+        // during cross-file inheritance resolution; check them after resolving.
         return;
       }
       if (chats && row.grades === undefined) {
@@ -2921,15 +3028,28 @@ function checkProviderRules(
     errors.push(`${at} has ${recommended.length} recommended rows`);
   }
   for (const row of chatRows) {
-    if (row.contextWindow === undefined) {
+    if (row.contextWindow === undefined && row.inheritsFrom === undefined) {
       errors.push(`${at}/${row.id} is a chat model with no contextWindow`);
     }
   }
   for (const row of recommended) {
     if (row.minRuntimeVersion !== undefined) {
-      errors.push(
-        `${at}/${row.id} is recommended, so it cannot carry minRuntimeVersion (an older runtime would drop it)`,
-      );
+      // A provider whose EVERY chat row is gated at or above the recommended
+      // row's minRuntimeVersion (such as a brand-new `inheritsFrom`-only file
+      // like `player-one-provider.jsonc`) drops cleanly to zero chat rows on
+      // older runtimes instead of leaving chat rows without a recommended row.
+      const allChatRowsGatedAtOrAbove =
+        chatRows.length > 0 &&
+        chatRows.every(
+          (candidate) =>
+            candidate.minRuntimeVersion !== undefined &&
+            runtimeSatisfiesMinimum(candidate.minRuntimeVersion, row.minRuntimeVersion!),
+        );
+      if (!allChatRowsGatedAtOrAbove) {
+        errors.push(
+          `${at}/${row.id} is recommended, so it cannot carry minRuntimeVersion (an older runtime would drop it)`,
+        );
+      }
     }
   }
   checkSuccessorRules(at, file, errors);
@@ -3110,9 +3230,161 @@ export function checkCatalogueRules(files: CatalogueRulesInput): string[] {
   return errors;
 }
 
+const INHERITABLE_ROW_FIELDS = [
+  "family",
+  "manualOnly",
+  "api",
+  "reasoning",
+  "input",
+  "contextWindow",
+  "maxTokens",
+  "cost",
+  "tokenizerFamily",
+  "capabilities",
+  "effort",
+  "fast",
+  "compat",
+  "params",
+  "systemRoleMessages",
+  "forcedToolChoice",
+  "thinkingOff",
+  "refusedParams",
+  "refusedToolTypes",
+  "thinkingBinding",
+  "releasedAt",
+  "knowledgeCutoff",
+  "docs",
+  "imageGeometry",
+  "judgementLimits",
+] as const;
+
+function cloneInheritedValue<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => cloneInheritedValue(item)) as unknown as T;
+  }
+  if (isObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      out[key] = cloneInheritedValue(entry);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function mergeInheritedRow(
+  target: CatalogueRow,
+  child: CatalogueRow,
+  options: { inheritJudgement: boolean },
+): CatalogueRow {
+  const merged: Record<string, unknown> = {};
+  for (const field of INHERITABLE_ROW_FIELDS) {
+    if (!options.inheritJudgement && field === "judgementLimits") {
+      continue;
+    }
+    const inherited = (target as unknown as Record<string, unknown>)[field];
+    if (inherited !== undefined) {
+      merged[field] = cloneInheritedValue(inherited);
+    }
+  }
+  if (!options.inheritJudgement && child.capabilities === undefined && isObject(merged.capabilities)) {
+    // A chat router without its own `judgementApi` cannot serve decision calls
+    // just because a maker row (such as `openai/gpt-6-luna`) also judges.
+    delete merged.capabilities.judgement;
+  }
+  if (child.grades === undefined && target.grades !== undefined) {
+    const clonedGrades = cloneInheritedValue(target.grades) as unknown as Record<string, unknown>;
+    clonedGrades.speedBasis = "borrowed";
+    merged.grades = clonedGrades;
+  }
+  for (const [key, value] of Object.entries(child)) {
+    if (value !== undefined) {
+      merged[key] = cloneInheritedValue(value);
+    }
+  }
+  if (isObject(merged.grades) && isCompleteCost(merged.cost)) {
+    merged.grades = { ...merged.grades, cost: costGrade(merged.cost) };
+  }
+  return merged as unknown as CatalogueRow;
+}
+
+/**
+ * Resolves cross-provider `inheritsFrom` pointers (`<provider>/<modelId>`) across
+ * validated provider files. Rejects dangling targets, self-references, and chained
+ * inheritance (target rows that themselves use `inheritsFrom`), then strictly
+ * re-validates every resolved row with `checkRow`.
+ */
+export function resolveCatalogueInheritance(files: readonly ProviderFile[]): FormatResult<ProviderFile[]> {
+  const currentByRef = new Map<string, { provider: string; row: CatalogueRow }>();
+  for (const file of files) {
+    for (const row of file.models) {
+      currentByRef.set(`${file.provider}/${row.id}`, { provider: file.provider, row });
+    }
+  }
+
+  const errors: string[] = [];
+  const resolveList = (
+    provider: string,
+    field: "models" | "disabled",
+    rows: readonly CatalogueRow[],
+    inheritJudgement: boolean,
+  ): CatalogueRow[] =>
+    rows.map((row, index) => {
+      if (row.inheritsFrom === undefined) {
+        return row;
+      }
+      const at = `${provider}.${field}[${index}] (${row.id})`;
+      const ownRef = `${provider}/${row.id}`;
+      if (row.inheritsFrom === ownRef) {
+        errors.push(`${at}.inheritsFrom cannot reference itself (${ownRef})`);
+        return row;
+      }
+      const target = currentByRef.get(row.inheritsFrom);
+      if (!target) {
+        errors.push(
+          `${at}.inheritsFrom targets ${JSON.stringify(row.inheritsFrom)}, which is not a current row in the catalogue`,
+        );
+        return row;
+      }
+      if (target.row.inheritsFrom !== undefined) {
+        errors.push(
+          `${at}.inheritsFrom targets ${JSON.stringify(row.inheritsFrom)}, which also uses inheritsFrom (chained inheritance is not allowed)`,
+        );
+        return row;
+      }
+      if (target.row.minRuntimeVersion !== undefined) {
+        if (
+          row.minRuntimeVersion === undefined ||
+          !runtimeSatisfiesMinimum(row.minRuntimeVersion, target.row.minRuntimeVersion)
+        ) {
+          errors.push(
+            `${at}.minRuntimeVersion (${row.minRuntimeVersion ?? "none"}) must be at or above target ${JSON.stringify(row.inheritsFrom)} minRuntimeVersion (${target.row.minRuntimeVersion})`,
+          );
+          return row;
+        }
+      }
+      const resolved = mergeInheritedRow(target.row, row, { inheritJudgement });
+      checkRow(resolved, at, errors, { allowPartialInherited: false });
+      if (resolved.capabilities?.chat !== "unsupported" && resolved.contextWindow === undefined) {
+        errors.push(`${at} is a chat model with no contextWindow after resolving inheritsFrom`);
+      }
+      return resolved;
+    });
+
+  const resolvedFiles = files.map((file) => {
+    const inheritJudgement = file.judgementApi !== undefined;
+    return {
+      ...file,
+      models: resolveList(file.provider, "models", file.models, inheritJudgement),
+      disabled: resolveList(file.provider, "disabled", file.disabled, inheritJudgement),
+    };
+  });
+
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: resolvedFiles };
+}
+
 /**
  * Reads one provider file. Rows whose `minRuntimeVersion` is above
- * `runtimeVersion` are dropped FIRST, before the schema sees them, so an older
  * runtime keeps every row it understands. Omit `runtimeVersion` to validate
  * every row (the publish gate does). With `lenient`, what this runtime does not
  * know is set aside first (relaxProviderFile) and named in `ignored`.
@@ -3173,7 +3445,7 @@ export function readProviderFile(
       return [];
     }
     const kept = list.filter(keep);
-    kept.forEach((row, i) => checkRow(row, `${provider}.${field}[${i}]`, errors));
+    kept.forEach((row, i) => checkRow(row, `${provider}.${field}[${i}]`, errors, { allowPartialInherited: true }));
     return kept;
   };
   const models = rows("models");
@@ -3815,6 +4087,12 @@ function relaxRequestShape(row: Json, where: string, ignored: string[]): string 
  */
 function relaxRow(row: Json, where: string, ignored: string[]): string | undefined {
   dropUnknownFields(row, ROW_FIELDS, where, "", ignored);
+  if (
+    row.inheritsFrom !== undefined &&
+    !(typeof row.inheritsFrom === "string" && INHERITS_FROM_REF.test(row.inheritsFrom))
+  ) {
+    return `inheritsFrom ${JSON.stringify(row.inheritsFrom)} is not a canonical <provider>/<modelId> reference`;
+  }
   if (row.family !== undefined && !(typeof row.family === "string" && FAMILY_ID.test(row.family))) {
     delete row.family;
     ignored.push(`${where}: family dropped, because it is not a family id`);

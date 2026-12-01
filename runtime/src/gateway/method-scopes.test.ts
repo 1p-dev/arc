@@ -471,4 +471,17 @@ describe("operator diagnostics scope split", () => {
       expect(isGatewayMethodClassified(method)).toBe(true);
     }
   });
+
+  it("classifies contacts.channels.reorder explicitly as WRITE_SCOPE (N-05 M7)", () => {
+    expect(isGatewayMethodClassified("contacts.channels.reorder")).toBe(true);
+    expect(resolveRequiredOperatorScopeForMethod("contacts.channels.reorder")).toBe(WRITE_SCOPE);
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("contacts.channels.reorder")).toEqual(["operator.write"]);
+    expect(authorizeOperatorScopesForMethod("contacts.channels.reorder", ["operator.read"])).toEqual({
+      allowed: false,
+      missingScope: "operator.write",
+    });
+    expect(authorizeOperatorScopesForMethod("contacts.channels.reorder", ["operator.write"])).toEqual({
+      allowed: true,
+    });
+  });
 });

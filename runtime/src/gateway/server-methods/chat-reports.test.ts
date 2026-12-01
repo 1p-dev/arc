@@ -19,7 +19,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function seedReport(params: { sessionKey: string; operationId: string; createdAt: string }): void {
+function seedReport(params: { sessionKey: string; operationId: string; createdAt: string; report?: string }): void {
   getPlayerOneDb()
     .prepare(
       `INSERT INTO compaction_reports
@@ -38,7 +38,7 @@ function seedReport(params: { sessionKey: string; operationId: string; createdAt
       2,
       1000,
       2000,
-      `Report ${params.operationId}`,
+      params.report ?? `Report ${params.operationId}`,
       params.createdAt,
     );
 }
@@ -219,6 +219,30 @@ describe("chat.reports.list", () => {
       false,
       undefined,
       expect.objectContaining({ message: expect.stringContaining("operator UI or CLI") }),
+    );
+  });
+
+  it("redacts run_notice callback URLs in both single-session and cross-session WebSocket reports", () => {
+    const syntheticSlug = "rn_WsReportSynth0123456789"; // secret-scan-ok: synthetic fixture
+    const syntheticUrl = `https://arc.example.com/webhooks/${syntheticSlug}`;
+    const telephonyUrl = "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa";
+    seedReport({
+      sessionKey: "agent:main:reports-redact",
+      operationId: "op-redact",
+      createdAt: "2026-11-30T10:00:00.000Z",
+      report: `Waiting on ${syntheticUrl} with RUN_ON_NOTIFY_URL=${syntheticUrl} beside ${telephonyUrl}`,
+    });
+
+    const single = invoke({ sessionKey: "agent:main:reports-redact" });
+    const singlePayload = single.mock.calls[0]?.[1] as { reports: Array<{ report: string }> };
+    expect(singlePayload.reports[0]?.report).toBe(
+      `Waiting on https://arc.example.com/webhooks/*** with RUN_ON_NOTIFY_URL=*** beside ${telephonyUrl}`,
+    );
+
+    const cross = invoke({ limit: 10 }, operatorUiClient());
+    const crossPayload = cross.mock.calls[0]?.[1] as { reports: Array<{ report: string }> };
+    expect(crossPayload.reports[0]?.report).toBe(
+      `Waiting on https://arc.example.com/webhooks/*** with RUN_ON_NOTIFY_URL=*** beside ${telephonyUrl}`,
     );
   });
 });

@@ -10,6 +10,7 @@ import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { readTurnedOffModelsOfProvider } from "../../agents/routing/store.js";
 import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
 import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
+import { machineSignInHarnessOfProvider } from "../../canon/machine-sign-in.js";
 import { providerFromProfileId } from "../../canon/provider-account-subject.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -205,7 +206,8 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       // A sign-in held on a computer serves no kind: only its own harness's agents use it (canon `machine-sign-in.ts`).
       const credential = store().profiles[profileId]; // secret-scan-ok: a typed runtime value, not a literal
       if (credential?.type === "machine") {
-        const onlyHarness = ownSignInHarnessOfProvider(credential.provider);
+        const onlyHarness =
+          ownSignInHarnessOfProvider(credential.provider) ?? machineSignInHarnessOfProvider(credential.provider);
         respond(
           true,
           { ok: true, profileId, stepOpen: false, rows: [], ...(onlyHarness ? { onlyHarness } : {}) },

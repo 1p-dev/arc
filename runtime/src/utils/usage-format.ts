@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { modelKey, normalizeModelRef, normalizeProviderId } from "../agents/model-selection.js";
+import { getDiscoveredModelMetadata } from "../agents/providers/router-feature-carry.js";
 import type { NormalizedUsage } from "../agents/usage.js";
 import { CURATED } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -27,6 +28,7 @@ type ModelsJsonCostCache = {
   path: string;
   mtimeMs: number;
   entries: Map<string, ModelCostConfig>;
+  unknownKeys: Set<string>;
 };
 
 let modelsJsonCostCache: ModelsJsonCostCache | null = null;
@@ -108,6 +110,9 @@ function buildProviderCostIndex(
   for (const [providerKey, providerConfig] of Object.entries(providers)) {
     const normalizedProvider = normalizeProviderId(providerKey);
     for (const model of providerConfig?.models ?? []) {
+      if (model.costUnknown === true) {
+        continue;
+      }
       const normalized = normalizeModelRef(normalizedProvider, model.id);
       entries.set(modelKey(normalized.provider, normalized.model), model.cost);
     }
@@ -115,7 +120,24 @@ function buildProviderCostIndex(
   return entries;
 }
 
-function loadModelsJsonCostIndex(): Map<string, ModelCostConfig> {
+function buildProviderCostUnknownKeys(providers: Record<string, ModelProviderConfig> | undefined): Set<string> {
+  const unknown = new Set<string>();
+  if (!providers) {
+    return unknown;
+  }
+  for (const [providerKey, providerConfig] of Object.entries(providers)) {
+    const normalizedProvider = normalizeProviderId(providerKey);
+    for (const model of providerConfig?.models ?? []) {
+      if (model.costUnknown === true) {
+        const normalized = normalizeModelRef(normalizedProvider, model.id);
+        unknown.add(modelKey(normalized.provider, normalized.model));
+      }
+    }
+  }
+  return unknown;
+}
+
+function loadModelsJsonCostCache(): ModelsJsonCostCache {
   const modelsPath = path.join(resolvePlayerOneCodingAgentDir(), "models.json");
   try {
     const stat = fs.statSync(modelsPath);
@@ -124,28 +146,62 @@ function loadModelsJsonCostIndex(): Map<string, ModelCostConfig> {
       modelsJsonCostCache.path === modelsPath &&
       modelsJsonCostCache.mtimeMs === stat.mtimeMs
     ) {
-      return modelsJsonCostCache.entries;
+      return modelsJsonCostCache;
     }
 
     const parsed = JSON.parse(fs.readFileSync(modelsPath, "utf8")) as {
       providers?: Record<string, ModelProviderConfig>;
     };
     const entries = buildProviderCostIndex(parsed.providers);
+    const unknownKeys = buildProviderCostUnknownKeys(parsed.providers);
     modelsJsonCostCache = {
       path: modelsPath,
       mtimeMs: stat.mtimeMs,
       entries,
+      unknownKeys,
     };
-    return entries;
+    return modelsJsonCostCache;
   } catch {
-    const empty = new Map<string, ModelCostConfig>();
-    modelsJsonCostCache = {
+    const empty: ModelsJsonCostCache = {
       path: modelsPath,
       mtimeMs: -1,
-      entries: empty,
+      entries: new Map<string, ModelCostConfig>(),
+      unknownKeys: new Set<string>(),
     };
+    modelsJsonCostCache = empty;
     return empty;
   }
+}
+
+function loadModelsJsonCostIndex(): Map<string, ModelCostConfig> {
+  return loadModelsJsonCostCache().entries;
+}
+
+/**
+ * True when `(provider, model)` has explicitly unknown pricing (discovered or
+ * config row marked `costUnknown: true` with no curated price), so placeholder
+ * `{0,0,0,0}` costs written by pi-ai's unguarded `calculateCost` are treated as
+ * unknown rather than `$0.00`.
+ */
+export function isModelCostUnknown(params: { provider?: string; model?: string; config?: PlayerOneConfig }): boolean {
+  const key = toResolvedModelKey(params);
+  if (!key) {
+    return false;
+  }
+  if (getCuratedCostIndex().has(key)) {
+    return false;
+  }
+  if (
+    params.provider &&
+    params.model &&
+    getDiscoveredModelMetadata(params.provider, params.model)?.costUnknown === true
+  ) {
+    return true;
+  }
+  if (buildProviderCostUnknownKeys(params.config?.models?.providers).has(key)) {
+    return true;
+  }
+  return loadModelsJsonCostCache().unknownKeys.has(key);
 }
 
 function findConfiguredProviderCost(params: {

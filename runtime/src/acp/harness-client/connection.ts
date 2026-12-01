@@ -121,6 +121,7 @@ export class HarnessConnection {
   /** The ACP sessions open on it: made or taken up here, and not closed since. */
   private readonly openSessions = new Set<string>();
   private ended: string | undefined;
+  private channelExited = false;
   private peer!: AcpRpcPeer;
   /** The adapter's `initialize` answer: its capabilities, its auth methods and its own name and version. */
   initialize: Fields = {};
@@ -172,8 +173,17 @@ export class HarnessConnection {
         throw methodNotFound(method);
       },
     });
-    void this.channel.exited.then((code) => this.end(`the adapter exited (code ${code ?? "none"})`));
-    void this.peer.closed.then(() => this.end("the ACP connection closed"));
+    void this.channel.exited.then((code) => {
+      this.channelExited = true;
+      this.end(`the adapter exited (code ${code ?? "none"})`);
+    });
+    void this.peer.closed.then(() => {
+      const alreadyEnded = this.ended !== undefined;
+      this.end("the ACP connection closed");
+      if (!alreadyEnded && !this.channelExited) {
+        void this.channel.stop().catch(() => {});
+      }
+    });
     this.initialize = await withTimeout(
       () =>
         this.request<Fields>("initialize", {

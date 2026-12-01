@@ -12,8 +12,10 @@
  * pickers share one set; this module only decides display + grouping.
  */
 
+import type { AccountKind } from "@/lib/accountKind";
 import { PROVIDER_LOGOS } from "@/lib/providerLogos";
 import { compareServingProviders, providerOrderRank, type ServingProvider } from "@/lib/providerPreference";
+import type { ModelRouterDeclaration, RouterUpstreamInfo } from "@/monitors/hooks";
 
 /** A display family collapses one or more raw provider ids under a single
  *  operator-facing label + brand logo (e.g. `openai` and `openai-codex` both
@@ -92,6 +94,7 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "exa", label: "Exa", providers: ["exa"], logo: "/provider-logos/exa.svg" },
   { id: "tavily", label: "Tavily", providers: ["tavily"], logo: "/provider-logos/tavily.svg" },
   { id: "firecrawl", label: "Firecrawl", providers: ["firecrawl"], logo: "/provider-logos/firecrawl.svg" },
+  { id: "cliproxy", label: "CLIProxyAPI", providers: ["cliproxy"], logo: "/provider-logos/cliproxy.png" },
   { id: "player-one-provider", label: "Player One", providers: ["player-one-provider"], logo: "/icon-192.png" },
   // Voice-only (no chat models): the platform's own transcription, included
   // with Player One. Its name is the runtime's (canon/player-one-voice.ts), which
@@ -138,13 +141,6 @@ export function resolveProviderFamily(provider: string): ProviderFamily {
 }
 
 /**
- * Group models into ordered families: known families first (in declared
- * order), then any unknown-provider families (alphabetical by label). Empty
- * families are dropped. Nothing is filtered out here -- callers apply
- * credential / freshness filters before grouping so the two pickers share one
- * membership rule.
- */
-/**
  * How the operator ranks providers, for the pickers' group order. `providerOrder`
  * is the routing store's (the Accounts page writes it); `isSubscriptionProvider`
  * says whether a provider's models are plan-billed here.
@@ -154,53 +150,237 @@ export type OperatorProviderRanking = {
   isSubscriptionProvider: (provider: string) => boolean;
 };
 
+/**
+ * A group in a picker. Most are a provider family. A router's rows are grouped
+ * by the service behind them instead (router plan v2, B2): one group per
+ * (router, upstream), labelled with the upstream ("Antigravity"), wearing its
+ * company's logo, and naming the router on a second line ("via CLIProxyAPI").
+ */
+export interface ModelFamily extends ProviderFamily {
+  /** Set on a router's group: the router it is reached through, which keeps serving and billing every pick. */
+  router?: { provider: string; label: string };
+  /** On a router's group: the upstream's kind, or "other" for rows the router names no known upstream for. */
+  upstreamKind?: RouterUpstreamInfo["kind"] | "other";
+  /** Whose mark the logo is: the company behind a router's group. Absent on a provider family (its own id). */
+  logoId?: string;
+}
+
+/** Ids of a router's groups: `<router provider>/<upstream id>`, and `<router provider>/*` for "Other". A provider id
+ *  never holds a slash and an upstream id never holds a star, so no group id meets a provider family's, and the
+ *  router's Antigravity group never meets Arc's own direct Antigravity provider. These ids live in memory only:
+ *  upstream ids change with the router's source, so nothing saved is keyed on them. */
+const ROUTER_OTHER_ID = "*";
+
+function routerGroupId(provider: string, upstreamId: string): string {
+  return `${normaliseProviderId(provider)}/${upstreamId}`;
+}
+
+/** The router declaration a row's provider has, if any (provider ids compare normalised). */
+function routerFor(
+  provider: string,
+  routers: readonly ModelRouterDeclaration[] | undefined,
+): ModelRouterDeclaration | undefined {
+  if (!routers?.length) return undefined;
+  const id = normaliseProviderId(provider);
+  return routers.find((router) => normaliseProviderId(router.provider) === id);
+}
 
 /**
- * Group models by provider family. Families come in the operator's provider
- * order when `ranking` is given (a family ranks by its best-ranked provider, and
- * a subscription family before a per-token one the order leaves level with it),
- * and otherwise, and between families the rule leaves level, in the built-in
- * order below.
+ * The groups a row shows in, for both pickers. A row of a provider with no
+ * router declaration is in its provider family (`resolveProviderFamily`), as
+ * before. A router's row is in one group per upstream that serves it, read from
+ * the row's own `upstreams` (never from the declaration's model list, which also
+ * names rows models.list left out): usually one, two or more when the router
+ * picks which account runs it. A router row with no upstream the declaration
+ * knows goes under "Other" inside its router. A router whose upstreams are all
+ * `included` (Player One Provider) is one plan, so it stays one group.
  */
-export function groupModelsByFamily<T extends { provider: string }>(
+export function resolveModelFamily(
+  row: { provider: string; upstreams?: readonly string[] },
+  routers?: readonly ModelRouterDeclaration[],
+): ModelFamily[] {
+  const own = resolveProviderFamily(row.provider);
+  const router = routerFor(row.provider, routers);
+  if (!router || router.upstreams.length === 0 || router.upstreams.every((u) => u.kind === "included")) {
+    return [own];
+  }
+  const via = { provider: normaliseProviderId(row.provider), label: own.label };
+  const byId = new Map(router.upstreams.map((upstream) => [upstream.id, upstream] as const));
+  const served = [...new Set(row.upstreams ?? [])]
+    .map((id) => byId.get(id))
+    .filter((upstream): upstream is RouterUpstreamInfo => upstream !== undefined);
+  if (served.length === 0) {
+    return [{ id: routerGroupId(row.provider, ROUTER_OTHER_ID), label: "Other", providers: [row.provider], router: via, upstreamKind: "other" }];
+  }
+  return served.map((upstream) => {
+    const company = resolveProviderFamily(upstream.company);
+    return {
+      id: routerGroupId(row.provider, upstream.id),
+      label: upstream.label,
+      providers: [row.provider],
+      ...(company.logo ? { logo: company.logo, logoId: upstream.company } : {}),
+      router: via,
+      upstreamKind: upstream.kind,
+    };
+  });
+}
+
+/**
+ * Whether a group is the very service a row's "via" tag names (the router's
+ * Antigravity group, for a row Antigravity serves): the tag would only repeat
+ * the group's heading there. `upstream.kind` carries the upstream's id since
+ * B-1, and a provider family's id never holds a slash, so only that router
+ * group matches.
+ */
+export function groupNamesRowUpstream(
+  groupId: string,
+  row: { provider: string; upstream?: { kind?: string } },
+): boolean {
+  const upstreamId = row.upstream?.kind;
+  return !!upstreamId && groupId === routerGroupId(row.provider, upstreamId);
+}
+
+/** Whether the router picks which of its accounts runs this row: more than one upstream it declares serves it. */
+export function routerPicksAccount(
+  row: { provider: string; upstreams?: readonly string[] },
+  routers?: readonly ModelRouterDeclaration[],
+): boolean {
+  return resolveModelFamily(row, routers).filter((family) => family.router).length > 1;
+}
+
+/** A router group's account kind, when its upstream says (a plan, a key, included); undefined when the router can't tell. */
+export function upstreamAccountKind(family: Pick<ModelFamily, "upstreamKind">): AccountKind | undefined {
+  const kind = family.upstreamKind;
+  return kind === "subscription" || kind === "api" || kind === "included" ? kind : undefined;
+}
+
+/** Inside one router: plans before keys, a plan the router can't name after both, "Other" last; then by label. */
+const ROUTER_KIND_RANK: Record<NonNullable<ModelFamily["upstreamKind"]>, number> = {
+  subscription: 0,
+  included: 1,
+  api: 2,
+  unknown: 3,
+  other: 4,
+};
+
+/** Whether a router's group is plan-billed: its upstream's own kind when the router says, else the router account's. */
+function routerGroupSubscription(family: ModelFamily, isSubscriptionProvider: (provider: string) => boolean): boolean {
+  if (family.upstreamKind === "subscription") return true;
+  if (family.upstreamKind === "api") return false;
+  return isSubscriptionProvider(family.router!.provider);
+}
+
+/**
+ * Group models into ordered families. Families come in the operator's
+ * provider order when `ranking` is given (a family ranks by its best-ranked
+ * provider, and a subscription family before a per-token one the order leaves
+ * level with it), and otherwise, and between families the rule leaves level,
+ * in the built-in order (known families in declared order, then unknown ones
+ * alphabetically). With `routers` (models.list's block), a router's rows are
+ * grouped by the service behind them (`resolveModelFamily`): its groups rank
+ * together at the router's own place, a router missing from the order after
+ * every ordered provider, and inside it plans before API keys. A row two of a
+ * router's upstreams serve is in both groups. Nothing is filtered out here --
+ * callers apply credential / freshness filters before grouping so the two
+ * pickers share one membership rule.
+ */
+export function groupModelsByFamily<T extends { provider: string; upstreams?: readonly string[] }>(
   models: T[],
   ranking?: OperatorProviderRanking,
-): { family: ProviderFamily; models: T[] }[] {
-  const byFamily = new Map<string, { family: ProviderFamily; models: T[] }>();
+  routers?: readonly ModelRouterDeclaration[],
+): { family: ModelFamily; models: T[] }[] {
+  const byFamily = new Map<string, { family: ModelFamily; models: T[] }>();
   for (const m of models) {
-    const family = resolveProviderFamily(m.provider);
-    const bucket = byFamily.get(family.id);
-    if (bucket) bucket.models.push(m);
-    else byFamily.set(family.id, { family, models: [m] });
+    for (const family of resolveModelFamily(m, routers)) {
+      const bucket = byFamily.get(family.id);
+      if (bucket) bucket.models.push(m);
+      else byFamily.set(family.id, { family, models: [m] });
+    }
   }
+  // A router's groups take the router's place: its family in the built-in order, its id in the operator's.
+  const placeOf = (family: ModelFamily): ProviderFamily =>
+    family.router ? resolveProviderFamily(family.router.provider) : family;
   const order = new Map(PROVIDER_FAMILIES.map((f, i) => [f.id, i] as const));
-  const builtIn = (a: { family: ProviderFamily }, b: { family: ProviderFamily }) => {
-    const ai = order.get(a.family.id);
-    const bi = order.get(b.family.id);
-    if (ai !== undefined && bi !== undefined) return ai - bi;
-    if (ai !== undefined) return -1; // known families before unknown
-    if (bi !== undefined) return 1;
-    return a.family.label.localeCompare(b.family.label); // unknown: alphabetical
+  const builtIn = (a: { family: ModelFamily }, b: { family: ModelFamily }) => {
+    const pa = placeOf(a.family);
+    const pb = placeOf(b.family);
+    const ai = order.get(pa.id);
+    const bi = order.get(pb.id);
+    if (ai !== undefined && bi !== undefined && ai !== bi) return ai - bi;
+    if (ai !== undefined && bi === undefined) return -1; // known families before unknown
+    if (bi !== undefined && ai === undefined) return 1;
+    if (pa.id !== pb.id) return pa.label.localeCompare(pb.label); // unknown: alphabetical
+    return withinRouter(a.family, b.family);
+  };
+  const withinRouter = (a: ModelFamily, b: ModelFamily): number => {
+    if (!a.router || !b.router) return 0;
+    const byKind = ROUTER_KIND_RANK[a.upstreamKind ?? "unknown"] - ROUTER_KIND_RANK[b.upstreamKind ?? "unknown"];
+    return byKind || a.label.localeCompare(b.label);
   };
   if (!ranking) {
     return [...byFamily.values()].sort(builtIn);
   }
+  // A router ranks as one unit: its own place in the order, a plan when any of its groups is one.
+  const unitOf = (family: ModelFamily): string => (family.router ? `router:${family.router.provider}` : family.id);
   const serving = new Map<string, ServingProvider>();
-  for (const [id, group] of byFamily) {
+  for (const group of byFamily.values()) {
+    const unit = unitOf(group.family);
     const providers = [...new Set(group.models.map((m) => m.provider))];
     const best = providers.reduce((a, b) =>
       providerOrderRank(b, ranking.providerOrder) < providerOrderRank(a, ranking.providerOrder) ? b : a,
     );
-    serving.set(id, {
-      provider: best,
-      subscription: providers.some((provider) => ranking.isSubscriptionProvider(provider)),
-    });
+    const subscription = group.family.router
+      ? routerGroupSubscription(group.family, ranking.isSubscriptionProvider)
+      : providers.some((provider) => ranking.isSubscriptionProvider(provider));
+    const seen = serving.get(unit);
+    serving.set(unit, { provider: seen?.provider ?? best, subscription: (seen?.subscription ?? false) || subscription });
   }
   return [...byFamily.values()].sort(
     (a, b) =>
-      compareServingProviders(serving.get(a.family.id)!, serving.get(b.family.id)!, ranking.providerOrder) ||
+      compareServingProviders(serving.get(unitOf(a.family))!, serving.get(unitOf(b.family))!, ranking.providerOrder) ||
       builtIn(a, b),
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Unclassified models                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Whether a row is in the catalogue: it carries the catalogue's grades. Every
+ * catalogue row has `capabilities` (a router row gets them when it maps to a
+ * catalogue row), and a model a provider or router only listed has none, which
+ * is also why it shows no grades, "?" for its window and the reasoning warning.
+ */
+export function isCataloguedModel(model: { capabilities?: Record<string, unknown> }): boolean {
+  return !!model.capabilities && Object.keys(model.capabilities).length > 0;
+}
+
+/** The words for the fold that holds a group's models the catalogue does not know, shared by both pickers. */
+export const UNCLASSIFIED_MODELS = {
+  label: "More models",
+  title: "Models this provider lists that Arc's catalogue doesn't know yet: no grades, window or effort to go on. They still work.",
+} as const;
+
+/**
+ * A group's rows for the pickers (Frank, 30 Nov): the catalogue's models in the
+ * main list, then a closed "More models (n)" fold holding the ones it does not
+ * know, each part in the order given. A model in use (the chat's pick, its pin,
+ * the routed model) is never folded: it stays in the main list, muted. A group
+ * with no catalogue models shows them all in the main list, muted, with no fold.
+ */
+export function splitUnclassified<T extends { capabilities?: Record<string, unknown> }>(
+  models: readonly T[],
+  inUse: (model: T) => boolean = () => false,
+): { main: T[]; folded: T[] } {
+  if (!models.some(isCataloguedModel)) return { main: [...models], folded: [] };
+  const main: T[] = [];
+  const folded: T[] = [];
+  for (const model of models) {
+    if (isCataloguedModel(model) || inUse(model)) main.push(model);
+    else folded.push(model);
+  }
+  return { main, folded };
 }
 
 /* -------------------------------------------------------------------------- */

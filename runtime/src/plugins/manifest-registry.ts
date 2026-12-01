@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isSamePath, isWithin } from "../canon/paths.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { loadBundleManifest } from "./bundle-manifest.js";
@@ -9,6 +10,7 @@ import { normalizePluginsConfig, type NormalizedPluginsConfig } from "./config-s
 import { clearPluginDiscoveryCache, discoverPlayerOnePlugins, type PluginCandidate } from "./discovery.js";
 import { loadPluginManifest, type PluginManifest } from "./manifest.js";
 import { checkMinHostVersion } from "./min-host-version.js";
+import { getOperatorExtensions } from "./operator-extensions/state.js";
 import { safeRealpathSync } from "./path-safety.js";
 import { resolvePluginCacheInputs } from "./roots.js";
 import type {
@@ -46,12 +48,18 @@ export type PluginManifestRecord = {
   kind?: PluginKind;
   channels: string[];
   providers: string[];
+  providerAttachments?: string[];
+  providerReplaces?: string[];
+  /** Loaded from the install's trusted operator folder (plugins/operator-extensions). */
+  operatorExtension?: true;
   providerAuthEnvVars?: Record<string, string[]>;
   providerCatalogWithoutAuth?: boolean;
   providerMessagesForward?: boolean;
   providerLabels?: Record<string, string>;
   providerUsage?: PluginManifest["providerUsage"];
   providerSignIn?: PluginManifest["providerSignIn"];
+  providerAgentUse?: PluginManifest["providerAgentUse"];
+  providerRouter?: PluginManifest["providerRouter"];
   providerAuthChoices?: PluginManifest["providerAuthChoices"];
   skills: string[];
   settingsFiles?: string[];
@@ -79,6 +87,12 @@ export type PluginManifestRegistry = {
 };
 
 const registryCache = new Map<string, { expiresAt: number; registry: PluginManifestRegistry }>();
+const MANIFEST_REGISTRY_GENERATION_KEY = Symbol.for("player-one.plugins.manifest-registry-generation");
+
+function bumpManifestRegistryGeneration(): void {
+  const box = resolveGlobalSingleton<{ value: number }>(MANIFEST_REGISTRY_GENERATION_KEY, () => ({ value: 0 }));
+  box.value += 1;
+}
 
 // Freshness is owned by the explicit clears below (install/enable/disable
 // flows call clearPluginManifestRegistryCache; out-of-process installs
@@ -90,6 +104,7 @@ const DEFAULT_MANIFEST_CACHE_MS = 60_000;
 
 export function clearPluginManifestRegistryCache(): void {
   registryCache.clear();
+  bumpManifestRegistryGeneration();
   // A manifest rebuild re-runs discovery; with the long discovery TTL a
   // manifest clear must invalidate the cached candidates too, or the rebuild
   // reads stale discovery (the install/uninstall flows call only this).
@@ -133,9 +148,13 @@ function buildCacheKey(params: {
   const configExtensionsRoot = roots.global;
   const bundledRoot = roots.stock ?? "";
   const runtimeServiceVersion = resolveRuntimeServiceVersion(params.env);
+  const operatorKey = getOperatorExtensions()
+    .packages.filter((pkg) => pkg.hasCode)
+    .map((pkg) => `${pkg.id}@${pkg.root}`)
+    .join(",");
   // The manifest registry only depends on where plugins are discovered from (workspace + load paths).
   // It does not depend on allow/deny/entries enable-state, so exclude those for higher cache hit rates.
-  return `${workspaceKey}::${configExtensionsRoot}::${bundledRoot}::${runtimeServiceVersion}::${JSON.stringify(loadPaths)}`;
+  return `${workspaceKey}::${configExtensionsRoot}::${bundledRoot}::${runtimeServiceVersion}::${operatorKey}::${JSON.stringify(loadPaths)}`;
 }
 
 function safeStatMtimeMs(filePath: string): number | null {
@@ -161,6 +180,7 @@ function isCompatiblePluginIdHint(idHint: string | undefined, manifestId: string
   }
   return (
     normalizedHint === `${manifestId}-provider` ||
+    manifestId === `${normalizedHint}-provider` ||
     normalizedHint === `${manifestId}-plugin` ||
     normalizedHint === `${manifestId}-sandbox` ||
     normalizedHint === `${manifestId}-media-understanding`
@@ -185,12 +205,17 @@ function buildRecord(params: {
     kind: params.manifest.kind,
     channels: params.manifest.channels ?? [],
     providers: params.manifest.providers ?? [],
+    ...(params.manifest.providerAttachments ? { providerAttachments: params.manifest.providerAttachments } : {}),
+    ...(params.manifest.providerReplaces ? { providerReplaces: params.manifest.providerReplaces } : {}),
+    ...(params.candidate.operatorExtension ? { operatorExtension: true as const } : {}),
     providerAuthEnvVars: params.manifest.providerAuthEnvVars,
     providerCatalogWithoutAuth: params.manifest.providerCatalogWithoutAuth === true ? true : undefined,
     providerMessagesForward: params.manifest.providerMessagesForward === true ? true : undefined,
     providerLabels: params.manifest.providerLabels,
     providerUsage: params.manifest.providerUsage,
     providerSignIn: params.manifest.providerSignIn,
+    providerAgentUse: params.manifest.providerAgentUse,
+    providerRouter: params.manifest.providerRouter,
     providerAuthChoices: params.manifest.providerAuthChoices,
     skills: params.manifest.skills ?? [],
     settingsFiles: [],
@@ -506,6 +531,7 @@ export function loadPluginManifestRegistry(
   }
 
   const registry = { plugins: records, diagnostics };
+  bumpManifestRegistryGeneration();
   if (cacheEnabled) {
     const ttl = resolveManifestCacheMs(env);
     if (ttl > 0) {

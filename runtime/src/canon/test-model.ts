@@ -35,7 +35,7 @@ export type FaultInjectionFlagged = { [FAULT_INJECTION_MODEL_FLAG]?: boolean };
 export type TestModelCandidate = FaultInjectionFlagged &
   Pick<
     ModelCatalogEntry,
-    "id" | "provider" | "cost" | "input" | "reasoning" | "contextWindow" | "grades" | "capabilities"
+    "id" | "provider" | "cost" | "costUnknown" | "input" | "reasoning" | "contextWindow" | "grades" | "capabilities"
   >;
 
 export function isFaultInjectionModel(entry: FaultInjectionFlagged): boolean {
@@ -79,11 +79,10 @@ function costGradeRank(entry: TestModelCandidate): number {
 /** Combined per-token price; unknown price is NOT cheapest -- "lowest cost"
  * must be a known fact, so unpriced rows rank behind every priced one. */
 function totalCost(entry: TestModelCandidate): number {
-  const cost = entry.cost;
-  if (!cost) {
+  if (entry.costUnknown === true || !entry.cost) {
     return Number.POSITIVE_INFINITY;
   }
-  return cost.input + cost.output;
+  return entry.cost.input + entry.cost.output;
 }
 
 /**
@@ -140,7 +139,7 @@ export function selectProviderTestModel<T extends TestModelCandidate>(
       return byGrade;
     }
     const byCost = totalCost(a) - totalCost(b);
-    if (byCost !== 0) {
+    if (byCost !== 0 && !Number.isNaN(byCost)) {
       return byCost;
     }
     const byReasoning = Number(a.reasoning === true) - Number(b.reasoning === true);

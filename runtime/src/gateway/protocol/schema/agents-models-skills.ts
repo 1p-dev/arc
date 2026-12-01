@@ -144,6 +144,17 @@ export const ModelChoiceSchema = Type.Object(
     decidedBy: Type.Optional(DecidingLevelSchema),
     /** Whether the row is a chat model; the catalogue grades image generators, decision models and other specialists out of chat. */
     chatCapable: Type.Optional(Type.Boolean()),
+    /** A router row's canonical `<provider>/<modelId>` in the signed catalogue, when it maps to one. */
+    canonicalRef: Type.Optional(NonEmptyString),
+    /**
+     * The "via" tag: the one service behind a router that serves this row, when the router names its plan and it
+     * is not the maker's own company (Antigravity serving Claude). `kind` carries the upstream's id in `routers`.
+     */
+    upstream: Type.Optional(
+      Type.Object({ kind: NonEmptyString, label: NonEmptyString }, { additionalProperties: false }),
+    ),
+    /** Ids of the router's upstreams that serve this row, into the reply's `routers` block. */
+    upstreams: Type.Optional(Type.Array(NonEmptyString)),
   },
   { additionalProperties: false },
 );
@@ -520,6 +531,11 @@ export const ProvidersSetParamsSchema = Type.Object(
 export const ProvidersDeleteParamsSchema = Type.Object(
   {
     id: NonEmptyString,
+    /**
+     * The fingerprint a `references_left` answer gave: disconnect although harness agents, cron jobs, chats, routing
+     * or settings still name the connection. Taken only while that exact list stands.
+     */
+    acknowledgeReferences: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );
@@ -685,6 +701,71 @@ export const ProvidersSetAgentUseParamsSchema = Type.Object(
 );
 
 /**
+ * Moves every place that names one provider connection onto another (router plan B-7, `agents/providers/retarget/`).
+ * Without `fingerprint` it is the dry run and changes nothing; with the fingerprint a dry run returned it applies
+ * exactly that plan. `from` may name a connection that is already removed.
+ */
+export const ProvidersRetargetParamsSchema = Type.Object(
+  {
+    from: NonEmptyString,
+    to: NonEmptyString,
+    fingerprint: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
+const OwnerBillingModeSchema = Type.Union([
+  Type.Literal("pay_per_use"),
+  Type.Literal("flat_rate"),
+  Type.Literal("free"),
+]);
+
+/**
+ * Sets or clears the connection-wide default billing mode on a router or custom
+ * connection from Admin -> Accounts (A-1129-01, D-1130). Strictly operator-only.
+ */
+export const ProvidersSetBillingParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    mode: Type.Optional(Type.Union([OwnerBillingModeSchema, Type.Null()])),
+    clearModelOverrides: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Sets the accounts behind one router to Flat rate at once, from the router's own
+ * account window on Admin -> Accounts (router full integration S6). `shown` is
+ * every derived account the confirm listed, each with the billing digest its row
+ * carried; nothing is written when the router's derived accounts or any one's
+ * billing changed since. Strictly operator-only.
+ */
+export const ProvidersSetRouterBillingParamsSchema = Type.Object(
+  {
+    connectionProfileId: NonEmptyString,
+    shown: Type.Array(
+      Type.Object({ profileId: NonEmptyString, digest: NonEmptyString }, { additionalProperties: false }),
+      { minItems: 1, maxItems: 500 },
+    ),
+    set: Type.Array(NonEmptyString, { minItems: 1, maxItems: 500 }),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Sets or clears one per-model billing override on a router or custom
+ * connection from Admin -> Accounts (A-1129-01, D-1130). Strictly operator-only.
+ */
+export const ProvidersSetModelBillingParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    modelId: NonEmptyString,
+    mode: Type.Union([OwnerBillingModeSchema, Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
+/**
  * Confirms the last step of adding an account: the places the person set for
  * the kinds it serves are stored, a held use not switched on stays off, and the
  * step closes. The operator's alone: an account an agent connected stays held,
@@ -780,9 +861,51 @@ export const ProvidersConnectParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const RouterUpstreamAccountStatusSchema = Type.Union([
+  Type.Literal("active"),
+  Type.Literal("cooling"),
+  Type.Literal("blocked"),
+  Type.Literal("needs-sign-in"),
+  Type.Literal("disabled"),
+  Type.Literal("error"),
+]);
+
+/**
+ * One company and plan behind a router, with the router model ids it serves (plan-v2 B0), as `models.list` carries
+ * it: how many accounts it has and the worst state among them, never the accounts (their labels are emails).
+ */
+export const RouterUpstreamSchema = Type.Object(
+  {
+    id: NonEmptyString,
+    company: NonEmptyString,
+    kind: Type.Union([
+      Type.Literal("subscription"),
+      Type.Literal("api"),
+      Type.Literal("included"),
+      Type.Literal("unknown"),
+    ]),
+    label: NonEmptyString,
+    plan: Type.Optional(NonEmptyString),
+    accountCount: Type.Integer({ minimum: 0 }),
+    worstStatus: Type.Optional(RouterUpstreamAccountStatusSchema),
+    models: Type.Array(NonEmptyString),
+    source: Type.Union([Type.Literal("management"), Type.Literal("model-list"), Type.Literal("declared")]),
+  },
+  { additionalProperties: false },
+);
+
 export const ModelsListResultSchema = Type.Object(
   {
     models: Type.Array(ModelChoiceSchema),
+    /** What is behind each router the list has rows from; a row names its upstreams by id. */
+    routers: Type.Optional(
+      Type.Array(
+        Type.Object(
+          { provider: NonEmptyString, upstreams: Type.Array(RouterUpstreamSchema) },
+          { additionalProperties: false },
+        ),
+      ),
+    ),
   },
   { additionalProperties: false },
 );

@@ -17,10 +17,10 @@
  * walk + urgency filter are real.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 // Mock the Player One conversation-runtime adapter so the resolver's
 // binding lookup is deterministic. vi.hoisted lets the mock factory
@@ -29,8 +29,7 @@ const bindingMock = vi.hoisted(() => ({
   // Declares the conversation ref the resolver is called with, so a per-test
   // implementation can read it instead of taking an implicit any.
   resolveConversationBindingRecord: vi.fn(
-    (_conversation: { channel?: string; accountId?: string; conversationId?: string }) =>
-      null as unknown,
+    (_conversation: { channel?: string; accountId?: string; conversationId?: string }) => null as unknown,
   ),
 }));
 
@@ -40,13 +39,23 @@ vi.mock("../../runtime/src/bindings/records.js", () => ({
   resolveConversationBindingRecord: bindingMock.resolveConversationBindingRecord,
 }));
 
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   DEFAULT_CONTACTS_WORKSPACE_ID,
   addChannel,
   createContact,
+  reorderChannels,
 } from "../../runtime/src/flowdown/runtime/contacts.js";
 import { resolveAskTarget } from "../../runtime/src/gateway/player-one-registrations/runtime/targetResolver.js";
+import {
+  clearNotificationChannelsForTests,
+  createContactMode,
+  switchContactMode,
+  updateContactMode,
+} from "../../runtime/src/notifications/index.js";
+import {
+  setOrchestrationDbPathForTests as setDbPathForTests,
+  closeOrchestrationDb as closeDb,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 let tmpDb: string;
 
@@ -54,14 +63,20 @@ beforeEach(() => {
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "v4-resolver-"));
   tmpDb = nodePath.join(dir, "test.db");
   setDbPathForTests(tmpDb);
+  clearNotificationChannelsForTests();
   bindingMock.resolveConversationBindingRecord.mockReset();
   bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 });
 
 afterEach(() => {
+  clearNotificationChannelsForTests();
   closeDb();
   setDbPathForTests(null);
-  try { nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true }); } catch { /* best effort */ }
+  try {
+    nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });
+  } catch {
+    /* best effort */
+  }
 });
 
 // The resolver's first arg is the plugin api; only the binding lookup
@@ -82,7 +97,10 @@ function activeBinding(sessionKey = "agent:main:telegram:1234"): unknown {
 
 describe("targetResolver — kind: 'session'", () => {
   it("returns Pattern A with the sessionKey echoed as mediator", async () => {
-    const res = await resolveAskTarget(stubApi, { kind: "session", sessionKey: "agent:main:tg:42" });
+    const res = await resolveAskTarget(stubApi, {
+      kind: "session",
+      sessionKey: "agent:main:tg:42",
+    });
     expect(res).toMatchObject({
       ok: true,
       pattern: "A",
@@ -147,10 +165,14 @@ describe("targetResolver — kind: 'channel'", () => {
   });
 
   it("missing channel or to is a missing_field error", async () => {
-    expect(await resolveAskTarget(stubApi, { kind: "channel", channel: "" as string, to: "x" } as any))
-      .toMatchObject({ ok: false, code: "missing_field" });
-    expect(await resolveAskTarget(stubApi, { kind: "channel", channel: "telegram", to: "" } as any))
-      .toMatchObject({ ok: false, code: "missing_field" });
+    expect(await resolveAskTarget(stubApi, { kind: "channel", channel: "" as string, to: "x" } as any)).toMatchObject({
+      ok: false,
+      code: "missing_field",
+    });
+    expect(await resolveAskTarget(stubApi, { kind: "channel", channel: "telegram", to: "" } as any)).toMatchObject({
+      ok: false,
+      code: "missing_field",
+    });
   });
 });
 
@@ -166,9 +188,13 @@ describe("targetResolver — kind: 'operator'", () => {
   });
 
   it("falls through to spawn_fresh when no primary operator contact exists", async () => {
-    const res = await resolveAskTarget(stubApi, { kind: "operator" }, {
-      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
-    });
+    const res = await resolveAskTarget(
+      stubApi,
+      { kind: "operator" },
+      {
+        workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      },
+    );
     // No primary operator → spawn-fresh with no resolved destination;
     // the spawned subagent works from goal+schema alone.
     expect(res).toMatchObject({ ok: true, pattern: "spawn_fresh" });
@@ -177,7 +203,7 @@ describe("targetResolver — kind: 'operator'", () => {
     }
   });
 
-  it("resolves to Pattern A via the primary operator's channel row", async () => {
+  it("resolves to Pattern A via the primary operator's verified channel row", async () => {
     const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
@@ -189,15 +215,20 @@ describe("targetResolver — kind: 'operator'", () => {
       channel: "telegram",
       address: "1234",
       account: "bot_1",
-      urgencies: [],
-      priority: 10,
+      verified: true,
+      verifiedBy: "operator",
     });
+    switchContactMode({ contactId: operator.id, modeId: "work" });
     bindingMock.resolveConversationBindingRecord.mockReturnValue(activeBinding("agent:main:tg:1234"));
 
-    const res = await resolveAskTarget(stubApi, { kind: "operator" }, {
-      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
-      urgency: "normal",
-    });
+    const res = await resolveAskTarget(
+      stubApi,
+      { kind: "operator" },
+      {
+        workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+        urgency: "normal",
+      },
+    );
     expect(res).toMatchObject({
       ok: true,
       pattern: "A",
@@ -212,60 +243,208 @@ describe("targetResolver — kind: 'operator'", () => {
     });
   });
 
-  it("filters channel rows by the ask's urgency", async () => {
+  it("ignores unverified or agent-added rows on the primary operator card (#680 P1-1)", async () => {
     const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
       kind: "operator",
       isPrimary: true,
     });
-    // Two rows: telegram only accepts critical; email accepts any (empty list).
+    addChannel({
+      contactId: operator.id,
+      channel: "whatsapp",
+      address: "+15550100001",
+      verified: false,
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "email",
+      address: "unvouched@example.com",
+      verified: true,
+      verifiedBy: "agent",
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "email",
+      address: "null-verifier@example.com",
+      verified: true,
+      verifiedBy: null,
+    });
+    // Work mode routes Urgent to `["*"]` and Normal to `["in-app", "push", "*"]`,
+    // so any leak past the operator-vouched filter would surface here (kills M1 & M2).
+    switchContactMode({ contactId: operator.id, modeId: "work" });
+
+    for (const urgency of ["urgent", "normal"] as const) {
+      const res = await resolveAskTarget(
+        stubApi,
+        { kind: "operator" },
+        { workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID, urgency },
+      );
+      expect(res).toMatchObject({ ok: true, pattern: "spawn_fresh" });
+      if (res.ok && res.pattern === "spawn_fresh") {
+        expect(res.resolved).toBeUndefined();
+      }
+    }
+  });
+
+  it("routes operator asks via active contact mode rules rather than per-row urgencies/priority (N-07)", async () => {
+    const operator = createContact({
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      displayName: "Frank",
+      kind: "operator",
+      isPrimary: true,
+    });
+    // Per-row urgencies/priority are retired; the active mode governs routing.
     addChannel({
       contactId: operator.id,
       channel: "telegram",
       address: "1234",
-      urgencies: ["critical"],
-      priority: 10,
+      urgencies: ["fyi"],
+      priority: 1,
+      verified: true,
+      verifiedBy: "operator",
     });
     addChannel({
       contactId: operator.id,
       channel: "email",
       address: "frank@example.com",
-      urgencies: [],
-      priority: 5,
+      urgencies: ["critical"],
+      priority: 99,
+      verified: true,
+      verifiedBy: "operator",
     });
-    // Only the email row will be checked because urgency=normal filters out telegram.
+    const { mode } = createContactMode({
+      contactId: operator.id,
+      name: "Mode Routed",
+      routing: {
+        urgent: { channels: ["telegram"], strategy: "all-at-once" },
+        normal: { channels: ["email"], strategy: "all-at-once" },
+        low: { channels: [], strategy: "all-at-once" },
+      },
+    });
+    switchContactMode({ contactId: operator.id, modeId: mode.id });
+
     bindingMock.resolveConversationBindingRecord.mockImplementation((ref) => {
       if (ref.channel === "email") return activeBinding("agent:main:email:frank");
       return null;
     });
 
-    const res = await resolveAskTarget(stubApi, { kind: "operator" }, {
-      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
-      urgency: "normal",
-    });
+    const res = await resolveAskTarget(
+      stubApi,
+      { kind: "operator" },
+      { workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID, urgency: "normal" },
+    );
     expect(res).toMatchObject({
       ok: true,
       pattern: "A",
       mediatorSessionKey: "agent:main:email:frank",
       resolved: { channel: "email", address: "frank@example.com" },
     });
+
+    bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
+    const critRes = await resolveAskTarget(
+      stubApi,
+      { kind: "operator" },
+      { workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID, urgency: "critical" },
+    );
+    expect(critRes).toMatchObject({
+      ok: true,
+      pattern: "spawn_fresh",
+      resolved: { channel: "telegram", address: "1234" },
+    });
+
+    // Mode's low rule has no channels -> no resolved destination.
+    const lowRes = await resolveAskTarget(
+      stubApi,
+      { kind: "operator" },
+      { workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID, urgency: "fyi" },
+    );
+    expect(lowRes).toMatchObject({ ok: true, pattern: "spawn_fresh" });
+    if (lowRes.ok && lowRes.pattern === "spawn_fresh") {
+      expect(lowRes.resolved).toBeUndefined();
+    }
   });
 
-  it("falls through to spawn_fresh when no eligible row has a live session, carrying the highest-priority row as context", async () => {
+  it("preserves mai day-one flow ask parity at fyi: routes to Telegram via Current mode, not unverified WhatsApp", async () => {
     const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
       kind: "operator",
       isPrimary: true,
     });
-    addChannel({ contactId: operator.id, channel: "telegram", address: "1234", priority: 5 });
+    // Mirrors mai's card after N-05 migration: unverified WhatsApp stays excluded,
+    // operator-vouched Telegram + email exist, and Current mode routes fyi -> telegram.
+    addChannel({
+      contactId: operator.id,
+      channel: "whatsapp",
+      address: "+15550100001",
+      verified: false,
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "email",
+      address: "operator-primary@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "telegram",
+      address: "100000001",
+      account: "acct_tg_main",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    updateContactMode({
+      contactId: operator.id,
+      modeId: "current",
+      routing: {
+        urgent: { channels: ["telegram", "email", "in-app"], strategy: "all-at-once" },
+        normal: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+        low: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      },
+    });
+    switchContactMode({ contactId: operator.id, modeId: "current" });
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 
-    const res = await resolveAskTarget(stubApi, { kind: "operator" }, {
-      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
-      urgency: "normal",
+    const res = await resolveAskTarget(
+      stubApi,
+      { kind: "operator" },
+      { workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID, urgency: "fyi" },
+    );
+    expect(res).toMatchObject({
+      ok: true,
+      pattern: "spawn_fresh",
+      resolved: {
+        channel: "telegram",
+        accountId: "acct_tg_main",
+        address: "100000001",
+      },
     });
+  });
+
+  it("falls through to spawn_fresh when no row has a live session, carrying the first eligible row as context", async () => {
+    const operator = createContact({
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      displayName: "Frank",
+      kind: "operator",
+      isPrimary: true,
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "telegram",
+      address: "1234",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    switchContactMode({ contactId: operator.id, modeId: "work" });
+    bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
+
+    const res = await resolveAskTarget(
+      stubApi,
+      { kind: "operator" },
+      { workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID, urgency: "normal" },
+    );
     expect(res).toMatchObject({
       ok: true,
       pattern: "spawn_fresh",
@@ -278,30 +457,46 @@ describe("targetResolver — kind: 'operator'", () => {
     });
   });
 
-  it("auto-mint (address='new') rows skip the Pattern A walk and resolve to spawn_fresh", async () => {
+  it("auto-mint (address='new') rows skip the Pattern A walk and resolve to spawn_fresh when first in card order", async () => {
     const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
       kind: "operator",
       isPrimary: true,
     });
-    // notifyVia must reference another row; create a dummy telegram row for it.
-    const dummy = addChannel({ contactId: operator.id, channel: "telegram", address: "1234" });
-    addChannel({
+    const dummy = addChannel({
+      contactId: operator.id,
+      channel: "telegram",
+      address: "1234",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const web = addChannel({
       contactId: operator.id,
       channel: "web",
       address: "new",
       notifyVia: dummy.id,
-      priority: 99,
+      verified: true,
+      verifiedBy: "operator",
     });
-    // Neither row has a live session; auto-mint is preferred because
-    // it sits at priority 99 → it's the carried fallback destination.
+    reorderChannels(operator.id, [web.id, dummy.id]);
+    const { mode } = createContactMode({
+      contactId: operator.id,
+      name: "All Card Order",
+      routing: {
+        urgent: { channels: ["*"], strategy: "all-at-once" },
+        normal: { channels: ["*"], strategy: "best-one" },
+        low: { channels: ["*"], strategy: "best-one" },
+      },
+    });
+    switchContactMode({ contactId: operator.id, modeId: mode.id });
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 
-    const res = await resolveAskTarget(stubApi, { kind: "operator" }, {
-      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
-      urgency: "normal",
-    });
+    const res = await resolveAskTarget(
+      stubApi,
+      { kind: "operator" },
+      { workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID, urgency: "normal" },
+    );
     expect(res).toMatchObject({
       ok: true,
       pattern: "spawn_fresh",
@@ -309,26 +504,27 @@ describe("targetResolver — kind: 'operator'", () => {
     });
   });
 
-  it("falls through to spawn_fresh with no destination when no row matches the urgency", async () => {
+  it("falls through to spawn_fresh with no destination when the active mode suppresses that level (e.g. Sleep)", async () => {
     const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
       kind: "operator",
       isPrimary: true,
     });
-    // Only row accepts critical; urgency=normal filters it out → no
-    // eligible rows → spawn-fresh with no resolved destination.
     addChannel({
       contactId: operator.id,
       channel: "telegram",
       address: "1234",
-      urgencies: ["critical"],
+      verified: true,
+      verifiedBy: "operator",
     });
+    switchContactMode({ contactId: operator.id, modeId: "sleep" });
 
-    const res = await resolveAskTarget(stubApi, { kind: "operator" }, {
-      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
-      urgency: "normal",
-    });
+    const res = await resolveAskTarget(
+      stubApi,
+      { kind: "operator" },
+      { workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID, urgency: "fyi" },
+    );
     expect(res).toMatchObject({ ok: true, pattern: "spawn_fresh" });
     if (res.ok && res.pattern === "spawn_fresh") {
       expect(res.resolved).toBeUndefined();
@@ -367,6 +563,37 @@ describe("targetResolver — kind: 'contact'", () => {
       pattern: "A",
       mediatorSessionKey: "agent:main:email:alice",
       resolved: { displayName: "Alice", contactKind: "customer" },
+    });
+  });
+
+  it("walks a non-operator contact's card rows in card position order (default best-one), ignoring retired per-row urgencies/priority", async () => {
+    const bob = createContact({
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      displayName: "Bob",
+      kind: "customer",
+    });
+    const first = addChannel({
+      contactId: bob.id,
+      channel: "email",
+      address: "bob@example.com",
+      urgencies: ["critical"],
+      priority: 1,
+    });
+    const second = addChannel({
+      contactId: bob.id,
+      channel: "telegram",
+      address: "9999",
+      urgencies: ["fyi"],
+      priority: 99,
+    });
+    reorderChannels(bob.id, [first.id, second.id]);
+    bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
+
+    const res = await resolveAskTarget(stubApi, { kind: "contact", id: bob.id }, { urgency: "fyi" });
+    expect(res).toMatchObject({
+      ok: true,
+      pattern: "spawn_fresh",
+      resolved: { channel: "email", address: "bob@example.com" },
     });
   });
 });

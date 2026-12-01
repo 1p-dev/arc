@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import type { ProviderRouterCapabilities } from "../agents/providers/router-provider.types.js";
+import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 import { MANIFEST_KEY, readPackageManifestBlock } from "../compat/legacy-names.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
@@ -25,6 +27,16 @@ export type PluginManifest = {
   kind?: PluginKind;
   channels?: string[];
   providers?: string[];
+  /**
+   * Canonical provider ids this operator extension attaches connection modes
+   * and hooks onto via `api.registerProviderAttachment(...)`.
+   */
+  providerAttachments?: string[];
+  /**
+   * Canonical provider ids this operator extension replaces wholesale via
+   * `api.registerProvider(provider, { replace: true })`.
+   */
+  providerReplaces?: string[];
   /** Cheap provider-auth env lookup without booting plugin runtime. */
   providerAuthEnvVars?: Record<string, string[]>;
   /**
@@ -54,11 +66,22 @@ export type PluginManifest = {
    */
   providerUsage?: Record<string, ProviderUsageMetadata>;
   /**
-   * Cheap sign-in, device-flow, account-identity, and OAuth-refresh capability
-   * metadata keyed by provider id so sign-in routing, status backfill, and boot
-   * prewarming never cold-load unrelated bundled plugins.
+   * Cheap sign-in, device-flow, account-identity, OAuth-refresh, machine own-sign-in,
+   * and CLI-projection capability metadata keyed by provider id so sign-in routing,
+   * status backfill, and boot prewarming never cold-load unrelated bundled plugins.
    */
   providerSignIn?: Record<string, ProviderSignInCapabilities>;
+  /**
+   * Cheap "Let my agents use it" switch defaults and notes keyed by provider id
+   * so `agentUseProviderFacts` answers from manifests without loading bundled plugins.
+   */
+  providerAgentUse?: Record<string, AgentUseProviderFacts>;
+  /**
+   * Cheap router-provider capability flags keyed by provider id (`wireBaseUrls`,
+   * `enrichDiscoveredModels`, `probeRouterCapabilities`, `describeUpstreams`) so core skips bundled
+   * plugins without router hooks from manifests alone without cold-loading JS.
+   */
+  providerRouter?: Record<string, ProviderRouterCapabilities>;
   /**
    * Cheap onboarding/auth-choice metadata used by config validation, CLI help,
    * and non-runtime auth-choice routing before provider runtime loads.
@@ -158,7 +181,11 @@ function normalizeStringRecord(value: unknown): Record<string, string> | undefin
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
-const PROVIDER_USAGE_AUTH_MODES: ReadonlySet<string> = new Set<ProviderUsageAuthMode>(["oauth-accounts", "api-key"]);
+const PROVIDER_USAGE_AUTH_MODES: ReadonlySet<string> = new Set<ProviderUsageAuthMode>([
+  "oauth-accounts",
+  "api-key",
+  "router-management",
+]);
 
 function isProviderUsageAuthMode(value: string): value is ProviderUsageAuthMode {
   return PROVIDER_USAGE_AUTH_MODES.has(value);
@@ -179,10 +206,13 @@ function normalizeProviderUsage(value: unknown): Record<string, ProviderUsageMet
     if (!authMode) {
       continue;
     }
+    const usageKind =
+      entry.usageKind === "router-accounts" || entry.usageKind === "cpa-key-billing" ? entry.usageKind : undefined;
     normalized[providerId] = {
       authMode,
       ...(entry.cooldownMeter === false ? { cooldownMeter: false } : {}),
       ...(entry.signInOnlyMeter === true ? { signInOnlyMeter: true } : {}),
+      ...(usageKind ? { usageKind } : {}),
     };
   }
   return Object.keys(normalized).length > 0 ? normalized : undefined;
@@ -198,11 +228,70 @@ function normalizeProviderSignIn(value: unknown): Record<string, ProviderSignInC
     if (!providerId || !isRecord(entry)) {
       continue;
     }
+    const harnessSignIn = typeof entry.harnessSignIn === "string" ? entry.harnessSignIn.trim() : "";
+    const cliProjection = normalizeStringList(entry.cliProjection);
     const caps: ProviderSignInCapabilities = {
       ...(entry.webOAuth === true ? { webOAuth: true } : {}),
       ...(entry.deviceSignIn === true ? { deviceSignIn: true } : {}),
       ...(entry.accountIdentity === true ? { accountIdentity: true } : {}),
       ...(entry.refreshOAuth === true ? { refreshOAuth: true } : {}),
+      ...(harnessSignIn ? { harnessSignIn } : {}),
+      ...(cliProjection.length > 0 ? { cliProjection } : {}),
+    };
+    if (Object.keys(caps).length > 0) {
+      normalized[providerId] = caps;
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+function normalizeProviderAgentUse(value: unknown): Record<string, AgentUseProviderFacts> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const normalized: Record<string, AgentUseProviderFacts> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const providerId = key.trim();
+    if (!providerId || !isRecord(entry)) {
+      continue;
+    }
+    const byDefault = entry.default === "on" || entry.default === "off" ? entry.default : undefined;
+    const note = typeof entry.note === "string" && entry.note.trim() ? entry.note.trim() : undefined;
+    let noteLinks: AgentUseProviderFacts["noteLinks"];
+    if (isRecord(entry.noteLinks)) {
+      const label = typeof entry.noteLinks.label === "string" ? entry.noteLinks.label.trim() : "";
+      const urls = normalizeStringList(entry.noteLinks.urls);
+      if (label && urls.length > 0) {
+        noteLinks = { label, urls };
+      }
+    }
+    if (!byDefault && !note) {
+      continue;
+    }
+    normalized[providerId] = {
+      ...(byDefault ? { default: byDefault } : {}),
+      ...(note ? { note } : {}),
+      ...(note && noteLinks ? { noteLinks } : {}),
+    };
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+function normalizeProviderRouter(value: unknown): Record<string, ProviderRouterCapabilities> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const normalized: Record<string, ProviderRouterCapabilities> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const providerId = key.trim();
+    if (!providerId || !isRecord(entry)) {
+      continue;
+    }
+    const caps: ProviderRouterCapabilities = {
+      ...(entry.wireBaseUrls === true ? { wireBaseUrls: true } : {}),
+      ...(entry.enrichDiscoveredModels === true ? { enrichDiscoveredModels: true } : {}),
+      ...(entry.probeRouterCapabilities === true ? { probeRouterCapabilities: true } : {}),
+      ...(entry.describeUpstreams === true ? { describeUpstreams: true } : {}),
     };
     if (Object.keys(caps).length > 0) {
       normalized[providerId] = caps;
@@ -316,12 +405,16 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const version = typeof raw.version === "string" ? raw.version.trim() : undefined;
   const channels = normalizeStringList(raw.channels);
   const providers = normalizeStringList(raw.providers);
+  const providerAttachments = normalizeStringList(raw.providerAttachments);
+  const providerReplaces = normalizeStringList(raw.providerReplaces);
   const providerAuthEnvVars = normalizeStringListRecord(raw.providerAuthEnvVars);
   const providerCatalogWithoutAuth = raw.providerCatalogWithoutAuth === true;
   const providerMessagesForward = raw.providerMessagesForward === true;
   const providerLabels = normalizeStringRecord(raw.providerLabels);
   const providerUsage = normalizeProviderUsage(raw.providerUsage);
   const providerSignIn = normalizeProviderSignIn(raw.providerSignIn);
+  const providerAgentUse = normalizeProviderAgentUse(raw.providerAgentUse);
+  const providerRouter = normalizeProviderRouter(raw.providerRouter);
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
   const skills = normalizeStringList(raw.skills);
 
@@ -339,12 +432,16 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       kind,
       channels,
       providers,
+      ...(providerAttachments.length > 0 ? { providerAttachments } : {}),
+      ...(providerReplaces.length > 0 ? { providerReplaces } : {}),
       providerAuthEnvVars,
       ...(providerCatalogWithoutAuth ? { providerCatalogWithoutAuth } : {}),
       ...(providerMessagesForward ? { providerMessagesForward } : {}),
       ...(providerLabels ? { providerLabels } : {}),
       ...(providerUsage ? { providerUsage } : {}),
       ...(providerSignIn ? { providerSignIn } : {}),
+      ...(providerAgentUse ? { providerAgentUse } : {}),
+      ...(providerRouter ? { providerRouter } : {}),
       providerAuthChoices,
       skills,
       name,

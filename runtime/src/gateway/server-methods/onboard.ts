@@ -10,6 +10,8 @@ import {
 import { recordOAuthConnectResult } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
+import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
@@ -18,7 +20,10 @@ import {
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
 import { curatedProviderOffers } from "../../catalog/provider-offers.js";
+import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
+import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
+import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -70,6 +75,53 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
         ...(facts ? { catalogueBilling: facts.billing ?? impliedBilling(facts.account) } : {}),
         ...(facts?.included === true ? { catalogueIncluded: true as const } : {}),
         ...(onPlanUnlessDeclined ? { accountPlan: true as const } : {}),
+      };
+    }),
+  };
+}
+
+/**
+ * Each provider row with the static `usageKind` and label declared in its plugin manifest
+ * (`providerUsage[id].usageKind`), so the header can show a placeholder tile before `usage.status`
+ * first answers without hardcoding provider names in the UI.
+ *
+ * A `"router-management"` router only carries `usageKind` when its management key is linked
+ * (`row.routerKeyLinked`), along with the router's cached B-2/B-3 upstream families (no account
+ * labels or secrets) so each family tile keeps its placeholder before `usage.status` answers.
+ */
+export function withUsageMetadata(
+  status: OnboardStatus,
+  deps: { getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined } = {},
+): OnboardStatus {
+  const readUpstreams = deps.getUpstreams ?? getRouterUpstreams;
+  return {
+    ...status,
+    providers: status.providers.map((row) => {
+      const provider = row.canonicalProvider ?? row.provider;
+      const meta = resolveProviderUsageMetadataFromManifests({ provider });
+      const usageKind = meta?.usageKind;
+      if (!usageKind) {
+        return row;
+      }
+      if (meta.authMode === "router-management" && !row.routerKeyLinked) {
+        return row;
+      }
+      const rawUpstreams = usageKind === "router-accounts" ? readUpstreams(provider) : undefined;
+      const routerUpstreams =
+        rawUpstreams && rawUpstreams.length > 0 && !rawUpstreams.every((u) => u.kind === "included")
+          ? rawUpstreams.map(({ id, company, kind, label, plan }) => ({
+              id,
+              company,
+              kind,
+              label,
+              ...(plan ? { plan } : {}),
+            }))
+          : undefined;
+      return {
+        ...row,
+        usageKind,
+        usageLabel: resolveUsageProviderLabel(provider),
+        ...(routerUpstreams ? { routerUpstreams } : {}),
       };
     }),
   };
@@ -137,14 +189,35 @@ export const onboardHandlers: GatewayRequestHandlers = {
    */
   "onboard.auth.remove": async ({ params, respond, context }) => {
     try {
+      const input = params as
+        | { profileId?: unknown; removeDerivedCount?: unknown; acknowledgeReferences?: unknown }
+        | undefined;
+      // Removing a provider's last account disconnects it: what still names the provider is checked first, and
+      // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
+      const last = typeof input?.profileId === "string" ? lastAccountProvider(input.profileId.trim()) : undefined;
+      if (last) {
+        const gate = await disconnectGate(last, input?.acknowledgeReferences);
+        if (!gate.go) {
+          respond(false, gate.payload, undefined);
+          return;
+        }
+      }
       const result = await handleOnboardAuthRemove({
-        profileId: (params as { profileId?: unknown } | undefined)?.profileId,
+        profileId: input?.profileId,
+        removeDerivedCount: input?.removeDerivedCount,
         stateDir: resolvePlayerOneStateDir(),
         log: context.logGateway,
       });
       if (result.ok) {
         broadcastProviderAuthChanged(context);
         respond(true, { ok: true });
+      } else if (result.confirm) {
+        // The router connection's own account: removing it takes its derived accounts too, on the operator's confirm.
+        respond(false, undefined, {
+          code: "onboard_auth_remove_confirm",
+          message: result.error,
+          details: result.confirm,
+        });
       } else {
         respond(false, undefined, { code: "onboard_auth_remove_failed", message: result.error });
       }
@@ -337,7 +410,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
           `[onboard.status] slow: ${elapsed}ms hasCredentials=${result?.hasCredentials} sources=${result?.sources?.length ?? 0}`,
         );
       }
-      respond(true, withAgentUse(withLastSignInAttempts(withCatalogueAccounts(result))));
+      respond(true, withUsageMetadata(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(result)))));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       context.logGateway.error(`[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`);

@@ -22,6 +22,7 @@ This adds what code needs to the role skills; it changes none of them. A coding 
 Checking a coder's check-in, beside the lead's own list
 - [ ] Its memory search, and what already existed, named before it coded (open its session and look on a bigger job)
 - [ ] The branch and its commits, the checks run and what they showed
+- [ ] The real thing looked at in planning and used live when done, or why not (`coding-best-practices`)
 - [ ] Docs and anything else that describes the changed code brought in line
 - [ ] Nothing left behind: worktrees, old branches, processes
 
@@ -40,6 +41,7 @@ Checking a coder's check-in, beside the lead's own list
 Checking in, beside the worker's own list
 - [ ] Your branch on the latest base before you pushed
 - [ ] Branch, commits and checks named, with what they showed
+- [ ] The real thing looked at when you planned and used live when done, or why not (`coding-best-practices`)
 - [ ] Docs, tests and callers of what you changed brought in line
 - [ ] Pushed where it should be; finished worktrees, branches, processes and scratch cleaned up
 

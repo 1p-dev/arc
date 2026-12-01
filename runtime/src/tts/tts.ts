@@ -661,7 +661,7 @@ async function resolveSpeechConnection(
    * The call or the agent's own voice named the provider (`named`: a kept-out account may speak), or the operator
    * allowed its row (`allowed`: a kept-out account speaks only if it cannot bill).
    */
-  row: { named: boolean; allowed?: boolean } = { named: true },
+  row: { named: boolean; allowed?: boolean; modelId?: string } = { named: true },
 ): Promise<{ ok: true; connection?: SpeechConnection } | { ok: false; error: string }> {
   if (!connection) {
     return { ok: true };

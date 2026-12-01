@@ -23,6 +23,11 @@ export function reconcileSessionModelPin(params: {
   storePath?: string;
   sessionKey?: string;
 }): boolean {
+  // Harness chats store their model on `acp.runtimeOptions.model` beside the pin:
+  // rewriting `providerOverride`/`modelOverride` alone would leave the two out of step.
+  if (!params.entry || params.entry.acp) {
+    return false;
+  }
   const superseded = supersedeSessionModelPin({
     entry: params.entry,
     storePath: params.storePath,

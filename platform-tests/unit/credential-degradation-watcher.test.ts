@@ -50,7 +50,9 @@ describe("credential degradation watcher (#442)", () => {
     await handleCredentialDegradation(api, event);
     expect(mocks.askOperator).toHaveBeenCalledTimes(1);
     const params = mocks.askOperator.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(params.urgency).toBe("critical");
+    expect(params.urgency).toBe("urgent");
+    expect(typeof params.reason).toBe("string");
+    expect(String(params.reason).trim().length).toBeGreaterThan(0);
     expect(params.expectReply).toBe(false);
     // No channel restriction: the in-app row always lands first, external
     // channels are best effort, so a broken Telegram cannot block the page.

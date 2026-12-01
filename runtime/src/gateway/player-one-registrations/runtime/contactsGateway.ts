@@ -11,7 +11,7 @@
 //                                     (`contacts.list` takes `ids`: a page's re-read of the
 //                                      contacts a `contacts.changed` event named)
 //   contacts.merge                    (one contact into another; `by: operator`)
-//   contacts.channels.{add,update,delete}
+//   contacts.channels.{add,update,delete,reorder}
 //   contacts.avatar.{set,remove}      (the operator's own picture of a contact)
 //   contacts.operator.get             (the operator's own card, in every project)
 //   contacts.operator.timezoneHint.set (the browser's zone, a hint, never the card's)
@@ -33,10 +33,10 @@ import {
   deleteContact,
   deleteContactList,
   findChannelByAddress,
-  getChannel,
   getContact,
   getContactList,
   getContactListByName,
+  InvalidChannelReorderError,
   listContactLists,
   listContacts,
   type ListContactsFilter,
@@ -49,12 +49,15 @@ import {
   AgentCardFieldRefusal,
   ContactCardProtectedError,
   readOperatorCardNotes,
+  reorderChannels,
+  SelfRegisteredChannelError,
   updateChannel,
   updateContact,
   updateContactList,
 } from "../../../flowdown/runtime/contacts.js";
 import {
   ensureOperatorCard,
+  listOperatorCardChannelRows,
   getOperatorIdentity,
   readOperatorCardFactsFromStore,
   readOperatorGravatar,
@@ -506,10 +509,8 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
         channel,
         account: stringField(params, "account") || null,
         address,
-        urgencies: Array.isArray(params?.urgencies)
-          ? (params.urgencies as unknown[]).filter((v): v is string => typeof v === "string")
-          : [],
-        priority: typeof params?.priority === "number" ? params.priority : 0,
+        label: stringField(params, "label") || null,
+        ...(isPlainObject(params?.targetMetadata) ? { targetMetadata: stringRecord(params.targetMetadata) } : {}),
         verified: params?.verified === true,
         // The Contacts page is the operator's own surface.
         verifiedBy: OPERATOR_VERIFIER,
@@ -517,7 +518,7 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
       });
       ok(respond, { channel: ch });
     } catch (e) {
-      if (e instanceof ContactCardProtectedError) {
+      if (e instanceof ContactCardProtectedError || e instanceof SelfRegisteredChannelError) {
         return fail(respond, e.code, e.message);
       }
       if (e instanceof ContactChannelAddressInUseError) {
@@ -532,10 +533,6 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     if (!id) {
       return fail(respond, "missing_field", "id is required");
     }
-    const current = getChannel(id);
-    if (!current) {
-      return fail(respond, "not_found", `Channel row '${id}' not found`);
-    }
     const patch: Parameters<typeof updateChannel>[1] = {};
     if (typeof params?.account === "string") {
       patch.account = params.account;
@@ -546,11 +543,16 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     if (typeof params?.address === "string") {
       patch.address = params.address;
     }
-    if (Array.isArray(params?.urgencies)) {
-      patch.urgencies = (params.urgencies as unknown[]).filter((v): v is string => typeof v === "string");
+    if (typeof params?.label === "string") {
+      patch.label = params.label;
     }
-    if (typeof params?.priority === "number") {
-      patch.priority = params.priority;
+    if (params?.label === null) {
+      patch.label = null;
+    }
+    if (params?.targetMetadata === null) {
+      patch.targetMetadata = null;
+    } else if (isPlainObject(params?.targetMetadata)) {
+      patch.targetMetadata = stringRecord(params.targetMetadata);
     }
     if (typeof params?.verified === "boolean") {
       patch.verified = params.verified;
@@ -570,7 +572,7 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
       }
       ok(respond, { channel: ch });
     } catch (e) {
-      if (e instanceof ContactCardProtectedError) {
+      if (e instanceof ContactCardProtectedError || e instanceof SelfRegisteredChannelError) {
         return fail(respond, e.code, e.message);
       }
       if (e instanceof ContactChannelAddressInUseError) {
@@ -589,7 +591,7 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     try {
       removed = deleteChannel(id);
     } catch (e) {
-      if (e instanceof ContactCardProtectedError) {
+      if (e instanceof ContactCardProtectedError || e instanceof SelfRegisteredChannelError) {
         return fail(respond, e.code, e.message);
       }
       throw e;
@@ -598,6 +600,28 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
       return fail(respond, "not_found", `Channel row '${id}' not found`);
     }
     ok(respond, { deletedId: id });
+  });
+
+  register("contacts.channels.reorder", async ({ params, respond }) => {
+    const contactId = stringField(params, "contactId");
+    if (!contactId) {
+      return fail(respond, "missing_field", "contactId is required");
+    }
+    if (!Array.isArray(params?.orderedRowIds)) {
+      return fail(respond, "missing_field", "orderedRowIds array is required");
+    }
+    try {
+      const channels = reorderChannels(contactId, params.orderedRowIds);
+      if (!channels) {
+        return fail(respond, "not_found", `Contact '${contactId}' not found`);
+      }
+      ok(respond, { contactId, channels });
+    } catch (e) {
+      if (e instanceof InvalidChannelReorderError) {
+        return fail(respond, e.code, e.message);
+      }
+      fail(respond, "reorder_failed", (e as Error).message);
+    }
   });
 
   // --------------------------- PICTURE -------------------------------
@@ -647,6 +671,7 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     const timezoneHint = readOperatorTimeZoneHint();
     ok(respond, {
       contact: withOperatorCardNotes(ensureOperatorCard()),
+      cardChannels: listOperatorCardChannelRows(),
       identity: getOperatorIdentity(),
       teamChatDisplay: readOperatorTeamChatDisplay(),
       // Whether the app may fetch the operator's Gravatar; off by default
@@ -719,4 +744,14 @@ function stringField(params: any, key: string): string {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function stringRecord(obj: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === "string" && v.trim()) {
+      out[k] = v;
+    }
+  }
+  return out;
 }

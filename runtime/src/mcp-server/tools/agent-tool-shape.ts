@@ -2,6 +2,7 @@ import { z } from "zod";
 import { normalizeToolExecutionResult } from "../../agents/pi-tool-definition-adapter.js";
 import { PlatformRefusalError } from "../../agents/tools/tool-refusal.js";
 import { McpToolError, type McpToolResult } from "../tool-definition.js";
+import { stripStructuredSymbolKeys } from "../tool-runner.js";
 
 /**
  * An agent tool as an MCP tool: its arguments and its answer, converted once
@@ -78,5 +79,8 @@ export async function answerOf(run: () => Promise<unknown>, toolName = "tool"): 
   if (answer.isError === true) {
     throw new McpToolError("invalid_argument", text || "The call was refused.");
   }
-  return { text, ...(details ? { structured: details } : {}) };
+  // Drop internal Symbol-keyed markers (such as `SENSITIVE_TOOL_RESULT`) without
+  // mutating `answer.details`, since MCP's `CallToolResultSchema` rejects Symbol
+  // keys on `structuredContent` while in-process persistence redaction keeps them.
+  return { text, ...(details ? { structured: stripStructuredSymbolKeys(details) } : {}) };
 }

@@ -266,3 +266,47 @@ describe("contacts_manage contact.merge", () => {
     });
   });
 });
+
+describe("contacts_manage channel.reorder and self-registered guard (N-05)", () => {
+  it("reorders channel rows and refuses manual edit/delete of synthetic self-registered rows", async () => {
+    const person = createContact({ id: "p1", displayName: "Alex", kind: "customer" });
+    const a1 = await tool("bay")({
+      action: "channel.add",
+      contactId: person.handle,
+      channel: "telegram",
+      address: "1001",
+      label: "personal",
+    });
+    expect(a1).toMatchObject({ status: "ok", channel: { label: "personal", position: 0 } });
+    const id1 = (a1.channel as { id: string }).id;
+
+    const a2 = await tool("bay")({
+      action: "channel.add",
+      contactId: person.handle,
+      channel: "email",
+      address: "alex@example.com",
+    });
+    expect(a2).toMatchObject({ status: "ok", channel: { position: 1 } });
+    const id2 = (a2.channel as { id: string }).id;
+
+    const reordered = await tool("bay")({
+      action: "channel.reorder",
+      contactId: person.handle,
+      orderedRowIds: [id2, id1],
+    });
+    expect(reordered).toMatchObject({
+      status: "ok",
+      contactId: person.id,
+      channels: [expect.objectContaining({ id: id2, position: 0 }), expect.objectContaining({ id: id1, position: 1 })],
+    });
+
+    expect(await tool("bay")({ action: "channel.update", id: "self:in-app", label: "x" })).toMatchObject({
+      status: "error",
+      error: "self_registered_channel_managed_by_device",
+    });
+    expect(await tool("bay")({ action: "channel.delete", id: "self:in-app" })).toMatchObject({
+      status: "error",
+      error: "self_registered_channel_managed_by_device",
+    });
+  });
+});

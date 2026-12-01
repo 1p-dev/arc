@@ -1306,6 +1306,11 @@ function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
   if (source === "tool-result-unmask") {
     return true;
   }
+  // Arc's memory nudge steered into a coding harness's running turn: the harness read it, so whoever reads its chat
+  // sees what steered it (runtime/src/acp/harness-nudge/deliver.ts).
+  if (source === "harness-nudge") {
+    return true;
+  }
   if (source === "voice") {
     return event !== undefined && VISIBLE_VOICE_NOTICE_EVENTS.has(event);
   }

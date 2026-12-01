@@ -72,6 +72,7 @@ function rowOf(
   state: KindRowState,
   providers: readonly PurposeProvider[],
   voice: VoiceCallProviders | undefined,
+  billingFor?: (provider: string, modelId?: string) => BillingPhrase | undefined,
 ): PurposeListRow | undefined {
   const { row } = state;
   // Web search, spoken replies and live voice list providers, not models: the row's key is the provider's id.
@@ -88,6 +89,7 @@ function rowOf(
   const blocked = state.kept?.drop === "provider_unavailable";
   const streams = id !== undefined ? entry.rows.find((candidate) => candidate.id === id)?.realtime : undefined;
   const uses = voice ? voiceListRowUses(kind, { provider: entry.provider, streams }, voice) : undefined;
+  const resolvedBilling = billingFor?.(entry.provider, id);
   return {
     key: row.key,
     provider: entry.provider,
@@ -96,11 +98,13 @@ function rowOf(
     name: entry.label ?? modelName ?? id ?? row.key,
     ...(entry.label ? { label: entry.label } : {}),
     ...(entry.accountKind ? { accountKind: entry.accountKind } : {}),
-    billing: billingPhraseOfRow({
-      accountKind: entry.accountKind,
-      keyless: entry.accountKind === undefined,
-      chargedApart: entry.chargedApart === true,
-    }),
+    billing:
+      resolvedBilling ??
+      billingPhraseOfRow({
+        accountKind: entry.accountKind,
+        keyless: entry.accountKind === undefined,
+        chargedApart: entry.chargedApart === true,
+      }),
     decidedBy: state.decidedBy,
     ...(state.switch ? { switch: state.switch } : {}),
     ...(state.offFrom ? { offFrom: state.offFrom } : {}),
@@ -125,10 +129,11 @@ export function purposeLists(
   order: KindOrder,
   providers: readonly PurposeProvider[],
   voice?: VoiceCallProviders,
+  billingFor?: (provider: string, modelId?: string) => BillingPhrase | undefined,
 ): PurposeLists {
   const rows = (states: KindRowState[]) =>
     states.flatMap((state) => {
-      const row = rowOf(kind, state, providers, voice);
+      const row = rowOf(kind, state, providers, voice, billingFor);
       return row ? [row] : [];
     });
   return {

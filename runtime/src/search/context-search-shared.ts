@@ -179,7 +179,7 @@ export type ContextSearchParams = {
    *  matches surface. The Forge matching flow sets this; regular searches
    *  stay strict -- no match means no result. */
   relaxed?: boolean;
-  action?: "sources" | "sync" | "set_defaults" | "add_defaults" | "remove_defaults" | "read";
+  action?: "sources" | "named_sources" | "sync" | "set_defaults" | "add_defaults" | "remove_defaults" | "read";
   sourceIds?: string[];
   /** read: the `fold:<slug>` a ranked row names, the path inside that Fold
    *  project, and an optional line range such as "120-160". */

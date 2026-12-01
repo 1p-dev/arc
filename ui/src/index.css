@@ -2390,10 +2390,9 @@
 @media (prefers-reduced-motion: reduce) {
   .player-one-loader__bar { animation: none; transform: scaleX(0.85); opacity: 0.85; }
 }
-/* The page backdrop: two brand-tinted radial washes, top-right and
-   bottom-left. Lives here rather than in PageShell's inline style because the
-   chat surfaces want the same wash and do not use PageShell -- they run their
-   own scroller and composer chrome. */
+/* The page backdrop: two faint radial washes, cool top-left and warm top-right,
+   shared by non-chat pages (PageShell, Search, Dashboard). Chat surfaces stay
+   flat on bg-background instead. */
 .page-backdrop {
   /* The demo's two washes (private-repo/1p/plans/ui-shell/, shell-mock.html .main::before): a faint cool one top left and a faint
      warm one top right. They used to be tinted with --brand-icon, which B24 made the neutral primary, so they turned

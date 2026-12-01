@@ -93,6 +93,7 @@ export function need(over: Partial<OrgNeedItem> = {}): OrgNeedItem {
     recommendation: null,
     explainRequestedAt: null,
     urgency: "normal",
+    reason: null,
     since: NOW - 4 * 60_000,
     deadline: NOW + 3_600_000,
     ...over,

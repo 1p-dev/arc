@@ -1,0 +1,418 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => {
+  const request = vi.fn();
+  const captureVaultMaterial = vi.fn();
+  return {
+    request,
+    captureVaultMaterial,
+    gateway: {
+      request,
+      httpBaseUrl: "http://127.0.0.1:18789",
+      token: "test-gateway-token", // secret-scan-ok -- fixture
+    },
+  };
+});
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => h.gateway,
+}));
+
+vi.mock("@/gateway/vaultApi", () => ({
+  captureVaultMaterial: h.captureVaultMaterial,
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+import { ProviderDetailModal } from "@/components/ProviderDetailModal";
+import { RouterPanelSection } from "@/components/provider-detail/RouterPanelSection";
+
+beforeEach(() => {
+  h.request.mockReset();
+  h.captureVaultMaterial.mockReset();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("RouterPanelSection", () => {
+  it("renders nothing for non-router providers", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        instanceId: "openai",
+        supported: false,
+        enabled: true,
+        hasBaseUrl: false,
+        routerOriginConfigured: true,
+        managementKeyLinked: false,
+        defaultPinnedSha256: [],
+        ready: false,
+        reason: "not_router_provider",
+      },
+    });
+
+    const { container } = render(<RouterPanelSection instanceId="openai" />);
+    await waitFor(() => expect(h.request).toHaveBeenCalledWith("routers.panel.status", { instanceId: "openai" }));
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("saves a management key straight to Vault and renders a native noopener new-tab launch link", async () => {
+    const missingKeyStatus = {
+      instanceId: "cliproxy",
+      supported: true,
+      enabled: true,
+      hasBaseUrl: true,
+      routerOriginConfigured: true,
+      routerOrigin: "https://mai-router.1p-ugc.example",
+      managementKeyLinked: false,
+      defaultPinnedSha256: [],
+      ready: false,
+      reason: "missing_management_key",
+      reasonDetail: "Link this router's management key from the Vault before opening its panel.",
+    };
+    const readyStatus = {
+      ...missingKeyStatus,
+      managementKeyLinked: true,
+      managementKeyItem: { id: "vault-item-99", name: "cliproxy-mgmt", title: "cliproxy management key" },
+      ready: true,
+      reason: undefined,
+      reasonDetail: undefined,
+    };
+
+    h.request
+      .mockResolvedValueOnce({ ok: true, payload: missingKeyStatus })
+      .mockResolvedValueOnce({ ok: true, payload: readyStatus });
+    h.captureVaultMaterial.mockResolvedValue({ item: { ref: { id: "vault-item-99" } } });
+
+    render(<RouterPanelSection instanceId="cliproxy" />);
+
+    const input = await screen.findByLabelText("CLIProxyAPI management key");
+    expect(screen.getByRole("button", { name: /Open Router Panel/i })).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: "dummy-router-admin-secret" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save key to Vault/i }));
+
+    await waitFor(() => expect(screen.getByText("cliproxy management key")).toBeInTheDocument());
+    expect(h.captureVaultMaterial).toHaveBeenCalledTimes(1);
+    expect(h.request).toHaveBeenCalledWith("routers.panel.setManagementKey", {
+      instanceId: "cliproxy",
+      vaultItemId: "vault-item-99",
+    });
+
+    // Native `<a target="_blank" rel="noopener noreferrer">` preserves user activation and avoids window.open null semantics.
+    const openLink = screen.getByRole("link", { name: /Open Router Panel/i });
+    expect(openLink).toHaveAttribute("href", "/admin/routers/cliproxy");
+    expect(openLink).toHaveAttribute("target", "_blank");
+    expect(openLink).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("disables Open Router Panel and explains why when isolated origin is unset", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        instanceId: "cliproxy",
+        supported: true,
+        enabled: true,
+        hasBaseUrl: true,
+        routerOriginConfigured: false,
+        managementKeyLinked: true,
+        managementKeyItem: { id: "vault-item-1", name: "mgmt", title: "CLIProxy Admin" },
+        defaultPinnedSha256: [],
+        ready: false,
+        reason: "router_origin_not_configured",
+        reasonDetail: "Set PLAYER_ONE_ROUTER_URL to a dedicated isolated origin to open the router panel.",
+      },
+    });
+
+    render(<RouterPanelSection instanceId="cliproxy" />);
+
+    expect(await screen.findByText(/PLAYER_ONE_ROUTER_URL/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Open Router Panel/i })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: /Open Router Panel/i })).not.toBeInTheDocument();
+  });
+
+  it("preserves linked-key state and disables launch cleanly when Vault is locked", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        instanceId: "cliproxy",
+        supported: true,
+        enabled: true,
+        hasBaseUrl: true,
+        routerOriginConfigured: true,
+        routerOrigin: "https://mai-router.1p-ugc.example",
+        managementKeyLinked: true,
+        defaultPinnedSha256: [],
+        ready: false,
+        reason: "vault_unavailable",
+        reasonDetail: "Vault is locked. Unlock the Vault before using the router management panel.",
+      },
+    });
+
+    render(<RouterPanelSection instanceId="cliproxy" />);
+
+    expect(await screen.findByText("Management key linked in Vault")).toBeInTheDocument();
+    expect(screen.getByText(/Vault is locked/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Open Router Panel/i })).toBeDisabled();
+  });
+});
+
+describe("ProviderDetailModal CLIProxyAPI-only router panel gating", () => {
+  it("never mounts RouterPanelSection or queries routers.panel.status for non-CLIProxyAPI providers", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="openai"
+        title="OpenAI"
+        showRouterPanelControls
+      />,
+    );
+
+    expect(h.request).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Router management panel/i)).not.toBeInTheDocument();
+    expect(screen.getByText("No more details available.")).toBeInTheDocument();
+  });
+
+  it("mounts RouterPanelSection only for CLIProxyAPI when showRouterPanelControls is enabled", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        instanceId: "cliproxy",
+        supported: true,
+        enabled: true,
+        hasBaseUrl: true,
+        routerOriginConfigured: true,
+        routerOrigin: "https://mai-router.1p-ugc.example",
+        managementKeyLinked: true,
+        managementKeyItem: { id: "vault-item-1", name: "CLIProxy Admin" },
+        defaultPinnedSha256: [],
+        ready: true,
+      },
+    });
+
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="cliproxy"
+        title="CLIProxyAPI"
+        showRouterPanelControls
+      />,
+    );
+
+    await waitFor(() => expect(h.request).toHaveBeenCalledWith("routers.panel.status", { instanceId: "cliproxy" }));
+    expect(await screen.findByRole("link", { name: /Open Router Panel/i })).toHaveAttribute(
+      "href",
+      "/admin/routers/cliproxy",
+    );
+  });
+});
+
+// Router plan B-6 (Frank, 1 Dec 00:14-00:15): the CLIProxyAPI entry links to the router's own Management Center and
+// its priority list, opening in a new tab; Arc never shows or edits the router's priority order.
+describe("RouterPanelSection: links to the router's own panel", () => {
+  const base = {
+    instanceId: "cliproxy",
+    supported: true,
+    enabled: true,
+    hasBaseUrl: true,
+    routerOriginConfigured: false,
+    managementKeyLinked: true,
+    defaultPinnedSha256: [],
+    ready: false,
+    reason: "router_origin_not_configured",
+  };
+
+  it("shows Open management and Priority list from the router's address, each in a new tab", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        ...base,
+        links: {
+          management: "https://providers.1p.dev/management.html",
+          priorityList: "https://providers.1p.dev/management.html#/routing",
+        },
+      },
+    });
+    render(<RouterPanelSection instanceId="cliproxy" />);
+    const management = await screen.findByRole("link", { name: /Open management/i });
+    expect(management).toHaveAttribute("href", "https://providers.1p.dev/management.html");
+    expect(management).toHaveAttribute("target", "_blank");
+    expect(management).toHaveAttribute("rel", "noopener noreferrer");
+    const priority = screen.getByRole("link", { name: /Priority list/i });
+    expect(priority).toHaveAttribute("href", "https://providers.1p.dev/management.html#/routing");
+    expect(priority).toHaveAttribute("target", "_blank");
+  });
+
+  it("shows neither when the server sent none, and drops a link that is not the router's own page", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        ...base,
+        links: {
+          management: "javascript://router.example.test/management.html",
+          priorityList: "https://providers.1p.dev/management.html?key=abc#/routing",
+        },
+      },
+    });
+    const { container } = render(<RouterPanelSection instanceId="cliproxy" />);
+    await screen.findByText(/Router management panel/i);
+    expect(screen.queryByRole("link", { name: /Open management/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Priority list/i })).not.toBeInTheDocument();
+    expect(container.querySelector("[data-router-management-links]")).toBeNull();
+  });
+});
+
+// Router full integration S6: a link is shown only when it is the router's own page, exactly.
+describe("RouterPanelSection: links that are not the router's own page", () => {
+  const base = {
+    instanceId: "cliproxy",
+    supported: true,
+    enabled: true,
+    hasBaseUrl: true,
+    routerOriginConfigured: false,
+    managementKeyLinked: true,
+    defaultPinnedSha256: [],
+    ready: false,
+  };
+
+  it("(U2) drops a management link that carries user info", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        ...base,
+        links: {
+          management: "https://u:p@router.example.test/management.html", // secret-scan-ok: fake
+          priorityList: "https://router.example.test/management.html#/routing",
+        },
+      },
+    });
+    render(<RouterPanelSection instanceId="cliproxy" />);
+    expect(await screen.findByRole("link", { name: /Priority list/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open management/i })).not.toBeInTheDocument();
+  });
+
+  it("(U5) drops a priority list link with the wrong hash", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        ...base,
+        links: {
+          management: "https://router.example.test/management.html",
+          priorityList: "https://router.example.test/management.html#/other",
+        },
+      },
+    });
+    render(<RouterPanelSection instanceId="cliproxy" />);
+    expect(await screen.findByRole("link", { name: /Open management/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Priority list/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("RouterPanelSection: accounts not named yet", () => {
+  const base = {
+    instanceId: "cliproxy",
+    supported: true,
+    enabled: true,
+    hasBaseUrl: true,
+    routerOriginConfigured: false,
+    managementKeyLinked: true,
+    defaultPinnedSha256: [],
+    ready: false,
+  };
+  const accounts = (named: boolean) => ({
+    usageDays: 30,
+    upstreams: [
+      {
+        id: "claude",
+        company: "Anthropic",
+        kind: "sign-in",
+        label: "Claude",
+        source: "oauth",
+        modelCount: 3,
+        accounts: [
+          { ref: "1", label: "label-a1", status: "active", profileId: "cliproxy:a1" },
+          { ref: "2", label: "label-b2", status: "cooling", ...(named ? { profileId: "cliproxy:b2" } : {}) },
+        ],
+      },
+      {
+        id: "codex",
+        company: "OpenAI",
+        kind: "sign-in",
+        label: "Codex",
+        source: "oauth",
+        modelCount: 2,
+        accounts: [{ ref: "7", label: "label-c7", status: "needs-sign-in", ...(named ? { profileId: "cliproxy:c7" } : {}) }],
+      },
+    ],
+  });
+
+  it("lists only the accounts with no Arc account, with their service and status", async () => {
+    h.request.mockResolvedValue({ ok: true, payload: { ...base, accounts: accounts(false) } });
+    const { container } = render(<RouterPanelSection instanceId="cliproxy" />);
+    expect(await screen.findByText("Not named yet")).toBeInTheDocument();
+    expect(screen.getByText(/only its pool reaches them/)).toBeInTheDocument();
+    const rows = Array.from(container.querySelectorAll("[data-router-unnamed-account]")).map((row) => row.textContent);
+    expect(rows).toEqual(["label-b2Claude · Cooling", "label-c7Codex · Needs sign-in"]);
+    expect(screen.queryByText("label-a1")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing when every account is named, or the accounts are not read", async () => {
+    h.request.mockResolvedValue({ ok: true, payload: { ...base, accounts: accounts(true) } });
+    const named = render(<RouterPanelSection instanceId="cliproxy" />);
+    await screen.findByText(/Router management panel/i);
+    expect(named.container.querySelector("[data-router-unnamed-accounts]")).toBeNull();
+    named.unmount();
+
+    h.request.mockResolvedValue({ ok: true, payload: base });
+    const absent = render(<RouterPanelSection instanceId="cliproxy" />);
+    await screen.findByText(/Router management panel/i);
+    expect(absent.container.querySelector("[data-router-unnamed-accounts]")).toBeNull();
+  });
+});
+
+describe("ProviderDetailModal: a named router instance (old F8)", () => {
+  it("mounts the router's controls for an instance a router by its stored type", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        instanceId: "cliproxy-2",
+        supported: true,
+        enabled: true,
+        hasBaseUrl: true,
+        routerOriginConfigured: false,
+        managementKeyLinked: false,
+        defaultPinnedSha256: [],
+        ready: false,
+        links: {
+          management: "https://router.example.test/management.html",
+          priorityList: "https://router.example.test/management.html#/routing",
+        },
+      },
+    });
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="cliproxy-2"
+        title="CLIProxyAPI"
+        showRouterPanelControls
+        routerType="cliproxy"
+      />,
+    );
+    await waitFor(() => expect(h.request).toHaveBeenCalledWith("routers.panel.status", { instanceId: "cliproxy-2" }));
+    expect(await screen.findByRole("link", { name: /Open management/i })).toHaveAttribute(
+      "href",
+      "https://router.example.test/management.html",
+    );
+  });
+});
+

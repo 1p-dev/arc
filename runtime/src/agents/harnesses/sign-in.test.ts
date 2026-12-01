@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HARNESS_IDS, harnessDefinition, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
+import { HARNESS_IDS, harnessDefinitionOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { harnessSignIn, harnessSignIns } from "./sign-in.js";
 
 /**
@@ -17,7 +17,9 @@ describe("a harness's sign-in hook", () => {
 
   it("keeps its account under the definition's login.provider", () => {
     for (const [id, hook] of harnessSignIns()) {
-      const login = harnessDefinition(id).login;
+      const def = harnessDefinitionOf(id);
+      expect(def).toBeDefined();
+      const login = def!.login;
       expect(login.kind).toBe("own-sign-in-on-machine");
       expect(hook.provider).toBe(login.provider);
     }

@@ -59,6 +59,13 @@ export interface KnownProvider {
   otherApis?: readonly string[];
   /** See the file header: true => curated list (discovery off); false => live /models. */
   curated: boolean;
+  /**
+   * True when this hosted provider has a fixed HTTPS origin: its credentials
+   * (including API keys) may only ever be sent over HTTPS to approved
+   * `officialProviderEndpoints(id)` URLs, never to an arbitrary proxy,
+   * plaintext `http:`, embedded userinfo, or off-origin host.
+   */
+  fixedOrigin?: true;
   /** Env var(s) that also carry this provider's key (display/help only). */
   envVars?: readonly string[];
   /**
@@ -97,7 +104,7 @@ export interface KnownProviderCard {
   /** The key field's placeholder, showing the key's format ("sk-..."). A hint only, never a validation pattern. */
   keyPlaceholder: string;
   /** Where the operator creates a key: the page, the link's text, and an optional hint read after the link. */
-  keyHelp: { url: string; linkText: string; hint?: string };
+  keyHelp?: { url: string; linkText: string; hint?: string };
   /** The provider's own docs or pricing page, linked under the form. */
   docsUrl?: string;
   /**
@@ -116,6 +123,18 @@ export interface KnownProviderCard {
    * regions have separate consoles: the card's key link follows the choice.
    */
   endpoints?: ReadonlyArray<{ label: string; baseUrl: string; keysUrl?: string }>;
+  /**
+   * Free-text endpoint address field, for a provider whose plugin connects to
+   * an operator-supplied server address (for example a self-hosted CLIProxyAPI
+   * router). Only providers whose card declares this field accept a
+   * caller-supplied `baseUrl` on `providers connect`.
+   */
+  baseUrlField?: { label?: string; placeholder: string; hint?: string };
+  /**
+   * Hide this card from the Add an account chooser while keeping its metadata
+   * intact for reconnecting/editing existing accounts and agent tool connects.
+   */
+  hiddenFromAdd?: true;
 }
 
 export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
@@ -1102,7 +1121,75 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       ],
     },
   },
+  // Player One Provider (providers.1p.dev): Player One's hosted CLIProxyAPI router
+  // (chat now; voice, judgement and embeddings attach later). curated:true keeps
+  // live /models discovery off so the curated catalogue (player-one-provider.jsonc)
+  // drives dispatch and the picker. Each row keeps its native wire (`row-wire.ts`):
+  // Claude on Anthropic Messages at the root (`/v1/messages`), OpenAI & xAI on
+  // Responses under `/v1`, Gemini on native REST under `/v1beta` — all Caddy-safe
+  // paths on `providers.1p.dev`. `api: "openai-completions"` matches the plugin's
+  // onboarding default so stored connections let each row keep its own wire.
+  // No `envVars` (client key lives in Vault). UI logo is `/icon-192.png` via
+  // PROVIDER_LOGOS["player-one-provider"] (at root, not under `/provider-logos/`).
+  "player-one-provider": {
+    id: "player-one-provider",
+    displayName: "Player One Provider",
+    type: "player-one-provider",
+    api: "openai-completions",
+    baseUrl: "https://providers.1p.dev",
+    baseUrlByApi: {
+      "anthropic-messages": "https://providers.1p.dev",
+      "openai-responses": "https://providers.1p.dev/v1",
+      "openai-completions": "https://providers.1p.dev/v1",
+      "google-generative-ai": "https://providers.1p.dev/v1beta",
+    },
+    curated: true,
+    fixedOrigin: true,
+    card: {
+      auth: "api_key",
+      description: "Hosted multi-model router billed through Player One (Claude, GPT, Gemini, Grok)",
+      keyPlaceholder: "Player One Provider client key",
+      keyHelp: {
+        url: "https://providers.1p.dev/v0/resource/plugins/cpa-key-billing/ui#account",
+        linkText: "Open your Player One Provider account",
+        hint: "— paste your client key here.",
+      },
+    },
+  },
 };
+
+/**
+ * Connect cards for plugin-owned providers whose endpoint address is supplied
+ * by the operator at connect time (not a fixed host in `KNOWN_PROVIDERS`).
+ * Kept separate from `KNOWN_PROVIDERS` so `getKnownProvider(id)` stays
+ * `undefined` and `providerCredentialDestination` enforces the custom-endpoint
+ * destination guard on whatever router address the caller names.
+ */
+export const USER_ADDRESS_PROVIDER_CARDS: Readonly<Record<string, KnownProviderCard>> = {
+  cliproxy: {
+    auth: "api_key",
+    description: "Connect your own CLIProxyAPI router with its address and client key",
+    keyPlaceholder: "CLIProxyAPI client key",
+    logo: "cliproxy.png",
+    baseUrlField: {
+      label: "Router address",
+      placeholder: "https://router.example.com",
+      hint: "Your CLIProxyAPI router URL (with or without /v1).",
+    },
+    hiddenFromAdd: true,
+  },
+};
+
+/** Connect card for a plugin-owned provider that takes a user-set endpoint address. */
+export function getUserAddressProviderCard(id: string): KnownProviderCard | undefined {
+  const normalized = id.toLowerCase().trim();
+  return Object.hasOwn(USER_ADDRESS_PROVIDER_CARDS, normalized) ? USER_ADDRESS_PROVIDER_CARDS[normalized] : undefined;
+}
+
+/** True only for plugin-owned providers whose connect card declares a user-set endpoint address. */
+export function isUserAddressProvider(id: string): boolean {
+  return getUserAddressProviderCard(id)?.baseUrlField !== undefined;
+}
 
 /**
  * The `providers.available` rows for known providers that no plugin registered:

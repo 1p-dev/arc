@@ -6,13 +6,13 @@
  * status the setup saw (Google's "not eligible ... Verify your account" is `needs-verifying`).
  */
 
-import { toldEmail } from "../../acp/harness-client/antigravity/account.js";
 import type { HarnessDefinition, HarnessId } from "../../canon/harnesses/index.js";
 import { type MachineSignInStatus, machineSignInProfileId } from "../../canon/machine-sign-in.js";
 import { readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import type { MachineSignInCredential } from "../auth-profiles/types.js";
+import { toldEmail } from "./machine-sign-in-account.js";
 import { harnessSignIn } from "./sign-in.js";
 
 /** What the person told the setup, to keep on the account. */

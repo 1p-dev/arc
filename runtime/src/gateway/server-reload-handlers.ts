@@ -1,6 +1,7 @@
 import { resetModelCatalogCache } from "../agents/model-catalog.js";
 import { flushModelProviderCaches } from "../agents/model-provider-cache.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
+import { syncConfiguredModelMetadata } from "../agents/providers/router-feature-carry.js";
 import { flushRouterCaches, primeRouterCatalog } from "../agents/routing/router.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import type { CliDeps } from "../cli/deps.js";
@@ -84,6 +85,7 @@ export function createGatewayReloadHandlers(params: {
   let pendingCatalogConfig: ReturnType<typeof loadConfig> | null = null;
   const runCatalogReset = (cfg: ReturnType<typeof loadConfig>) => {
     resetModelCatalogCache();
+    syncConfiguredModelMetadata(cfg);
     flushRouterCaches();
     void primeRouterCatalog(cfg).catch(() => {});
   };

@@ -1,0 +1,144 @@
+// `providers` action=disconnect (T-763d03a052cd): with nothing naming the connection it is removed at once, as before;
+// with things left, `providers.delete` removes nothing and the tool asks to confirm with the counted list, and only the
+// confirmed call (bound to that list) removes it. Never a refusal.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearConfirmTokensForTest } from "../confirm/tokens.js";
+
+const record = vi.hoisted(() => ({ recordConfirmedCall: vi.fn(async () => {}) }));
+vi.mock("../confirm/record.js", () => record);
+
+const { executeDisconnect } = await import("./providers-disconnect.js");
+
+const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
+
+function refusal(fingerprint: string, total = 3) {
+  return Object.assign(new Error("3 chats still name cliproxy."), {
+    gatewayCode: "references_left",
+    details: {
+      error: "references_left",
+      message: `${total} chats still name cliproxy. Disconnecting leaves them on models nothing serves until each is changed.`,
+      check: {
+        from: "cliproxy",
+        counts: { harnessAgents: 0, cronJobs: 0, chats: total, routing: 0, settings: 0 },
+        total,
+        references: [{ group: "chats", where: "chat agent:main:aa:1" }],
+        more: 0,
+        unread: [],
+        fingerprint,
+      },
+    },
+  });
+}
+
+/** A gateway whose providers.delete answers what `deleteAnswer` says, recording every call. */
+function gateway(deleteAnswer: (params: Record<string, unknown>) => unknown) {
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+    calls.push({ method, params });
+    if (method === "providers.list") {
+      return { providers: [{ id: "cliproxy" }] };
+    }
+    if (method === "providers.delete") {
+      const answer = deleteAnswer(params);
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      return answer;
+    }
+    return {};
+  });
+  return { client: { request } as never, calls, deletes: () => calls.filter((c) => c.method === "providers.delete") };
+}
+
+beforeEach(() => {
+  clearConfirmTokensForTest();
+  record.recordConfirmedCall.mockClear();
+});
+
+describe("providers action=disconnect", () => {
+  it("removes a connection nothing names at once, with no confirm", async () => {
+    const gw = gateway(() => ({ ok: true }));
+    const done = (await executeDisconnect({ action: "disconnect", provider: "cliproxy" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(done.status).toBe("ok");
+    expect(gw.deletes()).toEqual([{ method: "providers.delete", params: { id: "cliproxy" } }]);
+    expect(record.recordConfirmedCall).not.toHaveBeenCalled();
+  });
+
+  it("asks to confirm with the counted list, removing nothing, then removes it on the confirmed call", async () => {
+    const gw = gateway((params) => (params.acknowledgeReferences === "fp-1" ? { ok: true } : refusal("fp-1")));
+    const params = { action: "disconnect", provider: "cliproxy" };
+    const asked = (await executeDisconnect(params, CTX, gw.client)) as Record<string, unknown>;
+    expect(asked.error).toBe("confirm_required");
+    expect(String(asked.message)).toContain("3 chats still name cliproxy");
+    expect(asked.references).toMatchObject({ total: 3, counts: { chats: 3 } });
+    // The only delete so far is the checked one, which the gateway refused: nothing removed.
+    expect(gw.deletes()).toHaveLength(1);
+
+    const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
+    const done = (await executeDisconnect(
+      { ...params, confirm: token, reason: "moving to the new router" },
+      CTX,
+      gw.client,
+    )) as Record<string, unknown>;
+    expect(done.status).toBe("ok");
+    expect(done.referencesLeft).toMatchObject({ chats: 3 });
+    expect(gw.deletes().at(-1)?.params).toEqual({ id: "cliproxy", acknowledgeReferences: "fp-1" });
+    expect(record.recordConfirmedCall).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "providers:disconnect", reason: "moving to the new router" }),
+    );
+  });
+
+  it("asks again when the list changed between the ask and the yes", async () => {
+    let fingerprint = "fp-1";
+    const gw = gateway((params) =>
+      params.acknowledgeReferences === fingerprint ? { ok: true } : refusal(fingerprint),
+    );
+    const params = { action: "disconnect", provider: "cliproxy" };
+    const asked = (await executeDisconnect(params, CTX, gw.client)) as Record<string, unknown>;
+    const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
+    fingerprint = "fp-2"; // a new chat pinned it in between
+    const again = (await executeDisconnect({ ...params, confirm: token, reason: "x" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(again.error).toBe("confirm_required");
+    expect(String(again.message)).toContain("changed since that token was issued");
+    expect(gw.deletes().every((call) => call.params.acknowledgeReferences === undefined)).toBe(true);
+  });
+
+  it("removes nothing when the list moves between the confirm and the removal", async () => {
+    let calls = 0;
+    const gw = gateway(() => {
+      calls += 1;
+      // First the ask, then the confirmed call's own check: both see fp-1; the removal itself sees fp-2.
+      return calls <= 2 ? refusal("fp-1") : refusal("fp-2", 4);
+    });
+    const params = { action: "disconnect", provider: "cliproxy" };
+    const asked = (await executeDisconnect(params, CTX, gw.client)) as Record<string, unknown>;
+    const token = /confirm: "(confirm-[^"]+)"/.exec(String(asked.message))?.[1];
+    const moved = (await executeDisconnect({ ...params, confirm: token, reason: "x" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(moved.error).toBe("references_changed");
+    expect(String(moved.message)).toContain("Nothing was removed");
+    expect(record.recordConfirmedCall).not.toHaveBeenCalled();
+  });
+
+  it("says when the provider is not connected, and passes other failures on", async () => {
+    const gw = gateway(() => ({ ok: true }));
+    const missing = (await executeDisconnect({ action: "disconnect", provider: "nope" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(missing.error).toBe("not_found");
+    const failing = gateway(() => new Error("auth profile storage is unavailable"));
+    await expect(
+      executeDisconnect({ action: "disconnect", provider: "cliproxy" }, CTX, failing.client),
+    ).rejects.toThrow("auth profile storage is unavailable");
+  });
+});

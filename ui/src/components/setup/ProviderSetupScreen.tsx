@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { reconnectProfileLabel } from "@/lib/reconnectProfileLabel";
+import { comparableAddress, isMaskedAddress, type AddressAlsoMoves } from "@/lib/routerAddress";
+import { AddressMoveConfirm } from "@/components/setup/AddressMoveConfirm";
 import { Check, ChevronDown, ExternalLink, Eye, EyeOff, Loader2, X, Zap } from "lucide-react";
 import { ConnectAside } from "@/components/add-account/ConnectAside";
 import { CUSTOM_CHOICE_ID } from "@/components/add-account/catalogue";
@@ -68,8 +71,15 @@ interface Props {
   initialProviderId: string;
   /** Back to the chooser: the screen's own Back, and a card this build does not have. */
   onBack?: () => void;
-  /** Reconnect intent (#485): the profile row the operator initiated from. */
+  /** Reconnect intent (#485): the profile row the operator initiated from. A key or token saved here goes back
+   *  onto that same account (its own label), never a second `<provider>:default`. */
   initialProfileId?: string;
+  /** The address a card with an address field starts from: the router's current one, when changing it. A shown
+   *  address with a hidden segment (`***`) is not used, since it is not the stored one. */
+  initialBaseUrl?: string;
+  /** What else a change of the router's address moves (its other accounts, its management key): named, and asked
+   *  about once, before the card saves a new address. */
+  addressAlsoMoves?: AddressAlsoMoves;
   /** Why the operator is being asked to sign in, shown above the sign-in
    *  (the refresh that fell back to it says what the provider answered). */
   notice?: string;
@@ -131,6 +141,17 @@ function openaiBaseUrl(raw: string): string {
   }
 }
 
+function isValidRouterAddress(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
 // Slugify a provider display name into a stable id (shared by the discover probe
 // and the save path so both reference the same provider record).
 function providerIdFromName(name: string): string {
@@ -159,7 +180,7 @@ type DiscoverResult = {
  * provider's data terms are ticked, and every connect holds the uses that can
  * bill until the last step's Done (`holdBillingUses`).
  */
-export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onBack, initialProfileId, notice, onBusyChange }: Props) {
+export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onBack, initialProfileId, initialBaseUrl, addressAlsoMoves, notice, onBusyChange }: Props) {
   const gw = useGateway();
   const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
   const projectGuard = useProjectActionGuard();
@@ -321,14 +342,23 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   // provider AND per kind of connection, so an API account and a subscription
   // with the same company are each confirmed once. A custom endpoint's
   // "provider" is the host it points at, so editing the URL asks again.
-  const dataTermsKind = phase === "custom-provider" ? "custom_endpoint" : selected ? connectionKindForAuthMethod(selected.auth) : null;
+  const dataTermsKind =
+    phase === "custom-provider" || selected?.baseUrlField
+      ? "custom_endpoint"
+      : selected
+        ? connectionKindForAuthMethod(selected.auth)
+        : null;
   const dataTermsId = useMemo(() => {
     if (phase === "custom-provider") {
       const host = customEndpointProviderId(cpBaseUrl);
       return host ? providerDataTermsId(host, "custom_endpoint") : null;
     }
+    if (selected?.baseUrlField) {
+      const host = customEndpointProviderId(endpointBaseUrl);
+      return host ? providerDataTermsId(host, "custom_endpoint") : null;
+    }
     return selected ? providerDataTermsId(selected.id, connectionKindForAuthMethod(selected.auth)) : null;
-  }, [cpBaseUrl, phase, selected]);
+  }, [cpBaseUrl, endpointBaseUrl, phase, selected]);
   const [dataTermsConfirmed, setDataTermsConfirmed] = useState(false);
   useEffect(() => {
     setDataTermsConfirmed(isProviderDataTermsConfirmed(dataTermsId));
@@ -341,7 +371,23 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     [dataTermsId],
   );
 
-  const canSaveKey = Boolean(selected?.connect) && apiKey.trim().length > 0 && dataTermsConfirmed;
+  const needsUserBaseUrl = Boolean(selected?.baseUrlField);
+  const validUserBaseUrl = !needsUserBaseUrl || isValidRouterAddress(endpointBaseUrl);
+  // A new address moves the router's other accounts and its management key with it: asked once, before Save.
+  const [movesConfirmed, setMovesConfirmed] = useState(false);
+  const addressMoves =
+    needsUserBaseUrl &&
+    addressAlsoMoves &&
+    (addressAlsoMoves.accounts.length > 0 || addressAlsoMoves.managementKey) &&
+    (isMaskedAddress(initialBaseUrl) || comparableAddress(endpointBaseUrl) !== comparableAddress(initialBaseUrl))
+      ? addressAlsoMoves
+      : undefined;
+  const canSaveKey =
+    Boolean(selected?.connect) &&
+    validUserBaseUrl &&
+    apiKey.trim().length > 0 &&
+    dataTermsConfirmed &&
+    (!addressMoves || movesConfirmed);
   const canSaveToken = tokenValue.trim().length > 0 && dataTermsConfirmed;
 
   const captureProviderCredential = useCallback(async (input: {
@@ -394,7 +440,9 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const proceedSelect = (provider: ProviderDef) => {
     setSelected(provider);
     setApiKey("");
-    setEndpointBaseUrl(provider.defaultBaseUrl ?? "");
+    setEndpointBaseUrl(
+      (provider.baseUrlField && !isMaskedAddress(initialBaseUrl) ? initialBaseUrl : undefined) ?? provider.defaultBaseUrl ?? "",
+    );
     setOnPlan(undefined);
     setTokenValue("");
     setCallbackUrl("");
@@ -438,22 +486,29 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     let discardCapturedRef = false;
     try {
       const providerId = selected.connect.providerId ?? selected.id;
-      const label = selected.connect.label ?? "default";
+      const profileLabel = reconnectProfileLabel(initialProfileId, providerId) ?? selected.connect.label;
+      const label = profileLabel ?? "default";
       capturedRef = await captureProviderCredential({
         value: apiKey.trim(),
         provider: providerId,
         label,
         title: `${selected.name} credential`,
       });
+      const connectBaseUrl = selectedEndpoints
+        ? endpointBaseUrl
+        : selected.baseUrlField
+          ? endpointBaseUrl.trim()
+          : undefined;
       const connectRes = await gw.request("providers.connect", {
         provider: {
           id: providerId,
           type: selected.connect.type,
-          ...(selectedEndpoints && endpointBaseUrl ? { baseUrl: endpointBaseUrl } : {}),
+          ...(connectBaseUrl ? { baseUrl: connectBaseUrl } : {}),
+          ...(selected.baseUrlField ? { discovery: true } : {}),
         },
         credentialRef: capturedRef,
         projectId,
-        ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
+        ...(profileLabel ? { profileLabel } : {}),
         ...(selectedAccount?.accountPlan ? { accountPlan: onPlan } : {}),
         // Nothing the key can bill for is used until the last step of adding confirms it.
         holdBillingUses: true,
@@ -475,7 +530,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, gw, onPlan, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, selectedEndpoints, vault]);
+  }, [apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, gw, initialProfileId, onPlan, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, selectedEndpoints, vault]);
 
   // Save a custom provider connection and link only its captured vault ref.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0 && dataTermsConfirmed;
@@ -614,7 +669,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
 
     try {
       const providerId = selected.connect.providerId ?? selected.tokenProvider;
-      const label = selected.connect.label ?? "default";
+      const profileLabel = reconnectProfileLabel(initialProfileId, providerId) ?? selected.connect.label;
+      const label = profileLabel ?? "default";
       const credentialRef = await captureProviderCredential({
         value: tokenValue.trim(),
         provider: providerId,
@@ -627,7 +683,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         provider: { id: providerId, type: selected.connect.type },
         credentialRef,
         projectId,
-        ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
+        ...(profileLabel ? { profileLabel } : {}),
         holdBillingUses: true,
       });
 
@@ -641,7 +697,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [canSaveToken, captureProviderCredential, gw, projectGuard.disabled, projectId, selected, tokenValue]);
+  }, [canSaveToken, captureProviderCredential, gw, initialProfileId, projectGuard.disabled, projectId, selected, tokenValue]);
 
   // Every sign-in failure lands here and stays on screen until the operator
   // goes Back, starts again or closes the dialog.
@@ -816,8 +872,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     <ConnectAside
       name={asideName}
       serves={selectedPreview?.serves ?? []}
-      // A custom endpoint may be a free local server or a paid API: it says nothing it cannot know.
-      phrase={phase === "custom-provider" ? undefined : (selectedPreview?.phrase ?? selected?.phrase)}
+      // A custom or self-hosted endpoint may be a free local server or a paid API: it says nothing it cannot know.
+      phrase={phase === "custom-provider" || selected?.baseUrlField ? undefined : (selectedPreview?.phrase ?? selected?.phrase)}
       notes={phase === "custom-provider" ? undefined : selectedAccount}
       links={phase === "custom-provider" ? undefined : selectedLinks}
       docsUrl={phase === "custom-provider" ? undefined : selected?.docsUrl}
@@ -1147,6 +1203,38 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
           </fieldset>
         )}
 
+        {selected.baseUrlField && (
+          <Field
+            label={selected.baseUrlField.label ?? "Base URL"}
+            hint={
+              endpointBaseUrl.trim().length > 0 && !validUserBaseUrl
+                ? "Enter an http:// or https:// address with no embedded credentials."
+                : selected.baseUrlField.hint
+            }
+          >
+            <input
+              type="url"
+              value={endpointBaseUrl}
+              disabled={projectGuard.disabled}
+              onChange={(e) => setEndpointBaseUrl(e.target.value)}
+              placeholder={selected.baseUrlField.placeholder}
+              autoFocus
+              aria-label={selected.baseUrlField.label ?? "Base URL"}
+              aria-invalid={endpointBaseUrl.trim().length > 0 && !validUserBaseUrl}
+              className={inputCls + " font-mono text-xs"}
+              onKeyDown={(e) => { if (e.key === "Enter" && canSaveKey) void handleSaveKey(); }}
+            />
+          </Field>
+        )}
+        {addressMoves ? (
+          <AddressMoveConfirm
+            moves={addressMoves}
+            checked={movesConfirmed}
+            onChange={setMovesConfirmed}
+            disabled={projectGuard.disabled}
+          />
+        ) : null}
+
         <Field label={keyLabel} hint="Sent directly to the encrypted vault. Provider setup receives only a reference.">
           <div className="relative">
             <input
@@ -1155,7 +1243,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
               disabled={projectGuard.disabled}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder={selected.placeholder || "Paste your API key"}
-              autoFocus={!selected.deviceSignIn}
+              autoFocus={!selected.deviceSignIn && !selected.baseUrlField}
               aria-label={keyLabel}
               className={inputCls + " pr-10 font-mono"}
               onKeyDown={(e) => { if (e.key === "Enter" && canSaveKey) void handleSaveKey(); }}

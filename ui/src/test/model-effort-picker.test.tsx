@@ -836,11 +836,16 @@ describe("the effort follows the highlighted row", () => {
     expect(effortArea()).toHaveAttribute("data-effort-shape", "switch");
     expect(within(effortArea()).queryByRole("switch", { name: /Fast mode/ })).toBeNull();
 
-    // Back on the model in use: its own effort, applying live again.
+    // Back on the model in use: its own effort stages until Use.
     fireEvent.click(pickButton(FLAGSHIP));
     expect(effortArea()).toHaveAttribute("data-effort-shape", "bar");
     fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(applyButton()).toBeEnabled();
+    fireEvent.click(applyButton());
+    expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
     expect(ctx().selectEffort).toHaveBeenCalledWith("max");
+    expect(ctx().selectModel).not.toHaveBeenCalled();
   });
 
   it("keeps what is set for the highlighted model for Use, and applies nothing before it", async () => {
@@ -1048,13 +1053,185 @@ describe("changing the effort while Auto is highlighted (T-ca78baf884a5)", () =>
     expect(ctx().selectFast).toHaveBeenCalledWith(true);
   });
 
-  it("leaves a chat that follows routing as it was: the change applies live", async () => {
+  it("stages an effort change on a chat that follows routing until Use, without pinning or changing model", async () => {
     renderPicker();
     await openPicker();
     fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
-    expect(ctx().selectEffort).toHaveBeenCalledWith("max");
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(ctx().selectModel).not.toHaveBeenCalled();
     expect(segment("Your routing")).toHaveAttribute("aria-checked", "true");
+    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`Use to set ${FLAGSHIP.name} to Max.`);
+    expect(applyButton()).toBeEnabled();
+    fireEvent.click(applyButton());
+    expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
+    expect(ctx().selectEffort).toHaveBeenCalledWith("max");
+    expect(ctx().selectModel).not.toHaveBeenCalled();
+  });
+
+  it("moves back to Your routing and stages effort when Auto is highlighted on a new routed chat", async () => {
+    mocks.ctx = chatModel({ isChatStarted: () => false, selectAuto: vi.fn() });
+    mocks.purposes = { purposes: { judgement: { providers: [{ usable: true, default: "a/b" }] } } };
+    renderPicker();
+    await openPicker();
+    fireEvent.click(segment("Auto"));
+    expect(segment("Auto")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
+    expect(segment("Your routing")).toHaveAttribute("aria-checked", "true");
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(ctx().selectModel).not.toHaveBeenCalled();
+    expect(applyButton()).toBeEnabled();
+    fireEvent.click(applyButton());
+    expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
+    expect(ctx().selectEffort).toHaveBeenCalledWith("max");
+    expect(ctx().selectModel).not.toHaveBeenCalled();
+  });
+});
+
+describe("staging effort on the current model until Use (T-f8dd85d45328)", () => {
+  let ASTRA: ModelChoice;
+  const effortArea = () => document.querySelector<HTMLElement>("[data-effort-shape]")!;
+  const useBar = () => document.querySelector<HTMLElement>("[data-model-use-bar]")!;
+
+  beforeEach(() => {
+    ASTRA = {
+      ...fixtureModel("api-flagship"),
+      id: "gpt-6.2-astra",
+      name: "GPT-6.2 Astra",
+      provider: "openai",
+      connected: true,
+      effort: spec(["low", "medium", "high", "xhigh", "max"], "high", { native: "medium", toggles: { fast: true } }),
+      configuredEffort: "high",
+    } as ModelChoice;
+    mocks.models = [ASTRA, FLAGSHIP, MINI, THINKER, PLAN];
+  });
+
+  it("stages effort on pinned Astra, enables Use, and applies once on Use without changing model", async () => {
+    mocks.ctx = chatModel({
+      activeModel: ref(ASTRA),
+      confirmedModel: ref(ASTRA),
+      effectiveModel: ref(ASTRA),
+      activeEffort: "high",
+      activeEffortIsOverride: false,
+    });
+    renderPicker();
+    await openPicker();
     expect(applyButton()).toBeDisabled();
+    expect(within(useBar()).getByText("In use")).toBeInTheDocument();
+
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Extra" }));
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(ctx().selectModel).not.toHaveBeenCalled();
+    expect(ctx().selectFast).not.toHaveBeenCalled();
+    expect(within(effortArea()).getByRole("radio", { name: "Extra" })).toHaveAttribute("aria-checked", "true");
+    expect(applyButton()).toBeEnabled();
+    expect(within(useBar()).queryByText("In use")).toBeNull();
+    expect(useBar()).toHaveTextContent("Use to set GPT-6.2 Astra to Extra.");
+    // Live trigger stays on the current effort until Use.
+    expect(trigger().querySelector("[data-composer-effort-label]")?.textContent).toBe("High");
+
+    // Switching to another stop still only stages; nothing reaches the chat.
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(useBar()).toHaveTextContent("Use to set GPT-6.2 Astra to Max.");
+
+    fireEvent.click(applyButton());
+    expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
+    expect(ctx().selectEffort).toHaveBeenCalledWith("max");
+    expect(ctx().selectModel).not.toHaveBeenCalled();
+    expect(ctx().selectFast).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-model-picker-panel]")).toBeNull();
+  });
+
+  it("clears the pending change and disables Use when the original effort is reselected", async () => {
+    mocks.ctx = chatModel({
+      activeModel: ref(ASTRA),
+      confirmedModel: ref(ASTRA),
+      effectiveModel: ref(ASTRA),
+      activeEffort: "high",
+      activeEffortIsOverride: false,
+      activeFast: false,
+    });
+    renderPicker();
+    await openPicker();
+
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
+    expect(applyButton()).toBeEnabled();
+    expect(within(useBar()).queryByText("In use")).toBeNull();
+
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "High (recommended)" }));
+    expect(applyButton()).toBeDisabled();
+    expect(within(useBar()).getByText("In use")).toBeInTheDocument();
+    expect(useBar()).toHaveTextContent("GPT-6.2 Astra answers every message in this chat.");
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+
+    // If Fast is also toggled, returning effort to original keeps Use enabled until Fast returns too.
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Low" }));
+    fireEvent.click(within(effortArea()).getByRole("switch", { name: /Fast mode/ }));
+    expect(useBar()).toHaveTextContent("Use to set GPT-6.2 Astra to Low, Fast on.");
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "High (recommended)" }));
+    expect(applyButton()).toBeEnabled();
+    expect(useBar()).toHaveTextContent("Use to turn Fast on for GPT-6.2 Astra.");
+    fireEvent.click(within(effortArea()).getByRole("switch", { name: /Fast mode/ }));
+    expect(applyButton()).toBeDisabled();
+    expect(within(useBar()).getByText("In use")).toBeInTheDocument();
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(ctx().selectFast).not.toHaveBeenCalled();
+  });
+
+  it("discards a staged effort change when the picker closes without pressing Use", async () => {
+    mocks.ctx = chatModel({
+      activeModel: ref(ASTRA),
+      confirmedModel: ref(ASTRA),
+      effectiveModel: ref(ASTRA),
+      activeEffort: "high",
+      activeEffortIsOverride: false,
+    });
+    renderPicker();
+    await openPicker();
+
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Extra" }));
+    expect(applyButton()).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(document.querySelector("[data-model-picker-panel]")).toBeNull();
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(ctx().selectModel).not.toHaveBeenCalled();
+
+    // Reopening starts fresh at the current effort with Use disabled.
+    await openPicker();
+    expect(within(effortArea()).getByRole("radio", { name: "High (recommended)" })).toHaveAttribute("aria-checked", "true");
+    expect(applyButton()).toBeDisabled();
+    expect(within(useBar()).getByText("In use")).toBeInTheDocument();
+  });
+
+  it("stages Thinking switch changes on a switch-shaped model until Use", async () => {
+    mocks.ctx = chatModel({
+      activeModel: ref(MINI),
+      confirmedModel: ref(MINI),
+      effectiveModel: ref(MINI),
+      activeEffort: "high",
+      activeEffortIsOverride: true,
+    });
+    renderPicker();
+    await openPicker();
+    const toggle = within(effortArea()).getByRole("switch", { name: "Thinking" });
+    expect(applyButton()).toBeDisabled();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(applyButton()).toBeEnabled();
+    expect(useBar()).toHaveTextContent(`Use to set ${MINI.name} to Off.`);
+
+    // Toggling back clears the pending change and disables Use.
+    fireEvent.click(toggle);
+    expect(applyButton()).toBeDisabled();
+
+    // Toggling off and pressing Use applies once without changing model.
+    fireEvent.click(toggle);
+    fireEvent.click(applyButton());
+    expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
+    expect(ctx().selectEffort).toHaveBeenCalledWith("off");
+    expect(ctx().selectModel).not.toHaveBeenCalled();
   });
 });
 
@@ -1182,7 +1359,7 @@ describe("expanding a row (B56)", () => {
 });
 
 describe("the effort area in the four shapes (B55)", () => {
-  it("draws a radiogroup bar with the recommended level marked, and picks through the context", async () => {
+  it("draws a radiogroup bar with the recommended level marked, stages picks, and applies through the context on Use", async () => {
     mocks.ctx = chatModel({ activeEffort: "medium", activeEffortIsOverride: true });
     renderPicker();
     const panel = await openPicker();
@@ -1193,9 +1370,14 @@ describe("the effort area in the four shapes (B55)", () => {
     expect(within(bar).getByRole("radio", { name: "Medium" })).toHaveAttribute("tabindex", "0");
     expect(within(bar).getByRole("radio", { name: "Low" })).toHaveAttribute("tabindex", "-1");
     fireEvent.click(within(bar).getByRole("radio", { name: "Max" }));
-    expect(ctx().selectEffort).toHaveBeenCalledWith("max");
-    fireEvent.keyDown(within(bar).getByRole("radio", { name: "Medium" }), { key: "ArrowRight" });
-    expect(ctx().selectEffort).toHaveBeenLastCalledWith("high");
+    expect(within(bar).getByRole("radio", { name: "Max" })).toHaveAttribute("aria-checked", "true");
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    fireEvent.keyDown(within(bar).getByRole("radio", { name: "Max" }), { key: "ArrowLeft" });
+    expect(within(bar).getByRole("radio", { name: "Extra" })).toHaveAttribute("aria-checked", "true");
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    fireEvent.click(applyButton());
+    expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
+    expect(ctx().selectEffort).toHaveBeenCalledWith("xhigh");
   });
 
   describe("a click anywhere in the effort area moves the bar to the nearest stop", () => {
@@ -1211,30 +1393,41 @@ describe("the effort area in the four shapes (B55)", () => {
       });
       return { area, track };
     }
+    const checkedLevel = (area: HTMLElement) =>
+      area.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.dataset.level;
 
     it("takes the stop nearest along the track, wherever in the area the click lands", async () => {
       const { area } = await openWithTrack();
       const head = area.firstElementChild as HTMLElement;
       // Above the track, in the heading row, still measured along the track's axis.
       fireEvent.click(head, { clientX: 130 });
-      expect(ctx().selectEffort).toHaveBeenLastCalledWith("low");
+      expect(checkedLevel(area)).toBe("low");
       fireEvent.click(area, { clientX: 220 });
-      expect(ctx().selectEffort).toHaveBeenLastCalledWith("medium");
+      expect(checkedLevel(area)).toBe("medium");
       // Past the halfway point to the next stop it is that stop (250 is the middle).
       fireEvent.click(area, { clientX: 260 });
-      expect(ctx().selectEffort).toHaveBeenLastCalledWith("high");
+      expect(checkedLevel(area)).toBe("high");
       fireEvent.click(area, { clientX: 351 });
-      expect(ctx().selectEffort).toHaveBeenLastCalledWith("xhigh");
+      expect(checkedLevel(area)).toBe("xhigh");
       // Past either end it is the end stop, and a click beyond the track's edge is not off the bar.
       fireEvent.click(area, { clientX: 900 });
-      expect(ctx().selectEffort).toHaveBeenLastCalledWith("max");
+      expect(checkedLevel(area)).toBe("max");
       fireEvent.click(area, { clientX: 5 });
-      expect(ctx().selectEffort).toHaveBeenLastCalledWith("low");
+      expect(checkedLevel(area)).toBe("low");
+      expect(ctx().selectEffort).not.toHaveBeenCalled();
+      fireEvent.click(applyButton());
+      expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
+      expect(ctx().selectEffort).toHaveBeenCalledWith("low");
     });
 
     it("leaves the Fast switch to its own action", async () => {
       const { area } = await openWithTrack();
       fireEvent.click(within(area).getByRole("switch", { name: /Fast mode/ }), { clientX: 480 });
+      expect(checkedLevel(area)).toBe("medium");
+      expect(within(area).getByRole("switch", { name: /Fast mode/ })).toHaveAttribute("aria-checked", "true");
+      expect(ctx().selectFast).not.toHaveBeenCalled();
+      expect(ctx().selectEffort).not.toHaveBeenCalled();
+      fireEvent.click(applyButton());
       expect(ctx().selectFast).toHaveBeenCalledWith(true);
       expect(ctx().selectEffort).not.toHaveBeenCalled();
     });
@@ -1247,17 +1440,20 @@ describe("the effort area in the four shapes (B55)", () => {
         });
       pointer("pointerdown", 300);
       pointer("pointermove", 302);
-      expect(ctx().selectEffort).not.toHaveBeenCalled();
+      expect(checkedLevel(area)).toBe("medium");
       pointer("pointermove", 410);
       pointer("pointermove", 420);
-      expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
-      expect(ctx().selectEffort).toHaveBeenLastCalledWith("xhigh");
+      expect(checkedLevel(area)).toBe("xhigh");
       pointer("pointermove", 120);
-      expect(ctx().selectEffort).toHaveBeenLastCalledWith("low");
+      expect(checkedLevel(area)).toBe("low");
       pointer("pointerup", 120);
-      // The click that ends the drag is swallowed.
-      fireEvent.click(area, { clientX: 120 });
-      expect(ctx().selectEffort).toHaveBeenCalledTimes(2);
+      // The click that ends the drag is swallowed (even at another x).
+      fireEvent.click(area, { clientX: 490 });
+      expect(checkedLevel(area)).toBe("low");
+      expect(ctx().selectEffort).not.toHaveBeenCalled();
+      fireEvent.click(applyButton());
+      expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
+      expect(ctx().selectEffort).toHaveBeenCalledWith("low");
     });
   });
 
@@ -1321,6 +1517,9 @@ describe("the effort area in the four shapes (B55)", () => {
     const panel = await openPicker();
     const fast = within(panel).getByRole("switch", { name: /Fast mode/ });
     fireEvent.click(fast);
+    expect(ctx().selectFast).not.toHaveBeenCalled();
+    expect(applyButton()).toBeEnabled();
+    fireEvent.click(applyButton());
     expect(ctx().selectFast).toHaveBeenCalledWith(true);
   });
 
@@ -1356,8 +1555,12 @@ describe("the effort area in the four shapes (B55)", () => {
     const thinking = within(panel).getByRole("switch", { name: "Thinking" });
     expect(thinking).toHaveAttribute("aria-checked", "true");
     fireEvent.click(thinking);
-    expect(ctx().selectEffort).toHaveBeenCalledWith("off");
+    expect(thinking).toHaveAttribute("aria-checked", "false");
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(applyButton()).toBeEnabled();
     expect(within(panel).queryByRole("switch", { name: /Fast mode/ })).toBeNull();
+    fireEvent.click(applyButton());
+    expect(ctx().selectEffort).toHaveBeenCalledWith("off");
   });
 
   it("shows the one level and the row's note for a fixed model", async () => {
@@ -1683,11 +1886,16 @@ describe("a chat with a coding harness", () => {
       expect(within(effortArea()!).getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true");
     });
 
-    it("changes the chat's level through its model context", async () => {
+    it("changes the chat's level through its model context on Use", async () => {
       renderPicker({ harness: withEfforts() });
       await openPicker();
       fireEvent.click(within(effortArea()!).getByRole("radio", { name: "High" }));
+      expect(ctx().selectEffort).not.toHaveBeenCalled();
+      expect(applyButton()).toBeEnabled();
+      fireEvent.click(applyButton());
+      expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
       expect(ctx().selectEffort).toHaveBeenCalledWith("high");
+      expect(ctx().selectModel).not.toHaveBeenCalled();
     });
 
     it("drafts a level for another model with that model's levels, and sends it with the switch", async () => {

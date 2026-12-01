@@ -26,7 +26,7 @@ import {
 } from "@/lib/provider-alert-mutes";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
-import { BACKGROUND_STATUS_TAB_VALUE, chipCooldown } from "./header-chips";
+import { BACKGROUND_STATUS_TAB_VALUE, chipCooldown, headerChipProviderId } from "./header-chips";
 import { tileStateWords, tileValueText } from "./tile-state";
 import { ProviderStatusGlyph, ProviderStatusTileFace } from "./StatusTileFace";
 import { AccountStatusDetail } from "./AccountStatusDetail";
@@ -136,7 +136,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                     data-status-tab-value={tab.value}
                     data-tile-state={tileState.kind}
                     style={tileStyle}
-                    aria-label={`${tab.label}, ${tileStateWords(tileState, nowTick)}${
+                    aria-label={`${tab.label}${tab.chip.routerFamily ? `, via ${tab.chip.routerFamily.routerLabel}` : ""}, ${tileStateWords(tileState, nowTick)}${
                       tabMuteMode === "forever"
                         ? ", alerts muted"
                         : tabMuteMode === "state"
@@ -234,8 +234,23 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                       onSelect={() => selectStatusTab(tab.value)}
                       className="gap-[9px]"
                     >
-                      <ProviderStatusGlyph family={tab.chip.family} />
-                      <span className="min-w-0 flex-1 truncate">{tab.label}</span>
+                      <ProviderStatusGlyph
+                        family={tab.chip.family}
+                        providerId={tab.chip.provider?.provider ?? headerChipProviderId(tab.chip)}
+                        usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
+                        company={tab.chip.routerFamily?.company}
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {tab.label}
+                        {tab.chip.routerFamily ? (
+                          <>
+                            {" "}
+                            <span className="ml-1 text-xs text-muted-foreground">
+                              via {tab.chip.routerFamily.routerLabel}
+                            </span>
+                          </>
+                        ) : null}
+                      </span>
                       <span
                         className={cn(
                           "shrink-0 text-[13px] tabular-nums",
