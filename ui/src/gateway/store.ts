@@ -4,7 +4,7 @@ import { toast } from "../components/ui/sonner";
 import { GatewayClient } from "./client";
 import { hasStoredDeviceToken } from "./device-identity";
 import { loadConfig, isConfigured, isDirectMode } from "./settings";
-import { refreshSession, startSessionRenewal } from "./sessionRefresh";
+import { discardSessionAfterRevoke, refreshSession, startSessionRenewal } from "./sessionRefresh";
 import type { GatewayConfig } from "./types";
 import { wireModelChoiceEvents } from "./modelCatalogRevision";
 import { refreshProvidersAfterConfigChange } from "./providerChanges";
@@ -65,18 +65,28 @@ async function tryInitialConnect(): Promise<void> {
   // only a session the server has ended signs out (sessionRefresh.ts, #892).
   if (savedConfig.sidecarToken && !isDirectMode()) {
     if (canConnectWithDeviceToken(savedConfig)) {
+      const revokeEpochBefore = gatewayClient.revokeEpoch ?? 0;
       const refreshPromise = refreshSession(savedConfig.sidecarToken);
       gatewayClient.connect(savedConfig, {
         awaitBootstrapConfig: async () => {
           const outcome = await refreshPromise;
+          if ((gatewayClient.revokeEpoch ?? 0) !== revokeEpochBefore) return null;
           return outcome.kind === "signed-out" ? null : outcome.config;
         },
       });
+      const connectGen = gatewayClient.connectionGeneration;
       const outcome = await refreshPromise;
+      if ((gatewayClient.revokeEpoch ?? 0) !== revokeEpochBefore) {
+        discardSessionAfterRevoke(outcome);
+        return;
+      }
       if (outcome.kind === "signed-out") {
         gatewayClient.disconnect();
       } else {
-        gatewayClient.updateConfig?.(outcome.config);
+        gatewayClient.updateConfig?.(outcome.config, {
+          generation: connectGen,
+          revokeEpoch: revokeEpochBefore,
+        });
       }
       return;
     }
@@ -101,7 +111,12 @@ export const initialConnectPromise = tryInitialConnect();
 // render. Exported as its stop function, so a test can end one tab's renewal.
 export const sessionRenewal: Promise<() => void> = initialConnectPromise
   .catch(() => undefined)
-  .then(() => startSessionRenewal(() => gatewayClient.disconnect()));
+  .then(() =>
+    startSessionRenewal(
+      () => gatewayClient.disconnect(),
+      () => gatewayClient.revokeEpoch ?? 0,
+    ),
+  );
 
 // Subscribe to session lifecycle events on every (re)connect so the UI
 // receives `sessions.changed` broadcasts for activity detection.

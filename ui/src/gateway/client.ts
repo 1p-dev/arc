@@ -244,6 +244,10 @@ export class GatewayClient {
   // continuations (e.g. awaiting an in-flight auth refresh before bootstrap
   // fallback) never revive a connection that has already been torn down.
   private connectGeneration = 0;
+  // Monotonic counter incremented whenever this device is revoked, so an
+  // in-flight parallel auth refresh or periodic renewal can detect the revoke
+  // and discard (and log out) the freshly minted session instead of restoring it.
+  private _revokeEpoch = 0;
   private awaitBootstrapConfig: (() => Promise<GatewayConfig | null>) | null = null;
   // Credential degradation latches. On a rejected credential we advance to the
   // next one in priority order -- deviceToken -> bootstrapToken -> shared token
@@ -279,13 +283,40 @@ export class GatewayClient {
     this.openSocket(config);
   }
 
+  /** Monotonic counter bumped every time `forceLoginAfterRevoke()` runs. */
+  get revokeEpoch(): number {
+    return this._revokeEpoch;
+  }
+
+  /** Monotonic connection generation bumped on connect/disconnect/force-login. */
+  get connectionGeneration(): number {
+    return this.connectGeneration;
+  }
+
   /**
    * Update the stored connection config in place (for example when a parallel
    * startup auth refresh returns a fresh bootstrapToken and session token).
    * Keeps an active connection untouched unless the gateway URL itself changed.
+   * Refuses to adopt a config or reopen a socket after disconnect, revoke, or
+   * any generation change since the originating `connect()`.
    */
-  updateConfig(config: GatewayConfig): void {
-    if (!this.config || this._status === "disconnected") return;
+  updateConfig(
+    config: GatewayConfig,
+    options?: { generation?: number; revokeEpoch?: number },
+  ): void {
+    if (
+      !this.config ||
+      this._status === "disconnected" ||
+      this._status === "pairing-required"
+    ) {
+      return;
+    }
+    if (options?.generation !== undefined && this.connectGeneration !== options.generation) {
+      return;
+    }
+    if (options?.revokeEpoch !== undefined && this._revokeEpoch !== options.revokeEpoch) {
+      return;
+    }
     const urlChanged = this.config.url !== config.url;
     this.config = config;
     if (urlChanged) {
@@ -686,12 +717,22 @@ export class GatewayClient {
    */
   private forceLoginAfterRevoke(): void {
     this.connectGeneration += 1;
+    this._revokeEpoch += 1;
     this.awaitBootstrapConfig = null;
+    this.config = null;
     clearAllDeviceTokens();
     clearDeviceIdentity();
     try {
       const cfg = loadConfig();
-      saveConfig({ ...cfg, token: "", bootstrapToken: "", sidecarToken: "" });
+      saveConfig({
+        ...cfg,
+        url: "",
+        token: "",
+        bootstrapToken: "",
+        sidecarToken: "",
+        sidecarIssuedAtMs: undefined,
+        sidecarExpiresAtMs: undefined,
+      });
     } catch {
       /* ignore storage errors */
     }

@@ -109,7 +109,7 @@ import {
   shouldAllowSilentLocalPairing,
   shouldSkipBackendSelfPairing,
 } from "./handshake-auth-helpers.js";
-import { resolveHelloOnboardingSnapshot } from "./hello-onboarding.js";
+import { resolveHelloOnboardingSnapshot, scheduleHelloAccountProfileBackfill } from "./hello-onboarding.js";
 import { isUnauthorizedRoleError, UnauthorizedFloodGuard } from "./unauthorized-flood-guard.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
@@ -1222,7 +1222,7 @@ export function attachGatewayWsMessageHandler(params: {
           snapshot.health = cachedHealth;
           snapshot.stateVersion.health = getHealthVersion();
         }
-        const helloOnboarding = resolveHelloOnboardingSnapshot({
+        const helloOnboarding = await resolveHelloOnboardingSnapshot({
           role,
           scopes,
           isAppSession: Boolean(appSession),
@@ -1388,6 +1388,9 @@ export function attachGatewayWsMessageHandler(params: {
         });
 
         send({ type: "res", id: frame.id, ok: true, payload: helloOk });
+        if (helloOnboarding) {
+          scheduleHelloAccountProfileBackfill(logGateway);
+        }
         void refreshGatewayHealthSnapshot({ probe: true }).catch((err) =>
           logHealth.error(`post-connect health refresh failed: ${formatError(err)}`),
         );
