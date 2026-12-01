@@ -181,14 +181,16 @@ describe("the router's trace is checked against the derived account", () => {
 describe("the prefix rewrite", () => {
   const route = { profileId: "cliproxy:a1", prefix: PREFIX };
   const model = { id: "claude-opus-5-5", api: "anthropic-messages", provider: "cliproxy" } as Parameters<StreamFn>[0];
-  const capture = (seen: Array<Record<string, unknown>>): StreamFn => (m, _c, options) => {
-    const body: Record<string, unknown> = { model: m.id };
-    void Promise.resolve(options?.onPayload?.(body, m)).then(() => seen.push(body));
-    return {
-      result: async () => ({}),
-      [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true as const, value: undefined }) }),
-    } as unknown as ReturnType<StreamFn>;
-  };
+  const capture =
+    (seen: Array<Record<string, unknown>>): StreamFn =>
+    (m, _c, options) => {
+      const body: Record<string, unknown> = { model: m.id };
+      void Promise.resolve(options?.onPayload?.(body, m)).then(() => seen.push(body));
+      return {
+        result: async () => ({}),
+        [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true as const, value: undefined }) }),
+      } as unknown as ReturnType<StreamFn>;
+    };
 
   it("names only the turn's own id, never a model an outer hook chose, and never twice", async () => {
     const seen: Array<Record<string, unknown>> = [];
@@ -229,4 +231,3 @@ describe("the prefix rewrite", () => {
     expect(seen.map((body) => body.model)).toEqual([`${PREFIX}/claude-opus-5-5`, "claude-opus-5-5"]);
   });
 });
-
