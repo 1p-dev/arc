@@ -19,6 +19,7 @@
 // answer says what moved and what did not, and a second dry run lists only
 // what is still left, so a retarget is safe to run again.
 
+import { createHash } from "node:crypto";
 import type { SessionEntry } from "../../../config/sessions/types.js";
 import type { RoutingReferenceRewrite, RoutingReferenceScan } from "../../routing/store.js";
 import { retargetConfig } from "./config.js";
@@ -179,7 +180,12 @@ async function collect(stores: RetargetStores, request: RetargetRequest): Promis
   if (stores.hasConnection(from)) {
     found.kept.push({ where: `connection ${from}`, why: "the connection and its accounts stay until Remove" });
   }
+  await collectPasses(stores, ids, found);
+  return found;
+}
 
+/** Every store's pass, naming `ids.from`: what each would move, and what it keeps. Changes nothing. */
+async function collectPasses(stores: RetargetStores, ids: RetargetIds, found: Collected): Promise<void> {
   const routing = await stores.routing(routingRewrite(ids), { apply: false });
   if (routing === null) {
     found.blockers.push("the routing store cannot be opened");
@@ -214,6 +220,7 @@ async function collect(stores: RetargetStores, request: RetargetRequest): Promis
         where: `harness agent ${row.agentId} (${[...new Set(named)].join(", ")})`,
         why: "a harness agent's models are its settings' to change (harness_agent_update or its page): change them there",
         toChange: true,
+        subject: "harness-agent",
       });
     }
   }
@@ -228,10 +235,10 @@ async function collect(stores: RetargetStores, request: RetargetRequest): Promis
         where: `cron job ${job.name ?? job.id} (${named.join(", ")})`,
         why: "a scheduled job's model is the cron tool's to change (cron update): change it there",
         toChange: true,
+        subject: "cron-job",
       });
     }
   }
-  return found;
 }
 
 async function toPlan(stores: RetargetStores, request: RetargetRequest, found: Collected): Promise<RetargetPlan> {
@@ -384,4 +391,123 @@ export async function applyRetarget(
     };
   }
   return await write(stores, plan);
+}
+
+// ── The disconnect check (T-763d03a052cd) ───────────────────────────────────
+
+/**
+ * What a disconnect would leave naming `from`, counted the way the confirm says it. Each group is one kind of thing a
+ * person fixes on its own page, or with a retarget: harness agents' models, cron jobs, chats (pins, their accounts,
+ * their own routes and auto picks), routing chains and fallbacks (lists, rules, the default, harness pools), and
+ * 1p.json model settings (a model value or a media/talk/search provider). Bookkeeping that names it and steers
+ * nothing (the provider order, a kind's row order and switches, its seed marker, an ignored model, a model's params
+ * key, a tool policy key, a chat's last model) is left out: it does no harm once the connection is gone.
+ */
+export const DISCONNECT_GROUPS = ["harnessAgents", "cronJobs", "chats", "routing", "settings"] as const;
+export type DisconnectGroup = (typeof DISCONNECT_GROUPS)[number];
+
+export type DisconnectReference = { group: DisconnectGroup; where: string };
+
+export type DisconnectCheck = {
+  from: string;
+  /** Each place that still names `from`, under its group. */
+  references: DisconnectReference[];
+  /** Per group: harness agents, cron jobs and chats counted once each; routing and settings per place. */
+  counts: Record<DisconnectGroup, number>;
+  total: number;
+  /** A store the check could not read, so its group may be short (the disconnect still goes ahead on a confirm). */
+  unread: string[];
+  /** Binds a confirmed disconnect to this exact list: anything that changes asks again. */
+  fingerprint: string;
+};
+
+const DISCONNECT_GROUP_OF: Partial<Record<RetargetReference["kind"], DisconnectGroup>> = {
+  "routing-list": "routing",
+  "routing-rule": "routing",
+  "routing-default": "routing",
+  "harness-pool": "routing",
+  "chat-route": "chats",
+  "route-activation": "chats",
+  "chat-pin": "chats",
+  "chat-account": "chats",
+  "chat-auto-choice": "chats",
+  "chat-harness-account": "chats",
+  "config-model": "settings",
+  "config-provider": "settings",
+};
+
+/**
+ * The passes rewrite onto a target; the check has none, so it hands them one that no connection can be named (a NUL
+ * cannot be in a provider id) with one account, so every pass that moves an account reports it. Nothing is written:
+ * the routing pass rolls back without `apply`, and the others only read.
+ */
+const NO_TARGET = "\u0000disconnect-check";
+
+/**
+ * The chat a chat reference is about: the session key after its label (`chat <key> <field>`, `chat route <key>`,
+ * `route activation <key>`). A session key has no spaces.
+ */
+function chatOf(where: string): string {
+  const rest = where.replace(/^(chat route|route activation|chat) /u, "");
+  return rest.split(" ")[0] ?? rest;
+}
+
+export async function checkDisconnect(stores: RetargetStores, fromRaw: string): Promise<DisconnectCheck> {
+  const from = fromRaw.trim();
+  const ids: RetargetIds = { from, to: NO_TARGET, targetProfiles: [`${NO_TARGET}:default`] };
+  const found: Collected = { ids, targetAccounts: [], references: [], kept: [], blockers: [], pinnedModels: [] };
+  if (from) {
+    await collectPasses(stores, ids, found);
+  }
+  const references: DisconnectReference[] = [];
+  for (const ref of found.references) {
+    const group = DISCONNECT_GROUP_OF[ref.kind];
+    if (group) {
+      references.push({ group, where: ref.where });
+    }
+  }
+  for (const entry of found.kept) {
+    if (entry.subject === "harness-agent") {
+      references.push({ group: "harnessAgents", where: entry.where });
+    } else if (entry.subject === "cron-job") {
+      references.push({ group: "cronJobs", where: entry.where });
+    }
+  }
+  const chats = new Set(references.filter((ref) => ref.group === "chats").map((ref) => chatOf(ref.where)));
+  const counts = Object.fromEntries(DISCONNECT_GROUPS.map((group) => [group, 0])) as Record<DisconnectGroup, number>;
+  for (const ref of references) {
+    if (ref.group !== "chats") {
+      counts[ref.group] += 1;
+    }
+  }
+  counts.chats = chats.size;
+  const sorted = references.map((ref) => `${ref.group}\n${ref.where}`).toSorted((a, b) => a.localeCompare(b));
+  return {
+    from,
+    references,
+    counts,
+    total: DISCONNECT_GROUPS.reduce((sum, group) => sum + counts[group], 0),
+    unread: found.blockers,
+    fingerprint: createHash("sha256")
+      .update(JSON.stringify([from.toLowerCase(), sorted]))
+      .digest("hex")
+      .slice(0, 32),
+  };
+}
+
+const GROUP_WORDS: Record<DisconnectGroup, [one: string, many: string]> = {
+  harnessAgents: ["harness agent", "harness agents"],
+  cronJobs: ["cron job", "cron jobs"],
+  chats: ["chat", "chats"],
+  routing: ["routing chain or fallback", "routing chains and fallbacks"],
+  settings: ["model setting", "model settings"],
+};
+
+/** The counts in words: "2 harness agents, 1 cron job and 5 chats", or "" when nothing names it. */
+export function disconnectCountsLine(check: Pick<DisconnectCheck, "counts">): string {
+  const parts = DISCONNECT_GROUPS.filter((group) => check.counts[group] > 0).map((group) => {
+    const n = check.counts[group];
+    return `${n} ${GROUP_WORDS[group][n === 1 ? 0 : 1]}`;
+  });
+  return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }

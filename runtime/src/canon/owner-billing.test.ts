@@ -4,6 +4,7 @@ import {
   normalizeOwnerBillingModelId,
   OWNER_BILLING_BY_OPERATOR,
   ownerBillingClearsBillingHold,
+  ownerBillingSetByWords,
   ownerBillingToAccountKind,
   ownerBillingToPhrase,
   ownerBillingZeroesCost,
@@ -75,8 +76,75 @@ describe("canon owner-billing", () => {
     expect(billingPhraseOfRow({ accountKind: "api" })).toBe("pay_per_use");
   });
 
+  it("tells an operator-set entry from an agent-confirmed one, keeping who confirmed it and why", () => {
+    expect(parseOwnerBillingEntry({ mode: "free", by: "operator", at: AT, session: "s", reason: "r" })).toEqual({
+      mode: "free",
+      by: "operator",
+      at: AT,
+    });
+    const agent = parseOwnerBillingEntry({
+      mode: "flat_rate",
+      by: "agent",
+      at: AT,
+      session: " agent:main:main ",
+      reason: "runs on subscriptions",
+    });
+    expect(agent).toEqual({
+      mode: "flat_rate",
+      by: "agent",
+      at: AT,
+      session: "agent:main:main",
+      reason: "runs on subscriptions",
+    });
+    expect(ownerBillingSetByWords({ by: "agent" })).toBe("an agent, confirmed");
+    expect(ownerBillingSetByWords({ by: "operator" })).toBe("you");
+    // A reason too long is dropped; the entry stands on its session.
+    expect(
+      parseOwnerBillingEntry({ mode: "free", by: "agent", at: AT, session: "s", reason: "x".repeat(501) }),
+    ).toEqual({ mode: "free", by: "agent", at: AT, session: "s" });
+  });
+
+  it("keeps the operator's Allow on an agent's entry, and says so", () => {
+    const allowed = parseOwnerBillingEntry({
+      mode: "flat_rate",
+      by: "agent",
+      at: AT,
+      session: "agent:main:main",
+      allowedBy: "operator",
+    });
+    expect(allowed).toEqual({
+      mode: "flat_rate",
+      by: "agent",
+      at: AT,
+      session: "agent:main:main",
+      allowedBy: "operator",
+    });
+    expect(ownerBillingSetByWords({ by: "agent", allowedBy: "operator" })).toBe("an agent, allowed by you");
+    // Anything else in allowedBy is dropped, never taken as the operator's.
+    expect(parseOwnerBillingEntry({ mode: "free", by: "agent", at: AT, session: "s", allowedBy: "agent" })).toEqual({
+      mode: "free",
+      by: "agent",
+      at: AT,
+      session: "s",
+    });
+  });
+
+  it("keeps an agent's clear trace beside an unset default only", () => {
+    const cleared = { by: "agent", at: AT, session: "agent:main:main", reason: "back to per use" };
+    expect(parseOwnerBillingSetting({ cleared })).toEqual({ cleared });
+    expect(parseOwnerBillingSetting({ default: { mode: "free", by: "operator", at: AT }, cleared })).toEqual({
+      default: { mode: "free", by: "operator", at: AT },
+    });
+    expect(parseOwnerBillingSetting({ cleared: { by: "operator", at: AT, session: "s" } })).toBeUndefined();
+    expect(parseOwnerBillingSetting({ cleared: { by: "agent", at: AT } })).toBeUndefined();
+  });
+
   it("rejects malformed entries, control characters, and prototype pollution keys", () => {
+    // An agent's entry is only good with the session that confirmed it.
     expect(parseOwnerBillingEntry({ mode: "flat_rate", by: "agent", at: AT })).toBeUndefined();
+    expect(parseOwnerBillingEntry({ mode: "flat_rate", by: "agent", at: AT, session: "  " })).toBeUndefined();
+    expect(parseOwnerBillingEntry({ mode: "flat_rate", by: "agent", at: AT, session: "a\u0007b" })).toBeUndefined();
+    expect(parseOwnerBillingEntry({ mode: "flat_rate", by: "someone", at: AT, session: "s" })).toBeUndefined();
     expect(parseOwnerBillingEntry({ mode: "included", by: "operator", at: AT })).toBeUndefined();
     expect(parseOwnerBillingEntry({ mode: "flat_rate", by: "operator", at: "not-a-date" })).toBeUndefined();
 

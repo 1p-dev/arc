@@ -11,6 +11,12 @@
  *    "Mixed billing" header and individual "In your plan", "Free", and
  *    "Pay per use" chips on model rows.
  *
+ * 3. T-d2857f130598: the router's connection default was set by an agent's
+ *    confirmed `providers` set_billing, so its line reads "by an agent, confirmed".
+ * 4. T-763d03a052cd: removing the custom connection's last account answers
+ *    `references_left` until the list is acknowledged, so the page asks with
+ *    the counted list (`gallery-disconnect-references.shoot.mjs`).
+ *
  * Served by `vite` from `ui/` at `/dev-cards/gallery-owner-billing.html` and
  * shot by `gallery-owner-billing.shoot.mjs` on a runner (`RUN_ON_IMAGE=browser`).
  */
@@ -34,24 +40,48 @@ import { createShellGateway } from "./gallery-shell-gateway";
 
 const params = new URLSearchParams(window.location.search);
 
+type BillingEntry = {
+  mode: "pay_per_use" | "flat_rate" | "free";
+  by: "operator" | "agent";
+  at: string;
+  session?: string;
+  reason?: string;
+  allowedBy?: "operator";
+};
 type MutableOwnerBilling = {
   configurable: true;
-  default?: { mode: "pay_per_use" | "flat_rate" | "free"; by: "operator"; at: string };
-  models: Record<string, { mode: "pay_per_use" | "flat_rate" | "free"; by: "operator"; at: string }>;
+  default?: BillingEntry;
+  models: Record<string, BillingEntry>;
+  cleared?: { by: "agent"; at: string; session: string; reason?: string };
 };
 
 const ownerBillingByProfile: Record<string, MutableOwnerBilling> = {
   "openrouter:default": {
     configurable: true,
-    default: { mode: "flat_rate", by: "operator", at: "2026-11-30T08:00:00Z" },
+    default: {
+      mode: "flat_rate",
+      by: "agent",
+      at: "2026-11-30T08:00:00Z",
+      session: "agent:main:main",
+      reason: "The router runs on the owner's subscriptions.",
+      allowedBy: "operator",
+    },
     models: {
       "openai/gpt-5": { mode: "pay_per_use", by: "operator", at: "2026-11-30T08:05:00Z" },
-      "qwen/qwen3-coder:free": { mode: "free", by: "operator", at: "2026-11-30T08:06:00Z" },
+      "qwen/qwen3-coder:free": {
+        mode: "free",
+        by: "agent",
+        at: "2026-11-30T08:06:00Z",
+        session: "agent:main:main",
+        reason: "OpenRouter lists this model as free.",
+        allowedBy: "operator",
+      },
     },
   },
   "my-gateway:default": {
     configurable: true,
     models: {},
+    cleared: { by: "agent", at: "2026-11-30T09:00:00Z", session: "agent:main:main", reason: "Back to per use." },
   },
 };
 
@@ -123,6 +153,35 @@ function usedFor(profileId: string) {
   };
 }
 
+/** What `onboard.auth.remove` answers for the custom connection's last account while things still name it. */
+const DISCONNECT_REFUSAL = {
+  refused: true,
+  payload: {
+    error: "references_left",
+    message:
+      "1 harness agent, 1 cron job, 4 chats, 9 routing chains and fallbacks and 4 model settings still name my-gateway.",
+    check: {
+      from: "my-gateway",
+      counts: { harnessAgents: 1, cronJobs: 1, chats: 4, routing: 9, settings: 4 },
+      total: 19,
+      references: [
+        { group: "harnessAgents", where: "harness agent coder (my-gateway/custom-70b)" },
+        { group: "cronJobs", where: "cron job Morning summary (my-gateway/custom-70b)" },
+        { group: "chats", where: "chat agent:main:aa:0000aaaa" },
+        { group: "chats", where: "chat route agent:main:aa:0000ffff" },
+        { group: "routing", where: "routing rule agent-arc-manager" },
+        { group: "routing", where: "routing setting default" },
+        { group: "settings", where: "1p.json agents.defaults.model.fallbacks" },
+        { group: "settings", where: "1p.json talk.provider" },
+        { group: "routing", where: "routing rule agent-fold-manager" },
+      ],
+      more: 0,
+      unread: [],
+      fingerprint: "gallery-fp",
+    },
+  },
+};
+
 function answer(method: string, request: Record<string, unknown>): unknown {
   switch (method) {
     case "onboard.status":
@@ -161,6 +220,12 @@ function answer(method: string, request: Record<string, unknown>): unknown {
     }
     case "config.get":
       return { config: {} };
+    case "onboard.auth.remove":
+      return request.acknowledgeReferences === DISCONNECT_REFUSAL.payload.check.fingerprint
+        ? { ok: true }
+        : request.profileId === "my-gateway:default"
+          ? DISCONNECT_REFUSAL
+          : { ok: true };
     case "models.purposes":
       return { revision: 1, purposes: {} };
     default:
@@ -172,6 +237,9 @@ const gateway = createShellGateway({ chats: false });
 const shellRequest = gateway.request.bind(gateway) as GatewayClient["request"];
 gateway.request = (async (method: string, request?: Record<string, unknown>): Promise<ResponseFrame> => {
   const own = answer(method, request ?? {});
+  if (own === DISCONNECT_REFUSAL) {
+    return { type: "res", id: method, ok: false, payload: DISCONNECT_REFUSAL.payload } as ResponseFrame;
+  }
   return own === undefined
     ? shellRequest(method, request ?? {})
     : ({ type: "res", id: method, ok: true, payload: own } as ResponseFrame);

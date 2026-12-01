@@ -53,6 +53,8 @@ export type RetargetKept = {
   why: string;
   /** Still names `from` and is left for its own tool to change (a harness agent, a cron job) before a disconnect. */
   toChange?: true;
+  /** What a `toChange` entry is, for the disconnect check's counts. */
+  subject?: "harness-agent" | "cron-job";
 };
 
 /** One of the target's accounts, as it bills and where it stands for chat now. */

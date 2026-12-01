@@ -31,6 +31,15 @@ export type OwnerBillingMode = (typeof OWNER_BILLING_MODES)[number];
 
 /** Stored value on an entry when the operator set it from Accounts. */
 export const OWNER_BILLING_BY_OPERATOR = "operator" as const;
+/**
+ * Stored value on an entry an agent set with the `providers` tool's set_billing, after the confirm step: the entry
+ * also names the confirming session and its why, so the owner sees who set it (Accounts: "by an agent, confirmed").
+ */
+export const OWNER_BILLING_BY_AGENT = "agent" as const;
+export type OwnerBillingBy = typeof OWNER_BILLING_BY_OPERATOR | typeof OWNER_BILLING_BY_AGENT;
+/** Bounds on what an agent-confirmed entry records, so a stored entry stays small. */
+export const OWNER_BILLING_MAX_SESSION_LENGTH = 512;
+export const OWNER_BILLING_MAX_REASON_LENGTH = 500;
 
 /** Labels for the Accounts page selector (not_set is represented by absence in storage). */
 export const OWNER_BILLING_MODE_LABELS: Readonly<Record<OwnerBillingMode | "not_set", string>> = {
@@ -54,11 +63,24 @@ export const OWNER_BILLING_MAX_MODELS_PER_ACCOUNT = 200;
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-/** One recorded operator billing choice (connection default or a single model override). */
+/**
+ * One recorded billing choice (connection default or a single model override): the operator's from Accounts, or an
+ * agent's confirmed call, which also names the confirming `session` and its `reason`. A flat shape, so the UI's copy
+ * (strictNullChecks off) reads it the same way.
+ */
 export type OwnerBillingEntry = {
   mode: OwnerBillingMode;
-  by: typeof OWNER_BILLING_BY_OPERATOR;
+  by: OwnerBillingBy;
   at: string;
+  /** The confirming session's key (`by: "agent"` only). */
+  session?: string;
+  /** The agent's why, as it confirmed (`by: "agent"` only). */
+  reason?: string;
+  /**
+   * The operator allowed it on a card (`by: "agent"` only). An agent's Flat rate or Free is written only with it: those
+   * clear holds and read as costing nothing, which is the operator's yes to give.
+   */
+  allowedBy?: "operator";
 };
 
 /** Stored operator billing intent for one account profile in auth-profiles.json. */
@@ -67,7 +89,33 @@ export type OwnerBillingSetting = {
   default?: OwnerBillingEntry;
   /** Per-model overrides keyed by model id (matched exact, then case-insensitively). */
   models?: Record<string, OwnerBillingEntry>;
+  /**
+   * The trace an agent's Not set leaves: who cleared the connection default, when and why. Billing readers never read
+   * it (Not set is the absence of `default`); Accounts says "Not set · cleared by an agent, confirmed". The operator's
+   * own next choice drops it.
+   */
+  cleared?: OwnerBillingCleared;
 };
+
+/** An agent's clear of the connection default: the confirming session and its why. */
+export type OwnerBillingCleared = { by: typeof OWNER_BILLING_BY_AGENT; at: string; session: string; reason?: string };
+
+/** Parse a stored clear trace; anything malformed is dropped. */
+export function parseOwnerBillingCleared(value: unknown): OwnerBillingCleared | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const { by, at, session, reason } = value as Record<string, unknown>;
+  if (by !== OWNER_BILLING_BY_AGENT || typeof at !== "string" || !Number.isFinite(Date.parse(at))) {
+    return undefined;
+  }
+  const confirmedIn = boundedText(session, OWNER_BILLING_MAX_SESSION_LENGTH);
+  if (!confirmedIn) {
+    return undefined;
+  }
+  const why = boundedText(reason, OWNER_BILLING_MAX_REASON_LENGTH);
+  return { by: OWNER_BILLING_BY_AGENT, at, session: confirmedIn, ...(why ? { reason: why } : {}) };
+}
 
 export type OwnerBillingSource = "model" | "connection" | "not_set";
 
@@ -80,6 +128,8 @@ export type OwnerBillingView = {
   configurable: true;
   default?: OwnerBillingEntry;
   models: Record<string, OwnerBillingEntry>;
+  /** An agent's Not set, while the default stays unset. */
+  cleared?: OwnerBillingCleared;
 };
 
 export function isOwnerBillingMode(value: unknown): value is OwnerBillingMode {
@@ -107,19 +157,63 @@ export function normalizeOwnerBillingModelId(raw: unknown): string | undefined {
   return trimmed;
 }
 
+function boundedText(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > max) {
+    return undefined;
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      return undefined;
+    }
+  }
+  return trimmed;
+}
+
 /** Parse one stored entry; returns undefined for anything malformed (degrades to Not set). */
 export function parseOwnerBillingEntry(value: unknown): OwnerBillingEntry | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
-  const { mode, by, at } = value as Record<string, unknown>;
-  if (!isOwnerBillingMode(mode) || by !== OWNER_BILLING_BY_OPERATOR || typeof at !== "string") {
+  const { mode, by, at, session, reason, allowedBy } = value as Record<string, unknown>;
+  if (!isOwnerBillingMode(mode) || typeof at !== "string" || !Number.isFinite(Date.parse(at))) {
     return undefined;
   }
-  if (!Number.isFinite(Date.parse(at))) {
+  if (by === OWNER_BILLING_BY_OPERATOR) {
+    return { mode, by: OWNER_BILLING_BY_OPERATOR, at };
+  }
+  if (by !== OWNER_BILLING_BY_AGENT) {
     return undefined;
   }
-  return { mode, by: OWNER_BILLING_BY_OPERATOR, at };
+  // An agent's entry is only good with the session that confirmed it: without one nobody can see who set it.
+  const confirmedIn = boundedText(session, OWNER_BILLING_MAX_SESSION_LENGTH);
+  if (!confirmedIn) {
+    return undefined;
+  }
+  const why = boundedText(reason, OWNER_BILLING_MAX_REASON_LENGTH);
+  return {
+    mode,
+    by: OWNER_BILLING_BY_AGENT,
+    at,
+    session: confirmedIn,
+    ...(why ? { reason: why } : {}),
+    ...(allowedBy === OWNER_BILLING_BY_OPERATOR ? { allowedBy: OWNER_BILLING_BY_OPERATOR } : {}),
+  };
+}
+
+/**
+ * Who set an entry, as the owner reads it: "you"; "an agent, allowed by you" for an agent's change the operator
+ * allowed on a card; "an agent, confirmed" for one the agent confirmed itself (Pay per use, Not set).
+ */
+export function ownerBillingSetByWords(entry: Pick<OwnerBillingEntry, "by" | "allowedBy">): string {
+  if (entry.by !== OWNER_BILLING_BY_AGENT) {
+    return "you";
+  }
+  return entry.allowedBy === OWNER_BILLING_BY_OPERATOR ? "an agent, allowed by you" : "an agent, confirmed";
 }
 
 /** Parse one account's stored ownerBilling block; malformed pieces degrade to Not set. */
@@ -148,12 +242,15 @@ export function parseOwnerBillingSetting(value: unknown): OwnerBillingSetting | 
       models = out;
     }
   }
-  if (!defaultEntry && !models) {
+  // A clear trace stands only beside an unset default.
+  const cleared = defaultEntry ? undefined : parseOwnerBillingCleared(record.cleared);
+  if (!defaultEntry && !models && !cleared) {
     return undefined;
   }
   return {
     ...(defaultEntry ? { default: defaultEntry } : {}),
     ...(models ? { models } : {}),
+    ...(cleared ? { cleared } : {}),
   };
 }
 
