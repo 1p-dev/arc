@@ -49,6 +49,7 @@ import { ACCOUNT_KINDS, type AccountKind } from "@/lib/accountKind";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import {
   MODEL_DEFAULT_SETTING_LABELS,
+  PermissionRequestStaleError,
   resolvePermissionRequest,
   type PermissionRequestDecision,
 } from "@/gateway/permissionRequests";
@@ -516,6 +517,9 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   const [answered, setAnswered] = useState<"approved" | "denied" | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  // Allow refused because what the card shows no longer holds (an account's billing changed since it was asked):
+  // Allow goes, and the card says so where the buttons were (A-1201).
+  const [stale, setStale] = useState<string | undefined>(undefined);
 
   const live = event === "requested" && answered === undefined;
   const now = useNowAt(live && expiresAtMs !== undefined ? [expiresAtMs - EXPIRES_SOON_MS, expiresAtMs] : []);
@@ -529,6 +533,10 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
       await resolvePermissionRequest(gateway, requestId, decision);
       setAnswered(decision === "approve" ? "approved" : "denied");
     } catch (error) {
+      if (error instanceof PermissionRequestStaleError) {
+        setStale(error.message);
+        return;
+      }
       // No answer in time is not a no: the change may still be running (a long purge), and the card follows it.
       setFailure(
         error instanceof GatewayRequestError && error.reason === "timeout"
@@ -609,7 +617,13 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           {promptedBy ? <PromptedByLine promptedBy={promptedBy} /> : null}
           {reason ? <p className="mt-0.5 text-[11px] text-muted-foreground">{reason}</p> : null}
           <ChangeDetail change={change} />
+          {stale ? (
+            <p role="alert" data-permission-request-stale className="mt-2 text-xs font-medium text-foreground">
+              {change.kind === "account-place" ? "Billing changed since this was asked. Ask again." : stale}
+            </p>
+          ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {stale ? null : (
             <DecisionButton
               icon={deletes ? Trash2 : Check}
               label={deletes ? "Delete" : asksForYes ? "Allow" : "Approve"}
@@ -632,6 +646,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               disabled={busy}
               onClick={() => void decide("approve")}
             />
+            )}
             <DecisionButton
               icon={X}
               label={asksForYes ? "Not now" : "No"}

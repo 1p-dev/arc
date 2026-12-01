@@ -396,7 +396,21 @@ async function ring(id: string): Promise<void> {
 
 export type ResolvePermissionRequestResult =
   | { ok: true; record: PermissionRequestRecord }
-  | { ok: false; reason: string; record?: PermissionRequestRecord };
+  | { ok: false; reason: string; record?: PermissionRequestRecord; stale?: true };
+
+/** `details.reason` on a refused answer whose card no longer matches what it would change: the card says so. */
+export const PERMISSION_REQUEST_STALE = "terms_changed";
+
+/**
+ * Thrown by a host's apply when what the card showed no longer holds (an account's billing changed since it was
+ * asked): nothing was changed, and the card stops offering Allow and says to ask again.
+ */
+export class PermissionRequestStaleError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PermissionRequestStaleError";
+  }
+}
 
 /** The operator's answer. Approve applies the change first and settles only once it holds. */
 export async function resolvePermissionRequest(params: {
@@ -436,6 +450,7 @@ export async function resolvePermissionRequest(params: {
         ok: false,
         reason: error instanceof Error ? error.message : String(error),
         record,
+        ...(error instanceof PermissionRequestStaleError ? { stale: true as const } : {}),
       };
     } finally {
       state.applying.delete(record.id);

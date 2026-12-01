@@ -103,6 +103,46 @@ describe("the permission request card", () => {
     expect(screen.getByRole("button", { name: /Approve/ })).toBeTruthy();
   });
 
+  // A-1201 (Frank on mai, 1 Dec 23:02): a use_for card raised before the account's billing changed. Allow was refused
+  // as stale in an 11px line under a live-looking Allow, which read as a dead button. The card now drops Allow and
+  // says why where the buttons are; Not now still closes it.
+  it("says plainly that billing changed when Allow is refused as stale, and drops Allow", async () => {
+    mocks.request.mockImplementation(async () => ({
+      ok: false,
+      error: {
+        message: "Nothing was changed: cliproxy's billing changed since this was asked. Ask again.",
+        details: { reason: "terms_changed" },
+      },
+    }));
+    render(
+      card({
+        event: "requested",
+        expiresAtMs: Date.now() + WINDOW_MS,
+        question: "Nova asks to use cliproxy for Chat",
+        change: {
+          kind: "account-place",
+          provider: "cliproxy",
+          label: "cliproxy",
+          routingKind: "chat",
+          routingKinds: ["chat"],
+          phrase: "pay_per_use",
+          costs: [],
+          stayOff: [],
+        },
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Allow/ }));
+
+    await waitFor(() =>
+      expect(document.querySelector("[data-permission-request-stale]")?.textContent).toBe(
+        "Billing changed since this was asked. Ask again.",
+      ),
+    );
+    expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Not now/ })).toBeTruthy();
+  });
+
   it("reads the answer off the entry after a reload", () => {
     const { unmount } = render(card({ event: "approved" }));
     expect(screen.getByText(/Approved:/)).toBeTruthy();
