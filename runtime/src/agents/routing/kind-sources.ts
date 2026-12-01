@@ -85,10 +85,10 @@ export function withHandWrittenRows(
 
 /** The account level of a kind's rows, as the kind resolver takes it (`KindFacts`). */
 export type KindAccountFacts = {
-  accountReason: (row: Pick<KindRow, "provider">) => NotRoutableReason | undefined;
-  accountCanBill: (row: Pick<KindRow, "provider">) => boolean;
+  accountReason: (row: Pick<KindRow, "provider"> & { key?: string }) => NotRoutableReason | undefined;
+  accountCanBill: (row: Pick<KindRow, "provider"> & { key?: string }) => boolean;
   /** The account the operator's OK would allow for the kind, for a row held for it. */
-  needsOkAccount: (row: Pick<KindRow, "provider">) => string | undefined;
+  needsOkAccount: (row: Pick<KindRow, "provider"> & { key?: string }) => string | undefined;
   noteNeedsOk: (row: Pick<KindRow, "key">) => void;
   /** Why the row's account does not serve its model (GitHub Copilot's plan), or undefined when it does. */
   modelUnserved?: (row: Pick<KindRow, "key" | "provider">) => string | undefined;
@@ -131,20 +131,30 @@ export function kindAccountFacts(params: {
     }
     return store ?? undefined;
   };
+  const modelIdOf = (row: { key?: string }): string | undefined =>
+    typeof row.key === "string" ? splitKindKey(row.key)?.model : undefined;
   const verdicts = new Map<string, ProviderRoutability | undefined>();
-  const verdictOf = (provider: string): ProviderRoutability | undefined => {
-    if (!verdicts.has(provider)) {
+  const verdictOf = (provider: string, modelId?: string): ProviderRoutability | undefined => {
+    const cacheKey = modelId ? `${provider}\u0000${modelId.trim().toLowerCase()}` : provider;
+    if (!verdicts.has(cacheKey)) {
       const accounts = readStore();
       verdicts.set(
-        provider,
-        accounts ? providerRoutability({ store: accounts, provider, kind: params.kind }) : undefined,
+        cacheKey,
+        accounts
+          ? providerRoutability({
+              store: accounts,
+              provider,
+              kind: params.kind,
+              ...(modelId ? { modelId } : {}),
+            })
+          : undefined,
       );
     }
-    return verdicts.get(provider);
+    return verdicts.get(cacheKey);
   };
   return {
     accountReason: (row) => {
-      const answer = verdictOf(row.provider);
+      const answer = verdictOf(row.provider, modelIdOf(row));
       return answer && !answer.routable ? answer.reason : undefined;
     },
     // A model the account's plan does not serve (GitHub Copilot) is passed over, so a kind's default never lands on it.
@@ -156,13 +166,14 @@ export function kindAccountFacts(params: {
     },
     // Asked only of a kept-out row, whose answer was read: anything else is read as an account that can bill.
     accountCanBill: (row) => {
-      const answer = verdictOf(row.provider);
+      const answer = verdictOf(row.provider, modelIdOf(row));
       return answer && !answer.routable ? answer.canBill : true;
     },
     needsOkAccount: (row) => {
       const accounts = readStore();
-      const answer = verdictOf(row.provider);
-      return accounts && answer ? needsOkAccountOf(accounts, answer) : undefined;
+      const modelId = modelIdOf(row);
+      const answer = verdictOf(row.provider, modelId);
+      return accounts && answer ? needsOkAccountOf(accounts, answer, modelId) : undefined;
     },
     noteNeedsOk: (row) => noteNeedsOk(params.kind, row.key),
     storeReadable: () => readStore() !== undefined,

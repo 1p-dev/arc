@@ -32,6 +32,8 @@ import {
   getMemoryPromptSectionBuilder,
   restoreMemoryPromptSection,
 } from "./memory-prompt-section.js";
+import { registerNativeOperatorSdkRoot } from "./native-sdk-resolver.js";
+import { getOperatorExtensions } from "./operator-extensions/state.js";
 import { safeStatSync } from "./path-safety.js";
 import { createEmptyPluginRegistry, createPluginRegistry, type PluginRecord, type PluginRegistry } from "./registry.js";
 import { resolvePluginCacheInputs } from "./roots.js";
@@ -60,6 +62,7 @@ import type {
   PluginFormat,
   PluginLogger,
 } from "./types.js";
+import { checkVitestSourcePluginLoad } from "./vitest-source-plugin-load.js";
 
 export type PluginLoadResult = PluginRegistry;
 
@@ -302,7 +305,11 @@ function buildCacheKey(params: {
   );
   const setupOnlyKey = params.includeSetupOnlyChannelPlugins === true ? "setup-only" : "runtime";
   const startupChannelMode = params.preferSetupRuntimeForChannelPlugins === true ? "prefer-setup" : "full";
-  return `${roots.workspace ?? ""}::${roots.global ?? ""}::${roots.stock ?? ""}::${JSON.stringify({
+  const operatorKey = getOperatorExtensions()
+    .packages.filter((pkg) => pkg.hasCode)
+    .map((pkg) => `${pkg.id}@${pkg.root}`)
+    .join(",");
+  return `${roots.workspace ?? ""}::${roots.global ?? ""}::${roots.stock ?? ""}::${operatorKey}::${JSON.stringify({
     ...params.plugins,
     installs,
     loadPaths,
@@ -415,6 +422,9 @@ function createPluginRecord(params: {
   enabled: boolean;
   configSchema: boolean;
   declaredChannelIds?: string[];
+  declaredProviderIds?: string[];
+  declaredProviderAttachments?: string[];
+  declaredProviderReplaces?: string[];
 }): PluginRecord {
   return {
     id: params.id,
@@ -433,8 +443,12 @@ function createPluginRecord(params: {
     toolNames: [],
     hookNames: [],
     declaredChannelIds: params.declaredChannelIds ?? [],
+    ...(params.declaredProviderIds ? { declaredProviderIds: params.declaredProviderIds } : {}),
+    ...(params.declaredProviderAttachments ? { declaredProviderAttachments: params.declaredProviderAttachments } : {}),
+    ...(params.declaredProviderReplaces ? { declaredProviderReplaces: params.declaredProviderReplaces } : {}),
     channelIds: [],
     providerIds: [],
+    attachedProviderIds: [],
     speechProviderIds: [],
     mediaUnderstandingProviderIds: [],
     imageGenerationProviderIds: [],
@@ -731,7 +745,12 @@ function warnWhenAllowlistIsOpen(params: {
   pluginsEnabled: boolean;
   allow: string[];
   warningCacheKey: string;
-  discoverablePlugins: Array<{ id: string; source: string; origin: PluginRecord["origin"] }>;
+  discoverablePlugins: Array<{
+    id: string;
+    source: string;
+    origin: PluginRecord["origin"];
+    operatorExtension?: boolean;
+  }>;
 }) {
   if (!params.pluginsEnabled) {
     return;
@@ -739,7 +758,9 @@ function warnWhenAllowlistIsOpen(params: {
   if (params.allow.length > 0) {
     return;
   }
-  const nonBundled = params.discoverablePlugins.filter((entry) => entry.origin !== "bundled");
+  const nonBundled = params.discoverablePlugins.filter(
+    (entry) => entry.origin !== "bundled" && entry.operatorExtension !== true,
+  );
   if (nonBundled.length === 0) {
     return;
   }
@@ -764,7 +785,7 @@ function warnAboutUntrackedLoadedPlugins(params: {
   env: NodeJS.ProcessEnv;
 }) {
   for (const plugin of params.registry.plugins) {
-    if (plugin.status !== "loaded" || plugin.origin === "bundled") {
+    if (plugin.status !== "loaded" || plugin.origin === "bundled" || plugin.operatorExtension === true) {
       continue;
     }
     if (
@@ -1009,6 +1030,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
         id: plugin.id,
         source: plugin.source,
         origin: plugin.origin,
+        operatorExtension: plugin.operatorExtension,
       })),
   });
   const provenance = buildProvenanceIndex({
@@ -1135,6 +1157,9 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
       enabled: enableState.enabled,
       configSchema: Boolean(manifestRecord.configSchema),
       declaredChannelIds: manifestRecord.channels,
+      declaredProviderIds: manifestRecord.providers,
+      declaredProviderAttachments: manifestRecord.providerAttachments,
+      declaredProviderReplaces: manifestRecord.providerReplaces,
     });
     if (candidate.operatorExtension) {
       record.operatorExtension = true;
@@ -1306,6 +1331,27 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
         // the useful one. Source (.ts) entries and installed plugins, which do
         // need the aliases and the transform, keep the jiti path below.
         mod = nativeRequire(safeSource) as PlayerOnePluginModule;
+      } else if (candidate.operatorExtension && shouldPreferNativeJiti(safeSource)) {
+        // Pre-compiled ESM/CJS operator packs load natively through Node's
+        // require with a root-confined `module.registerHooks` SDK resolver on
+        // built dist runtimes — zero Jiti overhead and zero event-loop stalls.
+        const { hooksInstalled, hasCompiledSdk } = registerNativeOperatorSdkRoot({
+          rootDir: pluginRoot,
+        });
+        if (hooksInstalled && hasCompiledSdk) {
+          mod = nativeRequire(safeSource) as PlayerOnePluginModule;
+        } else {
+          try {
+            mod = nativeRequire(safeSource) as PlayerOnePluginModule;
+          } catch (nativeErr) {
+            const code = (nativeErr as { code?: string } | null)?.code;
+            if (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND") {
+              mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
+            } else {
+              throw nativeErr;
+            }
+          }
+        }
       } else if (safeSource.endsWith(".cjs")) {
         try {
           mod = nativeRequire(safeSource) as PlayerOnePluginModule;
@@ -1315,6 +1361,9 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
           mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
         }
       } else {
+        if (candidate.origin === "bundled") {
+          checkVitestSourcePluginLoad({ pluginId: record.id, source: safeSource });
+        }
         mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
       }
     } catch (err) {
@@ -1568,6 +1617,7 @@ function buildRegistryView(
     channels: full.channels.filter((entry) => keep(entry.pluginId)),
     channelSetups: full.channelSetups.filter((entry) => keep(entry.pluginId)),
     providers: full.providers.filter((entry) => keep(entry.pluginId)),
+    providerAttachments: (full.providerAttachments ?? []).filter((entry) => keep(entry.pluginId)),
     speechProviders: full.speechProviders.filter((entry) => keep(entry.pluginId)),
     mediaUnderstandingProviders: full.mediaUnderstandingProviders.filter((entry) => keep(entry.pluginId)),
     imageGenerationProviders: full.imageGenerationProviders.filter((entry) => keep(entry.pluginId)),
@@ -1618,7 +1668,10 @@ function discoverForGeneration(options: PluginLoadOptions, cfg: PlayerOneConfig,
     diagnostics: discovery.diagnostics,
   });
   const candidateSet = discovery.candidates
-    .map((candidate) => `${candidate.rootDir}|${candidate.origin}|${candidate.source}|${candidate.workspaceDir ?? ""}`)
+    .map(
+      (candidate) =>
+        `${candidate.rootDir}|${candidate.origin}|${candidate.operatorExtension ? "op" : ""}|${candidate.source}|${candidate.workspaceDir ?? ""}`,
+    )
     .toSorted()
     .join(",");
   const generationKey = `${buildCacheKey({

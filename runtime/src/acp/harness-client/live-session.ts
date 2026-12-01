@@ -32,6 +32,7 @@ import { type HarnessDefinition, harnessOwnDefaultModel } from "../../canon/harn
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { type HarnessNudgeDeliver, HarnessNudges } from "../harness-nudge/engine.js";
 import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { resumeHeldError } from "../runtime/resume-held.js";
@@ -110,6 +111,8 @@ export type LiveSessionDeps = {
   computer?: HarnessComputerDeps;
   /** Where the session's context fill is read and written; its row by default (`context-fill.ts`). */
   contextFill?: HarnessContextFillDeps;
+  /** How a memory nudge is steered into its running turn (`acp/harness-nudge/deliver.ts`); none sends no nudges. */
+  nudge?: HarnessNudgeDeliver;
   /** Where a turn the harness starts on its own is recorded (`own-turn.ts`); none records nothing. */
   ownTurns?: HarnessOwnTurnRecorder;
   /**
@@ -152,6 +155,10 @@ export class HarnessLiveSession {
   private readonly subagents: HarnessSubagentSessions;
   /** How full its context is and when it last searched memory, for the memory nudges (`context-fill.ts`). */
   private readonly contextFill: HarnessContextFillRecorder;
+  /** Arc's memory nudges, steered in at a seam of its turns (`acp/harness-nudge/engine.ts`). */
+  private readonly nudges: HarnessNudges | undefined;
+  /** The text of the nudge being steered now, which the steer refuses while a call runs (`nudgeRefusedNow`). */
+  private nudgeSending: string | undefined;
   /** While it opens (a load replays its history), what it hears is no turn. */
   private opening = false;
   /** The folders its listener holds it to, which its subagents' approval prompts follow too. */
@@ -201,6 +208,20 @@ export class HarnessLiveSession {
     }
     this.arcMcp = arcMcpGoesOverAcp(plan.definition) ? new ArcMcpOverAcp(plan.sessionKey, deps.relayMcp) : undefined;
     this.contextFill = new HarnessContextFillRecorder(plan.sessionKey, plan.definition, deps.contextFill);
+    const deliver = deps.nudge;
+    this.nudges = deliver
+      ? new HarnessNudges(plan.sessionKey, plan.definition, {
+          deliver: async (nudge) => {
+            this.nudgeSending = nudge.harnessText;
+            try {
+              return await deliver(nudge);
+            } finally {
+              this.nudgeSending = undefined;
+            }
+          },
+          callsInFlight: () => (this.sink ? this.turnToolCalls.count : 0),
+        })
+      : undefined;
     this.ownTurns = new HarnessOwnTurns({
       sessionKey: plan.sessionKey,
       definition: plan.definition,
@@ -315,6 +336,15 @@ export class HarnessLiveSession {
     return this.sink ? this.turnToolCalls.titles : [];
   }
 
+  /**
+   * Whether a steer of `text` must be refused now: it is the memory nudge being sent, and a call of Arc's running turn
+   * runs at the moment the steer would be written (`runtime.ts` `steer`). A nudge never cuts a call; it waits for the
+   * next seam.
+   */
+  nudgeRefusedNow(text: string): boolean {
+    return this.nudgeSending !== undefined && this.nudgeSending === text && this.turnToolCalls.count > 0;
+  }
+
   get sessionState(): HarnessSessionState {
     return this.state;
   }
@@ -345,6 +375,7 @@ export class HarnessLiveSession {
   setSink(sink: TurnSink | undefined): void {
     if (sink) {
       this.ownTurns.end("prompt");
+      this.nudges?.jobStarted();
     }
     this.turnToolCalls.clear();
     this.sink = sink;
@@ -736,10 +767,12 @@ export class HarnessLiveSession {
         const update = (this.opening ? undefined : this.subagents.stepFor(heard)) ?? heard;
         if (!this.opening) {
           this.contextFill.heard(update);
+          this.nudges?.heard(update);
         }
         if (this.sink) {
           this.turnToolCalls.heard(update);
           this.sink.update(update);
+          this.nudges?.turnHeard(update, this.turnToolCalls.count);
         } else if (!this.opening) {
           this.ownTurns.heard(update);
         }

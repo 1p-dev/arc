@@ -15,6 +15,7 @@ import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { resolveRouterOrigin, ROUTER_PANEL_PATH_PREFIX } from "../router-origin.js";
 import { isOperatorCaller } from "../server-methods/agent-config-writer.js";
 import type { GatewayClient, GatewayRequestHandlers } from "../server-methods/types.js";
+import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
 import {
   DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
   isCliProxyProviderRecord,
@@ -22,10 +23,14 @@ import {
   normalizePinnedSha256,
   normalizeRouterUpstreamRootUrl,
   readRouterPanelMeta,
+  routerManagementLinks,
+  type RouterManagementLinks,
   withRouterPanelMeta,
 } from "./config.js";
+import { linkRouterManagementKey } from "./link.js";
 import { forgetRouterPanelSessions, mintRouterSigninCode } from "./signin.js";
 import {
+  type RouterManagementKeyCheck,
   type RouterManagementKeySummary,
   type RouterVaultValidationResult,
   validateRouterManagementKeyVaultItem,
@@ -81,13 +86,18 @@ export interface RouterPanelStatusResponse {
   ready: boolean;
   reason?: RouterPanelUnavailableReason;
   reasonDetail?: string;
+  /** Links to the router's own Management Center and its priority list, from the stored address (B-6). */
+  links?: RouterManagementLinks;
+  /** The accounts behind the router by service, with 30-day turns and tokens, from core's cache (B-6). */
+  accounts?: RouterAccountsView;
 }
 
 export interface RouterPanelRpcDeps {
   resolveRouterOrigin?: () => string | undefined;
   getProvider?: (id: string) => ProviderRecord | undefined;
   upsertProvider?: typeof upsertProvider;
-  validateVaultItem?: (itemId: string) => Promise<RouterVaultValidationResult>;
+  validateVaultItem?: (itemId: string, check?: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
+  readAccounts?: (provider: string) => RouterAccountsView | undefined;
   now?: () => number;
 }
 
@@ -101,7 +111,9 @@ function readInstanceIdParam(params: unknown): string | null {
 
 async function computeRouterPanelStatus(
   instanceId: string,
-  deps: Required<Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem">>,
+  deps: Required<
+    Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts">
+  >,
 ): Promise<RouterPanelStatusResponse> {
   const routerOrigin = deps.resolveRouterOrigin();
   const base: RouterPanelStatusResponse = {
@@ -138,9 +150,18 @@ async function computeRouterPanelStatus(
     hasBaseUrl: Boolean(upstreamRoot),
     ...(meta?.pinnedSha256 ? { pinnedSha256: meta.pinnedSha256 } : {}),
   };
+  const links = routerManagementLinks(record.baseUrl);
+  if (links) {
+    status.links = links;
+  }
+  const accounts = deps.readAccounts(instanceId);
+  if (accounts) {
+    status.accounts = accounts;
+  }
 
   if (meta?.managementKeyVaultItemId) {
-    const validated = await deps.validateVaultItem(meta.managementKeyVaultItemId);
+    // Already linked: its provenance was checked when it was (an agent may have linked an owner-held item).
+    const validated = await deps.validateVaultItem(meta.managementKeyVaultItemId, { mode: "linked" });
     if (validated.ok) {
       status.managementKeyLinked = true;
       status.managementKeyItem = validated.item;
@@ -198,7 +219,10 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
     resolveRouterOrigin: deps.resolveRouterOrigin ?? (() => resolveRouterOrigin()),
     getProvider: deps.getProvider ?? getProvider,
     upsertProvider: deps.upsertProvider ?? upsertProvider,
-    validateVaultItem: deps.validateVaultItem ?? ((itemId: string) => validateRouterManagementKeyVaultItem(itemId)),
+    readAccounts: deps.readAccounts ?? ((provider: string) => readRouterAccounts(provider)),
+    validateVaultItem:
+      deps.validateVaultItem ??
+      ((itemId: string, check?: RouterManagementKeyCheck) => validateRouterManagementKeyVaultItem(itemId, {}, check)),
     now: deps.now ?? (() => Date.now()),
   };
 
@@ -275,7 +299,7 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         return;
       }
 
-      const validated = await resolvedDeps.validateVaultItem(vaultItemId);
+      const validated = await resolvedDeps.validateVaultItem(vaultItemId, { mode: "operator-link" });
       if (!validated.ok) {
         const code =
           validated.code === "locked" || validated.code === "unavailable"
@@ -285,29 +309,13 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         return;
       }
 
-      const existingMeta = readRouterPanelMeta(record.meta);
-      const pinnedSha256 =
-        nextPinnedSha256 === undefined ? existingMeta?.pinnedSha256 : (nextPinnedSha256 ?? undefined);
-      const updatedMeta = withRouterPanelMeta(record.meta, {
-        managementKeyVaultItemId: validated.item.id,
-        ...(pinnedSha256 ? { pinnedSha256 } : {}),
+      linkRouterManagementKey({
+        record,
+        vaultItemId: validated.item.id,
+        pinnedSha256: nextPinnedSha256,
+        upsertProvider: resolvedDeps.upsertProvider,
+        by: "operator",
       });
-
-      resolvedDeps.upsertProvider(
-        {
-          id: record.id,
-          type: record.type,
-          baseUrl: record.baseUrl,
-          api: record.api,
-          enabled: record.enabled,
-          discovery: record.discovery,
-          meta: updatedMeta,
-        },
-        "operator",
-      );
-      forgetRouterPanelSessions(instanceId);
-      emitCatalogChanged("routers.panel.setManagementKey");
-      log.info(`evt=router_panel_key_linked instanceId=${instanceId} vaultItemId=${validated.item.id}`);
       const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
       respond(true, status, undefined);
     },

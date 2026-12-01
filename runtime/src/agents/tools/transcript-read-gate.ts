@@ -21,6 +21,7 @@ import { relativeWithin, resolvePlayerOneAgentsDir } from "../../canon/paths.js"
 import { loadConfig } from "../../config/config.js";
 import { resolveStorePath } from "../../config/sessions.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { redactRunNoticeEntry } from "../../run-notice/redact.js";
 import { listPublicAgentMarks, readPublicAgentMark } from "../../sessions/public-chat-marks.js";
 import { type PublicChatVerdict, publicChatRefusal, publicChatVerdict } from "../../sessions/public-chat.js";
 import { escapeRegExp } from "../../utils.js";
@@ -170,10 +171,11 @@ export function gateChatRead(params: {
  * compaction's summary is fenced as the account of their words it is.
  */
 export function projectPublicChatDebugEntry(
-  entry: { type?: string; message?: unknown; summary?: unknown; timestamp?: unknown },
+  rawEntry: { type?: string; message?: unknown; summary?: unknown; timestamp?: unknown },
   index: number,
   sessionKey: string,
 ): Record<string, unknown> {
+  const entry = redactRunNoticeEntry(rawEntry);
   if (entry.message !== undefined) {
     const message = historyRecord(projectPublicChatMessage(entry.message, sessionKey)) ?? {};
     return { index, ...message };

@@ -1231,7 +1231,7 @@ export default function Dashboard() {
     // and the composer ends up underneath the mobile bottom-tab nav. The chat
     // sits on the page tone, so a card in it reads as a white surface lifted
     // off the page (dev-skills/ui-surfaces).
-    <div className="page-backdrop h-full w-full flex flex-col bg-background">
+    <div className="h-full w-full flex flex-col bg-background">
       {selected && !newChatLandingLoading ? (
         <ChatArtifactWorkspace
           key={runtimeKey}

@@ -436,6 +436,96 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     expect(resolveThinkingDefaultForModel({ provider: "cliproxy", model: "claude-opus-5-5" })).toBe("off");
   });
 
+  it("cuts the canonical ladder at a router id's effort ceiling, in the picker and in the request", () => {
+    // Antigravity's own `claude-opus-5-5-high` takes low to high; the canonical row goes to max.
+    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-5-high", {
+      canonicalRef: "anthropic/claude-opus-5-5",
+      mappingStatus: "catalogue-match",
+      contextWindowKnown: true,
+      maxTokensKnown: true,
+      costUnknown: true,
+      effortCeiling: "high",
+      upstream: { kind: "antigravity", label: "Antigravity" },
+    });
+
+    const levels = listThinkingLevels("cliproxy", "claude-opus-5-5-high");
+    expect(levels).toContain("high");
+    expect(levels).not.toContain("xhigh");
+    expect(levels).not.toContain("max");
+    expect(levels).not.toContain("adaptive");
+    expect(supportsXHighThinking("cliproxy", "claude-opus-5-5-high")).toBe(false);
+    expect(reconcileThinkLevel({ level: "max", provider: "cliproxy", model: "claude-opus-5-5-high" }).level).toBe(
+      "high",
+    );
+    expect(describeModelLevels([], "cliproxy/claude-opus-5-5-high")).toMatchObject({ levels });
+
+    // The request on the router's OpenAI wire keeps a level the id takes and lowers one it does not.
+    const atHigh: Record<string, unknown> = { model: "claude-opus-5-5-high", reasoning_effort: "high" };
+    holdRequestForModel({ provider: "cliproxy", id: "claude-opus-5-5-high", api: "openai-completions" }, atHigh);
+    expect(atHigh.reasoning_effort).toBe("high");
+    expect(atHigh.model).toBe("claude-opus-5-5-high");
+    const atMax: Record<string, unknown> = { model: "claude-opus-5-5-high", reasoning_effort: "max" };
+    holdRequestForModel({ provider: "cliproxy", id: "claude-opus-5-5-high", api: "openai-completions" }, atMax);
+    expect(atMax.reasoning_effort).toBe("high");
+
+    // The same model's bare id, with no ceiling, keeps the whole ladder.
+    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-5", {
+      canonicalRef: "anthropic/claude-opus-5-5",
+      mappingStatus: "extension-map",
+      contextWindowKnown: true,
+      maxTokensKnown: true,
+      costUnknown: true,
+    });
+    expect(listThinkingLevels("cliproxy", "claude-opus-5-5")).toEqual(
+      curatedEffortSpec("anthropic", "claude-opus-5-5")?.levels,
+    );
+  });
+
+  it("holds a router id that pins its level (`model(high)`) to that one level, in the picker and in the request", () => {
+    // CLIProxyAPI runs `claude-opus-5-5(high)` at high whatever the request asks (`thinking/suffix.go`).
+    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-5(high)", {
+      canonicalRef: "anthropic/claude-opus-5-5",
+      mappingStatus: "catalogue-match",
+      contextWindowKnown: true,
+      maxTokensKnown: true,
+      costUnknown: true,
+      pinnedEffort: "high",
+    });
+    expect(listThinkingLevels("cliproxy", "claude-opus-5-5(high)")).toEqual(["high"]);
+    expect(resolveThinkingDefaultForModel({ provider: "cliproxy", model: "claude-opus-5-5(high)" })).toBe("high");
+    expect(reconcileThinkLevel({ level: "max", provider: "cliproxy", model: "claude-opus-5-5(high)" }).level).toBe(
+      "high",
+    );
+    // The request names the router's own id, unchanged, at the pinned level.
+    const asked: Record<string, unknown> = { model: "claude-opus-5-5(high)", reasoning_effort: "low" };
+    holdRequestForModel({ provider: "cliproxy", id: "claude-opus-5-5(high)", api: "openai-completions" }, asked);
+    expect(asked.reasoning_effort).toBe("high");
+    expect(asked.model).toBe("claude-opus-5-5(high)");
+
+    // A pinned id the catalogue doesn't know still offers its one level, not the generic surface.
+    setDiscoveredModelMetadata("cliproxy", "house-model(medium)", {
+      mappingStatus: "unmapped",
+      contextWindowKnown: false,
+      maxTokensKnown: false,
+      costUnknown: true,
+      pinnedEffort: "medium",
+    });
+    expect(listThinkingLevels("cliproxy", "house-model(medium)")).toEqual(["medium"]);
+
+    // A pin above the model's ladder snaps onto it, as the router does.
+    setDiscoveredModelMetadata("cliproxy", "claude-haiku-5-5(max)", {
+      canonicalRef: "anthropic/claude-haiku-5-5",
+      mappingStatus: "catalogue-match",
+      contextWindowKnown: true,
+      maxTokensKnown: true,
+      costUnknown: true,
+      pinnedEffort: "max",
+    });
+    const haiku = curatedEffortSpec("anthropic", "claude-haiku-5-5");
+    expect(listThinkingLevels("cliproxy", "claude-haiku-5-5(max)")).toHaveLength(1);
+    expect(haiku?.levels).toContain(listThinkingLevels("cliproxy", "claude-haiku-5-5(max)")[0]);
+  });
+
   it("keeps non-anthropic-wire custom providers, unknown canonicalRefs, and unconfigured rows untouched", () => {
     const nonAnthropicCfg: PlayerOneConfig = {
       models: {

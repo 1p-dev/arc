@@ -1,6 +1,7 @@
 import { closeSync, readSync } from "node:fs";
 import path from "node:path";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { redactRunNoticeUrlInText } from "../run-notice/redact.js";
 import { openTranscriptSync } from "../sessions/transcript-file.js";
 
 export const COMPACTION_REPORT_MAX_REPORT_UTF8_BYTES = 240 * 1024;
@@ -19,6 +20,17 @@ const REPORT_REPAIR_SWEEP_CURSOR_META_KEY = "compaction_report_repair_sweep_curs
 // the lap still visits every session, one page per slice.
 const REPORT_SWEEP_PAGE_ROWS = 256;
 export const REPORT_SWEEP_PAGE_ROWS_FOR_TESTS = REPORT_SWEEP_PAGE_ROWS;
+// A finished lap rests before the next one starts. Sessions converge once and
+// later compactions arrive through the write-through upsert, so a new lap only
+// finds sessions created since the last one (and failed retries, which wait
+// five minutes anyway). Without the rest, the pick after a lap ended started
+// the next lap at once, every page of it counted as work, and the background
+// loop never left its 1 s cadence: on mai (10k sessions) that was a page read
+// every second for ever. The one in-process writer that hands a session back
+// to the sweep (the prune slice below) ends the rest early.
+const REPORT_SWEEP_LAP_REST_MS = 15 * 60 * 1000;
+export const REPORT_SWEEP_LAP_REST_MS_FOR_TESTS = REPORT_SWEEP_LAP_REST_MS;
+const REPORT_REPAIR_SWEEP_REST_META_KEY = "compaction_report_repair_sweep_rest_until";
 // Bounds mirror the catalog's header lookup (chat-history-index.ts): the caller
 // is one catalog page, so these ceilings are headroom, not a working limit.
 const MAX_REPORT_REV_KEY_LOOKUP = 4096;
@@ -224,7 +236,7 @@ function normalizeRecord(record: CompactionReportRecord): CompactionReportRecord
     lastTurnNo: record.coveredRange.lastTurnNo,
     fromTs: record.coveredRange.fromTs,
     toTs: record.coveredRange.toTs,
-    report: record.report,
+    report: redactRunNoticeUrlInText(record.report),
     createdAt: record.createdAt,
   });
   if (!parsed) {
@@ -302,7 +314,8 @@ export function parseCompactionReportEntry(
   }
   const compactionEntryId = requiredBoundedText(entry.id, COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES);
   const createdAt = isoTimestamp(entry.timestamp);
-  const report = requiredBoundedText(entry.summary, COMPACTION_REPORT_MAX_REPORT_UTF8_BYTES);
+  const redactedSummary = typeof entry.summary === "string" ? redactRunNoticeUrlInText(entry.summary) : entry.summary;
+  const report = requiredBoundedText(redactedSummary, COMPACTION_REPORT_MAX_REPORT_UTF8_BYTES);
   if (!compactionEntryId || !createdAt || !report) {
     return null;
   }
@@ -805,6 +818,34 @@ function readReportRepairSweepCursor(): string {
   }
 }
 
+/** When a lap ended, the epoch ms before which no new lap starts; 0 if none. */
+function readReportRepairSweepRestUntil(): number {
+  try {
+    const row = getPlayerOneDb()
+      .prepare("SELECT value FROM player_one_meta WHERE key = ?")
+      .get(REPORT_REPAIR_SWEEP_REST_META_KEY) as { value?: unknown } | undefined;
+    const value = typeof row?.value === "string" ? Number(row.value) : 0;
+    return Number.isFinite(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** End the lap: reset the cursor and rest before the next lap. */
+function endReportRepairSweepLap(): void {
+  writeReportRepairSweepCursor("");
+  try {
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO player_one_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(REPORT_REPAIR_SWEEP_REST_META_KEY, String(Date.now() + REPORT_SWEEP_LAP_REST_MS));
+  } catch {
+    // Without the rest the next pick starts a lap early, which is only work.
+  }
+}
+
 function writeReportRepairSweepCursor(cursor: string): void {
   try {
     getPlayerOneDb()
@@ -872,16 +913,20 @@ type ReportSweepPick = { candidate: ReportSweepCandidate } | { scannedThrough: s
 
 /** One page of the sweep: the first session in it that needs repair, or, when
  *  the page holds none, the cursor moved past it (`scannedThrough`) so the next
- *  slice reads the next page. The lap ends, and the cursor resets, when the
- *  page after the cursor is short or empty. */
+ *  slice reads the next page. The lap ends, the cursor resets and the sweep
+ *  rests for REPORT_SWEEP_LAP_REST_MS, when the page after the cursor is short
+ *  or empty. */
 function selectNextReportSweepCandidate(): ReportSweepPick {
   try {
     const cursor = readReportRepairSweepCursor();
+    // A lap in progress always continues; only a new lap waits out the rest.
+    // Resting costs one point read, whatever the session count.
+    if (!cursor && Date.now() < readReportRepairSweepRestUntil()) {
+      return null;
+    }
     const page = readReportSweepPage(cursor);
     if (!page.lastKey) {
-      if (cursor) {
-        writeReportRepairSweepCursor("");
-      }
+      endReportRepairSweepLap();
       return null;
     }
     const candidate = nextReportSweepCandidate(cursor, page.lastKey);
@@ -889,9 +934,7 @@ function selectNextReportSweepCandidate(): ReportSweepPick {
       return { candidate };
     }
     if (!page.full) {
-      if (cursor) {
-        writeReportRepairSweepCursor("");
-      }
+      endReportRepairSweepLap();
       return null;
     }
     writeReportRepairSweepCursor(page.lastKey);
@@ -1026,6 +1069,8 @@ export function runSessionCompactionReportPruneSlice(): CompactionReportPruneSli
                   reportPruneThroughRowId = NULL
             WHERE sessionKey = ?`,
         ).run(new Date().toISOString(), sessionKey);
+        // The sweep may be resting between laps; this session is work for it now.
+        db.prepare("DELETE FROM player_one_meta WHERE key = ?").run(REPORT_REPAIR_SWEEP_REST_META_KEY);
       } else {
         // The chat is gone for good, so is everything this database keeps per
         // chat. Every permanent removal seeds this slice, so it is where the

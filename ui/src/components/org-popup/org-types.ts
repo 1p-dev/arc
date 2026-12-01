@@ -58,7 +58,7 @@ export type OrgWaitingItem = {
 /** The most `arc.waiting` answers. The pop-up asks for all of it: the entries are filtered here, so a note must not sit past the cut behind newer ones. */
 export const WAITING_LIMIT = 200;
 
-export type OrgNeedUrgency = "critical" | "normal" | "fyi";
+export type OrgNeedUrgency = "urgent" | "normal" | "low";
 
 /**
  * A question an agent asked the person through the operator inbox (`operator.ask`), as `arc.needs` lists it: the
@@ -82,6 +82,8 @@ export type OrgNeedItem = {
   /** When the person last pressed "Explain more" on it (ms), since the asker last changed it; null when they have not. */
   explainRequestedAt: number | null;
   urgency: OrgNeedUrgency;
+  /** One-line reason why an Urgent question needs the person now (D7, N-08). */
+  reason: string | null;
   since: number;
   /** When it expires unanswered (ms), or null. */
   deadline: number | null;

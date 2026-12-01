@@ -6,6 +6,7 @@ export type {
   ProviderUsageLimitReached,
   ProviderUsageRefreshIssue,
   ProviderUsageSnapshot,
+  RouterUsageAccount,
   UsageProviderId,
   UsageWindow,
   UsageWindowDimension,

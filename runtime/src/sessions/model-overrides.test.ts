@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../config/sessions.js";
-import { applyModelOverrideToSessionEntry, dropThinkingLevelDisplacedByPromotion } from "./model-overrides.js";
+import {
+  applyModelOverrideToSessionEntry,
+  applyModelRefOverrideToSessionEntry,
+  dropThinkingLevelDisplacedByPromotion,
+} from "./model-overrides.js";
 
 function applyOpenAiSelection(entry: SessionEntry) {
   return applyModelOverrideToSessionEntry({
@@ -265,5 +269,45 @@ describe("dropThinkingLevelDisplacedByPromotion", () => {
     const entry = { sessionId: "s", updatedAt: 1 } as SessionEntry;
     expect(dropThinkingLevelDisplacedByPromotion(entry, undefined)).toBe(false);
     expect(entry.thinkingLevel).toBeUndefined();
+  });
+});
+
+describe("applyModelRefOverrideToSessionEntry", () => {
+  it("splits on the first slash and stamps initiatedBy like applyModelOverrideToSessionEntry", () => {
+    const entry = { sessionId: "s", updatedAt: 1 } as SessionEntry;
+    expect(
+      applyModelRefOverrideToSessionEntry({
+        entry,
+        ref: "antigravity/gemini-4-neon",
+        initiatedBy: "agent",
+      }),
+    ).toEqual({ updated: true });
+    expect(entry).toMatchObject({
+      providerOverride: "antigravity",
+      modelOverride: "gemini-4-neon",
+      modelInitiatedBy: "agent",
+    });
+
+    const nested = { sessionId: "s", updatedAt: 1 } as SessionEntry;
+    expect(
+      applyModelRefOverrideToSessionEntry({
+        entry: nested,
+        ref: "openrouter/anthropic/claude-sonnet-4",
+      }),
+    ).toEqual({ updated: true });
+    expect(nested).toMatchObject({
+      providerOverride: "openrouter",
+      modelOverride: "anthropic/claude-sonnet-4",
+    });
+    expect(nested.modelInitiatedBy).toBeUndefined();
+  });
+
+  it("leaves the entry untouched when the ref lacks a non-empty provider and model", () => {
+    for (const ref of ["", "gemini-4-neon", "/gemini-4-neon", "antigravity/", " / "]) {
+      const entry = { sessionId: "s", updatedAt: 1 } as SessionEntry;
+      expect(applyModelRefOverrideToSessionEntry({ entry, ref }), JSON.stringify(ref)).toEqual({ updated: false });
+      expect(entry.providerOverride).toBeUndefined();
+      expect(entry.modelOverride).toBeUndefined();
+    }
   });
 });

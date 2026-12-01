@@ -15,12 +15,11 @@
  */
 
 import type { NotRoutableReason } from "../canon/account-routability.js";
-import { type BillingPhrase, billingPhraseOfRow } from "../canon/billing-phrase.js";
-import { isFixtureProvider } from "../canon/fixture-providers.js";
+import type { BillingPhrase } from "../canon/billing-phrase.js";
 import { type DecidingLevel, type ModelNotRoutableReason, resolveRowRoutability } from "../canon/model-routability.js";
 import { needsOkAccountOf, providerRoutability } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
-import { accountKindServingKind, providerDrawsPaidExtra } from "./model-billing.js";
+import { billingPhraseServingKind } from "./model-billing.js";
 import { modelKey } from "./model-key.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import { readAllowedModelKeys, readNotRoutableModelKeys } from "./routing/store.js";
@@ -40,7 +39,7 @@ export type NotRoutableLookup = (provider: string, modelId?: string) => NotRouta
 type AccountAnswer = { reason: NotRoutableReason; canBill: boolean; needsOkAccount?: string };
 
 export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?: number }): NotRoutableLookup {
-  let accountFor: (provider: string) => AccountAnswer | undefined = () => undefined;
+  let accountFor: (provider: string, modelId?: string) => AccountAnswer | undefined = () => undefined;
   let notRoutableModels: ReadonlySet<string> = new Set();
   let allowedModels: ReadonlySet<string> = new Set();
   try {
@@ -52,15 +51,21 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
   try {
     const store = ensureAuthProfileStore(params?.agentDir);
     const memo = new Map<string, AccountAnswer | undefined>();
-    accountFor = (provider) => {
-      const key = normalizeProviderIdForAuth(provider);
+    accountFor = (provider, modelId) => {
+      const key = `${normalizeProviderIdForAuth(provider)}\u0000${modelId ?? ""}`;
       if (memo.has(key)) {
         return memo.get(key);
       }
       let annotation: AccountAnswer | undefined;
       try {
-        const answer = providerRoutability({ store, provider, kind: "chat", now: params?.now });
-        const okAccount = needsOkAccountOf(store, answer);
+        const answer = providerRoutability({
+          store,
+          provider,
+          kind: "chat",
+          ...(modelId ? { modelId } : {}),
+          now: params?.now,
+        });
+        const okAccount = needsOkAccountOf(store, answer, modelId);
         annotation = answer.routable
           ? undefined
           : { reason: answer.reason, canBill: answer.canBill, ...(okAccount ? { needsOkAccount: okAccount } : {}) };
@@ -74,7 +79,7 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
     // Degraded: annotate nothing, as the list was before.
   }
   return (provider, modelId) => {
-    const account = accountFor(provider);
+    const account = accountFor(provider, modelId);
     // One rule for a row, account before model, as the router and the walk ask it.
     const verdict = resolveRowRoutability({
       kind: "chat",
@@ -118,17 +123,11 @@ export function collectChatRowDecisions(params?: {
     // Degraded: no model is reported as allowed.
   }
   const billing = new Map<string, BillingPhrase>();
-  const phraseOf = (provider: string): BillingPhrase => {
-    const key = normalizeProviderIdForAuth(provider);
+  const phraseOf = (provider: string, modelId: string): BillingPhrase => {
+    const key = `${normalizeProviderIdForAuth(provider)}\u0000${modelId}`;
     let phrase = billing.get(key);
     if (!phrase) {
-      // A fixture provider (the development fake, the test harness) has no account and bills nothing: free, not the
-      // pay per use an account of no known kind is read as.
-      phrase = billingPhraseOfRow({
-        accountKind: accountKindServingKind(provider, "chat"),
-        keyless: isFixtureProvider(provider),
-        chargedApart: providerDrawsPaidExtra(provider, "chat"),
-      });
+      phrase = billingPhraseServingKind(provider, "chat", modelId);
       billing.set(key, phrase);
     }
     return phrase;
@@ -144,6 +143,6 @@ export function collectChatRowDecisions(params?: {
         : allowed.has(modelKey(provider, modelId))
           ? "allowed"
           : "nothing";
-    return { decidedBy, billing: phraseOf(provider) };
+    return { decidedBy, billing: phraseOf(provider, modelId) };
   };
 }

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ChevronLeft, X } from "lucide-react";
+import { ChevronLeft, Globe, X } from "lucide-react";
 import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -10,6 +10,7 @@ import { MemoryLastStep } from "@/components/memory-providers/MemoryLastStep";
 import { MemorySpacesStep } from "@/components/memory-providers/MemorySpacesStep";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
 import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
+import type { AddressAlsoMoves } from "@/lib/routerAddress";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useGateway } from "@/gateway/hooks";
@@ -40,9 +41,20 @@ import { useConnectableProviders, useConnectedAccounts, useMemoryProviderCatalog
  */
 export type AddAccountOpening =
   | { step: "choose"; group?: ProviderGroupView }
-  | { step: "connect"; providerId: string; profileId?: string; notice?: string }
+  | { step: "connect"; providerId: string; profileId?: string; notice?: string; address?: AddressChange }
   | { step: "used-for"; profileId: string; accountName: string }
   | { step: "memory-used-for"; account: MemoryAccount };
+
+/**
+ * The connect step opened to set or change a router's address (CLIProxyAPI) on the account it names: `current` is the
+ * address it has, to start the field from, absent when it was saved without one. The address belongs to the router,
+ * so `alsoMoves` names what goes to the new address with it: the router's other accounts and its linked management
+ * key, which the card states and asks about once before it saves.
+ */
+export type AddressChange = {
+  current?: string;
+  alsoMoves?: AddressAlsoMoves;
+};
 
 export interface AddAccountDialogProps {
   open: boolean;
@@ -200,7 +212,7 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
 type Step =
   | { step: "choose" }
   | { step: "memory-spaces"; account: MemoryAccount; spaces: AccountSpace[] }
-  | { step: "connect"; providerId: string; profileId?: string; notice?: string; fromChooser: boolean }
+  | { step: "connect"; providerId: string; profileId?: string; notice?: string; address?: AddressChange; fromChooser: boolean }
   | { step: "used-for"; profileId: string; accountName: string }
   /** `afterSave`: straight from the connect step, with nothing shown since the save. */
   | { step: "memory-used-for"; account: MemoryAccount; afterSave?: boolean };
@@ -262,6 +274,12 @@ function AddAccountSteps({
     ) : undefined;
   const choices = useMemo(
     () => [...providerChoices(rows), ...memoryProviderChoices(memory.providers)],
+    [rows, memory.providers],
+  );
+  // Hidden cards (e.g. CLIProxyAPI) stay out of the Add an account chooser, while
+  // existing accounts of that provider still resolve their header when reconnecting.
+  const allChoices = useMemo(
+    () => [...providerChoices(rows, { includeHidden: true }), ...memoryProviderChoices(memory.providers)],
     [rows, memory.providers],
   );
   const connected = useMemo(() => {
@@ -362,7 +380,7 @@ function AddAccountSteps({
     );
   }
 
-  const choice = choices.find((entry) => entry.id === step.providerId);
+  const choice = allChoices.find((entry) => entry.id === step.providerId);
   const reconnecting = Boolean(step.profileId);
   return (
     <div
@@ -388,7 +406,7 @@ function AddAccountSteps({
           )}
           <CloseButton disabled={busy} />
         </div>
-        <ConnectHeader choice={choice} providerId={step.providerId} reconnecting={reconnecting} />
+        <ConnectHeader choice={choice} providerId={step.providerId} reconnecting={reconnecting} address={step.address} />
       </div>
       <div className={cn("min-h-0 flex-1 px-[var(--add-account-gutter)] pb-8 pt-6", FRAME_SCROLLER, STEP_BODY)}>
         {choice?.memory ? (
@@ -415,6 +433,8 @@ function AddAccountSteps({
           recheck={() => {}}
           initialProviderId={step.providerId}
           initialProfileId={step.profileId}
+          {...(step.address?.current ? { initialBaseUrl: step.address.current } : {})}
+          {...(step.address?.alsoMoves ? { addressAlsoMoves: step.address.alsoMoves } : {})}
           notice={step.notice}
           onBusyChange={onBusyChange}
           onBack={toChooser}
@@ -440,7 +460,17 @@ function AddAccountSteps({
 }
 
 /** The connect step's title: the provider as the account window draws it, its logo, name and how it connects and bills. */
-function ConnectHeader({ choice, providerId, reconnecting }: { choice?: ProviderChoice; providerId: string; reconnecting: boolean }) {
+function ConnectHeader({
+  choice,
+  providerId,
+  reconnecting,
+  address,
+}: {
+  choice?: ProviderChoice;
+  providerId: string;
+  reconnecting: boolean;
+  address?: AddressChange;
+}) {
   const name = choice?.name ?? providerId;
   const facts: ReactNode[] = [];
   if (choice) facts.push(<span key="method" className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{connectLabelOf(choice)}</span>);
@@ -453,10 +483,15 @@ function ConnectHeader({ choice, providerId, reconnecting }: { choice?: Provider
         name={name}
         className="mt-0.5 h-11 w-11 rounded-xl"
         fallbackClassName={choice?.logo.colorClass}
+        fallback={choice?.method === "endpoint" ? <Globe className="h-5 w-5" /> : undefined}
       />
       <div className="min-w-0 flex-1">
         <DialogTitle className="text-xl font-semibold leading-8 text-foreground [overflow-wrap:anywhere]">
-          {reconnecting ? `Sign in to ${name} again` : `Connect ${name}`}
+          {address
+            ? `${address.current ? "Change" : "Set"} ${name}'s address`
+            : reconnecting
+              ? `Sign in to ${name} again`
+              : `Connect ${name}`}
         </DialogTitle>
         <DialogDescription asChild>
           <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">

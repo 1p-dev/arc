@@ -96,10 +96,12 @@ describe("a harness chat's effort", () => {
     const toB = chat("low");
     writeHarnessChatModel({ next: toB, models: MODELS, model: B });
     expect(effortOf(toB)).toBe("high");
+    expect(toB.acp?.effortFromAgentDefault).toBe(true);
     // The agent's default is not one of C's levels, so the chat has none of its own and the harness keeps its own.
     const toC = chat("low");
     writeHarnessChatModel({ next: toC, models: MODELS, model: C });
     expect(effortOf(toC)).toBeUndefined();
+    expect(toC.acp?.effortFromAgentDefault).toBeUndefined();
     expect(toC.acp?.runtimeOptions).toEqual({ model: C, cwd: "/home/robin" });
   });
 
@@ -109,10 +111,19 @@ describe("a harness chat's effort", () => {
     expect(effortOf(next)).toBe("low");
   });
 
-  it("goes back to the agent's default when it is cleared", () => {
+  it("goes back to the agent's default when it is cleared, and clears the default flag on an explicit pick", () => {
     const next = chat("low");
     writeHarnessChatModel({ next, models: MODELS, effort: null });
     expect(effortOf(next)).toBe("high");
+    expect(next.acp?.effortFromAgentDefault).toBe(true);
+
+    // Explicitly picking the same level promotes it from seeded agent default to user pick.
+    expect(writeHarnessChatModel({ next, models: MODELS, effort: "high" })).toMatchObject({
+      kind: "applied",
+      effort: "high",
+      effortChanged: true,
+    });
+    expect(next.acp?.effortFromAgentDefault).toBeUndefined();
   });
 
   it("is untouched by a model change on a harness that takes no effort", () => {
@@ -134,8 +145,13 @@ describe("the check before a harness chat's first session", () => {
       kind: "chosen",
       ref: B,
       effort: "high",
+      effortFromAgentDefault: true,
     });
-    expect(chooseHarnessChatSettings({ models: MODELS, effort: null })).toEqual({ kind: "chosen", effort: "high" });
+    expect(chooseHarnessChatSettings({ models: MODELS, effort: null })).toEqual({
+      kind: "chosen",
+      effort: "high",
+      effortFromAgentDefault: true,
+    });
   });
 
   // An agent's start of a model the operator keeps out of automatic use spends their one yes, once.

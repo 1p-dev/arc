@@ -84,7 +84,7 @@ session_index.usage(windowHours: 5)   -- aggregated session token usage
 debug.profile.start / debug.profile.stop
 ```
 
-`debug.eventloop` is instant and never blocks — first thing to call when "everything feels slow". `debug.profile.start` → trigger slow op → `debug.profile.stop` writes a `.cpuprofile` to `/tmp` you can copy out and open in Chrome DevTools.
+`debug.eventloop` is instant and never blocks — first thing to call when "everything feels slow". `debug.profile.start` (optional `maxDurationMs`, at most 120 s) returns a `captureId` → trigger slow op → `debug.profile.stop { captureId }` writes a `.cpuprofile`, readable by the operator only, under `<stateDir>/diagnostics/cpu-profiles/`, to open in Chrome DevTools. The server ends a capture nobody stops at its time limit. After a long block the gateway also profiles itself once an hour and writes a `steady-blocks-*.txt` report there; the `[event-loop] blocked` line points to it.
 
 ### 3 — On-disk state files
 

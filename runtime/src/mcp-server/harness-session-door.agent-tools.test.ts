@@ -4,7 +4,10 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRunNoticeTool, RUN_NOTICE_TOOL_NAME } from "../agents/tools/run-notice-tool.js";
+import type { WebhookEndpoint } from "../infra/webhook-endpoints.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   ensureHarnessSessionCredential,
@@ -28,6 +31,8 @@ import { resetMcpRateLimitsForTests } from "./request-budget.js";
 
 const SESSION = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const STARTER = "agent:main:main";
+const SYNTHETIC_RUN_NOTICE_SLUG = "rn_DoorMcpSynth0123456789"; // secret-scan-ok: synthetic fixture
+const SYNTHETIC_RUN_NOTICE_URL = `https://arc.example.com/webhooks/${SYNTHETIC_RUN_NOTICE_SLUG}`;
 
 const state = vi.hoisted(() => ({
   built: [] as Array<Record<string, unknown>>,
@@ -124,6 +129,19 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
         tool("tools_load"),
         tool("connections", { ownerOnly: true }),
         tool("oc_vault_manage"),
+        createRunNoticeTool(
+          { sessionKey: typeof ctx.agentSessionKey === "string" ? ctx.agentSessionKey : SESSION },
+          {
+            now: () => Date.now(),
+            publicBaseUrl: () => "https://arc.example.com",
+            create: (input) =>
+              ({
+                ...(input as object),
+                id: "whk_door_mcp",
+                name: SYNTHETIC_RUN_NOTICE_SLUG,
+              }) as unknown as WebhookEndpoint,
+          },
+        ),
         // A name the session tools already hold: the session's own wins.
         tool("journal"),
       ];
@@ -334,6 +352,32 @@ describe("a harness session's credential with its agent's own tools", () => {
 
     expect(result.isError, JSON.stringify(result)).toBeFalsy();
     expect(state.ran).toEqual([{ name: "workspace_read_file", args: { path: "README.md" } }]);
+  });
+
+  // T-6a3d8f1c2e95: `run_notice` attaches a Symbol-keyed `SENSITIVE_TOOL_RESULT`
+  // marker onto `details` for embedded transcript redaction; MCP's
+  // `CallToolResultSchema` rejects Symbol keys on `structuredContent`.
+  it("runs run_notice through tools_call and directly, returning a schema-valid live URL with no Symbol keys", async () => {
+    const client = await connect();
+    const through = await client.callTool({
+      name: "tools_call",
+      arguments: { name: RUN_NOTICE_TOOL_NAME, arguments: { expires_minutes: 30 } },
+    });
+    const direct = await client.callTool({
+      name: RUN_NOTICE_TOOL_NAME,
+      arguments: { expires_minutes: 30 },
+    });
+    await client.close();
+
+    for (const result of [through, direct]) {
+      const validated = CallToolResultSchema.parse(result);
+      expect(validated.isError).toBeFalsy();
+      const first = validated.content.find((part) => part.type === "text");
+      const firstText = first?.type === "text" ? first.text : "";
+      expect(JSON.parse(firstText)).toMatchObject({ status: "ok", url: SYNTHETIC_RUN_NOTICE_URL });
+      expect(validated.structuredContent).toMatchObject({ status: "ok", url: SYNTHETIC_RUN_NOTICE_URL });
+      expect(Object.getOwnPropertySymbols(validated.structuredContent ?? {})).toEqual([]);
+    }
   });
 
   it("runs nothing for a denied tool it names without having been shown it", async () => {

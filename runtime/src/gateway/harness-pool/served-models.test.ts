@@ -334,4 +334,113 @@ describe("the models a routed harness may name, from its routing profile", () =>
     });
     expect(explicitPin.main).toBe("claude-opus-4-6");
   });
+
+  it("carries the winning fallback entry's thinking level onto HarnessEndpointModels and resolves effort for configured anthropic-messages providers", async () => {
+    const configuredCfg = {
+      models: {
+        providers: {
+          "1p-provider": {
+            api: "anthropic-messages",
+            models: [{ id: "claude-sonnet-5-5" }, { id: "claude-opus-5-5" }],
+          },
+        },
+      },
+    };
+    const models = await readHarnessEndpointModels({
+      harness: "claude",
+      cfg: configuredCfg as never,
+      listServed: rows(
+        ["anthropic/claude-opus-5-5", "anthropic-messages"],
+        ["1p-provider/claude-sonnet-5-5", "anthropic-messages"],
+      ),
+      readCandidates: () => ({
+        profile: "claude-code",
+        builtIn: true as const,
+        models: [
+          { provider: "anthropic", id: "claude-opus-5-5", thinking: "low" as const },
+          { provider: "1p-provider", id: "claude-sonnet-5-5", thinking: "high" as const },
+        ],
+        providers: ["anthropic", "1p-provider"],
+      }),
+      ready: (provider) => provider === "1p-provider",
+    });
+
+    expect(models.main).toBe("claude-sonnet-5-5");
+    expect(models.provider).toBe("1p-provider");
+    expect(models.thinking).toBe("high");
+    const servedSonnet = models.served.find((m) => m.provider === "1p-provider" && m.id === "claude-sonnet-5-5");
+    expect(servedSonnet?.effort).toEqual({
+      levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
+      default: "high",
+    });
+
+    const withoutLevel = await readHarnessEndpointModels({
+      harness: "claude",
+      cfg: configuredCfg as never,
+      listServed: rows(
+        ["anthropic/claude-opus-5-5", "anthropic-messages"],
+        ["1p-provider/claude-sonnet-5-5", "anthropic-messages"],
+      ),
+      readCandidates: () => ({
+        profile: "claude-code",
+        builtIn: true as const,
+        models: [
+          { provider: "anthropic", id: "claude-opus-5-5", thinking: "low" as const },
+          { provider: "1p-provider", id: "claude-sonnet-5-5" },
+        ],
+        providers: ["anthropic", "1p-provider"],
+      }),
+      ready: (provider) => provider === "1p-provider",
+    });
+    expect(withoutLevel.main).toBe("claude-sonnet-5-5");
+    expect(withoutLevel.thinking).toBeUndefined();
+  });
+
+  it("carries delegated effort for a router model with canonicalRef and omits it when thinking is dropped", async () => {
+    const { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } =
+      await import("../../agents/providers/router-feature-carry.js");
+    setDiscoveredModelMetadata("cliproxy", "claude-sonnet-5-5", {
+      canonicalRef: "anthropic/claude-sonnet-5-5",
+    });
+    setDiscoveredModelMetadata("dropped-router", "claude-sonnet-5-5", {
+      canonicalRef: "anthropic/claude-sonnet-5-5",
+      routerCapabilities: {
+        checkedAt: 1,
+        wires: {},
+        promptCache: "unverified",
+        nativeAnthropicWire: "unverified",
+        thinking: "dropped",
+        sessionAffinity: "unverified",
+        notices: [],
+      },
+    });
+    try {
+      const models = await readHarnessEndpointModels({
+        harness: "claude",
+        listServed: rows(
+          ["cliproxy/claude-sonnet-5-5", "anthropic-messages"],
+          ["dropped-router/claude-sonnet-5-5", "anthropic-messages"],
+        ),
+        readCandidates: () => ({
+          profile: "claude-code",
+          models: [
+            { provider: "cliproxy", id: "claude-sonnet-5-5" },
+            { provider: "dropped-router", id: "claude-sonnet-5-5" },
+          ],
+          providers: ["cliproxy", "dropped-router"],
+        }),
+        ready: () => true,
+      });
+      const servedCli = models.served.find((m) => m.provider === "cliproxy");
+      const servedDropped = models.served.find((m) => m.provider === "dropped-router");
+      expect(servedCli?.effort).toEqual({
+        levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        default: "high",
+      });
+      expect(servedDropped?.effort).toBeUndefined();
+    } finally {
+      clearDiscoveredModelMetadata("cliproxy");
+      clearDiscoveredModelMetadata("dropped-router");
+    }
+  });
 });

@@ -6,6 +6,7 @@ import {
   type EffortSpec,
   effortSpecForModel,
 } from "../../catalog/curated-models.js";
+import { hasRouterEffortLimits, limitEffortSpecForRouterId, routerPinnedEffort } from "../../catalog/effort-ladder.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getCachedRouterCapabilities } from "./router-capabilities.js";
 import {
@@ -100,7 +101,9 @@ export function resolveEffectiveEffortTarget(params: {
 
 /**
  * Curated `EffortSpec` for a model, following router/configured delegation and
- * configured `anthropic-messages` Claude rows; undefined for genuinely uncurated models.
+ * configured `anthropic-messages` Claude rows; a router id the catalogue doesn't
+ * know that pins its level (`model(high)`) holds that one level; undefined for
+ * other uncurated models.
  */
 export function resolveEffectiveEffortSpec(params: {
   provider: string;
@@ -111,7 +114,30 @@ export function resolveEffectiveEffortSpec(params: {
   cfg?: PlayerOneConfig;
 }): EffortSpec | undefined {
   const target = resolveEffectiveEffortTarget(params);
-  return target ? curatedEffortSpec(target.provider, target.modelId) : undefined;
+  const spec = target ? curatedEffortSpec(target.provider, target.modelId) : undefined;
+  if (!spec) {
+    return target ? undefined : pinnedUncuratedSpec(params.provider, params.modelId);
+  }
+  return target?.delegated ? capByRouterCeiling(spec, params.provider, params.modelId) : spec;
+}
+
+/**
+ * A router id that serves its canonical model only up to a level (an upstream
+ * channel's own id, such as Antigravity's `-high`) offers the canonical ladder
+ * cut there, so the picker never shows a level the router would quietly lower;
+ * one that pins its level in the id (`model(high)`) offers that level alone.
+ */
+function capByRouterCeiling(spec: EffortSpec, provider: string, modelId: string): EffortSpec {
+  return limitEffortSpecForRouterId(spec, getDiscoveredModelMetadata(provider.trim(), modelId.trim()));
+}
+
+/**
+ * A router id the catalogue doesn't know that pins its level in the id (`model(high)`): it runs at that level alone,
+ * so it shows one fixed level rather than the generic surface.
+ */
+function pinnedUncuratedSpec(provider: string, modelId: string): EffortSpec | undefined {
+  const pinned = routerPinnedEffort(getDiscoveredModelMetadata(provider.trim(), modelId.trim()));
+  return pinned ? { levels: [pinned], native: pinned, default: pinned } : undefined;
 }
 
 /**
@@ -159,7 +185,14 @@ export function resolveEffectiveEffortDefault(params: {
     return own;
   }
   const target = resolveEffectiveEffortTarget(params);
-  return target ? curatedEffortDefault(target.provider, target.modelId) : undefined;
+  if (!target) {
+    return undefined;
+  }
+  const spec = target.delegated ? curatedEffortSpec(target.provider, target.modelId) : undefined;
+  const meta = getDiscoveredModelMetadata(provider, modelId);
+  return spec && hasRouterEffortLimits(meta)
+    ? capByRouterCeiling(spec, provider, modelId).default
+    : curatedEffortDefault(target.provider, target.modelId);
 }
 
 /**

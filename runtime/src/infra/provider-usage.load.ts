@@ -1,12 +1,25 @@
+import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
+import { getRouterDerivedAccounts } from "../agents/providers/router-management-view.js";
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
-import { resolveProviderUsageSnapshotWithPlugin } from "../plugins/provider-runtime.js";
+import { guardRouterManagementFetch } from "../gateway/router-panel/management-hold.js";
+import {
+  resolveProviderUsageSnapshotWithPlugin,
+  resolveRouterManagementUsageSnapshotWithPlugin,
+} from "../plugins/provider-runtime.js";
+import { resolveProviderUsageMetadataFromManifests } from "../plugins/providers.js";
 import { resolveFetch } from "./fetch.js";
 import { type ProviderAuth, resolveProviderAuths } from "./provider-usage.auth.js";
 import { ProviderUsageOrchestrator, type ProviderUsageInvalidationTarget } from "./provider-usage.orchestrator.js";
-import { DEFAULT_TIMEOUT_MS, ignoredErrors, PROVIDER_LABELS, usageProviders } from "./provider-usage.shared.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  ignoredErrors,
+  listUsageProviders,
+  resolveUsageProviderLabel,
+} from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageProviderId, UsageSummary } from "./provider-usage.types.js";
+import { projectRouterDerivedUsage } from "./router-derived-usage.js";
 import { withTimeout } from "./timeout.js";
 
 type UsageSummaryOptions = {
@@ -29,8 +42,9 @@ type UsageSummaryOptions = {
  * for both the plugin and fallback paths.
  */
 function stampAccountIdentity(snapshot: ProviderUsageSnapshot, auth: ProviderAuth): ProviderUsageSnapshot {
+  const usageKind = snapshot.usageKind ?? auth.usageKind;
   if (!auth.profileId && !auth.account) {
-    return snapshot;
+    return usageKind && snapshot.usageKind !== usageKind ? { ...snapshot, usageKind } : snapshot;
   }
   return {
     ...snapshot,
@@ -38,6 +52,7 @@ function stampAccountIdentity(snapshot: ProviderUsageSnapshot, auth: ProviderAut
     accountLabel: snapshot.accountLabel ?? auth.displayName ?? auth.account?.email ?? auth.account?.name,
     accountId: snapshot.accountId ?? auth.account?.accountId ?? auth.accountId,
     plan: snapshot.plan ?? auth.account?.planLabel ?? auth.account?.plan,
+    ...(usageKind ? { usageKind } : {}),
   };
 }
 
@@ -48,7 +63,8 @@ function stampProviderIssue(snapshot: ProviderUsageSnapshot, auth: ProviderAuth)
   if (snapshot.issue) {
     return snapshot;
   }
-  const credentialType = auth.profileId ? "oauth" : "api_key";
+  // A stored key read on its own carries a profileId too (B-5b), so its explicit type wins over the inference.
+  const credentialType = auth.credentialType === "api_key" || !auth.profileId ? "api_key" : "oauth";
   const issue =
     snapshot.error === "Signed out"
       ? presentProviderIssue({
@@ -95,35 +111,69 @@ async function resolveProviderUsageSnapshotRaw(params: {
         : (issue?.detail ?? issue?.title ?? "Sign-in unavailable");
     return {
       provider: params.auth.provider,
-      displayName: PROVIDER_LABELS[params.auth.provider],
+      displayName: resolveUsageProviderLabel(params.auth.provider, {
+        config: params.config,
+        workspaceDir: params.workspaceDir,
+        env: params.env,
+      }),
       windows: [],
       error,
       ...(issue ? { issue } : {}),
     };
   }
-  const pluginSnapshot = await resolveProviderUsageSnapshotWithPlugin({
-    provider: params.auth.provider,
+  const context = {
     config: params.config,
+    agentDir: params.agentDir,
     workspaceDir: params.workspaceDir,
     env: params.env,
-    context: {
-      config: params.config,
-      agentDir: params.agentDir,
-      workspaceDir: params.workspaceDir,
-      env: params.env,
-      provider: params.auth.provider,
-      token: params.auth.token,
-      accountId: params.auth.accountId,
-      timeoutMs: params.timeoutMs,
-      fetchFn: params.fetchFn,
-    },
-  });
+    provider: params.auth.provider,
+    token: params.auth.token, // secret-scan-ok: usage credential passed to the plugin hook
+    accountId: params.auth.accountId,
+    timeoutMs: params.timeoutMs,
+    fetchFn: params.fetchFn,
+  };
+  const router = params.auth.routerManagement;
+  // A router's management key goes only to its bundled owner's own usage hook, never through the composed provider,
+  // and through a fetch that holds a refused key (shared with the declaration read, `management-hold.ts`).
+  const guard = router
+    ? guardRouterManagementFetch({
+        provider: params.auth.provider,
+        managementKey: params.auth.token,
+        fetchFn: params.fetchFn,
+      })
+    : undefined;
+  const pluginSnapshot =
+    router && guard
+      ? await resolveRouterManagementUsageSnapshotWithPlugin({
+          pluginId: router.pluginId,
+          provider: params.auth.provider,
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+          context: {
+            ...context,
+            fetchFn: guard.fetchFn,
+            routerRoot: router.routerRoot,
+            routerManagementHeldUntil: guard.heldUntil,
+          },
+        })
+      : await resolveProviderUsageSnapshotWithPlugin({
+          provider: params.auth.provider,
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+          context,
+        });
   if (pluginSnapshot) {
     return pluginSnapshot;
   }
   return {
     provider: params.auth.provider,
-    displayName: PROVIDER_LABELS[params.auth.provider],
+    displayName: resolveUsageProviderLabel(params.auth.provider, {
+      config: params.config,
+      workspaceDir: params.workspaceDir,
+      env: params.env,
+    }),
     windows: [],
     error: "Unsupported provider",
   };
@@ -160,27 +210,53 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     throw new Error("fetch is not available");
   }
 
-  const auths = await resolveProviderAuths({
-    providers: opts.providers ?? usageProviders,
+  const resolvedAuths = await resolveProviderAuths({
+    providers:
+      opts.providers ??
+      listUsageProviders({
+        config,
+        workspaceDir: opts.workspaceDir,
+        env,
+      }),
     auth: opts.auth,
     agentDir: opts.agentDir,
     config,
     env,
   });
-  if (auths.length === 0) {
+  if (resolvedAuths.length === 0) {
     return { updatedAt: now, providers: [] };
   }
+
+  // Stamp manifest-declared usageKind on every auth (including caller-supplied auths in tests)
+  // so orchestrator placeholder snapshots, outer Timeouts, thrown reads and unsupported fallbacks keep it.
+  const auths = resolvedAuths.map((auth) => {
+    if (auth.usageKind) {
+      return auth;
+    }
+    const usageKind = resolveProviderUsageMetadataFromManifests({
+      provider: auth.provider,
+      config,
+      workspaceDir: opts.workspaceDir,
+      env,
+    })?.usageKind;
+    return usageKind ? { ...auth, usageKind } : auth;
+  });
 
   const summary = await providerUsageOrchestrator.load({
     auths,
     now,
     force: opts.force,
     read: async (auth) => {
+      const displayName = resolveUsageProviderLabel(auth.provider, {
+        config,
+        workspaceDir: opts.workspaceDir,
+        env,
+      });
       const timeoutSnapshot = stampAccountIdentity(
         stampProviderIssue(
           {
             provider: auth.provider,
-            displayName: PROVIDER_LABELS[auth.provider],
+            displayName,
             windows: [],
             error: "Timeout",
           },
@@ -215,7 +291,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
           stampProviderIssue(
             {
               provider: auth.provider,
-              displayName: PROVIDER_LABELS[auth.provider],
+              displayName,
               windows: [],
               error: errorMessage(error),
             },
@@ -226,11 +302,18 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
       }
     },
   });
-  const providers = summary.providers.filter((entry) => {
+  // A stored key read on its own (B-5b) is held to the unscoped rule below: before it carried a profileId, a key whose
+  // read ended in an ignored error showed nothing, and it still shows nothing.
+  const keyProfiles = new Set(
+    auths.filter((auth) => auth.credentialType === "api_key" && auth.profileId).map((auth) => auth.profileId),
+  );
+  // Each account derived from an account behind a router gets its own snapshot from the router's one read (S2).
+  const withDerived = withRouterDerivedUsage(summary.providers);
+  const providers = withDerived.filter((entry) => {
     // Account-scoped chips (those carrying a profileId) always render, even with
     // no live usage / an ignored error, so a connected but cooled or signed-out
     // account stays visible to the operator.
-    if (entry.profileId) {
+    if (entry.profileId && !keyProfiles.has(entry.profileId)) {
       return true;
     }
     if (entry.windows.length > 0) {
@@ -245,6 +328,32 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
   return { updatedAt: summary.updatedAt, providers };
 }
 
+function storedProfilesForRouterAccounts(): Record<string, unknown> | undefined {
+  try {
+    return ensureAuthProfileStore().profiles;
+  } catch {
+    // No store to check against: derive nothing rather than risk naming an account the operator made.
+    return undefined;
+  }
+}
+
+function withRouterDerivedUsage(snapshots: ProviderUsageSnapshot[]): ProviderUsageSnapshot[] {
+  if (!snapshots.some((entry) => entry.usageKind === "router-accounts")) {
+    return snapshots;
+  }
+  const storedProfiles = storedProfilesForRouterAccounts();
+  if (!storedProfiles) {
+    return snapshots;
+  }
+  return snapshots.flatMap((entry) => [
+    entry,
+    ...projectRouterDerivedUsage(
+      entry,
+      entry.usageKind === "router-accounts" ? getRouterDerivedAccounts(entry.provider, { storedProfiles }) : [],
+    ),
+  ]);
+}
+
 /**
  * The usage held now, with no read and no wait: for a caller that must not
  * block on a first read (a cold read compiles provider plugins synchronously).
@@ -254,7 +363,8 @@ export function peekProviderUsageSummary(now = Date.now()): {
   warmProviders: UsageProviderId[];
   providers: ProviderUsageSnapshot[];
 } {
-  return providerUsageOrchestrator.peek(now);
+  const held = providerUsageOrchestrator.peek(now);
+  return { ...held, providers: withRouterDerivedUsage(held.providers) };
 }
 
 /** Mark matching usage state stale without bypassing its request floor or backoff. */
@@ -264,7 +374,7 @@ export function invalidateProviderUsageSummaryCache(target?: ProviderUsageInvali
 
 /** The latest held snapshot of every account read so far, starting no read (`ProviderUsageOrchestrator.peekSnapshots`). */
 export function peekProviderUsageSnapshots(now = Date.now()): ProviderUsageSnapshot[] {
-  return providerUsageOrchestrator.peekSnapshots(now);
+  return withRouterDerivedUsage(providerUsageOrchestrator.peekSnapshots(now));
 }
 
 /** Test isolation only. Production invalidation deliberately retains request deadlines. */

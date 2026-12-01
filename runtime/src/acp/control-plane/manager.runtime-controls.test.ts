@@ -411,3 +411,385 @@ describe("applyManagerRuntimeControls for a harness on its own sign-in", () => {
     expect(await thoughtLevelFor({ model: "antigravity/gemini-pro-orchestrator" })).toBeUndefined();
   });
 });
+
+// T-34b902f4ed9e: a Claude Code profile entry's `[level]` suffix must reach the session for whichever chain entry
+// the session actually lands on (primary or fallback, built-in or custom profile), even though Claude Code has no
+// platform effort default, and an uncurated configured `anthropic-messages` provider keeps its real Claude levels.
+describe("applyManagerRuntimeControls Claude Code effort from profile chain entries", () => {
+  afterEach(async () => {
+    const { resetHarnessSessionKeysForTests } = await import("../../seat-keys/harness-session-registry.js");
+    resetHarnessSessionKeysForTests();
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    flushRouterCaches();
+  });
+
+  const configuredProviderCfg = {
+    models: {
+      providers: {
+        "1p-provider": {
+          api: "anthropic-messages",
+          models: [{ id: "claude-sonnet-5-5" }, { id: "claude-opus-5-5" }],
+        },
+      },
+    },
+  } as unknown as PlayerOneConfig;
+
+  function claudeMeta(overrides: Partial<SessionAcpMeta> = {}): SessionAcpMeta {
+    return {
+      backend: "acpx",
+      agent: "claude",
+      runtimeSessionName: "runtime-claude-1",
+      mode: "persistent",
+      state: "idle",
+      lastActivityAt: Date.now(),
+      ...overrides,
+    };
+  }
+
+  async function applyClaudeRouted(params: {
+    main: string;
+    provider: string;
+    profile?: string;
+    thinking?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive";
+    ruleChain?: string[];
+    customProfiles?: Record<string, { models: string[] }>;
+    meta?: Partial<SessionAcpMeta>;
+    testCfg?: PlayerOneConfig;
+    offeredEfforts?: () => Promise<readonly string[] | undefined>;
+    configOptionKeys?: string[];
+  }) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-profile-effort-"));
+    setRoutingDbPathForTests(path.join(dir, "routing.db"));
+    setProvidersDbPathForTests(path.join(dir, "providers.db"));
+    flushRouterCaches();
+    writeRoutingTable({
+      ...(params.ruleChain
+        ? {
+            rules: [
+              {
+                id: "harness-claude",
+                when: [{ provider: "scope", value: "harness:claude" }],
+                use: { models: params.ruleChain },
+              },
+            ],
+          }
+        : {}),
+      ...(params.customProfiles ? { lists: params.customProfiles } : {}),
+    });
+    const sessionKey = "agent:claude:acp:s-effort";
+    const claudeHandle = { sessionKey, backend: "acpx", runtimeSessionName: "runtime-claude-1" };
+    const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
+    holdHarnessSessionKey({
+      keyId: "ak_claude_effort",
+      sessionKey,
+      harness: "claude",
+      access: {
+        token: "ek_claude_effort", // secret-scan-ok: a test fixture
+        endpoints: {},
+        models: {
+          main: params.main,
+          provider: params.provider,
+          ...(params.profile ? { profile: params.profile } : {}),
+          ...(params.thinking ? { thinking: params.thinking } : {}),
+          served: [{ id: params.main, provider: params.provider, names: {} }],
+        },
+      },
+    });
+    const created = createControlRuntime();
+    if (params.configOptionKeys) {
+      created.runtime.getCapabilities = vi.fn(async () => ({
+        controls: ["session/set_mode", "session/set_config_option", "session/status"] as Array<
+          "session/set_mode" | "session/set_config_option" | "session/status"
+        >,
+        configOptionKeys: params.configOptionKeys,
+      }));
+    }
+    await applyManagerRuntimeControls({
+      cfg: params.testCfg ?? configuredProviderCfg,
+      sessionKey,
+      runtime: created.runtime,
+      handle: claudeHandle,
+      meta: claudeMeta(params.meta),
+      getCachedRuntimeState: () => null,
+      ...(params.offeredEfforts ? { offeredEfforts: params.offeredEfforts } : {}),
+      platform: "linux",
+    });
+    return (created.setConfigOption.mock.calls as unknown as Array<[{ key: string; value: unknown }]>).map(
+      (args) => args[0],
+    );
+  }
+
+  it("sends the level from a fallback chain entry on Claude Code even though Claude has no harness effort default", async () => {
+    const sent = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5[high]"],
+    });
+    expect(sent.find((entry) => entry.key === "model")).toBeUndefined();
+    expect(sent.find((entry) => entry.key === "thought_level")?.value).toBe("high");
+
+    // Bound thinking from served-models.ts reaches the session directly even without re-reading the profile.
+    const fromBound = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      thinking: "high",
+    });
+    expect(fromBound.find((entry) => entry.key === "thought_level")?.value).toBe("high");
+  });
+
+  it("sends max without clamping to high on a configured anthropic-messages Claude row", async () => {
+    const sent = await applyClaudeRouted({
+      main: "claude-opus-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["1p-provider/claude-opus-5-5[max]"],
+    });
+    expect(sent.find((entry) => entry.key === "thought_level")?.value).toBe("max");
+  });
+
+  it("reads the level from a custom routing profile fallback entry and never leaks the built-in harness rule", async () => {
+    const sent = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "custom-claude",
+      ruleChain: ["1p-provider/claude-sonnet-5-5[low]"],
+      customProfiles: {
+        "custom-claude": { models: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5[high]"] },
+      },
+    });
+    expect(sent.find((entry) => entry.key === "thought_level")?.value).toBe("high");
+
+    const noLevel = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "custom-plain",
+      ruleChain: ["1p-provider/claude-sonnet-5-5[low]"],
+      customProfiles: {
+        "custom-plain": { models: ["1p-provider/claude-sonnet-5-5"] },
+      },
+    });
+    expect(noLevel.find((entry) => entry.key === "thought_level")).toBeUndefined();
+  });
+
+  it("sends no effort on Claude Code when the winning chain entry has no level", async () => {
+    const sent = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["anthropic/claude-opus-5-5[high]", "1p-provider/claude-sonnet-5-5"],
+    });
+    expect(sent.find((entry) => entry.key === "thought_level")).toBeUndefined();
+  });
+
+  it("lets an explicit session effort win, and falls back to the routed entry level when a stale stored effort is dropped", async () => {
+    const explicit = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["1p-provider/claude-sonnet-5-5[high]"],
+      meta: { runtimeOptions: { backendExtras: { thought_level: "low" } } },
+      offeredEfforts: async () => ["low", "medium", "high", "xhigh", "max"],
+    });
+    expect(explicit.find((entry) => entry.key === "thought_level")?.value).toBe("low");
+
+    const dropped = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["1p-provider/claude-sonnet-5-5[high]"],
+      meta: { runtimeOptions: { backendExtras: { thought_level: "ultra" } } },
+      offeredEfforts: async () => ["low", "medium", "high", "xhigh", "max"],
+    });
+    expect(dropped.find((entry) => entry.key === "thought_level")?.value).toBe("high");
+  });
+
+  it("enforces precedence: user pick > landed profile [level] > agent harness.effort > harness default", async () => {
+    const { chooseHarnessChatSettings, writeHarnessChatModel } =
+      await import("../../agents/harness-chat-model/write.js");
+    const ref = "1p-provider/claude-sonnet-5-5";
+    const models = {
+      agentId: "claude",
+      harness: "claude",
+      models: [ref],
+      source: "arc" as const,
+      running: ref,
+      agentDefault: ref,
+      efforts: { [ref]: ["low", "medium", "high", "xhigh", "max"] },
+      effortLevels: ["low", "medium", "high", "xhigh", "max"],
+      agentDefaultEffort: "medium",
+    };
+
+    // 1. Start with agent harness.effort=medium seeded as a default + profile entry [high]: starts at high.
+    const startChoice = chooseHarnessChatSettings({ models, effort: null });
+    expect(startChoice).toEqual({ kind: "chosen", effort: "medium", effortFromAgentDefault: true });
+    const seededMeta: SessionAcpMeta = claudeMeta({
+      runtimeOptions: { backendExtras: { thought_level: "medium" } },
+      effortFromAgentDefault: true,
+    });
+    const turn1 = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5[high]"],
+      meta: seededMeta,
+    });
+    expect(turn1.find((entry) => entry.key === "thought_level")?.value).toBe("high");
+
+    // 2. User then picks low in the session: effortFromAgentDefault is cleared and low holds over [high] and medium.
+    const entry = {
+      sessionId: "s",
+      updatedAt: 1,
+      acp: seededMeta,
+    } as unknown as import("../../config/sessions/types.js").SessionEntry;
+    const pickedLow = writeHarnessChatModel({ next: entry, models, effort: "low" });
+    expect(pickedLow).toMatchObject({ kind: "applied", effort: "low", effortChanged: true });
+    expect(entry.acp?.effortFromAgentDefault).toBeUndefined();
+    const turn2 = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5[high]"],
+      meta: entry.acp,
+    });
+    expect(turn2.find((entry) => entry.key === "thought_level")?.value).toBe("low");
+
+    // 3. No [level] on the landed entry: seeded agent harness.effort=medium wins over harness default.
+    const noSuffix = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5"],
+      meta: seededMeta,
+    });
+    expect(noSuffix.find((entry) => entry.key === "thought_level")?.value).toBe("medium");
+  });
+
+  it("does not send a level outside Claude Code's effort option and skips routed effort if backend omits thought_level", async () => {
+    const adaptive = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["1p-provider/claude-sonnet-5-5[adaptive]"],
+    });
+    expect(adaptive.find((entry) => entry.key === "thought_level")).toBeUndefined();
+
+    const unadvertised = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["1p-provider/claude-sonnet-5-5[high]"],
+      configOptionKeys: ["model"],
+    });
+    expect(unadvertised.find((entry) => entry.key === "thought_level")).toBeUndefined();
+  });
+
+  it("applies fallback suffix, keeps default without suffix, and honors user override on codex (another acp-option harness)", async () => {
+    const runCodex = async (params: { chain: string[]; meta?: Partial<SessionAcpMeta> }): Promise<unknown> => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-fallback-effort-"));
+      setRoutingDbPathForTests(path.join(dir, "routing.db"));
+      setProvidersDbPathForTests(path.join(dir, "providers.db"));
+      flushRouterCaches();
+      writeRoutingTable({
+        rules: [
+          {
+            id: "harness-codex",
+            when: [{ provider: "scope", value: "harness:codex" }],
+            use: { models: params.chain },
+          },
+        ],
+      });
+      const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
+      holdHarnessSessionKey({
+        keyId: "ak_codex_fallback",
+        sessionKey: handle.sessionKey,
+        harness: "codex",
+        access: {
+          token: "ek_codex_fallback", // secret-scan-ok: a test fixture
+          endpoints: {},
+          models: {
+            main: "fake-luna",
+            provider: "openai-codex",
+            profile: "codex",
+            served: [{ id: "fake-luna", provider: "openai-codex", names: {} }],
+          },
+        },
+      });
+      const { runtime, setConfigOption } = createControlRuntime();
+      await applyManagerRuntimeControls({
+        cfg,
+        sessionKey: handle.sessionKey,
+        runtime,
+        handle,
+        meta: codexMeta(params.meta),
+        getCachedRuntimeState: () => null,
+        platform: "darwin",
+      });
+      return (setConfigOption.mock.calls as unknown as Array<[{ key: string; value: unknown }]>)
+        .map((args) => args[0])
+        .find((entry) => entry.key === "thought_level")?.value;
+    };
+
+    // Fallback entry with explicit [low] suffix reaches Codex.
+    expect(await runCodex({ chain: ["openai-codex/fake-sol[max]", "openai-codex/fake-luna[low]"] })).toBe("low");
+    // Fallback entry with no suffix keeps Codex's default ("high"), never inheriting primary's [low].
+    expect(await runCodex({ chain: ["openai-codex/fake-sol[low]", "openai-codex/fake-luna"] })).toBe("high");
+    // User's explicit effort pick wins over the fallback entry's [low].
+    expect(
+      await runCodex({
+        chain: ["openai-codex/fake-sol[max]", "openai-codex/fake-luna[low]"],
+        meta: { runtimeOptions: { backendExtras: { thought_level: "medium" } } },
+      }),
+    ).toBe("medium");
+  });
+
+  it("does not send routed effort through the endpoint on a throughEndpoint: false harness (copilot)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-no-endpoint-effort-"));
+    setRoutingDbPathForTests(path.join(dir, "routing.db"));
+    setProvidersDbPathForTests(path.join(dir, "providers.db"));
+    flushRouterCaches();
+    writeRoutingTable({
+      rules: [
+        {
+          id: "harness-copilot",
+          when: [{ provider: "scope", value: "harness:copilot" }],
+          use: { models: ["github-copilot/fake-model[high]"] },
+        },
+      ],
+    });
+    const sessionKey = "agent:copilot:acp:s1";
+    const copilotHandle = { sessionKey, backend: "acpx", runtimeSessionName: "runtime-copilot-1" };
+    const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
+    holdHarnessSessionKey({
+      keyId: "ak_copilot",
+      sessionKey,
+      harness: "copilot",
+      access: {
+        token: "ek_copilot", // secret-scan-ok: a test fixture
+        endpoints: {},
+        models: {
+          main: "fake-model",
+          provider: "github-copilot",
+          profile: "copilot-cli",
+          served: [{ id: "fake-model", provider: "github-copilot", names: {} }],
+        },
+      },
+    });
+    const { runtime, setConfigOption } = createControlRuntime();
+    await applyManagerRuntimeControls({
+      cfg,
+      sessionKey,
+      runtime,
+      handle: copilotHandle,
+      meta: codexMeta({ agent: "copilot" }),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    const sent = (setConfigOption.mock.calls as unknown as Array<[{ key: string; value: unknown }]>).map(
+      (args) => args[0],
+    );
+    expect(sent.find((entry) => entry.key === "thought_level")).toBeUndefined();
+  });
+});

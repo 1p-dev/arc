@@ -15,6 +15,7 @@ import {
 import type { ProviderAccountIssue } from "@/gateway/providerUsage";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
+import { useConnectedModels } from "@/monitors/hooks";
 import { useGatewayClients } from "@/components/PassthroughIndicator";
 import { useAlertAttention } from "@/hooks/use-alert-attention";
 import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
@@ -67,6 +68,7 @@ export function useProviderStatus() {
   const { status: gatewayStatus } = useGatewayStatus();
   const { data: providerData, refreshing: usageRefreshing, refetch: refetchProviderUsage } = useProviderUsage();
   const { data: accounts } = useProviderAccounts();
+  const { routers } = useConnectedModels({ autoFetch: false });
   const { data: cooldowns, refetch: refetchCooldowns } = useProviderCooldownState();
   const { data: providerHealth, refetch: refetchProviderHealth } = useProviderHealth();
   const ollamaTokens = useSessionTokenUsage("ollama"); // secret-scan-ok: a token count, not a secret
@@ -109,10 +111,11 @@ export function useProviderStatus() {
       buildHeaderChips({
         providers: providerData?.providers ?? [],
         accounts: accounts ?? null,
+        routers,
         ollamaTokens,
         grokTokens,
       }),
-    [accounts, grokTokens, ollamaTokens, providerData?.providers],
+    [accounts, grokTokens, ollamaTokens, providerData?.providers, routers],
   );
   const usualChips = useMemo(
     () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder, accounts?.accountOrder),

@@ -44,6 +44,7 @@ function fakeApi(overrides: Partial<PlayerOnePluginApi> = {}): PlayerOnePluginAp
     registerCli() {},
     registerService() {},
     registerProvider() {},
+    registerProviderAttachment() {},
     registerSpeechProvider() {},
     registerMediaUnderstandingProvider() {},
     registerImageGenerationProvider() {},

@@ -11,9 +11,10 @@ import { NeedsOkBadge } from "@/components/routing-list/NeedsOkAllow";
 import type { DragIntoOrder } from "@/components/settings/useDragIntoOrder";
 import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { CHIP_BASE, CHIP_NEUTRAL, CHIP_WARN } from "@/components/chat/model-picker/pickerStyles";
 import { Switch } from "@/components/ui/switch";
-import { billingCanCost } from "@/lib/billingPhrase";
 import {
+  chatModelBilling,
   chatModelGroups,
   providerProfileIds,
   switchWrite,
@@ -134,9 +135,9 @@ export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomatical
     }
   };
 
-  // Using an account for chat by itself asks first when it can bill; keeping it for when it is picked writes at once.
+  // Using an account for chat by itself asks first when any model in it can bill; keeping it for when it is picked writes at once.
   const flipAccount = (group: ChatModelGroup, next: boolean) => {
-    if (next && (group.billing === undefined || billingCanCost(group.billing))) setAskingAccount(group);
+    if (next && group.canBill) setAskingAccount(group);
     else void writeAccount(group, next);
   };
 
@@ -273,7 +274,17 @@ function GroupView({
           <span className="text-xs text-muted-foreground" data-group-count>
             {summary}
           </span>
-          <BillingChip phrase={group.billing} className="shrink-0" />
+          {group.mixedBilling ? (
+            <span
+              data-billing="mixed"
+              title="Models on this connection have different billing settings."
+              className={cn(CHIP_BASE, group.canBill ? CHIP_WARN : CHIP_NEUTRAL, "shrink-0")}
+            >
+              Mixed billing
+            </span>
+          ) : (
+            <BillingChip phrase={group.billing} className="shrink-0" />
+          )}
         </span>
       </span>
     </>
@@ -394,6 +405,7 @@ function EntryRow({
       {grip}
       <label htmlFor={id} className={cn("flex min-w-0 flex-1 cursor-pointer flex-wrap items-baseline gap-x-3", off && "cursor-default")}>
         <span className={cn("truncate text-sm", off ? "text-muted-foreground" : "text-foreground")}>{name}</span>
+        <BillingChip phrase={chatModelBilling(entry.model)} className="shrink-0" />
         {shortNote ? (
           <span id={`${id}-note`} title={longNote} className="text-xs text-muted-foreground">
             {shortNote}

@@ -288,7 +288,7 @@ describe("resolveProviderAuths across per-agent auth stores", () => {
     expect(byId["anthropic:broken-in-main"]?.token).toBe("");
   });
 
-  it("finds a pure API-key provider stored only in a secondary agent dir and keeps at most one unscoped entry", async () => {
+  it("finds a pure API-key provider stored only in secondary agent dirs, one read per key (B-5b)", async () => {
     mocks.resolveProviderUsageAuthWithPlugin.mockImplementation(async (raw: unknown) => {
       const ctx = (
         raw as {
@@ -317,12 +317,48 @@ describe("resolveProviderAuths across per-agent auth stores", () => {
       env: testEnv(),
     });
 
-    expect(auths).toHaveLength(1);
-    expect(auths[0]).toMatchObject({
-      provider: "zai",
-      token: expect.stringMatching(/^zai-key-[ab]$/), // secret-scan-ok: inert fixture
+    const read = auths
+      .map((auth) => [auth.provider, auth.profileId ?? "", auth.token])
+      .toSorted((a, b) => a[1].localeCompare(b[1]));
+    expect(read).toEqual([
+      ["zai", "zai:helper-a", "zai-key-a"],
+      ["zai", "zai:helper-b", "zai-key-b"],
+    ]);
+  });
+
+  it("reads each stored key of an api-key provider once across agent dirs, first-seen wins on a shared id (B-5b)", async () => {
+    mocks.resolveProviderUsageAuthWithPlugin.mockImplementation(async (raw: unknown) => {
+      const ctx = (
+        raw as {
+          context: {
+            resolveApiKeyFromConfigAndStore: (options?: { providerIds?: string[] }) => string | undefined;
+          };
+        }
+      ).context;
+      const token = ctx.resolveApiKeyFromConfigAndStore({ providerIds: ["zai", "z-ai"] }); // secret-scan-ok: resolver call, no literal
+      return token ? { token } : null;
     });
-    expect(auths[0]?.profileId).toBeUndefined();
+    await writeStore(path.join(root, "agents", "main", "agent"), {
+      profiles: {
+        "zai:shared": { type: "api_key", provider: "zai", key: "zai-key-main" }, // secret-scan-ok: inert fixture
+      },
+    });
+    await writeStore(path.join(root, "agents", "helper", "agent"), {
+      profiles: {
+        "zai:shared": { type: "api_key", provider: "zai", key: "zai-key-helper-copy" }, // secret-scan-ok: inert fixture
+        "zai:helper": { type: "api_key", provider: "zai", key: "zai-key-helper" }, // secret-scan-ok: inert fixture
+      },
+    });
+
+    // Manifests on: zai declares authMode "api-key", so this is the per-key branch.
+    const auths = await resolveProviderAuths({ providers: ["zai"], config: {} as never, env: testEnv() });
+
+    expect(auths.map((auth) => [auth.profileId, auth.token, auth.credentialType])).toEqual([
+      ["zai:shared", "zai-key-main", "api_key"],
+      ["zai:helper", "zai-key-helper", "api_key"],
+    ]);
+    // The shared id is read once: the helper dir's copy of it never reaches the plugin.
+    expect(mocks.resolveProviderUsageAuthWithPlugin).toHaveBeenCalledTimes(2);
   });
 
   it("keeps explicit agentDir scoped to that agent only", async () => {

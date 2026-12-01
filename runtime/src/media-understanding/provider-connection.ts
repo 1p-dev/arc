@@ -46,6 +46,7 @@ export async function resolveMediaConnection(params: {
     // only when it is one of the provider's API-key accounts and can serve now (not switched off, not cooling down).
     preferredProfile: pinned ?? params.entry.preferredProfile,
     kind: params.kind,
+    ...(params.entry.model ? { modelId: params.entry.model } : {}),
     // An account the entry pins is the operator's on purpose, whatever its place for the kind; a row the list chose
     // by itself is automatic.
     ...(pinned || params.onPurpose

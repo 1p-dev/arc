@@ -96,6 +96,8 @@ export type ProviderAccessUse = {
    * account cannot add to a bill. Read only when the call is not `onPurpose`.
    */
   allowed?: boolean;
+  /** Optional model id on `provider` so per-model owner billing overrides are resolved accurately. */
+  modelId?: string;
 };
 
 /**
@@ -103,11 +105,20 @@ export type ProviderAccessUse = {
  * serve), a row the operator ALLOWED that Player One chose by itself (`allowed`: a kept-out account serves only if it
  * cannot bill), or one the list chose by itself (`automatic`).
  */
-export function rowUse(kind: RoutableKind, row: { named: boolean; allowed?: boolean }): ProviderAccessUse {
+export function rowUse(
+  kind: RoutableKind,
+  row: { named: boolean; allowed?: boolean; modelId?: string },
+): ProviderAccessUse {
   if (row.named) {
-    return { kind, onPurpose: true, automatic: false };
+    return { kind, onPurpose: true, automatic: false, ...(row.modelId ? { modelId: row.modelId } : {}) };
   }
-  return { kind, onPurpose: false, automatic: true, ...(row.allowed ? { allowed: true } : {}) };
+  return {
+    kind,
+    onPurpose: false,
+    automatic: true,
+    ...(row.allowed ? { allowed: true } : {}),
+    ...(row.modelId ? { modelId: row.modelId } : {}),
+  };
 }
 
 /** What the answer reads; tests replace these. */
@@ -202,7 +213,7 @@ function accountFromStore(
     });
   // The kind's place, judged among the accounts this call can be handed (API keys): one kept out of the kind is
   // passed over while another may serve it, and a sign-in that serves the kind never hides a key the call can use.
-  const keptOut = params.kind ? keptOutOfKind(store, provider, params.kind, params.exclude) : undefined;
+  const keptOut = params.kind ? keptOutOfKind(store, provider, params.kind, params.exclude, params.modelId) : undefined;
   // An account a call names on purpose is its own: it stays a candidate whatever its place.
   if (keptOut && params.onPurpose && params.preferredProfile) {
     keptOut.delete(params.preferredProfile);
@@ -211,7 +222,9 @@ function accountFromStore(
   if (keptOut && keptOut.size > 0 && (!selection.profileId || selection.allInCooldown)) {
     // An allowed row may take only the kept-out accounts that cannot bill; one that can needs its own yes for the kind.
     const billing =
-      !params.onPurpose && params.allowed ? [...keptOut].filter((id) => storedProfileCanBill(store, id)) : [];
+      !params.onPurpose && params.allowed
+        ? [...keptOut].filter((id) => storedProfileCanBill(store, id, params.modelId))
+        : [];
     const liftable = params.onPurpose ? keptOut.size : params.allowed ? keptOut.size - billing.length : 0;
     if (params.automatic && liftable === 0) {
       return { usable: false, reason: "accounts-kept-out" };
@@ -237,12 +250,13 @@ function keptOutOfKind(
   provider: string,
   kind: RoutableKind,
   exclude: ReadonlySet<string> | undefined,
+  modelId?: string,
 ): Set<string> {
   return new Set(
     listProfilesForProvider(store, provider).filter(
       (profileId) =>
         !exclude?.has(profileId) &&
-        !resolveAccountRoutability({ kind, place: readAccountPlace(store, profileId, kind) }).routable,
+        !resolveAccountRoutability({ kind, place: readAccountPlace(store, profileId, kind, modelId) }).routable,
     ),
   );
 }
@@ -293,6 +307,7 @@ export function providerAccessStatus(
     onPurpose: params.onPurpose,
     automatic: params.automatic,
     allowed: params.allowed,
+    ...(params.modelId ? { modelId: params.modelId } : {}),
   });
   if (!account.usable) {
     if (account.reason === "accounts-kept-out") {

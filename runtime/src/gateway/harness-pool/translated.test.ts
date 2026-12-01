@@ -1,5 +1,7 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import openaiPlugin from "../../../extensions/openai/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { KNOWN_PROVIDERS } from "../../agents/providers/known-providers.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
@@ -14,6 +16,17 @@ vi.mock("../../agents/model-auth.js", () => ({ resolveApiKeyForProvider: auth.re
 vi.mock("../../agents/agent-paths.js", () => ({ resolvePlayerOneCodingAgentDir: () => "/test/agent" }));
 const prepare = vi.hoisted(() => ({ prepareProviderDispatch: vi.fn(async (_params: Record<string, unknown>) => {}) }));
 vi.mock("../../agents/providers/provider-dispatch-prepare.js", () => prepare);
+
+// The OpenAI plugin through vitest's own import, not the plugin loader: whether an openai-codex row carries its sign-in
+// is that plugin's answer (carriesSignIn), and the loader would jiti-transpile the runtime's source graph behind it to
+// give it. That was 67 s of the profile-move test's 67 s on cmt (48 s of it jiti), past the 120 s timeout on a busy
+// runner (test/helpers/bundled-provider-plugins.ts). No other plugin is loaded here.
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([openaiPlugin]);
 
 const { servedFromHarnessList } = await import("./translated.js");
 

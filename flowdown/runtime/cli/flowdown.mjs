@@ -33,7 +33,8 @@ const LOCAL_RUNTIME_TOOL_DESCRIPTORS = {
       required: ["message"],
       properties: {
         message: { type: "string" },
-        urgency: { type: "string", enum: ["critical", "normal", "fyi"] },
+        urgency: { type: "string", enum: ["urgent", "normal", "low", "critical", "fyi"] },
+        reason: { type: "string", description: "One-line reason required when urgency is urgent (max 200 chars)." },
       },
     },
   },
@@ -46,7 +47,8 @@ const LOCAL_RUNTIME_TOOL_DESCRIPTORS = {
       properties: {
         question: { type: "string" },
         context: { type: "string" },
-        urgency: { type: "string", enum: ["critical", "normal", "fyi"] },
+        urgency: { type: "string", enum: ["urgent", "normal", "low", "critical", "fyi"] },
+        reason: { type: "string", description: "One-line reason required when urgency is urgent (max 200 chars)." },
         timeoutMs: { type: "number" },
       },
     },
@@ -479,7 +481,7 @@ async function cmdAskHuman(args, transport) {
       "schema-json", "schema-file",
       "mediator-json",
       "idle-timeout-ms", "hard-timeout-ms",
-      "urgency",
+      "urgency", "reason",
       "metadata-json", "metadata-file",
       "greeting", "greeting-file",
       "idempotency-key",
@@ -508,6 +510,7 @@ async function cmdAskHuman(args, transport) {
       ? undefined
       : requiredNumber(parsed.values["hard-timeout-ms"], "hard-timeout-ms"),
     urgency: parsed.values.urgency ?? undefined,
+    ...(parsed.values.reason != null ? { reason: parsed.values.reason } : {}),
     metadata: metadata ?? null,
     greeting: greeting ?? undefined,
     idempotencyKey: parsed.values["idempotency-key"] ?? undefined,
@@ -544,7 +547,7 @@ async function cmdNotifyHuman(args, transport) {
     values: [
       "target-json", "target-file",
       "message", "message-file",
-      "urgency", "idempotency-key",
+      "urgency", "reason", "idempotency-key",
     ],
   });
   const target = readRequiredJson(parsed, "target");
@@ -554,6 +557,7 @@ async function cmdNotifyHuman(args, transport) {
     target,
     message: requiredString(message, "message"),
     urgency: parsed.values.urgency ?? undefined,
+    ...(parsed.values.reason != null ? { reason: parsed.values.reason } : {}),
     idempotencyKey: parsed.values["idempotency-key"] ?? undefined,
   });
 }
@@ -789,35 +793,39 @@ function findFlowFiles(target) {
 }
 
 async function cmdOperatorNotify(args, transport) {
-  // `flowdown operator-notify --message TEXT [--urgency low|fyi|normal|urgent]`
+  // `flowdown operator-notify --message TEXT [--urgency urgent|normal|low] [--reason TEXT]`
   // Thin alias for the operator_notify runtime tool. Use this directly
   // from artifacts (or as a CLI for diagnostics); under the hood it
   // goes through flow.runtime.tools.call exactly like
   // `flowdown tool operator_notify --json '{...}'` does.
   const parsed = parseOptions(args, {
-    values: ["message", "urgency", "channels"],
+    values: ["message", "urgency", "reason", "channels"],
   });
   const message = requiredString(parsed.values.message, "message");
   const urgency = parsed.values.urgency ?? undefined;
+  const reason = parsed.values.reason ?? undefined;
   const channels = parsed.values.channels ? parsed.values.channels.split(",").map((c) => c.trim()).filter(Boolean) : undefined;
   return callRuntime(transport, "flow.runtime.tools.call", {
     name: "operator_notify",
     input: {
       message,
       ...(urgency != null ? { urgency } : {}),
+      ...(reason != null ? { reason } : {}),
       ...(channels != null ? { channels } : {}),
     },
   });
 }
 
 async function cmdOperatorAsk(args, transport) {
-  // `flowdown operator-ask --message TEXT [--correlation-id ID] [--timeout-ms N]`
+  // `flowdown operator-ask --message TEXT [--urgency urgent|normal|low] [--reason TEXT] [--correlation-id ID] [--timeout-ms N]`
   // Thin alias for the operator_ask runtime tool. Same shape as
   // operator-notify above.
   const parsed = parseOptions(args, {
-    values: ["message", "correlation-id", "timeout-ms", "channels"],
+    values: ["message", "urgency", "reason", "correlation-id", "timeout-ms", "channels"],
   });
   const message = requiredString(parsed.values.message, "message");
+  const urgency = parsed.values.urgency ?? undefined;
+  const reason = parsed.values.reason ?? undefined;
   const correlationId = parsed.values["correlation-id"] ?? undefined;
   const timeoutMs = parsed.values["timeout-ms"] == null
     ? undefined
@@ -827,6 +835,8 @@ async function cmdOperatorAsk(args, transport) {
     name: "operator_ask",
     input: {
       message,
+      ...(urgency != null ? { urgency } : {}),
+      ...(reason != null ? { reason } : {}),
       ...(correlationId != null ? { correlationId } : {}),
       ...(timeoutMs != null ? { timeoutMs } : {}),
       ...(channels != null ? { channels } : {}),
@@ -1242,10 +1252,12 @@ Flow Runtime v4 — SURFACE.md § 3:
   flowdown ask-agent --prompt-file FILE [--agent ID] [--schema-file FILE]
                      [--hard-timeout-ms MS] [--metadata-json JSON]
   flowdown ask-human --target-json '...' --goal TEXT [--schema-file FILE]
-                     [--urgency normal|fyi|critical] [--idle-timeout-ms MS]
-                     [--hard-timeout-ms MS] [--greeting TEXT]
+                     [--urgency urgent|normal|low] [--reason TEXT]
+                     [--idle-timeout-ms MS] [--hard-timeout-ms MS] [--greeting TEXT]
   flowdown ask-flow  --flow-name NAME [--input-json '...'] [--schema-file FILE]
-  flowdown notify-human --target-json '...' --message TEXT [--urgency ...]
+  flowdown notify-human --target-json '...' --message TEXT [--urgency urgent|normal|low] [--reason TEXT]
+  flowdown operator-notify --message TEXT [--urgency urgent|normal|low] [--reason TEXT]
+  flowdown operator-ask --message TEXT [--urgency urgent|normal|low] [--reason TEXT]
   flowdown asks-list [--owner-run-id ID] [--status STATE]
   flowdown await --match-json '{"kind":"correlation","id":"cor_..."}' [--timeout-ms MS]
   flowdown touch  <correlationId>

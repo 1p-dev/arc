@@ -18,10 +18,15 @@ import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
 import type {
   EnrichedRouterModel,
+  ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
+  ProviderReadRouterManagementContext,
   ProviderRouterWireBaseUrlsFn,
+  RouterAccountRoute,
   RouterCapabilityReport,
+  RouterManagementRead,
+  RouterUpstream,
 } from "../agents/providers/router-provider.types.js";
 import type { SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
@@ -440,7 +445,7 @@ export type ProviderResolveUsageAuthContext = {
   resolveOAuthToken: () => Promise<ProviderResolvedUsageAuth | null>;
 };
 
-export type ProviderUsageAuthMode = "oauth-accounts" | "api-key";
+export type ProviderUsageAuthMode = "oauth-accounts" | "api-key" | "router-management";
 
 /**
  * Static usage-meter metadata declared on both the plugin manifest
@@ -452,6 +457,10 @@ export type ProviderUsageMetadata = {
    * How usage credentials are collected for this provider:
    * - `"oauth-accounts"`: per-account OAuth/token fan-out (one chip per connected sign-in profile).
    * - `"api-key"`: single-account API-key/token read via `resolveUsageAuth` (skipped when no profile is stored).
+   * - `"router-management"`: a router whose usage only its management API reports (CLIProxyAPI). Core reads the
+   *   management key the router panel linked on the provider's row (never the chat client key), and hands it, with
+   *   the row's own root, only to the bundled owner's `fetchUsageSnapshot`. `resolveUsageAuth` is never called, an
+   *   operator attachment's usage hooks are never composed, and a non-bundled manifest declaring it is ignored.
    */
   authMode: ProviderUsageAuthMode;
   /**
@@ -464,6 +473,12 @@ export type ProviderUsageMetadata = {
    * generic burst path (for example `xai`, where API keys and sign-ins share one provider id).
    */
   signInOnlyMeter?: boolean;
+  /**
+   * Snapshot usage kind stamped by core on every snapshot for this provider (including synthetic
+   * timeout, thrown-read, unsupported-provider and orchestrator placeholder snapshots) and projected
+   * on `onboard.status` rows so the UI keeps a placeholder tile before `usage.status` answers.
+   */
+  usageKind?: "router-accounts" | "cpa-key-billing";
 };
 
 /**
@@ -493,6 +508,16 @@ export type ProviderFetchUsageSnapshotContext = {
   provider: string;
   token: string;
   accountId?: string;
+  /**
+   * `"router-management"` usage only: the router root (`https://host[/prefix]`) of the provider row the management
+   * key in `token` was linked on. The key may be sent to this origin only.
+   */
+  routerRoot?: string;
+  /**
+   * `"router-management"` usage only: until when core holds the management key after the router refused it (epoch ms),
+   * or undefined. While it holds, `fetchFn` answers the router's last refusal without sending the key.
+   */
+  routerManagementHeldUntil?: () => number | undefined;
   timeoutMs: number;
   fetchFn: typeof fetch;
 };
@@ -591,6 +616,11 @@ export type ProviderPrepareExtraParamsContext = {
  */
 export type ProviderWrapStreamFnContext = ProviderPrepareExtraParamsContext & {
   streamFn?: StreamFn;
+  /**
+   * Set when the turn's account is one derived from an account behind a router (`RouterDerivedAccount`): the
+   * wrapper sends `<prefix>/<model>` so only that account answers. Absent for the connection's own pooled account.
+   */
+  routerAccount?: RouterAccountRoute;
 };
 
 /**
@@ -1561,6 +1591,19 @@ export type ProviderPlugin = {
     ctx: ProviderProbeRouterCapabilitiesContext,
   ) => Promise<RouterCapabilityReport | null | undefined>;
   /**
+   * Declares what is behind a router: each company and plan, its accounts when
+   * known, and the router model ids it serves. Core sanitises and caches the
+   * answer per provider with discovery; the picker, usage and Accounts read it.
+   */
+  describeUpstreams?: (ctx: ProviderDescribeUpstreamsContext) => RouterUpstream[] | null | undefined;
+  /**
+   * Reads what a router's management API reports about the accounts behind it (plan-v2 B-2), with the management key
+   * core resolved from the router panel's link. Called only on the bundled plugin that owns the provider's
+   * `"router-management"` usage, never through an operator attachment. Return the answers raw: core strips them
+   * before `describeUpstreams` sees them.
+   */
+  readRouterManagement?: (ctx: ProviderReadRouterManagementContext) => Promise<RouterManagementRead>;
+  /**
    * Provider-owned binary thinking toggle.
    *
    * Return true when the provider exposes a coarse on/off reasoning control
@@ -1687,6 +1730,57 @@ export type ProviderPlugin = {
    */
   agentUseSwitch?: AgentUseProviderFacts;
   onModelSelected?: (ctx: ProviderModelSelectedContext) => Promise<void>;
+};
+
+/** Options for `api.registerProvider`. */
+export type ProviderRegistrationOptions = {
+  /**
+   * Cleanly replace an existing lower-precedence provider registration with the
+   * same canonical provider id instead of colliding. Trusted operator extensions
+   * only, and the provider id must be declared in both `providers` and
+   * `providerReplaces` in `1p.plugin.json`.
+   */
+  replace?: boolean;
+};
+
+/**
+ * Connection-mode attachment contributed onto an existing provider id without
+ * duplicating the base provider plugin (for example, an operator subscription
+ * pack attaching OAuth/sign-in, forwarding, usage, and CLI projection hooks
+ * onto `anthropic` or `xai`). Trusted operator extensions only, and `providerId`
+ * must be declared in `providerAttachments` in `1p.plugin.json`.
+ */
+export type ProviderConnectionAttachment = Pick<
+  ProviderPlugin,
+  | "envVars"
+  | "deprecatedProfileIds"
+  | "prepareExtraParams"
+  | "wrapStreamFn"
+  | "responsesForward"
+  | "messagesForward"
+  | "carriesSignIn"
+  | "prepareRuntimeAuth"
+  | "usage"
+  | "resolveUsageAuth"
+  | "fetchUsageSnapshot"
+  | "buildMissingAuthMessage"
+  | "formatApiKey"
+  | "webOAuth"
+  | "deviceSignIn"
+  | "fetchAccountIdentity"
+  | "refreshOAuth"
+  | "buildAuthDoctorHint"
+  | "readAccountLimit"
+  | "placementProfile"
+  | "familyHarnesses"
+  | "harnessSignIn"
+  | "cliProjection"
+  | "agentUseSwitch"
+> & {
+  /** Canonical provider id this attachment extends. */
+  providerId: string;
+  /** Optional additive CLI/onboarding auth methods merged onto the base provider. */
+  auth?: ProviderAuthMethod[];
 };
 
 export type WebSearchProviderId = string;
@@ -2075,6 +2169,43 @@ export type PluginInteractiveHandlerRegistration =
   | PluginInteractiveDiscordHandlerRegistration
   | PluginInteractiveSlackHandlerRegistration;
 
+/**
+ * A pressed interactive button normalized across channels that deliver presses
+ * through the interactive dispatcher rather than as inbound messages.
+ */
+export type CoreButtonPress = {
+  channel: string;
+  /** The full pressed value (`<namespace>:<payload>`). */
+  data: string;
+  /** Namespace before the first colon. */
+  namespace: string;
+  /** Remainder after the first colon, or empty string. */
+  payload: string;
+  /** The conversation pressed in, named as the channel's inbound messages name it. */
+  conversationId: string;
+  accountId: string | undefined;
+  senderId: string | undefined;
+  isGroup: boolean;
+  /** Tells the presser alone (callback answer or ephemeral reply) how a closed one ended. */
+  notice?: (text: string) => Promise<void>;
+  /** The longest answer the notice can show, when the channel caps it. */
+  noticeAnswerLimit?: number;
+  /**
+   * Rewrites the pressed message as settled, buttons gone. Present only on
+   * channels whose plain text edit leaves buttons or components live.
+   */
+  settle?: (text: string) => Promise<void>;
+};
+
+export type CoreButtonPressHandlerResult = {
+  handled?: boolean;
+} | void;
+
+export type CoreButtonPressHandlerRegistration = {
+  namespace: string;
+  handler: (press: CoreButtonPress) => Promise<CoreButtonPressHandlerResult> | CoreButtonPressHandlerResult;
+};
+
 export type PlayerOnePluginHttpRouteAuth = "gateway" | "plugin";
 export type PlayerOnePluginHttpRouteMatch = "exact" | "prefix";
 
@@ -2163,7 +2294,12 @@ export type PlayerOnePluginApi = {
   registerCli: (registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => void;
   registerService: (service: PlayerOnePluginService) => void;
   /** Register a native model/provider plugin (text inference capability). */
-  registerProvider: (provider: ProviderPlugin) => void;
+  registerProvider: (provider: ProviderPlugin, opts?: ProviderRegistrationOptions) => void;
+  /**
+   * Attach connection modes and runtime hooks onto an existing provider id
+   * (operator extensions only; `providerId` must be listed in manifest `providerAttachments`).
+   */
+  registerProviderAttachment: (attachment: ProviderConnectionAttachment) => void;
   /** Register a speech synthesis provider (speech capability). */
   registerSpeechProvider: (provider: SpeechProviderPlugin) => void;
   /** Register a media understanding provider (media understanding capability). */
@@ -2635,6 +2771,12 @@ export type PluginHookInboundClaimContext = PluginHookMessageContext & {
 
 export type PluginHookInboundClaimEvent = {
   content: string;
+  /**
+   * Sender's own message text without channel-prepended envelope headers or
+   * quoted reply history (`MsgContext.PlainBody`), when `content` carries
+   * those for agents or flow triggers.
+   */
+  plainBody?: string;
   body?: string;
   bodyForAgent?: string;
   transcript?: string;
@@ -2657,6 +2799,12 @@ export type PluginHookInboundClaimEvent = {
    * that acts on who sent a message must not act on this one's sender.
    */
   senderIdentityUnverified?: true;
+  /**
+   * When true (`MsgContext.RequireNativeReplyForAnswer`), operator answer
+   * matching must match a delivered message id (e.g. email `In-Reply-To` or
+   * `References`) and never fall back to bare-sender sole-pending matching.
+   */
+  requireNativeReplyForAnswer?: true;
   metadata?: Record<string, unknown>;
 };
 

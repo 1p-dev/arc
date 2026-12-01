@@ -59,6 +59,7 @@ import { chatHandlers } from "./server-methods/chat.js";
 import { configHandlers } from "./server-methods/config.js";
 import { connectHandlers } from "./server-methods/connect.js";
 import { connectionsHandlers } from "./server-methods/connections.js";
+import { contactModesHandlers } from "./server-methods/contact-modes.js";
 import { contextConnectionsHandlers } from "./server-methods/context-connections.js";
 import { cooldownsHandlers } from "./server-methods/cooldowns.js";
 import { cronCallbacksHandlers } from "./server-methods/cron-callbacks.js";
@@ -100,7 +101,9 @@ import { projectSetupHandlers } from "./server-methods/project-setup.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
 import { providerAgentUseHandlers } from "./server-methods/providers-agent-use.js";
+import { providerBillingHandlers } from "./server-methods/providers-billing.js";
 import { providerPlacesHandlers } from "./server-methods/providers-places.js";
+import { providersRetargetHandlers } from "./server-methods/providers-retarget.js";
 import { providersHandlers } from "./server-methods/providers.js";
 import { pushRegistrationHandlers } from "./server-methods/push-registrations.js";
 import { pushHandlers } from "./server-methods/push.js";
@@ -297,10 +300,13 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createRouterPanelRpcHandlers(),
   ...providerPlacesHandlers,
   ...providerAgentUseHandlers,
+  ...providersRetargetHandlers,
+  ...providerBillingHandlers,
   ...providerHealthHandlers,
   ...accountTestHandlers,
   ...observeHandlers,
   ...operatorHandlers,
+  ...contactModesHandlers,
   ...projectsHandlers,
   ...projectAvatarHandlers,
   ...promptConfigHandlers,
