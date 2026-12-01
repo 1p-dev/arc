@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { servedBillingNote } from "@/lib/billingPhrase";
+import { billingCostLabel, servedBillingNote } from "@/lib/billingPhrase";
 import { sameModelServedVia } from "@/lib/provider-display";
 
 // T-01ba3cb8b672: a turn that leaves a plan for an account that bills says so where the fallback is shown. A chat
@@ -25,6 +25,18 @@ describe("servedBillingNote", () => {
     expect(servedBillingNote("anthropic/claude-sonnet-5-5", CATALOGUE)).toBeUndefined();
     expect(servedBillingNote("xai/grok-4.7", CATALOGUE)).toBeUndefined();
     expect(servedBillingNote("no-slash", CATALOGUE)).toBeUndefined();
+  });
+});
+
+describe("billingCostLabel", () => {
+  // The chip's note follows the account's billing phrase as the runtime sends it: an operator's Free or Flat rate,
+  // or a plan, never reads as Pay per use.
+  it("names only a use that can add to a bill", () => {
+    expect(billingCostLabel("pay_per_use")).toBe("Pay per use");
+    expect(billingCostLabel("plan_can_cost_extra")).toBe("Plan, can cost extra");
+    for (const quiet of ["in_your_plan", "included", "free", undefined, "unknown-phrase"]) {
+      expect(billingCostLabel(quiet)).toBeUndefined();
+    }
   });
 });
 

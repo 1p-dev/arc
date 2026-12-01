@@ -74,6 +74,9 @@ const MODAL = params.get("modal") === "1";
 const FELL_BACK = params.get("fellback") === "1";
 const FELL_BACK_PLAN = "anthropic/claude-sonnet-5-5";
 const FELL_BACK_PICKED = "player-one-provider/claude-sonnet-5-5";
+// `?peruse=1`: the same chat left on Player One Provider (its plan resting when the move was asked), no fallback:
+// the chip's Pay per use note (T-01ba3cb8b672 review P2-2).
+const PER_USE = params.get("peruse") === "1";
 
 /** The full-screen picker on the shared connected-models store, as its callers open it. */
 function GalleryFullPicker() {
@@ -96,6 +99,11 @@ function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) 
         return true;
       };
       restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false, thinkingLevelSource: "model-default" });
+    }
+    if (PER_USE) {
+      restoreModel(FELL_BACK_PICKED);
+      restoreChatChoice({ sessionKey: SESSION_KEY, pin: FELL_BACK_PICKED, chosenBy: { by: "you" } as never });
+      return;
     }
     if (FELL_BACK) {
       restoreModel(FELL_BACK_PLAN);

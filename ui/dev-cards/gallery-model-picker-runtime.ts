@@ -96,7 +96,7 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
   const [provider, model] = routed.split("/");
   gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
-    const fellBack = query.get("fellback") === "1" ? FELL_BACK_MODELS : [];
+    const fellBack = query.get("fellback") === "1" || query.get("peruse") === "1" ? FELL_BACK_MODELS : [];
     if (method === "models.list") {
       return reply(
         method,
