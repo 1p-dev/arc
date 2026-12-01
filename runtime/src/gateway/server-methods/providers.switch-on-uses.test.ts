@@ -148,7 +148,11 @@ describe("Allow on a use_for card after the account's billing changed", () => {
       { agentDir: () => dirs.agentDir, invalidate: vi.fn() },
     );
     expect(billed.ok).toBe(true);
-    expect(rowsOf(dirs.agentDir).filter((row) => kinds.includes(row.kind)).every((row) => !row.canBill)).toBe(true);
+    expect(
+      rowsOf(dirs.agentDir)
+        .filter((row) => kinds.includes(row.kind))
+        .every((row) => !row.canBill),
+    ).toBe(true);
 
     // 3. Allow on the use_for card writes what it asked.
     expect(await switchOnAccountUses(ROUTER, kinds, { phrase: shown })).toBe("ok");

@@ -295,7 +295,9 @@ describe("answering a request", () => {
   // A-1201: a card whose terms no longer hold says so, so the page can drop Allow and tell the operator why.
   it("marks a refusal as stale only when the change no longer matches the card", async () => {
     const record = await raise();
-    host.apply.mockRejectedValueOnce(new PermissionRequestStaleError("Nothing was changed: billing changed. Ask again."));
+    host.apply.mockRejectedValueOnce(
+      new PermissionRequestStaleError("Nothing was changed: billing changed. Ask again."),
+    );
     const stale = await resolvePermissionRequest({ id: record.id, decision: "approve", resolvedBy: "operator" });
     expect(stale).toMatchObject({ ok: false, stale: true });
     expect(getPermissionRequest(record.id)?.status).toBe("pending");

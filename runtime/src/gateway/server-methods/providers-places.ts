@@ -114,9 +114,7 @@ export function cardTermsStillHold(
   shownPhrase: string | undefined,
 ): boolean {
   return kinds.every((kind) =>
-    rows.some(
-      (row) => row.kind === kind && (!shownPhrase || row.phrase === shownPhrase || row.canBill === false),
-    ),
+    rows.some((row) => row.kind === kind && (!shownPhrase || row.phrase === shownPhrase || row.canBill === false)),
   );
 }
 
