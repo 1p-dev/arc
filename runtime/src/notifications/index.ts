@@ -213,6 +213,7 @@ export {
   planNotificationRoute,
   resolveContactRouteRows,
   routeNotification,
+  type ExcludedNotificationTarget,
   type NotificationRouteItem,
   type NotificationRouteStep,
   type PlannedNotificationRoute,
