@@ -21,11 +21,11 @@ import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
+import { pickedRowOfMovedPin } from "../../sessions/moved-pin-fallbacks.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 import type { ThinkLevel } from "./directives.js";
-import { pickedRowOfMovedPin } from "../../sessions/moved-pin-fallbacks.js";
 
 export type ModelDirectiveSelection = {
   provider: string;

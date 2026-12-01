@@ -135,4 +135,3 @@ describe("models.list and models.get display fields", () => {
     expect(model?.billing).toBe(listed);
   });
 });
-

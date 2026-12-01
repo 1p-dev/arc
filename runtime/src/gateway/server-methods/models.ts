@@ -1,9 +1,9 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
+import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
-import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
 import { listRouterUpstreams, summarizeRouterUpstream } from "../../agents/providers/router-upstreams.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
