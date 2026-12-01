@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../config/config.js";
-import { registerLogTransport } from "../logging/logger.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
 import { createFixtureSuite } from "../test-utils/fixture-suite.js";
 import { createTempHomeEnv, type TempHomeEnv } from "../test-utils/temp-home.js";
@@ -522,6 +522,7 @@ describe("applySkillEnvOverrides", () => {
     });
 
     const warnings: string[] = [];
+    setLoggerOverride({ level: "warn", file: path.join(workspaceDir, "gateway.log") });
     const removeTransport = registerLogTransport((record) => {
       const meta = record._meta as { logLevelName?: string } | undefined;
       if (meta?.logLevelName === "WARN") {
@@ -556,6 +557,7 @@ describe("applySkillEnvOverrides", () => {
       });
     } finally {
       removeTransport();
+      resetLogger();
     }
 
     const skillWarnings = warnings.filter((line) => line.includes("Skipping skill env overrides for broken-skill:"));

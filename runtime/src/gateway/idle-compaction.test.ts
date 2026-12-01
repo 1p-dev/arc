@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { noteIdleTurnEnded, noteIdleTurnQueued } from "../agents/compaction-idle-turns.js";
 import type { SessionCompactionOutcome, SessionCompactionRequest } from "../agents/compaction-request.js";
@@ -5,7 +8,7 @@ import { LONGEST_PROMPT_CACHE_LIFETIME_MS } from "../agents/pi-embedded-runner/p
 import type { RunEmbeddedPiAgentParams } from "../agents/pi-embedded-runner/run/params.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { registerLogTransport } from "../logging/logger.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
 import {
   configChangeConcernsIdle,
   installIdleCompactionTimer,
@@ -329,6 +332,8 @@ describe("the check when it fires", () => {
     });
 
     const warnLines: string[] = [];
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), "idle-compaction-log-"));
+    setLoggerOverride({ level: "warn", file: path.join(logDir, "gateway.log") });
     const removeTransport = registerLogTransport((record) => {
       const meta = record._meta as { logLevelName?: string } | undefined;
       if (meta?.logLevelName === "WARN") {
@@ -347,6 +352,8 @@ describe("the check when it fires", () => {
       await advanceTo(STARTED_AT + 54 * MINUTE_MS);
     } finally {
       removeTransport();
+      resetLogger();
+      fs.rmSync(logDir, { recursive: true, force: true });
     }
 
     // Logged once at warn in logs_query-tagged format with session, step and error.
