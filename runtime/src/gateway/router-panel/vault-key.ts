@@ -30,7 +30,31 @@ export type RouterVaultFailureCode =
   | "unsafe_provenance"
   | "locked"
   | "empty"
+  | "placeholder"
   | "unavailable";
+
+/** Common unresolved placeholders that must never be linked or sent as a Bearer management key. */
+const PLACEHOLDER_MANAGEMENT_KEY_RE = /^(?:undefined|null|\$\{[^}]*\}|vault:.*)$/iu;
+
+export function isPlaceholderRouterManagementKey(trimmedKey: string): boolean {
+  return PLACEHOLDER_MANAGEMENT_KEY_RE.test(trimmedKey);
+}
+
+function validateRouterManagementKeyMaterial(
+  secret: string,
+): { ok: true } | { ok: false; code: "empty" | "placeholder"; message: string } {
+  if (!secret) {
+    return { ok: false, code: "empty", message: "Router management key is empty: relink it on Accounts" };
+  }
+  if (isPlaceholderRouterManagementKey(secret)) {
+    return {
+      ok: false,
+      code: "placeholder",
+      message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+    };
+  }
+  return { ok: true };
+}
 
 /** What the item is, for a confirm step's facts and binding. Never the secret. */
 export interface RouterManagementKeyFacts {
@@ -243,6 +267,26 @@ export async function validateRouterManagementKeyVaultItem(
       message: `Vault item belongs to provider "${namedProvider}" and cannot be linked as a router management key`,
     };
   }
+  if (check.mode !== "linked") {
+    let material: Buffer;
+    try {
+      material = await service.readManagedMaterialForValidation(
+        routerPanelOperatorContext("validate router management key material"),
+        item.id,
+      );
+    } catch (err) {
+      return classifyVaultError(err, item.id);
+    }
+    try {
+      const secret = material.toString("utf8").trim(); // secret-scan-ok -- decrypted Vault buffer validated server-side
+      const materialCheck = validateRouterManagementKeyMaterial(secret);
+      if (!materialCheck.ok) {
+        return materialCheck;
+      }
+    } finally {
+      material.fill(0);
+    }
+  }
   const sourceType = item.metadata.provenance?.sourceType?.trim();
   return {
     ok: true,
@@ -292,8 +336,9 @@ export async function readRouterManagementKeySecret(
   }
   try {
     const secret = material.toString("utf8").trim(); // secret-scan-ok -- decrypted Vault buffer read server-side
-    if (!secret) {
-      return { ok: false, code: "empty", message: "Router management key is empty: relink it on Accounts" };
+    const materialCheck = validateRouterManagementKeyMaterial(secret);
+    if (!materialCheck.ok) {
+      return materialCheck;
     }
     return { ok: true, secret };
   } finally {

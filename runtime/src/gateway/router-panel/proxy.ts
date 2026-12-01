@@ -27,7 +27,11 @@ import {
   routerSessionClearCookieHeader,
   routerSessionCookieHeader,
 } from "./signin.js";
-import { readRouterManagementKeySecret, type RouterVaultFailureCode } from "./vault-key.js";
+import {
+  isPlaceholderRouterManagementKey,
+  readRouterManagementKeySecret,
+  type RouterVaultFailureCode,
+} from "./vault-key.js";
 
 const log = createSubsystemLogger("router-panel");
 
@@ -432,7 +436,9 @@ export function createRouterPanelHttpHandler(
           ? "Vault is locked. Unlock the Vault and retry."
           : secretResult.code === "empty"
             ? "Router management key is empty: relink it on Accounts."
-            : "Router management key could not be read from Vault.";
+            : secretResult.code === "placeholder"
+              ? "Router management key looks like an unresolved placeholder: relink it on Accounts."
+              : "Router management key could not be read from Vault.";
       sendText(res, 503, body);
       return;
     }
@@ -441,6 +447,11 @@ export function createRouterPanelHttpHandler(
     if (!managementKey) {
       log.warn(`evt=router_panel_empty_management_key instanceId=${instanceId}`);
       sendText(res, 503, "Router management key is empty: relink it on Accounts.");
+      return;
+    }
+    if (isPlaceholderRouterManagementKey(managementKey)) {
+      log.warn(`evt=router_panel_placeholder_management_key instanceId=${instanceId}`);
+      sendText(res, 503, "Router management key looks like an unresolved placeholder: relink it on Accounts.");
       return;
     }
 

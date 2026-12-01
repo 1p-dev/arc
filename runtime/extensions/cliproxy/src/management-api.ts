@@ -33,6 +33,9 @@ export type CliProxyManagementRoute = keyof typeof CLIPROXY_MANAGEMENT_ROUTES;
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/** Common unresolved placeholders that must never be sent as a Bearer management key. */
+const PLACEHOLDER_MANAGEMENT_KEY_RE = /^(?:undefined|null|\$\{[^}]*\}|vault:.*)$/iu;
+
 /** Plain http only to this computer (a CLIProxyAPI installed beside the gateway on 127.0.0.1:8317). */
 function isLoopbackHost(hostname: string): boolean {
   return LOOPBACK_HOSTS.has(hostname) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(hostname);
@@ -99,6 +102,11 @@ export async function requestCliProxyManagement(params: {
   const managementKey = typeof params.managementKey === "string" ? params.managementKey.trim() : "";
   if (!managementKey) {
     throw new CliProxyManagementError("Router management key is empty: relink it on Accounts");
+  }
+  if (PLACEHOLDER_MANAGEMENT_KEY_RE.test(managementKey)) {
+    throw new CliProxyManagementError(
+      "Router management key looks like an unresolved placeholder: relink it on Accounts",
+    );
   }
   const url = new URL(params.root.href);
   // A root without a path reads back as "/", so drop the trailing slash before joining.

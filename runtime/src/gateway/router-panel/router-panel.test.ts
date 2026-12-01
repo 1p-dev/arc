@@ -1214,24 +1214,95 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
     }
   });
 
-  it("refuses empty or whitespace management keys in both Vault reads and HTTP proxy before any upstream call", async () => {
-    // 1. Vault read rejects empty and whitespace-only secrets with code "empty".
+  it("refuses empty, whitespace, and placeholder management keys at link time, Vault read, and HTTP proxy before any upstream call", async () => {
+    // 1. Link-time validation (operator-link and owner-held) refuses blank and placeholder Vault items up front,
+    // while linked-mode status checks remain metadata-only.
     for (const blank of ["", "   ", "\t\r\n"]) {
+      const opLink = await validateRouterManagementKeyVaultItem("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(blank, "utf8")),
+      });
+      expect(opLink, `operator-link ${JSON.stringify(blank)}`).toEqual({
+        ok: false,
+        code: "empty",
+        message: "Router management key is empty: relink it on Accounts",
+      });
+
+      const ownerLink = await validateRouterManagementKeyVaultItem(
+        "dummy-vault-item-1",
+        {
+          getService: async () =>
+            makeMockVaultService(makeVaultItem({ projectId: "project-a" }), Buffer.from(blank, "utf8")),
+        },
+        { mode: "owner-held", projectId: "project-a", noProjectId: "project-default" },
+      );
+      expect(ownerLink, `owner-held ${JSON.stringify(blank)}`).toEqual({
+        ok: false,
+        code: "empty",
+        message: "Router management key is empty: relink it on Accounts",
+      });
+
       const read = await readRouterManagementKeySecret("dummy-vault-item-1", {
         getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(blank, "utf8")),
       });
-      expect(read, JSON.stringify(blank)).toEqual({
+      expect(read, `read ${JSON.stringify(blank)}`).toEqual({
         ok: false,
         code: "empty",
         message: "Router management key is empty: relink it on Accounts",
       });
     }
 
-    // 2. HTTP proxy refuses empty/whitespace secrets returned by readManagementKey (or code "empty") with 503 and 0 fetch calls.
+    for (const placeholder of ["undefined", "null", "${MANAGEMENT_KEY}", "vault:item-1"]) {
+      const opLink = await validateRouterManagementKeyVaultItem("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(placeholder, "utf8")),
+      });
+      expect(opLink, `operator-link ${placeholder}`).toEqual({
+        ok: false,
+        code: "placeholder",
+        message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+      });
+
+      const read = await readRouterManagementKeySecret("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(placeholder, "utf8")),
+      });
+      expect(read, `read ${placeholder}`).toEqual({
+        ok: false,
+        code: "placeholder",
+        message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+      });
+    }
+
+    const materialReadSpy = vi.fn(async () => Buffer.from("", "utf8"));
+    const linkedMetaOnly = await validateRouterManagementKeyVaultItem(
+      "dummy-vault-item-1",
+      {
+        getService: async () =>
+          ({
+            getManagedItem: async () => makeVaultItem({}),
+            readManagedMaterialForValidation: materialReadSpy,
+          }) as unknown as VaultService,
+      },
+      { mode: "linked" },
+    );
+    expect(linkedMetaOnly.ok).toBe(true);
+    expect(materialReadSpy).not.toHaveBeenCalled();
+
+    // 2. HTTP proxy refuses empty/whitespace/placeholder secrets returned by readManagementKey with 503 and 0 fetch calls.
     const cases = [
-      { label: "empty secret", result: { ok: true as const, secret: "" } },
-      { label: "spaces secret", result: { ok: true as const, secret: "   " } },
-      { label: "tab/newline secret", result: { ok: true as const, secret: "\t\r\n" } },
+      {
+        label: "empty secret",
+        result: { ok: true as const, secret: "" },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "spaces secret",
+        result: { ok: true as const, secret: "   " },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "tab/newline secret",
+        result: { ok: true as const, secret: "\t\r\n" },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
       {
         label: "vault empty code",
         result: {
@@ -1239,6 +1310,31 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
           code: "empty" as const,
           message: "Router management key is empty: relink it on Accounts",
         },
+        expectedBody: "Router management key is empty: relink it on Accounts.",
+      },
+      {
+        label: "placeholder undefined secret",
+        result: { ok: true as const, secret: "undefined" },
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+      {
+        label: "placeholder vault ref secret",
+        result: { ok: true as const, secret: "vault:item-1" }, // secret-scan-ok: inert placeholder fixture
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+      {
+        label: "placeholder template secret",
+        result: { ok: true as const, secret: "${MANAGEMENT_KEY}" },
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      },
+      {
+        label: "vault placeholder code",
+        result: {
+          ok: false as const,
+          code: "placeholder" as const,
+          message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+        },
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
       },
     ];
     for (const tc of cases) {
@@ -1286,7 +1382,7 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
           },
         });
         expect(res.status, tc.label).toBe(503);
-        expect(await res.text(), tc.label).toBe("Router management key is empty: relink it on Accounts.");
+        expect(await res.text(), tc.label).toBe(tc.expectedBody);
         expect(upstreamFetch, tc.label).not.toHaveBeenCalled();
       } finally {
         await new Promise<void>((resolve) => srv.close(() => resolve()));
