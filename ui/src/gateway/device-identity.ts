@@ -205,6 +205,35 @@ export function loadDeviceToken(deviceId: string): string | null {
   return null;
 }
 
+/**
+ * Synchronous check for whether this browser already holds a v1 device identity
+ * and a matching per-device gateway token in localStorage. Used at module load
+ * to decide if the WebSocket can open immediately in parallel with the auth
+ * session refresh instead of waiting for a fresh bootstrap token.
+ */
+export function hasStoredDeviceToken(): boolean {
+  try {
+    const raw = localStorage.getItem(IDENTITY_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<StoredIdentity>;
+    if (
+      parsed?.version !== 1 ||
+      typeof parsed.deviceId !== "string" ||
+      parsed.deviceId.trim().length === 0 ||
+      typeof parsed.publicKey !== "string" ||
+      parsed.publicKey.trim().length === 0 ||
+      typeof parsed.privateKey !== "string" ||
+      parsed.privateKey.trim().length === 0
+    ) {
+      return false;
+    }
+    const storedToken = loadDeviceToken(parsed.deviceId); // secret-scan-ok: reads localStorage token
+    return typeof storedToken === "string" && storedToken.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function saveDeviceTokenStore(params: {
   deviceId: string;
   token: string;

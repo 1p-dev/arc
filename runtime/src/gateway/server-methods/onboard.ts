@@ -23,6 +23,7 @@ import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
+import { invalidateHelloOnboardingCache } from "../server/ws-connection/hello-onboarding-cache.js";
 import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
@@ -167,6 +168,7 @@ function signInThrewMessage(stage: "start" | "finish", error: unknown): string {
  * for a connect it burns the pending session.
  */
 function broadcastProviderAuthChanged(context: { broadcast?: (event: string, payload: unknown) => void }): void {
+  invalidateHelloOnboardingCache();
   try {
     context.broadcast?.("config.changed", { reasons: ["auth:providers.changed"] });
   } catch {
