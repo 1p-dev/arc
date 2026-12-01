@@ -176,6 +176,23 @@ describe("locator pickers reach every schema version the worker can terminate", 
     expect(runSessionLocatorCatchupSlice()).toEqual({ status: "idle" });
   });
 
+  it("picks indexing rows first, then unindexed, then failed ones past their retry", () => {
+    // The persisted pick runs one indexed query per state; this pins the order
+    // the single query it replaced gave.
+    for (const [name, state] of [
+      ["failed-session", "failed"],
+      ["unindexed-session", "unindexed"],
+      ["indexing-session", "indexing"],
+    ] as const) {
+      seedSessionAtSchema({ sessionId: name, sessionKey: `agent:main:aa:${name}`, count: 4, schemaVersion: 7, state });
+    }
+
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({ sessionKey: "agent:main:aa:indexing-session" });
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({ sessionKey: "agent:main:aa:unindexed-session" });
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({ sessionKey: "agent:main:aa:failed-session" });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "idle" });
+  });
+
   it("still promotes a v6 session, offsets and header together", () => {
     // The control: widening the predicate must not cost the promotion it was
     // written for. This case passes at the parent commit too.

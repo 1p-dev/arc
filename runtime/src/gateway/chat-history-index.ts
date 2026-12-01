@@ -3360,29 +3360,38 @@ function takeHintedCatchupCandidate(hints: Map<string, true>): SessionLocatorCat
 function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | null {
   try {
     const retryBefore = new Date(Date.now() - LOCATOR_CATCHUP_FAILED_RETRY_MS).toISOString();
+    // One query per state, in the pick's order (indexing, then unindexed, then
+    // failed past its retry), each walking idx_session_locator_state_pick in
+    // (updatedAt, sessionKey) order. A single query with an OR over the states
+    // made the planner scan the whole table and sort it, on every idle pick.
+    const pick = getPlayerOneDb().prepare(
+      `SELECT sl.sessionKey, si.sessionId, hi.transcriptPath
+         FROM session_locator_state sl
+         JOIN session_index si ON si.sessionKey = sl.sessionKey
+         JOIN chat_history_index hi ON hi.sessionId = si.sessionId
+        WHERE sl.state = ?
+          AND sl.updatedAt <= ?
+          AND si.deletedAt IS NULL
+          AND hi.schemaVersion <= ?
+        ORDER BY sl.updatedAt ASC, sl.sessionKey ASC
+        LIMIT 1`,
+    );
+    const pickAny = getPlayerOneDb().prepare(
+      `SELECT sl.sessionKey, si.sessionId, hi.transcriptPath
+         FROM session_locator_state sl
+         JOIN session_index si ON si.sessionKey = sl.sessionKey
+         JOIN chat_history_index hi ON hi.sessionId = si.sessionId
+        WHERE sl.state = ?
+          AND si.deletedAt IS NULL
+          AND hi.schemaVersion <= ?
+        ORDER BY sl.updatedAt ASC, sl.sessionKey ASC
+        LIMIT 1`,
+    );
     return (
-      (getPlayerOneDb()
-        .prepare(
-          `SELECT sl.sessionKey, si.sessionId, hi.transcriptPath
-             FROM session_locator_state sl
-             JOIN session_index si ON si.sessionKey = sl.sessionKey
-             JOIN chat_history_index hi ON hi.sessionId = si.sessionId
-            WHERE si.deletedAt IS NULL
-              AND hi.schemaVersion <= ?
-              AND (
-                sl.state IN ('indexing', 'unindexed') OR
-                (sl.state = 'failed' AND sl.updatedAt <= ?)
-              )
-            ORDER BY CASE sl.state
-                       WHEN 'indexing' THEN 0
-                       WHEN 'unindexed' THEN 1
-                       ELSE 2
-                     END,
-                     sl.updatedAt ASC,
-                     sl.sessionKey ASC
-            LIMIT 1`,
-        )
-        .get(...sqlParams(SCHEMA_VERSION, retryBefore)) as SessionLocatorCatchupCandidate | undefined) ?? null
+      ((pickAny.get(...sqlParams("indexing", SCHEMA_VERSION)) ??
+        pickAny.get(...sqlParams("unindexed", SCHEMA_VERSION)) ??
+        pick.get(...sqlParams("failed", retryBefore, SCHEMA_VERSION))) as SessionLocatorCatchupCandidate | undefined) ??
+      null
     );
   } catch {
     return null;
