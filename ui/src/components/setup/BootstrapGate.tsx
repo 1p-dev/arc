@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
+import { useReadiness } from "@/components/setup/OnboardingGate";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
 import { isSafeUiPath } from "@/lib/safe-ui-path";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
@@ -61,19 +62,44 @@ function saveOnboardedHint(value: boolean): void {
 
 export function BootstrapGate({ children }: { children: ReactNode }) {
   const gw = useContext(GatewayContext);
-  // Seed from the localStorage hint so returning users skip the spinner.
-  // Server response always overrides this; if the server says not done,
-  // the hint is wiped immediately.
-  const [onboarded, setOnboarded] = useState<boolean | null>(() =>
-    loadOnboardedHint() ? true : null,
-  );
+  const { onboarded: readinessOnboarded, onboardingPending } = useReadiness();
+  const helloOnboarded =
+    typeof gw.snapshot?.onboarding?.onboarded === "boolean"
+      ? gw.snapshot.onboarding.onboarded
+      : null;
+
+  // Prefer the authoritative hello-ok onboarding flag (or the parallel
+  // ReadinessProvider probe) when already available so cold localStorage skips
+  // the spinner and extra round-trip; otherwise seed from the localStorage hint
+  // and let the live RPC override it.
+  const [onboarded, setOnboarded] = useState<boolean | null>(() => {
+    if (helloOnboarded !== null) return helloOnboarded;
+    if (typeof readinessOnboarded === "boolean") return readinessOnboarded;
+    return loadOnboardedHint() ? true : null;
+  });
   const checked = useRef(false);
 
   // One-shot check -- no reactive status subscription to avoid re-renders
-  // during streaming. The runtime is already connected (OnboardingGate
-  // passed), so we poll until the RPC succeeds.
+  // during streaming. When hello-ok or ReadinessProvider's parallel probe
+  // already supplied the server verdict, adopt it without a duplicate RPC;
+  // otherwise poll onboarding.status until it succeeds.
   useEffect(() => {
     if (checked.current) return;
+    if (helloOnboarded !== null) {
+      checked.current = true;
+      saveOnboardedHint(helloOnboarded);
+      setOnboarded(helloOnboarded);
+      return;
+    }
+    if (typeof readinessOnboarded === "boolean") {
+      checked.current = true;
+      saveOnboardedHint(readinessOnboarded);
+      setOnboarded(readinessOnboarded);
+      return;
+    }
+    if (onboardingPending) {
+      return;
+    }
     let cancelled = false;
 
     const check = () => {
@@ -95,7 +121,7 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
     check();
 
     return () => { cancelled = true; };
-  }, [gw]);
+  }, [gw, helloOnboarded, readinessOnboarded, onboardingPending]);
 
   // Soft completion -- called when the bootstrap chat detects onboarding is
   // done. Drop the overlay and land on the homepage without a full reload:
