@@ -7,7 +7,7 @@ import { isUnreadOnlySidebarFilter, sidebarChatsListFilter, sidebarFilterScopeKe
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { chatFolderKey, type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
-import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarFolderSeedsReadInScope, markSidebarRowsRead, markSidebarRowsReadInScope, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarReadPatchFromIndexEvent, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
+import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarFolderSeedsReadInScope, markSidebarRowsRead, markSidebarRowsReadInScope, patchSidebarFolderSeedsTitle, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarReadPatchFromIndexEvent, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
 import { sidebarIndexEventVerdict } from "./sidebar-index-events";
 import { placeSidebarFolderRow, placeSidebarRow, raisePinnedRow } from "./sidebar-row-patch";
 import { createThrottledTask } from "@/lib/throttledTask";
@@ -484,6 +484,9 @@ export function useSidebarSessions(
   const patchTitleLocal = useCallback((sessionKey: string, title: string | null) => {
     setSessions((rows) => patchSidebarRowsTitle(rows, sessionKey, title));
     setPinned((rows) => patchSidebarRowsTitle(rows, sessionKey, title));
+    // The folder pages held here too: a rename no longer re-reads the list,
+    // which used to refresh them from the patched cache.
+    setPrefetchedFolderPages((pages) => patchSidebarFolderSeedsTitle(pages, sessionKey, title));
     patchSidebarScopeCacheTitles(sessionKey, title);
   }, []);
 

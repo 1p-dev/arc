@@ -29,10 +29,13 @@ describe("the project dashboard's recent chats", () => {
     const watch = createRecentChatsWatch(refresh, { passthroughAgentId: "passthrough" });
     watch.listed(["agent:main:a", "agent:main:b"]);
 
+    // A burst delivered together is one read.
     for (let i = 0; i < 50; i += 1) watch.offer(indexEvent(i % 2 ? "agent:main:a" : "agent:main:b", "message"));
     watch.offer(indexEvent("agent:passthrough:x", "message"));
     vi.advanceTimersByTime(0);
     expect(refresh).toHaveBeenCalledTimes(1);
+    // More during the window after it fold into one read at its end.
+    for (let i = 0; i < 50; i += 1) watch.offer(indexEvent("agent:main:a", "message"));
     vi.advanceTimersByTime(RECENT_CHATS_REFRESH_WINDOW_MS);
     expect(refresh).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(RECENT_CHATS_REFRESH_WINDOW_MS * 5);

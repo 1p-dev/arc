@@ -154,7 +154,7 @@ function Purposes() {
 
 function Tab(): ReactNode {
   const providers = [0, 1, 2].map((i) =>
-    createElement(ChatModelProvider, { key: `p${i}`, agentId: "main" }, null),
+    createElement(ChatModelProvider, { key: `p${i}`, agentId: "main", children: null }),
   );
   return [
     createElement(Sidebar, { key: "s" }),
