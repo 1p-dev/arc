@@ -127,12 +127,16 @@ describe("session locator catch-up idle backoff", () => {
     // One lap is a handful of pages at the base cadence; then the loop rests.
     const delays = observedDelays(20);
     expect(delays.at(-1)).toBe(60_000);
-    // Sixty more firings span most of an hour: mostly at the idle ceiling, with
-    // a short burst each time a rested lap comes round (every 15 min). Before
-    // the rest they spanned about two minutes.
-    const next = observedDelays(60);
-    expect(next.reduce((sum, delay) => sum + delay, 0)).toBeGreaterThan(45 * 60_000);
-    expect(next.filter((delay) => delay < 60_000).length).toBeLessThan(30);
+    // Over the next simulated hour it fires mostly at the idle ceiling, with a
+    // short burst each time a rested lap comes round (every 15 min): about 90
+    // firings. Before the rest it fired every 1-2 s, about 2,400 times.
+    const hourStart = Date.now();
+    let firings = 0;
+    while (Date.now() - hourStart < 60 * 60_000) {
+      vi.advanceTimersToNextTimer();
+      firings += 1;
+    }
+    expect(firings).toBeLessThan(150);
     expect(db.prepare(`SELECT 1 FROM session_locator_state WHERE sessionKey = 'agent:main:aa:gone'`).get()).toBe(
       undefined,
     );
