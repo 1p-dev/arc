@@ -136,6 +136,28 @@ describe("assignCliProxyAccountPrefixes", () => {
     });
   });
 
+  it("skips an account the credentials list itself shows with a prefix (review-773 P3-1)", async () => {
+    const r = router();
+    const listed = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if ((init?.method ?? "GET") === "GET" && url.pathname === "/v8/management/credentials") {
+        return json({ files: FILES.map((f) => (f.auth_index === "r1" ? { ...f, prefix: "work" } : f)) });
+      }
+      return await r.fetchFn(input, init);
+    }) as typeof fetch;
+    const result = await run(listed, [
+      { ref: "r1", prefix: "a1" },
+      { ref: "r2", prefix: "a2" },
+    ]);
+    expect(result.results).toEqual([
+      { ref: "r1", prefix: "a1", outcome: "skipped", reason: "named_or_unknown" },
+      { ref: "r2", prefix: "a2", outcome: "named" },
+    ]);
+    expect(r.calls.filter((c) => c.method === "PATCH").map((c) => (c.body as { name: string }).name)).toEqual([
+      "claude-two@example.test.json",
+    ]);
+  });
+
   it("takes a name back with an empty prefix, without reading models", async () => {
     const r = router();
     const result = await run(r.fetchFn, [{ ref: "r1", prefix: "" }]);

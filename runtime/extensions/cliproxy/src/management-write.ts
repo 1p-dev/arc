@@ -68,17 +68,26 @@ async function assignAll(
     return { ok: false, error: "Unsupported credentials shape", results };
   }
   const nameByRef = new Map<string, string>();
+  // A router that lists `prefix` (8.0.52 does not) says outright which accounts already have a name (review-773 P3-1).
+  const listedPrefix = new Set<string>();
   for (const entry of credentials.files.filter(isRecord)) {
     const ref = text(entry.auth_index);
     const name = text(entry.name) ?? text(entry.id);
     if (ref && name && !nameByRef.has(ref)) {
       nameByRef.set(ref, name);
+      if (text(entry.prefix)) {
+        listedPrefix.add(ref);
+      }
     }
   }
   for (const { ref, prefix } of assignments) {
     const name = nameByRef.get(ref);
     if (!name) {
       results.push({ ref, prefix, outcome: "skipped", reason: "not_listed" });
+      continue;
+    }
+    if (prefix && listedPrefix.has(ref)) {
+      results.push({ ref, prefix, outcome: "skipped", reason: "named_or_unknown" });
       continue;
     }
     if (prefix) {

@@ -69,6 +69,9 @@ export async function executeNameRouterAccounts(
       `"${instanceId}" is not a connected CLIProxyAPI router. Use action=list to see the connections.`,
     );
   }
+  if (!record.enabled) {
+    return err("not_router", `${record.id} is switched off, so Arc names nothing behind it.`);
+  }
   const itemId = readRouterPanelMeta(record.meta)?.managementKeyVaultItemId;
   const root = normalizeRouterUpstreamRootUrl(record.baseUrl);
   if (!itemId || !root) {
