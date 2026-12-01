@@ -236,7 +236,14 @@ function walkFlowFiles(flowsDir: string, previous: FlowsTreeCache | undefined, n
         return;
       }
       flowListingCounters.folderReads++;
-      folder = { ino: stat.ino, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, readAt: Date.now(), hasFlowFile: false, subfolders: [] };
+      folder = {
+        ino: stat.ino,
+        mtimeMs: stat.mtimeMs,
+        ctimeMs: stat.ctimeMs,
+        readAt: Date.now(),
+        hasFlowFile: false,
+        subfolders: [],
+      };
       for (const e of entries) {
         if (e.isFile() && e.name === "FLOW.md") {
           folder.hasFlowFile = true;
