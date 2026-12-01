@@ -4,7 +4,6 @@ import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import { resolveAuthStorePathForDisplay } from "../../agents/auth-profiles/paths.js";
-import type { SessionEntry } from "../../config/sessions/types.js";
 import { chatAccountBilling } from "./chat-served-billing.js";
 
 // The store's path only: the reading and the billing rule are the real ones.
@@ -146,18 +145,29 @@ describe("chatAccountBilling", () => {
     const lastIncluded = { provider: "my-router", model: "included-model", account: next };
     // Switched to the paid model after running the included one: the pin is the model shown.
     expect(
-      chatAccountBilling(row({ next, last: lastIncluded, pin: { provider: "my-router", model: "paid-model" } }), everyoneUsable),
+      chatAccountBilling(
+        row({ next, last: lastIncluded, pin: { provider: "my-router", model: "paid-model" } }),
+        everyoneUsable,
+      ),
     ).toEqual([{ provider: "my-router", model: "paid-model", billing: "pay_per_use" }]);
     // A fallback on the same router serving the paid model.
     expect(
       chatAccountBilling(
-        row({ next, last: lastIncluded, pin: { provider: "my-router", model: "included-model" }, fallback: "my-router/paid-model" }),
+        row({
+          next,
+          last: lastIncluded,
+          pin: { provider: "my-router", model: "included-model" },
+          fallback: "my-router/paid-model",
+        }),
         everyoneUsable,
       ),
     ).toEqual([{ provider: "my-router", model: "paid-model", billing: "pay_per_use" }]);
     // The row's model, then the last turn's.
     expect(
-      chatAccountBilling(row({ next, ran: { provider: "my-router", model: "paid-model" }, last: lastIncluded }), everyoneUsable),
+      chatAccountBilling(
+        row({ next, ran: { provider: "my-router", model: "paid-model" }, last: lastIncluded }),
+        everyoneUsable,
+      ),
     ).toEqual([{ provider: "my-router", model: "paid-model", billing: "pay_per_use" }]);
     expect(chatAccountBilling(row({ next, last: lastIncluded }), everyoneUsable)).toEqual([
       { provider: "my-router", model: "included-model", billing: "in_your_plan" },

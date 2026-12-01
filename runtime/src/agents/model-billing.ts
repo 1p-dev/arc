@@ -340,7 +340,11 @@ export function storedAccountProvider(profileId: string): string | undefined {
     return undefined;
   }
   const colon = id.indexOf(":");
-  return normalizeProviderKey(credential.provider) || (colon > 0 ? normalizeProviderKey(id.slice(0, colon)) : "") || undefined;
+  return (
+    normalizeProviderKey(credential.provider) ||
+    (colon > 0 ? normalizeProviderKey(id.slice(0, colon)) : "") ||
+    undefined
+  );
 }
 
 /** The ids of every stored account of this provider, as `storedProfilesFrom` matches them, in store order. */
