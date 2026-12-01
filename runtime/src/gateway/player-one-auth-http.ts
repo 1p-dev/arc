@@ -624,7 +624,15 @@ function parseDeviceCodeRequest(
     return null;
   }
   const approveAfterClaim = getJsonValue(body, "approveAfterClaim") === true;
-  return { state, challenge, redirectUri, deviceName, platform, ownOrigin, ...(approveAfterClaim ? { approveAfterClaim } : {}) };
+  return {
+    state,
+    challenge,
+    redirectUri,
+    deviceName,
+    platform,
+    ownOrigin,
+    ...(approveAfterClaim ? { approveAfterClaim } : {}),
+  };
 }
 
 function isCodeVerifier(value: unknown): value is string {

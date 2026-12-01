@@ -333,14 +333,21 @@ describe("what a code's exchange may mint", () => {
 });
 
 describe("a phone's QR code waits for the person to approve the phone that scanned it", () => {
-  const phone = { redirectUri: "dev.1p.sidekick:/connect", platform: "ios" as const, deviceName: "iPhone (QR code)", approveAfterClaim: true };
+  const phone = {
+    redirectUri: "dev.1p.sidekick:/connect",
+    platform: "ios" as const,
+    deviceName: "iPhone (QR code)",
+    approveAfterClaim: true,
+  };
   const redeem = (code: string, deviceId: string | null, codeVerifier = VERIFIER) =>
     redeemDeviceCode({ baseDir, now, code, codeVerifier, deviceId, deviceName: "contributor's iPhone" });
 
   it("claims, shows the phone by name, and signs in only once approved", async () => {
     const issued = await issue(phone);
     expect(issued.approval).toBe("after-claim");
-    expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({ state: "waiting" });
+    expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({
+      state: "waiting",
+    });
 
     expect(await redeem(issued.code, "phone-1")).toEqual({ ok: false, reason: "pending" });
     expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({
@@ -352,7 +359,9 @@ describe("a phone's QR code waits for the person to approve the phone that scann
     expect(await redeem(issued.code, "phone-1")).toEqual({ ok: false, reason: "pending" });
 
     // Only the person who made the code can answer for it.
-    expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "someone-else", approve: true })).toBe(false);
+    expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "someone-else", approve: true })).toBe(
+      false,
+    );
     expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "seed-user", approve: true })).toBe(true);
 
     const signedIn = await redeem(issued.code, "phone-1");
@@ -368,7 +377,9 @@ describe("a phone's QR code waits for the person to approve the phone that scann
 
     const refused = await issue(phone);
     await redeem(refused.code, "phone-2");
-    expect(await decideDeviceCode({ baseDir, now, code: refused.code, userId: "seed-user", approve: false })).toBe(true);
+    expect(await decideDeviceCode({ baseDir, now, code: refused.code, userId: "seed-user", approve: false })).toBe(
+      true,
+    );
     expect(await redeem(refused.code, "phone-2")).toEqual({ ok: false, reason: "code_invalid" });
   });
 
