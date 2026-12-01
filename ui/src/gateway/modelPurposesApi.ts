@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import {
+  fetchPurposes,
+  getPurposesSnapshot,
+  retainPurposesReader,
+  subscribePurposes,
+} from "@/gateway/modelPurposesShared";
 import type { ModelSwitch } from "@/gateway/kindLists";
 import type { AccountKind } from "@/lib/accountKind";
 import type { BillingPhrase } from "@/lib/billingPhrase";
@@ -198,8 +204,6 @@ export type ModelPurposes = {
   auto?: { routable: boolean };
 };
 
-type GatewayResponse<T> = { ok: boolean; payload?: T; error?: { message?: string } };
-
 export type ModelPurposesState = {
   purposes: ModelPurposes | null;
   loading: boolean;
@@ -211,40 +215,22 @@ export type ModelPurposesState = {
 /**
  * The runtime's answer, fetched once the gateway is connected, and again after
  * a config change (a pick, a provider connected elsewhere) or `refresh()`.
+ * Every reader in the tab shares one copy and one request
+ * (modelPurposesShared.ts).
  */
 export function useModelPurposes(): ModelPurposesState {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
-  const [purposes, setPurposes] = useState<ModelPurposes | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const generation = useRef(0);
+  const connected = status === "connected";
+  const subscribe = useCallback((listener: () => void) => subscribePurposes(gateway, listener), [gateway]);
+  const snapshot = useSyncExternalStore(subscribe, () => getPurposesSnapshot<ModelPurposes>(gateway));
+
+  useEffect(() => retainPurposesReader<ModelPurposes>(gateway, connected), [gateway, connected]);
 
   const refresh = useCallback(async () => {
-    if (status !== "connected") return;
-    const id = ++generation.current;
-    try {
-      const response = (await gateway.request("models.purposes", {})) as GatewayResponse<ModelPurposes>;
-      if (id !== generation.current) return;
-      if (response.ok && response.payload) {
-        setPurposes(response.payload);
-        setError(null);
-      } else {
-        setError(response.error?.message ?? "Couldn't load the model lists");
-      }
-    } catch (err) {
-      if (id !== generation.current) return;
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (id === generation.current) setLoading(false);
-    }
-  }, [gateway, status]);
+    if (!connected) return;
+    await fetchPurposes<ModelPurposes>(gateway, true);
+  }, [gateway, connected]);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  useEffect(() => gateway.on("config.changed", () => void refresh()), [gateway, refresh]);
-
-  return { purposes, loading, error, refresh };
+  return { purposes: snapshot.purposes, loading: snapshot.loading, error: snapshot.error, refresh };
 }

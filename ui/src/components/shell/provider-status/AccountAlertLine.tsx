@@ -57,7 +57,10 @@ export function AccountAlertLine({
       icon(X),
       alert.error === "Signed out" ? (
         <>
-          <span className="font-semibold">Signed out:</span> the sign-in has expired. Reconnect it on the Accounts page.
+          <span className="font-semibold">Signed out:</span> the sign-in has expired.{" "}
+          {chip.routerAccount
+            ? `Reconnect it in ${chip.routerAccount.routerLabel}.`
+            : "Reconnect it on the Accounts page."}
         </>
       ) : (
         <>

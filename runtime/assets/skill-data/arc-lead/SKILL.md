@@ -58,7 +58,7 @@ Work moves in rounds, so it stays in batches and doesn't spiral.
 
 - **Pinned:** this skill, your directive, the division's goal, the operator's rules for leads, and your working note. Nothing else. This skill and your working note carry the `pre-compaction` trigger, so your own compact waits until you have run the checklist below.
 - **Your working note:** one page, live state only, with an end date on anything temporary.
-- **Tidy at natural breaks, at every save-memory reminder and before each compaction:** archive done items, mark replaced decisions with what replaced them, check the memory list, trim your note, and drop pins, skills and tools you no longer use. Trim only your own pins.
+- **Tidy at natural breaks, at every save-memory reminder and before each compaction:** archive done items, mark replaced decisions with what replaced them, check the memory list, trim your note, and drop pins, skills and tools you no longer use. Trim only your own pins. After any compaction, run the checklist below before you answer anything: one can come with no warning, so the tidy before it may not have happened.
 - **The journal:** write what you decide, what you hand on and what you wait on. Set no reminder timers; you are told when a worker finishes. One deadline per item you hand out, cancelled when it lands. Read the journal when you need to know where work stands, not to watch it.
 
 ## Checklists
@@ -72,7 +72,7 @@ Handing work on
 A worker checks in
 - [ ] Memory searched before the work, and what already existed named?
 - [ ] Matches what was asked?
-- [ ] Did the worker detail its review (what it checked, how, and what it didn't), in proportion to the job? Trust it; ask for another look only when a mistake would cost more than the look, and the review doesn't already cover it
+- [ ] Did the worker detail its review (what it checked, how, and what it didn't), in proportion to the job? Trust it; ask for another look only when a mistake would cost more than the look, and the review doesn't already cover it. When that look finds something, the worker fixes it and says so; ask for a further look only after a serious finding, since each round costs more than most misses
 - [ ] On a bigger job: the worker confirms, in its own words, that everything its work touches was considered and brought in line (what depends on it, what describes it, what it replaced)
 - [ ] The record updated, the item closed, lessons saved?
 - [ ] Anything left open, or for another division or the operator?

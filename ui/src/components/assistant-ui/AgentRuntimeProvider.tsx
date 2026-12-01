@@ -554,6 +554,7 @@ export function AgentRuntimeProvider({
     isModelPickPending,
     restoreSettings,
     restoreFallback,
+    restoreAccountBilling,
     notifyRunState,
     activeModel,
     consumePendingSessionSettings,
@@ -615,6 +616,7 @@ export function AgentRuntimeProvider({
     sessionFastMode,
     a2aRepliesAllowedUntil,
     sessionModelFallback,
+    sessionAccountBilling,
     hasMoreOlder,
     loadOlder,
     loadEntryWindow,
@@ -911,6 +913,11 @@ export function AgentRuntimeProvider({
   useEffect(() => {
     restoreFallback(sessionModelFallback);
   }, [sessionModelFallback, restoreFallback]);
+
+  // How the chat's own accounts bill, for the chip's "Pay per use" note (T-cbf778d4a8f4).
+  useEffect(() => {
+    restoreAccountBilling(sessionAccountBilling);
+  }, [sessionAccountBilling, restoreAccountBilling]);
 
   // Report run activity so a mid-run settings change shows its "applies next
   // turn" state until the next run picks it up.

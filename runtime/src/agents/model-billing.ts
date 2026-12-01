@@ -293,6 +293,66 @@ export function accountKindOfProfile(provider: string, profileId: string, modelI
 }
 
 /**
+ * The billing phrase of ONE stored account of this provider: the account a turn actually ran on, or the one the
+ * chat's next turn runs on (`authProfileOverride`). The per-provider phrase (`billingPhraseServingKind`) reads a
+ * provider with a plan sign-in and a pay-per-use key as in-plan, so the chat's "Pay per use" note asks this instead
+ * when it knows the account: a turn that moved onto the key says so (T-cbf778d4a8f4, D-1201). The same rule as the
+ * provider phrase, for one account: the operator's own billing setting on a router or custom connection first, then
+ * the account's kind, with "can cost extra" when this account draws paid extra usage. Undefined when the store holds
+ * no such account of this provider.
+ */
+export function billingPhraseOfAccount(
+  provider: string,
+  profileId: string,
+  modelId?: string,
+): BillingPhrase | undefined {
+  if (isFixtureProvider(provider)) {
+    return "free";
+  }
+  const store = readDisplayAuthStore();
+  const stored = storedProfilesFrom(store, provider).find(([id]) => id === profileId.trim());
+  if (!stored) {
+    return undefined;
+  }
+  const [id, credential] = stored;
+  const setting = accountOwnerBillingSetting(store, id);
+  const explicit = setting ? resolveOwnerBilling(setting, modelId) : undefined;
+  if (explicit && explicit.mode !== "not_set") {
+    return billingPhraseOfRow({ accountKind: undefined, ownerBilling: explicit.mode });
+  }
+  const accountProvider =
+    typeof credential.provider === "string" && credential.provider ? credential.provider : provider;
+  return billingPhraseOfRow({
+    accountKind: accountKindForCredential(provider, credential, setting, modelId),
+    keyless: false,
+    chargedApart: credentialDrawsPaidExtra({
+      provider: accountProvider,
+      ...(credential.metadata ? { metadata: credential.metadata } : {}),
+    }),
+  });
+}
+
+/** The provider of one stored account, as `storedProfilesFrom` matches it (its own `provider`, else its id's prefix). */
+export function storedAccountProvider(profileId: string): string | undefined {
+  const id = profileId.trim();
+  const credential = id ? readDisplayAuthStore().profiles?.[id] : undefined;
+  if (!credential || typeof credential !== "object") {
+    return undefined;
+  }
+  const colon = id.indexOf(":");
+  return (
+    normalizeProviderKey(credential.provider) ||
+    (colon > 0 ? normalizeProviderKey(id.slice(0, colon)) : "") ||
+    undefined
+  );
+}
+
+/** The ids of every stored account of this provider, as `storedProfilesFrom` matches them, in store order. */
+export function storedAccountIdsOf(provider: string): string[] {
+  return storedProfilesOf(provider).map(([id]) => id);
+}
+
+/**
  * True when models of this provider are plan-billed on this instance: its
  * account kind is "subscription" (curated plan or operator-set Flat rate).
  */

@@ -76,3 +76,20 @@ export function billingCostLabel(value: unknown): string | undefined {
   const phrase = billingPhraseFromWire(value);
   return phrase && billingCanCost(phrase) ? BILLING_LABELS[phrase] : undefined;
 }
+
+/**
+ * The billing phrase of the chat's own accounts for the model `provider/modelId` (chat.activity `accountBilling`), or
+ * undefined when the chat names none for it. A row with a `model` (a router's per-model billing) speaks for that model
+ * only.
+ */
+export function servedAccountBilling(
+  provider: string | null | undefined,
+  modelId: string | null | undefined,
+  rows: readonly { provider: string; model?: string; billing: string }[] | null | undefined,
+): string | undefined {
+  const target = provider?.trim().toLowerCase();
+  if (!target || !rows) return undefined;
+  return rows.find(
+    (row) => row.provider.trim().toLowerCase() === target && (!row.model || row.model === modelId),
+  )?.billing;
+}

@@ -1425,4 +1425,212 @@ describe("N-07 planNotificationRoute unit checks", () => {
     expect(phoneSends).toHaveLength(1);
     expect(tg.deliveries).toHaveLength(1);
   });
+
+  it("escalation excludes already-delivered targets per row rather than whole channels", async () => {
+    const email = makeMockChannel({ id: "email", addressKey: "address" });
+    const tg = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
+    registerNotificationChannel(email.channel);
+    registerNotificationChannel(tg.channel);
+
+    const op = ensureOperatorCard();
+    const email1 = addChannel({
+      contactId: op.id,
+      channel: "email",
+      address: "first@example.com",
+      account: "acct_mail",
+      label: "primary",
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+    const email2 = addChannel({
+      contactId: op.id,
+      channel: "email",
+      address: "second@example.com",
+      account: "acct_mail",
+      label: "backup",
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+    addChannel({
+      contactId: op.id,
+      channel: "telegram",
+      address: "100000001",
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+
+    switchContactMode({
+      contactId: op.id,
+      override: {
+        name: "TwoEmails",
+        routing: {
+          urgent: { channels: ["*"], strategy: "all-at-once" },
+          normal: {
+            channels: [`row:${email1.id}`, "telegram", `row:${email2.id}`],
+            strategy: "one-after-another",
+            stepWaitMs: 10 * 60_000,
+          },
+          low: { channels: [], strategy: "all-at-once" },
+        },
+      },
+      now: START_MS,
+    });
+
+    // Step 0 delivers row:<email 1>.
+    const asked = await askOperator({ question: "Approve invoice?", source: AGENT_SOURCE, urgency: "normal" });
+    expect(asked.notifiedChannels).toEqual(["email"]);
+    expect(email.deliveries).toHaveLength(1);
+    expect(email.deliveries[0].targets).toEqual([
+      expect.objectContaining({ address: "first@example.com", account: "acct_mail" }),
+    ]);
+    expect(tg.deliveries).toHaveLength(0);
+
+    // Step 1 (+10m) delivers telegram.
+    vi.setSystemTime(START_MS + 10 * 60_000 + 1_000);
+    await escalateDueReminders();
+    expect(tg.deliveries).toHaveLength(1);
+    expect(email.deliveries).toHaveLength(1);
+
+    // Step 2 (+20m) delivers row:<email 2> even though "email" is already in request.channels.
+    vi.setSystemTime(START_MS + 20 * 60_000 + 2_000);
+    await escalateDueReminders();
+    expect(email.deliveries).toHaveLength(2);
+    expect(email.deliveries[1].targets).toEqual([
+      expect.objectContaining({ address: "second@example.com", account: "acct_mail" }),
+    ]);
+    expect(email.deliveries[1].idempotencyKey).not.toBe(email.deliveries[0].idempotencyKey);
+    expect(getOperatorRequest(asked.requestId)?.escalatedAt).toBeDefined();
+    expect(listOperatorRequestDeliveries(asked.requestId).map((d) => `${d.channel}:${d.conversationId}`)).toEqual([
+      "email:first@example.com",
+      "telegram:100000001",
+      "email:second@example.com",
+    ]);
+  });
+
+  it("mid-escalation switch to all-at-once skips already-delivered row while delivering sibling row and other channels", async () => {
+    const email = makeMockChannel({ id: "email", addressKey: "address" });
+    const tg = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
+    const webAlerts: WebUiAlertPayload[] = [];
+    registerNotificationChannel(email.channel);
+    registerNotificationChannel(tg.channel);
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => true,
+        emitAlert: (payload) => webAlerts.push(payload),
+        now: () => Date.now(),
+      }),
+    );
+
+    const op = ensureOperatorCard();
+    const email1 = addChannel({
+      contactId: op.id,
+      channel: "email",
+      address: "first@example.com",
+      account: "acct_mail",
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+    addChannel({
+      contactId: op.id,
+      channel: "email",
+      address: "second@example.com",
+      account: "acct_mail",
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+    addChannel({
+      contactId: op.id,
+      channel: "telegram",
+      address: "100000001",
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+
+    switchContactMode({
+      contactId: op.id,
+      override: {
+        name: "StepFirstEmail",
+        routing: {
+          urgent: { channels: ["*"], strategy: "all-at-once" },
+          normal: {
+            channels: [`row:${email1.id}`, "telegram"],
+            strategy: "one-after-another",
+            stepWaitMs: 10 * 60_000,
+          },
+          low: { channels: [], strategy: "all-at-once" },
+        },
+      },
+      now: START_MS,
+    });
+
+    const asked = await askOperator({ question: "Mode switch test?", source: AGENT_SOURCE, urgency: "normal" });
+    expect(asked.notifiedChannels).toEqual(["email"]);
+    expect(email.deliveries).toHaveLength(1);
+    expect(email.deliveries[0].targets).toEqual([expect.objectContaining({ address: "first@example.com" })]);
+
+    // Switch to all-at-once naming the whole `email` channel + telegram + in-app.
+    switchContactMode({
+      contactId: op.id,
+      override: {
+        name: "AllEmails",
+        routing: {
+          urgent: { channels: ["*"], strategy: "all-at-once" },
+          normal: { channels: ["email", "telegram", "in-app"], strategy: "all-at-once" },
+          low: { channels: [], strategy: "all-at-once" },
+        },
+      },
+      now: START_MS + 5 * 60_000,
+    });
+
+    vi.setSystemTime(START_MS + 10 * 60_000 + 1_000);
+    await escalateDueReminders();
+
+    // Only the undelivered sibling email row, telegram, and in-app are sent — first@example.com is not duplicated.
+    expect(email.deliveries).toHaveLength(2);
+    expect(email.deliveries[1].targets).toEqual([expect.objectContaining({ address: "second@example.com" })]);
+    expect(tg.deliveries).toHaveLength(1);
+    expect(webAlerts).toHaveLength(1);
+  });
+
+  it("M16: reports missing explicit targets only when reportMissingExplicit is true", async () => {
+    const whatsapp = makeMockChannel({ id: "whatsapp", addressKey: "phone" });
+    const tg = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
+    registerNotificationChannel(whatsapp.channel);
+    registerNotificationChannel(tg.channel);
+
+    const op = ensureOperatorCard();
+    addChannel({
+      contactId: op.id,
+      channel: "telegram",
+      address: "100000001",
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+
+    const item = {
+      kind: "notice" as const,
+      tags: ["source:agent", "kind:notice"],
+      senderName: "Main",
+      text: "Check explicit missing reporting",
+      expectReply: false,
+    };
+
+    // Without reportMissingExplicit, ruleOverride skips a registered channel with no card row cleanly.
+    const skipped = await routeNotification(item, "normal", op.id, {
+      ruleOverride: { channels: ["whatsapp", "row:missing-row", "telegram"], strategy: "all-at-once" },
+    });
+    expect(skipped.notifiedChannels).toEqual(["telegram"]);
+    expect(skipped.failedChannels).toEqual([]);
+
+    // With reportMissingExplicit: true, missing explicit channels and row refs report no_target_configured.
+    const reported = await routeNotification(item, "normal", op.id, {
+      ruleOverride: { channels: ["whatsapp", "row:missing-row", "telegram"], strategy: "all-at-once" },
+      reportMissingExplicit: true,
+    });
+    expect(reported.notifiedChannels).toEqual(["telegram"]);
+    expect(reported.failedChannels).toEqual([
+      { channel: "whatsapp", error: "no_target_configured" },
+      { channel: "row:missing-row", error: "no_target_configured" },
+    ]);
+  });
 });

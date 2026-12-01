@@ -148,8 +148,12 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       await profilesReady;
     }
     const detail = readAgentsProfilesDetailFlag(params);
-    const { getAllAgentProfiles } = await import("./profiles.js");
-    let profiles = getAllAgentProfiles();
+    const { getAllAgentProfiles, readCachedRegistrationConfig } = await import("./profiles.js");
+    // Read and compose 1p.json + per-agent files once via the stat-validated
+    // cache and pass it to getAllAgentProfiles so the handler does not parse
+    // 1p.json or walk agent files twice per RPC call.
+    const config = readCachedRegistrationConfig();
+    let profiles = config ? getAllAgentProfiles(config) : [];
 
     // 1p.json is the registration authority: only registered agents are
     // listed. Its agent entries also carry the provision skills and the
@@ -159,10 +163,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     const provisionSkills = new Map<string, string[]>();
     const toolsConfig = new Map<string, AgentToolsConfig>();
     let globalToolsConfig: AgentToolsConfig = {};
-    try {
-      const configPath = resolvePlayerOneConfigPath();
-      const raw = await fs.readFile(configPath, "utf-8");
-      const config = composeAgentsIntoConfig(JSON.parse(raw));
+    if (config) {
       const registeredAgentIds = new Set(registeredAgentIdsFromConfig(config));
       profiles = profiles.filter((profile) => registeredAgentIds.has(profile.agentId));
 
@@ -196,7 +197,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
           }
         }
       }
-    } catch {
+    } else {
       // The registration authority is unavailable, so fail closed. Profile
       // metadata must never become a fallback agent roster.
       profiles = [];
