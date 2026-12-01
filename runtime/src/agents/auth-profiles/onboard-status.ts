@@ -50,6 +50,7 @@ import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
 import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../providers/router-management-view.js";
+import { routerAccountBillingDigest } from "./router-billing-digest.js";
 import type { RouterDerivedAccount } from "../providers/router-provider.types.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
@@ -482,6 +483,10 @@ export type ProviderInfo = {
     label?: string;
     plan?: string;
     disabledInRouter?: true;
+    /** The router connection's own account it comes from (`metadata.routerDerivedFrom`). */
+    from: string;
+    /** Its billing as this row shows it (`routerAccountBillingDigest`): the router's In your plan confirm sends it back. */
+    billingDigest: string;
   };
 };
 
@@ -1103,6 +1108,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       derivedByProvider.set(provider, listed);
     }
     const account = listed.find((candidate) => candidate.profileId === row.id);
+    const link = {
+      from: readRouterDerivedFrom(derivedProfiles[row.id]),
+      billingDigest: routerAccountBillingDigest(row.id, row.ownerBilling),
+    };
     row.routerAccount = account
       ? {
           prefix: account.prefix,
@@ -1110,11 +1119,18 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
           ...(account.label ? { label: account.label } : {}),
           ...(account.plan ? { plan: account.plan } : {}),
           ...(account.disabledInRouter ? { disabledInRouter: true as const } : {}),
+          ...link,
         }
-      : { prefix: readRouterPrefix(derivedProfiles[row.id]) };
+      : { prefix: readRouterPrefix(derivedProfiles[row.id]), ...link };
   }
 
   return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
+}
+
+/** The connection a derived account's profile comes from (`metadata.routerDerivedFrom`, S3). */
+function readRouterDerivedFrom(stored: unknown): string {
+  const metadata = (stored as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
+  return typeof metadata?.routerDerivedFrom === "string" ? metadata.routerDerivedFrom.trim() : "";
 }
 
 /** The prefix a derived account's profile was made for (`metadata.routerPrefix`, S3), or "" when it says none. */

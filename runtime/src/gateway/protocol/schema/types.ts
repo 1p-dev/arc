@@ -155,6 +155,7 @@ export type ProvidersSetAgentUseParams = SchemaType<"ProvidersSetAgentUseParams"
 export type ProvidersRetargetParams = SchemaType<"ProvidersRetargetParams">;
 export type ProvidersSetBillingParams = SchemaType<"ProvidersSetBillingParams">;
 export type ProvidersSetModelBillingParams = SchemaType<"ProvidersSetModelBillingParams">;
+export type ProvidersSetRouterBillingParams = SchemaType<"ProvidersSetRouterBillingParams">;
 export type ProvidersRedeemPlaceGrantParams = SchemaType<"ProvidersRedeemPlaceGrantParams">;
 export type ProvidersTestParams = SchemaType<"ProvidersTestParams">;
 export type ProvidersDiscoverParams = SchemaType<"ProvidersDiscoverParams">;

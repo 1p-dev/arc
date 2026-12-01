@@ -76,7 +76,7 @@ import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse
 import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
 import { AccountOwnerBilling } from "@/components/settings/owner-billing/AccountOwnerBilling";
 import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
-import { setConnectionOwnerBilling, setModelOwnerBilling } from "@/gateway/ownerBillingApi";
+import { setConnectionOwnerBilling, setModelOwnerBilling, setRouterOwnerBilling } from "@/gateway/ownerBillingApi";
 import { parseOwnerBillingView, type OwnerBillingMode, type OwnerBillingView } from "@/lib/ownerBilling";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import { routerDerivedRemoveAskOf, type RouterDerivedRemoveAsk } from "@/gateway/routerDerivedRemove";
@@ -88,6 +88,7 @@ import {
   routerBillingPlan,
   routerPlanName,
   type RouterAccountFacts,
+  type RouterBillingPlan,
 } from "@/lib/routerDerivedAccount";
 
 // ---------------------------------------------------------------------------
@@ -1378,32 +1379,47 @@ export function ProvidersSection({
   );
 
   // The router connection's own account window offers the accounts behind the router that are subscription
-  // sign-ins In your plan at once (router full integration S6): each is written in turn, then the page reads again.
+  // sign-ins In your plan at once (router full integration S6). The write is bound to the list the confirm showed
+  // (review P3-1): when it changed since, nothing is written, the page reads again and the confirm asks again.
   const applyRouterBilling = useCallback(
-    async (profileIds: readonly string[]) => {
-      let failed = 0;
-      for (const profileId of profileIds) {
-        try {
-          const next = await setConnectionOwnerBilling(gw, profileId, { mode: "flat_rate" });
-          applyOwnerBillingLocally(profileId, next);
-        } catch {
-          failed += 1;
+    async (connectionProfileId: string, plan: RouterBillingPlan): Promise<"changed" | undefined> => {
+      const listed = [...plan.flat, ...plan.unset, ...plan.chosen];
+      const set = plan.flat.map((account) => account.profileId);
+      try {
+        const result = await setRouterOwnerBilling(gw, {
+          connectionProfileId,
+          shown: listed.map((account) => ({
+            profileId: account.profileId,
+            digest: account.routerAccount.billingDigest ?? "",
+          })),
+          set,
+        });
+        if (result.changed) {
+          toast.error("The accounts behind this router changed since you looked. Check the list again.");
+          await loadProviders();
+          return "changed";
         }
-      }
-      if (failed > 0) {
-        toast.error(`Couldn't set ${failed === 1 ? "1 account" : `${failed} accounts`} to In your plan.`);
-      } else {
-        toast.success(`${profileIds.length === 1 ? "1 account" : `${profileIds.length} accounts`} set to In your plan.`);
+        if (result.failed.length > 0) {
+          toast.error(`Couldn't set ${result.failed.length === 1 ? "1 account" : `${result.failed.length} accounts`} to In your plan.`);
+        } else {
+          toast.success(`${result.set.length === 1 ? "1 account" : `${result.set.length} accounts`} set to In your plan.`);
+        }
+      } catch {
+        toast.error(`Couldn't set ${set.length === 1 ? "1 account" : `${set.length} accounts`} to In your plan.`);
       }
       await loadProviders();
+      return undefined;
     },
-    [gw, applyOwnerBillingLocally, loadProviders],
+    [gw, loadProviders],
   );
-  // The accounts derived from a router, when `row` is that router's own account (one of its key accounts not itself
-  // derived) and it has a billing setting; nothing otherwise.
+  // The accounts derived from a router, when `row` is that router's own account (the one they say they come from) and
+  // it has a billing setting; nothing otherwise, so a hand-made key account's window never offers it (review P3-3).
   const routerDerivedOf = (row: ProviderInfo): ProviderInfo[] =>
     row.source === "profile" && !row.routerAccount && row.ownerBilling
-      ? providers.filter((other) => other.provider === row.provider && other.source === "profile" && other.routerAccount)
+      ? providers.filter(
+          (other) =>
+            other.provider === row.provider && other.source === "profile" && other.routerAccount?.from === row.id,
+        )
       : [];
 
   const handleDisableAccount = useCallback(
@@ -2515,7 +2531,7 @@ export function ProvidersSection({
             return (
               <RouterBillingSuggestion
                 plan={plan}
-                onApply={() => applyRouterBilling(plan.flat.map((account) => account.profileId))}
+                onApply={() => applyRouterBilling(detailProvider.id, plan)}
               />
             );
           })()}
