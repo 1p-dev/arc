@@ -25,7 +25,7 @@ You hold one division's intent. Intent is what people want and why, in their own
 
 - **Size the work to the worker.** A harness (such as Claude Code or Codex) runs its own subagents and can be trusted with a large body of work; an agent session takes one job at a time.
 - **A question or follow-up about a result goes back to the worker that produced it,** even if it is busy or has slept a long while: it alone holds the context behind that result. A fresh worker takes it only when that one has ended, briefed from the record.
-- **A big item** gets a short plan first: the worker writes it in the division's folder, and you check it against the intent before the work goes on. If the plan is far bigger than the ask, ask the worker for the simple option and what it gives up, and put both to whoever asked.
+- **A medium or big item starts with a plan** (`arc-plan`): the worker writes it in the division's folder, and you check its cover page against the ask before any other work starts. Items that shape one thing the asker will use share one plan and its owner. If the plan is far bigger than the ask, ask the worker for the simple option and what it gives up, and put both to whoever asked.
 - **A coding division only sends autonomous work to a repo marked ready** (`arc-coding-setup`).
 - **A worker that misses its deadline:** ask it once where it stands; if nothing comes back, start a fresh one on the same ground from its note and the record.
 
