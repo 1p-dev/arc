@@ -47,6 +47,38 @@ function ensureTurnColumns(db: DatabaseSync): void {
 }
 
 /**
+ * Additive columns naming the router account that served a turn (router plan
+ * B-5c).
+ *
+ * A CLIProxyAPI router answers with `X-CPA-TRACE-ID`; the auth index in it is
+ * which upstream account behind the router took the call, and the request id is
+ * the router's own handle for it. Both are null for every other provider, for a
+ * turn on a wire that hands over no headers, and for rows written before this.
+ * Events only: per-account figures are read from the 30-day event window, so no
+ * rollup carries them.
+ */
+function ensureRouterTraceColumns(db: DatabaseSync): void {
+  const events = columnNames(db, "usage_events");
+  if (!events.has("router_auth_index")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN router_auth_index TEXT");
+  }
+  if (!events.has("router_request_id")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN router_request_id TEXT");
+  }
+  // Which router the auth index belongs to (full-integration S6): CLIProxyAPI's auth_index is a hash of the auth file's
+  // type and path, so two routers laid out alike share one, and the per-account read filters on the provider too.
+  if (!events.has("router_provider")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN router_provider TEXT");
+  }
+  // The per-account read on a router's window (B-6) filters by auth index over a
+  // time range. Partial, so only turns a router served pay for it on insert.
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_usage_events_router_account
+       ON usage_events(router_auth_index, ts) WHERE router_auth_index IS NOT NULL`,
+  );
+}
+
+/**
  * Stamp the moment this instance started metering system model calls.
  *
  * Figures before and after are not measured the same way -- compaction and its
@@ -211,6 +243,7 @@ export function migrateUsageDb(db: DatabaseSync): void {
   `);
 
   ensureTurnColumns(db);
+  ensureRouterTraceColumns(db);
   ensureMeteringStamp(db, Date.now());
   importLegacyApiKeyUsage(db);
 }

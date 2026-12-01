@@ -30,7 +30,12 @@ import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../..
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
-import { MACHINE_SIGN_IN_METADATA, type MachineSignInStatus } from "../../canon/machine-sign-in.js";
+import {
+  MACHINE_SIGN_IN_METADATA,
+  machineSignInHarnessOfProvider,
+  type MachineSignInStatus,
+} from "../../canon/machine-sign-in.js";
+import type { OwnerBillingView } from "../../canon/owner-billing.js";
 import {
   resolvePlayerOneCanonicalAuthDir,
   resolvePlayerOneConfigPath as getConfigPath,
@@ -39,18 +44,24 @@ import {
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
+import { isPlainRouterPathSegment, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { isUserAddressProvider } from "../providers/known-providers.js";
+import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../providers/router-management-view.js";
+import type { RouterDerivedAccount } from "../providers/router-provider.types.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
+import { accountOwnerBillingView } from "./owner-billing-read.js";
 import {
   accountKindOfStoredProfile,
   billingPhraseOfStoredProfile,
   chatRoutabilityOfProfile,
   isPlaceStepOpen,
 } from "./routability.js";
+import { routerAccountBillingDigest } from "./router-billing-digest.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 import type {
@@ -72,7 +83,7 @@ function machineSignInRowOf(entry: Record<string, unknown>): MachineSignInRow | 
   const facts = account.metadata ?? {};
   const computerName = facts[MACHINE_SIGN_IN_METADATA.computerName];
   const plan = facts[MACHINE_SIGN_IN_METADATA.plan];
-  const onlyHarness = ownSignInHarnessOfProvider(account.provider);
+  const onlyHarness = ownSignInHarnessOfProvider(account.provider) ?? machineSignInHarnessOfProvider(account.provider);
   return {
     nodeId: account.nodeId,
     status: account.status,
@@ -88,13 +99,17 @@ function machineSignInRowOf(entry: Record<string, unknown>): MachineSignInRow | 
 function routabilityFields(
   store: AuthProfileStore,
   profileId: string,
-): Pick<ProviderInfo, "place" | "routable" | "notRoutableReason" | "billing" | "accountKind" | "placeStepOpen"> {
+): Pick<
+  ProviderInfo,
+  "place" | "routable" | "notRoutableReason" | "billing" | "accountKind" | "placeStepOpen" | "ownerBilling"
+> {
   const core = store as unknown as CoreAuthProfileStore;
   const answer = chatRoutabilityOfProfile({ store: core, profileId });
   if (!answer) {
     return {};
   }
   const accountKind = accountKindOfStoredProfile(core, profileId);
+  const ownerBilling = accountOwnerBillingView(core, profileId);
   return {
     ...(answer.place ? { place: answer.place } : {}),
     routable: answer.routable,
@@ -103,6 +118,7 @@ function routabilityFields(
     // The account's own kind, from its credential and its provider's catalogue facts: the tag the pages draw.
     ...(accountKind ? { accountKind } : {}),
     ...(isPlaceStepOpen(core, profileId) ? { placeStepOpen: true as const } : {}),
+    ...(ownerBilling ? { ownerBilling } : {}),
   };
 }
 
@@ -416,6 +432,62 @@ export type ProviderInfo = {
    * added by `onboard.status` (`gateway/server-methods/onboard-agent-use.ts`), absent on every other row.
    */
   agentUse?: AgentUseState;
+  /**
+   * Operator-set billing configuration on a router or custom connection (A-1129-01, canon `owner-billing.ts`).
+   * Present only when the account supports owner-set billing.
+   */
+  ownerBilling?: OwnerBillingView;
+  /**
+   * A provider whose connect card takes a user-set router address (CLIProxyAPI) has no address on its providers.db
+   * row, so nothing can reach the router. Present only then.
+   */
+  needsAddress?: true;
+  /** The router address of such a provider, as scheme, host and path only (`displayableRouterAddress`). */
+  baseUrl?: string;
+  /**
+   * Such a router has its management key linked (`meta.routerPanel`), so changing its address also sends that key to
+   * the new host: the address card says so before it saves. Present only then; never the key or its Vault id.
+   */
+  routerKeyLinked?: true;
+  /**
+   * Static usage kind declared by the provider's manifest (`providerUsage[id].usageKind`), attached by `onboard.status`
+   * so the header can keep a placeholder tile before `usage.status` answers.
+   */
+  usageKind?: "router-accounts" | "cpa-key-billing";
+  /** Display label for that usage tile (`resolveUsageProviderLabel`), attached beside `usageKind`. */
+  usageLabel?: string;
+  /**
+   * The account is a CLIProxyAPI router's, by its provider id or, for a named instance (`cliproxy-2`), its stored
+   * type: Accounts shows the router's own controls (`routers.panel.status`) in its window.
+   */
+  routerType?: "cliproxy";
+  /**
+   * Cached upstream families behind a linked router (same `router-upstreams` source the model picker uses, without
+   * account labels or secrets), so per-family router tiles keep placeholders before `usage.status` answers.
+   */
+  routerUpstreams?: Array<{
+    id: string;
+    company: string;
+    kind: "subscription" | "api" | "included" | "unknown";
+    label: string;
+    plan?: string;
+  }>;
+  /**
+   * The account is derived from one account behind a router (`cliproxy:a1`, full-integration S3/S6): the router's own
+   * label for it (an email, operator-only surfaces), its type and plan, and whether the router has switched it off.
+   * Only the prefix when the router's latest read doesn't list it. Such an account is removed in the router, not here.
+   */
+  routerAccount?: {
+    prefix: string;
+    type?: string;
+    label?: string;
+    plan?: string;
+    disabledInRouter?: true;
+    /** The router connection's own account it comes from (`metadata.routerDerivedFrom`). */
+    from: string;
+    /** Its billing as this row shows it (`routerAccountBillingDigest`): the router's In your plan confirm sends it back. */
+    billingDigest: string;
+  };
 };
 
 /** What the Accounts row of a sign-in held on a computer shows. */
@@ -498,6 +570,71 @@ export const ENV_VAR_CANONICAL_PROVIDER: Record<string, string> = {
   AWS_BEARER_TOKEN_BEDROCK: "amazon-bedrock",
 };
 
+/** One providers.db row as onboard.status reads it: connection facts only, never a credential. */
+type StoreProviderRow = {
+  id: string;
+  type: string;
+  baseUrl?: string;
+  discovery: boolean;
+  enabled: boolean;
+  meta?: Record<string, unknown>;
+};
+
+/**
+ * A stored router address as the Accounts page may show it: scheme, host, port and path, with any user info, query
+ * and fragment dropped, and every path segment that is not a plain word or version shown as
+ * `***` (`isPlainRouterPathSegment`), so nothing that rides in a URL besides the address (a key in a path, `;token=`) reaches the page. Undefined
+ * when the stored value is not an http(s) URL.
+ */
+export function displayableRouterAddress(baseUrl: string): string | undefined {
+  try {
+    const url = new URL(baseUrl);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return undefined;
+    }
+    const segments = url.pathname
+      .split("/")
+      .filter((segment) => segment.length > 0)
+      .map((segment) => (isPlainRouterPathSegment(segment) ? segment : "***"));
+    const pathname = segments.length > 0 ? `/${segments.join("/")}` : "";
+    return `${url.protocol}//${url.host}${pathname}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The address facts of each provider whose connect card takes a user-set router address (`isUserAddressProvider`,
+ * CLIProxyAPI today), by provider id: `needsAddress` when its row holds none, so no request can reach the router, and
+ * `baseUrl` (host and path only) when it holds one. Every other provider gets nothing here.
+ */
+function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<string, RouterAddressFacts> {
+  const facts = new Map<string, RouterAddressFacts>();
+  for (const row of rows) {
+    const id = row.id.trim().toLowerCase();
+    // A named router instance (old F8: `cliproxy-2`, type `cliproxy`) is a router by its stored type.
+    const namedRouter = row.type.trim().toLowerCase() === "cliproxy";
+    if (!isUserAddressProvider(id)) {
+      // Its address facts (Needs address, Change) stay with the connect card's own provider; the window still gets
+      // the router's controls.
+      if (namedRouter) {
+        facts.set(id, { routerType: "cliproxy" });
+      }
+      continue;
+    }
+    const shown = row.baseUrl ? displayableRouterAddress(row.baseUrl) : undefined;
+    const linked = readRouterPanelMeta(row.meta)?.managementKeyVaultItemId ? { routerKeyLinked: true as const } : {};
+    facts.set(id, {
+      ...(id === "cliproxy" || namedRouter ? { routerType: "cliproxy" as const } : {}),
+      ...(row.baseUrl ? (shown ? { baseUrl: shown } : {}) : { needsAddress: true as const }),
+      ...linked,
+    });
+  }
+  return facts;
+}
+
+type RouterAddressFacts = { routerType?: "cliproxy"; needsAddress?: true; baseUrl?: string; routerKeyLinked?: true };
+
 /**
  * Enabled provider ids held in the providers store (`<state>/providers.db`).
  *
@@ -515,16 +652,32 @@ export const ENV_VAR_CANONICAL_PROVIDER: Record<string, string> = {
  * only -- mirrors the overlay. Fail-open: any error (no db, no table, locked)
  * yields an empty set, so onboarding falls back to the config/profile/env view.
  */
-function readStoreProviderRows(stateDir: string): Array<{ id: string; enabled: boolean }> {
+function readStoreProviderRows(stateDir: string): StoreProviderRow[] {
   try {
     const sqlite = nodeRequire("node:sqlite") as typeof import("node:sqlite");
     const db = new sqlite.DatabaseSync(path.join(stateDir, "providers.db"), { readOnly: true });
     try {
-      const rows = db.prepare(`SELECT id, enabled FROM providers`).all() as Array<{
+      const rows = db
+        .prepare(`SELECT id, type, base_url, discovery, enabled, meta_json FROM providers`)
+        .all() as Array<{
         id: string;
+        type: string | null;
+        base_url: string | null;
+        discovery: number | null;
         enabled: number;
+        meta_json: string | null;
       }>;
-      return rows.map((r) => ({ id: r.id, enabled: r.enabled !== 0 }));
+      return rows.map((r) => {
+        const meta = parseRowMeta(r.meta_json);
+        return {
+          id: r.id,
+          type: r.type ?? "",
+          ...(typeof r.base_url === "string" && r.base_url.trim() ? { baseUrl: r.base_url.trim() } : {}),
+          discovery: (r.discovery ?? 0) !== 0,
+          enabled: r.enabled !== 0,
+          ...(meta ? { meta } : {}),
+        };
+      });
     } finally {
       db.close();
     }
@@ -533,10 +686,23 @@ function readStoreProviderRows(stateDir: string): Array<{ id: string; enabled: b
   }
 }
 
-function readEnabledStoreProviderIds(stateDir: string): string[] {
-  return readStoreProviderRows(stateDir)
-    .filter((row) => row.enabled)
-    .map((row) => row.id);
+/** A row's `meta_json` as an object, or nothing when it is absent or not a JSON object. */
+function parseRowMeta(raw: string | null): Record<string, unknown> | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function enabledStoreProviderIds(rows: readonly StoreProviderRow[]): string[] {
+  return rows.filter((row) => row.enabled).map((row) => row.id);
 }
 
 /**
@@ -545,8 +711,8 @@ function readEnabledStoreProviderIds(stateDir: string): string[] {
  * `providerSwitchedOff` agrees with what route compile and run-primary
  * admission enforce. Fail-open like the rows read: no store, no disables.
  */
-function readOperatorDisabledProviders(stateDir: string): ReadonlySet<string> {
-  return resolveOperatorDisabledProviderIds(readStoreProviderRows(stateDir), normalizeProviderIdForAuth);
+function operatorDisabledProviders(rows: readonly StoreProviderRow[]): ReadonlySet<string> {
+  return resolveOperatorDisabledProviderIds(rows, normalizeProviderIdForAuth);
 }
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "[::ffff:7f00:1]", "[::ffff:127.0.0.1]"]);
@@ -594,7 +760,7 @@ function runsWithoutKey(id: string, entry: Record<string, unknown>): boolean {
  * 1. auth-profiles.json across all agent dirs (tokens, OAuth, API keys)
  * 2. Well-known LLM env vars in the current process environment
  * 3. models.providers in the runtime config + the providers store (the v2
- *    connection home; see readEnabledStoreProviderIds) -- operator-configured
+ *    connection home; see enabledStoreProviderIds) -- operator-configured
  *    providers, whether they still live in the config or have been scrubbed
  *    into the store.
  */
@@ -602,6 +768,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   const sources: string[] = [];
   const providers: ProviderInfo[] = [];
   const seenProfileIds = new Set<string>();
+  // Accounts derived from the accounts behind a router (full-integration S3), by profile id, as stored.
+  const derivedProfiles: Record<string, unknown> = {};
+  // Every stored profile, as the router's list is read against them: a derived account's marker names its connection.
+  const storedProfiles: Record<string, unknown> = {};
   // Per-provider account failover order (store.order), merged across agent dirs
   // (first store with an entry wins; single-store has just one). Returned so the
   // UI can render + persist accounts in the same order the fallback engine uses.
@@ -611,7 +781,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // that actually served the most recent successful request for the provider.
   const lastGood: Record<string, string> = {};
   // The provider arm of operator intent (#488), derived ONCE for every row.
-  const disabledProviders = readOperatorDisabledProviders(stateDir);
+  // providers.db is read once: the provider switch, the router address facts and the store-only connections below.
+  const storeRows = readStoreProviderRows(stateDir);
+  const disabledProviders = operatorDisabledProviders(storeRows);
 
   // 1. Check every provider auth profile. auth-profiles is the model-provider
   // credential store, so a hard-coded provider allowlist goes stale whenever a
@@ -681,6 +853,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       const c = cred as Record<string, unknown>;
       if (!c || typeof c !== "object") {
         continue;
+      }
+      storedProfiles[profileId] = c;
+      if (isRouterDerivedProfile(store.profiles, profileId)) {
+        derivedProfiles[profileId] = c;
       }
       const provider = typeof c.provider === "string" ? c.provider.trim().toLowerCase() : "";
       if (!provider) {
@@ -849,7 +1025,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // keyless skip below still applies: a scrubbed keyless ollama counts (it is
   // non-curated and genuinely runnable), a keyless curated catalogue id does not.
   const storeOnlyProviderIds = new Set<string>();
-  for (const id of readEnabledStoreProviderIds(stateDir)) {
+  for (const id of enabledStoreProviderIds(storeRows)) {
     if (!Object.prototype.hasOwnProperty.call(configProviders, id)) {
       configProviders[id] = {};
       storeOnlyProviderIds.add(id);
@@ -898,5 +1074,70 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     });
   }
 
+  // A router saved without its address reads "Needs address" on Accounts rather than looking connected, and one
+  // with an address shows it (host and path) in its window.
+  const addressFacts = readRouterAddressFacts(storeRows);
+  for (const row of providers) {
+    const facts = row.source === "env" ? undefined : addressFacts.get(row.provider.trim().toLowerCase());
+    if (facts?.needsAddress) {
+      row.needsAddress = true;
+    }
+    if (facts?.baseUrl) {
+      row.baseUrl = facts.baseUrl;
+    }
+    if (facts?.routerKeyLinked) {
+      row.routerKeyLinked = true;
+    }
+    if (facts?.routerType) {
+      row.routerType = facts.routerType;
+    }
+  }
+
+  // Each account derived from one behind a router names itself as the router does, says when the router has switched
+  // it off, and that it is removed in the router (full-integration S6).
+  const derivedByProvider = new Map<string, RouterDerivedAccount[]>();
+  for (const row of providers) {
+    if (row.source !== "profile" || !Object.hasOwn(derivedProfiles, row.id)) {
+      continue;
+    }
+    const provider = row.provider.trim().toLowerCase();
+    let listed = derivedByProvider.get(provider);
+    if (!listed) {
+      try {
+        listed = getRouterDerivedAccounts(provider, { storedProfiles });
+      } catch {
+        listed = [];
+      }
+      derivedByProvider.set(provider, listed);
+    }
+    const account = listed.find((candidate) => candidate.profileId === row.id);
+    const link = {
+      from: readRouterDerivedFrom(derivedProfiles[row.id]),
+      billingDigest: routerAccountBillingDigest(row.id, row.ownerBilling),
+    };
+    row.routerAccount = account
+      ? {
+          prefix: account.prefix,
+          type: account.type,
+          ...(account.label ? { label: account.label } : {}),
+          ...(account.plan ? { plan: account.plan } : {}),
+          ...(account.disabledInRouter ? { disabledInRouter: true as const } : {}),
+          ...link,
+        }
+      : { prefix: readRouterPrefix(derivedProfiles[row.id]), ...link };
+  }
+
   return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
+}
+
+/** The connection a derived account's profile comes from (`metadata.routerDerivedFrom`, S3). */
+function readRouterDerivedFrom(stored: unknown): string {
+  const metadata = (stored as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
+  return typeof metadata?.routerDerivedFrom === "string" ? metadata.routerDerivedFrom.trim() : "";
+}
+
+/** The prefix a derived account's profile was made for (`metadata.routerPrefix`, S3), or "" when it says none. */
+function readRouterPrefix(stored: unknown): string {
+  const metadata = (stored as { metadata?: { routerPrefix?: unknown } } | undefined)?.metadata;
+  return typeof metadata?.routerPrefix === "string" ? metadata.routerPrefix : "";
 }

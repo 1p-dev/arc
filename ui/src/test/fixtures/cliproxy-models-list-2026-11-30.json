@@ -1,0 +1,2020 @@
+{
+ "_source": "Sample CLIProxyAPI model list. Static test fixture.",
+ "models": [
+  {
+   "provider": "cliproxy",
+   "id": "claude-fable-5-1",
+   "name": "Claude Fable 5.1",
+   "upstreams": [
+    "anthropic"
+   ],
+   "canonicalRef": "anthropic/claude-fable-5-1",
+   "contextWindow": 1000000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "reasoning": "native"
+   },
+   "releasedAt": "2026-09-01",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max",
+     "adaptive"
+    ],
+    "native": "adaptive",
+    "default": "high",
+    "adaptive": true,
+    "note": "Always thinks — reasoning cannot be switched off."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-fable-5-2",
+   "name": "Claude Fable 5.2",
+   "upstreams": [
+    "anthropic"
+   ],
+   "canonicalRef": "anthropic/claude-fable-5-2",
+   "contextWindow": 1000000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "reasoning": "native"
+   },
+   "releasedAt": "2026-11-09",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max",
+     "adaptive"
+    ],
+    "native": "adaptive",
+    "default": "high",
+    "adaptive": true,
+    "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is high. Fast mode needs an API key and bills at twice the standard price.",
+    "toggles": {
+     "fast": true
+    }
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-haiku-5-5",
+   "name": "Claude Haiku 5.5",
+   "upstreams": [
+    "anthropic"
+   ],
+   "canonicalRef": "anthropic/claude-haiku-5-5",
+   "contextWindow": 1000000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "reasoning": "limited",
+    "chat": "native",
+    "passthrough": "native"
+   },
+   "releasedAt": "2026-10-07",
+   "effort": {
+    "levels": [
+     "off",
+     "minimal",
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max",
+     "adaptive"
+    ],
+    "native": "adaptive",
+    "default": "high",
+    "adaptive": true,
+    "note": "Thinks by default; Anthropic's own default effort is medium. Thinking off runs at high effort at most."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-opus-4-6",
+   "name": "Claude Opus 4.6",
+   "upstreams": [
+    "anthropic"
+   ],
+   "canonicalRef": "anthropic/claude-opus-4-6",
+   "contextWindow": 1000000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "reasoning": "native"
+   },
+   "releasedAt": "2026-02-05",
+   "effort": {
+    "levels": [
+     "off",
+     "minimal",
+     "low",
+     "medium",
+     "high",
+     "max",
+     "adaptive"
+    ],
+    "native": "off",
+    "default": "high",
+    "adaptive": true,
+    "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-opus-5-5",
+   "name": "Claude Opus 5.5",
+   "upstreams": [
+    "anthropic"
+   ],
+   "canonicalRef": "anthropic/claude-opus-5-5",
+   "contextWindow": 1000000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "reasoning": "native"
+   },
+   "releasedAt": "2026-09-22",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max",
+     "adaptive"
+    ],
+    "native": "adaptive",
+    "default": "high",
+    "adaptive": true,
+    "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-opus-5-5-high",
+   "name": "Claude Opus 5.5",
+   "upstreams": [
+    "antigravity"
+   ],
+   "upstream": {
+    "kind": "antigravity",
+    "label": "Antigravity"
+   },
+   "canonicalRef": "anthropic/claude-opus-5-5",
+   "contextWindow": 1000000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "reasoning": "native"
+   },
+   "releasedAt": "2026-09-22",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "native": "high",
+    "default": "high",
+    "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-sonnet-5-5",
+   "name": "Claude Sonnet 5.5",
+   "upstreams": [
+    "anthropic"
+   ],
+   "canonicalRef": "anthropic/claude-sonnet-5-5",
+   "contextWindow": 1000000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "reasoning": "native"
+   },
+   "releasedAt": "2026-09-28",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max",
+     "adaptive"
+    ],
+    "native": "adaptive",
+    "default": "high",
+    "adaptive": true,
+    "note": "Thinks by default; Anthropic's own default effort is high."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-sonnet-5-5-high",
+   "name": "Claude Sonnet 5.5",
+   "upstreams": [
+    "antigravity"
+   ],
+   "upstream": {
+    "kind": "antigravity",
+    "label": "Antigravity"
+   },
+   "canonicalRef": "anthropic/claude-sonnet-5-5",
+   "contextWindow": 1000000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "reasoning": "native"
+   },
+   "releasedAt": "2026-09-28",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "native": "high",
+    "default": "high",
+    "note": "Thinks by default; Anthropic's own default effort is high."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-3-5-haiku-20241022",
+   "name": "claude-3-5-haiku-20241022",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-3-7-sonnet-20250219",
+   "name": "claude-3-7-sonnet-20250219",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-fable-5",
+   "name": "claude-fable-5",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-haiku-4-5-20251001",
+   "name": "claude-haiku-4-5-20251001",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-opus-4-1-20250805",
+   "name": "claude-opus-4-1-20250805",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-opus-4-20250514",
+   "name": "claude-opus-4-20250514",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-opus-4-5-20251101",
+   "name": "claude-opus-4-5-20251101",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-opus-4-7",
+   "name": "claude-opus-4-7",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-opus-4-8",
+   "name": "claude-opus-4-8",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-opus-5",
+   "name": "claude-opus-5",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-sonnet-4-20250514",
+   "name": "claude-sonnet-4-20250514",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-sonnet-4-5-20250929",
+   "name": "claude-sonnet-4-5-20250929",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-sonnet-4-6",
+   "name": "claude-sonnet-4-6",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "claude-sonnet-5",
+   "name": "claude-sonnet-5",
+   "upstreams": [
+    "anthropic"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "codex-auto-review",
+   "name": "codex-auto-review",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gemini-3-flash",
+   "name": "Gemini 3 Flash",
+   "upstreams": [
+    "google"
+   ],
+   "canonicalRef": "google/gemini-3-flash-preview",
+   "contextWindow": 1000000,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "limited",
+    "chat": "native"
+   },
+   "releasedAt": "2025-12-17",
+   "effort": {
+    "levels": [
+     "minimal",
+     "low",
+     "medium",
+     "high",
+     "adaptive"
+    ],
+    "native": "adaptive",
+    "default": "medium",
+    "adaptive": true
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gemini-3.1-flash-image",
+   "name": "Gemini 3.1 Flash Image (Nano Banana 2)",
+   "upstreams": [
+    "google"
+   ],
+   "canonicalRef": "google/gemini-3.1-flash-image",
+   "contextWindow": 131072,
+   "maxTokens": 32768,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "limited",
+    "image": "native",
+    "chat": "unsupported",
+    "tool-use": "unsupported"
+   },
+   "releasedAt": "2026-05-28",
+   "effort": {
+    "levels": [
+     "off",
+     "minimal",
+     "low",
+     "medium",
+     "high",
+     "adaptive"
+    ],
+    "native": "off",
+    "default": "medium"
+   },
+   "chatCapable": false
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gemini-3.1-flash-lite",
+   "name": "Gemini 3.1 Flash-Lite",
+   "upstreams": [
+    "google"
+   ],
+   "canonicalRef": "google/gemini-3.1-flash-lite",
+   "contextWindow": 1000000,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "limited",
+    "reasoning": "limited",
+    "chat": "native"
+   },
+   "releasedAt": "2026-05-07",
+   "effort": {
+    "levels": [
+     "minimal",
+     "low",
+     "medium",
+     "high"
+    ],
+    "native": "minimal",
+    "default": "medium"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gemini-3.5-flash-lite",
+   "name": "Gemini 3.5 Flash-Lite",
+   "upstreams": [
+    "google"
+   ],
+   "canonicalRef": "google/gemini-3.5-flash-lite",
+   "contextWindow": 1000000,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "limited",
+    "tool-use": "native",
+    "reasoning": "limited",
+    "chat": "native"
+   },
+   "releasedAt": "2026-07-21",
+   "effort": {
+    "levels": [
+     "minimal",
+     "low",
+     "medium",
+     "high",
+     "adaptive"
+    ],
+    "native": "minimal",
+    "default": "medium",
+    "adaptive": true,
+    "note": "Minimal is near-off, not guaranteed silent."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gemini-3.8-flash-high",
+   "name": "Gemini 3.8 Flash",
+   "upstreams": [
+    "antigravity"
+   ],
+   "upstream": {
+    "kind": "antigravity",
+    "label": "Antigravity"
+   },
+   "canonicalRef": "google/gemini-3.8-flash",
+   "contextWindow": 1000000,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "tool-use": "native"
+   },
+   "releasedAt": "2026-09-02",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "native": "medium",
+    "default": "medium"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gemini-3.8-flash-tiered",
+   "name": "Gemini 3.8 Flash (Tiered)",
+   "upstreams": [
+    "antigravity"
+   ],
+   "upstream": {
+    "kind": "antigravity",
+    "label": "Antigravity"
+   },
+   "canonicalRef": "google/gemini-3.8-flash",
+   "contextWindow": 1000000,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "tool-use": "native"
+   },
+   "releasedAt": "2026-09-02",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "native": "medium",
+    "default": "medium"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gemini-4-argon-high",
+   "name": "Gemini 4 Argon",
+   "upstreams": [
+    "antigravity"
+   ],
+   "upstream": {
+    "kind": "antigravity",
+    "label": "Antigravity"
+   },
+   "canonicalRef": "google/gemini-4-argon",
+   "contextWindow": 1048576,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "tool-use": "native"
+   },
+   "releasedAt": "2026-10-13",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "native": "medium",
+    "default": "medium",
+    "note": "Google documents thinking levels low, medium and high only (default medium); there is no minimal or off level."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gemini-4-carbon-high",
+   "name": "Gemini 4 Carbon",
+   "upstreams": [
+    "antigravity"
+   ],
+   "upstream": {
+    "kind": "antigravity",
+    "label": "Antigravity"
+   },
+   "canonicalRef": "google/gemini-4-carbon",
+   "contextWindow": 1048576,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "tool-use": "native"
+   },
+   "releasedAt": "2026-11-10",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "native": "medium",
+    "default": "medium",
+    "note": "Google documents thinking levels low, medium and high only (default medium); there is no minimal or off level."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gemini-4-hydrogen-xhigh",
+   "name": "Gemini 4 Hydrogen",
+   "upstreams": [
+    "antigravity"
+   ],
+   "upstream": {
+    "kind": "antigravity",
+    "label": "Antigravity"
+   },
+   "canonicalRef": "google/gemini-4-hydrogen",
+   "contextWindow": 1048576,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "tool-use": "native"
+   },
+   "releasedAt": "2026-11-12",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "native": "high",
+    "default": "high",
+    "note": "Google documents thinking levels low, medium, high (default) and xhigh; xhigh is not offered here yet. There is no minimal or off level."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gemini-4-neon-xhigh",
+   "name": "Gemini 4 Neon",
+   "upstreams": [
+    "antigravity"
+   ],
+   "upstream": {
+    "kind": "antigravity",
+    "label": "Antigravity"
+   },
+   "canonicalRef": "google/gemini-4-neon",
+   "contextWindow": 1048576,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "tool-use": "native"
+   },
+   "releasedAt": "2026-11-18",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "native": "high",
+    "default": "high",
+    "note": "Google documents thinking levels low, medium, high (default) and xhigh; xhigh is not offered here yet. There is no minimal or off level."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-image-2",
+   "name": "GPT Image 2",
+   "upstreams": [
+    "openai"
+   ],
+   "canonicalRef": "openai/gpt-image-2",
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "capabilities": {
+    "agentic": "limited",
+    "vision": "unsupported",
+    "image": "native",
+    "chat": "unsupported",
+    "tool-use": "unsupported"
+   },
+   "releasedAt": "2026-04-21",
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": false
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-5.6-luna",
+   "name": "gpt-5.6-luna",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-5.6-sol",
+   "name": "gpt-5.6-sol",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-5.6-terra",
+   "name": "gpt-5.6-terra",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-6-luna",
+   "name": "GPT-6 Luna",
+   "upstreams": [
+    "openai"
+   ],
+   "canonicalRef": "openai/gpt-6-luna",
+   "contextWindow": 1050000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native",
+    "judgement": "limited"
+   },
+   "releasedAt": "2026-09-22",
+   "effort": {
+    "levels": [
+     "off",
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "native": "medium",
+    "default": "high",
+    "toggles": {
+     "verbosity": true,
+     "fast": true
+    }
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-6-sol",
+   "name": "GPT-6 Sol",
+   "upstreams": [
+    "openai"
+   ],
+   "canonicalRef": "openai/gpt-6-sol",
+   "contextWindow": 1050000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native"
+   },
+   "releasedAt": "2026-09-22",
+   "effort": {
+    "levels": [
+     "off",
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "native": "medium",
+    "default": "high",
+    "toggles": {
+     "verbosity": true,
+     "fast": true
+    }
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-6-astra",
+   "name": "gpt-6-astra",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-6-chat-thinking",
+   "name": "gpt-6-chat-thinking",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-6.1-terra",
+   "name": "GPT-6.1 Terra",
+   "upstreams": [
+    "openai"
+   ],
+   "canonicalRef": "openai/gpt-6.1-terra",
+   "contextWindow": 1050000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native"
+   },
+   "releasedAt": "2026-10-26",
+   "effort": {
+    "levels": [
+     "off",
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "native": "medium",
+    "default": "high",
+    "toggles": {
+     "verbosity": true,
+     "fast": true
+    }
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-6.1-sol",
+   "name": "gpt-6.1-sol",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-6.2-astra",
+   "name": "GPT-6.2 Astra",
+   "upstreams": [
+    "openai"
+   ],
+   "canonicalRef": "openai/gpt-6.2-astra",
+   "contextWindow": 1050000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native"
+   },
+   "releasedAt": "2026-11-17",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "native": "medium",
+    "default": "high",
+    "toggles": {
+     "fast": true
+    }
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-6.2-sol",
+   "name": "GPT-6.2 Sol",
+   "upstreams": [
+    "openai"
+   ],
+   "canonicalRef": "openai/gpt-6.2-sol",
+   "contextWindow": 1050000,
+   "maxTokens": 128000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "coding": "native"
+   },
+   "releasedAt": "2026-11-17",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "native": "medium",
+    "default": "high",
+    "toggles": {
+     "verbosity": true,
+     "fast": true
+    }
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-image-1.5",
+   "name": "gpt-image-1.5",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-image-2.5",
+   "name": "gpt-image-2.5",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-image-2.5-flare",
+   "name": "gpt-image-2.5-flare",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-image-2.5-sunburst",
+   "name": "gpt-image-2.5-sunburst",
+   "upstreams": [
+    "openai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "gpt-oss-120b-medium",
+   "name": "gpt-oss-120b-medium",
+   "upstreams": [
+    "antigravity"
+   ],
+   "upstream": {
+    "kind": "antigravity",
+    "label": "Antigravity"
+   },
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-4.20-0309-non-reasoning",
+   "name": "Grok 4.20 Non-Reasoning",
+   "upstreams": [
+    "xai"
+   ],
+   "canonicalRef": "xai/grok-4.20-0309-non-reasoning",
+   "contextWindow": 1000000,
+   "maxTokens": 64000,
+   "reasoning": false,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "limited",
+    "tool-use": "native",
+    "reasoning": "limited",
+    "chat": "native"
+   },
+   "releasedAt": "2026-04-07",
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-4.20-0309-reasoning",
+   "name": "Grok 4.20 Reasoning",
+   "upstreams": [
+    "xai"
+   ],
+   "canonicalRef": "xai/grok-4.20-0309-reasoning",
+   "contextWindow": 1000000,
+   "maxTokens": 64000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "tool-use": "native"
+   },
+   "releasedAt": "2026-04-07",
+   "effort": {
+    "levels": [
+     "adaptive"
+    ],
+    "native": "adaptive",
+    "default": "adaptive",
+    "adaptive": true,
+    "note": "Reasoning variant; use the separate non-reasoning model to disable thinking."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-4.7",
+   "name": "Grok 4.7",
+   "upstreams": [
+    "xai"
+   ],
+   "canonicalRef": "xai/grok-4.7",
+   "contextWindow": 500000,
+   "maxTokens": 64000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "native",
+    "tool-use": "native",
+    "coding": "native"
+   },
+   "releasedAt": "2026-09-21",
+   "effort": {
+    "levels": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "native": "high",
+    "default": "high"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-build-0.1",
+   "name": "Grok Build 0.1",
+   "upstreams": [
+    "xai"
+   ],
+   "canonicalRef": "xai/grok-build-0.1",
+   "contextWindow": 256000,
+   "maxTokens": 64000,
+   "reasoning": true,
+   "input": [
+    "text",
+    "image"
+   ],
+   "capabilities": {
+    "agentic": "limited",
+    "tool-use": "limited",
+    "coding": "native"
+   },
+   "releasedAt": "2026-05-29",
+   "effort": {
+    "levels": [
+     "adaptive"
+    ],
+    "native": "adaptive",
+    "default": "adaptive",
+    "adaptive": true,
+    "note": "Always-on reasoning — not adjustable."
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-imagine-image",
+   "name": "Grok Imagine Image",
+   "upstreams": [
+    "xai"
+   ],
+   "canonicalRef": "xai/grok-imagine-image",
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "capabilities": {
+    "agentic": "limited",
+    "vision": "unsupported",
+    "image": "native",
+    "chat": "unsupported",
+    "tool-use": "unsupported"
+   },
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": false
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-imagine-image-2.0",
+   "name": "Grok Imagine Image 2.0",
+   "upstreams": [
+    "xai"
+   ],
+   "canonicalRef": "xai/grok-imagine-image-2.0",
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "capabilities": {
+    "agentic": "limited",
+    "vision": "unsupported",
+    "image": "native",
+    "chat": "unsupported",
+    "tool-use": "unsupported"
+   },
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": false
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-3-mini",
+   "name": "grok-3-mini",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-3-mini-fast",
+   "name": "grok-3-mini-fast",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-4.20-multi-agent-0309",
+   "name": "grok-4.20-multi-agent-0309",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-4.3",
+   "name": "grok-4.3",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-4.5",
+   "name": "grok-4.5",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-4.6",
+   "name": "grok-4.6",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-4.7-build-fast",
+   "name": "grok-4.7-build-fast",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-composer-2.5-fast",
+   "name": "grok-composer-2.5-fast",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-imagine-image-quality",
+   "name": "grok-imagine-image-quality",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-imagine-video",
+   "name": "grok-imagine-video",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-imagine-video-1.5",
+   "name": "grok-imagine-video-1.5",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-imagine-video-1.5-lite",
+   "name": "grok-imagine-video-1.5-lite",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-imagine-video-1.5-preview",
+   "name": "grok-imagine-video-1.5-preview",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-tts",
+   "name": "grok-tts",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  },
+  {
+   "provider": "cliproxy",
+   "id": "grok-voice-tts-1.0",
+   "name": "grok-voice-tts-1.0",
+   "upstreams": [
+    "xai"
+   ],
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "effort": {
+    "levels": [
+     "off"
+    ],
+    "native": "off",
+    "default": "off"
+   },
+   "chatCapable": true
+  }
+ ],
+ "routers": [
+  {
+   "provider": "cliproxy",
+   "upstreams": [
+    {
+     "id": "anthropic",
+     "company": "anthropic",
+     "kind": "unknown",
+     "label": "Anthropic",
+     "accounts": [],
+     "models": [
+      "claude-3-5-haiku-20241022",
+      "claude-3-7-sonnet-20250219",
+      "claude-fable-5",
+      "claude-fable-5-1",
+      "claude-fable-5-2",
+      "claude-haiku-4-5-20251001",
+      "claude-haiku-5-5",
+      "claude-opus-4-1-20250805",
+      "claude-opus-4-20250514",
+      "claude-opus-4-5-20251101",
+      "claude-opus-4-6",
+      "claude-opus-4-7",
+      "claude-opus-4-8",
+      "claude-opus-5",
+      "claude-opus-5-5",
+      "claude-sonnet-4-20250514",
+      "claude-sonnet-4-5-20250929",
+      "claude-sonnet-4-6",
+      "claude-sonnet-5",
+      "claude-sonnet-5-5"
+     ],
+     "source": "model-list"
+    },
+    {
+     "id": "antigravity",
+     "company": "google",
+     "kind": "subscription",
+     "label": "Antigravity",
+     "accounts": [],
+     "models": [
+      "claude-opus-5-5-high",
+      "claude-sonnet-5-5-high",
+      "gemini-3.8-flash-high",
+      "gemini-3.8-flash-tiered",
+      "gemini-4-argon-high",
+      "gemini-4-carbon-high",
+      "gemini-4-hydrogen-xhigh",
+      "gemini-4-neon-xhigh",
+      "gpt-oss-120b-medium"
+     ],
+     "source": "model-list"
+    },
+    {
+     "id": "openai",
+     "company": "openai",
+     "kind": "unknown",
+     "label": "OpenAI",
+     "accounts": [],
+     "models": [
+      "codex-auto-review",
+      "gpt-5.6-luna",
+      "gpt-5.6-sol",
+      "gpt-5.6-terra",
+      "gpt-6-astra",
+      "gpt-6-chat-thinking",
+      "gpt-6-luna",
+      "gpt-6-sol",
+      "gpt-6.1-sol",
+      "gpt-6.1-terra",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
+      "gpt-image-1.5",
+      "gpt-image-2",
+      "gpt-image-2.5",
+      "gpt-image-2.5-flare",
+      "gpt-image-2.5-sunburst"
+     ],
+     "source": "model-list"
+    },
+    {
+     "id": "google",
+     "company": "google",
+     "kind": "unknown",
+     "label": "Google",
+     "accounts": [],
+     "models": [
+      "gemini-3-flash",
+      "gemini-3.1-flash-image",
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash-lite"
+     ],
+     "source": "model-list"
+    },
+    {
+     "id": "xai",
+     "company": "xai",
+     "kind": "unknown",
+     "label": "xAI",
+     "accounts": [],
+     "models": [
+      "grok-3-mini",
+      "grok-3-mini-fast",
+      "grok-4.20-0309-non-reasoning",
+      "grok-4.20-0309-reasoning",
+      "grok-4.20-multi-agent-0309",
+      "grok-4.3",
+      "grok-4.5",
+      "grok-4.6",
+      "grok-4.7",
+      "grok-4.7-build-fast",
+      "grok-build-0.1",
+      "grok-composer-2.5-fast",
+      "grok-imagine-image",
+      "grok-imagine-image-2.0",
+      "grok-imagine-image-quality",
+      "grok-imagine-video",
+      "grok-imagine-video-1.5",
+      "grok-imagine-video-1.5-lite",
+      "grok-imagine-video-1.5-preview",
+      "grok-tts",
+      "grok-voice-tts-1.0"
+     ],
+     "source": "model-list"
+    }
+   ]
+  }
+ ]
+}

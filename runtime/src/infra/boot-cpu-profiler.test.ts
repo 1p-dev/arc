@@ -177,6 +177,13 @@ describe("naming a frame", () => {
       "nm:ajv/dist/compile/codegen/index.js",
     );
     expect(shortenScriptUrl("file:///home/x/runtime/src/skills/sync.ts")).toBe("src/skills/sync.ts");
+    // Our own package installed from npm reads as our dist, hash stripped; any other package stays nm:.
+    expect(shortenScriptUrl("file:///home/op/.npm-global/lib/node_modules/player-one/dist/store-BVsQ3faE.js")).toBe(
+      "dist/store.js",
+    );
+    expect(shortenScriptUrl("file:///srv/node_modules/player-one-helper/dist/index.js")).toBe(
+      "nm:player-one-helper/dist/index.js",
+    );
     expect(shortenScriptUrl("node:fs")).toBe("node:fs");
   });
 

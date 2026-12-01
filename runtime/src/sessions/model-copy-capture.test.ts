@@ -18,6 +18,8 @@ import os from "node:os";
 import path from "node:path";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { createSensitiveToolResultDetails } from "../agents/sensitive-tool-result.js";
+import { buildRedactedRunNoticeMetadata, RUN_NOTICE_URL_REDACTED } from "../run-notice/redact.js";
 import {
   buildModelCopyCaptureRecord,
   createModelCopyCapture,
@@ -204,6 +206,40 @@ describe("model-copy capture: redaction", () => {
     ]);
     expect(entry.entry).toBe("mode-change");
     expect(custom.customType).toBe("player-one.reply_time_context");
+  });
+
+  it("redacts creating-turn run_notice tool results in diagnostic model-copy captures", () => {
+    const syntheticToken = "rn_ModelCopySynth012345678"; // secret-scan-ok: synthetic fixture
+    const syntheticUrl = `https://arc.example.com/webhooks/${syntheticToken}`;
+    const expiresAt = "2026-11-30T14:00:00.000Z";
+    const redactedMeta = buildRedactedRunNoticeMetadata({ id: "whk_mc", expiresAt });
+    const record = buildModelCopyCaptureRecord({
+      messages: [
+        {
+          role: "toolResult",
+          toolCallId: "call-rn",
+          toolName: "run_notice",
+          content: [{ type: "text", text: JSON.stringify({ status: "ok", url: syntheticUrl, expiresAt }) }],
+          details: createSensitiveToolResultDetails(
+            { status: "ok", url: syntheticUrl, expiresAt },
+            { text: JSON.stringify(redactedMeta, null, 2), details: redactedMeta },
+          ),
+        },
+        {
+          role: "toolResult",
+          toolCallId: "call-wh",
+          toolName: "webhook_create",
+          content: [{ type: "text", text: "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa" }],
+        },
+      ],
+      runId: "run-notice-diag",
+      request: 1,
+    });
+    const serialized = JSON.stringify(record);
+    expect(serialized).not.toContain(syntheticToken);
+    expect(serialized).toContain(RUN_NOTICE_URL_REDACTED);
+    expect(serialized).toContain("whk_mc");
+    expect(serialized).toContain("https://tenant.example.test/webhooks/line_aaaaaaaaaaaa");
   });
 });
 

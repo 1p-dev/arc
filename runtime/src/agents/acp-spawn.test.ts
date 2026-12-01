@@ -454,17 +454,31 @@ describe("spawnAcpDirect", () => {
     expect(findAgentGatewayCall()?.params?.sessionKey).toBe(result.childSessionKey);
   });
 
-  it("runs on the model the caller names, else on the one the agent's row names", async () => {
+  it("runs on the model the caller names and pins it, else runs the agent's row default without pinning", async () => {
     await spawnAcpDirect(createSpawnRequest({ model: "openai-codex/gpt-5.5" }), createRequesterContext());
     expect(hoisted.initializeSessionMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ model: "openai-codex/gpt-5.5" }),
+      expect.objectContaining({
+        model: "openai-codex/gpt-5.5",
+        pinModel: true,
+        modelInitiatedBy: "agent",
+      }),
     );
 
     await setAgentHarness({ ...defaultAgentHarnessRow("codex", "codex"), model: "openai-codex/gpt-5.4" });
     await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
-    expect(hoisted.initializeSessionMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ model: "openai-codex/gpt-5.4" }),
-    );
+    const defaultCall = hoisted.initializeSessionMock.mock.calls.at(-1)?.[0] as AcpInitializeSessionInput | undefined;
+    expect(defaultCall).toMatchObject({ model: "openai-codex/gpt-5.4" });
+    expect(defaultCall?.pinModel).toBeUndefined();
+    expect(defaultCall?.modelInitiatedBy).toBeUndefined();
+
+    await setAgentHarness({ ...defaultAgentHarnessRow("codex", "codex"), model: null });
+    await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
+    const unmodelledCall = hoisted.initializeSessionMock.mock.calls.at(-1)?.[0] as
+      | AcpInitializeSessionInput
+      | undefined;
+    expect(unmodelledCall?.model).toBeUndefined();
+    expect(unmodelledCall?.pinModel).toBeUndefined();
+    expect(unmodelledCall?.modelInitiatedBy).toBeUndefined();
   });
 
   it("refuses a harness the policy does not allow, before any session state exists", async () => {

@@ -188,7 +188,7 @@ describe("a harness session's credential on /mcp", () => {
     expect(Object.keys(searchProperties)).toEqual(
       expect.arrayContaining(["brief", "query", "keywords", "sources", "raw", "source", "path", "lines"]),
     );
-    expect(searchProperties.action?.enum).toEqual(["read"]);
+    expect(searchProperties.action?.enum).toEqual(["read", "named_sources"]);
     for (const leftOut of ["attach", "sourceIds", "publicChats"]) {
       expect(Object.keys(searchProperties)).not.toContain(leftOut);
     }

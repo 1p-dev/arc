@@ -161,7 +161,7 @@ describe("the chip a workspace link becomes", () => {
   it("links to the Files page where nothing can open it beside the chat", () => {
     render(
       <MemoryRouter>
-        <MarkdownText text={`${playground} The pictures are in [Received](workspace://${WS}/inbox/3fa9c2d1).`} />
+        <MarkdownText text={`${playground} The pictures are in [Received](workspace://${WS}/inbox/3fa9c2d1/).`} />
       </MemoryRouter>,
     );
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -170,5 +170,14 @@ describe("the chip a workspace link becomes", () => {
       `/workspaces/${WS}?file=demos%2Fcolour-playground.html`,
     );
     expect(screen.getByRole("link", { name: "Open Received" })).toHaveAttribute("href", `/workspaces/${WS}?path=inbox%2F3fa9c2d1`);
+  });
+
+  it("routes a slash-less path to ?file= so the Files page resolves files and older folder links", () => {
+    render(
+      <MemoryRouter>
+        <MarkdownText text={`Older folder link: [Received](workspace://${WS}/inbox/3fa9c2d1).`} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Open Received" })).toHaveAttribute("href", `/workspaces/${WS}?file=inbox%2F3fa9c2d1`);
   });
 });

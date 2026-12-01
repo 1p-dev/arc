@@ -96,6 +96,54 @@ function resolveConfiguredStatusModelRef(params: { cfg: PlayerOneConfig }):
   return undefined;
 }
 
+/**
+ * The summary's default model: the configured one, else the router's default.
+ * `routedDefault` is the summary's own memoised router read
+ * (createStatusModelResolver), so the router runs once per summary.
+ */
+function resolveStatusDefaultModelRef(
+  cfg: PlayerOneConfig,
+  routedDefault: () => { provider: string; model: string } | undefined,
+): { provider: string; model: string } | undefined {
+  return resolveConfiguredStatusModelRef({ cfg }) ?? routedDefault();
+}
+
+/** Every agent's session store path, deduplicated, in roster order. */
+function listStatusStorePaths(cfg: PlayerOneConfig, agents: ReadonlyArray<{ id: string }>): string[] {
+  return Array.from(new Set(agents.map((agent) => resolveStorePath(cfg.session?.store, { agentId: agent.id }))));
+}
+
+function sumSessionCounts(paths: Iterable<string>, count: (storePath: string) => number): number {
+  let total = 0;
+  for (const storePath of paths) {
+    total += count(storePath);
+  }
+  return total;
+}
+
+/**
+ * The status summary's session count and default model, and nothing else.
+ * `sessions.count` and `sessions.defaults.model` of getStatusSummary are
+ * computed by the same helpers, so the two cannot disagree; this read skips
+ * the channel summary, the heartbeats and the per-session rows (each row
+ * resolves a model), which `instance.overview` never shows.
+ */
+export async function getStatusSessionTotals(options: { config?: PlayerOneConfig } = {}): Promise<{
+  count: number;
+  defaultModel: string | null;
+}> {
+  const { createStatusModelResolver } = await loadStatusSummaryRuntimeModule();
+  const cfg = options.config ?? (await loadConfigIoModule()).loadConfig();
+  const models = createStatusModelResolver(cfg);
+  const defaultModel = resolveStatusDefaultModelRef(cfg, models.routedDefault)?.model ?? null;
+  const paths = listStatusStorePaths(cfg, listGatewayAgentsBasic(cfg).agents);
+  const count = sumSessionCounts(
+    paths,
+    (storePath) => readSessionStoreOverviewReadOnly(storePath, { recentLimit: 0 }).count,
+  );
+  return { count, defaultModel };
+}
+
 const buildFlags = (entry?: SessionEntry): string[] => {
   if (!entry) {
     return [];
@@ -161,7 +209,7 @@ export async function getStatusSummary(
   } = {},
 ): Promise<StatusSummary> {
   const { includeSensitive = true } = options;
-  const { classifySessionKey, resolveContextTokensForModel, resolveRoutedDefaultModelRef, resolveSessionModelRef } =
+  const { classifySessionKey, createStatusModelResolver, resolveContextTokensForModel } =
     await loadStatusSummaryRuntimeModule();
   const cfg = options.config ?? (await loadConfigIoModule()).loadConfig();
   const needsChannelPlugins = hasPotentialConfiguredChannels(cfg);
@@ -192,7 +240,10 @@ export async function getStatusSummary(
 
   // The configured model, else the router's default; none with no provider
   // connected.
-  const resolved = resolveConfiguredStatusModelRef({ cfg }) ?? resolveRoutedDefaultModelRef(cfg);
+  // One resolver for the whole summary: the router and the catalogue are read
+  // once, not once per session row (see createStatusModelResolver).
+  const models = createStatusModelResolver(cfg);
+  const resolved = resolveStatusDefaultModelRef(cfg, models.routedDefault);
   const configModel = resolved?.model;
   const configContextTokens =
     resolveContextTokensForModel({
@@ -223,7 +274,7 @@ export async function getStatusSummary(
       .map(([key, entry]) => {
         const updatedAt = entry?.updatedAt ?? null;
         const age = updatedAt ? now - updatedAt : null;
-        const resolvedModel = resolveSessionModelRef(cfg, entry, opts.agentIdOverride);
+        const resolvedModel = models.resolveSessionModelRef(entry, opts.agentIdOverride);
         const model = resolvedModel.model ?? configModel;
         const contextTokens =
           resolveContextTokensForModel({
@@ -273,10 +324,9 @@ export async function getStatusSummary(
       })
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 
-  const paths = new Set<string>();
+  const paths = listStatusStorePaths(cfg, agentList.agents);
   const byAgent = agentList.agents.map((agent) => {
     const storePath = resolveStorePath(cfg.session?.store, { agentId: agent.id });
-    paths.add(storePath);
     const overview = loadOverview(storePath);
     const recentSessions = buildSessionRows(overview.recent, { agentIdOverride: agent.id }).slice(0, 10);
     return {
@@ -287,11 +337,11 @@ export async function getStatusSummary(
     };
   });
 
-  const allRecentSessions = Array.from(paths)
+  const allRecentSessions = paths
     .flatMap((storePath) => buildSessionRows(loadOverview(storePath).recent))
     .toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   const recent = allRecentSessions.slice(0, 10);
-  const totalSessions = Array.from(paths).reduce((sum, storePath) => sum + loadOverview(storePath).count, 0);
+  const totalSessions = sumSessionCounts(paths, (storePath) => loadOverview(storePath).count);
 
   const summary: StatusSummary = {
     runtimeVersion: resolveRuntimeServiceVersion(process.env),
@@ -310,7 +360,7 @@ export async function getStatusSummary(
     channelSummary,
     queuedSystemEvents,
     sessions: {
-      paths: Array.from(paths),
+      paths,
       count: totalSessions,
       defaults: {
         model: configModel ?? null,

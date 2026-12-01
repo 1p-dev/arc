@@ -67,7 +67,7 @@ describe("no model request authenticates with the platform's Google key", () => 
     platformKeyOnly();
     // The live harness's own key reader (no product path rotates environment keys any more).
     expect(collectProviderApiKeys("google")).toEqual([]);
-    // The platform's Groq key, Player One Provider's, is refused the same way.
+    // The platform's Groq key, Player One Voice's, is refused the same way.
     vi.stubEnv("GROQ_API_KEY", PLATFORM_KEY);
     expect(collectProviderApiKeys("groq")).toEqual([]);
   });

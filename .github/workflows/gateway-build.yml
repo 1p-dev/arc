@@ -30,6 +30,9 @@ jobs:
   # A tag whose commit is not on main fails here, before anything is built.
   release_on_main:
     uses: ./.github/workflows/release-on-main.yml
+    # A hosted dispatch checks on hosted too, so it never waits on the box.
+    with:
+      runner: ${{ inputs.runner || 'runner-host' }}
 
   # Publishes vault-bin (and moves its latest from main), so only for a build
   # that publishes: a dispatch with no tag skips it and builds against the
@@ -57,7 +60,7 @@ jobs:
     # build ran the then 5 GB guest out of memory, 28 Nov 2026; the box's docker
     # guest is sized in box.conf since). Tag pushes stay on the box.
     # On our build box: if this workflow ever gains a pull_request trigger, this job needs the own-branch guard (if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository).
-    runs-on: ${{ github.event.inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
     permissions:
       contents: read
       packages: write

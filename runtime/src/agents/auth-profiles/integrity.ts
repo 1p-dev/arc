@@ -141,6 +141,20 @@ export function reconcileAuthProfileStoreReferences(store: AuthProfileStore): bo
     }
   }
 
+  // And owner-set router/custom billing: a removed profile leaves no stale billing override behind.
+  if (store.ownerBilling) {
+    for (const profileId of Object.keys(store.ownerBilling)) {
+      if (!(profileId in store.profiles)) {
+        delete store.ownerBilling[profileId];
+        changed = true;
+      }
+    }
+    if (Object.keys(store.ownerBilling).length === 0) {
+      store.ownerBilling = undefined;
+      changed = true;
+    }
+  }
+
   const storeWithAccounts = store as StoreWithAccounts;
   const accounts = storeWithAccounts.accounts;
   if (accounts && typeof accounts === "object" && !Array.isArray(accounts)) {

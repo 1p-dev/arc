@@ -17,10 +17,11 @@ import { mcpErrorOf, sessionSearchShape } from "./search-shape.js";
  * operator key's `memory_search`/`memory_read`, which search every space on
  * the instance. No Fold token reaches the harness.
  *
- * WHAT IT LEAVES OUT. Only searching and `action: "read"`, which opens a
- * via-read row's file through the agent tool's own `handleFoldRead` and its
- * containment. The management actions change the project's search defaults
- * and are refused, as is `publicChats`. Results are pointers only
+ * WHAT IT LEAVES OUT. Only searching, `action: "read"`, which opens a via-read
+ * row's file through the agent tool's own `handleFoldRead` and its containment,
+ * and `action: "named_sources"`, which lists the named-only sources this chat
+ * can already search. The management actions change the project's search
+ * defaults and are refused, as is `publicChats`. Results are pointers only
  * (`attach: []`, forced). `raw: true` stays.
  */
 
@@ -30,7 +31,7 @@ const STANDING_REFUSAL =
 const DESCRIPTION =
   "Finds what Arc knows about the work in front of you: memory, past chats and jobs, files, and the code indexes this agent can search. Call it before each new step or file, and again when the task changes. " +
   "Write the brief as you would ask a colleague: what you are doing, what you need, exact names or error text; `query` and `keywords` decide what can be found. " +
-  '`sources` narrows to a code index such as ["fold:1p"] or a memory space by its ref. Results are pointers; `action: "read"` with `source` (a row\'s ref), `path` and `lines` opens a hit. `raw: true` is for an exact lookup.';
+  '`sources` narrows to a code index such as ["fold:1p"] or a memory space by its ref. Results are pointers; `action: "read"` with `source` (a row\'s ref), `path` and `lines` opens a hit, and `action: "named_sources"` lists named-only sources this chat can search. `raw: true` is for an exact lookup.';
 
 export const SESSION_CONTEXT_SEARCH_TOOL: McpSessionToolDefinition = {
   name: "context_search",

@@ -1,5 +1,9 @@
 import { oauthVaultSourceId } from "./oauth-credentials.js";
 import {
+  type KeyLinkConfirmFacts,
+  linkConfirmed,
+  otherProviderKeyLink,
+  ownImportKeyLink,
   type ProviderCredentialDestination,
   providerCredentialDestinationProblem,
 } from "./provider-credential-destination.js";
@@ -19,6 +23,25 @@ export class ProviderVaultCredentialInputError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "ProviderVaultCredentialInputError";
+  }
+}
+
+/**
+ * The link goes ahead only after a confirm, and none was given for it: `facts` is what the confirm names (the item, the
+ * provider it was stored for or the agent that put it there, and the host it would go to). An agent's `providers`
+ * tool turns it into the confirm step; the gateway sends `facts` back as the error's details.
+ */
+export class ProviderKeyLinkConfirmNeededError extends ProviderVaultCredentialInputError {
+  readonly facts: KeyLinkConfirmFacts;
+
+  constructor(facts: KeyLinkConfirmFacts) {
+    super(
+      facts.reason === "other-provider"
+        ? `credentialRef "${facts.itemTitle}" was stored for ${facts.originalProvider}; connecting it as ${facts.provider} sends it to ${facts.endpoint}, where ${facts.originalProvider} already sends it. It links after a confirm (the providers tool's connect asks for one)`
+        : `credentialRef "${facts.itemTitle}" is a key ${facts.createdBy} put in the Vault itself; connecting it as ${facts.provider} sends it to ${facts.endpoint}. It links after a confirm (the providers tool's connect asks for one)`,
+    );
+    this.name = "ProviderKeyLinkConfirmNeededError";
+    this.facts = facts;
   }
 }
 
@@ -122,12 +145,23 @@ async function inspectProviderVaultCredential(input: {
   if (expectedProjectId && item.projectId && item.projectId !== expectedProjectId) {
     throw new ProviderVaultCredentialInputError("credentialRef belongs to a different project");
   }
-  const provenanceProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
-  if (provenanceProvider && provenanceProvider !== input.provider) {
-    throw new ProviderVaultCredentialInputError("credentialRef provenance belongs to a different provider");
-  }
   if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
     throw new ProviderVaultCredentialInputError("credentialRef must reference an API key or captured secret item");
+  }
+  const provenanceProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
+  if (provenanceProvider && provenanceProvider !== input.provider) {
+    // Stored for another provider: only to a host that provider already sends it to, after a confirm.
+    const crossing = otherProviderKeyLink({
+      provider: input.provider,
+      originalProvider: provenanceProvider,
+      item,
+      destination: input.destination,
+    });
+    if ("problem" in crossing) {
+      throw new ProviderVaultCredentialInputError(crossing.problem);
+    }
+    requireConfirmedLink(crossing.facts, input.destination);
+    return { ref, item };
   }
   const destinationProblem = providerCredentialDestinationProblem({
     provider: input.provider,
@@ -136,9 +170,20 @@ async function inspectProviderVaultCredential(input: {
     now: input.now,
   });
   if (destinationProblem) {
-    throw new ProviderVaultCredentialInputError(destinationProblem);
+    // The asking agent's own key to a custom endpoint goes after a confirm; anything else stays refused.
+    const own = ownImportKeyLink({ provider: input.provider, item, destination: input.destination });
+    if (!own) {
+      throw new ProviderVaultCredentialInputError(destinationProblem);
+    }
+    requireConfirmedLink(own.facts, input.destination);
   }
   return { ref, item };
+}
+
+function requireConfirmedLink(facts: KeyLinkConfirmFacts, destination: ProviderCredentialDestination): void {
+  if (!linkConfirmed(facts, destination)) {
+    throw new ProviderKeyLinkConfirmNeededError(facts);
+  }
 }
 
 function providerCredentialMetadata(input: {
@@ -176,7 +221,9 @@ function providerCredentialMetadata(input: {
       sourceType: previous?.provenance?.sourceType ?? PROVIDER_CONNECT_SOURCE,
       sourceId: previous?.provenance?.sourceId ?? sourceId,
       sourceName: previous?.provenance?.sourceName ?? `${provider}:${label}`,
-      provider,
+      // A key stored for another provider keeps naming it after a confirmed link to this one: that is what it was
+      // entered for, and where the link rule looks for the host it already goes to.
+      provider: previous?.provenance?.provider?.trim() ? previous.provenance.provider : provider,
       accountHint: previous?.provenance?.accountHint ?? label,
       consumers: unique([...(previous?.provenance?.consumers ?? []), integration]),
       importedAt: previous?.provenance?.importedAt ?? Date.now(),
@@ -333,6 +380,38 @@ export async function withProviderVaultCredential<T>(
   );
   try {
     return await use(material.toString("utf8"), linked);
+  } finally {
+    material.fill(0);
+  }
+}
+
+/**
+ * Inspect a Vault reference with the same provenance and destination guards as
+ * `linkProviderVaultCredential` and pass its material to `use` without mutating
+ * item metadata or adding grants. Used by read-only discovery probes so
+ * `providers.discover` enforces the exact same guards as `providers.connect`
+ * while staying side-effect-free.
+ */
+export async function withValidatedProviderVaultCredential<T>(
+  input: Omit<ProviderVaultCredentialInput, "label" | "credentialType">,
+  use: (credential: string, inspected: { ref: VaultRef; item: VaultStoredItem }) => Promise<T>,
+  dependencies: ProviderVaultCredentialDependencies = {},
+): Promise<T> {
+  const provider = normalizeProvider(input.provider);
+  const context = dependencies.context ?? operatorContext(input.projectId);
+  const service = dependencies.service ?? (await getVaultService());
+  const inspected = await inspectProviderVaultCredential({
+    provider,
+    ref: input.ref,
+    projectId: input.projectId,
+    destination: input.destination,
+    service,
+    context,
+    now: dependencies.now?.() ?? Date.now(),
+  });
+  const material = await service.readManagedMaterialForValidation(context, inspected.item.id);
+  try {
+    return await use(material.toString("utf8"), inspected);
   } finally {
     material.fill(0);
   }

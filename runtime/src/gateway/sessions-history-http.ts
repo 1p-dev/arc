@@ -6,6 +6,7 @@ import { isInternalPassthroughSessionKey } from "../agents/policy/system-agents.
 import { loadConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { toAgentStoreSessionKey } from "../routing/session-key.js";
+import { redactRunNoticeMessage, redactRunNoticeUrlInText } from "../run-notice/redact.js";
 import { messageSpeakerKind } from "../sessions/message-speaker.js";
 import { isRecordedPublicChat } from "../sessions/public-chat.js";
 import { isSystemEntryKeptInMemory } from "../sessions/system-entry-reader.js";
@@ -561,9 +562,13 @@ export async function handleSessionHistoryHttpRequest(
     return true;
   }
   if (route.kind === "reports") {
+    const reports = listSessionCompactionReports(target.canonicalKey).map((report) => {
+      const redacted = redactRunNoticeUrlInText(report.report);
+      return redacted === report.report ? report : { ...report, report: redacted };
+    });
     sendJson(res, 200, {
       sessionKey: target.canonicalKey,
-      reports: listSessionCompactionReports(target.canonicalKey),
+      reports,
       eventuallyConsistent: true,
     });
     return true;
@@ -636,10 +641,12 @@ export async function handleSessionHistoryHttpRequest(
         typeof update.messageSeq === "number" && Number.isSafeInteger(update.messageSeq) && update.messageSeq > 0
           ? update.messageSeq
           : undefined;
-      const nextMessage = attachPlayerOneTranscriptMeta(stripEnvelopeFromMessage(update.message), {
-        ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
-        ...(messageSeq === undefined ? {} : { seq: messageSeq }),
-      });
+      const nextMessage = redactRunNoticeMessage(
+        attachPlayerOneTranscriptMeta(stripEnvelopeFromMessage(update.message), {
+          ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
+          ...(messageSeq === undefined ? {} : { seq: messageSeq }),
+        }),
+      );
       if (requestedLimit === undefined && cursor === undefined) {
         sseWrite(res, "message", {
           sessionKey: target.canonicalKey,

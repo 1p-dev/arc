@@ -277,6 +277,7 @@ describe("auth profile store reference integrity", () => {
     await expect(deleteAuthProfilesForProvider({ provider: "openai-codex", agentDir })).resolves.toEqual({
       status: "updated",
       removedProfiles: [],
+      derivedProfiles: [],
     });
     expect(readJson(authPath).externalCliRemoved).toBeUndefined();
 

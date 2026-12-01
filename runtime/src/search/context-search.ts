@@ -72,6 +72,7 @@ import {
   handleSync,
 } from "./context-search-sources.js";
 import { pointersOnly, readHydrateOptions } from "./hydrate/options.js";
+import { handleNamedSources } from "./sources/named-sources-list.js";
 import { foldSourceTag } from "./sources/refs.js";
 import { refsByFoldSlug } from "./sources/space-refs.js";
 import type { ContextSearchCallerPolicy } from "./sources/types.js";
@@ -257,9 +258,9 @@ export function createContextSearchTool(
         },
         action: {
           type: "string",
-          enum: ["sources", "sync", "set_defaults", "add_defaults", "remove_defaults", "read"],
+          enum: ["sources", "named_sources", "sync", "set_defaults", "add_defaults", "remove_defaults", "read"],
           description:
-            "Instead of searching: read opens a via read row's file; sources lists the project's custom Fold sources, sync re-discovers them, set_defaults, add_defaults and remove_defaults replace, add or remove them.",
+            "Instead of searching: read opens a via read row's file; named_sources lists named-only sources (optional query); sources lists the project's custom Fold sources, sync re-discovers them, set_defaults, add_defaults and remove_defaults replace, add or remove them.",
         },
         sourceIds: {
           type: "array",
@@ -286,6 +287,9 @@ export function createContextSearchTool(
         // below is for searches only.
         if (p.action === "sources") {
           return handleSources(agentId, projectId);
+        }
+        if (p.action === "named_sources") {
+          return handleNamedSources(agentId, projectId, typeof p.query === "string" ? p.query : undefined);
         }
         if (p.action === "sync") {
           return handleSync(agentId, projectId);

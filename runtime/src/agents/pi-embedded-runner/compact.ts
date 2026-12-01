@@ -55,6 +55,7 @@ import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
 import { type enqueueCommand, enqueueCommandInLane } from "../../process/command-queue.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../../routing/session-key.js";
+import { recordSessionCompactionPolicy } from "../../sessions/context-usage.js";
 import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
@@ -68,7 +69,8 @@ import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
 import { closeCompactionActivity } from "../compaction-activity.js";
-import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
+import { basePromptTokensOn, isMeasuredBasePrompt } from "../compaction-base-prompt.js";
+import { MINIMUM_COMPACTION_SAVINGS_TOKENS, resolveCompactionBoundaries } from "../compaction-boundaries.js";
 import { estimateCompactionImmutablePromptTokens, providerImmutablePrefixTokens } from "../compaction-boundaries.js";
 import { resolveCompactionPolicy, type CompactionMechanism } from "../compaction-policy.js";
 import { hasMeaningfulConversationContent, isRealConversationMessage } from "../compaction-real-conversation.js";
@@ -724,6 +726,61 @@ function resolveCompactionSystemPrompt(params: {
   return params.engramPromptBuild?.systemPrompt ?? params.buildOrdinary();
 }
 
+function resolveCompactionImmutablePromptTokens(params: {
+  measuredBranchImmutablePromptTokens?: number;
+  recordedBasePromptTokens?: number;
+  callerEstimatedImmutablePromptTokens?: number;
+  localEstimatedImmutablePromptTokens: number;
+}): { tokens: number; source: "provider_cache" | "recorded_base" | "caller_estimate" | "estimate" } {
+  const positiveInt = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) && value > 0
+      ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
+      : undefined;
+  const fromBranch = positiveInt(params.measuredBranchImmutablePromptTokens);
+  if (fromBranch !== undefined) {
+    return { tokens: fromBranch, source: "provider_cache" };
+  }
+  const fromRecordedBase = positiveInt(params.recordedBasePromptTokens);
+  if (fromRecordedBase !== undefined) {
+    return { tokens: fromRecordedBase, source: "recorded_base" }; // secret-scan-ok -- token count
+  }
+  const fromCaller = positiveInt(params.callerEstimatedImmutablePromptTokens);
+  if (fromCaller !== undefined) {
+    return { tokens: fromCaller, source: "caller_estimate" };
+  }
+  return {
+    tokens: Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(params.localEstimatedImmutablePromptTokens))), // secret-scan-ok -- token count
+    source: "estimate",
+  };
+}
+
+/**
+ * Compute whole-prompt tokens before compaction on the same basis as
+ * `tokensAfter` (`transcript + immutablePromptTokens`) so continuation guards
+ * never compare transcript-only `tokensBefore` against whole-prompt `tokensAfter`.
+ */
+export function resolveWholePromptTokensBefore(params: {
+  observedTokenCount?: number;
+  fullSessionTokensBefore: number;
+  immutablePromptTokens: number;
+  fallbackTokensBefore: number;
+}): number {
+  if (
+    typeof params.observedTokenCount === "number" &&
+    Number.isFinite(params.observedTokenCount) &&
+    params.observedTokenCount > 0
+  ) {
+    return Math.min(Number.MAX_SAFE_INTEGER, Math.floor(params.observedTokenCount));
+  }
+  if (Number.isFinite(params.fullSessionTokensBefore) && params.fullSessionTokensBefore > 0) {
+    return Math.min(
+      Number.MAX_SAFE_INTEGER,
+      Math.floor(params.fullSessionTokensBefore) + Math.max(0, Math.floor(params.immutablePromptTokens)),
+    );
+  }
+  return params.fallbackTokensBefore;
+}
+
 function estimateTokensAfterCompaction(params: {
   messagesAfter: AgentMessage[];
   immutablePromptTokens?: number;
@@ -1006,11 +1063,14 @@ export async function compactEmbeddedPiSessionDirect(
       provider,
       modelId,
       modelContextWindow: runtimeModel.contextWindow,
+      ...((runtimeModel as { contextWindowKnown?: boolean }).contextWindowKnown === false
+        ? { modelContextWindowKnown: false }
+        : {}),
       defaultTokens: DEFAULT_CONTEXT_TOKENS,
     });
     const effectiveModel = applyAccountPlanCost(
       applyLocalNoAuthHeaderOverride(
-        ctxInfo.tokens < (runtimeModel.contextWindow ?? Infinity)
+        ctxInfo.tokens !== runtimeModel.contextWindow
           ? { ...runtimeModel, contextWindow: ctxInfo.tokens }
           : runtimeModel,
         apiKeyInfo,
@@ -1557,17 +1617,29 @@ export async function compactEmbeddedPiSessionDirect(
             to: { provider, id: modelId },
             charsPerToken: resolveCompactionCharsPerToken,
           });
+        const recordedBasePromptTokens = /* secret-scan-ok -- token count */ isMeasuredBasePrompt(
+          headerSessionEntry?.measuredBasePrompt,
+        )
+          ? basePromptTokensOn(
+              headerSessionEntry.measuredBasePrompt,
+              { provider, id: modelId },
+              resolveCompactionCharsPerToken,
+            )
+          : undefined;
         const estimatedImmutablePromptTokens =
           /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
             systemPrompt: systemPromptOverride(),
             tools: session.agent.state.tools ?? [],
             charsPerToken: resolveCompactionCharsPerToken({ provider, id: modelId }),
           });
-        const immutablePromptSourceKind = measuredImmutablePromptTokens !== undefined ? "provider_cache" : "estimate";
-        const immutablePromptTokens = Math.min(
-          Number.MAX_SAFE_INTEGER,
-          measuredImmutablePromptTokens ?? estimatedImmutablePromptTokens,
-        );
+        const resolvedImmutablePrompt = resolveCompactionImmutablePromptTokens({
+          measuredBranchImmutablePromptTokens: measuredImmutablePromptTokens, // secret-scan-ok -- token count
+          recordedBasePromptTokens, // secret-scan-ok -- token count
+          callerEstimatedImmutablePromptTokens: params.triggerPolicy?.estimatedImmutablePromptTokens, // secret-scan-ok -- token count
+          localEstimatedImmutablePromptTokens: estimatedImmutablePromptTokens, // secret-scan-ok -- token count
+        });
+        const immutablePromptSourceKind = resolvedImmutablePrompt.source;
+        const immutablePromptTokens = resolvedImmutablePrompt.tokens; // secret-scan-ok -- token count
         // The public /compact path reaches this function with force=true. Apply
         // Player One's model-relative cut there as well, otherwise Pi falls back to
         // its fixed keepRecentTokens default and small-window manual compaction
@@ -1839,13 +1911,10 @@ export async function compactEmbeddedPiSessionDirect(
             operationId: compactionOperationId,
           });
         }
-        const completedStatusDetails: CompactionStatusDetails = {
-          ...(params.triggerPolicy ? { triggerPolicy: params.triggerPolicy } : {}),
-          ...(reductivenessMeasurement ? { reductiveness: reductivenessMeasurement.diagnostics } : {}),
-        };
         let tokensAfter: number | undefined;
         let messageCountAfter = 0;
         let compactedCount = 0;
+        const rawTranscriptTokensAfter = estimateTokenCountSafe(session.messages, estimateTokens);
         // Estimate tokens after compaction by summing token estimates for remaining messages.
         tokensAfter = estimateTokensAfterCompaction({
           messagesAfter: session.messages,
@@ -1858,6 +1927,60 @@ export async function compactEmbeddedPiSessionDirect(
           fullSessionTokensBefore,
           estimateTokensFn: estimateTokens,
         });
+        const wholePromptTokensBefore = resolveWholePromptTokensBefore({
+          observedTokenCount,
+          fullSessionTokensBefore,
+          immutablePromptTokens, // secret-scan-ok -- token count
+          fallbackTokensBefore: result.tokensBefore,
+        });
+        const compactionNonReductive = Boolean(
+          (reductivenessMeasurement &&
+            reductivenessMeasurement.replacementContextTokens >= reductivenessMeasurement.sourceContextTokens) ||
+          (rawTranscriptTokensAfter !== undefined &&
+            fullSessionTokensBefore > 0 &&
+            rawTranscriptTokensAfter >= fullSessionTokensBefore),
+        );
+        const completedStatusDetails: CompactionStatusDetails = {
+          ...(params.triggerPolicy ? { triggerPolicy: params.triggerPolicy } : {}),
+          ...(reductivenessMeasurement ? { reductiveness: reductivenessMeasurement.diagnostics } : {}),
+          ...(typeof tokensAfter === "number" && Number.isFinite(tokensAfter) ? { tokensAfter } : {}),
+        };
+        const compactionPolicySessionKey = params.sessionKey?.trim();
+        if (compactionPolicySessionKey && params.sessionId) {
+          const compactBoundaries = resolveCompactionBoundaries({
+            cfg: params.config,
+            provider,
+            model: modelId,
+            modelContextWindow: effectiveModel.contextWindow,
+            effectiveContextWindowTokens: ctxInfo.tokens, // secret-scan-ok -- token count
+            ...(ctxInfo.estimated ? { contextWindowEstimated: true } : {}),
+            compactionReserveTokens: settingsManager.getCompactionReserveTokens(), // secret-scan-ok -- token count
+            managedCompaction: usesStandaloneCompactor,
+            ...(usesStandaloneCompactor
+              ? {
+                  estimatedImmutablePromptTokens: immutablePromptTokens, // secret-scan-ok -- token count
+                  compactionKeepRecentTokens: settingsManager.getCompactionKeepRecentTokens(), // secret-scan-ok -- token count
+                }
+              : {}),
+            ...(params.triggerPolicy?.compactionTriggerTokens !== undefined
+              ? { compactionTriggerTokens: params.triggerPolicy.compactionTriggerTokens } // secret-scan-ok -- token count
+              : {}),
+            automaticCompactionEnabled: usesStandaloneCompactor
+              ? true
+              : (settingsManager.getCompactionEnabled?.() ?? true),
+          });
+          recordSessionCompactionPolicy({
+            sessionKey: compactionPolicySessionKey,
+            sessionId: params.sessionId,
+            provider,
+            model: modelId,
+            contextWindowTokens: compactBoundaries.contextWindowTokens, // secret-scan-ok -- token count
+            ...(compactBoundaries.contextWindowEstimated ? { contextWindowEstimated: true } : {}),
+            warningBoundaryTokens: compactBoundaries.warningBoundaryTokens, // secret-scan-ok -- token count
+            compactionTriggerTokens: compactBoundaries.compactionTriggerTokens, // secret-scan-ok -- token count
+            ...(compactBoundaries.suppression ? { suppression: compactBoundaries.suppression } : {}),
+          });
+        }
         await runPostCompactionSideEffects({
           config: params.config,
           sessionAgentId,
@@ -1887,7 +2010,9 @@ export async function compactEmbeddedPiSessionDirect(
           durableCompactionClosed = true;
           writeDurableCompactionStatus(
             "completed",
-            completedStatusDetails.triggerPolicy || completedStatusDetails.reductiveness
+            completedStatusDetails.triggerPolicy ||
+              completedStatusDetails.reductiveness ||
+              completedStatusDetails.tokensAfter !== undefined
               ? { details: completedStatusDetails }
               : undefined,
           );
@@ -1914,8 +2039,9 @@ export async function compactEmbeddedPiSessionDirect(
           result: {
             summary: result.summary,
             firstKeptEntryId: result.firstKeptEntryId,
-            tokensBefore: observedTokenCount ?? result.tokensBefore,
+            tokensBefore: wholePromptTokensBefore,
             tokensAfter,
+            ...(compactionNonReductive ? { nonReductive: true } : {}),
             details: result.details,
           },
         };
@@ -2203,6 +2329,7 @@ export async function compactEmbeddedPiSession(
                 firstKeptEntryId: result.result.firstKeptEntryId ?? "",
                 tokensBefore: result.result.tokensBefore,
                 tokensAfter: result.result.tokensAfter,
+                ...(result.result.nonReductive ? { nonReductive: true } : {}),
                 details: result.result.details,
               }
             : undefined,
@@ -2229,6 +2356,8 @@ export const __testing = {
   hasMeaningfulConversationContent,
   containsRealConversationMessages,
   estimateTokensAfterCompaction,
+  resolveCompactionImmutablePromptTokens,
+  resolveWholePromptTokensBefore,
   readPersistedCompactionProjection,
   measureCompactionReductiveness,
   resolveCompactionSystemPrompt,

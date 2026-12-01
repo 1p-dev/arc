@@ -1,5 +1,5 @@
 import { parseFiniteNumber as parseFiniteNumberish } from "./parse-finite-number.js";
-import { PROVIDER_LABELS } from "./provider-usage.shared.js";
+import { resolveUsageProviderLabel } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageProviderId } from "./provider-usage.types.js";
 
 export function parseFiniteNumber(value: unknown): number | undefined {
@@ -58,7 +58,7 @@ export function resolveUsageRetryAt(headers: Headers, now = Date.now()): number 
 export function buildUsageErrorSnapshot(provider: UsageProviderId, error: string): ProviderUsageSnapshot {
   return {
     provider,
-    displayName: PROVIDER_LABELS[provider],
+    displayName: resolveUsageProviderLabel(provider),
     windows: [],
     error,
   };

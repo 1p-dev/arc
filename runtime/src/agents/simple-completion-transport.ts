@@ -1,7 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
-import { curatedAnthropicAdaptiveThinking } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveProviderMessagesForward } from "../plugins/provider-runtime.js";
 import { BEDROCK_SHAPED_API_PREFIX } from "./amazon-bedrock-region.js";
@@ -11,6 +10,7 @@ import { createConfiguredOllamaStreamFn, resolveOllamaBaseUrlForRun } from "./ol
 import { streamSimple } from "./pi-api-registry.js";
 import { createAnthropicEffortWrapper } from "./pi-embedded-runner/anthropic-stream-wrappers.js";
 import { BEDROCK_CONVERSE_API, createBedrockRequestShapeWrapper } from "./pi-embedded-runner/bedrock-request-shape.js";
+import { resolveEffectiveAnthropicThinkingTarget } from "./providers/delegated-effort.js";
 
 function resolveAnthropicVertexSimpleApi(baseUrl?: string): Api {
   const suffix = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
@@ -39,9 +39,14 @@ function resolveOllamaSimpleApi(provider: string, baseUrl: string, thinking: Thi
  * No level is `off`, which the row turns into its off setting, or its lowest
  * thinking level when it cannot switch thinking off.
  */
-function resolveAnthropicShapedApi(provider: string, baseUrl: string | undefined, level: string): Api {
+function resolveAnthropicShapedApi(
+  provider: string,
+  baseUrl: string | undefined,
+  level: string,
+  targetKey: string,
+): Api {
   const url = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
-  return `player-one-anthropic-shaped:${encodeURIComponent(provider)}:${url}:${level}`;
+  return `player-one-anthropic-shaped:${encodeURIComponent(provider)}:${url}:${level}:${encodeURIComponent(targetKey)}`;
 }
 
 /**
@@ -69,16 +74,28 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
     model.api === "anthropic-messages"
       ? resolveProviderMessagesForward({ provider: model.provider, api: model.api, model, config: cfg })
       : undefined;
+  const anthropicTarget =
+    model.api === "anthropic-messages"
+      ? resolveEffectiveAnthropicThinkingTarget({ provider: model.provider, modelId: model.id, cfg })
+      : undefined;
   if (
     model.api === "anthropic-messages" &&
-    (curatedAnthropicAdaptiveThinking(model.provider, model.id) ||
-      messagesForward?.needsSignInClaimHeaders?.(model) === true)
+    (Boolean(anthropicTarget) || messagesForward?.needsSignInClaimHeaders?.(model) === true)
   ) {
     const level = thinking ?? "off";
-    const api = resolveAnthropicShapedApi(model.provider, model.baseUrl, level);
+    const delegatedCanonicalRef =
+      anthropicTarget && (anthropicTarget.provider !== model.provider || anthropicTarget.modelId !== model.id)
+        ? `${anthropicTarget.provider}/${anthropicTarget.modelId}`
+        : undefined;
+    const targetKey = delegatedCanonicalRef ?? (anthropicTarget ? "direct" : "passthrough");
+    const api = resolveAnthropicShapedApi(model.provider, model.baseUrl, level, targetKey);
     const base: StreamFn =
       model.provider === "anthropic-vertex" ? createAnthropicVertexStreamFnForModel(model) : streamSimple;
-    const shaped = createAnthropicEffortWrapper(base, level);
+    const shaped = createAnthropicEffortWrapper(
+      base,
+      level,
+      delegatedCanonicalRef ? { canonicalRef: delegatedCanonicalRef } : anthropicTarget ? undefined : { cfg: {} },
+    );
     // The shaper reads the row's own api; the registration's name is only the route here. A sign-in
     // credential takes the client version the catalogue asks for with this model.
     ensureCustomApiRegistered(api, (routed, context, options) => {

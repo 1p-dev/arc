@@ -4,10 +4,9 @@ import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/stat
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
-import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
-import { clampEffortLevel, effortSpecForModel } from "../../catalog/curated-models.js";
+import { clampEffortLevel } from "../../catalog/curated-models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
@@ -120,7 +119,9 @@ import {
   pickFallbackThinkingLevel,
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
+import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effort.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { profilesPassedOverForModel } from "../providers/router-derived-models.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
@@ -711,12 +712,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               provider,
               modelId,
               modelContextWindow: runtimeModel.contextWindow,
+              ...((runtimeModel as { contextWindowKnown?: boolean }).contextWindowKnown === false
+                ? { modelContextWindowKnown: false }
+                : {}),
               defaultTokens: DEFAULT_CONTEXT_TOKENS,
             });
-            // Apply the contextTokens cap to Pi's model so native compaction and the
-            // provider output-allowance clamp use the effective physical window.
+            // Apply the resolved context window to Pi's model so native compaction,
+            // notices, and the provider output-allowance guard share the same effective
+            // window (both when capped smaller and when overriding a discovery placeholder).
             let effectiveModel =
-              ctxInfo.tokens < (runtimeModel.contextWindow ?? Infinity)
+              ctxInfo.tokens !== runtimeModel.contextWindow
                 ? { ...runtimeModel, contextWindow: ctxInfo.tokens }
                 : runtimeModel;
             const ctxGuard = evaluateContextWindowGuard({
@@ -808,7 +813,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // starts the run already passed over, so a pinned chat stops
             // knocking on the same door every turn. When every account has
             // refused, the walk leaves the model rather than the provider.
-            const profilesRefusingThisModel = profilesRefusingModel({
+            // A router's derived account serves only its own models (router full integration, S3).
+            const profilesRefusingThisModel = profilesPassedOverForModel({
               provider,
               modelId,
               profileIds: profileCandidates,
@@ -1689,7 +1695,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   usage: toNormalizedUsage(usageAccumulator),
                   provider,
                   model: modelId,
-                  accountPlan: accountServesOnPlan(effectiveModel.provider, apiKeyInfo, { store: authStore }),
+                  accountPlan: accountServesOnPlan(
+                    effectiveModel.provider,
+                    apiKeyInfo,
+                    { store: authStore },
+                    effectiveModel.id,
+                  ),
                 });
               while (true) {
                 if (runLoopIterations >= MAX_RUN_LOOP_ITERATIONS) {
@@ -1860,6 +1871,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
                   contextEngine,
                   contextTokenBudget: ctxInfo.tokens,
+                  ...(ctxInfo.estimated ? { contextWindowEstimated: true } : {}),
                   compactionTriggerDisarmed: playerOneCompactionContinuationGate.consumeTriggerDisarm(),
                   skillsSnapshot: params.skillsSnapshot,
                   prompt,
@@ -2643,7 +2655,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 if (!aborted && !timedOut && thinkingSpentAt === undefined && isOutputSpentOnThinking(lastAssistant)) {
                   // The level as the row's spec sent it, and the lower ones it
                   // offers: one it does not offer would be clamped back.
-                  const effortSpec = effortSpecForModel({ provider, id: modelId, reasoning: model.reasoning });
+                  const effortSpec = resolveEffectiveEffortSpecOrDerived({
+                    provider,
+                    modelId,
+                    reasoning: model.reasoning,
+                    cfg: params.config,
+                  });
                   const ranAt = clampEffortLevel(thinkLevel, effortSpec);
                   const lowerEffort = lowerEffortAfterThinkingSpent(ranAt, effortSpec.levels);
                   if (lowerEffort) {
@@ -3015,6 +3032,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     const pausedResolution = playerOneCompactionContinuationGate.resolvePausedCompaction({
                       ...compactResult,
                       cause: request.cause,
+                      tokensBefore: compactResult.result?.tokensBefore,
+                      tokensAfter: compactResult.result?.tokensAfter,
+                      ...(compactResult.result?.nonReductive ? { nonReductive: true } : {}),
+                      triggerTokens: request.boundaries.compactionTriggerTokens, // secret-scan-ok -- token count
                     });
                     if (pausedResolution.action === "resume_after_compaction") {
                       // The persisted assistant/tool batch remains the active turn.
@@ -3062,7 +3083,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   lastCallUsage: lastCallUsage ?? undefined,
                   promptTokens,
                   compactionCount: autoCompactionCount > 0 ? autoCompactionCount : undefined,
-                  ...(accountServesOnPlan(effectiveModel.provider, apiKeyInfo, { store: authStore })
+                  ...(accountServesOnPlan(effectiveModel.provider, apiKeyInfo, { store: authStore }, effectiveModel.id)
                     ? { accountPlan: true as const }
                     : {}),
                 };
@@ -3167,7 +3188,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 if (!aborted && isOutputSpentOnThinking(lastAssistant)) {
                   const ranAt = clampEffortLevel(
                     thinkLevel,
-                    effortSpecForModel({ provider, id: modelId, reasoning: model.reasoning }),
+                    resolveEffectiveEffortSpecOrDerived({
+                      provider,
+                      modelId,
+                      reasoning: model.reasoning,
+                      cfg: params.config,
+                    }),
                   );
                   const message = describeOutputSpentOnThinking({
                     efforts: thinkingSpentAt ? [thinkingSpentAt, ranAt] : [ranAt],

@@ -214,7 +214,7 @@ function Shell({ children }: { children: ReactNode }) {
   // Inline styles for the stand-ins: dev-cards is outside tailwind's content globs, so only classes the app uses exist.
   const page = (
     <main className="relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden">
-      <div className="page-backdrop flex h-full w-full flex-col bg-background">{children}</div>
+      <div className="flex h-full w-full flex-col bg-background">{children}</div>
     </main>
   );
   if (!isMobile) {

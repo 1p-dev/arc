@@ -44,6 +44,7 @@ import {
   type UsageRollupRow,
 } from "../usage-db/store.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+import { withRouterAccountLabelsFor, withSignInEmailsFor } from "./usage-router-labels.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -503,7 +504,7 @@ function summariseUsage(range: DateRange) {
 }
 
 export const usageHandlers: GatewayRequestHandlers = {
-  "usage.status": async ({ respond, params, context }) => {
+  "usage.status": async ({ respond, params, context, client }) => {
     // The central account orchestrator owns provider-specific request floors,
     // backoff and concurrent-load dedup across every caller. `force` is the
     // operator pressing refresh in the header status panel, and nothing else in
@@ -530,9 +531,12 @@ export const usageHandlers: GatewayRequestHandlers = {
         context.logGateway.warn(`${harness} usage entries unavailable: ${String(error)}`);
       }
     }
+    // A router's account labels are emails: only the operator's own client keeps them (T-49ef6bd6b11d).
+    const shown = withRouterAccountLabelsFor(summary, client);
+    const ownSignIns = withSignInEmailsFor(signIns, client);
     respond(
       true,
-      signIns.length > 0 ? { ...summary, providers: [...summary.providers, ...signIns] } : summary,
+      ownSignIns.length > 0 ? { ...shown, providers: [...shown.providers, ...ownSignIns] } : shown,
       undefined,
     );
   },

@@ -1,0 +1,87 @@
+{
+  "id": "cliproxy",
+  "providers": ["cliproxy"],
+  "providerLabels": {
+    "cliproxy": "CLIProxyAPI"
+  },
+  "providerUsage": {
+    "cliproxy": {
+      "authMode": "router-management",
+      "cooldownMeter": false,
+      "usageKind": "router-accounts"
+    }
+  },
+  "providerRouter": {
+    "cliproxy": {
+      "wireBaseUrls": true,
+      "enrichDiscoveredModels": true,
+      "probeRouterCapabilities": true,
+      "describeUpstreams": true
+    }
+  },
+  "providerAuthChoices": [
+    {
+      "provider": "cliproxy",
+      "method": "api-key",
+      "kind": "api_key",
+      "choiceId": "cliproxy-api-key",
+      "choiceLabel": "CLIProxyAPI API key",
+      "groupId": "cliproxy",
+      "groupLabel": "CLIProxyAPI",
+      "groupHint": "Client key stored in the Vault (connects to your CLIProxyAPI router)",
+      "optionKey": "cliproxyApiKey",
+      "cliFlag": "--cliproxy-api-key",
+      "cliOption": "--cliproxy-api-key <key>",
+      "cliDescription": "CLIProxyAPI client API key"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "baseUrl": {
+        "type": "string"
+      },
+      "costMode": {
+        "type": "string",
+        "enum": ["unknown", "canonical", "plan", "zero", "override"]
+      },
+      "billingLabel": {
+        "type": "string"
+      },
+      "instances": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "baseUrl": {
+              "type": "string"
+            },
+            "costMode": {
+              "type": "string",
+              "enum": ["unknown", "canonical", "plan", "zero", "override"]
+            },
+            "billingLabel": {
+              "type": "string"
+            },
+            "costOverrides": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["input", "output", "cacheRead", "cacheWrite"],
+                "properties": {
+                  "input": { "type": "number", "minimum": 0 },
+                  "output": { "type": "number", "minimum": 0 },
+                  "cacheRead": { "type": "number", "minimum": 0 },
+                  "cacheWrite": { "type": "number", "minimum": 0 }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

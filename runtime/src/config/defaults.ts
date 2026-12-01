@@ -177,19 +177,23 @@ export function applyModelDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
           modelMutated = true;
         }
 
+        const costOmitted = raw.cost === undefined;
         const cost = resolveModelCost(raw.cost);
+        const costUnknown = raw.costUnknown ?? (costOmitted ? true : undefined);
         const costMutated =
           !raw.cost ||
           raw.cost.input !== cost.input ||
           raw.cost.output !== cost.output ||
           raw.cost.cacheRead !== cost.cacheRead ||
-          raw.cost.cacheWrite !== cost.cacheWrite;
+          raw.cost.cacheWrite !== cost.cacheWrite ||
+          raw.costUnknown !== costUnknown;
         if (costMutated) {
           modelMutated = true;
         }
 
-        const contextWindow = isPositiveNumber(raw.contextWindow) ? raw.contextWindow : DEFAULT_CONTEXT_TOKENS;
-        if (raw.contextWindow !== contextWindow) {
+        const contextWindow = isPositiveNumber(raw.contextWindow) ? raw.contextWindow : DEFAULT_CONTEXT_TOKENS; // secret-scan-ok: context window token limit
+        const contextWindowKnown = raw.contextWindowKnown ?? (isPositiveNumber(raw.contextWindow) ? undefined : false);
+        if (raw.contextWindow !== contextWindow || raw.contextWindowKnown !== contextWindowKnown) {
           modelMutated = true;
         }
 
@@ -218,7 +222,9 @@ export function applyModelDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
           reasoning,
           input,
           cost,
+          ...(costUnknown !== undefined ? { costUnknown } : {}),
           contextWindow,
+          ...(contextWindowKnown !== undefined ? { contextWindowKnown } : {}),
           maxTokens,
           api,
         } as ModelDefinitionConfig;

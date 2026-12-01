@@ -2,12 +2,28 @@ import { formatDurationSpan } from "@/lib/duration";
 import type { GatewayClient } from "./client";
 import { USAGE_POLL_INTERVAL_MS } from "./useVisiblePolling";
 
+export type ProviderUsageWindowDimension = {
+  metric: "amount" | "tokens" | "requests";
+  currency?: string;
+  limit: string;
+  used: string;
+  remaining: string;
+  usedPercent: number;
+  blocked?: boolean;
+};
+
 export type ProviderUsageWindow = {
   label: string;
   usedPercent: number;
   resetAt?: number;
   /** False for a model or feature meter that does not block the account. */
   accountWide?: boolean;
+  /** True when the provider explicitly reports this window is blocked/exhausted. */
+  blocked?: boolean;
+  /** Earliest retry instant reported for a blocked window, when provided. */
+  retryAt?: number;
+  /** Secondary dimensions reported for this window, shown in card detail rather than extra bars. */
+  dimensions?: ProviderUsageWindowDimension[];
 };
 
 export type ProviderUsageBalance = {
@@ -73,6 +89,25 @@ export type ProviderUsageExtraUsage = {
   decimalPlaces?: number;
 };
 
+/** One account behind a router (CLIProxyAPI), as the router reports it (runtime `RouterUsageAccount`). */
+export type RouterUsageAccount = {
+  ref: string;
+  label: string;
+  type: string;
+  /** The plan the router pools it in ("Claude Code", "Codex", "Antigravity", "Grok"). */
+  plan: string;
+  /** Canonical upstream family id matching B-2/B-3 (`"claude-code"`, `"codex"`, `"antigravity"`, `"grok"`). */
+  upstreamId?: string;
+  /** Company behind the upstream family (`"anthropic"`, `"openai"`, `"google"`, `"xai"`). */
+  company?: string;
+  tier?: string;
+  status: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
+  retryAt?: number;
+  windows: ProviderUsageWindow[];
+  /** Requests answered in the last three hours. */
+  recentRequests?: { success: number; failed: number };
+};
+
 export type ProviderUsageSnapshot = {
   provider: string;
   displayName: string;
@@ -110,6 +145,14 @@ export type ProviderUsageSnapshot = {
   signIn?: { harness: string; nodeId: string; computerName: string; agentIds: string[] };
   /** The sign-in is at its limit until `until` (its own resting state, not Arc's cooldown). */
   resting?: { until: number; reason: string };
+  /**
+   * `"router-accounts"`: a router's one tile (`windows` holds one window per plan behind it, at that plan's best
+   * account, and `routerAccounts` lists every account; runtime, router plan v2 B-5a).
+   * `"cpa-key-billing"`: per-key billing allowance (remaining-% meters, per-key plan, "No plan"/"Unlimited" states,
+   * one tile per key; router plan v2 B-5d).
+   */
+  usageKind?: "router-accounts" | "cpa-key-billing";
+  routerAccounts?: RouterUsageAccount[];
 };
 
 /** One ACCOUNT currently on cooldown, from the per-account `cooldowns.list` RPC.

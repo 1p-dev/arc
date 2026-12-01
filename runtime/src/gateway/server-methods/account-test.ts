@@ -8,18 +8,25 @@ import { accountProviderFamily, testChatAccount } from "../../agents/providers/a
 import { ACCOUNT_TEST_DEADLINE_MS, type AccountTestResult } from "../../agents/providers/account-test/contract.js";
 import { findProviderOwnTest } from "../../agents/providers/account-test/own-tests.js";
 import { runAccountTest } from "../../agents/providers/account-test/run.js";
+import { getKnownProvider, officialProviderEndpoints } from "../../agents/providers/known-providers.js";
 import {
   providerAccessStatus,
   providerEndpoint,
   resolveAccountConnection,
 } from "../../agents/providers/provider-access.js";
+import { setCachedRouterCapabilities } from "../../agents/providers/router-capabilities.js";
+import { filterSameOriginWireBaseUrls } from "../../agents/providers/router-origin-guard.js";
+import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
+import { curatedProviderFileId } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { testMemoryAccount } from "../../memory-providers/accounts/test.js";
 import { isMemoryProviderId } from "../../memory-providers/types.js";
+import { probeProviderRouterCapabilities, resolveProviderWireBaseUrls } from "../../plugins/provider-runtime.js";
+import { resolveRouterPluginScopeForCapability } from "../../plugins/providers.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -134,6 +141,72 @@ export const accountTestHandlers: GatewayRequestHandlers = {
           ownTest: (id) => findProviderOwnTest(id, cfg),
           connection: (id, profileId) => resolveAccountConnection({ provider: id, profileId, cfg, agentDir }),
           address: (id, signal) => checkProviderAddress(providerEndpoint(id), { signal }),
+          routerProbe: async (id, accountId) => {
+            const baseUrl = providerEndpoint(id);
+            if (!baseUrl) {
+              return undefined;
+            }
+            // Core decides ownership before resolving any account key so a curated
+            // or bundled provider's apiKey can never reach a non-bundled hook.
+            const probeScope = resolveRouterPluginScopeForCapability({
+              provider: id,
+              capability: "probeRouterCapabilities",
+              config: cfg,
+            });
+            if (!probeScope || probeScope.pluginIds.length === 0) {
+              return undefined;
+            }
+            if (
+              (probeScope.bundledOnly || curatedProviderFileId(id) !== undefined) &&
+              probeScope.bundledIds.length === 0
+            ) {
+              return undefined;
+            }
+            const access = accountId
+              ? await resolveAccountConnection({ provider: id, profileId: accountId, cfg, agentDir })
+              : undefined;
+            const resolvedBaseUrl = (access?.ok ? access.baseUrl : undefined) ?? baseUrl;
+            const known = getKnownProvider(id);
+            const anchorBaseUrl = known?.fixedOrigin ? known.baseUrl : resolvedBaseUrl;
+            if (known?.fixedOrigin) {
+              const allowed = new Set(
+                officialProviderEndpoints(known.id)
+                  .map((url) => fixedOriginUrlKey(url))
+                  .filter((entry): entry is string => entry !== undefined),
+              );
+              const resolvedKey = fixedOriginUrlKey(resolvedBaseUrl.trim());
+              if (!resolvedKey || !allowed.has(resolvedKey)) {
+                return undefined;
+              }
+            }
+            const wireBaseUrls = filterSameOriginWireBaseUrls(
+              anchorBaseUrl,
+              resolveProviderWireBaseUrls({
+                provider: id,
+                baseUrl: resolvedBaseUrl,
+                config: cfg,
+              }),
+            );
+            if (known?.fixedOrigin && (!wireBaseUrls || Object.keys(wireBaseUrls).length === 0)) {
+              return undefined;
+            }
+            const report = await probeProviderRouterCapabilities({
+              provider: id,
+              config: cfg,
+              context: {
+                provider: id,
+                baseUrl: resolvedBaseUrl,
+                ...(access?.ok ? { apiKey: access.apiKey } : {}), // secret-scan-ok: resolved account key passed to router probe
+                ...(accountId ? { accountId } : {}),
+                ...(wireBaseUrls ? { wireBaseUrls } : {}),
+                timeoutMs: ACCOUNT_TEST_DEADLINE_MS,
+              },
+            });
+            if (report) {
+              setCachedRouterCapabilities(id, report, accountId);
+            }
+            return report;
+          },
           now: () => Date.now(),
           deadlineMs: ACCOUNT_TEST_DEADLINE_MS,
         },

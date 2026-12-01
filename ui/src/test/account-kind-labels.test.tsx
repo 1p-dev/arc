@@ -237,7 +237,7 @@ describe("the model info card", () => {
 describe("the kind pages' lists (Voice, Image, Embedding, Decision, Web Search)", () => {
   it("label each row with the kind the runtime gives, and none where it gives none", () => {
     const rows = [
-      toRoutingRow({ key: `${INCLUDED}/included-transcribe`, provider: INCLUDED, id: "included-transcribe", name: "Included transcription", label: "Player One Provider", accountKind: "included", usable: true, placed: false }, "routable"),
+      toRoutingRow({ key: `${INCLUDED}/included-transcribe`, provider: INCLUDED, id: "included-transcribe", name: "Included transcription", label: "Player One Voice", accountKind: "included", usable: true, placed: false }, "routable"),
       toRoutingRow({ key: `${METERED.provider}/fixture-a`, provider: METERED.provider, id: "fixture-a", name: "Fixture A", accountKind: "api", usable: true, placed: false }, "routable"),
       toRoutingRow({ key: "self-hosted/fixture-b", provider: "self-hosted", id: "fixture-b", name: "Fixture B", usable: true, placed: false }, "routable"),
     ];

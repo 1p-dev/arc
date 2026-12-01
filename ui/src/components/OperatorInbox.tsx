@@ -27,6 +27,7 @@ import {
   type OperatorRequest,
   type Run,
 } from "@/gateway/jobsApi";
+import { isUrgentNotificationLevel } from "@/lib/notification-level";
 import { useGateway } from "@/gateway/hooks";
 import {
   approvalProgramsOf,
@@ -475,7 +476,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
   // learn). Negative = failure/needs-action messages + pending reply-requests.
   // A notice is news, not a demand: it counts as good news unless it was
   // sent as critical.
-  const criticalNoticeCount = unreadNotices.filter((notice) => notice.urgency === "critical").length;
+  const criticalNoticeCount = unreadNotices.filter((notice) => isUrgentNotificationLevel(notice.urgency)).length;
   const positiveUnreadCount =
     activeMessages.length -
     negativeUnreadMessages.length +
@@ -585,7 +586,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     if (fresh.length === 0) return;
     if (!open) flagFresh();
     if (soundEnabled) {
-      void playAlertSound(fresh.some((notice) => notice.urgency === "critical") ? "negative" : "positive");
+      void playAlertSound(fresh.some((notice) => isUrgentNotificationLevel(notice.urgency)) ? "negative" : "positive");
     }
   }, [unreadNotices, flagFresh, open, soundEnabled]);
 
@@ -1256,7 +1257,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                   // A notice: read only, no answer box (#880). Opening
                   // its source or dismissing it marks it read.
                   if (isNotice(req)) {
-                    const critical = req.urgency === "critical";
+                    const urgent = isUrgentNotificationLevel(req.urgency);
                     return (
                       <div
                         key={req.id}
@@ -1267,13 +1268,21 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                           <span
                             className={`w-1.5 h-1.5 rounded-full shrink-0 mt-1.5 ${
                               req.unread
-                                ? critical
+                                ? urgent
                                   ? "bg-destructive"
                                   : "bg-[hsl(var(--status-done))]"
                                 : "bg-muted-foreground/40"
                             }`}
                           />
                           <div className="flex-1 min-w-0">
+                            {urgent && req.reason?.trim() ? (
+                              <p
+                                data-testid="operator-request-reason"
+                                className="text-[11px] font-medium text-destructive mb-0.5 break-words"
+                              >
+                                Urgent: {req.reason.trim()}
+                              </p>
+                            ) : null}
                             <p className="text-xs text-foreground mb-0.5 whitespace-pre-wrap break-words">
                               <QuestionTitle text={req.question} />
                             </p>
@@ -1320,6 +1329,14 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                         <div className="flex items-start gap-2">
                           <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
                           <div className="flex-1 min-w-0">
+                            {isUrgentNotificationLevel(req.urgency) && req.reason?.trim() ? (
+                              <p
+                                data-testid="operator-request-reason"
+                                className="text-[11px] font-medium text-destructive mb-0.5 break-words"
+                              >
+                                Urgent: {req.reason.trim()}
+                              </p>
+                            ) : null}
                             <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
                               <QuestionTitle text={req.question} />
                             </p>
@@ -1488,6 +1505,14 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                       <div className="flex items-start gap-2 mb-2">
                         <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
                         <div className="flex-1 min-w-0">
+                          {isUrgentNotificationLevel(req.urgency) && req.reason?.trim() ? (
+                            <p
+                              data-testid="operator-request-reason"
+                              className="text-[11px] font-medium text-destructive mb-0.5 break-words"
+                            >
+                              Urgent: {req.reason.trim()}
+                            </p>
+                          ) : null}
                           <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
                             <QuestionTitle text={req.question} />
                           </p>

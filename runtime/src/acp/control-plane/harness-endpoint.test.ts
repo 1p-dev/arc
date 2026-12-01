@@ -177,10 +177,11 @@ describe("a routed session's later turns", () => {
 
   // Review of lane W, finding 4: its process was spawned with its start's profile in its address and its model in its
   // settings, so a later turn reads its models through that profile and keeps that model, surface and order.
-  it("keep the profile, model, surface and order it started on, with the served list read now", async () => {
+  it("keep the profile, model, level, surface and order it started on, with the served list read now", async () => {
     const bound: HarnessEndpointModels = {
       main: "gpt-6.2-sol",
       provider: "openai-codex",
+      thinking: "high",
       profile: "gpt-coding",
       surface: "anthropic-any",
       chain: ["openai-codex/gpt-6.2-sol", "anthropic/claude-opus-5-5"],
@@ -195,6 +196,7 @@ describe("a routed session's later turns", () => {
     const fresh: HarnessEndpointModels = {
       main: "claude-opus-5-5",
       provider: "anthropic",
+      thinking: "low",
       profile: "claude-code",
       served: [{ id: "gpt-6.2-sol", names: {} }],
     };

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
+import { recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
 import { ANTIGRAVITY_HARNESS, CLAUDE_HARNESS } from "../../canon/harnesses/index.js";
 import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../canon/machine-sign-in.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
-import { recordAgySignIn } from "./antigravity/account.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 import type { AcpTransport } from "./transport.js";
 
@@ -55,7 +55,7 @@ describe("Antigravity CLI's limit in Arc's client", () => {
     expect((await runtime.getStatus({ handle })).details).not.toHaveProperty("restingUntil");
 
     const until = Date.now() + 60 * 60_000;
-    await recordAgySignIn({
+    await recordMachineSignIn({
       provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: COMPUTER.nodeId,
       now: NOW,

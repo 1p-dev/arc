@@ -15,6 +15,13 @@ export type UsageLike = {
   completion_tokens?: number;
   cache_read_input_tokens?: number;
   cache_creation_input_tokens?: number;
+  // Anthropic ephemeral prompt-cache write split (5m vs 1h TTL tiers).
+  cache_creation?: {
+    ephemeral_5m_input_tokens?: number;
+    ephemeral_1h_input_tokens?: number;
+  };
+  cacheWrite5m?: number;
+  cacheWrite1h?: number;
   // Moonshot/Kimi uses cached_tokens for cache read count (explicit caching API).
   cached_tokens?: number;
   // OpenAI-compatible providers expose automatic prefix caching in token-detail objects.
@@ -32,6 +39,10 @@ export type NormalizedUsage = {
   output?: number;
   cacheRead?: number;
   cacheWrite?: number;
+  /** Optional split of `cacheWrite` attributed to 5-minute ephemeral cache writes. */
+  cacheWrite5m?: number;
+  /** Optional split of `cacheWrite` attributed to 1-hour ephemeral cache writes. */
+  cacheWrite1h?: number;
   total?: number;
 };
 
@@ -133,13 +144,21 @@ export function normalizeUsage(raw?: UsageLike | null): NormalizedUsage | undefi
       raw.prompt_tokens_details?.cached_tokens ??
       raw.input_tokens_details?.cached_tokens,
   );
-  const cacheWrite = asFiniteNumber(
+  const cacheWrite5m = asFiniteNumber(raw.cacheWrite5m ?? raw.cache_creation?.ephemeral_5m_input_tokens);
+  const cacheWrite1h = asFiniteNumber(raw.cacheWrite1h ?? raw.cache_creation?.ephemeral_1h_input_tokens);
+  const rawCacheWrite = asFiniteNumber(
     raw.cacheWrite ??
       raw.cache_write ??
       raw.cache_creation_input_tokens ??
       raw.prompt_tokens_details?.cache_write_tokens ??
       raw.input_tokens_details?.cache_write_tokens,
   );
+  const cacheWrite =
+    rawCacheWrite !== undefined
+      ? rawCacheWrite
+      : cacheWrite5m !== undefined || cacheWrite1h !== undefined
+        ? (cacheWrite5m ?? 0) + (cacheWrite1h ?? 0)
+        : undefined;
   const total = asFiniteNumber(raw.total ?? raw.totalTokens ?? raw.total_tokens);
 
   if (
@@ -157,6 +176,8 @@ export function normalizeUsage(raw?: UsageLike | null): NormalizedUsage | undefi
     output,
     cacheRead,
     cacheWrite,
+    ...(cacheWrite5m !== undefined ? { cacheWrite5m } : {}),
+    ...(cacheWrite1h !== undefined ? { cacheWrite1h } : {}),
     total,
   };
 }

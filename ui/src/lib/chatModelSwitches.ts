@@ -168,7 +168,12 @@ export interface ChatModelEntry {
 export interface ChatModelGroup {
   provider: string;
   keptOut: boolean;
+  /** Shared billing phrase when every model in the group has the same phrase; undefined when mixed or absent. */
   billing?: BillingPhrase;
+  /** True when models in the group have more than one distinct billing phrase (e.g. per-model overrides). */
+  mixedBilling: boolean;
+  /** True when at least one model in the group can add to a bill (or has an unknown billing phrase). */
+  canBill: boolean;
   entries: ChatModelEntry[];
   onCount: number;
 }
@@ -203,10 +208,21 @@ export function chatModelGroups(
       const needsOk = chatModelNeedsOk(model, { switches: context.switches, ignored: context.ignored });
       return { model, key: chatModelKey(model), level, on: usedAutomatically(level), needsOk };
     });
+    const phrases = new Set<BillingPhrase>();
+    let canBill = false;
+    for (const model of list) {
+      const phrase = chatModelBilling(model);
+      if (phrase !== undefined) phrases.add(phrase);
+      if (phrase === undefined || billingCanCost(phrase)) canBill = true;
+    }
+    const mixedBilling = phrases.size > 1;
+    const billing = phrases.size === 1 ? [...phrases][0] : undefined;
     groups.push({
       provider,
       keptOut,
-      billing: list.map(chatModelBilling).find((phrase) => phrase !== undefined),
+      billing,
+      mixedBilling,
+      canBill,
       entries,
       onCount: entries.filter((entry) => entry.on).length,
     });

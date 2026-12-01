@@ -83,6 +83,7 @@ const AdminUser = lazyWithRetry(() => import("./pages/admin/AdminUser"));
 const AdminRuntime = lazyWithRetry(() => import("./pages/admin/AdminRuntime"));
 const AdminBackgroundTasks = lazyWithRetry(() => import("./pages/admin/AdminBackgroundTasks"));
 const AdminAccounts = lazyWithRetry(() => import("./pages/admin/AdminAccounts"));
+const RouterPanelOpen = lazyWithRetry(() => import("./pages/admin/RouterPanelOpen"));
 const AdminHarnesses = lazyWithRetry(() => import("./pages/admin/AdminHarnesses"));
 const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
 const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
@@ -290,6 +291,7 @@ export const appRoutes = (
       <Route path="/admin/usage" element={<Usage />} />
       <Route path="/admin/usage/calls" element={<Usage />} />
       <Route path="/admin/accounts" element={<AdminAccounts />} />
+      <Route path="/admin/routers/:instanceId" element={<RouterPanelOpen />} />
       <Route path="/admin/harnesses" element={<AdminHarnesses />} />
       <Route path="/admin/harnesses/:harness" element={<AdminHarnesses />} />
       <Route path="/admin/models" element={<AdminModels />} />

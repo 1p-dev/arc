@@ -27,7 +27,7 @@ const SEARCH_PROVIDER_SCRUB_ENV_VARS = ["BRAVE_API_KEY", "EXA_API_KEY", "TAVILY_
  * The transcription providers' environment keys, likewise (phase 5): Deepgram
  * and Groq transcribe on their provider's connection, so no provider lookup
  * returns one, but a host may still carry one, and GROQ_API_KEY is the
- * platform's own key for Player One Provider (vault/platform-credential-env.ts).
+ * platform's own key for Player One Voice (vault/platform-credential-env.ts).
  * Both stay on the scrub lists, so a child process never inherits them.
  */
 const TRANSCRIPTION_PROVIDER_SCRUB_ENV_VARS = ["DEEPGRAM_API_KEY", "GROQ_API_KEY"] as const;

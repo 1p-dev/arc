@@ -157,6 +157,7 @@ export async function resolveVoiceConnection(
       automatic: params.automatic,
       // A row the operator allowed takes a kept-out key only if it cannot bill.
       ...(params.allowed ? { allowed: true } : {}),
+      ...(params.modelId ? { modelId: params.modelId } : {}),
     },
     deps,
   );

@@ -33,6 +33,16 @@ export interface OperatorChannelInboundEvent {
   messageId?: string;
   /** For quote-reply channels: the id of the message being replied to. */
   replyToMessageId?: string;
+  /**
+   * Ordered candidate parent/thread message ids when a channel carries a reply
+   * chain (for example, email `In-Reply-To` followed by `References`).
+   */
+  replyToMessageIds?: readonly string[];
+  /**
+   * When true, only a native reply matching a delivered message id may match;
+   * bare follow-up messages never fall back to sole-pending matching.
+   */
+  requireNativeReply?: boolean;
   /** True if the inbound is in a group / multi-person context. */
   isGroup?: boolean;
   /** Any platform-specific fields the adapter may need. */
@@ -106,15 +116,6 @@ export interface OperatorChannelReturnAdapter {
     /** Recommended TTL for the binding / alias. Adapter may ignore. */
     ttlMs?: number;
   }): Promise<void>;
-
-  /**
-   * For a channel that makes its own send to targets of its own (the phone
-   * apps' notifications, whose targets are the phones that registered). When
-   * present, the fan-out calls this in place of the outbound sender and needs
-   * no configured target; `onOutbound` is not called for such a channel.
-   * It must not wait on the delivery itself: queue it and answer.
-   */
-  deliver?(params: { request: OperatorRequest; expectReply: boolean }): Promise<{ ok: boolean; error?: string }>;
 
   /**
    * Inbound matcher. Given a raw inbound event on this adapter's channel,

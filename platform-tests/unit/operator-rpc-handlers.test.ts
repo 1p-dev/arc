@@ -38,7 +38,8 @@ vi.mock("../../runtime/src/flowdown/runtime/provider-events.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
 }));
 
-vi.mock("../../runtime/src/channels/operator/store.js", () => ({
+vi.mock("../../runtime/src/channels/operator/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
@@ -198,6 +199,7 @@ describe("operator.ask (A1)", () => {
       context: "ctx",
       source: { kind: "job", jobId: "j-1" },
       urgency: "critical",
+      reason: "Job deadline is now.",
       timeoutMs: "soon",
       channels: "telegram",
     });
@@ -206,11 +208,22 @@ describe("operator.ask (A1)", () => {
     expect(request).toMatchObject({
       question: "42",
       context: "ctx",
-      urgency: "critical",
+      urgency: "urgent",
+      reason: "Job deadline is now.",
       source: { kind: "job", jobId: "j-1" },
       channels: ["in-app"],
     });
     expect(request?.deadline).toBeUndefined();
+  });
+
+  it("refuses urgent operator.ask when reason is missing with a helpful missing-field message", async () => {
+    const { ok, payload } = await call("operator.ask", {
+      question: "Wake up?",
+      urgency: "urgent",
+    });
+    expect(ok).toBe(false);
+    expect(payload).toMatchObject({ error: "urgent_reason_required" });
+    expect(String((payload as { message?: string }).message)).toContain("reason");
   });
 
   it("answers a missing question as the empty string rather than refusing", async () => {
@@ -825,7 +838,7 @@ describe("operator.setConfig (A10)", () => {
     return mocks.writeOperatorChannelConfig.mock.calls[0][0] as Record<string, unknown>;
   }
 
-  it("merges into the stored config and answers the merged document", async () => {
+  it("merges into the stored config, canonicalizes legacy routing keys, and answers the merged document", async () => {
     mocks.readOperatorChannelConfig.mockReturnValue({
       channels: { telegram: [{ chat_id: "1" }], slack: [{ user_id: "u" }] },
       routing: { default: ["telegram"], critical: ["telegram"] },
@@ -839,9 +852,46 @@ describe("operator.setConfig (A10)", () => {
     expect(ok).toBe(true);
     expect(payload).toEqual({
       channels: { telegram: [{ chat_id: "2", label: "work" }], slack: [{ user_id: "u" }] },
-      routing: { default: ["telegram"], critical: ["telegram", "slack"] },
+      routing: { default: ["telegram"], urgent: ["telegram", "slack"] },
     });
     expect(written()).toEqual(payload);
+  });
+
+  it("toggling Urgent on a legacy-only config clears critical and still routes urgent and critical sends", async () => {
+    let stored: Record<string, unknown> = {
+      channels: { telegram: [{ chat_id: "1" }], slack: [{ user_id: "u" }] },
+      routing: { critical: ["telegram"] },
+    };
+    mocks.readOperatorChannelConfig.mockImplementation(() => stored as any);
+    mocks.writeOperatorChannelConfig.mockImplementation(async (doc: Record<string, unknown>) => {
+      stored = doc;
+    });
+
+    const { ok, payload } = await call("operator.setConfig", {
+      routing: { urgent: ["telegram", "slack"] },
+    });
+
+    expect(ok).toBe(true);
+    expect((payload as { routing: Record<string, unknown> }).routing).toEqual({
+      urgent: ["telegram", "slack"],
+    });
+    expect((payload as { routing: Record<string, unknown> }).routing).not.toHaveProperty("critical");
+
+    setOperatorConfigReader(() => stored as any);
+    const sent: Array<{ channel: string }> = [];
+    setOperatorOutboundSender(async (p) => {
+      sent.push({ channel: p.channel });
+      return { ok: true, messageId: `m-${p.channel}` };
+    });
+
+    const res = await askOperator({
+      question: "Outage response?",
+      urgency: "critical",
+      reason: "Primary API down",
+      source: { kind: "agent", agentId: "ops" },
+    });
+    expect(res.notifiedChannels).toEqual(expect.arrayContaining(["telegram", "slack", "in-app"]));
+    expect(sent.map((s) => s.channel)).toEqual(["telegram", "slack"]);
   });
 
   it("deletes a channel on null and on an empty array", async () => {
@@ -871,9 +921,11 @@ describe("operator.setConfig (A10)", () => {
       routing: { critical: ["telegram"], fyi: "telegram" },
     });
     expect(payload).toMatchObject({
-      routing: { default: ["in-app"], critical: ["telegram"] },
+      routing: { default: ["in-app"], urgent: ["telegram"] },
     });
+    expect((payload as { routing: Record<string, unknown> }).routing).not.toHaveProperty("critical");
     expect((payload as { routing: Record<string, unknown> }).routing).not.toHaveProperty("fyi");
+    expect((payload as { routing: Record<string, unknown> }).routing).not.toHaveProperty("low");
   });
 
   it("writes the existing config unchanged when the caller sends nothing", async () => {
@@ -1003,7 +1055,7 @@ describe("operator.testChannel (A11)", () => {
     const { ok, payload } = await call("operator.testChannel", { channel: "telegram" });
 
     expect(ok).toBe(true);
-    expect(payload).toMatchObject({ ok: true, notified: ["telegram", "in-app"], failed: [] });
+    expect(payload).toMatchObject({ ok: true, notified: ["telegram"], failed: [] });
     expect(mocks.sendRuntimeChannelMessage).toHaveBeenCalledTimes(1);
     const [, sent] = mocks.sendRuntimeChannelMessage.mock.calls[0] as [unknown, Record<string, unknown>];
     expect(sent).toMatchObject({ channel: "telegram", to: "1", sessionKeyPrefix: "operator" });
@@ -1027,7 +1079,7 @@ describe("operator.testChannel (A11)", () => {
     expect(ok).toBe(true);
     expect(payload).toMatchObject({
       ok: false,
-      notified: ["in-app"],
+      notified: [],
       failed: [{ channel: "telegram[personal]", error: "chat not found" }],
       error: "chat not found",
     });

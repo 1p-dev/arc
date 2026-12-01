@@ -43,7 +43,8 @@ vi.mock("../../runtime/src/flowdown/runtime/provider-events.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
 }));
 
-vi.mock("../../runtime/src/channels/operator/store.js", () => ({
+vi.mock("../../runtime/src/channels/operator/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
@@ -67,7 +68,7 @@ vi.mock("../../runtime/src/channels/flow-conversation-locks.js", async (importOr
   isConversationLocked: mocks.isConversationLocked,
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import type { OperatorChannelReturnAdapter } from "../../runtime/src/channels/operator/adapters/contract.js";
 import {
   askOperator,
   cancelOperatorRequest,
@@ -81,7 +82,6 @@ import {
   setOperatorOutboundSender,
   timeoutPastDeadline,
 } from "../../runtime/src/channels/operator/registry.js";
-import type { OperatorChannelReturnAdapter } from "../../runtime/src/channels/operator/adapters/contract.js";
 import {
   installOperatorChatBridge,
   type OperatorChatBridge,
@@ -93,14 +93,19 @@ import {
   presentExecApprovalInChat,
 } from "../../runtime/src/infra/exec-approval-chat.js";
 import {
+  clearNotificationChannelsForTests,
+  registerMessagingNotificationChannels,
+} from "../../runtime/src/notifications/index.js";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
+import {
   clearCoreInteractiveHandlersForTests,
   dispatchPluginInteractiveHandler,
   hasPluginInteractiveHandler,
 } from "../../runtime/src/plugins/interactive.js";
-import {
-  type CardChannelPress,
-  installCardPressAnswerer,
-} from "../../runtime/src/ui-cards/channels/press-entry.js";
+import { type CardChannelPress, installCardPressAnswerer } from "../../runtime/src/ui-cards/channels/press-entry.js";
 
 type HookEntry = { handler: (event: unknown, ctx?: unknown) => unknown; opts?: { priority?: number } };
 
@@ -173,10 +178,44 @@ beforeEach(() => {
   mocks.projectIdForOperatorRequest.mockReturnValue(undefined);
   mocks.emitProviderEvent.mockResolvedValue({ matchedFlowNames: [] });
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
+  registerMessagingNotificationChannels({
+    getConfig: () => ({}) as never,
+    listPlugins: () => [
+      {
+        id: "discord",
+        meta: { id: "discord", label: "Discord" },
+        capabilities: { chatTypes: ["direct", "channel"], reply: true },
+        config: { listAccountIds: () => ["default"], resolveAccount: () => ({}) },
+        outbound: { deliveryMode: "direct", sendText: async () => ({ channel: "discord", messageId: "m" }) },
+        messaging: {
+          resolveNotificationTarget: (target: Record<string, string>) => {
+            if (target.chat_id) {
+              return target.chat_id;
+            }
+            const userId = target.user_id?.trim();
+            if (userId) {
+              return /^\d+$/.test(userId) ? `user:${userId}` : userId;
+            }
+            return undefined;
+          },
+        },
+      } as never,
+    ],
+    send: async (params) =>
+      (await mocks.sendRuntimeChannelMessage(null, params)) as {
+        ok: true;
+        messageId?: string;
+        accountId?: string;
+        conversationId?: string;
+        sessionKey?: string;
+      },
+  });
   hooks = install();
 });
 
 afterEach(() => {
+  clearNotificationChannelsForTests();
   closeDb();
   setDbPathForTests(null);
   setOperatorConfigReader(null);
@@ -230,7 +269,15 @@ describe("a card's button pressed on a channel whose presses arrive as an inboun
       });
       expect(unverified).toEqual({ handled: false });
       // Control: ordinary words are not a card press and go on to the conversation.
-      expect(await inbound({ channel: "msteams", content: "yes please", conversationId: "19:chat", senderId: "aad-operator", messageId: "m-3" })).toEqual({ handled: false });
+      expect(
+        await inbound({
+          channel: "msteams",
+          content: "yes please",
+          conversationId: "19:chat",
+          senderId: "aad-operator",
+          messageId: "m-3",
+        }),
+      ).toEqual({ handled: false });
       expect(presses).toHaveLength(1);
     } finally {
       uninstall();
@@ -303,9 +350,7 @@ describe("inbound_claim: the operator-reply observer (C1)", () => {
       question: "ship it?",
       source: { kind: "agent", agentId: "a" },
     });
-    registerOperatorChannelAdapter(
-      matchingAdapter("telegram", { matched: true, requestId, answer: "yes" }),
-    );
+    registerOperatorChannelAdapter(matchingAdapter("telegram", { matched: true, requestId, answer: "yes" }));
 
     await inbound({
       channel: "telegram",
@@ -464,9 +509,9 @@ describe("inbound_claim: the operator-reply observer (C1)", () => {
 
   it("never consults the lock when the event carries no conversation id", async () => {
     registerOperatorChannelAdapter(matchingAdapter("telegram", { matched: false }));
-    expect(await inbound({ channel: "telegram", content: "x", messageId: freshMessageId() })).toEqual(
-      { handled: false },
-    );
+    expect(await inbound({ channel: "telegram", content: "x", messageId: freshMessageId() })).toEqual({
+      handled: false,
+    });
     expect(mocks.isConversationLocked).not.toHaveBeenCalled();
   });
 
@@ -477,12 +522,10 @@ describe("inbound_claim: the operator-reply observer (C1)", () => {
       onInbound: vi.fn().mockRejectedValue(new Error("adapter exploded")),
     } as never);
 
-    expect(await inbound({ channel: "telegram", content: "x", messageId: freshMessageId() })).toEqual(
-      { handled: false },
-    );
-    expect(logger.warn).toHaveBeenCalledWith(
-      "[operator-channel] inbound_claim error: adapter exploded",
-    );
+    expect(await inbound({ channel: "telegram", content: "x", messageId: freshMessageId() })).toEqual({
+      handled: false,
+    });
+    expect(logger.warn).toHaveBeenCalledWith("[operator-channel] inbound_claim error: adapter exploded");
   });
 });
 
@@ -881,9 +924,7 @@ describe("inbound_claim: the flow bridge (C1, C2)", () => {
     mocks.emitProviderEvent.mockResolvedValue({ matchedFlowNames: ["greeter", "triage"] });
 
     await inbound({ channel: "telegram", content: "x", messageId: freshMessageId() });
-    expect(logger.info).toHaveBeenCalledWith(
-      "[operator-channel] channel.message claimed by flow(s): greeter, triage",
-    );
+    expect(logger.info).toHaveBeenCalledWith("[operator-channel] channel.message claimed by flow(s): greeter, triage");
   });
 
   it("a matched flow alone does NOT claim the turn -- only the lock does", async () => {
@@ -933,12 +974,10 @@ describe("inbound_claim: the flow bridge (C1, C2)", () => {
     registerOperatorChannelAdapter(matchingAdapter("telegram", { matched: false }));
     mocks.emitProviderEvent.mockRejectedValue(new Error("dispatcher down"));
 
-    expect(await inbound({ channel: "telegram", content: "x", messageId: freshMessageId() })).toEqual(
-      { handled: false },
-    );
-    expect(logger.warn).toHaveBeenCalledWith(
-      "[operator-channel] channel.message dispatch failed: dispatcher down",
-    );
+    expect(await inbound({ channel: "telegram", content: "x", messageId: freshMessageId() })).toEqual({
+      handled: false,
+    });
+    expect(logger.warn).toHaveBeenCalledWith("[operator-channel] channel.message dispatch failed: dispatcher down");
   });
 });
 
@@ -1105,7 +1144,9 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
         type: "operator-request",
         rollupKey: `operator-request:${requestId}`,
         // One line per reply, keyed on the inbound message.
-        idempotencyKey: expect.stringMatching(new RegExp(`^operator-request:${requestId}:routed:${conversationOf(channel)}:msg-`)),
+        idempotencyKey: expect.stringMatching(
+          new RegExp(`^operator-request:${requestId}:routed:${conversationOf(channel)}:msg-`),
+        ),
         data: { event: "routed", requestId, uiMessage: "Reply passed to “Release checklist”" },
       });
       expect(routed[0].text).toContain(`was passed to agent main's chat "Release checklist"`);
@@ -1198,7 +1239,9 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       expect(delivered[0].input.text).toContain("Their reply: great, now deploy it");
       const routed = appended.filter((entry) => entry.data.event === "routed");
       expect(routed.map((entry) => entry.sessionKey)).toEqual([conversationOf(channel)]);
-      expect(routed[0].text).toContain(`Tell the operator in one short line that their reply went to agent main's chat "Release checklist".`);
+      expect(routed[0].text).toContain(
+        `Tell the operator in one short line that their reply went to agent main's chat "Release checklist".`,
+      );
     });
   }
 
@@ -1210,7 +1253,11 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     });
     const askMessageId = lastMessageId;
     await reply("telegram", { content: "yes", replyTo: askMessageId, sessionKey: conversationOf("telegram") });
-    await reply("telegram", { content: "and tag it too", replyTo: askMessageId, sessionKey: conversationOf("telegram") });
+    await reply("telegram", {
+      content: "and tag it too",
+      replyTo: askMessageId,
+      sessionKey: conversationOf("telegram"),
+    });
 
     expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "yes" });
     expect(delivered.map((turn) => turn.input.data.event)).toEqual(["answered", "reply"]);
@@ -1275,7 +1322,11 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     const result = await reply("fakechan", { content: `opr:${requestId}:1`, sessionKey: conversationOf("fakechan") });
 
     expect(result).toEqual({ handled: true });
-    expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Hold", answeredVia: "fakechan" });
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      status: "answered",
+      answer: "Hold",
+      answeredVia: "fakechan",
+    });
     expect(delivered).toHaveLength(1);
     expect(delivered[0].input.text).toContain("Answer: Hold");
     // A press is not conversation: no line for the channel's agent either.
@@ -1291,7 +1342,12 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     });
 
     const result = (await hooks.inbound_claim.handler(
-      { channel: "fakechan", content: `opr:${requestId}:0`, conversationId: "someone-else", messageId: freshMessageId() },
+      {
+        channel: "fakechan",
+        content: `opr:${requestId}:0`,
+        conversationId: "someone-else",
+        messageId: freshMessageId(),
+      },
       { channelId: "fakechan", conversationId: "someone-else", sessionKey: "agent:main:fakechan:direct:someone-else" },
     )) as { handled: boolean };
 
@@ -1310,7 +1366,11 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     await reply("telegram", { content: `opr:${requestId}:0`, sessionKey: conversationOf("telegram") });
     await reply("fakechan", { content: `opr:${requestId}:1`, sessionKey: conversationOf("fakechan") });
 
-    expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Ship it", answeredVia: "telegram" });
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      status: "answered",
+      answer: "Ship it",
+      answeredVia: "telegram",
+    });
     expect(delivered).toHaveLength(1);
   });
 
@@ -1586,7 +1646,9 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       const { older } = await twoQuestions();
       await cancelOperatorRequest({ requestId: older.requestId, reason: "withdrawn" });
 
-      expect((await slackPress(`opr:${older.requestId}:0`)).notices).toEqual([{ text: "⌛", responseType: "ephemeral" }]);
+      expect((await slackPress(`opr:${older.requestId}:0`)).notices).toEqual([
+        { text: "⌛", responseType: "ephemeral" },
+      ]);
       const gone = await slackPress("opr:op_gone_0000:0");
       expect(gone.notices).toEqual([{ text: "⌛", responseType: "ephemeral" }]);
       expect(gone.edits).toEqual([]);
@@ -1728,7 +1790,11 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
         { channelId: "discord", conversationId: `user:${DISCORD_OPERATOR}`, sessionKey: conversationOf("discord") },
       );
 
-      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "yes", answeredVia: "discord" });
+      expect(getOperatorRequest(requestId)).toMatchObject({
+        status: "answered",
+        answer: "yes",
+        answeredVia: "discord",
+      });
     });
   });
 
@@ -1991,15 +2057,17 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
   for (const construct of constructs) {
     it(`${construct.channel}: a native reply by the channel's own construct reaches the asking chat`, async () => {
       mocks.readOperatorChannelConfig.mockReturnValue({ channels: { [construct.channel]: [construct.target] } });
-      mocks.sendRuntimeChannelMessage.mockImplementation(async (_api: unknown, params: { channel: string; to: string }) => ({
-        ok: true,
-        channel: params.channel,
-        to: params.to,
-        accountId: null,
-        conversationId: params.to,
-        messageId: construct.sent,
-        sessionKey: conversationOf(params.channel),
-      }));
+      mocks.sendRuntimeChannelMessage.mockImplementation(
+        async (_api: unknown, params: { channel: string; to: string }) => ({
+          ok: true,
+          channel: params.channel,
+          to: params.to,
+          accountId: null,
+          conversationId: params.to,
+          messageId: construct.sent,
+          sessionKey: conversationOf(params.channel),
+        }),
+      );
       const { requestId } = await askOperator({
         question: "ship the release?",
         source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
@@ -2007,15 +2075,17 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       });
       // A decoy question in the same conversation makes a plain reply ambiguous,
       // so only the native construct can pick the right one.
-      mocks.sendRuntimeChannelMessage.mockImplementation(async (_api: unknown, params: { channel: string; to: string }) => ({
-        ok: true,
-        channel: params.channel,
-        to: params.to,
-        accountId: null,
-        conversationId: params.to,
-        messageId: "decoy-message",
-        sessionKey: conversationOf(params.channel),
-      }));
+      mocks.sendRuntimeChannelMessage.mockImplementation(
+        async (_api: unknown, params: { channel: string; to: string }) => ({
+          ok: true,
+          channel: params.channel,
+          to: params.to,
+          accountId: null,
+          conversationId: params.to,
+          messageId: "decoy-message",
+          sessionKey: conversationOf(params.channel),
+        }),
+      );
       const decoy = await askOperator({
         question: "a different question",
         source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:decoy" },
@@ -2031,10 +2101,18 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
           messageId: freshMessageId(),
           metadata: { replyToMessageId: construct.replyTo },
         },
-        { channelId: construct.channel, conversationId: construct.conversationId, sessionKey: conversationOf(construct.channel) },
+        {
+          channelId: construct.channel,
+          conversationId: construct.conversationId,
+          sessionKey: conversationOf(construct.channel),
+        },
       );
 
-      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "yes", answeredVia: construct.channel });
+      expect(getOperatorRequest(requestId)).toMatchObject({
+        status: "answered",
+        answer: "yes",
+        answeredVia: construct.channel,
+      });
       expect(getOperatorRequest(decoy.requestId)?.status).toBe("pending");
       expect(delivered.map((turn) => turn.sessionKey)).toEqual([ASKING_CHAT]);
     });
@@ -2054,7 +2132,11 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       .run(new Date(Date.now() - 1_000).toISOString());
     await timeoutPastDeadline();
 
-    await reply("telegram", { content: "late thought", replyTo: noticeMessageId, sessionKey: conversationOf("telegram") });
+    await reply("telegram", {
+      content: "late thought",
+      replyTo: noticeMessageId,
+      sessionKey: conversationOf("telegram"),
+    });
 
     expect(delivered).toEqual([]);
   });

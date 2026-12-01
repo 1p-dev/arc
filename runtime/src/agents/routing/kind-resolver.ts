@@ -240,9 +240,9 @@ export type NamedRow = { state: "routable" | "unknown" } | { state: "off" | "bil
 
 /** A provider's account for a kind, as the kind sources read it (kind-sources.ts `kindAccountFacts`). */
 export type KindAccountLevel = {
-  accountReason: (row: Pick<KindRow, "provider">) => NotRoutableReason | undefined;
-  accountCanBill: (row: Pick<KindRow, "provider">) => boolean;
-  needsOkAccount?: (row: Pick<KindRow, "provider">) => string | undefined;
+  accountReason: (row: Pick<KindRow, "provider"> & { key?: string }) => NotRoutableReason | undefined;
+  accountCanBill: (row: Pick<KindRow, "provider"> & { key?: string }) => boolean;
+  needsOkAccount?: (row: Pick<KindRow, "provider"> & { key?: string }) => string | undefined;
 };
 
 export function namedRowOf(
@@ -276,11 +276,12 @@ export function namedRowOf(
 
 /** A name no row of the kind lists, judged by its provider's account for the kind. */
 function unlistedRowOf(key: string, provider: string, account: KindAccountLevel): NamedRow {
-  if (!account.accountReason({ provider })) {
+  const target = { key, provider };
+  if (!account.accountReason(target)) {
     return { state: "routable" };
   }
-  const bills = account.accountCanBill({ provider });
-  const billingAccount = bills ? account.needsOkAccount?.({ provider }) : undefined;
+  const bills = account.accountCanBill(target);
+  const billingAccount = bills ? account.needsOkAccount?.(target) : undefined;
   return {
     state: bills ? "bills" : "outside",
     row: {

@@ -29,7 +29,8 @@ const mocks = vi.hoisted(() => ({
   writeOperatorChannelConfig: vi.fn(),
 }));
 
-vi.mock("../../runtime/src/channels/operator/store.js", () => ({
+vi.mock("../../runtime/src/channels/operator/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
@@ -162,9 +163,14 @@ describe("operator_ask: the tool's contract (B1)", () => {
         },
         urgency: {
           type: "string",
-          enum: ["critical", "normal", "fyi"],
+          enum: ["urgent", "normal", "low", "critical", "quiet", "fyi"],
           description:
-            "Routing hint. 'critical' fans out to every configured urgent-tier channel. Default: normal.",
+            "How important this is: 'urgent' (requires a one-line reason), 'normal' (default), or 'low'. Legacy aliases ('critical', 'quiet', 'fyi') are still accepted for two releases.",
+        },
+        reason: {
+          type: "string",
+          description:
+            "Required when urgency is 'urgent' (or legacy 'critical'): a one-line reason explaining why this needs the operator now (shown to them, max 200 characters).",
         },
         timeoutMs: {
           type: "number",
@@ -238,7 +244,11 @@ describe("operator_ask: behaviour (B1)", () => {
   it("returns the answer as soon as the operator replies", async () => {
     const tool = createOperatorAskTool("main");
     vi.useFakeTimers();
-    const run = tool.execute("id", { question: "ship it?", urgency: "critical" });
+    const run = tool.execute("id", {
+      question: "ship it?",
+      urgency: "critical",
+      reason: "Release window closes soon.",
+    });
     await vi.advanceTimersByTimeAsync(0);
 
     const { id } = getDb().prepare("SELECT id FROM operator_requests").get() as { id: string };
@@ -288,6 +298,19 @@ describe("operator_ask: behaviour (B1)", () => {
     });
   });
 
+  it("requires a one-line reason at urgent on operator_ask with a helpful missing-field message", async () => {
+    const tool = createOperatorAskTool("main", ASKING_CHAT);
+    const missing = payload(await tool.execute("id", { question: "wake up?", urgency: "urgent" }));
+    expect(missing).toMatchObject({ ok: false, error: "urgent_reason_required" });
+    expect(String(missing.message)).toContain("reason");
+    expect(getDb().prepare("SELECT COUNT(*) AS n FROM operator_requests").get()).toEqual({ n: 0 });
+
+    const tooLong = payload(
+      await tool.execute("id", { question: "wake up?", urgency: "urgent", reason: "x".repeat(201) }),
+    );
+    expect(tooLong).toMatchObject({ ok: false, error: "urgent_reason_too_long" });
+  });
+
   it("reports the fan-out failures alongside the status", async () => {
     configure({ telegram: [{ chat_id: "1", label: "personal" }] }, { normal: ["telegram"] });
     setOperatorOutboundSender(async () => ({ ok: false, error: "chat not found" }));
@@ -318,8 +341,14 @@ describe("operator_notify (B2)", () => {
         message: { type: "string", description: "The notification text the operator should see." },
         urgency: {
           type: "string",
-          enum: ["critical", "normal", "fyi"],
-          description: "Routing hint. Default: normal.",
+          enum: ["urgent", "normal", "low", "critical", "quiet", "fyi"],
+          description:
+            "How important this is: 'urgent' (requires a one-line reason), 'normal' (default), or 'low'. Legacy aliases ('critical', 'quiet', 'fyi') are still accepted for two releases.",
+        },
+        reason: {
+          type: "string",
+          description:
+            "Required when urgency is 'urgent' (or legacy 'critical'): a one-line reason explaining why this needs the operator now (shown to them, max 200 characters).",
         },
       },
     });
@@ -366,6 +395,7 @@ describe("operator_notify (B2)", () => {
     const answer = payload(await createOperatorNotifyTool("main").execute("id", {
       message: "x",
       urgency: "critical",
+      reason: "Service is down.",
     }));
 
     // in-app always mirrors, so `channels` is never empty and `notified` stays
@@ -374,6 +404,26 @@ describe("operator_notify (B2)", () => {
     expect(answer.channels).toEqual(["in-app"]);
     expect(answer.notified).toBe(true);
     expect(answer.failedChannels).toEqual([{ channel: "telegram", error: "offline" }]);
+  });
+
+  it("requires a one-line reason at urgent on operator_notify and prepends it on full-payload channels", async () => {
+    configure({ telegram: [{ chat_id: "1" }] }, { urgent: ["telegram"] });
+    const missing = payload(
+      await createOperatorNotifyTool("main").execute("id", { message: "Disk full", urgency: "urgent" }),
+    );
+    expect(missing).toMatchObject({ ok: false, error: "urgent_reason_required" });
+    expect(String(missing.message)).toContain("reason");
+    expect(sent).toEqual([]);
+
+    const okRes = payload(
+      await createOperatorNotifyTool("main").execute("id", {
+        message: "Disk full",
+        urgency: "urgent",
+        reason: "Root volume is at 99%.\nNext backup will fail.",
+      }),
+    );
+    expect(okRes).toMatchObject({ notified: true, channels: ["telegram", "in-app"] });
+    expect(sent[0]?.text).toBe("Urgent: Root volume is at 99%. Next backup will fail.\n\nDisk full");
   });
 
   it("routes by the urgency tier the caller names, not by `normal`", async () => {
@@ -422,7 +472,7 @@ describe("operator_open_chat (B3)", () => {
     expect(sent).toEqual([]);
     expect(getOperatorRequest(answer.requestId)).toMatchObject({
       question: "Learn the memory systems",
-      urgency: "fyi",
+      urgency: "low",
       channels: ["in-app"],
       status: "pending",
       source: { kind: "agent", agentId: "main" },
@@ -458,7 +508,7 @@ describe("operator_channel_config (B4)", () => {
     expect(tool().name).toBe("operator_channel_config");
     expect(tool().label).toBe("Configure Operator Channels");
     expect(tool().description).toBe(
-      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and per-urgency routing (which channels get critical alerts vs normal vs fyi). A channel can have multiple targets (e.g. two Telegram chats). In-app is always included as a mirror. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
+      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and Current-mode routing per level (urgent, normal, low; legacy aliases critical/fyi are still accepted). A channel can have multiple targets (e.g. two Telegram chats). The inbox always records every item; the active mode picks which channels (including the in-app bell) deliver it. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
     );
     // mai, 2026-09-26: an agent asked to message the operator used `test`,
     // which sent a fixed line, and the operator's reply had nothing to answer.
@@ -508,7 +558,7 @@ describe("operator_channel_config (B4)", () => {
         slack: [{ user_id: "u" }],
         telegram: [{ chat_id: "999", muted: "false" }],
       },
-      routing: { default: ["slack"], critical: ["telegram", "slack"] },
+      routing: { default: ["slack"], urgent: ["telegram", "slack"] },
       message: "Operator channel config updated.",
     });
     expect(mocks.writeOperatorChannelConfig).toHaveBeenCalledTimes(1);
@@ -536,7 +586,7 @@ describe("operator_channel_config (B4)", () => {
     expect(payload(await tool().execute("id", { action: "clear", channel: "telegram" }))).toEqual({
       removed: "telegram",
       channels: { slack: [{ user_id: "u" }] },
-      routing: { default: ["slack"], critical: [] },
+      routing: { default: ["slack"], urgent: [] },
     });
   });
 
@@ -583,7 +633,7 @@ describe("operator_channel_config (B4)", () => {
     const row = getDb()
       .prepare("SELECT status, cancelReason, urgency FROM operator_requests")
       .get() as Record<string, string>;
-    expect(row).toEqual({ status: "cancelled", cancelReason: "test_send", urgency: "fyi" });
+    expect(row).toEqual({ status: "cancelled", cancelReason: "test_send", urgency: "low" });
   });
 
   it("test reports the per-target failure for the channel under test", async () => {

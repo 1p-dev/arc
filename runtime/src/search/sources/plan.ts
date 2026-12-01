@@ -8,9 +8,9 @@
  */
 
 import type { ContextSource, ContextSourceResourceSnapshot } from "../../context-sources/service.js";
-import { labelledName } from "../../memory-space-registry/space-label.js";
 import { getProject } from "../../projects/store.js";
 import { searchCallBudgetMs, type FoldRootLocation } from "../context-search-shared.js";
+import { formatNamedOnlySummary } from "./named-only-summary.js";
 import { resolvePolicySources, type FanOutRefused } from "./policy.js";
 import { SOURCE_KINDS } from "./registry.js";
 import type {
@@ -129,12 +129,15 @@ export async function planSearch(
   skipped.push(
     ...policy.waitingForPick.map((ref) => `${ref} (only when you pick it: name it in \`sources\` to search it)`),
   );
-  if (policy.namedOnly?.length) {
-    // One entry for the whole set: these are connected and reachable, set by
-    // the project to be searched only when a call names them.
-    skipped.push(
-      `${policy.namedOnly.map((name) => labelledName(name, policy.spaceLabels)).join(", ")} (searched only when named: add to \`sources\` to search)`,
-    );
+  const namedOnlySummary = formatNamedOnlySummary({
+    count: policy.namedOnly?.length ?? 0,
+    surface: callerPolicy.kind === "operator" ? "operator" : "agent",
+    kinds: policy.namedOnlyKinds,
+  });
+  if (namedOnlySummary) {
+    // One compact count + per-surface discovery hint instead of repeating the
+    // full connected source directory on every search result.
+    skipped.push(namedOnlySummary);
   }
   // The memory spaces no search can ask here, said rather than dropped, so a
   // search over spaces with no index never reads as "matched nothing".

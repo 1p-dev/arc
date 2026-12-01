@@ -822,12 +822,12 @@ export function renderNothingFound(notes: readonly string[], explain: boolean): 
   return lines.join("\n");
 }
 
+/** Decision 13 (D-594d31b8a648): offer raw: true as an explicit option, never an automatic fallback. */
+export const RAW_RETRY_AFTER_FAILURE_LINE = "To search without ranking: the same call with raw: true.";
+
 /** Decision 13: say so, return nothing ranked, and leave the retry to the agent. */
 export function renderRankingFailure(reason: string): string {
-  return [
-    `context_search: ranking failed (${reason}). Nothing ranked.`,
-    "To search without ranking: the same call with raw: true.",
-  ].join("\n");
+  return [`context_search: ranking failed (${reason}). Nothing ranked.`, RAW_RETRY_AFTER_FAILURE_LINE].join("\n");
 }
 
 // ---------------------------------------------------------------------------

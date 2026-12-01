@@ -59,6 +59,27 @@ export const CODEX_HARNESS = {
     // reach the parent's session, as steps of the parent. A later item: every harness should work the same (Frank,
     // 21 Nov), so recheck with each codex-acp after 1.13.1 and set `subagentSessions` once it announces the child.
     subagentTools: { metaField: "codex.collaboration.tool", names: ["spawnAgent"] },
+    // An MCP tool's call is titled `mcp.<server>.<tool>`, kind `execute` (Arc's transcripts of arc-reviewer, 23 to 30
+    // Nov 2026), and Arc's MCP is listed as `player-one` (`ARC_MCP_SERVER_NAME`).
+    memorySearchCall: {
+      title: "mcp.player-one.context_search",
+      seen: "codex-acp 1.13.1, Arc's transcripts, 30 Nov 2026",
+    },
+    // For the memory nudges (`acp/harness-nudge/`). codex-acp 1.13.1 sends `usage_update` with the last call's total
+    // as `used` and the model's context window as `size`, and, with no ACP compaction capability declared (Arc
+    // declares none), reports Codex's compaction as a tool call titled "Compact conversation", kind `think`
+    // (`createContextCompactionStartUpdate`, its `dist/index.js`). Codex compacts on its own at the model's
+    // `auto_compact_token_limit`, null in Codex 0.156.1's bundled model list, so at its default: 90% of the window, as
+    // Codex's source sets it; read from the source, not confirmed in the 0.156.1 binary.
+    capabilities: {
+      contextFill: { reports: true, source: "usage_update used/size (last call's total)" },
+      compaction: {
+        onDemand: false,
+        call: { title: "Compact conversation" },
+        at: { fraction: 0.9 },
+        seen: "codex-acp 1.13.1 dist and Codex 0.156.1 model list, 30 Nov 2026",
+      },
+    },
     verifiedWith: "codex-acp 1.13.1, Codex 0.156.1",
   },
   home: ".codex",

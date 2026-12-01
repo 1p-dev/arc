@@ -16,15 +16,20 @@
  */
 
 import { accountDisplayName } from "../../canon/account-name.js";
+import { ownerBillingToPhrase, resolveOwnerBilling } from "../../canon/owner-billing.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
-import { getSessionContextUsage } from "../../sessions/context-usage.js";
+import { getSessionContextUsage, readSessionModelCompactionPolicy } from "../../sessions/context-usage.js";
 import { resolveSessionAccount } from "../../sessions/session-account.js";
 import { loadSessionMeta } from "../../sessions/session-files.js";
 import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
 import { checkOnboardStatus, type OnboardStatus, type ProviderInfo } from "../auth-profiles/onboard-status.js";
 import { autoChoiceWords } from "../auto-model/precedence.js";
+import { resolveContextWindowInfo } from "../context-window-guard.js";
+import { lookupContextTokens } from "../context.js";
+import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
+import { formatRouterDegradationNotices, getCachedRouterCapabilities } from "../providers/router-capabilities.js";
 import { readAccountUsage } from "./account-usage-load.js";
 import {
   automaticRoutingStatus,
@@ -87,6 +92,25 @@ function cleanText(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function sameModelIdentity(
+  providerA: string | null | undefined,
+  modelA: string | null | undefined,
+  providerB: string | null | undefined,
+  modelB: string | null | undefined,
+): boolean {
+  const mA = cleanText(modelA)?.toLowerCase();
+  const mB = cleanText(modelB)?.toLowerCase();
+  if (!mA || !mB || mA !== mB) {
+    return false;
+  }
+  const pA = cleanText(providerA)?.toLowerCase();
+  const pB = cleanText(providerB)?.toLowerCase();
+  if (pA && pB && pA !== pB) {
+    return false;
+  }
+  return true;
+}
+
 export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
   const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   const registrationModelProvider = cleanText(registrationCtx?.modelProvider);
@@ -114,13 +138,64 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
         const runtimeModelId = cleanText(ctx?.modelId) ?? registrationModelId;
         const runtimeModelProvider = cleanText(ctx?.modelProvider) ?? registrationModelProvider;
         const lastRunModel = usage?.model ?? null;
+        const lastRunProvider = usage?.modelProvider ?? null;
         const selectedModel = usage?.modelOverride ?? lastRunModel;
         const selectedProvider =
           (usage?.modelOverride ? (usage?.providerOverride ?? usage?.modelProvider) : usage?.modelProvider) ?? null;
         const model = runtimeModelId ?? selectedModel;
         const provider = runtimeModelProvider ?? selectedProvider;
         const routingUnavailable = findRoutingUnavailable(unavailableModels, provider, model);
-        const switchPending = !runtimeModelId && !!usage?.modelOverride && usage.modelOverride !== lastRunModel;
+        const compactedOnCurrentModel =
+          usage?.contextWindowSource === "dispatch-model-policy" &&
+          sameModelIdentity(provider, model, selectedProvider, selectedModel);
+        const measuredModel = usage?.usageModel ?? lastRunModel;
+        const measuredProvider = usage?.usageModel ? usage.usageModelProvider : lastRunProvider;
+        const usageOnPreviousModel =
+          Boolean(model && measuredModel) &&
+          !compactedOnCurrentModel &&
+          !sameModelIdentity(provider, model, measuredProvider, measuredModel);
+        const switchPending =
+          usageOnPreviousModel || (!runtimeModelId && !!usage?.modelOverride && usage.modelOverride !== lastRunModel);
+
+        // Never surface the previous model's context window as the active model's:
+        // when the session switched (idle or mid-turn before the first reply lands),
+        // read the active model's live compaction policy or resolve its window directly.
+        let contextWindow: number | null = usage?.contextWindow ?? null;
+        let contextWindowEstimated = usage?.contextWindowEstimated === true;
+        let contextPct: number | null = usage?.pct ?? null;
+        let contextBucket: string | null = usage?.bucket ?? null;
+        if (usageOnPreviousModel) {
+          contextPct = null;
+          contextBucket = "unknown";
+          if (
+            typeof usage?.dispatchContextWindow === "number" &&
+            usage.dispatchContextWindow > 0 &&
+            sameModelIdentity(provider, model, selectedProvider, selectedModel)
+          ) {
+            contextWindow = usage.dispatchContextWindow;
+            contextWindowEstimated = usage.dispatchContextWindowEstimated === true;
+          } else {
+            const livePolicy =
+              sessionKey && model ? readSessionModelCompactionPolicy({ sessionKey, provider, model }) : undefined;
+            if (livePolicy) {
+              contextWindow = livePolicy.contextWindowTokens;
+              contextWindowEstimated = livePolicy.contextWindowEstimated === true;
+            } else if (provider && model) {
+              const resolved = resolveContextWindowInfo({
+                cfg: undefined,
+                provider,
+                modelId: model,
+                modelContextWindow: lookupContextTokens(provider, model, { allowAsyncLoad: false }),
+                defaultTokens: DEFAULT_CONTEXT_TOKENS, // secret-scan-ok -- token count
+              });
+              contextWindow = resolved.tokens;
+              contextWindowEstimated = resolved.estimated === true;
+            } else {
+              contextWindow = null;
+              contextWindowEstimated = false;
+            }
+          }
+        }
 
         // Which ACCOUNT (auth profile) under this provider is live? A provider can
         // hold several accounts (e.g. two Claude subscriptions). Resolve to the
@@ -188,11 +263,34 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
         }
         if (switchPending) {
           notes.push(
-            `Model was just switched to ${model}; no turn has completed on it yet, so the ` +
-              `context-window figures still reflect the previous model (${lastRunModel ?? "unknown"}).`,
+            runtimeModelId
+              ? `Model switched to ${model}; this turn has not completed yet, so context usage is not yet measured on ${model} (previous model: ${measuredModel ?? "unknown"}).`
+              : `Model was just switched to ${model}; no turn has completed on it yet, so context usage is not yet measured on ${model} (previous model: ${measuredModel ?? "unknown"}).`,
           );
         }
+        if (contextWindowEstimated) {
+          notes.push("Context window is an estimated default because the model/provider did not report one.");
+        }
+        const routerCapabilities = provider ? getCachedRouterCapabilities(provider, match?.id) : undefined;
+        if (routerCapabilities) {
+          const routerNotices =
+            routerCapabilities.notices.length > 0
+              ? routerCapabilities.notices
+              : formatRouterDegradationNotices(routerCapabilities);
+          for (const notice of routerNotices) {
+            if (!notes.includes(notice)) {
+              notes.push(notice);
+            }
+          }
+        }
 
+        const resolvedOwnerBilling = match?.ownerBilling
+          ? resolveOwnerBilling(match.ownerBilling, model ?? undefined)
+          : undefined;
+        const effectiveBillingPhrase =
+          resolvedOwnerBilling && resolvedOwnerBilling.mode !== "not_set"
+            ? ownerBillingToPhrase(resolvedOwnerBilling.mode)
+            : match?.billing;
         const display = provider ? resolveProviderDisplay(provider) : null;
         return ok({
           sessionKey: sessionKey || null,
@@ -213,15 +311,19 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // chain entry's own level), agent-default, model-default, global-default, catalogue.
           thinkingLevelSource: resolvedEffort?.source ?? null,
           fastMode: usage?.fastMode ?? null,
-          contextWindow: usage?.contextWindow ?? null,
-          contextPct: usage?.pct ?? null,
-          contextBucket: usage?.bucket ?? null,
+          contextWindow,
+          ...(contextWindowEstimated ? { contextWindowEstimated: true } : {}),
+          contextPct,
+          contextBucket,
           providerType: match?.type ?? match?.source ?? null,
           account,
-          // How this account bills, in the words the pages show, as the runtime answers it. Not said for an account
-          // that is only a guess among several of the provider's: the guess could bill differently.
+          // How this model on its account bills, in the words the pages show, as the runtime answers it (including
+          // per-model owner billing overrides on routers/custom connections). Not said for an account that is only a
+          // guess among several of the provider's: the guess could bill differently.
           billing:
-            accountSource === "first-match" && providerAccountCount > 1 ? null : (billingWords(match?.billing) ?? null),
+            accountSource === "first-match" && providerAccountCount > 1
+              ? null
+              : (billingWords(effectiveBillingPhrase) ?? null),
           // The specific account this resolved to, so multi-account providers are
           // unambiguous: the profile id (e.g. "anthropic:default"), its label, and
           // how it was resolved ("session" = this session's account, "last-served"
@@ -229,17 +331,23 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           accountId: match?.id ?? null,
           // The account's name the one way every surface says it: the operator's name, else the email, else the provider's.
           accountLabel: match
-            ? accountDisplayName({
-                accountName: match.customName,
-                email: account?.email,
-                providerName: providerConsumerLabel(match.provider),
-              })
+            ? match.routerAccount && !match.customName
+              ? // An account derived from one behind a router (cliproxy:a1) is named as the router names it.
+                `${match.routerAccount.label ?? `${providerConsumerLabel(match.provider)} ${match.routerAccount.prefix}`} (via ${providerConsumerLabel(match.provider)})`
+              : accountDisplayName({
+                  accountName: match.customName,
+                  email: account?.email,
+                  providerName: providerConsumerLabel(match.provider),
+                })
             : null,
+          // That account's place behind the router: its prefix, type and plan, and whether the router switched it off.
+          ...(match?.routerAccount ? { routerAccount: match.routerAccount } : {}),
           accountSource,
           providerAccountCount,
           // Every usage value Arc holds for this account: each window (used share, reset, whether it blocks the
           // whole account), limits reached, extra usage, balance, the reading's age, a refresh issue, the cooldown.
           usage: accountUsage,
+          ...(routerCapabilities ? { routerCapabilities } : {}),
           note: notes.length > 0 ? notes.join(" ") : undefined,
         });
       } catch (e) {

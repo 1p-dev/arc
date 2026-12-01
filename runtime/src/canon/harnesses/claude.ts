@@ -74,6 +74,20 @@ export const CLAUDE_HARNESS = {
       limitRecord: { metaKey: "_claude/rateLimit", failureDataKey: "rateLimit" },
       failureKind: { field: "errorKind", kinds: { rate_limit: "rate-limit" } },
     },
+    // For the memory nudges (`acp/harness-nudge/`). claude-agent-acp 0.109.0 sends `usage_update { used, size }`
+    // (`v1/acp-agent.js`) and reports a compaction as a tool call titled "Compact conversation", kind `think`
+    // (`tool-calls/reporters/compaction.js`), which Arc's transcripts hold (25 Nov 2026, 23:53 UTC). Claude Code
+    // compacts on its own about 33k short of its window (about 967k on a 1M window: its model-config docs, and seen on
+    // mai 25 to 27 Nov 2026); `/compact` as a prompt compacts on demand.
+    capabilities: {
+      contextFill: { reports: true, source: "usage_update used/size" },
+      compaction: {
+        onDemand: true,
+        call: { title: "Compact conversation" },
+        at: { reserveTokens: 33_000 },
+        seen: "claude-agent-acp 0.109.0 source and Arc's transcripts, 30 Nov 2026",
+      },
+    },
     verifiedWith: "claude-agent-acp 0.109.0, Claude Code 2.1.328",
   },
   home: ".claude",

@@ -1,11 +1,32 @@
 import type { ProviderIssue } from "../shared/provider-issue.js";
 
+export type UsageWindowDimension = {
+  /** Dimension kind as reported by the provider (amount, tokens, or requests). */
+  metric: "amount" | "tokens" | "requests";
+  /** ISO 4217 currency code when `metric` is `"amount"` (e.g. USD, CNY). */
+  currency?: string;
+  /** Limit, used, and remaining values as reported (kept as text to preserve precision). */
+  limit: string;
+  used: string;
+  remaining: string;
+  /** Percentage of this dimension consumed, clamped to [0, 100]. */
+  usedPercent: number;
+  /** True when this dimension has reached or exceeded its limit. */
+  blocked?: boolean;
+};
+
 export type UsageWindow = {
   label: string;
   usedPercent: number;
   resetAt?: number;
   /** False when exhausting this model or feature meter does not block the account. */
   accountWide?: boolean;
+  /** True when the provider explicitly marks this window as blocked/exhausted. */
+  blocked?: boolean;
+  /** Earliest retry instant reported for a blocked window, when provided. */
+  retryAt?: number;
+  /** Secondary dimensions reported for this window, shown in card detail rather than extra bars. */
+  dimensions?: UsageWindowDimension[];
 };
 
 export type ProviderUsageBalance = {
@@ -65,6 +86,31 @@ export type ProviderUsageRefreshIssue = {
   issue?: ProviderIssue;
 };
 
+/** One account behind a router, as the router reports it (CLIProxyAPI's management API). Never a secret. */
+export type RouterUsageAccount = {
+  /** The router's own handle for the account (CLIProxyAPI `auth_index`). */
+  ref: string;
+  /** The router's label for it (an email for a sign-in). */
+  label: string;
+  /** The router's credential type (`claude`, `codex`, `antigravity`, `xai`, ...). */
+  type: string;
+  /** The plan the router pools it in, as a person reads it ("Claude Code", "Codex", "Antigravity", "Grok"). */
+  plan: string;
+  /** Canonical upstream family id from the router's upstream declaration (`"claude-code"`, `"codex"`, `"antigravity"`, `"grok"`). */
+  upstreamId?: string;
+  /** Company behind the upstream family (`"anthropic"`, `"openai"`, `"google"`, `"xai"`), matching the model picker. */
+  company?: string;
+  /** The vendor's plan tier, when the router knows it (Codex `plus`). */
+  tier?: string;
+  status: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
+  /** When a cooling or blocked account serves again, when the router says. */
+  retryAt?: number;
+  /** The account's windows: the vendor's own rate-limit signals, or the router's quota plugin. */
+  windows: UsageWindow[];
+  /** Requests it answered in the last three hours (the router's own ten-minute buckets). */
+  recentRequests?: { success: number; failed: number };
+};
+
 export type ProviderUsageSnapshot = {
   provider: UsageProviderId;
   displayName: string;
@@ -111,6 +157,18 @@ export type ProviderUsageSnapshot = {
    * Absent when the provider reports no such flag.
    */
   limitsReached?: ProviderUsageLimitReached[];
+  /**
+   * `"router-accounts"`: a router's one tile. `windows` holds one window per plan behind it, each at that plan's best
+   * account (the router rotates between a plan's accounts, so a plan is limited only when all of them are), and
+   * `routerAccounts` lists every account for the pop-up. Such a snapshot never carries a `profileId`, so the usage
+   * cooldown never rests the router's own account on an upstream account's limit.
+   *
+   * `"cpa-key-billing"`: per-key allowance read from a `cpa-key-billing` endpoint (e.g. Player One Provider). The UI
+   * keys its remaining-% meters, "No plan" / "Unlimited" states, per-key plan tag and per-key tile fan-out on this
+   * flag rather than on a hardcoded provider or family name.
+   */
+  usageKind?: "router-accounts" | "cpa-key-billing";
+  routerAccounts?: RouterUsageAccount[];
   // Per-account cooldown is NOT carried here: it is owned by the cooldown
   // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).
   // The chip joins cooldown to this snapshot by `profileId`.
@@ -121,14 +179,22 @@ export type UsageSummary = {
   providers: ProviderUsageSnapshot[];
 };
 
-export type UsageProviderId =
+export type KnownUsageProviderId =
   | "anthropic"
+  | "cliproxy"
   | "github-copilot"
   | "google-gemini-cli"
   | "kimi"
   | "minimax"
   | "moonshot"
   | "openai-codex"
+  | "player-one-provider"
   | "xai"
   | "xiaomi"
   | "zai";
+
+/**
+ * Provider id carrying a usage meter. Open to extension/operator-pack provider
+ * ids while keeping literal completion for known built-in usage providers.
+ */
+export type UsageProviderId = KnownUsageProviderId | (string & {});

@@ -82,9 +82,10 @@ describe("a merge moves everything onto the target", () => {
 
     expect(result).toMatchObject({ ok: true, movedChannels: 1, droppedChannels: 0 });
     const merged = getContact(target.id)!;
+    // The target's own channels keep their places; a moved one goes after them (#680, N-05).
     expect(merged.channels.map((row) => [row.channel, row.listId, row.contactId])).toEqual([
-      ["a2a", MAIN_LIST_ID, target.id],
       ["email", MAIN_LIST_ID, target.id],
+      ["a2a", MAIN_LIST_ID, target.id],
     ]);
     // Hidden from every list, count and search, in either list.
     expect(listContacts({ listId: "list_connections" })).toEqual([]);

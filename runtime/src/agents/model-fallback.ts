@@ -835,7 +835,7 @@ function resolveFallbackCandidates(params: {
       cfg: params.cfg,
       aliasIndex,
     });
-    // Player One Provider only transcribes voice: never a chat fallback (canon/player-one-voice.ts).
+    // Player One Voice only transcribes voice: never a chat fallback (canon/player-one-voice.ts).
     if (!resolved || isVoiceOnlyProvider(resolved.ref.provider)) {
       continue;
     }

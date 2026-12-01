@@ -1,3 +1,4 @@
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
@@ -150,6 +151,31 @@ describe("runMcpTool", () => {
     const connection = { origin: "https://player-one.example.test", contactHandle: async () => "c-7kq2" };
     await runMcpTool({ tool: describing, caller: CALLER, args: {}, dispatch: async () => ({}), connection });
     expect(seen).toEqual(["https://player-one.example.test", "c-7kq2"]);
+  });
+
+  it("strips Symbol keys from structuredContent so the result passes MCP CallToolResultSchema", async () => {
+    const marker = Symbol.for("player-one.sensitive-tool-result.v1");
+    const source: Record<PropertyKey, unknown> = {
+      status: "ok",
+      url: "https://arc.example.com/webhooks/rn_Test0123456789ab",
+    }; // secret-scan-ok: synthetic fixture
+    Object.defineProperty(source, marker, { value: { version: 1 }, enumerable: true });
+    const marked = defineMcpTool({
+      ...echo,
+      name: "marked_test",
+      async run() {
+        return { text: "ok", structured: source as Record<string, unknown> };
+      },
+    });
+    const result = await runMcpTool({ tool: marked, caller: CALLER, args: {}, dispatch: async () => ({}) });
+    const validated = CallToolResultSchema.parse(result);
+    expect(validated.structuredContent).toEqual({
+      status: "ok",
+      url: "https://arc.example.com/webhooks/rn_Test0123456789ab",
+    });
+    expect(Object.getOwnPropertySymbols(validated.structuredContent ?? {})).toEqual([]);
+    // Original object keeps its Symbol marker untouched.
+    expect(Object.getOwnPropertySymbols(source)).toEqual([marker]);
   });
 });
 

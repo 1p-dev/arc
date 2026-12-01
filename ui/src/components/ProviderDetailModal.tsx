@@ -14,7 +14,15 @@ import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
 import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import { PROVIDER_PANEL_LINKS, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
 import { cn } from "@/lib/utils";
-import { buildAccountFacts, buildCredentialFacts, fmtDateTime, planBadge } from "@/components/provider-detail/account-facts";
+import {
+  addressFact,
+  buildAccountFacts,
+  buildCredentialFacts,
+  fmtDateTime,
+  planBadge,
+  type AccountFacts,
+  type AddressFact,
+} from "@/components/provider-detail/account-facts";
 import { AccountUsageSection, WithAccountUsage, type UsageRefresh } from "@/components/provider-detail/AccountUsage";
 import { BillingSection } from "@/components/provider-detail/BillingSection";
 import { CapabilitiesSection } from "@/components/provider-detail/CapabilitiesSection";
@@ -22,9 +30,14 @@ import { billingLines } from "@/components/provider-detail/billing-lines";
 import { ConnectionTitle } from "@/components/provider-detail/ConnectionTitle";
 import { DETAIL_CARD, FactSection } from "@/components/provider-detail/DetailSection";
 import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse";
+import { AccountOwnerBilling } from "@/components/settings/owner-billing/AccountOwnerBilling";
+import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
 import type { AgentUseView } from "@/lib/agentUse";
+import type { OwnerBillingMode, OwnerBillingView } from "@/lib/ownerBilling";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
+import { RouterPanelSection } from "@/components/provider-detail/RouterPanelSection";
+import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 
 /**
  * A provider's official status page, from its model catalogue file (the
@@ -70,6 +83,21 @@ function CloseButton() {
   );
 }
 
+/** The window's facts: a sign-in's account facts, else the credential's, each with a router's Address when given. */
+function accountWindowFacts(
+  account: ProviderAccount | null | undefined,
+  credential: { authType?: string; keyPreview?: string; source?: string } | undefined,
+  address: AddressFact | undefined,
+): AccountFacts {
+  if (!account) return { billing: [], groups: buildCredentialFacts(credential, address) };
+  const built = buildAccountFacts(account);
+  if (!address) return built;
+  return {
+    ...built,
+    groups: [...built.groups, { title: "Connection", description: "Where Player One sends its requests.", facts: [addressFact(address)] }],
+  };
+}
+
 /**
  * Everything Player One knows about one provider account. The connection's
  * name is the title, renamed in place where the page allows it, with the
@@ -106,6 +134,17 @@ export function ProviderDetailModal({
   agentUse,
   onSetAgentUse,
   settingAgentUse,
+  ownerBilling,
+  providerModels,
+  onSetOwnerBilling,
+  onSetModelOwnerBilling,
+  onClearModelOwnerBilling,
+  settingOwnerBilling,
+  settingOwnerBillingModel,
+  routerBilling,
+  showRouterPanelControls,
+  routerType,
+  address,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -146,10 +185,26 @@ export function ProviderDetailModal({
   agentUse?: AgentUseView;
   onSetAgentUse?: (allowed: boolean) => void;
   settingAgentUse?: boolean;
+  /** Operator-only billing setting on a router or custom connection (A-1129-01). */
+  ownerBilling?: OwnerBillingView;
+  providerModels?: readonly OwnerBillingModelItem[];
+  onSetOwnerBilling?: (mode: OwnerBillingMode | null) => void;
+  onSetModelOwnerBilling?: (modelId: string, mode: OwnerBillingMode | null) => void;
+  onClearModelOwnerBilling?: () => void;
+  settingOwnerBilling?: boolean;
+  settingOwnerBillingModel?: string | null;
+  /** The router connection's own account: the billing offered for the accounts behind it, under its own billing. */
+  routerBilling?: ReactNode;
+  /** True on Admin -> Accounts so CLIProxyAPI routers expose their operator-only management panel controls. */
+  showRouterPanelControls?: boolean;
+  /** The account is a CLIProxyAPI router's under another id (a named instance, `cliproxy-2`), by its stored type. */
+  routerType?: "cliproxy";
+  /** A router's address (CLIProxyAPI), shown as the Address fact; `onChange` adds its Change (Accounts only). */
+  address?: AddressFact;
 }) {
   const [editingName, setEditingName] = useState(false);
   const resolvedCustomName = customName ?? account?.customName;
-  const facts = account ? buildAccountFacts(account) : { billing: [], groups: buildCredentialFacts(credential) };
+  const facts = accountWindowFacts(account, credential, address);
   const lines = billingLines(uses);
   const badge = planBadge(account, planTier);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
@@ -173,15 +228,20 @@ export function ProviderDetailModal({
   const subtitle = [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
-    const twoColumns = Boolean(usage) || hasBilling || Boolean(agentUse && profileId);
+    const twoColumns = Boolean(usage) || hasBilling || Boolean(agentUse && profileId) || Boolean(ownerBilling && profileId);
     const noDetails = nothingToSay && !twoColumns;
+    const routerPanelEligible =
+      Boolean(showRouterPanelControls) && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
     const factsColumn =
-      facts.groups.length > 0 || noDetails ? (
+      facts.groups.length > 0 || noDetails || routerPanelEligible ? (
         <div className={COLUMN} data-provider-detail-column="facts">
           {facts.groups.map((group) => (
             <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
           ))}
-          {noDetails ? <p className="text-sm text-muted-foreground">No more details available.</p> : null}
+          {routerPanelEligible ? <RouterPanelSection instanceId={providerId} /> : null}
+          {noDetails && !routerPanelEligible ? (
+            <p className="text-sm text-muted-foreground">No more details available.</p>
+          ) : null}
         </div>
       ) : null;
     const aboutRow =
@@ -255,6 +315,22 @@ export function ProviderDetailModal({
                   onPlan={planAnswer}
                   facts={facts.billing}
                 />
+                {ownerBilling && profileId ? (
+                  <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-owner-billing>
+                    <AccountOwnerBilling
+                      profileId={profileId}
+                      accountName={resolvedCustomName ?? defaultName ?? title}
+                      ownerBilling={ownerBilling}
+                      models={providerModels}
+                      busy={settingOwnerBilling}
+                      busyModel={settingOwnerBillingModel}
+                      {...(onSetOwnerBilling ? { onSetConnection: onSetOwnerBilling } : {})}
+                      {...(onSetModelOwnerBilling ? { onSetModel: onSetModelOwnerBilling } : {})}
+                      {...(onClearModelOwnerBilling ? { onClearModelOverrides: onClearModelOwnerBilling } : {})}
+                    />
+                    {routerBilling}
+                  </div>
+                ) : null}
                 <CapabilitiesSection serves={uses?.map((use) => use.kind) ?? []} onlyHarness={onlyHarness} />
                 {agentUse && profileId ? (
                   <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-agent-use>

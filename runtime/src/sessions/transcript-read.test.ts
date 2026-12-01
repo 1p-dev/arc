@@ -204,6 +204,67 @@ describe("mapTranscriptEntryForDebug", () => {
       toolName: "read",
     });
   });
+
+  it("redacts run_notice callback URLs and NOTIFY_URL args in debug views while keeping legitimate webhooks intact", () => {
+    const syntheticRnToken = "rn_DebugSynth0123456789abc"; // secret-scan-ok: synthetic fixture
+    const syntheticRnUrl = `https://arc.example.com/webhooks/${syntheticRnToken}`;
+    const syntheticLegacyToken = "LegacyDebugSynth012345678"; // secret-scan-ok: synthetic fixture
+    const syntheticLegacyUrl = `https://arc.example.com/webhooks/${syntheticLegacyToken}`;
+    const expiresAt = "2026-11-30T14:00:00.000Z";
+
+    const runNoticeEntry = {
+      type: "message",
+      id: "m-rn",
+      message: {
+        role: "toolResult",
+        toolCallId: "c-rn",
+        toolName: "run_notice",
+        content: [{ type: "text", text: JSON.stringify({ status: "ok", url: syntheticLegacyUrl, expiresAt }) }],
+        details: { status: "ok", url: syntheticLegacyUrl, expiresAt },
+      },
+    };
+    const mappedRn = mapTranscriptEntryForDebug(runNoticeEntry as never, 1);
+    const serializedRn = JSON.stringify(mappedRn);
+    expect(serializedRn).not.toContain(syntheticLegacyToken);
+    expect(serializedRn).toContain("[run_notice callback URL redacted]");
+    expect(serializedRn).toContain(expiresAt);
+
+    const execEntry = {
+      type: "message",
+      id: "m-exec",
+      message: {
+        role: "assistant",
+        content: "Starting run",
+        toolCalls: [{ id: "c-exec", name: "exec", arguments: `RUN_ON_NOTIFY_URL=${syntheticRnUrl} bash run-on.sh` }],
+      },
+    };
+    const mappedExec = mapTranscriptEntryForDebug(execEntry as never, 2);
+    expect(JSON.stringify(mappedExec)).not.toContain(syntheticRnToken);
+    expect(JSON.stringify(mappedExec)).toContain("RUN_ON_NOTIFY_URL=***");
+
+    const webhookEntry = {
+      type: "message",
+      id: "m-wh",
+      message: {
+        role: "toolResult",
+        toolCallId: "c-wh",
+        toolName: "webhook_create",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              ok: true,
+              telephony: "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa",
+              alerts: "https://gw.example/webhooks/alerts",
+            }),
+          },
+        ],
+      },
+    };
+    const mappedWh = mapTranscriptEntryForDebug(webhookEntry as never, 3);
+    expect(JSON.stringify(mappedWh)).toContain("https://tenant.example.test/webhooks/line_aaaaaaaaaaaa");
+    expect(JSON.stringify(mappedWh)).toContain("https://gw.example/webhooks/alerts");
+  });
 });
 
 describe("readSystemPrompt", () => {

@@ -1,5 +1,5 @@
 /**
- * Player One Provider (canon/player-one-voice.ts) serves voice and nothing else, and the
+ * Player One Voice (canon/player-one-voice.ts) serves voice and nothing else, and the
  * platform key it holds can no longer reach chat by the old route.
  *
  * Before: the platform's GROQ_API_KEY sat in the store as a `groq` account
@@ -105,7 +105,7 @@ describe("Player One Provider is refused by every chat surface", () => {
       authStorage: {} as never,
     });
     expect(sync.model).toBeUndefined();
-    expect(sync.error).toMatch(/Player One Provider, which only transcribes voice/);
+    expect(sync.error).toMatch(/Player One Voice, which only transcribes voice/);
 
     const async = await resolveModelAsync(
       PLAYER_ONE_VOICE_PROVIDER_ID,
@@ -118,7 +118,7 @@ describe("Player One Provider is refused by every chat surface", () => {
       },
     );
     expect(async.model).toBeUndefined();
-    expect(async.error).toMatch(/Player One Provider/);
+    expect(async.error).toMatch(/Player One Voice/);
   });
 
   it("the raw protocol proxy (passthrough agents) never forwards to it", async () => {
@@ -127,7 +127,7 @@ describe("Player One Provider is refused by every chat surface", () => {
 
   it("a pick refuses it (session model, the models tool, cron)", () => {
     const result = resolveAllowedModelRef({ cfg: {}, catalog: [], raw: ref });
-    expect(result).toEqual({ error: expect.stringMatching(/Player One Provider, which only transcribes voice/) });
+    expect(result).toEqual({ error: expect.stringMatching(/Player One Voice, which only transcribes voice/) });
   });
 
   it("no routing chain, per-chat route, need pick or provider order may name it", () => {

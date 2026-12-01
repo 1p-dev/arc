@@ -44,16 +44,26 @@ export interface ConnectEndpoint {
   keysUrl?: string;
 }
 
+/** A free-text address field for a provider whose router/server address the operator supplies (e.g. CLIProxyAPI). */
+export interface ConnectBaseUrlField {
+  label?: string;
+  placeholder: string;
+  hint?: string;
+}
+
 /** What the generic connect card shows (runtime `KnownProviderCard`). */
 export interface ConnectCardCopy {
   auth: "api_key";
   description: string;
   keyPlaceholder: string;
-  keyHelp: { url: string; linkText: string; hint?: string };
+  keyHelp?: { url: string; linkText: string; hint?: string };
   docsUrl?: string;
   /** A file under /provider-logos/. */
   logo?: string;
   endpoints?: ConnectEndpoint[];
+  baseUrlField?: ConnectBaseUrlField;
+  /** Hide from the Add an account chooser while keeping reconnect/edit flows working. */
+  hiddenFromAdd?: boolean;
 }
 
 /**
@@ -126,16 +136,34 @@ function logoFile(value: unknown): string | undefined {
   return file && /^[a-z0-9][a-z0-9._-]*\.(svg|png|webp)$/i.test(file) ? file : undefined;
 }
 
+function parseBaseUrlField(value: unknown): ConnectBaseUrlField | undefined {
+  if (!isRecord(value)) return undefined;
+  const placeholder = text(value.placeholder);
+  if (!placeholder) return undefined;
+  const label = text(value.label);
+  const hint = text(value.hint);
+  return {
+    ...(label ? { label } : {}),
+    placeholder,
+    ...(hint ? { hint } : {}),
+  };
+}
+
 function parseCard(value: unknown): ConnectCardCopy | undefined {
   if (!isRecord(value) || value.auth !== "api_key") return undefined;
   const description = text(value.description);
   const keyPlaceholder = text(value.keyPlaceholder);
+  const baseUrlField = parseBaseUrlField(value.baseUrlField);
   const help = isRecord(value.keyHelp) ? value.keyHelp : undefined;
   // The key page is a link the operator follows: an https URL only.
   const helpUrl = safeExternalUrl(text(help?.url));
   const helpLinkText = text(help?.linkText);
-  if (!description || !keyPlaceholder || !helpUrl || !helpLinkText) return undefined;
-  const hint = text(help?.hint);
+  const keyHelp = helpUrl && helpLinkText
+    ? { url: helpUrl, linkText: helpLinkText, ...(text(help?.hint) ? { hint: text(help?.hint) } : {}) }
+    : undefined;
+  // A provider with no user-supplied address must link to where its key comes from;
+  // a self-hosted router (baseUrlField) has no single vendor key console.
+  if (!description || !keyPlaceholder || (!keyHelp && !baseUrlField)) return undefined;
   const docsUrl = safeExternalUrl(text(value.docsUrl));
   const logo = logoFile(value.logo);
   const endpoints = parseEndpoints(value.endpoints);
@@ -143,10 +171,12 @@ function parseCard(value: unknown): ConnectCardCopy | undefined {
     auth: "api_key",
     description,
     keyPlaceholder,
-    keyHelp: { url: helpUrl, linkText: helpLinkText, ...(hint ? { hint } : {}) },
+    ...(keyHelp ? { keyHelp } : {}),
     ...(docsUrl ? { docsUrl } : {}),
     ...(logo ? { logo } : {}),
     ...(endpoints ? { endpoints } : {}),
+    ...(baseUrlField ? { baseUrlField } : {}),
+    ...(value.hiddenFromAdd === true ? { hiddenFromAdd: true } : {}),
   };
 }
 

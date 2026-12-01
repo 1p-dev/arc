@@ -11,13 +11,17 @@ import {
   formatRemaining,
   formatTokenCount,
   headerChipSuppliesUsage,
+  isCpaKeyBillingUsage,
+  isRouterUsage,
   resolveHeaderProviderAlert,
   type HeaderChip,
 } from "./header-chips";
 
 export type HeaderTileState =
   /** The most-used limit, as a meter with its percentage. */
-  | { kind: "meter"; percent: number; label: string }
+  | { kind: "meter"; percent: number; label: string; reads?: "used" | "left" }
+  /** Explicitly blocked window reported by the provider (e.g. cpa-key-billing). */
+  | { kind: "blocked"; label: string; retryAt?: number }
   /** On a cooldown: paused until `until`. */
   | { kind: "paused"; until: number }
   | { kind: "signed-out" }
@@ -29,8 +33,8 @@ export type HeaderTileState =
   | { kind: "tokens"; count: number }
   /** A prepaid balance, for a provider that reports one instead of limits. */
   | { kind: "balance"; amount: string }
-  /** Read, but the provider reports no limits for it. */
-  | { kind: "no-limits" }
+  /** Read, but the provider reports no limits for it (optional provider label such as "No plan"). */
+  | { kind: "no-limits"; label?: string }
   /** A subscription whose usage has not been read yet. */
   | { kind: "waiting" }
   /** A sign-in held on a computer, whose provider shares no usage reading: its plan, when a session named one. */
@@ -41,13 +45,31 @@ function isTokenChip(chip: HeaderChip): boolean {
   return !headerChipSuppliesUsage(chip);
 }
 
-/** The window with the most used, so a tile shows the limit closest to running out. */
-function mostUsedWindow(chip: HeaderChip): { percent: number; label: string } | null {
+/** The window with the most used, so a tile shows the limit closest to running out (a blocked window wins first). */
+function mostUsedWindow(chip: HeaderChip): {
+  percent: number;
+  label: string;
+  blocked?: boolean;
+  retryAt?: number;
+} | null {
   const windows = chip.provider?.windows ?? [];
-  let best: { percent: number; label: string } | null = null;
+  let best: { percent: number; label: string; blocked?: boolean; retryAt?: number } | null = null;
   for (const window of windows) {
-    const percent = Math.round(Math.max(0, Math.min(100, window.usedPercent)));
-    if (!best || percent > best.percent) best = { percent, label: window.label };
+    const percent = window.blocked ? 100 : Math.round(Math.max(0, Math.min(100, window.usedPercent)));
+    const retryAt = window.retryAt ?? window.resetAt;
+    if (!best) {
+      best = { percent, label: window.label, blocked: window.blocked, retryAt };
+      continue;
+    }
+    if (Boolean(window.blocked) !== Boolean(best.blocked)) {
+      if (window.blocked) {
+        best = { percent, label: window.label, blocked: window.blocked, retryAt };
+      }
+      continue;
+    }
+    if (percent > best.percent) {
+      best = { percent, label: window.label, blocked: window.blocked, retryAt };
+    }
   }
   return best;
 }
@@ -68,11 +90,26 @@ export function headerChipTileState(
     return count > 0 ? { kind: "tokens", count } : { kind: "idle" };
   }
   const provider = chip.provider;
-  if (!provider) return chip.account ? { kind: "waiting" } : { kind: "idle" };
+  if (!provider) return chip.account || chip.routerFamily || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
   const window = mostUsedWindow(chip);
-  if (window) return window.percent === 0 ? { kind: "idle" } : { kind: "meter", ...window };
+  if (window) {
+    if (window.blocked) {
+      return { kind: "blocked", label: window.label, ...(window.retryAt ? { retryAt: window.retryAt } : {}) };
+    }
+    if (isCpaKeyBillingUsage(provider)) {
+      return { kind: "meter", percent: window.percent, label: window.label, reads: "left" };
+    }
+    return window.percent === 0 ? { kind: "idle" } : { kind: "meter", percent: window.percent, label: window.label };
+  }
   if (provider.signIn) return provider.plan ? { kind: "unshared", plan: provider.plan } : { kind: "unshared" };
   if (provider.balance) return { kind: "balance", amount: formatProviderUsageBalance(provider.balance) };
+  if (isCpaKeyBillingUsage(provider) && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
+    return { kind: "no-limits", label: provider.plan };
+  }
+  // An active router family whose accounts have no observed windows yet reads Idle, matching direct accounts at 0%.
+  if (isRouterUsage(provider) && provider.routerAccounts?.some((account) => account.status === "active")) {
+    return { kind: "idle" };
+  }
   const everRead = provider.lastSuccessAt !== undefined || provider.observedAt !== undefined;
   return everRead ? { kind: "no-limits" } : { kind: "waiting" };
 }
@@ -86,7 +123,9 @@ export function backIn(ms: number): string {
 export function tileValueText(state: HeaderTileState): string {
   switch (state.kind) {
     case "meter":
-      return `${state.percent}%`;
+      return state.reads === "left" ? `${100 - state.percent}% left` : `${state.percent}%`;
+    case "blocked":
+      return "Blocked";
     case "paused":
       return "Paused";
     case "signed-out":
@@ -100,7 +139,7 @@ export function tileValueText(state: HeaderTileState): string {
     case "balance":
       return state.amount;
     case "no-limits":
-      return "No limits";
+      return state.label ?? "No limits";
     case "waiting":
       return "Not read yet";
     case "unshared":
@@ -111,6 +150,7 @@ export function tileValueText(state: HeaderTileState): string {
 /** The small line under the value, where a meter has none: when a pause ends, and what a figure counts. */
 export function tileCaptionText(state: HeaderTileState, now: number): string | null {
   if (state.kind === "paused") return backIn(state.until - now);
+  if (state.kind === "blocked") return state.retryAt ? backIn(state.retryAt - now) : null;
   if (state.kind === "tokens") return "last 24 hours";
   if (state.kind === "balance") return "balance";
   return null;
@@ -125,7 +165,11 @@ export function tileValueIsQuiet(state: HeaderTileState): boolean {
 export function tileStateWords(state: HeaderTileState, now: number): string {
   switch (state.kind) {
     case "meter":
-      return `${state.percent}% of ${state.label} used`;
+      return state.reads === "left"
+        ? `${100 - state.percent}% of ${state.label} left`
+        : `${state.percent}% of ${state.label} used`;
+    case "blocked":
+      return state.retryAt ? `blocked, ${backIn(state.retryAt - now)}` : "blocked";
     case "paused":
       return `paused, ${backIn(state.until - now)}`;
     case "tokens":

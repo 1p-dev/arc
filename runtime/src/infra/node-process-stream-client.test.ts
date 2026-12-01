@@ -19,6 +19,7 @@ import {
 import {
   deliverNodeProcessStreamEvent,
   nodeProcessStreamCount,
+  nodeProcessStreamCountForNode,
   resetNodeProcessStreamsForTests,
 } from "./node-process-streams.js";
 import {
@@ -593,6 +594,152 @@ describe("openNodeProcessStream", () => {
         isSidekickStreamLimitError(new Error("this connection already has 16 process streams, the most it may")),
       ).toBe(false);
       expect(isSidekickStreamLimitError(new NodeProcessStreamError(SIDEKICK_STREAM_SPAWN_FAILED, "limit"))).toBe(false);
+    });
+
+    it("wakes a stream-limit waiter when a stream exits before its process.stream.open answer arrives (missed slot notification)", async () => {
+      const liveStreams = new Set<string>();
+      let firstStreamId = "";
+      let releaseFirstOpenAnswer: () => void = () => {};
+      const firstOpenAnswered = new Promise<void>((resolve) => {
+        releaseFirstOpenAnswer = resolve;
+      });
+      let openCount = 0;
+
+      const deps: NodeProcessStreamDeps = {
+        connected: () => true,
+        streamLimitWaitMs: 5_000,
+        streamLimitPollMs: 5_000,
+        invoke: async ({ command, params }) => {
+          const p = params as Record<string, unknown>;
+          if (command === "process.stream.open") {
+            openCount += 1;
+            const id = p.streamId as string;
+            if (openCount === 1) {
+              firstStreamId = id;
+              liveStreams.add(id);
+              // Process exits immediately on Sidekick BEFORE the open response returns to the gateway.
+              liveStreams.delete(id);
+              await deliverNodeProcessStreamEvent(NODE, SIDEKICK_PROCESS_STREAM_EXIT_EVENT, {
+                streamId: id,
+                seq: 1,
+                exitCode: 0,
+                signal: null,
+                reason: "exited",
+              });
+              await firstOpenAnswered;
+              return { ok: true, payload: { streamId: id, pid: 101 } };
+            }
+            if (openCount === 2) {
+              return {
+                ok: false,
+                error: {
+                  code: SIDEKICK_STREAM_LIMIT,
+                  message: "this connection already has 16 process streams, the most it may",
+                },
+              };
+            }
+            liveStreams.add(id);
+            return { ok: true, payload: { streamId: id, pid: 102 } };
+          }
+          if (command === "process.stream.kill") {
+            const id = p.streamId as string;
+            liveStreams.delete(id);
+            void deliverNodeProcessStreamEvent(NODE, SIDEKICK_PROCESS_STREAM_EXIT_EVENT, {
+              streamId: id,
+              seq: 1,
+              exitCode: null,
+              signal: null,
+              reason: "killed",
+            });
+            return { ok: true, payload: { streamId: id, ended: true } };
+          }
+          return { ok: true, payload: { streamId: p.streamId, offset: 0 } };
+        },
+      };
+
+      const firstPromise = openNodeProcessStream(deps, NODE, launch);
+      await vi.waitFor(() => expect(firstStreamId).not.toBe(""));
+
+      const startedAt = Date.now();
+      const secondPromise = openNodeProcessStream(deps, NODE, launch);
+      await vi.waitFor(() => expect(openCount).toBe(2));
+      // Now the first open resolves after its exit already fired; waiter should wake immediately, not wait 5 s.
+      releaseFirstOpenAnswer();
+      const [first, second] = await Promise.all([firstPromise, secondPromise]);
+      expect(Date.now() - startedAt).toBeLessThan(1_500);
+      expect(first.endReason()).toBe("exited");
+      await second.stop();
+    });
+
+    it("preserves the genuine 16-stream per-connection cap and logs bounded gatewayTrackedStreams diagnostics without secrets", async () => {
+      const CAP = 16;
+      const active = new Set<string>();
+      const deps: NodeProcessStreamDeps = {
+        connected: () => true,
+        streamLimitWaitMs: 60,
+        streamLimitPollMs: 15,
+        invoke: async ({ command, params }) => {
+          const p = params as Record<string, unknown>;
+          const id = p.streamId as string;
+          if (command === "process.stream.open") {
+            if (active.size >= CAP) {
+              return {
+                ok: false,
+                error: {
+                  code: SIDEKICK_STREAM_LIMIT,
+                  message: `this connection already has ${active.size} process streams, the most it may`,
+                },
+              };
+            }
+            active.add(id);
+            return { ok: true, payload: { streamId: id, pid: 1000 + active.size } };
+          }
+          if (command === "process.stream.kill") {
+            active.delete(id);
+            void deliverNodeProcessStreamEvent(NODE, SIDEKICK_PROCESS_STREAM_EXIT_EVENT, {
+              streamId: id,
+              seq: 1,
+              exitCode: null,
+              signal: null,
+              reason: "killed",
+            });
+            return { ok: true, payload: { streamId: id, ended: true } };
+          }
+          return { ok: true, payload: { streamId: id, offset: 0 } };
+        },
+      };
+
+      const opened = [];
+      for (let i = 0; i < CAP; i += 1) {
+        opened.push(await openNodeProcessStream(deps, NODE, launch));
+      }
+      expect(nodeProcessStreamCountForNode(NODE)).toBe(CAP);
+
+      logged.lines.length = 0;
+      await expect(openNodeProcessStream(deps, NODE, launch)).rejects.toMatchObject({
+        code: SIDEKICK_STREAM_LIMIT,
+      });
+
+      const waitLines = logged.lines.filter((line) => line.includes("evt=process-stream-wait-slot"));
+      const refuseLines = logged.lines.filter((line) => line.includes("evt=process-stream-limit-refused"));
+      expect(waitLines).toHaveLength(1);
+      expect(waitLines[0]).toContain("gatewayTrackedStreams=16");
+      expect(refuseLines).toHaveLength(1);
+      expect(refuseLines[0]).toContain("gatewayTrackedStreams=16");
+      expect(logged.lines.join("\n")).not.toContain(KEY);
+      expect(nodeProcessStreamCountForNode(NODE)).toBe(CAP);
+
+      // Releasing one genuine stream frees one slot so the next open succeeds.
+      await opened[0].stop();
+      expect(nodeProcessStreamCountForNode(NODE)).toBe(CAP - 1);
+      const replacement = await openNodeProcessStream(deps, NODE, launch);
+      expect(nodeProcessStreamCountForNode(NODE)).toBe(CAP);
+
+      await replacement.stop();
+      for (const stream of opened.slice(1)) {
+        await stream.stop();
+      }
+      expect(nodeProcessStreamCountForNode(NODE)).toBe(0);
     });
   });
 
