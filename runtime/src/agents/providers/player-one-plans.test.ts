@@ -347,7 +347,14 @@ describe("Player One AI plan check", () => {
     });
     answer = async () => ({ status: "ok", plans: [trial(), { id: "pro", name: "Pro", key: PRO_KEY }] });
     const result = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
-    expect(result).toMatchObject({ status: "ok", added: ["trial"], plans: [{ id: "trial", account: "connected" }, { id: "pro", account: "no-key" }] });
+    expect(result).toMatchObject({
+      status: "ok",
+      added: ["trial"],
+      plans: [
+        { id: "trial", account: "connected" },
+        { id: "pro", account: "no-key" },
+      ],
+    });
     expect(Object.keys(authStore.profiles)).toEqual(["player-one-provider:plan-trial"]);
     expect(marker()).toMatchObject({ outcome: "ok" });
   });

@@ -221,7 +221,7 @@ function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
   return [
     {
       id: plan.id,
-      name: planName(plan),
+      name: planName({ id: plan.id, name: plan.name }),
       displayName: text(plan.displayName) ?? PLAYER_ONE_AI_DISPLAY_NAME,
       status,
       ...(buyUrl ? { buyUrl } : {}),
@@ -552,7 +552,9 @@ async function checkOnce(
         outcome = await syncPlanAccount(service, { ...plan, key }, d, store.profiles[playerOnePlanProfileId(plan.id)]);
       } catch (err) {
         // One plan that cannot be written leaves the others, and the marker, as they would be.
-        log.warn(`evt=plan_account_write_failed plan=${plan.id} error=${err instanceof Error ? err.message : "unknown"}`);
+        log.warn(
+          `evt=plan_account_write_failed plan=${plan.id} error=${err instanceof Error ? err.message : "unknown"}`,
+        );
         continue;
       }
       keyed.add(plan.id);
