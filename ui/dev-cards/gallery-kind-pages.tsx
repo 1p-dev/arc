@@ -104,7 +104,7 @@ const KINDS: Record<string, Lists> = {
   ),
   transcription: lists(
     [
-      row({ key: "player-one-voice/whisper-large-v3-turbo", provider: "player-one-voice", id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", label: "Player One Provider", accountKind: "included", billing: "included" }),
+      row({ key: "player-one-voice/whisper-large-v3-turbo", provider: "player-one-voice", id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", label: "Player One Voice", accountKind: "included", billing: "included" }),
       row({ key: "openai/gpt-4o-transcribe", provider: "openai", id: "gpt-4o-transcribe", name: "gpt-4o-transcribe", label: "OpenAI API key", accountKind: "api", billing: "pay_per_use" }),
     ],
     [row({ key: "elevenlabs/scribe-v2", provider: "elevenlabs", id: "scribe-v2", name: "Scribe v2", label: "ElevenLabs", accountKind: "api", billing: "pay_per_use", decidedBy: "blocked", usable: false, reason: "unavailable" })],

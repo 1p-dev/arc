@@ -60,7 +60,10 @@ const lastAskedAt = new Map<string, number>();
  */
 export function requestUsageRead(provider: string, cfg?: PlayerOneConfig, now = Date.now()): void {
   const usageId = resolveUsageProviderId(provider);
-  if (!usageId || now - (lastAskedAt.get(usageId) ?? Number.NEGATIVE_INFINITY) < REQUEST_SPACING_MS) {
+  if (!usageId || PROVIDER_USAGE_POLICIES[usageId]?.onDemandOnly) {
+    return;
+  }
+  if (now - (lastAskedAt.get(usageId) ?? Number.NEGATIVE_INFINITY) < REQUEST_SPACING_MS) {
     return;
   }
   lastAskedAt.set(usageId, now);

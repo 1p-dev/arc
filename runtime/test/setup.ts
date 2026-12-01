@@ -419,6 +419,20 @@ beforeAll(async () => {
   installDefaultPluginRegistry();
 });
 
+// Mirrors SOURCE_PLUGIN_LOAD_VIOLATIONS_KEY in src/plugins/vitest-source-plugin-load.ts,
+// read here by key so this file imports no runtime module.
+const SOURCE_PLUGIN_LOAD_VIOLATIONS_KEY = Symbol.for("player-one.test.sourcePluginLoadViolations");
+
+/** In refuse mode, fails the test that loaded a bundled plugin from source through jiti, though the loader swallowed the throw. */
+function failOnSourcePluginLoad(): void {
+  const store = globalThis as Record<symbol, string[] | undefined>;
+  const refused = store[SOURCE_PLUGIN_LOAD_VIOLATIONS_KEY];
+  if (refused && refused.length > 0) {
+    const messages = refused.splice(0, refused.length);
+    throw new Error(messages.join("\n"));
+  }
+}
+
 afterEach(async () => {
   await runLazyTestResets();
   if (globalRegistryState.registry !== DEFAULT_PLUGIN_REGISTRY) {
@@ -426,6 +440,8 @@ afterEach(async () => {
     globalRegistryState.key = null;
     globalRegistryState.version += 1;
   }
+  // Last, after the shared cleanup, so a refused test still leaves the next one a clean slate.
+  failOnSourcePluginLoad();
 });
 
 afterAll(async () => {

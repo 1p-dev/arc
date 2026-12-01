@@ -3,7 +3,11 @@
 
 import path from "node:path";
 import { CLI_COMMAND_NAME, PLAYER_ONE_CLI_LAUNCHER } from "../canon/cli-launcher.js";
-import { curatedContextWindow } from "../catalog/curated-models.js";
+import {
+  curatedCanonicalContextWindowMatch,
+  curatedContextWindow,
+  isCuratedProvider,
+} from "../catalog/curated-models.js";
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { computeBackoff, type BackoffPolicy } from "../infra/backoff.js";
@@ -11,13 +15,14 @@ import { consumeRootOptionToken, FLAG_TERMINATOR } from "../infra/cli-root-optio
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { contextWindowCacheKey, lookupCachedContextTokens, MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { normalizeProviderId } from "./model-selection.js";
+import { getDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
 
-type ModelEntry = { id: string; provider?: string; contextWindow?: number };
+type ModelEntry = { id: string; provider?: string; contextWindow?: number; contextWindowKnown?: boolean };
 type ModelRegistryLike = {
   getAvailable?: () => ModelEntry[];
   getAll: () => ModelEntry[];
 };
-type ConfigModelEntry = { id?: string; contextWindow?: number };
+type ConfigModelEntry = { id?: string; contextWindow?: number; contextWindowKnown?: boolean };
 type ProviderConfigEntry = { models?: ConfigModelEntry[] };
 type ModelsConfig = { providers?: Record<string, ProviderConfigEntry | undefined> };
 
@@ -34,11 +39,18 @@ export function applyDiscoveredContextWindows(params: { cache: Map<string, numbe
     if (!model?.id) {
       continue;
     }
+    const provider = model.provider?.trim();
+    // Never cache a fabricated discovery placeholder as a known window.
+    if (
+      model.contextWindowKnown === false ||
+      (provider && getDiscoveredModelMetadata(provider, model.id)?.contextWindowKnown === false)
+    ) {
+      continue;
+    }
     const contextWindow = typeof model.contextWindow === "number" ? Math.trunc(model.contextWindow) : undefined;
     if (!contextWindow || contextWindow <= 0) {
       continue;
     }
-    const provider = model.provider?.trim();
     const key = provider ? contextWindowCacheKey(provider, model.id) : model.id;
     const existing = params.cache.get(key);
     // The same key twice (a provider listing one id twice): keep the smaller
@@ -64,6 +76,9 @@ export function applyConfiguredContextWindows(params: {
       continue;
     }
     for (const model of provider.models) {
+      if (model?.contextWindowKnown === false) {
+        continue;
+      }
       const modelId = typeof model?.id === "string" ? model.id : undefined;
       const contextWindow = typeof model?.contextWindow === "number" ? model.contextWindow : undefined;
       if (!modelId || !contextWindow || contextWindow <= 0) {
@@ -319,6 +334,7 @@ function resolveConfiguredProviderContextWindow(
       }
       for (const m of providerConfig.models) {
         if (
+          m?.contextWindowKnown !== false &&
           typeof m?.id === "string" &&
           m.id === model &&
           typeof m?.contextWindow === "number" &&
@@ -435,6 +451,12 @@ function resolveContextTokensForModelInner(params: {
     });
     if (qualifiedResult !== undefined) {
       return qualifiedResult;
+    }
+    if (!isCuratedProvider(ref.provider)) {
+      const canonical = curatedCanonicalContextWindowMatch(ref.model);
+      if (canonical !== undefined) {
+        return canonical.contextWindow;
+      }
     }
   }
 

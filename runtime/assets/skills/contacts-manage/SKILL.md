@@ -79,9 +79,7 @@ contacts_manage({
   action: "channel.add",
   contactId: "contact_<id>",
   channel: "email",
-  address: "alice@example.com",
-  urgencies: ["normal", "critical"],
-  priority: 10
+  address: "alice@example.com"
 })
 ```
 
@@ -283,8 +281,7 @@ for (const { name, address } of parsed) {
     action: "channel.add",
     contactId: c.id,
     channel: "email",
-    address,
-    urgencies: ["normal"]
+    address
   });
 }
 ```

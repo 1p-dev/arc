@@ -25,6 +25,7 @@ import { resolveSessionTranscriptPath } from "../config/sessions/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import { orchestrationDataDir as dataDir } from "../player-one-db/orchestration-store.js";
+import { redactRunNoticeTranscriptLine } from "../run-notice/redact.js";
 import { chatAttachmentArchivePath, resolveChatAttachmentPath } from "../sessions/chat-attachment-files.js";
 import type { ChatAttachmentManifestRef } from "../sessions/chat-attachment-manifest.js";
 import { extractAttachmentManifestFromText } from "../sessions/chat-attachment-manifest.js";
@@ -223,7 +224,7 @@ async function scanTranscript(params: { sourcePath: string; redactedCopyPath?: s
         }
       }
       if (output) {
-        await write(`${redactSensitiveText(line, { mode: "tools" })}\n`);
+        await write(`${redactSensitiveText(redactRunNoticeTranscriptLine(line), { mode: "tools" })}\n`);
       }
     }
   } finally {

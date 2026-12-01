@@ -8,6 +8,8 @@ type FormatProviderAuthProfileApiKeyWithPlugin = ProviderRuntimeModule["formatPr
 type PrepareProviderRuntimeAuth = ProviderRuntimeModule["prepareProviderRuntimeAuth"];
 type ProviderSupportsAccountIdentityWithPlugin = ProviderRuntimeModule["providerSupportsAccountIdentityWithPlugin"];
 type RefreshProviderOAuthCredentialWithPlugin = ProviderRuntimeModule["refreshProviderOAuthCredentialWithPlugin"];
+type ResolveProviderCliProjectionHarnessForProviderWithPlugin =
+  ProviderRuntimeModule["resolveProviderCliProjectionHarnessForProviderWithPlugin"];
 type ResolveProviderDeviceSignInWithPlugin = ProviderRuntimeModule["resolveProviderDeviceSignInWithPlugin"];
 type ResolveProviderWebOAuthWithPlugin = ProviderRuntimeModule["resolveProviderWebOAuthWithPlugin"];
 
@@ -81,6 +83,13 @@ export async function fetchProviderAccountIdentityWithPlugin(
 ): Promise<Awaited<ReturnType<FetchProviderAccountIdentityWithPlugin>>> {
   const runtime = await loadProviderRuntime();
   return runtime.fetchProviderAccountIdentityWithPlugin(...args);
+}
+
+export async function resolveProviderCliProjectionHarnessForProviderWithPlugin(
+  ...args: Parameters<ResolveProviderCliProjectionHarnessForProviderWithPlugin>
+): Promise<Awaited<ReturnType<ResolveProviderCliProjectionHarnessForProviderWithPlugin>>> {
+  const runtime = await loadProviderRuntime();
+  return runtime.resolveProviderCliProjectionHarnessForProviderWithPlugin(...args);
 }
 
 export async function providerSupportsAccountIdentityWithPlugin(

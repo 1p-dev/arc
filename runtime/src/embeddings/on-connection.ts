@@ -36,11 +36,17 @@ export async function createRemoteEmbeddingOnConnection(
   const provider = adapter?.provider ?? id.trim().toLowerCase();
   if (!adapter && isBuiltInProvider(provider)) {
     // Only a custom connection embeds without an adapter: a built-in provider
-    // with no embedding block (a chat-only provider, or Player One Provider,
+    // with no embedding block (a chat-only provider, or Player One Voice,
     // which holds the platform's own voice key) is never sent text to embed.
     return { ok: false, unavailable: { reason: "does-not-embed", provider } };
   }
-  const access = await resolveProviderAccess({ ...use, provider, cfg: options.config, agentDir: options.agentDir });
+  const access = await resolveProviderAccess({
+    ...use,
+    ...(options.model && !use.modelId ? { modelId: options.model } : {}),
+    provider,
+    cfg: options.config,
+    agentDir: options.agentDir,
+  });
   if (!access.ok) {
     return { ok: false, unavailable: { reason: access.reason, provider } };
   }

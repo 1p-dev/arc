@@ -270,6 +270,7 @@ export const signalPlugin: ChannelPlugin<ResolvedSignalAccount, SignalProbe> = c
     }),
     messaging: {
       normalizeTarget: normalizeSignalMessagingTarget,
+      notificationAddressFields: [{ key: "phone", label: "Phone number", placeholder: "+15551234567" }],
       parseExplicitTarget: ({ raw }) => parseSignalExplicitTarget(raw),
       inferTargetChatType: ({ to }) => inferSignalTargetChatType(to),
       resolveOutboundSessionRoute: (params) => resolveSignalOutboundSessionRoute(params),

@@ -657,9 +657,20 @@ describe("checkAndFixModelRouting", () => {
     const SUPERSEDED_ID = "retired-superseded";
     function catalogueWhereEveryProviderSupersedesOne() {
       const { index, files } = readCatalogueSources(catalogueSourceDir());
+      const supersededProviders = new Set<string>();
       for (const provider of index.providers.filter((id) => SCANNED.has(id))) {
-        const file = files.get(provider) as { models: Array<{ id: string }>; superseded: Record<string, string> };
-        files.set(provider, { ...file, superseded: { ...file.superseded, [SUPERSEDED_ID]: flagshipOf(provider) } });
+        const file = files.get(provider) as {
+          models: Array<{ id: string; minRuntimeVersion?: string }>;
+          superseded: Record<string, string>;
+        };
+        const flagshipId = flagshipOf(provider);
+        const flagshipRow = file.models.find((row) => row.id === flagshipId);
+        // A superseded entry cannot point at a version-gated row (older runtimes would lose the successor).
+        if (flagshipRow?.minRuntimeVersion !== undefined) {
+          continue;
+        }
+        files.set(provider, { ...file, superseded: { ...file.superseded, [SUPERSEDED_ID]: flagshipId } });
+        supersededProviders.add(provider);
       }
       const published = buildPublishedCatalogue({ ...index, revision: index.revision + 1 }, files);
       const snapshot = buildCatalogueSnapshot({
@@ -671,7 +682,7 @@ describe("checkAndFixModelRouting", () => {
       if (!snapshot.ok) {
         throw new Error(snapshot.errors.join("\n"));
       }
-      return snapshot.value;
+      return { snapshot: snapshot.value, supersededProviders };
     }
 
     afterEach(() => {
@@ -679,14 +690,16 @@ describe("checkAndFixModelRouting", () => {
     });
 
     it("moves a superseded pin to its successor, repoints a stale one, and leaves a current one", async () => {
-      replaceCatalogue(catalogueWhereEveryProviderSupersedesOne());
+      const { snapshot, supersededProviders } = catalogueWhereEveryProviderSupersedesOne();
+      replaceCatalogue(snapshot);
       for (const provider of realCatalogueProviders()) {
         const rows = curatedRowsForProvider(provider);
         const current = `${provider}/${rows[rows.length - 1]?.id ?? ""}`;
+        const hasSuperseded = supersededProviders.has(provider);
         writeConfig({
           agents: {
             defaults: {
-              model: { primary: `${provider}/${SUPERSEDED_ID}` },
+              ...(hasSuperseded ? { model: { primary: `${provider}/${SUPERSEDED_ID}` } } : {}),
               heartbeat: { model: `${provider}/${STALE}` },
             },
             list: [{ id: "main", model: { primary: current } }],
@@ -697,7 +710,11 @@ describe("checkAndFixModelRouting", () => {
         // Amazon Bedrock leaves a pin it neither carries nor supersedes where
         // it is (tested above): only its superseded pin moves.
         const bedrock = provider === "amazon-bedrock";
-        expect(cfg.agents.defaults.model.primary, `${provider} superseded`).toBe(`${provider}/${flagshipOf(provider)}`);
+        if (hasSuperseded) {
+          expect(cfg.agents.defaults.model.primary, `${provider} superseded`).toBe(
+            `${provider}/${flagshipOf(provider)}`,
+          );
+        }
         expect(cfg.agents.defaults.heartbeat.model, `${provider} stale`).toBe(
           bedrock ? `${provider}/${STALE}` : `${provider}/${flagshipOf(provider)}`,
         );
@@ -708,23 +725,32 @@ describe("checkAndFixModelRouting", () => {
         ).toEqual(
           bedrock
             ? ["agents.defaults.model.primary"]
-            : ["agents.defaults.model.primary", "agents.defaults.heartbeat.model"],
+            : hasSuperseded
+              ? ["agents.defaults.model.primary", "agents.defaults.heartbeat.model"]
+              : ["agents.defaults.heartbeat.model"],
         );
       }
     });
 
     it("moves a pin once a refresh supersedes the row it names", async () => {
       // A current, non-default row on a provider outside the scanner's old
-      // anthropic/openai/codex list, which no superseded id points at (so the
-      // copy that drops it stays valid).
+      // anthropic/openai/codex list, which no superseded id or inheritsFrom pointer
+      // targets (so the copy that drops it stays valid).
       const successors = new Set(listSupersededModels().map((entry) => `${entry.provider}/${entry.successor}`));
+      const inheritedTargets = new Set(
+        realCatalogue
+          .all()
+          .map((handle) => handle.row.inheritsFrom)
+          .filter((ref): ref is string => typeof ref === "string"),
+      );
       const row = realCatalogue.where(
         "a non-default row on a provider the scanner did not cover before, that is no successor",
         (candidate) =>
           !["anthropic", "openai", "openai-codex"].includes(candidate.provider) &&
           candidate.recommended !== true &&
           candidate.capabilities?.chat !== "unsupported" &&
-          !successors.has(`${candidate.provider}/${candidate.id}`),
+          !successors.has(`${candidate.provider}/${candidate.id}`) &&
+          !inheritedTargets.has(`${candidate.provider}/${candidate.id}`),
       );
       writeConfig({ agents: { defaults: { model: { primary: row.ref } } } });
       expect((await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() })).edits).toEqual([]);

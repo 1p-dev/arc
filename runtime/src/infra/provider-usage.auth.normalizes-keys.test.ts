@@ -217,7 +217,7 @@ describe("resolveProviderAuths key normalization", () => {
           "z-ai:default": { type: "api_key", provider: "z-ai", key: "zai-\r\nkey" }, // secret-scan-ok: inert fixture
         });
       },
-      expected: [{ provider: "zai", token: "zai-key" }], // secret-scan-ok: inert fixture
+      expected: [{ provider: "zai", token: "zai-key", profileId: "z-ai:default", credentialType: "api_key" }], // secret-scan-ok: inert fixture
     });
   });
 
@@ -233,7 +233,7 @@ describe("resolveProviderAuths key normalization", () => {
           "zai:default": { type: "api_key", provider: "zai", key: "profile-zai-key" }, // secret-scan-ok: inert fixture
         });
       },
-      expected: [{ provider: "zai", token: "profile-zai-key" }], // secret-scan-ok: inert fixture
+      expected: [{ provider: "zai", token: "profile-zai-key", profileId: "zai:default", credentialType: "api_key" }], // secret-scan-ok: inert fixture
     });
   });
 
@@ -249,7 +249,9 @@ describe("resolveProviderAuths key normalization", () => {
           "minimax:default": { type: "api_key", provider: "minimax", key: "profile-minimax-key" }, // secret-scan-ok: inert fixture
         });
       },
-      expected: [{ provider: "minimax", token: "profile-minimax-key" }], // secret-scan-ok: inert fixture
+      expected: [
+        { provider: "minimax", token: "profile-minimax-key", profileId: "minimax:default", credentialType: "api_key" }, // secret-scan-ok: inert fixture
+      ],
     });
   });
 
@@ -263,8 +265,8 @@ describe("resolveProviderAuths key normalization", () => {
         });
       },
       expected: [
-        { provider: "minimax", token: "mini-max" },
-        { provider: "xiaomi", token: "xiao-mi" },
+        { provider: "minimax", token: "mini-max", profileId: "minimax:default", credentialType: "api_key" },
+        { provider: "xiaomi", token: "xiao-mi", profileId: "xiaomi:default", credentialType: "api_key" },
       ],
     });
   });
@@ -373,7 +375,7 @@ describe("resolveProviderAuths key normalization", () => {
           "zai:default": { type: "api_key", provider: "zai", key: "profile-zai-key" },
         });
       },
-      expected: [{ provider: "zai", token: "profile-zai-key" }],
+      expected: [{ provider: "zai", token: "profile-zai-key", profileId: "zai:default", credentialType: "api_key" }], // secret-scan-ok: inert fixture
     });
   });
 

@@ -6,20 +6,15 @@ import { describe, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({ account: undefined as undefined | Record<string, unknown> }));
 vi.mock("../../catalog/curated-models.js", () => ({ curatedProviderAccount: () => world.account }));
-vi.mock("../harnesses/sign-in.js", () => ({
-  harnessSignIns: () => [
-    [
-      "own",
-      {
-        provider: "own-sign-in",
-        agentUseSwitch: {
+vi.mock("../../plugins/provider-runtime.js", () => ({
+  resolveProviderAgentUseSwitchWithPlugin: ({ provider }: { provider: string }) =>
+    provider === "own-sign-in"
+      ? {
           default: "off",
           note: "The hook's note.",
           noteLinks: { label: "Its answers", urls: ["https://example.com/a"] },
-        },
-      },
-    ],
-  ],
+        }
+      : undefined,
 }));
 
 const { agentUseProviderFacts } = await import("./agent-use.js");

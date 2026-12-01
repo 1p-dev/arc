@@ -88,6 +88,7 @@ describe("over the inbox's own rows", () => {
       context: "I recommend SQLite. With no answer I keep SQLite.",
       options: ["SQLite", "Postgres"],
       urgency: "critical",
+      reason: "Schema generation is blocked on the database choice.",
       source,
     });
     const settled = await askOperator({ question: "Already settled?", source });
@@ -106,7 +107,8 @@ describe("over the inbox's own rows", () => {
         question: "Which database?",
         context: "I recommend SQLite. With no answer I keep SQLite.",
         options: ["SQLite", "Postgres"],
-        urgency: "critical",
+        urgency: "urgent",
+        reason: "Schema generation is blocked on the database choice.",
         sessionKey: KEYS.w1,
         label: "login-form",
         deadline: expect.any(Number),

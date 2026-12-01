@@ -316,6 +316,7 @@ export interface CuratedModelEntry extends Omit<CuratedModelMeta, "grades"> {
   id: string;
   name: string;
   recommended?: boolean;
+  manualOnly?: boolean;
   provider: string;
   api?: CuratedModelApi;
   contextWindow?: number;
@@ -342,6 +343,7 @@ export interface CuratedModelDefinition extends Omit<CuratedModelMeta, "grades">
   id: string;
   name: string;
   recommended?: boolean;
+  manualOnly?: boolean;
   api?: CuratedModelApi;
   reasoning?: boolean;
   input?: Array<"text" | "image">;
@@ -561,6 +563,7 @@ export function toModelEntry(m: CuratedModel): CuratedModelEntry {
     id: m.id,
     name: m.name,
     recommended: m.recommended,
+    ...(m.manualOnly ? { manualOnly: true } : {}),
     provider: m.provider,
     api: m.api,
     contextWindow: m.contextWindow,
@@ -586,6 +589,7 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
     id: m.id,
     name: m.name,
     recommended: m.recommended,
+    ...(m.manualOnly ? { manualOnly: true } : {}),
     api: m.api,
     reasoning: m.reasoning,
     input: m.input.filter((v): v is "text" | "image" => v !== "document"),
@@ -998,6 +1002,9 @@ export function curatedPicksForNeed(
     }
     const onPlan = params.servedOnPlan?.has(provider) === true;
     curatedRowsForProvider(provider).forEach((row, rowIndex) => {
+      if (row.manualOnly === true) {
+        return;
+      }
       // A pick reads the provider group only: the model on this provider.
       const grades = providerGradesOf(row);
       if (!row.api || !row.input.includes("text") || grades?.cost === undefined) {
@@ -1101,6 +1108,9 @@ export function curatedModelsForRole(role: ModelRole): string[] {
   const out: string[] = [];
   for (const rows of view().rowGroups) {
     const eligible = rows.filter((m) => {
+      if (m.manualOnly === true) {
+        return false;
+      }
       const caps = effectiveCapabilities(m);
       const isAgentic = caps.agentic !== "limited" && caps.agentic !== "unsupported";
       return caps[role] === "native" && isAgentic;
@@ -1148,6 +1158,9 @@ export interface AutoModelRow {
  */
 export function curatedAutoModelRows(provider: string): AutoModelRow[] {
   return curatedRowsForProvider(provider).flatMap((row): AutoModelRow[] => {
+    if (row.manualOnly === true) {
+      return [];
+    }
     const caps = effectiveCapabilities(row);
     if (!row.api || !row.input.includes("text") || caps.chat === "unsupported" || caps.agentic !== "native") {
       return [];
@@ -1198,7 +1211,7 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
     const seen = new Set<string>();
     for (const rows of rowGroups) {
       for (const m of rows) {
-        if (!m.api || seen.has(m.provider) || !accepts(m)) {
+        if (!m.api || m.manualOnly === true || seen.has(m.provider) || !accepts(m)) {
           continue;
         }
         if (effectiveCapabilities(m).chat === "unsupported") {
@@ -1266,7 +1279,10 @@ export function curatedJudgementChain(): string[] {
   const seen = new Set<string>();
   for (const rows of view().rowGroups) {
     const eligible = rows.filter(
-      (m) => effectiveCapabilities(m).judgement === "native" && !isDisabledModel(`${m.provider}/${m.id}`),
+      (m) =>
+        m.manualOnly !== true &&
+        effectiveCapabilities(m).judgement === "native" &&
+        !isDisabledModel(`${m.provider}/${m.id}`),
     );
     eligible.sort((a, b) => Number(b.recommended === true) - Number(a.recommended === true));
     for (const m of eligible) {
@@ -1371,7 +1387,12 @@ export function curatedJudgementLimits(provider: string, id: string): JudgementL
 function judgementOptInRows() {
   return view()
     .rowGroups.flat()
-    .filter((m) => effectiveCapabilities(m).judgement === "limited" && !isDisabledModel(`${m.provider}/${m.id}`));
+    .filter(
+      (m) =>
+        m.manualOnly !== true &&
+        effectiveCapabilities(m).judgement === "limited" &&
+        !isDisabledModel(`${m.provider}/${m.id}`),
+    );
 }
 
 /** The decision models one provider offers for choosing: the `native` rows, then the `limited` ones. */
@@ -1416,7 +1437,10 @@ export function curatedImageGenerationChain(): string[] {
   const seen = new Set<string>();
   for (const rows of view().rowGroups) {
     const eligible = rows.filter(
-      (m) => effectiveCapabilities(m).image === "native" && !isDisabledModel(`${m.provider}/${m.id}`),
+      (m) =>
+        m.manualOnly !== true &&
+        effectiveCapabilities(m).image === "native" &&
+        !isDisabledModel(`${m.provider}/${m.id}`),
     );
     // Same flagship rule as curatedModelsForRole/flagshipForProvider: a
     // provider's `recommended` row leads. Stable: others keep array order.
@@ -1805,7 +1829,15 @@ export function recommendedModelForProvider(provider: string): string | null {
     return null;
   }
   const recommended = rows.find((m) => m.recommended === true);
-  return (recommended ?? rows[0])?.id ?? null;
+  return (recommended ?? rows.find((m) => m.manualOnly !== true))?.id ?? null;
+}
+
+/**
+ * True when `provider`/`id` (matching a current row's own id or any `otherIds`,
+ * case-insensitively) is marked `manualOnly: true` in the catalogue in hand.
+ */
+export function isCuratedManualOnly(provider: string, id: string): boolean {
+  return findCuratedRow(provider, id)?.manualOnly === true;
 }
 
 // ── Capability lookups ──────────────────────────────────────────────────────
@@ -2318,6 +2350,168 @@ export function curatedTokenizerFamily(provider: string, id: string): string {
   return findCuratedRowFuzzy(provider, id)?.tokenizerFamily ?? provider;
 }
 
+const CANONICAL_CONTEXT_MAKER_PROVIDERS = [
+  "anthropic",
+  "openai",
+  "google",
+  "xai",
+  "mistral",
+  "deepseek",
+  "moonshot",
+  "minimax",
+  "zai",
+  "kimi",
+] as const;
+
+const OWNED_BY_CONTEXT_MAKERS: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
+  ["anthropic", ["anthropic"]],
+  ["claude", ["anthropic"]],
+  ["openai", ["openai"]],
+  ["google", ["google"]],
+  ["gemini", ["google"]],
+  ["xai", ["xai"]],
+  ["x-ai", ["xai"]],
+  ["mistral", ["mistral"]],
+  ["mistralai", ["mistral"]],
+  ["deepseek", ["deepseek"]],
+  ["moonshot", ["moonshot", "kimi"]],
+  ["moonshotai", ["moonshot", "kimi"]],
+  ["kimi", ["kimi", "moonshot"]],
+  ["minimax", ["minimax"]],
+  ["zai", ["zai"]],
+  ["z-ai", ["zai"]],
+  ["zhipu", ["zai"]],
+]);
+
+const TRAILING_EFFORT_SUFFIX_RE =
+  /^(?<base>.+?)(?:\((?:off|minimal|low|medium|high|xhigh|max|adaptive)\)|-(?:off|minimal|low|medium|high|xhigh|max|adaptive))$/i;
+
+function claudeDotSpellingVariants(id: string): string[] {
+  const variants = new Set<string>([id]);
+  const dashed = id
+    .replace(/^claude-(\d+)\.(\d+)-/iu, "claude-$1-$2-")
+    .replace(/^claude-([a-z]+)-(\d+)\.(\d+)$/iu, "claude-$1-$2-$3");
+  const dotted = id
+    .replace(/^claude-(\d+)-(\d+)-/iu, "claude-$1.$2-")
+    .replace(/^claude-([a-z]+)-(\d+)-(\d+)$/iu, "claude-$1-$2.$3");
+  variants.add(dashed);
+  variants.add(dotted);
+  return [...variants];
+}
+
+/**
+ * Strict canonical lookup for unknown-window discovered models: matches ONLY
+ * an exact curated row (`id` or `otherIds`, case-insensitive) or a dated
+ * snapshot (`-YYYYMMDD` / `-YYYY-MM-DD`) of a current row — NEVER an arbitrary
+ * hyphenated prefix like `k3-8k`, `gemini-4-neon-32k`, or `gpt-6-sol-mini`.
+ */
+function findCanonicalMakerRowStrict(provider: string, id: string): CuratedModel | undefined {
+  const exact = findCuratedRow(provider, id);
+  if (exact) {
+    return exact;
+  }
+  const p = provider.trim();
+  const m = id.trim().toLowerCase();
+  if (!p || !m || namedAsSuperseded(p, m)) {
+    return undefined;
+  }
+  let best: CuratedModel | undefined;
+  let bestLen = -1;
+  for (const rows of view().rowGroups) {
+    for (const row of rows) {
+      if (row.provider !== p) {
+        continue;
+      }
+      for (const name of namesOf(row)) {
+        const lower = name.toLowerCase();
+        if (m.startsWith(lower) && DATED_SNAPSHOT_SUFFIX.test(m.slice(lower.length)) && lower.length > bestLen) {
+          best = row;
+          bestLen = lower.length;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function matchMakersStrict(
+  makers: readonly string[],
+  variants: readonly string[],
+): { canonicalRef: string; contextWindow: number } | undefined {
+  for (const variant of variants) {
+    const hits: Array<{ canonicalRef: string; contextWindow: number }> = [];
+    for (const maker of makers) {
+      const row = findCanonicalMakerRowStrict(maker, variant);
+      if (row && typeof row.contextWindow === "number" && Number.isFinite(row.contextWindow) && row.contextWindow > 0) {
+        hits.push({ canonicalRef: `${row.provider}/${row.id}`, contextWindow: row.contextWindow });
+      }
+    }
+    if (hits.length === 1) {
+      return hits[0];
+    }
+  }
+  return undefined;
+}
+
+function findUniqueCanonicalMakerRow(
+  candidate: string,
+  ownedBy?: string,
+): { canonicalRef: string; contextWindow: number } | undefined {
+  const trimmed = candidate.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const slash = trimmed.indexOf("/");
+  if (slash > 0 && slash < trimmed.length - 1) {
+    const rawProvider = trimmed.slice(0, slash).trim().toLowerCase();
+    const modelId = trimmed.slice(slash + 1).trim();
+    if (rawProvider && modelId) {
+      const makers = OWNED_BY_CONTEXT_MAKERS.get(rawProvider) ?? [rawProvider];
+      return matchMakersStrict(makers, claudeDotSpellingVariants(modelId));
+    }
+  }
+
+  const variants = claudeDotSpellingVariants(trimmed);
+  if (ownedBy?.trim()) {
+    const hintedMakers = OWNED_BY_CONTEXT_MAKERS.get(ownedBy.trim().toLowerCase());
+    if (hintedMakers) {
+      const hintedMatch = matchMakersStrict(hintedMakers, variants);
+      if (hintedMatch) {
+        return hintedMatch;
+      }
+    }
+  }
+
+  return matchMakersStrict(CANONICAL_CONTEXT_MAKER_PROVIDERS, variants);
+}
+
+/**
+ * Establish the real context window for an uncurated/discovered model whose
+ * provider did not report one, by matching its id against canonical maker rows
+ * in the curated catalogue (exact/spelling/dated snapshot first, then stripping
+ * a trailing router effort suffix such as `-xhigh` or `(high)`). Returns
+ * `undefined` when no unique canonical row matches so callers never fabricate a
+ * window as known.
+ */
+export function curatedCanonicalContextWindowMatch(
+  modelId: string,
+  opts?: { ownedBy?: string },
+): { canonicalRef: string; contextWindow: number } | undefined {
+  const trimmed = modelId.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const exact = findUniqueCanonicalMakerRow(trimmed, opts?.ownedBy);
+  if (exact) {
+    return exact;
+  }
+  const stripped = TRAILING_EFFORT_SUFFIX_RE.exec(trimmed)?.groups?.base?.trim();
+  if (stripped && stripped !== trimmed) {
+    return findUniqueCanonicalMakerRow(stripped, opts?.ownedBy);
+  }
+  return undefined;
+}
+
 /**
  * The curated context window for a model, if we hold a row for it.
  *
@@ -2342,6 +2536,15 @@ export function curatedMaxOutputTokens(provider: string, id: string): number | u
 /** The API a curated model is served on, if its row names one (dated snapshot ids resolve to their row). */
 export function curatedModelApi(provider: string, id: string): string | undefined {
   return findCuratedRowFuzzy(provider, id)?.api;
+}
+
+/**
+ * Canonical maker reference (`<provider>/<modelId>`) declared via `inheritsFrom`
+ * on a curated row (e.g. a hosted router row pointing to `anthropic/claude-opus-5-5`).
+ * Undefined for direct maker rows.
+ */
+export function curatedCanonicalRef(provider: string, id: string): string | undefined {
+  return findCuratedRowFuzzy(provider, id)?.inheritsFrom;
 }
 
 /**

@@ -90,4 +90,33 @@ describe("the model a harness with no model of its own is made with on Arc's acc
   it("is not looked for when the harness brings a model, its family's or its rule's", async () => {
     expect(await choose({ s: store({}), record: { accounts: [] }, providers: ["anthropic"] })).toEqual({ own: true });
   });
+
+  it("skips manualOnly rows in default fallback while still honouring explicit among selections", async () => {
+    const s = store({ "anthropic:d2": signIn("anthropic") });
+    const record = { accounts: [{ profileId: "anthropic:d2" }] };
+    const skipped = await choose({
+      s,
+      record,
+      served: [
+        { model: { provider: "anthropic", id: "claude-opus-4-6" } },
+        { model: { provider: "anthropic", id: "claude-a-older" } },
+      ],
+    });
+    expect(skipped).toEqual({ own: false, model: "anthropic/claude-a-older" });
+
+    const onlyManual = await choose({
+      s,
+      record,
+      served: [{ model: { provider: "anthropic", id: "claude-opus-4-6" } }],
+    });
+    expect(onlyManual).toEqual({ own: false });
+
+    const explicitAmong = await choose({
+      s,
+      record,
+      among: ["anthropic/claude-opus-4-6"],
+      served: [{ model: { provider: "anthropic", id: "claude-opus-4-6" } }],
+    });
+    expect(explicitAmong).toEqual({ own: false, model: "anthropic/claude-opus-4-6" });
+  });
 });

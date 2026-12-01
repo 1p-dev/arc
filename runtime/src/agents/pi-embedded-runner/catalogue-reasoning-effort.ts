@@ -24,6 +24,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
+import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
 
 function withoutEffort(reasoning: Record<string, unknown>): Record<string, unknown> | undefined {
@@ -40,7 +41,16 @@ export function createCatalogueReasoningEffortWrapper(
     if (model.api !== "openai-completions" && model.api !== "openai-responses") {
       return underlying(model, context, options);
     }
-    const spec = curatedEffortSpec(model.provider ?? "", model.id ?? "");
+    let spec = curatedEffortSpec(model.provider ?? "", model.id ?? "");
+    if (!spec) {
+      const identity = resolveEffectiveModelIdentity({
+        provider: model.provider ?? "",
+        modelId: model.id ?? "",
+      });
+      if (identity.isDelegated && identity.routerCapabilities?.thinking !== "dropped") {
+        spec = curatedEffortSpec(identity.effectiveProvider, identity.effectiveModelId);
+      }
+    }
     if (!spec) {
       return underlying(model, context, options);
     }

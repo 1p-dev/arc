@@ -15,6 +15,7 @@ import {
   getProvider,
   readProviders,
   setProvidersDbPathForTests,
+  upsertProvider,
 } from "../../agents/providers/store.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { providerConnectErrorShape, providersHandlers, resolveUpsertEnabled } from "./providers.js";
@@ -29,7 +30,23 @@ const authProfiles = vi.hoisted(() => ({
   ),
 }));
 
+// The disconnect check reads every store; these tests set its answer (its own tests are disconnect-references.test.ts).
+const gate = vi.hoisted(() => ({
+  disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
+}));
+vi.mock("./disconnect-references.js", () => gate);
+const vaultCleanup = vi.hoisted(() => ({
+  calls: [] as Array<{ provider: string; labels: string[]; profileIds: string[] }>,
+}));
+
 vi.mock("../../agents/model-provider-cache.js", () => ({ flushModelProviderCaches }));
+vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),
+  deleteProviderVaultCredentials: async (params: { provider: string; labels: string[]; profileIds: string[] }) => {
+    vaultCleanup.calls.push(params);
+    return [];
+  },
+}));
 vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
   deleteAuthProfilesForProvider: authProfiles.deleteForProvider,
@@ -55,6 +72,9 @@ function call(method: string, params: Record<string, unknown>) {
 }
 
 const ok = (respond: ReturnType<typeof vi.fn>) => respond.mock.calls[0] as RespondCall | undefined;
+/** The rows a providers.list call answered with. */
+const listed = (respond: ReturnType<typeof vi.fn>) =>
+  (ok(respond)?.[1] as { providers?: Array<{ id: string; needsAddress?: boolean }> } | undefined)?.providers ?? [];
 
 describe("providers.* handlers", () => {
   let root: string;
@@ -63,6 +83,7 @@ describe("providers.* handlers", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "providers-rpc-"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
     flushModelProviderCaches.mockClear();
+    gate.disconnectGate.mockReset().mockResolvedValue({ go: true });
     authProfiles.deleteForProvider.mockReset().mockResolvedValue({
       status: "updated",
       removedProfiles: [],
@@ -97,7 +118,7 @@ describe("providers.* handlers", () => {
     expect(readProviders()).toHaveLength(0); // nothing persisted
   });
 
-  it("never lets anyone connect or change Player One Provider, which the platform supplies", async () => {
+  it("never lets anyone connect or change Player One Voice, which the platform supplies", async () => {
     const provider = { id: "player-one-voice", type: "openai_compat", baseUrl: "https://api.groq.com/openai/v1" };
     const attempts: Array<[string, Record<string, unknown>]> = [
       ["providers.set", { provider }],
@@ -110,7 +131,7 @@ describe("providers.* handlers", () => {
       const { respond, run } = call(method, params);
       await run();
       expect(ok(respond)?.[0]).toBe(false);
-      expect(ok(respond)?.[2]?.message).toMatch(/Player One Provider/);
+      expect(ok(respond)?.[2]?.message).toMatch(/Player One Voice/);
     }
     expect(readProviders()).toHaveLength(0); // nothing persisted
   });
@@ -193,6 +214,80 @@ describe("providers.* handlers", () => {
     expect(ok(del.respond)?.[0]).toBe(true);
     expect(getProvider("a")).toBeUndefined();
     expect(flushModelProviderCaches).toHaveBeenCalledOnce();
+  });
+
+  it("list marks a router saved without its address needsAddress, and only that row (F4)", async () => {
+    // A user-address router row with no base_url (an older row), one with its address, and a
+    // custom endpoint with none: only the first needs its router address.
+    upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: true, discovery: true }, "seed");
+    upsertProvider({ id: "m5", type: "openai_compat", enabled: true, discovery: true }, "seed");
+    const blank = call("providers.list", {});
+    await blank.run();
+    const rows = listed(blank.respond);
+    expect(rows.find((row) => row.id === "cliproxy")?.needsAddress).toBe(true);
+    expect(rows.find((row) => row.id === "m5")).not.toHaveProperty("needsAddress");
+
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "https://router.example.com/v1", enabled: true, discovery: true },
+      "seed",
+    );
+    const set = call("providers.list", {});
+    await set.run();
+    const after = listed(set.respond);
+    expect(after.find((row) => row.id === "cliproxy")).not.toHaveProperty("needsAddress");
+  });
+
+  it("delete removes nothing while things still name the connection, and answers the list (T-763d03a052cd)", async () => {
+    await call("providers.set", {
+      provider: { id: "a", type: "openai_compat", baseUrl: "http://a/v1" },
+    }).run();
+    const payload = { error: "references_left", message: "1 cron job still name a.", check: { fingerprint: "fp1" } };
+    gate.disconnectGate.mockResolvedValueOnce({ go: false, payload });
+
+    const del = call("providers.delete", { id: "a" });
+    await del.run();
+
+    expect(gate.disconnectGate).toHaveBeenCalledWith("a", undefined);
+    expect(ok(del.respond)?.[0]).toBe(false);
+    expect(ok(del.respond)?.[1]).toEqual(payload);
+    expect(getProvider("a")).toBeDefined();
+    expect(authProfiles.deleteForProvider).not.toHaveBeenCalled();
+    expect(flushModelProviderCaches).not.toHaveBeenCalled();
+  });
+
+  it("delete passes the acknowledgement to the check and removes it when the check lets it go", async () => {
+    await call("providers.set", {
+      provider: { id: "a", type: "openai_compat", baseUrl: "http://a/v1" },
+    }).run();
+    const del = call("providers.delete", { id: "a", acknowledgeReferences: "fp1" });
+    await del.run();
+    expect(gate.disconnectGate).toHaveBeenCalledWith("a", "fp1");
+    expect(ok(del.respond)?.[0]).toBe(true);
+    expect(getProvider("a")).toBeUndefined();
+  });
+
+  it("cleans up only the connection's own Vault items when a router with derived accounts is removed (router S3)", async () => {
+    await call("providers.set", {
+      provider: { id: "cliproxy", type: "cliproxy", baseUrl: "https://router.example.com/v1" },
+    }).run();
+    vaultCleanup.calls.length = 0;
+    authProfiles.deleteForProvider.mockResolvedValueOnce({
+      status: "updated",
+      removedProfiles: ["cliproxy:default", "cliproxy:a1", "cliproxy:a2"],
+      derivedProfiles: ["cliproxy:a1", "cliproxy:a2"],
+    } as never);
+    const del = call("providers.delete", { id: "cliproxy" });
+    await del.run();
+    expect(ok(del.respond)?.[0]).toBe(true);
+    // The derived accounts share the connection's key and own no Vault item: their labels name none.
+    expect(vaultCleanup.calls).toEqual([
+      { provider: "cliproxy", labels: ["default"], profileIds: ["cliproxy:default"] },
+    ]);
+    expect((ok(del.respond)?.[1] as { removedProfiles?: string[] })?.removedProfiles).toEqual([
+      "cliproxy:default",
+      "cliproxy:a1",
+      "cliproxy:a2",
+    ]);
   });
 
   it("does not hide a provider when durable auth-profile removal fails", async () => {

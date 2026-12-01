@@ -1,6 +1,7 @@
 import type { AccountPlace, AccountYes, RoutableKind } from "../../canon/account-routability.js";
 import type { AgentUseSetting } from "../../canon/agent-use.js";
 import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
+import type { OwnerBillingSetting } from "../../canon/owner-billing.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SecretRef } from "../../config/types.secrets.js";
 
@@ -264,6 +265,12 @@ export type AuthProfileStore = {
    * it. An account with no entry takes its provider's default. Written only by `agent-use.ts` in this folder.
    */
   agentUse?: Record<string, AgentUseSetting>;
+  /**
+   * Operator-set billing mode for router and custom connections, with optional per-model overrides (A-1129-01, D-1130,
+   * canon `owner-billing.ts`). Kept here beside `accountPlace` and `agentUse` so reconnects, token refreshes and
+   * `providers.set` never drop or spoof it. Written only by `owner-billing.ts` through operator-only RPCs.
+   */
+  ownerBilling?: Record<string, OwnerBillingSetting>;
 };
 
 /** One account's entry in {@link AuthProfileStore.accountKindPlaces}. */

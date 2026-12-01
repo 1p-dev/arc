@@ -317,7 +317,8 @@
           explainRequestedAt: typeof item.explainRequestedAt === "number" && isFinite(item.explainRequestedAt) ? item.explainRequestedAt : null,
           since: item.since,
           deadline: typeof item.deadline === "number" ? item.deadline : null,
-          urgent: item.urgency === "critical",
+          urgent: item.urgency === "urgent" || item.urgency === "critical",
+          reason: typeof item.reason === "string" && item.reason.trim() !== "" ? item.reason.trim() : null,
         };
       })
       .sort(function (a, b) {

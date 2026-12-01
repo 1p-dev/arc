@@ -60,6 +60,7 @@ export async function readOwnSignInAccountFacts(params: {
   const facts: OwnSignInAccountFacts = {
     profileId,
     accountWords: signIn.accountWords,
+    ...(signIn.expiredRefusalPrefix ? { expiredRefusalPrefix: signIn.expiredRefusalPrefix } : {}),
     setupSkill: definition.setupSkill,
     computerName: machine.name,
   };

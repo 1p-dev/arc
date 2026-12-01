@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from "../canon/product-name.js";
 import { type PushProviderFamily, pushFamilyOf } from "../infra/push-apps.js";
 import type { PushRegistration } from "../infra/push-registrations.js";
+import type { NotificationLevel } from "../notifications/contract.js";
 import type { ChatKind } from "../sessions/session-kind.js";
 import {
   buildApnsPushMessage,
@@ -70,8 +71,14 @@ export type FinishedReply = {
 };
 
 export type OperatorPushRequest = {
-  requestId: string;
+  requestId?: string;
+  /** Additive inbox item id (same value as `requestId`). */
+  itemId?: string;
   kind: "request" | "notice";
+  /** Additive priority level (`urgent`, `normal`, `low`). */
+  level?: NotificationLevel;
+  /** Additive Urgent reason line (privacy-gated by `notification.ts`). */
+  reason?: string;
   /** Who asks: the agent's name, or the product's for a request from no agent. */
   title: string;
   /** The chat that asked, when one did. */
@@ -231,7 +238,10 @@ export function createPushService(deps: PushServiceDeps): PushService {
         await sendAll(registrations, {
           kind: request.kind,
           title: request.title,
-          requestId: request.requestId,
+          ...(request.requestId ? { requestId: request.requestId } : {}),
+          ...(request.itemId ? { itemId: request.itemId } : {}),
+          ...(request.level ? { level: request.level } : {}),
+          ...(request.reason ? { reason: request.reason } : {}),
           ...(request.chatId ? { chatId: request.chatId } : {}),
           ...(request.previewSource ? { previewSource: request.previewSource } : {}),
           ...(request.kind === "request" && request.request ? { request: request.request } : {}),

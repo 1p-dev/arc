@@ -132,7 +132,7 @@ describe("provider usage auth native vault refs", () => {
           },
           env,
         }),
-      ).resolves.toEqual([{ provider, token: key }]);
+      ).resolves.toEqual([{ provider, token: key, profileId: `${provider}:default`, credentialType: "api_key" }]);
       expect(resolveProviderUsageAuthWithPluginMock).toHaveBeenCalledTimes(1);
     },
   );

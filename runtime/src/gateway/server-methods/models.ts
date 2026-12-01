@@ -4,6 +4,7 @@ import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
+import { listRouterUpstreams, summarizeRouterUpstream } from "../../agents/providers/router-upstreams.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
 import {
@@ -129,7 +130,14 @@ export const modelsHandlers: GatewayRequestHandlers = {
           ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
         };
       });
-      respond(true, { models }, undefined);
+      // What is behind each router that has rows here: one declaration per router, which rows name by id. Each
+      // upstream says how many accounts it has and the worst state among them, never the accounts (their labels are
+      // emails, and agents' tools read this list); Accounts and usage read the full accounts from core.
+      const listedProviders = new Set(models.map((model) => model.provider.toLowerCase()));
+      const routers = listRouterUpstreams()
+        .filter((router) => listedProviders.has(router.provider))
+        .map((router) => ({ provider: router.provider, upstreams: router.upstreams.map(summarizeRouterUpstream) }));
+      respond(true, { models, ...(routers.length > 0 ? { routers } : {}) }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

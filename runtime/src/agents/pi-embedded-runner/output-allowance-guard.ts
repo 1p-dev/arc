@@ -45,6 +45,16 @@ function withoutPiContextSafetyReserve<T extends Parameters<StreamFn>[0]>(model:
   };
 }
 
+/**
+ * Expose pi-ai's existing unknown-window sentinel (`contextWindow: 0`, checked
+ * by `clampMaxTokensToContext` in `@earendil-works/pi-ai/api/simple-options`) so
+ * requests on an estimated default window are never clamped to 1 or into
+ * Anthropic's invalid thinking-budget band by the fallback number.
+ */
+export function withoutKnownContextWindow<T extends Parameters<StreamFn>[0]>(model: T): T {
+  return model.contextWindow === 0 ? model : { ...model, contextWindow: 0 };
+}
+
 export function wrapStreamFnOutputAllowanceGuard(
   baseFn: StreamFn,
   params: {
@@ -54,6 +64,15 @@ export function wrapStreamFnOutputAllowanceGuard(
   },
 ): StreamFn {
   return (model, context, options) => {
+    const boundaries = params.getBoundaries();
+    // When the window is only an estimated default (neither config, provider
+    // discovery, nor catalogue established a real limit), never pre-emptively
+    // pause-compact on an estimated output floor and never let pi-ai clamp
+    // max_tokens against the estimated fallback: let the provider decide and
+    // let real overflow recovery handle any actual refusal.
+    if (boundaries?.contextWindowEstimated === true) {
+      return baseFn(withoutKnownContextWindow(model), context, options);
+    }
     const physicalWindowModel = withoutPiContextSafetyReserve(model);
     const requestedMaxTokens = options?.maxTokens ?? model.maxTokens; // secret-scan-ok -- token count
     const clampedMaxTokens = /* secret-scan-ok -- token count */ clampMaxTokensToContext(
@@ -67,7 +86,6 @@ export function wrapStreamFnOutputAllowanceGuard(
       clampedMaxTokens <= MIN_VIABLE_OUTPUT_ALLOWANCE_TOKENS
     ) {
       const scheduler = params.getScheduler();
-      const boundaries = params.getBoundaries();
       if (scheduler && boundaries && scheduler.requestImmediateCompaction("output_allowance_exhausted", boundaries)) {
         pauseForPendingPlayerOneCompaction(scheduler, params.onPause);
       }

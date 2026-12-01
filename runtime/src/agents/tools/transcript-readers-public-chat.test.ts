@@ -215,6 +215,52 @@ describe("debug_session_read and public chats", () => {
     expect(out).toContain("hello main");
     expect(out).not.toContain("EXTERNAL_UNTRUSTED_CONTENT");
   });
+
+  it("redacts run_notice callback URLs in the public-chat debug projection while keeping legitimate webhooks", async () => {
+    const syntheticLegacySlug = "PublicDebugLegacy01234567"; // secret-scan-ok: synthetic fixture
+    const syntheticLegacyUrl = `https://arc.example.com/webhooks/${syntheticLegacySlug}`;
+    const syntheticRnSlug = "rn_PublicDebugSynth0123456"; // secret-scan-ok: synthetic fixture
+    const syntheticRnUrl = `https://arc.example.com/webhooks/${syntheticRnSlug}`;
+    const telephonyUrl = "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa";
+    const pubRnFile = path.join(stateDir, "agents", "support", "sessions", "sid-rn.jsonl");
+    fs.writeFileSync(
+      pubRnFile,
+      [
+        JSON.stringify({
+          type: "message",
+          message: {
+            role: "toolResult",
+            toolName: "run_notice",
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({ status: "ok", url: syntheticLegacyUrl, expiresAt: "2026-11-30T14:00:00.000Z" }),
+              },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: "message",
+          message: {
+            role: "assistant",
+            content: `Dispatched RUN_ON_NOTIFY_URL=${syntheticRnUrl} beside ${telephonyUrl}`,
+          },
+        }),
+        JSON.stringify({
+          type: "compaction",
+          summary: `Compacted ${syntheticRnUrl} and ${telephonyUrl}`,
+        }),
+      ].join("\n") + "\n",
+    );
+
+    const out = text(await read({ transcriptFile: pubRnFile, publicChats: true }));
+    expect(out).not.toContain(syntheticLegacySlug);
+    expect(out).not.toContain(syntheticRnSlug);
+    expect(out).toContain("[run_notice callback URL redacted]");
+    expect(out).toContain("RUN_ON_NOTIFY_URL=***");
+    expect(out).toContain("https://arc.example.com/webhooks/***");
+    expect(out).toContain(telephonyUrl);
+  });
 });
 
 describe("session_digest and public chats", () => {

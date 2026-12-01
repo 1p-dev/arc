@@ -263,9 +263,15 @@ export function subscriptionAlternativeFor(
     return undefined;
   }
   const current = normalizeProviderId(ref.provider);
-  const others = curatedBareModelCandidates(ref.model).filter(
-    (candidate) => normalizeProviderId(candidate.provider) !== current,
-  );
+  const candidates = curatedBareModelCandidates(ref.model);
+  // Only fold among curated providers that share this catalog model (for
+  // example openai -> openai-codex). A custom or uncurated provider reusing a
+  // curated model id (for example 1p-provider/claude-sonnet-5-5) names a
+  // distinct endpoint and never folds to a curated subscription.
+  if (!candidates.some((candidate) => normalizeProviderId(candidate.provider) === current)) {
+    return undefined;
+  }
+  const others = candidates.filter((candidate) => normalizeProviderId(candidate.provider) !== current);
   if (others.length === 0) {
     return undefined;
   }
@@ -1200,7 +1206,7 @@ export function resolveAllowedModelRef(params: {
   if (!resolved) {
     return { error: bareModelRefError(trimmed, params.defaultProvider, params.cfg) ?? `invalid model: ${trimmed}` };
   }
-  // Player One Provider only transcribes voice: never a chat pick (canon/player-one-voice.ts).
+  // Player One Voice only transcribes voice: never a chat pick (canon/player-one-voice.ts).
   if (isVoiceOnlyProvider(resolved.ref.provider)) {
     return { error: voiceOnlyProviderRefusal(resolved.ref.provider) };
   }
@@ -1269,6 +1275,7 @@ export function resolveThinkingDefault(params: {
     provider: params.provider,
     model: params.model,
     catalog: params.catalog,
+    cfg: params.cfg,
   });
 }
 

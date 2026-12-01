@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Check, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Plus, Search, X } from "lucide-react";
 import { DialogClose, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
@@ -11,7 +11,17 @@ import {
   useModelCatalogRevision,
   type ModelEffortState,
 } from "@/hooks/useModelEffortState";
-import { collapseProviderRows, displayModelName, isSubscriptionServed, providerRow } from "@/components/modelProviders";
+import {
+  collapseProviderRows,
+  displayModelName,
+  groupNamesRowUpstream,
+  isSubscriptionServed,
+  providerRow,
+  routerPicksAccount,
+  isCataloguedModel,
+  splitUnclassified,
+  UNCLASSIFIED_MODELS,
+} from "@/components/modelProviders";
 import { accountKindFor } from "@/lib/providerAccountKind";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
@@ -192,13 +202,16 @@ export function ModelPickerPanel({
         isSubscriptionProvider: (provider) => isSubscriptionServed(providerRow(providerRows, provider)),
         accountKindOf,
         everyModel: harness !== undefined,
+        routers: connected.routers,
       }),
-    [accountKindOf, harness, models, providerOrder, providerRows],
+    [accountKindOf, connected.routers, harness, models, providerOrder, providerRows],
   );
 
   const [query, setQuery] = useState("");
   const [chosenFamily, setChosenFamily] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Groups whose "More models" fold the operator opened, in memory only (group ids are not stable).
+  const [openUnclassified, setOpenUnclassified] = useState<ReadonlySet<string>>(() => new Set());
   const [providerStop, setProviderStop] = useState<string | null>(null);
   const [modelStop, setModelStop] = useState<string | null>(null);
 
@@ -235,10 +248,18 @@ export function ModelPickerPanel({
       const rows = family.models.filter((m) => rank !== null || modelMatchesQuery(m, q)).map((m) => ({ family, model: m }));
       return { rank: rank ?? 2, rows };
     });
+    // A row two of a router's services serve is in both their groups: list it once, under the first.
+    const seen = new Set<string>();
     return ranked
       .map((r, i) => ({ ...r, i }))
       .sort((a, b) => a.rank - b.rank || a.i - b.i)
-      .flatMap((r) => r.rows);
+      .flatMap((r) => r.rows)
+      .filter(({ model }) => {
+        const ref = `${model.provider}/${model.id}`;
+        if (seen.has(ref)) return false;
+        seen.add(ref);
+        return true;
+      });
   }, [families, q]);
   const visibleFamilies = matches ? [...new Set(matches.map((r) => r.family))] : families;
 
@@ -282,10 +303,16 @@ export function ModelPickerPanel({
     choice: current,
     lastModel: null,
   });
+  // Effort and Fast set here for the highlighted choice wait until Use applies
+  // them: nothing reaches the chat before Use.
+  const [effortEdit, setEffortEdit] = useState<{ ref: string; level?: string; fast?: boolean } | null>(null);
   let draft = highlight.choice;
+  let activeEffortEdit = effortEdit;
   if (highlight.seed !== currentKey) {
     draft = current;
+    activeEffortEdit = null;
     setHighlight({ seed: currentKey, choice: current, lastModel: highlight.lastModel });
+    if (effortEdit !== null) setEffortEdit(null);
   }
   const choose = (choice: PickerChoice) =>
     setHighlight({
@@ -293,28 +320,53 @@ export function ModelPickerPanel({
       choice,
       lastModel: choice.kind === "model" ? choice.ref : highlight.lastModel,
     });
-  // Effort set here for a choice the chat is not on yet goes with it when Use
-  // applies it: the level and Fast belong to the highlighted model.
-  const [effortEdit, setEffortEdit] = useState<{ ref: string; level?: string; fast?: boolean } | null>(null);
   const effortRefOf = (choice: PickerChoice) =>
-    choice.kind === "model" ? choice.ref : choice.kind === "routing" ? routingModel : null;
+    choice.kind === "model"
+      ? choice.ref
+      : choice.kind === "routing"
+        ? routingModel ?? (sameChoice(choice, current) ? effectiveModel : null)
+        : null;
+  const draftIsCurrent = sameChoice(draft, current);
+  const effortRef = effortRefOf(draft);
+  const edit = effortRef && activeEffortEdit?.ref === effortRef ? activeEffortEdit : null;
+  const stagedCurrentLevel =
+    draftIsCurrent && edit?.level !== undefined && edit.level !== state.level ? edit.level : undefined;
+  const stagedCurrentFast =
+    draftIsCurrent && edit?.fast !== undefined && edit.fast !== state.fast ? edit.fast : undefined;
+  const hasCurrentEffortChange = stagedCurrentLevel !== undefined || stagedCurrentFast !== undefined;
   const apply = (choice: PickerChoice) => {
     const ref = effortRefOf(choice);
-    const edit = ref && effortEdit?.ref === ref ? effortEdit : null;
-    if (choice.kind === "model") state.pickModel(choice.ref, rowOf, edit?.level);
-    else if (choice.kind === "routing") state.pickModel(null, rowOf, edit?.level);
+    const pendingEdit = ref && activeEffortEdit?.ref === ref ? activeEffortEdit : null;
+    if (sameChoice(choice, current)) {
+      if (pendingEdit?.level !== undefined && pendingEdit.level !== state.level) {
+        state.pickEffort(pendingEdit.level);
+      }
+      if (pendingEdit?.fast !== undefined && pendingEdit.fast !== state.fast) {
+        state.setFast(pendingEdit.fast);
+      }
+      return;
+    }
+    if (choice.kind === "model") state.pickModel(choice.ref, rowOf, pendingEdit?.level);
+    else if (choice.kind === "routing") state.pickModel(null, rowOf, pendingEdit?.level);
     else state.pickAuto();
-    if (edit?.fast !== undefined && choice.kind !== "auto") state.setFast(edit.fast);
+    if (pendingEdit?.fast !== undefined && choice.kind !== "auto") state.setFast(pendingEdit.fast);
   };
   /** Enter on a row, and the Use button: apply what is highlighted, then close. */
   const use = (choice: PickerChoice) => {
-    if (!sameChoice(choice, current)) {
-      choose(choice);
+    const same = sameChoice(choice, current);
+    const ref = effortRefOf(choice);
+    const pendingEdit = ref && activeEffortEdit?.ref === ref ? activeEffortEdit : null;
+    const hasPendingForCurrent =
+      same &&
+      ((pendingEdit?.level !== undefined && pendingEdit.level !== state.level) ||
+        (pendingEdit?.fast !== undefined && pendingEdit.fast !== state.fast));
+    if (!same || hasPendingForCurrent) {
+      if (!same) choose(choice);
       apply(choice);
+      setEffortEdit(null);
     }
     onClose();
   };
-  const draftIsCurrent = sameChoice(draft, current);
   const nameOfRef = (ref: string) => {
     const row = rowOf(ref);
     if (row) return displayModelName(row);
@@ -325,16 +377,32 @@ export function ModelPickerPanel({
   // A move to Your routing that carries an effort set here (from Auto, or on
   // the segment itself) says what Use will do, not what routing gives now.
   const routingEdit =
-    draft.kind === "routing" && !draftIsCurrent && routingModel && effortEdit?.ref === routingModel ? effortEdit : null;
+    draft.kind === "routing" && !draftIsCurrent && routingModel && activeEffortEdit?.ref === routingModel
+      ? activeEffortEdit
+      : null;
   const routingEditWords = routingEdit
     ? [
         routingEdit.level ? ` at ${effortName(routingEdit.level)}` : "",
         routingEdit.fast !== undefined ? `, Fast ${routingEdit.fast ? "on" : "off"}` : "",
       ].join("")
     : "";
+  const currentEditDescription: ReactNode = hasCurrentEffortChange ? (
+    stagedCurrentLevel !== undefined ? (
+      <>
+        Use to set <b className="font-semibold">{state.label}</b> to {effortName(stagedCurrentLevel)}
+        {stagedCurrentFast !== undefined ? `, Fast ${stagedCurrentFast ? "on" : "off"}` : ""}.
+      </>
+    ) : (
+      <>
+        Use to turn Fast {stagedCurrentFast ? "on" : "off"} for <b className="font-semibold">{state.label}</b>.
+      </>
+    )
+  ) : null;
   const barDescription: ReactNode =
     harnessName && draft.kind !== "model" ? (
       `${harnessName} uses its own default model.`
+    ) : currentEditDescription ? (
+      currentEditDescription
     ) : routingEdit && routingEditWords && routingLabel ? (
       <>
         Use to follow your routing: <b className="font-semibold">{routingLabel}</b>
@@ -428,8 +496,11 @@ export function ModelPickerPanel({
           tabStop={facts.fullId === stopKey}
           onFocusItem={() => setModelStop(facts.fullId)}
           providerLogo={
-            showProvider ? { logo: family.logo, providerId: family.id, label: family.label } : undefined
+            showProvider ? { logo: family.logo, providerId: family.logoId ?? family.id, label: family.label } : undefined
           }
+          routerPicks={routerPicksAccount(model, connected.routers)}
+          hideUpstream={!showProvider && groupNamesRowUpstream(family.id, model)}
+          muted={!isCataloguedModel(model)}
         />
       );
     });
@@ -447,8 +518,15 @@ export function ModelPickerPanel({
       </>
     );
   } else if (shownFamily) {
-    const { agentic, nonAgentic } = splitByAgentic(shownFamily.models, routingModel);
+    // The catalogue's models first; the ones it doesn't know behind a "More models" fold, muted (Frank, 30 Nov).
+    // A model in use (this chat's pick or pin, the routed model) is never folded.
+    const inUse = (m: ModelChoice) =>
+      [effectiveModel, activeModel, routingModel].some((ref) => matchesModelRef(`${m.provider}/${m.id}`, ref));
+    const { main, folded } = splitUnclassified(shownFamily.models, inUse);
+    const { agentic, nonAgentic } = splitByAgentic(main, routingModel);
     const kind = shownFamily.accountKind;
+    const foldOpen = openUnclassified.has(shownFamily.id);
+    const foldId = `more-models-${shownFamily.id}`;
     modelsBody = (
       <>
         <div className={GROUP_LABEL}>
@@ -467,6 +545,41 @@ export function ModelPickerPanel({
               false,
             )}
           </>
+        )}
+        {folded.length > 0 && (
+          <button
+            type="button"
+            data-unclassified-toggle
+            // In the list's arrow-key path, as a row is: one tab stop per list.
+            data-picker-item
+            tabIndex={-1}
+            aria-expanded={foldOpen}
+            aria-controls={foldId}
+            title={UNCLASSIFIED_MODELS.title}
+            onClick={() =>
+              setOpenUnclassified((cur) => {
+                const next = new Set(cur);
+                if (next.has(shownFamily.id)) next.delete(shownFamily.id);
+                else next.add(shownFamily.id);
+                return next;
+              })
+            }
+            className={cn(GROUP_LABEL, "mt-1 flex w-full items-center gap-1 rounded-[6px] text-left outline-none hover:text-foreground focus-visible:text-foreground")}
+          >
+            <ChevronRight
+              className={cn("h-3 w-3 shrink-0 transition-transform motion-reduce:transition-none", foldOpen && "rotate-90")}
+              aria-hidden
+            />
+            {UNCLASSIFIED_MODELS.label} ({folded.length})
+          </button>
+        )}
+        {folded.length > 0 && foldOpen && (
+          <div id={foldId} role="group" aria-label={UNCLASSIFIED_MODELS.label} data-unclassified-models>
+            {rowsFor(
+              folded.map((model) => ({ family: shownFamily, model })),
+              false,
+            )}
+          </div>
         )}
       </>
     );
@@ -573,8 +686,15 @@ export function ModelPickerPanel({
         className={cn(ROW_BASE, "gap-[9px]", stacked && PILL, current ? ROW_CURRENT : ROW_HOVER)}
       >
         {stacked && pillReach}
-        <ProviderLogo logo={family.logo} providerId={family.id} label={family.label} />
-        <span className="min-w-0 flex-1 truncate">{family.label}</span>
+        <ProviderLogo logo={family.logo} providerId={family.logoId ?? family.id} label={family.label} />
+        {family.via ? (
+          <span className="flex min-w-0 flex-1 flex-col leading-tight" data-router-group>
+            <span className="truncate">{family.label}</span>
+            <span className={cn("truncate text-muted-foreground", TEXT_11)}>via {family.via}</span>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate">{family.label}</span>
+        )}
         {!stacked && family.accountKind && (
           <span title={accountKindTitle(family.accountKind)} className={cn(CHIP_BASE, CHIP_NEUTRAL)}>
             {ACCOUNT_SHORT[family.accountKind]}
@@ -615,36 +735,43 @@ export function ModelPickerPanel({
     </label>
   );
 
-  // A highlighted choice the chat is not on yet shows ITS effort (levels,
-  // recommended level, Fast), drafted until Use; the choice the chat is on
-  // keeps the live control, which applies as it is set.
+  // Every effort and Fast change stages in `effortEdit` until Use applies it:
+  // a highlighted choice the chat is not on yet shows ITS effort (levels,
+  // recommended level, Fast), while the choice the chat is on keeps the chat's
+  // current level until staged.
   const drafting = !draftIsCurrent && draft.kind !== "auto";
-  const effortRef = effortRefOf(draft);
   const rowForEffort = (ref: string) => rowOf(ref) ?? (matchesModelRef(ref, effectiveModel) ? state.current : null);
   const draftRow = drafting && effortRef ? rowForEffort(effortRef) : null;
-  const edit = effortRef && effortEdit?.ref === effortRef ? effortEdit : null;
+  const stageCurrentEdit = (ref: string | null, change: { level?: string; fast?: boolean }) => {
+    if (!ref) return;
+    setEffortEdit((prev) => {
+      const base = prev?.ref === ref ? prev : null;
+      const nextLevel = change.level !== undefined ? change.level : base?.level;
+      const nextFast = change.fast !== undefined ? change.fast : base?.fast;
+      const level = nextLevel !== undefined && nextLevel !== state.level ? nextLevel : undefined;
+      const fast = nextFast !== undefined && nextFast !== state.fast ? nextFast : undefined;
+      return level === undefined && fast === undefined ? null : { ref, level, fast };
+    });
+  };
   // Auto sets the model and its effort, so an effort set while Auto is
   // highlighted cannot go with it: the highlight moves to Your routing, even
   // when routing gives another model than the one Auto picked (the operator's
   // ruling, T-ca78baf884a5), and the level goes with it, snapped to the
-  // nearest level the routed model has, drafted until Use. A choice the chat
-  // is already on takes the change live, as the live control always does.
+  // nearest level the routed model has, drafted until Use.
   const leaveAuto = (change: { level?: string; fast?: boolean }) => {
     const next: PickerChoice = { kind: "routing" };
     choose(next);
-    if (sameChoice(next, current)) {
-      if (change.level !== undefined) state.pickEffort(change.level);
-      if (change.fast !== undefined) state.setFast(change.fast);
+    const ref = effortRefOf(next);
+    const same = sameChoice(next, current);
+    const spec = ref ? (rowForEffort(ref)?.effort ?? (same ? state.spec : undefined)) : undefined;
+    if (!ref || !spec) return;
+    const level = change.level !== undefined ? clampEffortToSpec(change.level, spec) : undefined;
+    const fast = change.fast !== undefined && spec.toggles?.fast === true ? change.fast : undefined;
+    if (same) {
+      stageCurrentEdit(ref, { level, fast });
       return;
     }
-    const ref = effortRefOf(next);
-    const spec = ref ? rowForEffort(ref)?.effort : undefined;
-    if (!ref || !spec) return;
-    setEffortEdit({
-      ref,
-      level: change.level !== undefined ? clampEffortToSpec(change.level, spec) : undefined,
-      fast: change.fast !== undefined && spec.toggles?.fast === true ? change.fast : undefined,
-    });
+    setEffortEdit({ ref, level, fast });
   };
   const onAuto = draft.kind === "auto";
   // A harness chat's levels are the chat's for each model (lib/harness-chat-models.ts), not the catalogue row's.
@@ -666,12 +793,20 @@ export function ModelPickerPanel({
       <EffortControl
         modelName={state.label}
         spec={state.spec}
-        level={state.level}
+        level={stagedCurrentLevel ?? state.level}
         routeLevel={state.routeLevel}
-        fast={state.fast}
+        fast={stagedCurrentFast ?? state.fast}
         pendingApply={state.pendingApply}
-        onPick={onAuto ? (level) => leaveAuto({ level }) : state.pickEffort}
-        onFast={onAuto ? (on) => leaveAuto({ fast: on }) : state.setFast}
+        onPick={
+          onAuto
+            ? (level) => leaveAuto({ level })
+            : (level) => stageCurrentEdit(effortRef ?? effectiveModel, { level })
+        }
+        onFast={
+          onAuto
+            ? (on) => leaveAuto({ fast: on })
+            : (on) => stageCurrentEdit(effortRef ?? effectiveModel, { fast: on })
+        }
       />
     );
 
@@ -713,6 +848,7 @@ export function ModelPickerPanel({
     </div>
   );
 
+  const canUse = !draftIsCurrent || hasCurrentEffortChange;
   const bar = (
     <ModelUseBar
       draft={draft}
@@ -720,8 +856,8 @@ export function ModelPickerPanel({
       segments={!harness}
       autoUnavailable={autoChose ? undefined : autoUnavailable}
       description={barDescription}
-      canUse={!draftIsCurrent}
-      inUse={draftIsCurrent}
+      canUse={canUse}
+      inUse={!canUse}
       onChoose={onBarChoose}
       onUse={() => use(draft)}
     />

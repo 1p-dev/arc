@@ -337,6 +337,10 @@ describe("operator-channel: what a question says on a channel, and as filed", ()
 });
 
 describe("operator-channel: findLatestPendingForChannelTarget (plain-reply fallback)", () => {
+  beforeEach(() => {
+    setOperatorOutboundSender(async () => ({ ok: true }));
+  });
+
   it("returns the pending request for a configured channel+target", async () => {
     configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
     const { requestId } = await askOperator({
@@ -671,13 +675,14 @@ describe("operator-channel: askOperator + in-app mirroring", () => {
     expect(sent[0].text).toBe("ship it?\n\n\u21A9\uFE0E");
   });
 
-  it("records failure when a channel has no configured target", async () => {
+  it("skips a routed channel that has no configured target without error (N-07)", async () => {
     configureOperator({}, { default: ["telegram"] });
     const result = await askOperator({
       question: "hi",
       source: { kind: "agent", agentId: "test" },
     });
-    expect(result.failedChannels).toEqual([{ channel: "telegram", error: "no_target_configured" }]);
+    expect(result.failedChannels).toEqual([]);
+    expect(result.notifiedChannels).toEqual(["in-app"]);
   });
 
   it("fans out to every target on a channel that has multiple", async () => {
@@ -742,6 +747,7 @@ describe("operator-channel: askOperator + in-app mirroring", () => {
     const result = await askOperator({
       question: "URGENT",
       urgency: "critical",
+      reason: "Legacy critical alias routes via critical tier.",
       source: { kind: "agent", agentId: "test" },
     });
     expect(result.notifiedChannels).toContain("in-app");

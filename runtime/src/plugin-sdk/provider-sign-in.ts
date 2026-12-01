@@ -3,9 +3,25 @@
 // extensions stay well inside the plugin-graph module budget.
 
 export type { StoredProviderAccount } from "../agents/auth-profiles/accounts.js";
-export type { ResolvedOAuthCredential } from "../agents/auth-profiles/types.js";
 export type {
+  AuthProfileStore,
+  MachineSignInCredential,
+  ResolvedOAuthCredential,
+} from "../agents/auth-profiles/types.js";
+export type { ClaudeCliProvisionResult, CliProvisionResult } from "../agents/cli-credentials.js";
+export type { AgentUseProviderFacts } from "../canon/agent-use.js";
+export type { HarnessCapabilities, HarnessDefinition } from "../canon/harnesses/index.js";
+export {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
+  MACHINE_SIGN_IN_METADATA,
+  type MachineSignInProvider,
+  type MachineSignInStatus,
+} from "../canon/machine-sign-in.js";
+export type {
+  CliProjectionFileContext,
+  CliProjectionProfileSelectContext,
   ProviderAccountIdentityResult,
+  ProviderCliProjection,
   ProviderDeviceCode,
   ProviderDeviceCodeRequest,
   ProviderDeviceSignIn,
@@ -14,7 +30,18 @@ export type {
   ProviderDeviceTokenPoll,
   ProviderDeviceUserTokens,
   ProviderFetchAccountIdentityContext,
+  ProviderHarnessSignIn,
+  ProviderHarnessSignInChange,
+  ProviderHarnessSignInComputer,
+  ProviderHarnessSignInRest,
+  ProviderHarnessSignInRuntimeContext,
+  ProviderHarnessSignInSetupCheck,
+  ProviderHarnessSignInSetupRead,
+  ProviderHarnessSignInWatch,
+  ProviderHarnessSignInWrite,
+  ProviderMachineSignInLineFacts,
   ProviderOAuthRefreshResult,
+  ProviderOwnSignInUsageEntry,
   ProviderSignInCapabilities,
   ProviderWebOAuth,
   ProviderWebOAuthCallbackContext,

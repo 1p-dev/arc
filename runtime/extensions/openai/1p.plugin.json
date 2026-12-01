@@ -14,7 +14,8 @@
     "openai-codex": {
       "webOAuth": true,
       "accountIdentity": true,
-      "refreshOAuth": true
+      "refreshOAuth": true,
+      "cliProjection": ["codex"]
     }
   },
   "providerAuthEnvVars": {

@@ -49,10 +49,13 @@ export function FactRow({ fact }: { fact: Fact }) {
       <dd
         className={cn(
           "min-w-0 text-right text-foreground [overflow-wrap:anywhere]",
-          fact.mono ? "font-mono text-xs" : "text-sm",
+          fact.mono && !fact.action ? "font-mono text-xs" : "text-sm",
         )}
       >
-        {fact.verified ? (
+        {fact.action && fact.mono ? (
+          /* The value alone wears the mono face: the button after it keeps the page's own. */
+          <span className="font-mono text-xs">{fact.value}</span>
+        ) : fact.verified ? (
           <span className="inline-flex items-center gap-1">
             {fact.value}
             <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-done))]" />
@@ -61,6 +64,16 @@ export function FactRow({ fact }: { fact: Fact }) {
         ) : (
           fact.value
         )}
+        {fact.action ? (
+          <button
+            type="button"
+            onClick={fact.action.onClick}
+            aria-label={fact.action.ariaLabel ?? fact.action.label}
+            className="ml-2 inline-flex h-7 items-center rounded-full bg-muted px-3 align-middle text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+          >
+            {fact.action.label}
+          </button>
+        ) : null}
       </dd>
     </div>
   );

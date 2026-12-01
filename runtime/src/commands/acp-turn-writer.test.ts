@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { holdHarnessSessionSecret } from "../acp/harness-client/session-secrets.js";
 import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { createAcpTurnTranscriptWriter } from "./acp-turn-writer.js";
 
@@ -295,5 +296,60 @@ describe("a message steered into a running turn, on disk", () => {
     expect(turnUser?.playerOneTurn).toEqual(expect.any(Number));
     expect(steered?.playerOneTurn).toBe(turnUser?.playerOneTurn);
     expect(plain?.playerOneTurn).toBe(turnUser?.playerOneTurn);
+  });
+
+  it("synchronously scrubs a mid-turn run_notice callback URL from ACP tool output and subsequent shell input", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "acp-turn-writer-rn-"));
+    dirs.push(dir);
+    const sessionKey = "agent:claude:acp:mid-turn-rn";
+    const syntheticSlug = "rn_MidTurnSynth0123456789a"; // secret-scan-ok: synthetic fixture
+    const syntheticUrl = `https://arc.example.com/webhooks/${syntheticSlug}`;
+    const writer = createAcpTurnTranscriptWriter({
+      runId: "run-rn-mid",
+      live: false,
+      sessionId: "s-rn",
+      sessionKey,
+      sessionEntry: { sessionId: "s-rn", updatedAt: 1 },
+      storePath: path.join(dir, "sessions.json"),
+      sessionAgentId: "claude",
+      sessionCwd: dir,
+      userText: "Run checks with run_notice.",
+      secretValues: async () => [],
+    });
+    await writer.start();
+
+    // Simulate run_notice minting a callback URL mid-turn via MCP before the ACP tool_call completes.
+    const releaseUrl = holdHarnessSessionSecret(sessionKey, syntheticUrl, { expiresAt: Date.now() + 60_000 });
+    const releaseSlug = holdHarnessSessionSecret(sessionKey, syntheticSlug, { expiresAt: Date.now() + 60_000 });
+    try {
+      writer.onEvent({
+        type: "tool_call",
+        text: "run_notice (completed)",
+        title: "Call run_notice",
+        kind: "other",
+        status: "completed",
+        toolCallId: "t-rn",
+        output: JSON.stringify({ status: "ok", url: syntheticUrl, expiresAt: "2026-11-30T14:00:00.000Z" }),
+      });
+      writer.onEvent({
+        type: "tool_call",
+        text: "Run checks (completed)",
+        title: "Run checks",
+        kind: "execute",
+        status: "completed",
+        toolCallId: "t-exec",
+        input: JSON.stringify({ command: `RUN_ON_NOTIFY_URL=${syntheticUrl} bash scripts/runners/run-on.sh` }),
+        output: "ok",
+      });
+      await writer.settle({ interrupted: false });
+    } finally {
+      releaseUrl();
+      releaseSlug();
+    }
+
+    const transcript = await fs.readFile(path.join(dir, "s-rn.jsonl"), "utf8");
+    expect(transcript).not.toContain(syntheticSlug);
+    expect(transcript).not.toContain(syntheticUrl);
+    expect(transcript).toContain("2026-11-30T14:00:00.000Z");
   });
 });

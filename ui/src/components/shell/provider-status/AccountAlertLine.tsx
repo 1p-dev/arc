@@ -103,13 +103,33 @@ export function AccountAlertLine({
       </>,
     );
   }
-  // Usage at 85% or more: the meter is already red; the line says which limit.
+  // Blocked window or usage at 85% or more: the meter is already red; the line says which limit.
+  if (state.kind === "blocked") {
+    return line(
+      icon(Activity),
+      <>
+        <span className="font-semibold">Blocked:</span> {state.label} limit reached
+        {state.retryAt && state.retryAt > now ? (
+          <>
+            . Retry in <span className="whitespace-nowrap font-semibold tabular-nums">{formatRemaining(state.retryAt - now)}</span>
+          </>
+        ) : null}
+        .
+      </>,
+    );
+  }
   return line(
     icon(Activity),
     state.kind === "meter" ? (
-      <>
-        <span className="font-semibold">Near its limit:</span> {state.label} is {state.percent}% used.
-      </>
+      state.reads === "left" ? (
+        <>
+          <span className="font-semibold">Near its limit:</span> {100 - state.percent}% of {state.label} left.
+        </>
+      ) : (
+        <>
+          <span className="font-semibold">Near its limit:</span> {state.label} is {state.percent}% used.
+        </>
+      )
     ) : (
       <>
         <span className="font-semibold">Near its limit:</span> usage is at 85% or more.

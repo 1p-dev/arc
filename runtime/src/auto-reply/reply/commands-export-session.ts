@@ -13,6 +13,7 @@ import {
 } from "../../config/sessions/paths.js";
 import { getSessionEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { redactRunNoticeEntry } from "../../run-notice/redact.js";
 import { refuseTranscriptLink } from "../../sessions/transcript-file.js";
 import type { ReplyPayload } from "../types.js";
 import { resolveCommandsSystemPromptBundle } from "./commands-system-prompt.js";
@@ -148,7 +149,7 @@ export async function buildExportSessionReply(params: HandleCommandsParams): Pro
   refuseTranscriptLink(sessionFile);
   // 2. Load session entries
   const sessionManager = SessionManager.open(sessionFile);
-  const entries = sessionManager.getEntries();
+  const entries = sessionManager.getEntries().map(redactRunNoticeEntry);
   const header = sessionManager.getHeader();
   const leafId = sessionManager.getLeafId();
 

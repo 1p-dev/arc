@@ -49,6 +49,8 @@ import { readonlyHttpHandler } from "../../sharing/readonly/route.js";
 import { READONLY_ROUTE_PREFIX } from "../../sharing/readonly/types.js";
 import { handleWebPictureRequest } from "../../web-pictures/route.js";
 import { setContentHostHandler } from "../content-origin.js";
+import { setRouterHostHandler } from "../router-origin.js";
+import { createRouterPanelHttpHandler } from "../router-panel/proxy.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { authorizesOperatorWrite, jobsHttpHandler } from "./handler.js";
 
@@ -130,6 +132,9 @@ export function installPlayerOneHttpRoutes(): void {
   // The same handler answers `/__files__/` on the content host, the only path
   // that host serves (gateway/content-origin.ts, 1p-dev/arc#61).
   setContentHostHandler(serveFileHttpHandler);
+  // The router management UI is answered ONLY on the dedicated router host
+  // (gateway/router-origin.ts, A-1128-06 Step 4), never on the UI or content host.
+  setRouterHostHandler(createRouterPanelHttpHandler());
   api.registerHttpRoute({
     path: "/__branding__",
     handler: createBrandingHttpHandler(stateDir, async () => {

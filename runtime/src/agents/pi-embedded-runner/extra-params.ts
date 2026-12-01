@@ -2,13 +2,18 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { normalizeFastMode } from "../../auto-reply/thinking.shared.js";
-import { curatedModelParams } from "../../catalog/curated-models.js";
+import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   prepareProviderExtraParams as prepareProviderExtraParamsRuntime,
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
 import { streamSimple } from "../pi-api-registry.js";
+import {
+  createRouterAccountTraceCheckWrapper,
+  type ResolvedRouterAccount,
+} from "../providers/router-account-trace-check.js";
+import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
 import {
   createAnthropicBetaHeadersWrapper,
   createAnthropicEffortWrapper,
@@ -30,17 +35,19 @@ import {
 } from "./moonshot-stream-wrappers.js";
 import {
   createOpenAIAttributionHeadersWrapper,
+  createOpenAICodexDeveloperInstructionsWrapper,
+  createOpenAICodexEffortWrapper,
   createOpenAIDefaultTransportWrapper,
   createOpenAIResponsesContextManagementWrapper,
   createOpenAIServiceTierWrapper,
   resolveOpenAIServiceTier,
-  createOpenAICodexEffortWrapper,
 } from "./openai-stream-wrappers.js";
 import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
 import {
   appliesAnthropicNativeCacheControl,
   createAnthropicMessagesStableCachePlacementWrapper,
   createAnthropicNativeCacheControlWrapper,
+  createInterimAnthropicMessagesCacheControlWrapper,
 } from "./proxy-stream-wrappers.js";
 import type { RunToolPlan, RunToolPlanDrift } from "./run-tool-plan.js";
 import { createXaiEffortWrapper, createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
@@ -81,7 +88,27 @@ export function resolveExtraParams(params: {
   agentId?: string;
 }): Record<string, unknown> | undefined {
   const modelKey = `${params.provider}/${params.modelId}`;
-  const catalogueParams = curatedModelParams(params.provider, params.modelId);
+  let catalogueParams = curatedModelParams(params.provider, params.modelId);
+  if (!catalogueParams) {
+    const identity = resolveEffectiveModelIdentity({
+      provider: params.provider,
+      modelId: params.modelId,
+    });
+    if (identity.isDelegated) {
+      const inherited = curatedModelParams(identity.effectiveProvider, identity.effectiveModelId);
+      if (inherited) {
+        if (
+          identity.routerCapabilities?.promptCache === "dropped" ||
+          identity.routerCapabilities?.nativeAnthropicWire === "dropped"
+        ) {
+          const { cache_control: _droppedCacheControl, ...rest } = inherited;
+          catalogueParams = Object.keys(rest).length > 0 ? rest : undefined;
+        } else {
+          catalogueParams = inherited;
+        }
+      }
+    }
+  }
   const modelConfig = params.cfg?.agents?.defaults?.models?.[modelKey];
   const globalParams = modelConfig?.params ? { ...modelConfig.params } : undefined;
   const agentParams =
@@ -115,6 +142,7 @@ function createStreamFnWithExtraParams(
   baseStreamFn: StreamFn | undefined,
   extraParams: Record<string, unknown> | undefined,
   provider: string,
+  modelId?: string,
 ): StreamFn | undefined {
   if (!extraParams || Object.keys(extraParams).length === 0) {
     return undefined;
@@ -134,7 +162,7 @@ function createStreamFnWithExtraParams(
     const transportSummary = typeof transport === "string" ? transport : typeof transport;
     log.warn(`ignoring invalid transport param: ${transportSummary}`);
   }
-  const cacheRetention = resolveCacheRetention(extraParams, provider);
+  const cacheRetention = resolveCacheRetention(extraParams, provider, modelId);
   if (cacheRetention) {
     streamParams.cacheRetention = cacheRetention;
   }
@@ -219,6 +247,11 @@ export function applyExtraParamsToAgent(
   workspaceDir?: string,
   toolPlan?: RunToolPlan,
   onToolPlanDrift?: (drift: RunToolPlanDrift) => void,
+  /**
+   * The turn's account, when it is one derived from an account behind a router (full-integration S5): the provider's
+   * wrapper sends `<prefix>/<model>`, and the router's trace is checked against the account after the turn.
+   */
+  routerAccount?: ResolvedRouterAccount,
 ): Record<string, unknown> | undefined {
   const resolvedExtraParams = resolveExtraParams({
     cfg,
@@ -252,7 +285,7 @@ export function applyExtraParamsToAgent(
     agent.streamFn = createOpenAIAttributionHeadersWrapper(agent.streamFn);
   }
 
-  const wrappedStreamFn = createStreamFnWithExtraParams(agent.streamFn, effectiveExtraParams, provider);
+  const wrappedStreamFn = createStreamFnWithExtraParams(agent.streamFn, effectiveExtraParams, provider, modelId);
 
   if (wrappedStreamFn) {
     log.debug(`applying extraParams to agent streamFn for ${provider}/${modelId}`);
@@ -290,9 +323,18 @@ export function applyExtraParamsToAgent(
       extraParams: effectiveExtraParams,
       thinkingLevel,
       streamFn: providerStreamBase,
+      ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
     },
   });
   agent.streamFn = pluginWrappedStreamFn ?? providerStreamBase;
+  if (routerAccount && pluginWrappedStreamFn) {
+    // Outside the provider's own wrapper, which puts the router's trace on the finished message.
+    agent.streamFn = createRouterAccountTraceCheckWrapper(agent.streamFn, {
+      provider,
+      profileId: routerAccount.route.profileId,
+      ref: routerAccount.ref,
+    });
+  }
   const providerWrapperHandled = pluginWrappedStreamFn !== undefined && pluginWrappedStreamFn !== providerStreamBase;
 
   if (appliesAnthropicNativeCacheControl(provider, modelId)) {
@@ -308,6 +350,17 @@ export function applyExtraParamsToAgent(
       provider === "anthropic-vertex" ? undefined : toolPlan,
       onToolPlanDrift,
     );
+  } else if (
+    !resolveEffectiveModelIdentity({ provider, modelId }).isDelegated &&
+    !isCuratedProvider(provider) &&
+    isCuratedModel("anthropic", modelId)
+  ) {
+    // INTERIM: replaced by router step 1's cache split.
+    // Custom or router (non-curated) rows talking `anthropic-messages` with a
+    // curated Anthropic id get 1h cache_control, system-block split, and
+    // tool-schema caching (self-gated on `model.api`; RunToolPlan / defer_loading
+    // stays off).
+    agent.streamFn = createInterimAnthropicMessagesCacheControlWrapper(agent.streamFn, effectiveExtraParams);
   }
   // Every other route that sends Anthropic's message format (Kimi, MiniMax, the
   // gateways' Claude rows) keeps pi-ai's own marks, and nothing above
@@ -335,7 +388,7 @@ export function applyExtraParamsToAgent(
   // pi-ai only speaks adaptive thinking to 4.6-generation ids; Opus 4.7/4.8,
   // Fable 5 and Sonnet 5 reject its legacy budget shape and were silently
   // failing over to thinking-off (private-repo/1p/plans/models/sections/07-effort-control.md §6.1).
-  agent.streamFn = createAnthropicEffortWrapper(agent.streamFn, thinkingLevel);
+  agent.streamFn = createAnthropicEffortWrapper(agent.streamFn, thinkingLevel, { cfg });
 
   // Re-emit typed system transcript entries as mid-conversation
   // `role: "system"` messages on Anthropic models that support them (Opus
@@ -357,6 +410,11 @@ export function applyExtraParamsToAgent(
   // OpenAI-Codex: rewrite reasoning.effort for the levels pi-core cannot
   // express (max), clamped to the curated ladder.
   agent.streamFn = createOpenAICodexEffortWrapper(agent.streamFn, thinkingLevel);
+
+  // OpenAI-Codex: move the standing system prompt out of top-level
+  // `instructions` into `input[0]` as a `developer` message so GPT-6.2 prefix
+  // caching covers it across growing turns.
+  agent.streamFn = createOpenAICodexDeveloperInstructionsWrapper(agent.streamFn);
 
   // Z.AI GLM-5.2: reasoning_effort high/max on top of pi-ai's binary
   // enable_thinking compat; binary GLMs pass through untouched.

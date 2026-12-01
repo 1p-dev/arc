@@ -38,3 +38,27 @@ export function extendsAnotherRow(id: string, rows: ReadonlyArray<{ id: string }
   const own = id.toLowerCase();
   return rows.some((row) => row.id.toLowerCase() !== own && own.startsWith(`${row.id.toLowerCase()}-`));
 }
+
+/**
+ * Every `<provider>/<modelId>` referenced by `inheritsFrom` across a catalogue's
+ * provider files. Tests that drop an unreferenced row from a synthetic copy must
+ * skip these targets so cross-provider inheritance stays valid.
+ */
+export function inheritedTargetsInFiles(files: ReadonlyMap<string, unknown>): Set<string> {
+  const targets = new Set<string>();
+  for (const raw of files.values()) {
+    if (!raw || typeof raw !== "object") {
+      continue;
+    }
+    const doc = raw as {
+      models?: Array<{ inheritsFrom?: string }>;
+      disabled?: Array<{ inheritsFrom?: string }>;
+    };
+    for (const row of [...(doc.models ?? []), ...(doc.disabled ?? [])]) {
+      if (typeof row.inheritsFrom === "string") {
+        targets.add(row.inheritsFrom);
+      }
+    }
+  }
+  return targets;
+}

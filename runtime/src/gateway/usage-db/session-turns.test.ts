@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { harnessTurnUsageField, NO_HARNESS_ROW_USAGE } from "../../sessions/harness-turn-usage.js";
-import { closeUsageDb, setUsageDbPathForTests } from "./database.js";
+import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
 import { recordSessionTurn } from "./session-turns.js";
 import { listUsageEvents, listUsageRollups } from "./store.js";
 
@@ -187,5 +187,101 @@ describe("recordSessionTurn", () => {
 
     const [event] = listUsageEvents().events;
     expect(Math.abs((event?.ts ?? 0) - lastWeek)).toBeLessThan(1000);
+  });
+});
+
+// Router plan B-5c: a turn served through a CLIProxyAPI router carries which
+// account behind the router answered it (`routerTrace`, from X-CPA-TRACE-ID),
+// and the turn's own row keeps it.
+describe("recordSessionTurn with a router trace", () => {
+  const trace = { authIndex: "3f9a0c4e5b7d1e2a", requestId: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" };
+
+  function traceColumns(): Array<{
+    event_key: string;
+    router_auth_index: string | null;
+    router_request_id: string | null;
+  }> {
+    return getUsageDb()
+      .prepare("SELECT event_key, router_auth_index, router_request_id FROM usage_events ORDER BY id")
+      .all() as Array<{ event_key: string; router_auth_index: string | null; router_request_id: string | null }>;
+  }
+
+  it("records the auth index and the request id on the turn's row", () => {
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:main:main",
+        messageId: "msg-routed",
+        message: assistantMessage({ routerTrace: trace }),
+      }),
+    ).toBe(true);
+    expect(traceColumns()).toEqual([
+      { event_key: "turn:msg-routed", router_auth_index: trace.authIndex, router_request_id: trace.requestId },
+    ]);
+    // Tokens and spend are recorded exactly as without a trace.
+    expect(turnRollups()).toMatchObject([{ calls: 1, inputTokens: 100, costUsd: 0.02 }]);
+  });
+
+  it("records which router the trace belongs to, from the message's provider (full-integration S6)", () => {
+    recordSessionTurn({
+      sessionKey: "agent:main:main",
+      messageId: "msg-routed-2",
+      message: assistantMessage({ routerTrace: trace, provider: "CLIProxy-2" }),
+    });
+    recordSessionTurn({
+      sessionKey: "agent:main:main",
+      messageId: "msg-plain-2",
+      message: assistantMessage({ provider: "cliproxy" }),
+    });
+    const rows = getUsageDb()
+      .prepare("SELECT event_key, router_provider FROM usage_events ORDER BY id")
+      .all() as Array<{ event_key: string; router_provider: string | null }>;
+    // Lower-cased; and a turn without a trace records no router.
+    expect(rows).toEqual([
+      { event_key: "turn:msg-routed-2", router_provider: "cliproxy-2" },
+      { event_key: "turn:msg-plain-2", router_provider: null },
+    ]);
+  });
+
+  it("leaves both null on a turn without one", () => {
+    recordSessionTurn({ sessionKey: "agent:main:main", messageId: "msg-plain", message: assistantMessage() });
+    expect(traceColumns()).toEqual([{ event_key: "turn:msg-plain", router_auth_index: null, router_request_id: null }]);
+  });
+
+  it("drops a trace of the wrong shape but still records the turn", () => {
+    const bad = [
+      "20261130215959-3f9a0c4e5b7d1e2a-019c2a7e",
+      { authIndex: "NOT-HEX", requestId: trace.requestId },
+      { authIndex: trace.authIndex, requestId: "has space" },
+      { authIndex: trace.authIndex },
+      { ...trace, extra: "kept?" },
+      // Strings nullableText would keep, so only the shape check stops them.
+      { authIndex: trace.authIndex.toUpperCase(), requestId: trace.requestId },
+      { authIndex: trace.authIndex, requestId: "someone@example.invalid" }, // pii-ok: a made-up address
+      { authIndex: "acct_1", requestId: trace.requestId },
+    ];
+    bad.forEach((routerTrace, index) => {
+      expect(
+        recordSessionTurn({
+          sessionKey: "agent:main:main",
+          messageId: `msg-bad-${index}`,
+          message: assistantMessage({ routerTrace }),
+        }),
+      ).toBe(true);
+    });
+    const rows = traceColumns();
+    expect(rows.slice(0, 4).every((row) => row.router_auth_index === null && row.router_request_id === null)).toBe(
+      true,
+    );
+    expect(rows.slice(5).map((row) => [row.router_auth_index, row.router_request_id])).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
+    // Extra fields never reach the row: only the two columns exist for it.
+    expect(rows[4]).toEqual({
+      event_key: "turn:msg-bad-4",
+      router_auth_index: trace.authIndex,
+      router_request_id: trace.requestId,
+    });
   });
 });

@@ -162,6 +162,14 @@ function applyConfiguredProviderOverrides(params: {
   // A built-in provider's catalogue row keeps its own wire unless the operator chose another (#164).
   const wire = rowWire({ provider, row: discoveredModel, connection: providerConfig, modelApi: configuredModel?.api });
 
+  const configuredWindowKnownFalse = configuredModel?.contextWindowKnown === false;
+  const discoveredWindowKnownFalse = (discoveredModel as { contextWindowKnown?: boolean }).contextWindowKnown === false;
+  const contextWindow = configuredWindowKnownFalse
+    ? discoveredModel.contextWindow
+    : (configuredModel?.contextWindow ?? discoveredModel.contextWindow);
+  const preserveUnknownWindow =
+    configuredWindowKnownFalse && (discoveredWindowKnownFalse || !(discoveredModel.contextWindow > 0));
+
   return {
     ...discoveredModel,
     api: (wire.api ?? discoveredModel.api) as Api,
@@ -169,7 +177,8 @@ function applyConfiguredProviderOverrides(params: {
     reasoning: configuredModel?.reasoning ?? discoveredModel.reasoning,
     input: normalizedInput,
     cost: configuredModel?.cost ?? discoveredModel.cost,
-    contextWindow: configuredModel?.contextWindow ?? discoveredModel.contextWindow,
+    contextWindow,
+    ...(preserveUnknownWindow ? { contextWindowKnown: false } : {}),
     maxTokens: configuredModel?.maxTokens ?? discoveredModel.maxTokens,
     headers:
       discoveredHeaders || providerHeaders || configuredHeaders
@@ -463,7 +472,7 @@ export async function resolveModelAsync(
   const resolvedAgentDir = agentDir ?? resolvePlayerOneCodingAgentDir();
   const authStorage = options?.authStorage ?? discoverAuthStorage(resolvedAgentDir);
   const modelRegistry = options?.modelRegistry ?? (await discoverModels(authStorage, resolvedAgentDir));
-  // Player One Provider only transcribes voice: no chat turn, fallback or pick runs on it.
+  // Player One Voice only transcribes voice: no chat turn, fallback or pick runs on it.
   if (isVoiceOnlyProvider(provider)) {
     return { error: voiceOnlyProviderRefusal(provider), authStorage, modelRegistry };
   }

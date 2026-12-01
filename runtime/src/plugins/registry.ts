@@ -1,4 +1,5 @@
 import path from "node:path";
+import { normalizeProviderId } from "../agents/provider-id.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { registerContextEngineForOwner } from "../context-engine/registry.js";
@@ -15,7 +16,7 @@ import { registerPluginInteractiveHandler } from "./interactive.js";
 import { registerMemoryPromptSection } from "./memory-prompt-section.js";
 import { recordOperatorTool } from "./operator-extensions/tools.js";
 import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin-instance.js";
-import { normalizeRegisteredProvider } from "./provider-validation.js";
+import { normalizeRegisteredProvider, normalizeRegisteredProviderAttachment } from "./provider-validation.js";
 import { createEmptyPluginRegistry } from "./registry-empty.js";
 import { withPluginRuntimePluginIdScope } from "./runtime/gateway-request-scope.js";
 import { narrowPluginRun, narrowPluginSessionInput, narrowPluginSpawn } from "./runtime/plugin-session-input-origin.js";
@@ -35,7 +36,9 @@ import type {
   PlayerOnePluginHttpRouteParams,
   PlayerOnePluginHookOptions,
   MediaUnderstandingProviderPlugin,
+  ProviderConnectionAttachment,
   ProviderPlugin,
+  ProviderRegistrationOptions,
   PlayerOnePluginService,
   PlayerOnePluginToolContext,
   PlayerOnePluginToolFactory,
@@ -108,6 +111,22 @@ export type PluginProviderRegistration = {
   provider: ProviderPlugin;
   source: string;
   rootDir?: string;
+  /** Manifest origin of the registering plugin. Set from the plugin record, never from the call. */
+  origin?: PluginOrigin;
+  /** Registered by a trusted operator extension. Set from the plugin record, never from the call. */
+  operatorExtension?: true;
+  /** True when the operator extension explicitly replaced a lower-precedence provider registration. */
+  replacesExisting?: true;
+};
+
+export type PluginProviderAttachmentRegistration = {
+  pluginId: string;
+  pluginName?: string;
+  attachment: ProviderConnectionAttachment;
+  source: string;
+  rootDir?: string;
+  /** Registered by a trusted operator extension. Set from the plugin record, never from the call. */
+  operatorExtension?: true;
 };
 
 type PluginOwnedProviderRegistration<T extends { id: string }> = {
@@ -179,8 +198,16 @@ export type PluginRecord = {
   hookNames: string[];
   /** Channel ids declared by the manifest, including when registration fails. */
   declaredChannelIds?: string[];
+  /** Provider ids declared by the manifest (used for operator-pack manifest pinning). */
+  declaredProviderIds?: string[];
+  /** Provider attachment target ids declared by the manifest. */
+  declaredProviderAttachments?: string[];
+  /** Provider replacement target ids declared by the manifest. */
+  declaredProviderReplaces?: string[];
   channelIds: string[];
   providerIds: string[];
+  /** Canonical provider ids this plugin attached connection modes onto. */
+  attachedProviderIds?: string[];
   speechProviderIds: string[];
   mediaUnderstandingProviderIds: string[];
   imageGenerationProviderIds: string[];
@@ -204,6 +231,7 @@ export type PluginRegistry = {
   channels: PluginChannelRegistration[];
   channelSetups: PluginChannelSetupRegistration[];
   providers: PluginProviderRegistration[];
+  providerAttachments?: PluginProviderAttachmentRegistration[];
   speechProviders: PluginSpeechProviderRegistration[];
   mediaUnderstandingProviders: PluginMediaUnderstandingProviderRegistration[];
   imageGenerationProviders: PluginImageGenerationProviderRegistration[];
@@ -538,7 +566,14 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     });
   };
 
-  const registerProvider = (record: PluginRecord, provider: ProviderPlugin) => {
+  const hasDeclaredProvider = (list: readonly string[] | undefined, normalizedId: string): boolean => {
+    if (!list || list.length === 0) {
+      return false;
+    }
+    return list.some((entry) => normalizeProviderId(entry) === normalizedId);
+  };
+
+  const registerProvider = (record: PluginRecord, provider: ProviderPlugin, opts?: ProviderRegistrationOptions) => {
     const normalizedProvider = normalizeRegisteredProvider({
       pluginId: record.id,
       source: record.source,
@@ -549,13 +584,115 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       return;
     }
     const id = normalizedProvider.id;
-    const existing = registry.providers.find((entry) => entry.provider.id === id);
-    if (existing) {
+    const normalizedId = normalizeProviderId(id);
+    const wantsReplace = opts?.replace === true;
+
+    if (wantsReplace) {
+      if (!record.operatorExtension) {
+        pushDiagnostic({
+          level: "error",
+          pluginId: record.id,
+          source: record.source,
+          message: `provider replacement requires a trusted operator extension: ${id}`,
+        });
+        return;
+      }
+      if (
+        !hasDeclaredProvider(record.declaredProviderIds, normalizedId) ||
+        !hasDeclaredProvider(record.declaredProviderReplaces, normalizedId)
+      ) {
+        pushDiagnostic({
+          level: "error",
+          pluginId: record.id,
+          source: record.source,
+          message: `operator provider replacement "${id}" must be declared in manifest providers and providerReplaces`,
+        });
+        return;
+      }
+      const existingIndex = registry.providers.findIndex(
+        (entry) => normalizeProviderId(entry.provider.id) === normalizedId,
+      );
+      if (existingIndex >= 0) {
+        const existing = registry.providers[existingIndex];
+        if (existing && existing.operatorExtension && existing.pluginId !== record.id) {
+          pushDiagnostic({
+            level: "error",
+            pluginId: record.id,
+            source: record.source,
+            message: `provider already registered by operator extension: ${id} (${existing.pluginId})`,
+          });
+          return;
+        }
+        registry.providers[existingIndex] = {
+          pluginId: record.id,
+          pluginName: record.name,
+          provider: normalizedProvider,
+          source: record.source,
+          rootDir: record.rootDir,
+          origin: record.origin,
+          operatorExtension: true,
+          replacesExisting: true,
+        };
+      } else {
+        registry.providers.push({
+          pluginId: record.id,
+          pluginName: record.name,
+          provider: normalizedProvider,
+          source: record.source,
+          rootDir: record.rootDir,
+          origin: record.origin,
+          operatorExtension: true,
+          replacesExisting: true,
+        });
+      }
+      if (!record.providerIds.includes(id)) {
+        record.providerIds.push(id);
+      }
+      return;
+    }
+
+    if (record.operatorExtension && !hasDeclaredProvider(record.declaredProviderIds, normalizedId)) {
       pushDiagnostic({
         level: "error",
         pluginId: record.id,
         source: record.source,
-        message: `provider already registered: ${id} (${existing.pluginId})`,
+        message: `operator provider "${id}" is not declared in manifest providers`,
+      });
+      return;
+    }
+
+    const existingIndex = registry.providers.findIndex(
+      (entry) => normalizeProviderId(entry.provider.id) === normalizedId,
+    );
+    if (existingIndex >= 0) {
+      const existing = registry.providers[existingIndex];
+      if (existing?.operatorExtension && existing.replacesExisting && record.origin === "bundled") {
+        // Bundled registration was cleanly superseded by an operator replacement
+        // that loaded earlier (operator rank -1 ahead of bundled rank 2).
+        return;
+      }
+      if (existing && record.operatorExtension && !existing.operatorExtension && existing.origin !== "bundled") {
+        // A trusted operator extension wins over a non-operator tenant plugin
+        // that registered the same provider id earlier in the generation.
+        registry.providers[existingIndex] = {
+          pluginId: record.id,
+          pluginName: record.name,
+          provider: normalizedProvider,
+          source: record.source,
+          rootDir: record.rootDir,
+          origin: record.origin,
+          operatorExtension: true,
+        };
+        if (!record.providerIds.includes(id)) {
+          record.providerIds.push(id);
+        }
+        return;
+      }
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `provider already registered: ${id} (${existing?.pluginId ?? "unknown"})`,
       });
       return;
     }
@@ -566,6 +703,72 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       provider: normalizedProvider,
       source: record.source,
       rootDir: record.rootDir,
+      origin: record.origin,
+      ...(record.operatorExtension ? { operatorExtension: true as const } : {}),
+    });
+  };
+
+  const registerProviderAttachment = (record: PluginRecord, attachment: ProviderConnectionAttachment) => {
+    const normalizedAttachment = normalizeRegisteredProviderAttachment({
+      pluginId: record.id,
+      source: record.source,
+      attachment,
+      pushDiagnostic,
+    });
+    if (!normalizedAttachment) {
+      return;
+    }
+    const providerId = normalizedAttachment.providerId;
+    const normalizedId = normalizeProviderId(providerId);
+    if (!record.operatorExtension) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `provider attachment requires a trusted operator extension: ${providerId}`,
+      });
+      return;
+    }
+    if (!hasDeclaredProvider(record.declaredProviderAttachments, normalizedId)) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `operator provider attachment "${providerId}" is not declared in manifest providerAttachments`,
+      });
+      return;
+    }
+    if (normalizedAttachment.harnessSignIn) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `provider attachment cannot register harnessSignIn on provider "${providerId}"`,
+      });
+      return;
+    }
+    const attachments = (registry.providerAttachments ??= []);
+    const duplicate = attachments.find(
+      (entry) => entry.pluginId === record.id && normalizeProviderId(entry.attachment.providerId) === normalizedId,
+    );
+    if (duplicate) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `provider attachment already registered by ${record.id}: ${providerId}`,
+      });
+      return;
+    }
+    record.attachedProviderIds ??= [];
+    record.attachedProviderIds.push(providerId);
+    attachments.push({
+      pluginId: record.id,
+      pluginName: record.name,
+      attachment: normalizedAttachment,
+      source: record.source,
+      rootDir: record.rootDir,
+      operatorExtension: true,
     });
   };
 
@@ -921,7 +1124,10 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
           : () => {},
       registerHttpRoute: registrationMode === "full" ? (params) => registerHttpRoute(record, params) : () => {},
       registerChannel: (registration) => registerChannel(record, registration, registrationMode),
-      registerProvider: registrationMode === "full" ? (provider) => registerProvider(record, provider) : () => {},
+      registerProvider:
+        registrationMode === "full" ? (provider, opts) => registerProvider(record, provider, opts) : () => {},
+      registerProviderAttachment:
+        registrationMode === "full" ? (attachment) => registerProviderAttachment(record, attachment) : () => {},
       registerSpeechProvider:
         registrationMode === "full" ? (provider) => registerSpeechProvider(record, provider) : () => {},
       registerMediaUnderstandingProvider:
@@ -1009,6 +1215,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     registerTool,
     registerChannel,
     registerProvider,
+    registerProviderAttachment,
     registerSpeechProvider,
     registerMediaUnderstandingProvider,
     registerImageGenerationProvider,

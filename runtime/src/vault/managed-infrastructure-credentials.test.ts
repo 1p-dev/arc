@@ -140,7 +140,7 @@ describe("managed infrastructure credentials", () => {
         },
       },
     });
-    // Only Player One Provider may use it: the `provider:groq` grant is gone.
+    // Only Player One Voice may use it: the `provider:groq` grant is gone.
     expect(await service.listItemGrants(operator, legacy.id)).toEqual([
       expect.objectContaining({
         principalType: "integration",
@@ -161,7 +161,7 @@ describe("managed infrastructure credentials", () => {
         { query: MANAGED_GROQ_ENV_NAME },
       ),
     ).toEqual([]);
-    // The key is Player One Provider's: no `groq` account holds it any more.
+    // The key is Player One Voice's: no `groq` account holds it any more.
     expect(authStore.profiles["groq:GROQ_API_KEY"]).toBeUndefined();
     expect(Object.values(authStore.profiles).map((profile) => profile.provider)).toEqual([
       PLAYER_ONE_VOICE_PROVIDER_ID,

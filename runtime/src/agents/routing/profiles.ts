@@ -15,6 +15,7 @@
  * A profile never names an account: the accounts a harness reaches stay its own list (`gateway/harness-pool/list.ts`).
  */
 
+import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import {
   HARNESS_IDS,
   HARNESSES,
@@ -22,6 +23,7 @@ import {
   harnessDefinitionOf,
   harnessIdOf,
 } from "../../canon/harnesses/index.js";
+import type { EffortLevel } from "../../catalog/catalogue-format.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   DEFAULT_ON_LIMIT,
@@ -31,6 +33,8 @@ import {
 } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessCatalogueModels } from "../harness-model.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
+import { modelKey } from "../model-selection.js";
 import { findHarnessRule } from "./harness-rule.js";
 import { listRefModels } from "./list-ref.js";
 import { isRoutingProfileId } from "./profile-id.js";
@@ -142,4 +146,41 @@ export function readRoutingProfile(
  */
 export function sessionRoutingProfileId(harness: string, named: string | null | undefined): string | undefined {
   return named ?? builtInProfileOf(harnessIdOf(harness));
+}
+
+/**
+ * The thinking level written on the entry naming `ref` (`provider/model`) in routing profile `profileId`.
+ * `hasChain` is true when that profile exists with an inline model chain (so callers do not fall through from a
+ * custom profile onto the harness's built-in rule). Best-effort: never throws.
+ */
+export function resolveProfileEntryThinking(
+  profileId: string,
+  ref: string,
+  opts: { table?: ModelRoutingConfig; cfg?: PlayerOneConfig } = {},
+): { hasChain: boolean; thinking?: EffortLevel } {
+  const slash = ref.indexOf("/");
+  if (slash <= 0 || slash >= ref.length - 1) {
+    return { hasChain: false };
+  }
+  const target = modelKey(ref.slice(0, slash), ref.slice(slash + 1));
+  try {
+    const profile = readRoutingProfile(profileId, opts);
+    if (!profile || profile.models.length === 0) {
+      return { hasChain: false };
+    }
+    for (const entry of profile.models) {
+      const parsed = splitTrailingThinkingLevel(entry);
+      const bare = splitTrailingAuthProfile(parsed.ref).model.trim();
+      const entrySlash = bare.indexOf("/");
+      if (entrySlash <= 0 || entrySlash >= bare.length - 1) {
+        continue;
+      }
+      if (modelKey(bare.slice(0, entrySlash), bare.slice(entrySlash + 1)) === target) {
+        return { hasChain: true, ...(parsed.thinking ? { thinking: parsed.thinking } : {}) };
+      }
+    }
+    return { hasChain: true };
+  } catch {
+    return { hasChain: false };
+  }
 }
