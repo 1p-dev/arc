@@ -34,10 +34,15 @@ vi.mock("./boot-profiler.js", async (importOriginal) => ({
 
 // The steady-state profiler (#T-1480b818ebe6) is scripted too: its clause is pinned below, and a real one would start
 // an inspector capture on every scripted long block.
-const steady = vi.hoisted(() => ({ clause: "", calls: [] as Array<{ lagMs: number; blocked: boolean }> }));
+const steady = vi.hoisted(() => ({
+  clause: "",
+  calls: [] as Array<{ lagMs: number; blocked: boolean }>,
+  clocks: [] as Array<number | undefined>,
+}));
 vi.mock("./steady-block-profiler.js", () => ({
-  observeSteadyLoopLag: (lagMs: number, blocked: boolean) => {
+  observeSteadyLoopLag: (lagMs: number, blocked: boolean, _log: unknown, nowMs?: number) => {
     steady.calls.push({ lagMs, blocked });
+    steady.clocks.push(nowMs);
     return steady.clause;
   },
 }));
@@ -501,6 +506,23 @@ describe("the steady-state profiler's clause (T-1480b818ebe6)", () => {
         suspect: "; steady cpu capture started for 30s (report to the private diagnostics directory)",
       }),
     );
+  });
+});
+
+describe("the steady-state profiler's clock (review of #710)", () => {
+  it("is handed the monotonic clock, never the wall clock", () => {
+    // The profiler's hourly gate and cadence must not move when the wall clock steps: the monitor passes
+    // performance.now(), not Date.now(). The two are scripted apart so a swap shows.
+    steady.clocks = [];
+    vi.spyOn(performance, "now").mockReturnValue(424_242);
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.();
+    clock += EVENT_LOOP_CHECK_MS + 3200;
+    ticks[0]?.();
+
+    expect(steady.clocks).toEqual([424_242, 424_242]);
+    expect(steady.clocks).not.toContain(clock);
   });
 });
 
