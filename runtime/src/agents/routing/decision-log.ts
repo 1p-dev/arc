@@ -157,13 +157,16 @@ export function logKindRouteDecision(
   });
 }
 
-/** Logs a chat's pin moved from a per-token key to a subscription serving the same model, once the move is stored. */
+/**
+ * Logs a chat's pin moved from a per-token key to a subscription serving the same model, once the move is stored. At
+ * warn: the provider a person or a rule chose is no longer the one serving, so the line must stand out (T-01ba3cb8b672).
+ */
 export function logPinMovedToPlan(params: {
   session: string;
   from: { provider: string; model: string };
   to: { provider: string; model: string };
 }): void {
-  decisionLogger().info(
+  decisionLogger().warn(
     {
       evt: PIN_MOVED_TO_PLAN_EVT,
       session: params.session,

@@ -54,6 +54,7 @@ import { resolveTypingMode } from "./typing-mode.js";
 import { resolveRunTypingPolicy } from "./typing-policy.js";
 import type { TypingController } from "./typing.js";
 import { appendUntrustedContext } from "./untrusted-context.js";
+import { pickedRowOfMovedPin } from "../../sessions/moved-pin-fallbacks.js";
 
 type AgentDefaults = NonNullable<PlayerOneConfig["agents"]>["defaults"];
 type ExecOverrides = Pick<ExecToolDefaults, "host" | "security" | "ask" | "node">;
@@ -481,6 +482,7 @@ export async function runPreparedReply(
     ...(isActive ? {} : { coldMove: { agentId } }),
   });
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
+  const pickedRow = pickedRowOfMovedPin(sessionEntry, { provider, model });
   const enqueuedAt = Date.now();
   const requestSystemContext = [
     // In the operator's zone, except for a sandboxed agent or a chat another
@@ -539,6 +541,7 @@ export async function runPreparedReply(
       model,
       authProfileId,
       authProfileIdSource,
+      ...(pickedRow ? { pickedRow } : {}),
       thinkLevel: resolvedThinkLevel,
       attemptThinking: {
         route: modelState.route,

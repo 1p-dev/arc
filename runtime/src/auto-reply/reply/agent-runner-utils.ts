@@ -12,6 +12,7 @@ import { resolveProviderScopedAuthProfile, resolveRunAuthProfile } from "./agent
 export { resolveProviderScopedAuthProfile, resolveRunAuthProfile };
 import { resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
 import type { FollowupRun } from "./queue.js";
+import { withPickedRowNext } from "../../sessions/moved-pin-fallbacks.js";
 
 const BUN_FETCH_SOCKET_ERROR_RE = /socket connection was closed unexpectedly/i;
 
@@ -119,11 +120,14 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
     provider: run.provider,
     model: run.model,
     agentDir: run.agentDir,
-    fallbacksOverride: resolveRunModelFallbacksOverride({
-      cfg: run.config,
-      agentId: run.agentId,
-      sessionKey: run.sessionKey,
-    }),
+    fallbacksOverride: withPickedRowNext(
+      run.pickedRow,
+      resolveRunModelFallbacksOverride({
+        cfg: run.config,
+        agentId: run.agentId,
+        sessionKey: run.sessionKey,
+      }),
+    ),
     ...(priorTrace ? { priorTrace } : {}),
     // An account the user named for this chat is a choice on purpose.
     ...(run.authProfileId && run.authProfileIdSource === "user" ? { namedProfileId: run.authProfileId } : {}),

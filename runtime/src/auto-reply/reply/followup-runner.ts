@@ -55,6 +55,7 @@ import {
 } from "./session-run-accounting.js";
 import { createTypingSignaler } from "./typing-mode.js";
 import type { TypingController } from "./typing.js";
+import { withPickedRowNext } from "../../sessions/moved-pin-fallbacks.js";
 
 export function createFollowupRunner(params: {
   opts?: GetReplyOptions;
@@ -269,11 +270,14 @@ export function createFollowupRunner(params: {
           ...(queued.run.authProfileId && queued.run.authProfileIdSource === "user"
             ? { namedProfileId: queued.run.authProfileId }
             : {}),
-          fallbacksOverride: resolveRunModelFallbacksOverride({
-            cfg: queued.run.config,
-            agentId: queued.run.agentId,
-            sessionKey: queued.run.sessionKey,
-          }),
+          fallbacksOverride: withPickedRowNext(
+            queued.run.pickedRow,
+            resolveRunModelFallbacksOverride({
+              cfg: queued.run.config,
+              agentId: queued.run.agentId,
+              sessionKey: queued.run.sessionKey,
+            }),
+          ),
           ...(priorTrace ? { priorTrace } : {}),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
           getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
