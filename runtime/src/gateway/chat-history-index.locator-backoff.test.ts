@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   locatorCatchupDelayMs,
   prioritizeSessionLocator,
@@ -10,7 +10,7 @@ import {
   startSessionLocatorCatchupWorker,
   stopSessionLocatorCatchupWorker,
 } from "./chat-history-index.js";
-import { resetCompactionReportsStoreForTest } from "./compaction-reports-store.js";
+import { REPORT_SWEEP_PAGE_ROWS_FOR_TESTS, resetCompactionReportsStoreForTest } from "./compaction-reports-store.js";
 
 /**
  * #679. The locator catch-up loop fired every second for ever, and each firing
@@ -93,6 +93,49 @@ describe("session locator catch-up idle backoff", () => {
     // candidate scans; they now span more than three minutes.
     const total = delays.reduce((sum, value) => sum + value, 0);
     expect(total).toBeGreaterThan(180_000);
+  });
+
+  it("backs off on a converged install with more sessions than one sweep page", () => {
+    // The report lane pages through every live session, and each page counts
+    // as work. The empty database above never shows that: here three pages of
+    // converged sessions and an old orphan row. Before the lap rest the loop
+    // restarted the lap after one idle pick and never got past 2 s.
+    const db = getPlayerOneDb();
+    const now = "2026-08-02T10:00:00.000Z";
+    const total = REPORT_SWEEP_PAGE_ROWS_FOR_TESTS * 3;
+    for (let i = 0; i < total; i += 1) {
+      const key = `agent:main:converged-${String(i).padStart(4, "0")}`;
+      db.prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, lastTextAt, createdAt, updatedAt)
+         VALUES (?, ?, 'main', ?, ?, ?)`,
+      ).run(key, `converged-${i}`, now, now, now);
+      db.prepare(
+        `INSERT INTO chat_history_index (sessionId, transcriptPath, schemaVersion, fileSize, mtimeMs, updatedAt)
+         VALUES (?, ?, 7, 0, 0, ?)`,
+      ).run(`converged-${i}`, path.join(tempDir, `converged-${i}.jsonl`), now);
+      db.prepare(
+        `INSERT INTO session_locator_state (sessionKey, state, updatedAt, reportState, reportUpdatedAt)
+         VALUES (?, 'ready', ?, 'ready', ?)`,
+      ).run(key, now, now);
+    }
+    db.prepare(
+      `INSERT INTO session_locator_state (sessionKey, state, cursorSeq, updatedAt, attempts) VALUES (?, 'unindexed', 0, ?, 0)`,
+    ).run("agent:main:aa:gone", now);
+
+    vi.useFakeTimers();
+    startSessionLocatorCatchupWorker();
+    // One lap is a handful of pages at the base cadence; then the loop rests.
+    const delays = observedDelays(20);
+    expect(delays.at(-1)).toBe(60_000);
+    // Sixty more firings span most of an hour: mostly at the idle ceiling, with
+    // a short burst each time a rested lap comes round (every 15 min). Before
+    // the rest they spanned about two minutes.
+    const next = observedDelays(60);
+    expect(next.reduce((sum, delay) => sum + delay, 0)).toBeGreaterThan(45 * 60_000);
+    expect(next.filter((delay) => delay < 60_000).length).toBeLessThan(30);
+    expect(db.prepare(`SELECT 1 FROM session_locator_state WHERE sessionKey = 'agent:main:aa:gone'`).get()).toBe(
+      undefined,
+    );
   });
 
   it("returns to the base cadence when a hint arrives while it is backed off", () => {
