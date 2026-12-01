@@ -42,7 +42,7 @@ import {
 import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
-import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
+import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { shouldAutostart, type AutostartCandidate } from "../agents/tools/host-app/reconciler.js";
 import { instanceSpaceNames, MEMORY_SPACES_TABLE, restorableConnectedRows } from "../memory-space-registry/restore.js";
@@ -324,21 +324,21 @@ export function keepTargetPlatformProfiles(staged: unknown, live: unknown): unkn
       ? (profiles as Record<string, unknown>)
       : {};
   };
-  const managed = (credential: unknown): boolean =>
+  const managed = (id: string, credential: unknown): boolean =>
     Boolean(credential) &&
     typeof credential === "object" &&
-    isManagedInfrastructureCredential(credential as AuthProfileCredential);
+    isPlatformOwnedProfile(id, credential as AuthProfileCredential);
   if (!staged || typeof staged !== "object" || Array.isArray(staged)) {
     return staged;
   }
   const profiles: Record<string, unknown> = {};
   for (const [id, credential] of Object.entries(profilesOf(staged))) {
-    if (!managed(credential)) {
+    if (!managed(id, credential)) {
       profiles[id] = credential;
     }
   }
   for (const [id, credential] of Object.entries(profilesOf(live))) {
-    if (managed(credential)) {
+    if (managed(id, credential)) {
       profiles[id] = credential;
     }
   }

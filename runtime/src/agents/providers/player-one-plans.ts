@@ -1,0 +1,569 @@
+/**
+ * Player One AI plans (A-1201-11): the check that turns the platform's AI plans into accounts.
+ *
+ * The platform is asked through the plan source the Player One Cloud package registers
+ * (`plugin-sdk/player-one-plans.ts`). Arc asks it:
+ * - once, on an install's first start (`runFirstStartPlayerOnePlanCheck`), in the background, never blocking boot;
+ * - after that only when someone asks: the Add an account card and the providers tool, through
+ *   `providers.plans.check` (`runPlayerOnePlanCheck`). Nothing retries by itself.
+ *
+ * With no source registered (a self-hosted install) nothing is called, written or logged above debug.
+ *
+ * Each check:
+ * - `ok`: one account per plan that carries a key, `player-one-provider:plan-<id>` (`canon/player-one-plans.ts`),
+ *   its key an operator-managed Vault item granted only to `provider:player-one-provider`; a rotated key replaces
+ *   the item's material in place; a plan no longer listed loses its account and item. A plan the operator removed
+ *   is not added back (`removedPlanIds`): the card offers it again.
+ * - `none`: every plan account goes.
+ * - `unreachable`: nothing changes (a trial survives a platform outage).
+ * Every outcome, `unreachable` included, writes the marker `meta.planCheck = {at, outcome, ...}` on the
+ * `player-one-provider` row in providers.db, so a restart never runs the check again.
+ */
+import {
+  isPlayerOnePlanAccount,
+  isValidPlayerOnePlanId,
+  PLAYER_ONE_AI_DISPLAY_NAME,
+  PLAYER_ONE_PLAN_PROFILE_MARKER,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_PLAN_SOURCE_TYPE,
+  playerOnePlanAccountName,
+  playerOnePlanIdOfProfile,
+  playerOnePlanProfileId,
+} from "../../canon/player-one-plans.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import {
+  getPlayerOnePlanSource,
+  type PlayerOnePlan,
+  type PlayerOnePlanCheck,
+  type PlayerOnePlanSource,
+} from "../../plugin-sdk/player-one-plans.js";
+import { removeAuthProfilesWithLock } from "../../vault/managed-infrastructure-credentials.js";
+import { getVaultService } from "../../vault/runtime.js";
+import type { VaultService } from "../../vault/service.js";
+import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata } from "../../vault/types.js";
+import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profiles.js";
+import type { AuthProfileCredential } from "../auth-profiles/types.js";
+import { emitCatalogChanged } from "./events.js";
+import { getKnownProvider } from "./known-providers.js";
+import { getProvider, type ProviderRecord, upsertProvider } from "./store.js";
+
+const log = createSubsystemLogger("agents/player-one-plans");
+
+/** How long one check may take before it counts as unreachable. */
+export const PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS = 20_000;
+
+/** The Vault integration a plan key is granted to (`secrets/vault-resolution.ts`). */
+const PLAN_INTEGRATION = `provider:${PLAYER_ONE_PLAN_PROVIDER_ID}`;
+
+const managementContext: VaultAuthorizationContext = {
+  principalType: "operator",
+  principalId: "system:player-one-plans",
+  consumer: "player-one-plans",
+  purpose: "keep Player One AI plan accounts in step with the platform",
+  operator: true,
+};
+
+export type PlayerOnePlanOutcome = "ok" | "none" | "unreachable";
+export type PlayerOnePlanTrigger = "first-start" | "request" | "provider-refusal";
+
+/** The marker on the `player-one-provider` row: present means a start never checks again. */
+export type PlayerOnePlanCheckMarker = {
+  at: number;
+  outcome: PlayerOnePlanOutcome;
+  trigger: PlayerOnePlanTrigger;
+  /** Plans the last `ok` listed, without keys: what the card shows. */
+  plans?: PlayerOnePlanSummary[];
+  plansUrl?: string;
+  /** Plans the operator removed: a check does not add them back. */
+  removedPlanIds?: string[];
+};
+
+export type PlayerOnePlanSummary = {
+  id: string;
+  name: string;
+  displayName: string;
+  status: "active" | "exhausted" | "suspended";
+  buyUrl?: string;
+  connectUrl?: string;
+};
+
+export type PlayerOnePlanCheckResult =
+  | { status: "no-source" }
+  | {
+      status: PlayerOnePlanOutcome;
+      plans: Array<PlayerOnePlanSummary & { profileId: string; account: "connected" | "removed" | "no-key" }>;
+      plansUrl?: string;
+      added: string[];
+      removed: string[];
+      rotated: string[];
+    };
+
+export type PlayerOnePlanDeps = {
+  getSource: () => PlayerOnePlanSource | undefined;
+  getVaultService: () => Promise<VaultService>;
+  loadAuthProfileStore: typeof loadAuthProfileStore;
+  upsertAuthProfileWithLock: typeof upsertAuthProfileWithLock;
+  removeAuthProfilesWithLock: (profileIds: readonly string[]) => Promise<boolean>;
+  getProvider: typeof getProvider;
+  upsertProvider: typeof upsertProvider;
+  emitCatalogChanged: (reason: string) => void;
+  now: () => number;
+  timeoutMs: number;
+};
+
+const defaultDeps: PlayerOnePlanDeps = {
+  getSource: getPlayerOnePlanSource,
+  getVaultService,
+  loadAuthProfileStore,
+  upsertAuthProfileWithLock,
+  removeAuthProfilesWithLock,
+  getProvider,
+  upsertProvider,
+  emitCatalogChanged,
+  now: Date.now,
+  timeoutMs: PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS,
+};
+
+function deps(overrides: Partial<PlayerOnePlanDeps> | undefined): PlayerOnePlanDeps {
+  return overrides ? { ...defaultDeps, ...overrides } : defaultDeps;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** An https URL, else undefined: the card links it. */
+function httpsUrl(value: unknown): string | undefined {
+  const raw = text(value);
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    return new URL(raw).protocol === "https:" ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The marker stored on the row, or undefined when the row has none (a start has never checked). */
+export function readPlayerOnePlanMarker(record: Pick<ProviderRecord, "meta"> | undefined): PlayerOnePlanCheckMarker | undefined {
+  const raw = record?.meta?.planCheck;
+  if (!isRecord(raw) || typeof raw.at !== "number") {
+    return undefined;
+  }
+  const outcome = raw.outcome === "ok" || raw.outcome === "none" || raw.outcome === "unreachable" ? raw.outcome : "unreachable";
+  const trigger =
+    raw.trigger === "first-start" || raw.trigger === "request" || raw.trigger === "provider-refusal"
+      ? raw.trigger
+      : "first-start";
+  const removedPlanIds = Array.isArray(raw.removedPlanIds) ? raw.removedPlanIds.filter(isValidPlayerOnePlanId) : [];
+  const plans = Array.isArray(raw.plans) ? raw.plans.flatMap((plan) => (isRecord(plan) ? summaryOf(plan) : [])) : [];
+  const plansUrl = httpsUrl(raw.plansUrl);
+  return {
+    at: raw.at,
+    outcome,
+    trigger,
+    ...(plans.length > 0 ? { plans } : {}),
+    ...(plansUrl ? { plansUrl } : {}),
+    ...(removedPlanIds.length > 0 ? { removedPlanIds } : {}),
+  };
+}
+
+function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
+  if (!isValidPlayerOnePlanId(plan.id)) {
+    return [];
+  }
+  const status = plan.status === "exhausted" || plan.status === "suspended" ? plan.status : "active";
+  const buyUrl = httpsUrl(plan.buyUrl);
+  const connectUrl = httpsUrl(plan.connectUrl);
+  return [
+    {
+      id: plan.id,
+      name: text(plan.name) ?? plan.id,
+      displayName: text(plan.displayName) ?? PLAYER_ONE_AI_DISPLAY_NAME,
+      status,
+      ...(buyUrl ? { buyUrl } : {}),
+      ...(connectUrl ? { connectUrl } : {}),
+    },
+  ];
+}
+
+/** The source's answer, checked: anything malformed counts as unreachable; plans with a bad id are dropped. */
+function normaliseCheck(raw: unknown): PlayerOnePlanCheck {
+  if (!isRecord(raw)) {
+    return { status: "unreachable" };
+  }
+  if (raw.status === "none") {
+    const plansUrl = httpsUrl(raw.plansUrl);
+    return { status: "none", ...(plansUrl ? { plansUrl } : {}) };
+  }
+  if (raw.status !== "ok" || !Array.isArray(raw.plans)) {
+    return { status: "unreachable" };
+  }
+  const seen = new Set<string>();
+  const plans = raw.plans.filter((plan): plan is PlayerOnePlan => {
+    if (!isRecord(plan) || !isValidPlayerOnePlanId(plan.id) || seen.has(plan.id)) {
+      return false;
+    }
+    seen.add(plan.id);
+    return true;
+  });
+  // An "ok" listing no plan is the platform saying there is none.
+  return plans.length > 0 ? { status: "ok", plans } : { status: "none" };
+}
+
+async function askSource(source: PlayerOnePlanSource, timeoutMs: number): Promise<PlayerOnePlanCheck> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const answer = await Promise.race([
+      source.check(),
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+    if (answer === "timeout") {
+      log.info(`evt=plan_check_timeout source=${source.id} timeoutMs=${timeoutMs}`);
+      return { status: "unreachable" };
+    }
+    return normaliseCheck(answer);
+  } catch (err) {
+    log.info(`evt=plan_check_failed source=${source.id} error=${err instanceof Error ? err.name : "unknown"}`);
+    return { status: "unreachable" };
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function planSourceId(planId: string): string {
+  return `${PLAYER_ONE_PLAN_SOURCE_TYPE}:${planId}`;
+}
+
+function planItemMetadata(plan: PlayerOnePlan, previous: VaultItemMetadata | undefined, now: number): VaultItemMetadata {
+  return {
+    kind: "api-key",
+    exposure: "secure-only",
+    title: `Player One AI plan key (${text(plan.name) ?? plan.id})`,
+    description:
+      "The key of a Player One AI plan this install was given. Player One keeps it in step with the platform; it is used only by Player One Provider.",
+    tags: ["managed", "player-one-ai", "provider", PLAYER_ONE_PLAN_PROVIDER_ID],
+    aliases: [playerOnePlanProfileId(plan.id)],
+    provenance: {
+      sourceType: PLAYER_ONE_PLAN_SOURCE_TYPE,
+      sourceId: planSourceId(plan.id),
+      sourceName: text(plan.name) ?? plan.id,
+      provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+      consumers: [PLAN_INTEGRATION],
+      importedAt: previous?.provenance?.importedAt ?? now,
+    },
+  };
+}
+
+function isExactPlanGrant(grant: VaultGrant): boolean {
+  return (
+    grant.principalType === "integration" &&
+    grant.principalId === PLAN_INTEGRATION &&
+    grant.effect === "allow" &&
+    grant.expiresAt === undefined &&
+    grant.actions.length === 1 &&
+    grant.actions[0] === "use"
+  );
+}
+
+/** Only Player One Provider may use the key: one `use` grant to it, every other grant revoked. */
+async function restrictToPlayerOneProvider(service: VaultService, itemId: string): Promise<void> {
+  let grants = await service.listItemGrants(managementContext, itemId);
+  let retained = grants.find(isExactPlanGrant);
+  if (!retained) {
+    retained = await service.grantItem(managementContext, {
+      itemId,
+      principalType: "integration",
+      principalId: PLAN_INTEGRATION,
+      actions: ["use"],
+    });
+    grants = [...grants, retained];
+  }
+  for (const grant of grants) {
+    if (grant.id !== retained.id) {
+      await service.revokeGrant(managementContext, grant.id);
+    }
+  }
+}
+
+function planCredential(plan: PlayerOnePlan, itemId: string): AuthProfileCredential {
+  return {
+    type: "api_key",
+    provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+    keyRef: { source: "vault", provider: "player-one", id: itemId },
+    metadata: {
+      vaultCutover: "player-one-vault-v1",
+      vaultCutoverMode: "secure",
+      vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER,
+      playerOnePlanId: plan.id,
+      displayName: playerOnePlanAccountName(text(plan.name) ?? plan.id),
+    },
+  };
+}
+
+/** Write (or keep) one plan's Vault item and account. Returns whether the key was new or rotated. */
+async function syncPlanAccount(
+  service: VaultService,
+  plan: PlayerOnePlan & { key: string },
+  d: PlayerOnePlanDeps,
+  existing: AuthProfileCredential | undefined,
+): Promise<{ created: boolean; rotated: boolean }> {
+  const target = await service.findImportedItem(managementContext, planSourceId(plan.id));
+  const material = Buffer.from(plan.key, "utf8"); // secret-scan-ok: the platform's plan key, straight into the Vault
+  let itemId: string;
+  let created = false;
+  let rotated = false;
+  try {
+    const metadata = planItemMetadata(plan, target?.metadata, d.now());
+    if (!target) {
+      const item = await service.createItem(managementContext, {
+        metadata,
+        material,
+        accessMode: "operator-managed",
+        initialAccess: "none",
+      });
+      itemId = item.id;
+      created = true;
+    } else {
+      const same = (await service.findItemsWithMaterial(managementContext, material)).some((c) => c.id === target.id);
+      if (!same) {
+        itemId = (await service.replaceItem(managementContext, target.id, { metadata, material })).id;
+        rotated = true;
+      } else {
+        itemId = target.id;
+        if (JSON.stringify(metadata) !== JSON.stringify(target.metadata)) {
+          await service.updateItemMetadata(managementContext, target.id, metadata);
+        }
+      }
+      if (target.status === "disabled") {
+        await service.setItemEnabled(managementContext, target.id, true);
+      }
+      if (target.accessMode !== "operator-managed") {
+        await service.setItemAccessMode(managementContext, target.id, "operator-managed");
+      }
+    }
+  } finally {
+    material.fill(0);
+  }
+  await restrictToPlayerOneProvider(service, itemId);
+  const credential = planCredential(plan, itemId); // secret-scan-ok: a Vault reference, not a key
+  if (rotated || JSON.stringify(credential) !== JSON.stringify(existing)) {
+    const written = await d.upsertAuthProfileWithLock({ profileId: playerOnePlanProfileId(plan.id), credential });
+    if (!written) {
+      throw new Error(`Unable to write the Player One AI plan account for plan ${plan.id}`);
+    }
+  }
+  return { created, rotated };
+}
+
+/** Remove plan accounts and their Vault items. */
+async function removePlanAccounts(service: VaultService, planIds: string[], d: PlayerOnePlanDeps): Promise<void> {
+  if (planIds.length === 0) {
+    return;
+  }
+  const profileIds = planIds.map(playerOnePlanProfileId);
+  if (!(await d.removeAuthProfilesWithLock(profileIds))) {
+    const store = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    if (profileIds.some((id) => store.profiles[id])) {
+      throw new Error(`Unable to remove Player One AI plan accounts (${profileIds.join(", ")})`);
+    }
+  }
+  for (const planId of planIds) {
+    await removePlanItem(service, planId);
+  }
+}
+
+async function removePlanItem(service: VaultService, planId: string): Promise<void> {
+  const item = await service.findImportedItem(managementContext, planSourceId(planId));
+  if (item) {
+    await service.deleteItem(managementContext, item.id, { force: true });
+  }
+}
+
+/** Write the marker on the `player-one-provider` row, creating the row (as a key connect would) when there is none. */
+function writeMarker(marker: PlayerOnePlanCheckMarker, d: PlayerOnePlanDeps): void {
+  const existing = d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID);
+  const meta = { ...existing?.meta, planCheck: marker };
+  if (existing) {
+    const { position: _position, updatedAt: _updatedAt, updatedBy: _updatedBy, ...rest } = existing;
+    d.upsertProvider({ ...rest, meta }, "connect");
+    return;
+  }
+  const known = getKnownProvider(PLAYER_ONE_PLAN_PROVIDER_ID);
+  d.upsertProvider(
+    {
+      id: PLAYER_ONE_PLAN_PROVIDER_ID,
+      type: known?.type ?? PLAYER_ONE_PLAN_PROVIDER_ID,
+      ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
+      ...(known?.api ? { api: known.api } : {}),
+      enabled: true,
+      discovery: false,
+      meta,
+    },
+    "connect",
+  );
+}
+
+/**
+ * Ask the plan source once and bring the plan accounts in line with its answer (see the module comment). Never
+ * throws for the source's sake: a source that fails or times out is `unreachable`. With no source, does nothing.
+ */
+export async function runPlayerOnePlanCheck(
+  input: { trigger: PlayerOnePlanTrigger },
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanCheckResult> {
+  const d = deps(overrides);
+  const source = d.getSource();
+  if (!source) {
+    log.debug(`evt=plan_check_skipped reason=no-source trigger=${input.trigger}`);
+    return { status: "no-source" };
+  }
+  const answer = await askSource(source, d.timeoutMs);
+  const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+  const removedPlanIds = new Set(previous?.removedPlanIds ?? []);
+  const store = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+  const heldPlanIds = Object.keys(store.profiles).flatMap((profileId) => {
+    const planId = playerOnePlanIdOfProfile(profileId);
+    return planId ? [planId] : [];
+  });
+
+  const added: string[] = [];
+  const rotated: string[] = [];
+  let removed: string[] = [];
+  let summaries: PlayerOnePlanSummary[] = [];
+  let plansUrl: string | undefined;
+  let keyed = new Set<string>();
+
+  if (answer.status === "ok") {
+    const service = await d.getVaultService();
+    summaries = answer.plans.flatMap((plan) => summaryOf(plan as unknown as Record<string, unknown>));
+    const listed = new Set(answer.plans.map((plan) => plan.id));
+    for (const plan of answer.plans) {
+      const key = text(plan.key);
+      if (!key || removedPlanIds.has(plan.id)) {
+        continue;
+      }
+      keyed.add(plan.id);
+      const outcome = await syncPlanAccount(service, { ...plan, key }, d, store.profiles[playerOnePlanProfileId(plan.id)]);
+      if (outcome.created || !heldPlanIds.includes(plan.id)) {
+        added.push(plan.id);
+      }
+      if (outcome.rotated) {
+        rotated.push(plan.id);
+      }
+    }
+    // A plan no longer listed, or listed without a key, has no account; nor does one the operator removed (its
+    // key is dropped from the Vault too: "Use this plan" writes it again).
+    removed = heldPlanIds.filter((planId) => !listed.has(planId) || !keyed.has(planId));
+    await removePlanAccounts(service, removed, d);
+    for (const planId of removedPlanIds) {
+      if (!removed.includes(planId)) {
+        await removePlanItem(service, planId);
+      }
+    }
+    // A removal the operator made is kept only while the plan is still listed.
+    for (const planId of [...removedPlanIds]) {
+      if (!listed.has(planId)) {
+        removedPlanIds.delete(planId);
+      }
+    }
+  } else if (answer.status === "none") {
+    plansUrl = answer.plansUrl;
+    if (heldPlanIds.length > 0) {
+      await removePlanAccounts(await d.getVaultService(), heldPlanIds, d);
+    }
+    removed = heldPlanIds;
+    removedPlanIds.clear();
+  } else {
+    // Unreachable: keep what there is, and what the card last showed.
+    summaries = previous?.plans ?? [];
+    keyed = new Set(heldPlanIds);
+  }
+
+  writeMarker(
+    {
+      at: d.now(),
+      outcome: answer.status,
+      trigger: input.trigger,
+      ...(summaries.length > 0 ? { plans: summaries } : {}),
+      ...(plansUrl ? { plansUrl } : {}),
+      ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}),
+    },
+    d,
+  );
+  if (added.length > 0 || removed.length > 0 || rotated.length > 0) {
+    d.emitCatalogChanged("player-one-plans");
+  }
+  log.info(
+    `evt=plan_check source=${source.id} trigger=${input.trigger} outcome=${answer.status} plans=${summaries.length} added=${added.length} removed=${removed.length} rotated=${rotated.length}`,
+  );
+  return {
+    status: answer.status,
+    plans: summaries.map((plan) => ({
+      ...plan,
+      profileId: playerOnePlanProfileId(plan.id),
+      account: removedPlanIds.has(plan.id) ? "removed" : keyed.has(plan.id) ? "connected" : "no-key",
+    })),
+    ...(plansUrl ? { plansUrl } : {}),
+    added,
+    removed,
+    rotated,
+  };
+}
+
+/**
+ * The first start's check: runs only when a plan source is registered and the row carries no marker yet. A start
+ * after any check (whatever its outcome) does nothing; so does a self-hosted install, quietly.
+ */
+export async function runFirstStartPlayerOnePlanCheck(
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanCheckResult | { status: "already-checked" }> {
+  const d = deps(overrides);
+  if (!d.getSource()) {
+    log.debug("evt=plan_check_skipped reason=no-source trigger=first-start");
+    return { status: "no-source" };
+  }
+  if (readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))) {
+    return { status: "already-checked" };
+  }
+  return await runPlayerOnePlanCheck({ trigger: "first-start" }, overrides);
+}
+
+/**
+ * Record that the operator (or an agent they confirmed) removed a plan account, so no later check adds it back by
+ * itself. The card's check still lists the plan, and "Use this plan" brings it back.
+ */
+export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partial<PlayerOnePlanDeps>): void {
+  const planId = playerOnePlanIdOfProfile(profileId);
+  if (!planId) {
+    return;
+  }
+  const d = deps(overrides);
+  const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+  const removedPlanIds = new Set(previous?.removedPlanIds ?? []);
+  removedPlanIds.add(planId);
+  writeMarker(
+    {
+      ...(previous ?? { at: d.now(), outcome: "ok", trigger: "request" }),
+      removedPlanIds: [...removedPlanIds].toSorted(),
+    },
+    d,
+  );
+}
+
+/** The plan accounts in the store, for the removal confirm. */
+export function heldPlayerOnePlanProfileIds(
+  profiles: Record<string, unknown>,
+): string[] {
+  return Object.keys(profiles).filter((profileId) => isPlayerOnePlanAccount(profileId));
+}

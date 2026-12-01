@@ -1,3 +1,9 @@
+import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
+import {
+  isPlayerOnePlanAccount,
+  PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
+  PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+} from "../../canon/player-one-plans.js";
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
 import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
 import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
@@ -190,8 +196,26 @@ export const onboardHandlers: GatewayRequestHandlers = {
   "onboard.auth.remove": async ({ params, respond, context }) => {
     try {
       const input = params as
-        | { profileId?: unknown; removeDerivedCount?: unknown; acknowledgeReferences?: unknown }
+        | {
+            profileId?: unknown;
+            removeDerivedCount?: unknown;
+            acknowledgeReferences?: unknown;
+            confirmPlayerOnePlanRemove?: unknown;
+          }
         | undefined;
+      // A Player One AI plan account goes only on a confirm (Frank: confirm, never refuse): it may be the only AI.
+      const planProfileId =
+        typeof input?.profileId === "string" && isPlayerOnePlanAccount(input.profileId.trim())
+          ? input.profileId.trim()
+          : undefined;
+      if (planProfileId && input?.confirmPlayerOnePlanRemove !== true) {
+        respond(false, undefined, {
+          code: PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
+          message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+          details: { planProfiles: [planProfileId] },
+        });
+        return;
+      }
       // Removing a provider's last account disconnects it: what still names the provider is checked first, and
       // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
       const last = typeof input?.profileId === "string" ? lastAccountProvider(input.profileId.trim()) : undefined;
@@ -209,6 +233,10 @@ export const onboardHandlers: GatewayRequestHandlers = {
         log: context.logGateway,
       });
       if (result.ok) {
+        if (planProfileId) {
+          // The removal holds: no later check adds the plan back by itself (the card offers it again).
+          recordRemovedPlayerOnePlan(planProfileId);
+        }
         broadcastProviderAuthChanged(context);
         respond(true, { ok: true });
       } else if (result.confirm) {
@@ -247,6 +275,10 @@ export const onboardHandlers: GatewayRequestHandlers = {
         log: context.logGateway,
       });
       if (result.ok) {
+        if (planProfileId) {
+          // The removal holds: no later check adds the plan back by itself (the card offers it again).
+          recordRemovedPlayerOnePlan(planProfileId);
+        }
         broadcastProviderAuthChanged(context);
         respond(true, { ok: true, profileId: result.profileId, expiresAt: result.expiresAt });
       } else {

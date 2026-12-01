@@ -28,7 +28,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
+import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig } from "../config/config.js";
@@ -436,10 +436,10 @@ export function operatorProviderConnections(db: DatabaseSync): string[] {
   ).map((provider) => provider.id);
 }
 
-/** Provider accounts the operator connected: every auth profile but the platform's own infrastructure keys. */
+/** Provider accounts the operator connected: every auth profile but the platform's own (infrastructure keys, plan accounts). */
 export function operatorProviderAccountIds(profiles: Record<string, AuthProfileCredential>): string[] {
   return Object.entries(profiles)
-    .filter(([, credential]) => !isManagedInfrastructureCredential(credential))
+    .filter(([id, credential]) => !isPlatformOwnedProfile(id, credential))
     .map(([id]) => id);
 }
 
