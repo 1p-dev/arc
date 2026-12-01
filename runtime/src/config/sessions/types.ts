@@ -509,6 +509,12 @@ export type SessionEntry = {
    */
   lastTurn?: StoredSessionLastTurn;
   /**
+   * Recorded when an idle compaction check fails for `lastRequestStartedAt`
+   * (`gateway/idle-compaction.ts`), so restarts and re-arms do not retry the
+   * same request until a new turn updates `lastTurn`. Cleared on the next turn.
+   */
+  idleCompactionFailure?: StoredIdleCompactionFailure;
+  /**
    * When the operator last wrote in this chat themselves (epoch ms), stored with the last turn whenever that turn is
    * the operator's own (`isOperatorsOwnLastTurn`). It keeps a person's chat theirs for idle's default when an agent's
    * message or a scheduled run is the last turn (agents/compaction-settings.ts, A-1127-03).
@@ -1181,6 +1187,21 @@ export type StoredSessionLastTurn = {
   /** The turn ran on the row's own skills snapshot, which is not stored twice. */
   skillsSnapshotFromRow?: true;
   request: SessionLastRequest;
+};
+
+/**
+ * Recorded on a session row when an idle compaction check fails, so a gateway
+ * restart or config re-arm does not retry the same request until a new turn
+ * replaces `lastTurn`. Cleared when the next turn persists.
+ */
+export type StoredIdleCompactionFailure = {
+  at: number;
+  lastRequestStartedAt: number;
+  step: string;
+  reason: string;
+  error?: string;
+  route?: string;
+  episodeId?: string;
 };
 
 /** A turn's start as its row stores it: its transcript, and its origin and scheduled jobs, absent when it had none. */

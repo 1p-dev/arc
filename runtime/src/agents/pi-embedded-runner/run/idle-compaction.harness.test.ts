@@ -88,14 +88,16 @@ const quietFile = path.join(sessionsDir, "idle-quiet.jsonl");
 const CASE_BUDGET_MS = scaleTestTimeout(300_000);
 const rawConfig = {
   agents: { list: [{ id: AGENT_ID }], defaults: { workspace: workspaceDir } },
-  // Disabled skill with an unresolved SecretRef (as collectSkillAssignments leaves
-  // enabled: false entries in the active runtime snapshot): idle compaction without
-  // a skillsSnapshot must skip it rather than crashing with unresolved SecretRef.
+  // Both a disabled skill and an enabled skill holding unresolved SecretRefs:
+  // idle compaction without a skillsSnapshot must skip both rather than failing.
   skills: {
     entries: {
       "disabled-secret-skill": {
         enabled: false,
         apiKey: { source: "file", provider: "default", id: "/skills/entries/disabled-secret-skill/apiKey" },
+      },
+      "broken-enabled-skill": {
+        apiKey: { source: "vault", provider: "player-one", id: "broken-enabled-secret-ref" },
       },
     },
   },
@@ -213,6 +215,20 @@ describe("idle compaction on a real Pi session", () => {
         "---",
         "",
         "Disabled skill.",
+        "",
+      ].join("\n"),
+    );
+    fs.mkdirSync(path.join(workspaceDir, "skills", "broken-enabled-skill"), { recursive: true });
+    fs.writeFileSync(
+      path.join(workspaceDir, "skills", "broken-enabled-skill", "SKILL.md"),
+      [
+        "---",
+        "name: broken-enabled-skill",
+        "description: Enabled skill with unresolved SecretRef",
+        `metadata: '{"player-one":{"primaryEnv":"BROKEN_ENABLED_SKILL_KEY"}}'`,
+        "---",
+        "",
+        "Broken enabled skill.",
         "",
       ].join("\n"),
     );
