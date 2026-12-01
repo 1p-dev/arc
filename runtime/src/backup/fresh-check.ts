@@ -432,7 +432,9 @@ export function operatorProviderConnections(db: DatabaseSync): string[] {
   }
   return (
     db
-      .prepare("SELECT id FROM providers WHERE updated_by IS NOT NULL AND updated_by NOT IN ('seed', 'migration', 'plan-check')")
+      .prepare(
+        "SELECT id FROM providers WHERE updated_by IS NOT NULL AND updated_by NOT IN ('seed', 'migration', 'plan-check')",
+      )
       .all() as Array<{ id: string }>
   ).map((provider) => provider.id);
 }

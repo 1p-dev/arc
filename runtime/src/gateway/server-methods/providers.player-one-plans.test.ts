@@ -158,7 +158,10 @@ describe("providers.* and Player One AI plans", () => {
   });
 
   it("leaves no row behind for a Player One Provider that never had a marker", async () => {
-    upsertProvider({ id: "player-one-provider", type: "player-one-provider", enabled: true, discovery: false }, "connect");
+    upsertProvider(
+      { id: "player-one-provider", type: "player-one-provider", enabled: true, discovery: false },
+      "connect",
+    );
     plans.profiles = { "player-one-provider:default": { type: "api_key", provider: "player-one-provider" } };
     expect((await call("providers.delete", { id: "player-one-provider" }))?.[0]).toBe(true);
     expect(getProvider("player-one-provider")).toBeUndefined();

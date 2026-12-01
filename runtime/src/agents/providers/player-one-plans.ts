@@ -791,10 +791,7 @@ export function keepPlayerOnePlanMarker(
   const removedPlanIds = new Set([...(previous?.removedPlanIds ?? []), ...planIds]);
   const base: PlayerOnePlanCheckMarker = previous ?? { at: d.now(), outcome: "ok", trigger: "request" };
   const { removedPlanIds: _removed, ...rest } = base;
-  writeMarker(
-    { ...rest, ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}) },
-    d,
-  );
+  writeMarker({ ...rest, ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}) }, d);
   if (planIds.length > 0) {
     void onLane(() => enforceRemovedPlans(overrides)).catch((err: unknown) => {
       log.warn(`evt=plan_removal_enforce_failed error=${err instanceof Error ? err.message : "unknown"}`);

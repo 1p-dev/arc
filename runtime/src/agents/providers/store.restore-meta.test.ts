@@ -37,7 +37,11 @@ describe("keepTargetProviderMetaKey", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  function write(file: string, rows: Array<Omit<ProviderRecord, "position">>, by: ProviderWriteSource = "plan-check"): void {
+  function write(
+    file: string,
+    rows: Array<Omit<ProviderRecord, "position">>,
+    by: ProviderWriteSource = "plan-check",
+  ): void {
     setProvidersDbPathForTests(file);
     for (const row of rows) {
       upsertProvider(row, by);
@@ -57,7 +61,10 @@ describe("keepTargetProviderMetaKey", () => {
   it("puts the target's marker in place of the source's and keeps the row's other meta", () => {
     write(live, [row({ planCheck: { at: 1, outcome: "ok", trigger: "claim", okRevision: 7 } })]);
     write(staged, [
-      row({ label: "source", planCheck: { at: 2, outcome: "ok", trigger: "nudge", okRevision: 99, removedPlanIds: ["x"] } }),
+      row({
+        label: "source",
+        planCheck: { at: 2, outcome: "ok", trigger: "nudge", okRevision: 99, removedPlanIds: ["x"] },
+      }),
     ]);
     keepTargetProviderMetaKey(staged, live, ID, "planCheck");
     expect(read(staged, ID)?.meta).toEqual({
@@ -100,7 +107,9 @@ describe("keepTargetProviderMetaKey", () => {
     const check = new DatabaseSync(staged, { readOnly: true });
     const stored = check.prepare(`SELECT id, meta_json FROM providers`).all();
     check.close();
-    expect(stored).toEqual([{ id: ID, meta_json: JSON.stringify({ planCheck: { at: 1, outcome: "ok", trigger: "claim" } }) }]);
+    expect(stored).toEqual([
+      { id: ID, meta_json: JSON.stringify({ planCheck: { at: 1, outcome: "ok", trigger: "claim" } }) },
+    ]);
   });
 
   it("does nothing to a staged copy with no providers table", () => {
