@@ -42,7 +42,8 @@ import {
 } from "../../agents/providers/known-providers.js";
 import {
   heldPlayerOnePlanProfileIds,
-  recordRemovedPlayerOnePlan,
+  keepPlayerOnePlanMarker,
+  readPlayerOnePlanMarker,
   runPlayerOnePlanCheck,
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
@@ -847,10 +848,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     // Player One AI's plan accounts go only on a confirm (Frank: confirm, never refuse), since they may be the only AI.
-    const planProfiles =
-      normalizeProviderId(id) === PLAYER_ONE_PLAN_PROVIDER_ID
-        ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles)
-        : [];
+    const isPlanProvider = normalizeProviderId(id) === PLAYER_ONE_PLAN_PROVIDER_ID;
+    const planProfiles = isPlanProvider ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles) : [];
     const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
     try {
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
@@ -890,11 +889,13 @@ export const providersHandlers: GatewayRequestHandlers = {
       // Do not hide the provider row until durable credential removal has
       // succeeded. Otherwise the UI reports a disconnect while the credential
       // remains live and can reappear after a restart.
+      // The plan check's marker outlives the connection, so the removal holds: no start checks again, no check adds a
+      // removed plan back by itself, and a nudge revision already handled stays handled (`player-one-plans.ts`). It
+      // is read right before the row goes, so a check that ended during the awaits above is kept.
+      const planMarker = isPlanProvider ? readPlayerOnePlanMarker(getProvider(id)) : undefined;
       deleteProvider(id);
-      // The plan check's marker outlives the connection, so the removal holds: no start checks again, and no check
-      // adds a removed plan back by itself (`player-one-plans.ts`).
-      for (const profileId of planProfiles) {
-        recordRemovedPlayerOnePlan(profileId);
+      if (isPlanProvider) {
+        keepPlayerOnePlanMarker(planMarker, planProfiles);
       }
       forgetProviderDiscovery(id);
       forgetRouterPanelSessions(id);
