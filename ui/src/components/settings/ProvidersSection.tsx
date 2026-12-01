@@ -964,7 +964,13 @@ export function ProvidersSection({
   } | null>(null);
   // Removing a router connection's own account takes the accounts derived from it: asked here, and "Remove all"
   // sends the same removal with their count.
-  const [derivedAsk, setDerivedAsk] = useState<{ profileId: string; name: string; ask: RouterDerivedRemoveAsk } | null>(null);
+  // A references answer already given in this removal is carried on, so it isn't asked twice (S6, review P3-2).
+  const [derivedAsk, setDerivedAsk] = useState<{
+    profileId: string;
+    name: string;
+    ask: RouterDerivedRemoveAsk;
+    acknowledgeReferences?: string;
+  } | null>(null);
 
   const removeAccount = useCallback((profileId: string, opts: { acknowledgeReferences?: string; removeDerivedCount?: number } = {}) => {
     void (async () => {
@@ -1022,7 +1028,12 @@ export function ProvidersSection({
           if (askAbout(res)) return;
           const derived = routerDerivedRemoveAskOf(res);
           if (derived) {
-            setDerivedAsk({ profileId, name: provider ? accountName(provider) : profileId, ask: derived });
+            setDerivedAsk({
+              profileId,
+              name: provider ? accountName(provider) : profileId,
+              ask: derived,
+              ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+            });
             return;
           }
           if (res.ok) {
@@ -2439,7 +2450,12 @@ export function ProvidersSection({
         onConfirm={(ask) => {
           const target = derivedAsk;
           setDerivedAsk(null);
-          if (target) removeAccount(target.profileId, { removeDerivedCount: ask.derivedCount });
+          if (target) {
+            removeAccount(target.profileId, {
+              removeDerivedCount: ask.derivedCount,
+              ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
+            });
+          }
         }}
       />
 
