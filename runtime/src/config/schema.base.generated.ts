@@ -181,6 +181,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
           promptCapture: {
             type: "boolean",
           },
+          reportOwner: {
+            type: "string",
+          },
         },
         additionalProperties: false,
       },
@@ -11086,6 +11089,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Stuck Session Warning Threshold (ms)",
       help: "Milliseconds a running turn may go without progress (any provider, tool or lifecycle event) before it counts as stuck: the gateway logs a stuck-session warning and the chat shows a notice pointing at Stop. Default 300000 (5 minutes). Runs whether or not diagnostics are enabled, and never stops the turn.",
       tags: ["observability", "storage"],
+    },
+    "diagnostics.reportOwner": {
+      label: "Diagnostics Report Owner",
+      help: "Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. When unset, reports with no subscriber write only a pointer line to the gateway log; when set, one visible waiting journal entry is written as this owner with the file name, size and block count only (never frames or paths).",
+      tags: ["access", "observability"],
     },
     "diagnostics.otel.enabled": {
       label: "OpenTelemetry Enabled",
