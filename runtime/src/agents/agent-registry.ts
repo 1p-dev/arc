@@ -40,7 +40,7 @@ import { resolvePlayerOneAgentDir, resolvePlayerOneAgentsDir } from "../canon/pa
 // runtime cycle that agent-files' invalidation call would otherwise create.
 import type { AgentEntry } from "../config/agent-files.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
+import { type AgentCard, readAgentCardName, readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { writeFileAtomic } from "../infra/atomic-write.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { firstSentenceWithin } from "../shared/text/first-sentence.js";
@@ -295,11 +295,16 @@ const RESERVED_AGENT_ROLES: Record<string, string> = {
   engram: "engram",
 };
 
-function buildRecord(cfg: PlayerOneConfig, agentId: string, env: NodeJS.ProcessEnv): AgentRegistryRecord {
-  const entry = entryForRegisteredId(cfg, agentId);
+function buildRecord(
+  cfg: PlayerOneConfig,
+  agentId: string,
+  env: NodeJS.ProcessEnv,
+  preloaded?: { entry?: AgentEntry; cards?: ReadonlyMap<string, AgentCard> },
+): AgentRegistryRecord {
+  const entry = preloaded?.entry ?? entryForRegisteredId(cfg, agentId);
   const profile = readAgentProfile(agentId, env);
-  // Its name and emoji are its contact card's, read once.
-  const card = readAgentCardName(agentId);
+  // Its name and emoji are its contact card's, read once (or from the bulk map).
+  const card = preloaded?.cards ? preloaded.cards.get(agentId) : readAgentCardName(agentId);
   return {
     agentId,
     entry,
@@ -334,9 +339,28 @@ export function loadAgentRegistry(
   opts: { env?: NodeJS.ProcessEnv } = {},
 ): Map<string, AgentRegistryRecord> {
   const env = opts.env ?? process.env;
+  // Index config entries once (first-wins, matching entryForRegisteredId) and
+  // read all agent contact cards in one SQLite query instead of one per agent.
+  const entriesById = new Map<string, AgentEntry>();
+  for (const entry of listAgentEntries(cfg)) {
+    if (!entry?.id) {
+      continue;
+    }
+    const id = normalizeAgentId(entry.id);
+    if (!entriesById.has(id)) {
+      entriesById.set(id, entry);
+    }
+  }
+  const cards = readAgentCardNames();
   const registry = new Map<string, AgentRegistryRecord>();
   for (const agentId of listAgentIds(cfg)) {
-    registry.set(agentId, buildRecord(cfg, agentId, env));
+    registry.set(
+      agentId,
+      buildRecord(cfg, agentId, env, {
+        entry: entriesById.get(agentId) ?? ({ id: agentId } as AgentEntry),
+        cards,
+      }),
+    );
   }
   return registry;
 }

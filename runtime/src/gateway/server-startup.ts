@@ -18,10 +18,11 @@ import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
 import { initModelRouter, resolveRoute } from "../agents/routing/router.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
-import { cleanStaleLockFiles } from "../agents/session-write-lock.js";
+import { cleanStaleLockFilesAcrossDirs } from "../agents/session-write-lock.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
+import { dbGetMeta, dbSetMeta, sessionsDbReady } from "../config/sessions/sessions-db.js";
 import { startGmailWatcherWithLogs } from "../hooks/gmail-watcher-lifecycle.js";
 import { clearInternalHooks, createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { loadInternalHooks } from "../hooks/loader.js";
@@ -113,14 +114,34 @@ export async function startGatewaySidecars(params: {
   try {
     const stateDir = resolveStateDir(process.env);
     const sessionDirs = await resolveAgentSessionDirs(stateDir);
-    for (const sessionsDir of sessionDirs) {
-      await cleanStaleLockFiles({
-        sessionsDir,
-        staleMs: SESSION_LOCK_STALE_MS,
-        removeStale: true,
-        log: { warn: (message) => params.log.warn(message) },
-      });
-    }
+    const cleanMetaKey = `session_write_lock_clean:v1:${stateDir}`;
+    await cleanStaleLockFilesAcrossDirs({
+      sessionsDirs: sessionDirs,
+      staleMs: SESSION_LOCK_STALE_MS,
+      readCleanMap: () => {
+        if (!sessionsDbReady()) {
+          return {};
+        }
+        const raw = dbGetMeta(cleanMetaKey);
+        if (!raw) {
+          return {};
+        }
+        try {
+          const parsed = JSON.parse(raw) as unknown;
+          return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+            ? (parsed as Record<string, string>)
+            : {};
+        } catch {
+          return {};
+        }
+      },
+      writeCleanMap: (map) => {
+        if (sessionsDbReady()) {
+          dbSetMeta(cleanMetaKey, JSON.stringify(map));
+        }
+      },
+      log: { warn: (message) => params.log.warn(message) },
+    });
   } catch (err) {
     params.log.warn(`session lock cleanup failed on startup: ${String(err)}`);
   }

@@ -56,6 +56,7 @@ import {
   type SessionIndexRow,
 } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import { createRecentChatsWatch } from "./dashboardRecentChats";
 import { useCronJobs } from "@/hooks/useCronJobs";
 import { useFlows } from "@/hooks/useFlows";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
@@ -715,12 +716,25 @@ export function ProjectDashboard({ project }: { project: Project }) {
       }),
     [gateway, refreshLinks],
   );
+  // Read the recent chats again only for an event that can change them, and
+  // at most once per window (dashboardRecentChats.ts): it used to re-read on
+  // every message in every chat on the install.
+  const refreshRecentChatsRef = useRef(refreshRecentChats);
+  refreshRecentChatsRef.current = refreshRecentChats;
+  const recentChatsWatch = useMemo(
+    () => createRecentChatsWatch(() => void refreshRecentChatsRef.current(), {
+      passthroughAgentId: PASSTHROUGH_AGENT_ID,
+    }),
+    [],
+  );
+  useEffect(() => () => recentChatsWatch.cancel(), [recentChatsWatch]);
+  useEffect(() => {
+    recentChatsWatch.listed(recentChats.map((chat) => chat.sessionKey));
+  }, [recentChats, recentChatsWatch]);
   useOrchestrationEvents(
     useCallback(
-      (event) => {
-        if (event.type === "session_index.updated") void refreshRecentChats();
-      },
-      [refreshRecentChats],
+      (event) => recentChatsWatch.offer(event),
+      [recentChatsWatch],
     ),
   );
 

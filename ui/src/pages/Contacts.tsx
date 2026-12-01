@@ -1258,7 +1258,13 @@ function ContactEditor({
           }),
         });
       } else if (ch._state === "dirty" || priorityChanged) {
-        const verifiedChanged = original ? original.verified !== ch.verified : false;
+        const legacyOperatorPromotion =
+          operatorCard &&
+          Boolean(original?.verified) &&
+          original?.verifiedBy == null &&
+          ch.verified &&
+          ch.verifiedBy === "operator";
+        const verifiedChanged = original ? original.verified !== ch.verified || legacyOperatorPromotion : false;
         tasks.push({
           label: `update channel ${ch.channel}`,
           run: () => gwCall(gw, "contacts.channels.update", {
@@ -1267,7 +1273,7 @@ function ContactEditor({
             account: (ch.account ?? "").trim() || null,
             priority: desiredPriority,
             urgencies: ch.urgencies ?? [],
-            // Only a change: the runtime records who verified, and when, as the operator.
+            // Only a change or explicit operator promotion: the runtime checks the caller is the operator.
             ...(verifiedChanged ? { verified: ch.verified } : {}),
           }),
         });
@@ -1513,6 +1519,7 @@ function ContactEditor({
                             index={index}
                             gw={gw}
                             metadata={contact.metadata}
+                            operatorCard={operatorCard}
                             dragHandleProps={dragProvided.dragHandleProps}
                             onChange={(patch) => markChannelDirty(ch.id, patch)}
                             onRemove={() => removeChannel(ch.id)}
@@ -1605,6 +1612,7 @@ function ChannelEditor({
   index,
   gw,
   metadata,
+  operatorCard,
   dragHandleProps,
   onChange,
   onRemove,
@@ -1614,11 +1622,13 @@ function ChannelEditor({
   gw: GwClient;
   /** The contact's metadata, for the connection a remote channel belongs to. */
   metadata: Record<string, unknown> | null;
+  operatorCard: boolean;
   dragHandleProps: DraggableProvidedDragHandleProps | null | undefined;
   onChange: (patch: Partial<DraftChannel>) => void;
   onRemove: () => void;
 }) {
   const isNew = draft._state === "new";
+  const needsOperatorPromotion = operatorCard && !isNew && draft.verified && draft.verifiedBy == null;
   const Icon = CHANNEL_ICON[draft.channel] ?? Globe;
   // A connection's channel: its address is an internal key, never shown or edited.
   const remote = isNew ? undefined : remoteChannelLabel(draft, metadata);
@@ -1693,9 +1703,16 @@ function ChannelEditor({
           variant="outline"
           size="sm"
           className="h-7 px-2 text-xs"
-          onClick={() => onChange({ verified: !draft.verified })}
+          onClick={() =>
+            needsOperatorPromotion
+              ? onChange({ verified: true, verifiedBy: "operator" })
+              : onChange({
+                  verified: !draft.verified,
+                  ...(operatorCard ? { verifiedBy: !draft.verified ? "operator" : null } : {}),
+                })
+          }
         >
-          {draft.verified ? "Unverify" : "Verify"}
+          {draft.verified && !needsOperatorPromotion ? "Unverify" : "Verify"}
         </Button>
         {isNew && (
           <Badge variant="outline" className="text-[10px] border-primary/30 text-primary bg-primary/5">

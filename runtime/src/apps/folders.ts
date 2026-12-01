@@ -174,6 +174,14 @@ export async function checkAppFolder(root: AppsRoot, name: string): Promise<AppD
       };
 }
 
+/** Checks a single app name against an already-resolved root without listing the whole apps folder. */
+export async function resolveAppDirFromRoot(root: AppsRoot, name: string): Promise<AppDirResult> {
+  if (!isAppName(name)) {
+    return { ok: false, code: "invalid_name", message: "An app name is a lowercase slug: a-z, 0-9 and dashes." };
+  }
+  return checkAppFolder(root, name);
+}
+
 /** The checked real directory of an app, or why not. Part 2 serves an app from this folder and nothing else. */
 export async function resolveAppDir(ref: AppRef, roots: AppRoots = DEFAULT_APP_ROOTS): Promise<AppDirResult> {
   if (!isAppName(ref.name)) {
@@ -182,14 +190,6 @@ export async function resolveAppDir(ref: AppRef, roots: AppRoots = DEFAULT_APP_R
   const rooted = await resolveAppsRoot(ref, roots);
   if (!rooted.ok) {
     return rooted;
-  }
-  const listed = await listAppsRoot(rooted.root);
-  if (!listed.ok) {
-    return listed;
-  }
-  // The listed entry, never the name joined blindly: the pattern already rules out separators and dots.
-  if (!listed.entries.some((entry) => entry.name === ref.name)) {
-    return { ok: false, code: "not_found", message: `There is no app "${ref.name}".` };
   }
   return checkAppFolder(rooted.root, ref.name);
 }
