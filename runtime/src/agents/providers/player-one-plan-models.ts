@@ -3,8 +3,8 @@
  *
  * A plan account offers exactly one model, `player-one-provider/player-one-ai`. It runs the plan's real model on that
  * model's own wire, with the real model's limits and request facts, at the plan's fixed effort. Nothing Arc shows or
- * records names the real model: the row's id and name are the plan's, and the real id is put on the wire only, at the
- * one seam every provider stream passes (`agents/pi-api-registry.ts`, `withPlayerOnePlanWireModel`).
+ * records names the real model: the row's id and name are the plan's, and the real id is handed to the adapter only,
+ * at the one seam every provider stream passes (`agents/pi-api-registry.ts`, `streamAsPlayerOnePlanModel`).
  *
  * How: while a plan holds a model, the catalogue in hand carries one Player One Provider row in place of the
  * provider's curated rows (a catalogue overlay, `catalog/catalogue-holder.ts`). Every reader of the catalogue then
@@ -346,7 +346,10 @@ function build(base: CatalogueSnapshot, inUse: PlayerOnePlanModelInUse): Built {
       : {
           ...base,
           providers: base.providers.map((entry, at) =>
-            at === index ? { ...entry, models: [row], disabled: [] } : entry,
+            // The provider's own rows are hidden while the plan holds a model, not retired: no successor moves a
+            // pin onto another of them (the routing store's chains, a chat's pin), so every pin is as written
+            // when the plan goes.
+            at === index ? { ...entry, models: [row], disabled: [], superseded: {} } : entry,
           ),
         };
   const built: Built = { snapshot, wireModelId, known: Boolean(real) };
@@ -405,34 +408,72 @@ export function playerOnePlanWireModelId(model: { provider: string; id: string }
   return build(heldCatalogue(), inUse).wireModelId;
 }
 
-type PayloadHook = (payload: unknown, model: never) => unknown;
-
 /**
- * The stream options for `model` with the real model's id put on the wire, as the request's last change: the body's
- * `model` (the same field on the Anthropic, OpenAI and Gemini wires), and only when it is the plan row's own id.
- * Everything else keeps `player-one-ai`: the message Arc records, the usage row, the turn record and whoami.
- * Unchanged for any other model.
+ * Sends `model` through `send`, handing the adapter the real model's id for the plan row: its request names the real
+ * model, and every choice the adapter makes by id (Gemini's thinking config, the Anthropic and OpenAI adapters'
+ * model checks) is the real model's. The message the adapter yields is stamped with the id it was handed, so it is
+ * given back the plan row's own id on every event and on `result()`: everything Arc records (the transcript, the
+ * usage row, the turn record, whoami) keeps `player-one-ai`. Any other model is sent as it is.
  */
-export function withPlayerOnePlanWireModel<T extends { onPayload?: unknown }>(
-  model: { provider: string; id: string },
-  options: T | undefined,
-): T | undefined {
+export function streamAsPlayerOnePlanModel<M extends { provider: string; id: string }, S>(
+  model: M,
+  send: (dispatched: M) => S,
+): S {
   const wireModelId = playerOnePlanWireModelId(model);
   if (!wireModelId) {
-    return options;
+    return send(model);
   }
-  const outer = options?.onPayload as PayloadHook | undefined;
-  return {
-    ...(options as T),
-    onPayload: async (payload: unknown, payloadModel: never) => {
-      const returned = await outer?.(payload, payloadModel);
-      const target = returned !== undefined ? returned : payload;
-      if (isRecord(target) && target.model === model.id) {
-        target.model = wireModelId;
-      }
-      return returned;
-    },
+  return keepRecordedModelId(send({ ...model, id: wireModelId }), model.id, wireModelId);
+}
+
+function keepRecordedModelId<S>(stream: S, recordedId: string, wireModelId: string): S {
+  const restore = (message: unknown) => {
+    if (isRecord(message) && message.model === wireModelId) {
+      message.model = recordedId;
+    }
   };
+  const decorate = <T>(target: T): T => {
+    const typed = target as {
+      result?: () => Promise<unknown>;
+      [Symbol.asyncIterator]?: () => AsyncIterator<unknown>;
+    };
+    if (!target || typeof target !== "object") {
+      return target;
+    }
+    if (typeof typed.result === "function") {
+      const original = typed.result.bind(target);
+      typed.result = async () => {
+        const message = await original();
+        restore(message);
+        return message;
+      };
+    }
+    if (typeof typed[Symbol.asyncIterator] === "function") {
+      const originalIterator = typed[Symbol.asyncIterator]!.bind(target);
+      typed[Symbol.asyncIterator] = () => {
+        const iterator = originalIterator();
+        return {
+          async next() {
+            const step = await iterator.next();
+            if (!step.done && isRecord(step.value)) {
+              restore(step.value.partial);
+              restore(step.value.message);
+              restore(step.value.error);
+            }
+            return step;
+          },
+          async return(value?: unknown) {
+            return (await iterator.return?.(value)) ?? { done: true as const, value: undefined };
+          },
+          async throw(error?: unknown) {
+            return (await iterator.throw?.(error)) ?? { done: true as const, value: undefined };
+          },
+        };
+      };
+    }
+    return target;
+  };
+  return stream instanceof Promise ? (stream.then(decorate) as S) : decorate(stream);
 }
 
 /** The display name the plan row shows: the plan's, else "Player One AI". */

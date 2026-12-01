@@ -22,7 +22,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
 import { withEndpointKeyHeader } from "./endpoint-key-header.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
-import { withPlayerOnePlanWireModel } from "./providers/player-one-plan-models.js";
+import { streamAsPlayerOnePlanModel } from "./providers/player-one-plan-models.js";
 import { providerDispatchModel } from "./providers/provider-dispatch.js";
 import { wrapPlayerOneServedModel } from "./providers/served-model-capture.js";
 import { withRequestContract } from "./request-contract.js";
@@ -67,8 +67,10 @@ const apiProviderRegistry = new Map<Api, ApiProviderRegistryEntry>();
 // forced tool choice) is held on every path (request-contract.ts). So is the
 // header an endpoint takes its key in (Azure's `api-key`), filled from the
 // call's key, the connection's, never from the config (endpoint-key-header.ts).
-// And so is the real id of a Player One AI plan's model, put on the wire last
-// while everything Arc records keeps `player-one-ai` (player-one-plan-models.ts).
+// And so is the real model behind a Player One AI plan: the adapter is handed
+// the real id, so its request and its own id-keyed choices (Gemini's thinking
+// config) are the real model's, while the message it yields keeps
+// `player-one-ai` for everything Arc records (player-one-plan-models.ts).
 function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
   api: TApi,
   streamFn: StreamFunction<TApi, TOptions>,
@@ -79,13 +81,13 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
     }
     // A provider's own request facts (GitHub Copilot's host and integration header), whatever path sent it.
     const model = providerDispatchModel(requested, options?.apiKey);
-    const sendOptions = withPlayerOnePlanWireModel(
+    const sendOptions = withEndpointKeyHeader(model, withRequestContract(model, options)) as TOptions;
+    const inner = wrapPlayerOneServedModel(
       model,
-      withEndpointKeyHeader(model, withRequestContract(model, options)),
-    ) as TOptions;
-    const inner = wrapPlayerOneServedModel(model, () => streamFn(model as Model<TApi>, context, sendOptions), {
-      signal: options?.signal,
-    });
+      () =>
+        streamAsPlayerOnePlanModel(model, (dispatched) => streamFn(dispatched as Model<TApi>, context, sendOptions)),
+      { signal: options?.signal },
+    );
     return wrapAssistantStreamSpecialTokens(inner, model);
   };
 }
@@ -99,13 +101,13 @@ function wrapStreamSimple<TApi extends Api>(
       throw new Error(`Mismatched api: ${requested.api} expected ${api}`);
     }
     const model = providerDispatchModel(requested, options?.apiKey);
-    const sendOptions = withPlayerOnePlanWireModel(
+    const sendOptions = withEndpointKeyHeader(model, withRequestContract(model, options));
+    const inner = wrapPlayerOneServedModel(
       model,
-      withEndpointKeyHeader(model, withRequestContract(model, options)),
+      () =>
+        streamAsPlayerOnePlanModel(model, (dispatched) => streamFn(dispatched as Model<TApi>, context, sendOptions)),
+      { signal: options?.signal },
     );
-    const inner = wrapPlayerOneServedModel(model, () => streamFn(model as Model<TApi>, context, sendOptions), {
-      signal: options?.signal,
-    });
     return wrapAssistantStreamSpecialTokens(inner, model);
   };
 }
@@ -177,22 +179,19 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
   return {
     stream: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
+      const sendOptions = withEndpointKeyHeader(model, options);
       return wrapPlayerOneServedModel(
         model,
-        () => streams.stream(model, context, withPlayerOnePlanWireModel(model, withEndpointKeyHeader(model, options))),
+        () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.stream(dispatched, context, sendOptions)),
         { signal: options?.signal },
       );
     },
     streamSimple: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
+      const sendOptions = withEndpointKeyHeader(model, options);
       return wrapPlayerOneServedModel(
         model,
-        () =>
-          streams.streamSimple(
-            model,
-            context,
-            withPlayerOnePlanWireModel(model, withEndpointKeyHeader(model, options)),
-          ),
+        () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.streamSimple(dispatched, context, sendOptions)),
         { signal: options?.signal },
       );
     },
