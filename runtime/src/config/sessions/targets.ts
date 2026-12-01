@@ -199,9 +199,10 @@ function toDiscoveredSessionStoreTarget(sessionsDir: string, storePath: string):
  *
  * Discovery is a readdir of the agents folder plus an lstat and a realpath per
  * agent (about 750 filesystem calls at 216 agent folders), and the gateway asks
- * for it on every group walk, listing and point lookup. So the answer is kept
- * for one config object and environment, and reused while nothing it depends
- * on can have moved:
+ * for it on every group walk, listing and point lookup. So the answer is kept,
+ * keyed by what the config and environment resolve to (the configured stores
+ * and the agents folders, computed without touching the disk), and reused
+ * while nothing on disk it depends on can have moved:
  *
  *  - an agent folder added, removed or renamed changes its agents folder's
  *    stamp, which is checked with one stat per agents folder on every call;
@@ -220,25 +221,24 @@ export function resolveAllAgentSessionStoreTargetsSync(
 ): SessionStoreTarget[] {
   const env = params.env ?? process.env;
   const now = Date.now();
+  const { configuredTargets, agentsRoots } = resolveSessionStoreDiscoveryState(cfg, env);
+  const inputs = JSON.stringify([configuredTargets, agentsRoots]);
   const cached = targetsCache;
   if (
     cached &&
-    cached.cfg === cfg &&
-    cached.env === env &&
+    cached.inputs === inputs &&
     now - cached.builtAt < TARGETS_CACHE_MAX_AGE_MS &&
     cached.rootStamps.every((root) => root.stamp !== undefined && readAgentsRootStamp(root.path, now) === root.stamp)
   ) {
     return [...cached.targets];
   }
-  const { configuredTargets, agentsRoots } = resolveSessionStoreDiscoveryState(cfg, env);
   // Stamped before the walk, so a change made during it shows on the next call.
   const rootStamps = agentsRoots.map((root) => ({ path: root, stamp: readAgentsRootStamp(root, now) }));
   const targets = discoverAllAgentSessionStoreTargetsSync(configuredTargets, agentsRoots).map((target) =>
     Object.freeze(target),
   );
   targetsCache = {
-    cfg,
-    env,
+    inputs,
     builtAt: now,
     rootStamps,
     namespaces: new Set(targets.map((target) => sessionStoreNamespace(target.storePath))),
@@ -252,8 +252,8 @@ const TARGETS_CACHE_MAX_AGE_MS = 60_000;
 const STAMP_SETTLE_MS = 2_000;
 
 let targetsCache: {
-  cfg: PlayerOneConfig;
-  env: NodeJS.ProcessEnv;
+  /** The configured stores and agents folders the answer was discovered from. */
+  inputs: string;
   builtAt: number;
   rootStamps: Array<{ path: string; stamp: string | undefined }>;
   namespaces: ReadonlySet<string>;

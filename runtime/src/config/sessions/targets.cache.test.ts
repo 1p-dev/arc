@@ -159,4 +159,15 @@ describe("resolveAllAgentSessionStoreTargetsSync cache", () => {
     cfg = { ...cfg, session: { store: path.join(customAgents, "{agentId}", "sessions", "sessions.json") } };
     expect(agentIds()).toContain("omega");
   });
+
+  it("the same environment object pointed at another state folder is a new answer", async () => {
+    const otherState = path.join(root, "other-state");
+    await fs.mkdir(path.join(otherState, "agents", "zeta", "sessions"), { recursive: true });
+    await fs.utimes(path.join(otherState, "agents"), PAST, PAST);
+    await settle();
+    expect(agentIds()).toEqual(["alpha", "beta", "main"]);
+    // Changed in place, as tests and the CLI do with process.env.
+    env.PLAYER_ONE_STATE_DIR = otherState;
+    expect(agentIds()).toContain("zeta");
+  });
 });
