@@ -1,15 +1,17 @@
 /**
- * providers.connect and Player One AI (A-1201-11, plan section 6): a connect that adds an account hands it to the
- * own-account hook, a reconnect does not, and a removal that fails never fails the connect.
+ * providers.connect and the operator's switches, and Player One AI (A-1201-11, plan section 6): a connect that adds
+ * an account hands it to the own-account hook, a reconnect does not, and a removal that fails never fails the connect;
+ * switching an own account or its provider back on hands it over too.
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 
 const state = vi.hoisted(() => ({
   profiles: {} as Record<string, unknown>,
+  operatorDisabled: undefined as Record<string, { setAt: number }> | undefined,
   upsert: vi.fn(async (_params: unknown) => ({ profiles: {} })),
   remove: vi.fn(async (_profileId: string): Promise<unknown> => ({ status: "no-plans" })),
 }));
@@ -20,7 +22,14 @@ vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
 }));
 vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
-  loadAuthProfileStore: () => ({ version: 1, profiles: state.profiles }),
+  loadAuthProfileStore: () => ({ version: 1, profiles: state.profiles, operatorDisabled: state.operatorDisabled }),
+}));
+vi.mock("../../agents/auth-profiles/operator-disable.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/operator-disable.js")>()),
+  clearOperatorDisable: vi.fn(async ({ profileId }: { profileId: string }) => {
+    delete state.operatorDisabled?.[profileId];
+    return true;
+  }),
 }));
 vi.mock("../../agents/providers/player-one-plans-own-account.js", () => ({
   removePlayerOnePlansForOwnAccount: state.remove,
@@ -61,6 +70,7 @@ describe("providers.connect removes Player One AI for a new own account", () => 
     setProvidersDbPathForTests(path.join(root, "providers.db"));
     state.profiles = { "player-one-provider:plan-trial": { type: "api_key", provider: "player-one-provider" } };
     state.upsert.mockClear();
+    state.operatorDisabled = undefined;
     state.remove.mockReset().mockResolvedValue({ status: "no-plans" });
   });
   afterEach(() => {
@@ -89,5 +99,49 @@ describe("providers.connect removes Player One AI for a new own account", () => 
     expect(payload).toMatchObject({ ok: true, profileId: "openai:default" });
     await settle();
     expect(state.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands an own account to the hook when the operator switches it back on", async () => {
+    state.profiles["openai:default"] = { type: "api_key", provider: "openai" };
+    state.operatorDisabled = { "openai:default": { setAt: 1 } };
+    const respond = vi.fn();
+    await providersHandlers["providers.clearAccountDisabled"]({
+      params: { profileId: "openai:default" },
+      respond: respond as never,
+      context: {} as never,
+      client: null,
+      req: { type: "req", id: "1", method: "providers.clearAccountDisabled" },
+      isWebchatConnect: () => false,
+    });
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    await settle();
+    expect(state.remove).toHaveBeenCalledExactlyOnceWith("openai:default");
+  });
+
+  it("hands a switched-off provider's own accounts to the hook when the operator switches it back on", async () => {
+    state.profiles["openai:default"] = { type: "api_key", provider: "openai" };
+    upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false }, "connect");
+    const setEnabled = async (enabled: boolean) => {
+      const respond = vi.fn();
+      await providersHandlers["providers.setEnabled"]({
+        params: { id: "openai", enabled },
+        respond: respond as never,
+        context: {} as never,
+        client: null,
+        req: { type: "req", id: "1", method: "providers.setEnabled" },
+        isWebchatConnect: () => false,
+      });
+      return respond.mock.calls[0]?.[0];
+    };
+    expect(await setEnabled(true)).toBe(true);
+    await settle();
+    expect(state.remove).toHaveBeenCalledExactlyOnceWith("openai:default");
+
+    // Already on: switching it on again is not a new start; switching it off never is.
+    state.remove.mockClear();
+    expect(await setEnabled(true)).toBe(true);
+    expect(await setEnabled(false)).toBe(true);
+    await settle();
+    expect(state.remove).not.toHaveBeenCalled();
   });
 });

@@ -49,6 +49,7 @@ describe("own account connected: Player One AI removed", () => {
   let notify: ReturnType<typeof vi.fn<(event: PlayerOnePlanEvent) => Promise<void>>>;
   let source: PlayerOnePlanSource | undefined;
   let deps: Partial<PlayerOnePlanDeps>;
+  let switchedOff: Set<string>;
 
   beforeEach(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-plans-own-"));
@@ -64,6 +65,7 @@ describe("own account connected: Player One AI removed", () => {
     await service.initialize();
     authStore = { version: 1, profiles: {} } as AuthProfileStore;
     rows = new Map();
+    switchedOff = new Set();
     answer = async () => ({
       status: "ok",
       plans: [
@@ -95,6 +97,7 @@ describe("own account connected: Player One AI removed", () => {
       now: () => NOW,
       timeoutMs: 200,
       notifyTimeoutMs: 200,
+      switchedOffProviders: () => switchedOff,
     };
   });
 
@@ -226,17 +229,43 @@ describe("own account connected: Player One AI removed", () => {
       "player-one-voice:default": keyAccount("player-one-voice"),
     };
     const s = { version: 1, profiles } as AuthProfileStore;
+    const on = { switchedOffProviders: new Set<string>(), now: NOW };
     expect(isOwnChatAccount(s, "openai:default")).toBe(true);
     expect(isOwnChatAccount(s, "player-one-provider:default")).toBe(true);
     expect(isOwnChatAccount(s, "player-one-provider:plan-trial")).toBe(false);
     expect(isOwnChatAccount(s, "player-one-voice:default")).toBe(false);
     expect(isOwnChatAccount(s, "missing:default")).toBe(false);
-    expect(isRoutableOwnChatAccount(s, "openai:default")).toBe(true);
-    expect(hasRoutableOwnChatAccount(s)).toBe(true);
+    expect(isRoutableOwnChatAccount(s, "openai:default", on)).toBe(true);
+    expect(hasRoutableOwnChatAccount(s, on)).toBe(true);
     s.accountPlace = { "openai:default": "not_routable", "player-one-provider:default": "not_routable" };
     expect(isOwnChatAccount(s, "openai:default")).toBe(true);
-    expect(isRoutableOwnChatAccount(s, "openai:default")).toBe(false);
-    expect(hasRoutableOwnChatAccount(s)).toBe(false);
+    expect(isRoutableOwnChatAccount(s, "openai:default", on)).toBe(false);
+    expect(hasRoutableOwnChatAccount(s, on)).toBe(false);
+  });
+
+  it("an own account the operator switched off, or whose provider they switched off, neither removes nor keeps out plans", async () => {
+    // Switched off by the operator: removes nothing, and a check still adds the plans.
+    authStore.profiles["openai:default"] = keyAccount("openai");
+    authStore.operatorDisabled = { "openai:default": { setAt: NOW - 1 } };
+    await withPlans();
+    expect(await removePlayerOnePlansForOwnAccount("openai:default", deps)).toEqual({
+      status: "not-routable-own-chat-account",
+    });
+    expect(planProfiles()).toHaveLength(2);
+
+    // A timed switch-off that has run out is spent: the account is the operator's AI again.
+    authStore.operatorDisabled = { "openai:default": { setAt: NOW - 10, until: NOW - 1 } };
+    expect(await removePlayerOnePlansForOwnAccount("openai:default", deps)).toMatchObject({ status: "removed" });
+
+    // Its provider switched off: the same as the account.
+    authStore = { version: 1, profiles: { "openai:default": keyAccount("openai") } } as AuthProfileStore;
+    rows = new Map();
+    switchedOff = new Set(["openai"]);
+    await withPlans();
+    expect(await removePlayerOnePlansForOwnAccount("openai:default", deps)).toEqual({
+      status: "not-routable-own-chat-account",
+    });
+    expect(planProfiles()).toHaveLength(2);
   });
 
   it("removes nothing for a pay-per-use key whose chat use is held, and removes the plans once it is switched on", async () => {

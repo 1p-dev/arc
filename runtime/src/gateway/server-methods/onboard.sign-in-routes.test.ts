@@ -100,6 +100,7 @@ vi.mock("../../agents/auth-profiles/cli-projection.js", () => ({
 const ownAccountHook = vi.hoisted(() => ({
   afterChatUseMayHaveStarted: vi.fn(),
   isRoutableOwnChatAccountNow: vi.fn(() => false),
+  ownChatAccountsOfProvider: vi.fn(() => []),
 }));
 vi.mock("../player-one-plans-own-account.js", () => ownAccountHook);
 

@@ -32,6 +32,10 @@ vi.mock("../../agents/providers/player-one-plans-own-account.js", () => ({
   removePlayerOnePlansForOwnAccount: state.remove,
 }));
 vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn() }));
+vi.mock("../../agents/providers/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/providers/store.js")>()),
+  readProviders: () => [],
+}));
 vi.mock("../../agents/routing/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/routing/store.js")>()),
   readTurnedOffModelsOfProvider: () => [],

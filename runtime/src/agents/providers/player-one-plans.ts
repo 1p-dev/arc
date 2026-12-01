@@ -58,7 +58,7 @@ import {
   PLAYER_ONE_PLAN_NOTIFY_TIMEOUT_MS,
   sendPendingPlanEvents,
 } from "./player-one-plan-events.js";
-import { hasRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
+import { hasRoutableOwnChatAccount, readSwitchedOffProviderIds } from "./player-one-plans-own-chat.js";
 import { getProvider, type ProviderRecord, upsertProvider } from "./store.js";
 
 const log = createSubsystemLogger("agents/player-one-plans");
@@ -153,6 +153,8 @@ export type PlayerOnePlanDeps = {
   now: () => number;
   timeoutMs: number;
   notifyTimeoutMs: number;
+  /** The providers the operator switched off: their accounts are not the operator's AI for chat. */
+  switchedOffProviders: () => ReadonlySet<string>;
 };
 
 const defaultDeps: PlayerOnePlanDeps = {
@@ -167,6 +169,7 @@ const defaultDeps: PlayerOnePlanDeps = {
   now: Date.now,
   timeoutMs: PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS,
   notifyTimeoutMs: PLAYER_ONE_PLAN_NOTIFY_TIMEOUT_MS,
+  switchedOffProviders: readSwitchedOffProviderIds,
 };
 
 /** The plan code's effects, with a test's overrides. */
@@ -594,7 +597,7 @@ async function checkOnce(
 
   if (answer.status === "ok") {
     // The operator's own AI for chat keeps new plan accounts out; "Use this plan" names the one it lets in.
-    const ownChat = hasRoutableOwnChatAccount(store);
+    const ownChat = hasRoutableOwnChatAccount(store, { switchedOffProviders: d.switchedOffProviders(), now: d.now() });
     const service = await d.getVaultService();
     summaries = answer.plans.flatMap((plan) => summaryOf(plan as unknown as Record<string, unknown>));
     const listed = new Set(answer.plans.map((plan) => plan.id));

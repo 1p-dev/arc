@@ -13,15 +13,54 @@
  *
  * Routable for chat is the account's place for chat (`profileRoutabilityOfKind`, canon `account-routability.ts`): Arc
  * uses it by itself. A pay-per-use key whose chat use is held until the last step of adding is not, so it removes
- * nothing until that use is switched on.
+ * nothing until that use is switched on. Nor is an account the operator switched off, or one whose provider they
+ * switched off (canon `availability.ts`, its operator and provider arms): it cannot serve chat, so it neither removes
+ * the plans nor keeps a check from adding them, and an install whose only own account is off keeps an AI.
  *
  * A leaf: it reads the store already in hand and imports nothing of the plan check.
  */
+import {
+  isProviderSwitchedOff,
+  resolveAccountAvailability,
+  resolveOperatorDisabledProviderIds,
+} from "../../canon/availability.js";
 import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { profileRoutabilityOfKind, servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { isRouterDerivedProfile } from "./router-management-view.js";
+import { readProviders } from "./store.js";
+
+/** What the operator switched off outside the auth store, and when it is asked. */
+export type OwnChatContext = {
+  /** Providers the operator switched off (`readSwitchedOffProviderIds`). */
+  switchedOffProviders: ReadonlySet<string>;
+  now: number;
+};
+
+/** The providers the operator switched off, from providers.db; none when it cannot be read. */
+export function readSwitchedOffProviderIds(): ReadonlySet<string> {
+  try {
+    return resolveOperatorDisabledProviderIds(readProviders(), normalizeProviderId);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Whether the operator switched this account or its provider off (canon availability's operator and provider arms). */
+function isSwitchedOff(store: AuthProfileStore, profileId: string, provider: string, context: OwnChatContext): boolean {
+  if (isProviderSwitchedOff(provider, context.switchedOffProviders, normalizeProviderId)) {
+    return true;
+  }
+  const verdict = resolveAccountAvailability({
+    provider,
+    profileId,
+    operatorDisable: store.operatorDisabled?.[profileId],
+    now: context.now,
+  });
+  return verdict.state === "disabled" && verdict.source === "operator";
+}
 
 /** Whether `profileId` is an account of the operator's own that can serve chat. */
 export function isOwnChatAccount(store: AuthProfileStore, profileId: string): boolean {
@@ -35,15 +74,18 @@ export function isOwnChatAccount(store: AuthProfileStore, profileId: string): bo
   return servedKindsOfStoredProfile(store, profileId).includes("chat");
 }
 
-/** Whether `profileId` is an own chat account that Arc uses for chat by itself. */
-export function isRoutableOwnChatAccount(store: AuthProfileStore, profileId: string): boolean {
-  return (
-    isOwnChatAccount(store, profileId) &&
-    profileRoutabilityOfKind({ store, profileId, kind: "chat" })?.routable === true
-  );
+/** Whether `profileId` is an own chat account, switched on, that Arc uses for chat by itself. */
+export function isRoutableOwnChatAccount(store: AuthProfileStore, profileId: string, context: OwnChatContext): boolean {
+  if (!isOwnChatAccount(store, profileId)) {
+    return false;
+  }
+  if (isSwitchedOff(store, profileId, store.profiles[profileId].provider, context)) {
+    return false;
+  }
+  return profileRoutabilityOfKind({ store, profileId, kind: "chat" })?.routable === true;
 }
 
-/** Whether any account in the store is an own chat account routable for chat. */
-export function hasRoutableOwnChatAccount(store: AuthProfileStore): boolean {
-  return Object.keys(store.profiles).some((profileId) => isRoutableOwnChatAccount(store, profileId));
+/** Whether any account in the store is an own chat account, switched on, routable for chat. */
+export function hasRoutableOwnChatAccount(store: AuthProfileStore, context: OwnChatContext): boolean {
+  return Object.keys(store.profiles).some((profileId) => isRoutableOwnChatAccount(store, profileId, context));
 }

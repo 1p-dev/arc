@@ -97,6 +97,7 @@ describe("Player One AI plan check", () => {
       emitCatalogChanged: vi.fn(),
       now: () => 1_765_000_000_000,
       timeoutMs: 200,
+      switchedOffProviders: () => new Set(),
     };
   });
 

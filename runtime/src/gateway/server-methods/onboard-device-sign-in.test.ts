@@ -39,6 +39,7 @@ vi.mock("../system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.app
 vi.mock("../player-one-plans-own-account.js", () => ({
   afterChatUseMayHaveStarted: vi.fn(),
   isRoutableOwnChatAccountNow: vi.fn(() => false),
+  ownChatAccountsOfProvider: vi.fn(() => []),
 }));
 
 const { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn, PROVIDER_SIGN_IN_ENTRY_TYPE } =

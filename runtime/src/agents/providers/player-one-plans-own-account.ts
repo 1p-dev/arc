@@ -59,7 +59,7 @@ export async function removePlayerOnePlansForOwnAccount(
     if (heldPlanIds.length === 0) {
       return { status: "no-plans" };
     }
-    if (!isRoutableOwnChatAccount(store, profileId)) {
+    if (!isRoutableOwnChatAccount(store, profileId, { switchedOffProviders: d.switchedOffProviders(), now: d.now() })) {
       return { status: "not-routable-own-chat-account" };
     }
     await removePlanAccounts(await d.getVaultService(), heldPlanIds, d);

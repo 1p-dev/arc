@@ -93,7 +93,11 @@ import {
   withValidatedProviderVaultCredential,
 } from "../../vault/provider-credentials.js";
 import type { VaultRef } from "../../vault/types.js";
-import { afterChatUseMayHaveStarted, isRoutableOwnChatAccountNow } from "../player-one-plans-own-account.js";
+import {
+  afterChatUseMayHaveStarted,
+  isRoutableOwnChatAccountNow,
+  ownChatAccountsOfProvider,
+} from "../player-one-plans-own-account.js";
 import {
   ErrorCodes,
   errorShape,
@@ -968,12 +972,17 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      // Switching a provider back on can make its accounts the operator's AI for chat again: read them first.
+      const before = enabled ? ownChatAccountsOfProvider(id) : [];
       setProviderEnabled(id, enabled, "operator");
       pruneDiscoveredRowsToLiveRouters();
       if (!enabled || (existing && existing.enabled !== enabled)) {
         forgetRouterPanelSessions(id);
       }
       emitCatalogChanged("providers.setEnabled");
+      for (const account of before) {
+        afterChatUseMayHaveStarted(account);
+      }
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -1131,12 +1140,15 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const { profileId } = params as { profileId: string };
     try {
+      const wasRoutableForChat = isRoutableOwnChatAccountNow(profileId);
       const cleared = await clearOperatorDisable({
         profileId,
         agentDir: resolvePlayerOneCodingAgentDir(),
       });
       invalidateProviderUsageSummaryCache({ profileId });
       emitCatalogChanged("providers.clearAccountDisabled");
+      // An own account switched back on while its chat place is routable removes Player One AI.
+      afterChatUseMayHaveStarted({ profileId, wasRoutableForChat });
       respond(true, { ok: true, profileId, cleared }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

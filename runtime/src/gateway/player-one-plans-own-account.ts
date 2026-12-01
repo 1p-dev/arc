@@ -1,9 +1,13 @@
+import { profileIdsOfProvider } from "../agents/auth-profiles/routability.js";
 import { loadAuthProfileStore } from "../agents/auth-profiles/store.js";
 import {
   type OwnAccountPlanRemoval,
   removePlayerOnePlansForOwnAccount,
 } from "../agents/providers/player-one-plans-own-account.js";
-import { isRoutableOwnChatAccount } from "../agents/providers/player-one-plans-own-chat.js";
+import {
+  isRoutableOwnChatAccount,
+  readSwitchedOffProviderIds,
+} from "../agents/providers/player-one-plans-own-chat.js";
 import { PLAYER_ONE_AI_DISPLAY_NAME, PLAYER_ONE_PLANS_REMOVED_TEXT } from "../canon/player-one-plans.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -33,7 +37,8 @@ const liveDeps: OwnAccountHookDeps = {
  *   which connects through it), the OAuth callback (`onboard.oauth.callback`) and the device-code sign-in
  *   (`onboard-device-sign-in.ts`);
  * - switching on: `providers.setAccountPlace`, the last step's `providers.confirmPlaces`, the `providers` tool's
- *   use_for once the operator allows it (`switchOnAccountUses`) and an agent's `providers.redeemPlaceGrant`.
+ *   use_for once the operator allows it (`switchOnAccountUses`) and an agent's `providers.redeemPlaceGrant`, and the
+ *   operator switching an account (`providers.clearAccountDisabled`) or a provider (`providers.setEnabled`) back on.
  *
  * Only a NEW or NEWLY routable account counts: the caller says whether it was an own chat account routable for chat
  * before its write (`wasRoutableForChat`, read with `isRoutableOwnChatAccountNow`), and one that was does nothing. So
@@ -60,9 +65,29 @@ export function afterChatUseMayHaveStarted(
  */
 export function isRoutableOwnChatAccountNow(profileId: string): boolean {
   try {
-    return isRoutableOwnChatAccount(loadAuthProfileStore({ mode: "canonical-no-external-sync" }), profileId);
+    return isRoutableOwnChatAccount(loadAuthProfileStore({ mode: "canonical-no-external-sync" }), profileId, {
+      switchedOffProviders: readSwitchedOffProviderIds(),
+      now: Date.now(),
+    });
   } catch {
     return false;
+  }
+}
+
+/**
+ * The accounts of `provider` with whether each is, right now, an own chat account routable for chat: what
+ * `providers.setEnabled` reads before it switches the provider back on, one hook call per account after.
+ */
+export function ownChatAccountsOfProvider(provider: string): Array<{ profileId: string; wasRoutableForChat: boolean }> {
+  try {
+    const store = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    const context = { switchedOffProviders: readSwitchedOffProviderIds(), now: Date.now() };
+    return profileIdsOfProvider(store, provider).map((profileId) => ({
+      profileId,
+      wasRoutableForChat: isRoutableOwnChatAccount(store, profileId, context),
+    }));
+  } catch {
+    return [];
   }
 }
 
