@@ -1518,6 +1518,7 @@ async function agentCommandInternalAdmitted(
               body,
               sessionEntry,
               sessionAgentId,
+              sessionKey,
               ...(opts.teamChat ? { teamChat: opts.teamChat } : {}),
               ...(opts.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
               startsTurn: { sessionKey },
