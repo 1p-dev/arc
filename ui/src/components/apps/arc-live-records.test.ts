@@ -408,12 +408,16 @@ describe("decisions filed under their whole name", () => {
     expect(got.map((r) => r.id)).toEqual([...TODAY.map(([id]) => id), "D-167ee89880cc"]);
   });
 
-  it("are no task, and a name with a space, a slash or past 255 characters is no id", () => {
-    expect(filed([item("T-1125-not-a-task", "No", "open")], "task")).toEqual([]);
+  it("leaves non-date prose tasks out, and rejects a space, a slash, a hidden slug or past 255 characters", () => {
+    expect(filed([item("T-not-a-task", "No", "open")], "task")).toEqual([]);
     // At most 252: the file name's 255 bytes less `.md`, as the runtime reads it.
     expect(filed([item(`D-${"a".repeat(250)}`, "Longest", "decided", day)], "decision")).toHaveLength(1);
+    expect(filed([item(`T-1201-${"a".repeat(245)}`, "Longest task", "open")], "task")).toHaveLength(1);
     for (const id of ["D-1125 two words", "D-1125/../x", `D-${"a".repeat(251)}`, "D-", "D-.hidden"]) {
       expect(filed([item(id, "No", "decided", day)], "decision"), id).toEqual([]);
+    }
+    for (const id of ["T-1201 two words", "T-1201/../x", `T-1201-${"a".repeat(246)}`, "T-1201-", "T-1201-.hidden", "T-1201"]) {
+      expect(filed([item(id, "No", "open")], "task"), id).toEqual([]);
     }
   });
 
