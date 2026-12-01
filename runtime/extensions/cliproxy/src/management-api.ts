@@ -33,6 +33,9 @@ export type CliProxyManagementRoute = keyof typeof CLIPROXY_MANAGEMENT_ROUTES;
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/** Common unresolved placeholders that must never be sent as a Bearer management key. */
+const PLACEHOLDER_MANAGEMENT_KEY_RE = /^(?:undefined|null|\$\{[^}]*\}|vault:.*)$/iu;
+
 /** Plain http only to this computer (a CLIProxyAPI installed beside the gateway on 127.0.0.1:8317). */
 function isLoopbackHost(hostname: string): boolean {
   return LOOPBACK_HOSTS.has(hostname) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(hostname);
@@ -77,8 +80,9 @@ export class CliProxyManagementError extends Error {
 
 /**
  * One request to an allow-listed management route on `root`, with the management key, never following a redirect.
- * Returns the response for any status (the caller decides what 501 or 404 mean); throws on a redirect or a URL that
- * left the root's origin.
+ * Returns the response for any status (the caller decides what 501 or 404 mean); throws before any network call on a
+ * disallowed route, an empty or whitespace-only management key, or a URL that left the root's origin, and throws on a
+ * redirect answer.
  */
 export async function requestCliProxyManagement(params: {
   root: URL;
@@ -95,6 +99,15 @@ export async function requestCliProxyManagement(params: {
   if (!route) {
     throw new CliProxyManagementError(`Route not allowed: ${String(params.route)}`);
   }
+  const managementKey = typeof params.managementKey === "string" ? params.managementKey.trim() : "";
+  if (!managementKey) {
+    throw new CliProxyManagementError("Router management key is empty: relink it on Accounts");
+  }
+  if (PLACEHOLDER_MANAGEMENT_KEY_RE.test(managementKey)) {
+    throw new CliProxyManagementError(
+      "Router management key looks like an unresolved placeholder: relink it on Accounts",
+    );
+  }
   const url = new URL(params.root.href);
   // A root without a path reads back as "/", so drop the trailing slash before joining.
   url.pathname = `${params.root.pathname.replace(/\/+$/u, "")}${route.path}`;
@@ -107,7 +120,7 @@ export async function requestCliProxyManagement(params: {
   const res = await params.fetchFn(url.href, {
     method: route.method,
     headers: {
-      Authorization: `Bearer ${params.managementKey}`,
+      Authorization: `Bearer ${managementKey}`,
       Accept: "application/json",
       ...(params.body ? { "Content-Type": "application/json" } : {}),
     },
