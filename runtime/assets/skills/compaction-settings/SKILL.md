@@ -54,7 +54,7 @@ Change a session's values only for a reason, since they decide what it costs.
 
 A value out of range is refused with the range, and nothing changes. `set` and `clear` answer with the read after the change.
 
-A change applies from the session's next run, not the turn that is running now, and the session is sent one notice saying what changed ("Compaction settings changed by the agent: ...").
+A change applies from the session's next run, not the turn that is running now, and the session is sent one notice saying what changed ("Compaction settings changed by the agent: ..."). A trigger set below what the session already holds compacts it on that run, without the notices that usually come first: tell the session before you set it, so it can tidy.
 
 ## Whose settings
 
