@@ -54,6 +54,7 @@ function setup(options: { now?: () => number; liveSessions?: Set<string>; aliase
   const live = options.liveSessions ?? new Set([SESSION_A, SESSION_B, MANAGER]);
   const aliases = options.aliases ?? {};
   const delivered: DeliverSessionInputParams[] = [];
+  const deliveredKeys = new Set<string>();
   const liveChecks: string[] = [];
   const scheduledTimes: Array<{ entryId: number; dueAtIso: string; taskId: string }> = [];
   const cancelledTasks: Array<{ taskId: string; newerEntryId: number }> = [];
@@ -66,7 +67,13 @@ function setup(options: { now?: () => number; liveSessions?: Set<string>; aliase
       liveChecks.push(key);
       return live.has(key);
     },
+    // Deduplicate by (sessionKey, idempotencyKey) just like the real session-input queue.
     deliver: async (params) => {
+      const dedupeKey = `${params.sessionKey}\0${params.idempotencyKey}`;
+      if (deliveredKeys.has(dedupeKey)) {
+        return;
+      }
+      deliveredKeys.add(dedupeKey);
       delivered.push(params);
     },
     previousTaskStatus: (params) => previousTaskStatusBefore(db, params),
@@ -126,7 +133,7 @@ function setup(options: { now?: () => number; liveSessions?: Set<string>; aliase
 }
 
 describe("shouldWakeTaskWaiters", () => {
-  it("skips runtime rows, taskless entries, same-status repeats, and active/waiting transitions", () => {
+  it("skips runtime rows, taskless entries, same-status repeats, and non-terminal transitions", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "event",
@@ -172,7 +179,7 @@ describe("shouldWakeTaskWaiters", () => {
         previousStatus: "completed",
       }),
     ).toBe(false);
-    // Active and waiting transitions (initial hand-off start, busy worker flips, resuming from blocked) never wake.
+    // Non-terminal statuses (active, waiting, blocked) never wake task waiters.
     expect(
       shouldWakeTaskWaiters({ kind: "status", status: "active", taskId: "T-1", runtime: false, previousStatus: null }),
     ).toBe(false);
@@ -203,22 +210,31 @@ describe("shouldWakeTaskWaiters", () => {
         previousStatus: null,
       }),
     ).toBe(false);
-  });
-
-  it("wakes only when a task enters blocked, completed, stopped, or failed", () => {
-    expect(
-      shouldWakeTaskWaiters({
-        kind: "status",
-        status: "completed",
-        taskId: "T-1",
-        runtime: false,
-        previousStatus: "active",
-      }),
-    ).toBe(true);
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
         status: "blocked",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: "active",
+      }),
+    ).toBe(false);
+    expect(
+      shouldWakeTaskWaiters({
+        kind: "status",
+        status: "blocked",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: null,
+      }),
+    ).toBe(false);
+  });
+
+  it("wakes only when a task enters a terminal status (completed, stopped, or failed)", () => {
+    expect(
+      shouldWakeTaskWaiters({
+        kind: "status",
+        status: "completed",
         taskId: "T-1",
         runtime: false,
         previousStatus: "active",
@@ -244,6 +260,15 @@ describe("shouldWakeTaskWaiters", () => {
     ).toBe(true);
     expect(
       shouldWakeTaskWaiters({ kind: "status", status: "failed", taskId: "T-1", runtime: false, previousStatus: null }),
+    ).toBe(true);
+    expect(
+      shouldWakeTaskWaiters({
+        kind: "status",
+        status: "completed",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: "blocked",
+      }),
     ).toBe(true);
   });
 });
@@ -322,16 +347,17 @@ describe("task wakes", () => {
     expect(ctx.delivered).toHaveLength(1);
   });
 
-  it("does not wake on a worker's active<->waiting flips, then wakes on blocked or completion", async () => {
+  it("does not spend wait-ended on active, waiting, or blocked flips, then delivers the real completion (P2-1 / P2-2)", async () => {
     const ctx = setup();
     // Manager waits on T-worker BEFORE worker has written its first entry.
-    await ctx.write(MANAGER, {
+    const waitEntry = await ctx.write(MANAGER, {
       taskId: "T-lead",
       status: "waiting",
       waitsOn: { kind: "task", ref: "T-worker" },
     });
 
-    // Worker's initial start and active<->waiting bookkeeping must not wake or burn wait-ended:<id>.
+    // Worker's non-terminal transitions (active, waiting, blocked, resuming active) must not
+    // wake the waiter or spend the single wait-ended:<entryId> idempotency key (PROBE_MISSED_END).
     await ctx.write(SESSION_B, { taskId: "T-worker", status: "active", note: "starting" });
     await ctx.write(SESSION_B, {
       taskId: "T-worker",
@@ -342,33 +368,26 @@ describe("task wakes", () => {
     await ctx.write(SESSION_B, { taskId: "T-worker", status: "active", note: "runner passed" });
     await ctx.write(SESSION_B, {
       taskId: "T-worker",
-      status: "waiting",
+      status: "blocked",
       note: "waiting on second runner",
       waitsOn: { kind: "run", ref: "whk_000000000000000000000002" },
     });
+    await ctx.write(SESSION_B, { taskId: "T-worker", status: "active", note: "unblocked" });
     expect(ctx.delivered).toHaveLength(0);
 
-    // Worker hits blocked -> wakes manager once.
-    await ctx.write(SESSION_B, { taskId: "T-worker", status: "blocked", note: "need decision" });
-    expect(ctx.delivered).toHaveLength(1);
-    expect(ctx.delivered[0]?.sessionKey).toBe(MANAGER);
-
-    // Repeating blocked or resuming active does not wake again.
-    await ctx.write(SESSION_B, { taskId: "T-worker", status: "blocked", note: "still blocked" });
-    await ctx.write(SESSION_B, { taskId: "T-worker", status: "active", note: "unblocked" });
-    expect(ctx.delivered).toHaveLength(1);
-
-    // Manager re-arms wait on T-worker, then worker completes -> wakes manager for the new wait.
-    const secondWait = await ctx.write(MANAGER, {
-      taskId: "T-lead",
-      status: "waiting",
-      waitsOn: { kind: "task", ref: "T-worker" },
-    });
+    // Worker completes T-worker -> manager receives the real completion wake (not dropped as duplicate).
     await ctx.write(SESSION_B, { taskId: "T-worker", status: "completed", note: "done" });
-    expect(ctx.delivered).toHaveLength(2);
-    expect(ctx.delivered[1]).toMatchObject({
+    expect(ctx.delivered).toHaveLength(1);
+    expect(ctx.delivered[0]).toMatchObject({
       sessionKey: MANAGER,
-      idempotencyKey: waitEndedIdempotencyKey(secondWait.id),
+      idempotencyKey: waitEndedIdempotencyKey(waitEntry.id),
+      input: {
+        data: {
+          waitKind: "task",
+          waitRef: "T-worker",
+          status: "completed",
+        },
+      },
     });
   });
 
@@ -434,7 +453,7 @@ describe("task wakes", () => {
     expect(ctx.delivered).toHaveLength(0);
   });
 
-  it("never starts a ping-pong loop between two sessions, even across repeated mutual re-arms", async () => {
+  it("never starts a ping-pong loop between two sessions, even across repeated mutual waiting or blocked re-arms (P1-1)", async () => {
     const ctx = setup();
     await ctx.write(SESSION_B, { taskId: "T-B", status: "active" });
     await ctx.write(SESSION_A, {
@@ -453,8 +472,8 @@ describe("task wakes", () => {
     expect(ctx.delivered).toHaveLength(1);
 
     // Mutual task waits (review-754.md P1-1): A waits on T-B2, B waits on T-A2.
-    // Even if both wake and repeatedly write active then re-arm waiting on each
-    // other's task across 10 cycles, active/waiting writes never wake the peer.
+    // Run 10 rounds of active -> waiting AND 10 rounds of active -> blocked
+    // (PROBE_LOOP_BLOCKED) on both sides: non-terminal transitions produce ZERO wakes.
     await ctx.write(SESSION_A, {
       taskId: "T-A2",
       status: "waiting",
@@ -467,29 +486,42 @@ describe("task wakes", () => {
     });
     expect(ctx.delivered).toHaveLength(1);
 
-    // One initial blocked write triggers a single wake on A; 10 subsequent
-    // active -> waiting re-arm cycles on both sides add zero further wakes.
-    await ctx.write(SESSION_B, { taskId: "T-B2", status: "blocked", note: "stalled" });
-    expect(ctx.delivered).toHaveLength(2);
-    expect(ctx.delivered[1]?.sessionKey).toBe(SESSION_A);
-
     for (let cycle = 0; cycle < 10; cycle += 1) {
-      await ctx.write(SESSION_A, { taskId: "T-A2", status: "active", note: `a-active-${cycle}` });
+      await ctx.write(SESSION_A, { taskId: "T-A2", status: "active", note: `a-active-w-${cycle}` });
       await ctx.write(SESSION_A, {
         taskId: "T-A2",
         status: "waiting",
-        note: `a-rearm-${cycle}`,
+        note: `a-rearm-w-${cycle}`,
         waitsOn: { kind: "task", ref: "T-B2" },
       });
-      await ctx.write(SESSION_B, { taskId: "T-B2", status: "active", note: `b-active-${cycle}` });
+      await ctx.write(SESSION_B, { taskId: "T-B2", status: "active", note: `b-active-w-${cycle}` });
       await ctx.write(SESSION_B, {
         taskId: "T-B2",
         status: "waiting",
-        note: `b-rearm-${cycle}`,
+        note: `b-rearm-w-${cycle}`,
         waitsOn: { kind: "task", ref: "T-A2" },
       });
     }
-    expect(ctx.delivered).toHaveLength(2);
+    expect(ctx.delivered).toHaveLength(1);
+
+    // PROBE_LOOP_BLOCKED: same mutual loop with status: "blocked" on both sides.
+    for (let cycle = 0; cycle < 10; cycle += 1) {
+      await ctx.write(SESSION_A, { taskId: "T-A2", status: "active", note: `a-active-b-${cycle}` });
+      await ctx.write(SESSION_A, {
+        taskId: "T-A2",
+        status: "blocked",
+        note: `a-rearm-b-${cycle}`,
+        waitsOn: { kind: "task", ref: "T-B2" },
+      });
+      await ctx.write(SESSION_B, { taskId: "T-B2", status: "active", note: `b-active-b-${cycle}` });
+      await ctx.write(SESSION_B, {
+        taskId: "T-B2",
+        status: "blocked",
+        note: `b-rearm-b-${cycle}`,
+        waitsOn: { kind: "task", ref: "T-A2" },
+      });
+    }
+    expect(ctx.delivered).toHaveLength(1);
   });
 
   it("does not let repeated wait rewrites by one task crowd out an older open wait (P3-1)", async () => {
