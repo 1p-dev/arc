@@ -73,7 +73,7 @@ Handing work on
 A worker checks in
 - [ ] Memory searched before the work, and what already existed named?
 - [ ] Matches what was asked?
-- [ ] Seen working in the real thing, not only in a test or a sample? If not, say so when you report it: made, not yet seen in use
+- [ ] Seen working in the real thing, not only in a test or a sample? Read the item's `**In place:**` and `**Seen:**` lines, and report what they say, never more: with no one named on Seen, it is made, not yet seen in use
 - [ ] Did the worker detail its review (what it checked, how, and what it didn't), in proportion to the job? Trust it; ask for another look only when a mistake would cost more than the look, and the review doesn't already cover it. When that look finds something, the worker fixes it and says so; ask for a further look only after a serious finding, since each round costs more than most misses
 - [ ] On a bigger job: the worker confirms, in its own words, that everything its work touches was considered and brought in line (what depends on it, what describes it, what it replaced)
 - [ ] The record updated, the item closed, lessons saved?
