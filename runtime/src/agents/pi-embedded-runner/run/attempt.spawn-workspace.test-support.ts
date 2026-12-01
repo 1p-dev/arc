@@ -50,6 +50,9 @@ const hoisted = vi.hoisted(() => {
     resetLeaf: vi.fn(),
     buildSessionContext: vi.fn<() => { messages: AgentMessage[] }>(() => ({ messages: [] })),
     appendCustomEntry: vi.fn(),
+    getEntries: vi.fn((): unknown[] => []),
+    getBranch: vi.fn((): unknown[] => []),
+    getHeader: vi.fn(() => null),
   };
   return {
     spawnSubagentDirectMock,
