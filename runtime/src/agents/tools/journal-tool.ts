@@ -43,6 +43,7 @@ export const JOURNAL_TOOL_DESCRIPTION =
   "action=write logs one entry for THIS session: requires kind, scale, urgency, status and note; taskId is required on active, waiting or blocked status entries (keep the same taskId across entries for one task: entries are append-only, and a task's status is its latest entry's). " +
   "Add a plain-word headline (no ids, hashes or paths). " +
   "On a waiting or blocked status, waitsOn ({ kind, ref }) names what it waits on; it is checked when written, stored and shown on reads. " +
+  "When your run ends with a waiting or blocked task that names nothing, or names what has ended, it is put back to you once, and your manager is told if your next run leaves it so. " +
   "Entries are stamped with your role, division chain and project. " +
   "action=read returns entries newest first from your branch (default) and chat's project (use project=all across projects), showing each task's latest entry only and omitting runtime lifecycle rows unless history or runtime is true. " +
   "Use minScale=milestone for a summary, minUrgency=major for what needs attention, and pass nextCursor back as cursor for more.";
