@@ -22,6 +22,11 @@ vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
   ensureAuthProfileStore: () => storeRef.store,
 }));
 vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn() }));
+vi.mock("./kind-positions.js", () => ({
+  currentProviderOrders: vi.fn(async () => new Map()),
+  forgetProviderOrders: vi.fn(),
+  providerPosition: vi.fn(() => undefined),
+}));
 
 const { providerPlacesHandlers } = await import("./providers-places.js");
 
