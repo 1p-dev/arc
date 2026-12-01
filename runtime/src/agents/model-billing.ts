@@ -29,7 +29,7 @@
 // showed the Max plan. Availability is a separate axis: a disabled or cooled
 // account still proves the instance HAS the subscription.
 
-import * as fs from "node:fs";
+import fs from "node:fs";
 import { type AccountKind, accountKindOf, impliedBilling, providerAccountKind } from "../canon/account-kind.js";
 import { credentialPlanFacts } from "../canon/account-plan.js";
 import {
@@ -43,6 +43,7 @@ import { type OwnerBillingSetting, parseOwnerBillingSetting, resolveOwnerBilling
 import type { RoutingKind } from "../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 import { kindsServedByAccount } from "../catalog/provider-offers.js";
+import { fileChangeStamp } from "../infra/file-change-stamp.js";
 import { accountKindForCredential } from "./account-plan-predicate.js";
 import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
@@ -57,13 +58,30 @@ function normalizeProviderKey(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
+/**
+ * The last parse, kept while the file is unchanged: `models.list` asks once per catalogue row and the fallback walk
+ * once per candidate provider (whole-scan audit, row 14). A file that changed in the last second is read every time
+ * (fileChangeStamp). Callers only read what this returns.
+ */
+let displayStoreCache: { path: string; stamp: string; store: ParsedDisplayAuthStore } | undefined;
+
 function readDisplayAuthStore(): ParsedDisplayAuthStore {
+  const filePath = resolveAuthStorePathForDisplay();
+  const stamp = fileChangeStamp(filePath);
+  if (stamp && displayStoreCache?.path === filePath && displayStoreCache.stamp === stamp) {
+    return displayStoreCache.store;
+  }
+  const store = parseDisplayAuthStore(filePath);
+  displayStoreCache = stamp ? { path: filePath, stamp, store } : undefined;
+  return store;
+}
+
+function parseDisplayAuthStore(filePath: string): ParsedDisplayAuthStore {
   try {
     // turn-path: whole-read allowed because this is the auth-profile store, a
     // few kilobytes of credential metadata, never a transcript or a session
-    // store; the fallback walk and the chat-pin check ask it once per candidate
-    // provider (openai-api-order), which is the scale it was written for.
-    const raw = JSON.parse(fs.readFileSync(resolveAuthStorePathForDisplay(), "utf-8")) as {
+    // store; read again only when the file changed (readDisplayAuthStore).
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf-8")) as {
       profiles?: Record<string, StoredCredentialShape>;
       ownerBilling?: Record<string, unknown>;
     };

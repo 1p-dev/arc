@@ -481,6 +481,11 @@ export async function runPreparedReply(
     ...(isActive ? {} : { coldMove: { agentId } }),
   });
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
+  // From the entry the pin came from (a thread's parent included), and only while the run is still on that pin.
+  const pickedRow =
+    modelState.pickedRow && provider === modelState.provider && model === modelState.model
+      ? modelState.pickedRow
+      : undefined;
   const enqueuedAt = Date.now();
   const requestSystemContext = [
     // In the operator's zone, except for a sandboxed agent or a chat another
@@ -539,6 +544,7 @@ export async function runPreparedReply(
       model,
       authProfileId,
       authProfileIdSource,
+      ...(pickedRow ? { pickedRow } : {}),
       thinkLevel: resolvedThinkLevel,
       attemptThinking: {
         route: modelState.route,

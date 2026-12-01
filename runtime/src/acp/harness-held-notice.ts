@@ -13,6 +13,7 @@ import { resolveTurnSenderSession } from "../gateway/session-lifecycle-state.js"
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
+import { isArcMcpMissingMessage } from "./runtime/arc-mcp-missing.js";
 import { RESUME_HELD_LEAD } from "./runtime/resume-held.js";
 
 const log = createSubsystemLogger("acp");
@@ -29,7 +30,13 @@ export type HeldHarnessTurn = {
 
 /** Pure. The sessions to tell, in order (the sender, then the lead), each once and never the harness itself. */
 export function heldHarnessTurnAudience(turn: HeldHarnessTurn): string[] {
-  if (!turn.message.startsWith(RESUME_HELD_LEAD) || turn.systemEntryTypes?.includes("gateway-restart")) {
+  const held = turn.message.startsWith(RESUME_HELD_LEAD);
+  const mcpMissing = isArcMcpMissingMessage(turn.message);
+  if (
+    (!held && !mcpMissing) ||
+    turn.systemEntryTypes?.includes("gateway-restart") ||
+    (mcpMissing && turn.inputProvenance?.sourceTool === "sessions_spawn")
+  ) {
     return [];
   }
   const sender = resolveTurnSenderSession({

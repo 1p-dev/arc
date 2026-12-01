@@ -171,4 +171,17 @@ describe("search indexer sink passes the watcher's paths to the crawl", () => {
     await waitFor(() => posts().length === 3, "post after the unnamed edit");
     expect(workspaceCrawlCounters.fileStats - beforeUnnamed).toBe(40);
   });
+
+  it("sweeps once a debounce window has named more paths than it keeps", async () => {
+    const sink = createSearchIndexerSink()!;
+    await sink.handle(filesEvent({ action: "sync_all", origin: "sync" }));
+    await waitFor(() => posts().length === 1, "first post");
+
+    writeFile("docs/part-3/note-7.md", "edited, named among many", OLD + 30_000);
+    const many = Array.from({ length: 600 }, (_, i) => `docs/elsewhere-${i}.md`);
+    const before = workspaceCrawlCounters.fileStats;
+    await sink.handle(filesEvent({ action: "fs_change", origin: "watcher", paths: many }));
+    await waitFor(() => posts().length === 2, "post after the long batch");
+    expect(workspaceCrawlCounters.fileStats - before).toBe(40);
+  });
 });

@@ -6,11 +6,7 @@ import {
   sendApnsNotification,
   shouldInvalidateApnsRegistration,
 } from "../infra/push-apns.js";
-import {
-  resolveApnsRelayConfigFromEnv,
-  resolvePushRelayToken,
-  sendApnsRelayTokenPush,
-} from "../infra/push-apns.relay.js";
+import { resolveApnsRelayConfigFromEnv, sendApnsRelayTokenPush } from "../infra/push-apns.relay.js";
 import type { PushProviderFamily } from "../infra/push-apps.js";
 import {
   createFcmAccessTokenSource,
@@ -21,6 +17,7 @@ import {
 import { resolveFcmRelayConfigFromEnv, sendFcmRelayPush } from "../infra/push-fcm.relay.js";
 import type { PushRegistration } from "../infra/push-registrations.js";
 import type { ApnsPushMessage, BuiltPushMessage, FcmPushMessage } from "./notification.js";
+import { createPushRelayTokenSourceFromEnv, type PushRelayTokenSource } from "./relay-token.js";
 
 /**
  * The sender seam: one question, "send this to that phone", answered by APNs
@@ -76,6 +73,8 @@ export type PushProvidersDeps = {
   fetchImpl?: typeof fetch;
   now?: () => number;
   gatewayIdentity?: Pick<DeviceIdentity, "deviceId" | "privateKeyPem">;
+  /** The relays' bearer (`relay-token.ts`); by default the instance's own token for the audience `push`. */
+  relayToken?: PushRelayTokenSource;
 };
 
 /** Apple's reason for a token that is gone, which a relay may pass on with a status of its own. */
@@ -86,6 +85,19 @@ export const APNS_VOIP_TOPIC_SUFFIX = ".voip";
 /** The topic a push goes on: the app id, with Apple's suffix for a VoIP push. */
 export function apnsTopicFor(appId: string, message: Pick<ApnsPushMessage, "pushType">): string {
   return message.pushType === "voip" ? `${appId}${APNS_VOIP_TOPIC_SUFFIX}` : appId;
+}
+
+/**
+ * The platform relay's own refusals of a phone, answered with HTTP 410: the
+ * platform ended the device (`device-ended`), its person may no longer use
+ * this instance (`no-access`), or the platform does not know the device
+ * (`unknown-device`). No later send to that phone can succeed, so its
+ * registration goes as a gone token's does. Never a provider's words.
+ */
+export const PUSH_RELAY_DEVICE_REFUSALS: ReadonlySet<string> = new Set(["device-ended", "no-access", "unknown-device"]);
+
+function isRelayDeviceRefusal(transport: PushTransport, result: { status: number; reason?: string }): boolean {
+  return transport === "relay" && result.status === 410 && PUSH_RELAY_DEVICE_REFUSALS.has(result.reason ?? "");
 }
 
 function apnsMessage(message: BuiltPushMessage): ApnsPushMessage {
@@ -110,7 +122,10 @@ function apnsOutcome(
   if (result.ok) {
     return { ok: true, transport, providerId };
   }
-  const gone = shouldInvalidateApnsRegistration(result) || result.reason === APNS_GONE_REASON;
+  const gone =
+    shouldInvalidateApnsRegistration(result) ||
+    result.reason === APNS_GONE_REASON ||
+    isRelayDeviceRefusal(transport, result);
   return { ok: false, transport, status: result.status, reason: result.reason, gone };
 }
 
@@ -121,13 +136,21 @@ function fcmOutcome(
 ): PushSendOutcome {
   return result.ok
     ? { ok: true, transport, providerId }
-    : { ok: false, transport, status: result.status, reason: result.reason, gone: isFcmTokenGone(result) };
+    : {
+        ok: false,
+        transport,
+        status: result.status,
+        reason: result.reason,
+        gone: isFcmTokenGone(result) || isRelayDeviceRefusal(transport, result),
+      };
 }
 
 export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders {
   const env = deps.env ?? process.env;
   const gatewayConfig = () => deps.loadGatewayConfig?.();
   const fcmAccessToken = createFcmAccessTokenSource({ fetchImpl: deps.fetchImpl, now: deps.now }); // secret-scan-ok: the caller's value passed on, no literal
+  const relayToken =
+    deps.relayToken ?? createPushRelayTokenSourceFromEnv(env, { fetchImpl: deps.fetchImpl, now: deps.now }); // secret-scan-ok: the caller's value passed on, no literal
 
   const resolveApns = async (): Promise<PushSenderResolution> => {
     const auth = await resolveApnsAuthConfigFromEnv(env);
@@ -172,7 +195,8 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
           const { payload, collapseId, expiresAtSec } = built;
           const result = await sendApnsRelayTokenPush({
             relayConfig: relay.value,
-            bearerToken: resolvePushRelayToken(env), // secret-scan-ok: the caller's value passed on, no literal
+            bearerToken: await relayToken(), // secret-scan-ok: the caller's value passed on, no literal
+            platformDeviceId: registration.platformDeviceId,
             token: registration.token, // secret-scan-ok: the caller's value passed on, no literal
             topic: apnsTopicFor(registration.appId, built),
             environment: registration.kind === "apns-sandbox" ? "sandbox" : "production",
@@ -217,10 +241,11 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
       ok: true,
       value: {
         transport: "relay",
-        send: async (_registration, message) => {
+        send: async (registration, message) => {
           const result = await sendFcmRelayPush({
             relayConfig: relay.value,
-            bearerToken: resolvePushRelayToken(env), // secret-scan-ok: the caller's value passed on, no literal
+            bearerToken: await relayToken(), // secret-scan-ok: the caller's value passed on, no literal
+            platformDeviceId: registration.platformDeviceId,
             message: fcmMessage(message).message,
             gatewayIdentity: deps.gatewayIdentity,
             fetchImpl: deps.fetchImpl,

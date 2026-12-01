@@ -47,12 +47,25 @@ export const PushRegisterParamsSchema = Type.Object(
      * reply is never sent to it, and taken back by the same `push.unregister`.
      */
     voip: Type.Optional(Type.Boolean()),
+    /**
+     * The phone's device on the platform (the `device_id` of its platform
+     * token), for a phone signed in through the platform. A relayed send names
+     * it so the platform's relay refuses a device it ended.
+     */
+    platformDeviceId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: "^[\\x21-\\x7e]+$" })),
   },
   { additionalProperties: false },
 );
 
+/**
+ * `refKey` is the key a notification's `chatRef` is a digest under: 32 bytes,
+ * base64url. A notification never carries the chat's session key; the phone
+ * matches `chatRef` against HMAC-SHA256(refKey, sessionKey), base64url, first
+ * 22 characters, for the chats it knows. Optional in the schema only because
+ * an older instance answers without it.
+ */
 export const PushRegisterResultSchema = Type.Object(
-  { registered: Type.Literal(true) },
+  { registered: Type.Literal(true), refKey: Type.Optional(Type.String({ minLength: 43, maxLength: 43 })) },
   { additionalProperties: false },
 );
 

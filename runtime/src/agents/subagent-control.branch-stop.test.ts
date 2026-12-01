@@ -269,6 +269,33 @@ describe("stopping a manager stops its whole branch", () => {
     }
   });
 
+  // mai, 1 Dec 2026 (T-59c7588d86f3): an idle harness halted with its branch kept its adapter process, a process
+  // stream on its paired computer, until the computer's cap refused every new session.
+  it("ends the processes of every harness session the stop walked, idle ones included, and of none outside it", async () => {
+    const { stopper } = harnessStopper([]);
+    const ended: string[] = [];
+    const release = registerSessionStopper({
+      ...stopper,
+      endHarnessProcesses: (sessionKey) => {
+        ended.push(sessionKey);
+        return true;
+      },
+    });
+    try {
+      await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+
+      expect(ended).toContain(HARNESS);
+      expect(ended).not.toContain(OUTSIDER);
+      expect(ended).not.toContain(MAIN);
+    } finally {
+      release();
+    }
+  });
+
   it("never stops a session a stale catalogue row files under the branch", async () => {
     await killControlledSubagentRun({
       cfg,

@@ -40,6 +40,16 @@ import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-targ
 
 const log = createSubsystemLogger("agent-harness");
 
+/**
+ * What every harness session is told to do when Arc's tools fail to load
+ * (Frank, 1 Dec 2026, after T-137011162840): stop rather than run blind. Owned
+ * by the code preamble here rather than `DEFAULT_HARNESS_PRACTICES`, so every
+ * installation receives it regardless of whether its `HARNESS-AGENTS.md` was
+ * edited, emptied, or left untouched from an earlier release.
+ */
+export const HARNESS_MISSING_TOOLS_RULE =
+  "If Arc's tools you need cannot be loaded (journal, teammate, run notices, memory search), stop before any work and tell whoever started you what is missing, then wait for their instructions. Never carry on without them. If you cannot reach them at all, say so as your answer and end.";
+
 export type HarnessHandOverInput = {
   agentId: string;
   sessionKey: string;
@@ -193,6 +203,7 @@ async function buildHarnessAgentBrief(
       }`,
       ...home,
       "When you move into a repository, read its own instruction files (such as AGENTS.md or CLAUDE.md) and follow them; Arc never writes those files for you.",
+      HARNESS_MISSING_TOOLS_RULE,
       // Searching and the journal are the session part's (`HARNESS_JOURNAL_SEARCH_BRIEF`), said once there.
       "What your starter or the person writes to you comes after these instructions, and where the two differ, theirs wins.",
     ].join("\n"),
