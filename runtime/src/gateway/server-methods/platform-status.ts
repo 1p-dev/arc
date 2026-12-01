@@ -104,7 +104,13 @@ function isDevUpdatePreviewEnabled(): boolean {
  */
 const defaultWorkspace = () => resolveDefaultAgentWorkspaceDirSync(loadConfig());
 
-const onboardingCompleted = (): boolean => {
+/**
+ * Whether first-run operator onboarding is complete. Cached in boot-state once
+ * true (no further disk I/O); before that, re-reads workspace-state.json so a
+ * mid-process completion is observed without a restart. Shared by both the
+ * `onboarding.status` RPC and the operator `hello-ok` snapshot.
+ */
+export function isOnboardingCompleted(): boolean {
   if (!isOnboardingDone()) {
     try {
       const statePath = playerOneWorkspaceStatePath(defaultWorkspace());
@@ -117,7 +123,7 @@ const onboardingCompleted = (): boolean => {
     }
   }
   return isOnboardingDone();
-};
+}
 
 /** The warm-up host: readiness belongs to this process, which IS the runtime. */
 const warmupHost: GatewayWarmupHost = { runtime: { process: { isGateway: true } }, logger: log };
@@ -127,11 +133,11 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
     // While not yet onboarded, re-read workspace-state.json on every call
     // so a completion mid-pod-life is observed without a runtime restart.
     // Once true, the flag is sticky -- no further disk I/O.
-    respond(true, { onboarded: onboardingCompleted() });
+    respond(true, { onboarded: isOnboardingCompleted() });
   },
 
   "onboarding.kickoff": async ({ respond }) => {
-    if (onboardingCompleted()) {
+    if (isOnboardingCompleted()) {
       respond(true, { ensured: false, reason: "completed" });
       return;
     }

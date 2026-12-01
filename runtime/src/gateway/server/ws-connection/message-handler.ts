@@ -109,6 +109,7 @@ import {
   shouldAllowSilentLocalPairing,
   shouldSkipBackendSelfPairing,
 } from "./handshake-auth-helpers.js";
+import { resolveHelloOnboardingSnapshot } from "./hello-onboarding.js";
 import { isUnauthorizedRoleError, UnauthorizedFloodGuard } from "./unauthorized-flood-guard.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
@@ -1220,6 +1221,15 @@ export function attachGatewayWsMessageHandler(params: {
         if (cachedHealth && !localRuntimeCapability) {
           snapshot.health = cachedHealth;
           snapshot.stateVersion.health = getHealthVersion();
+        }
+        const helloOnboarding = resolveHelloOnboardingSnapshot({
+          role,
+          scopes,
+          isAppSession: Boolean(appSession),
+          isLocalRuntimeCapability: Boolean(localRuntimeCapability),
+        });
+        if (helloOnboarding) {
+          snapshot.onboarding = helloOnboarding;
         }
         const canvasCapability = role === "node" && canvasHostUrl ? mintCanvasCapabilityToken() : undefined;
         const canvasCapabilityExpiresAtMs = canvasCapability ? Date.now() + CANVAS_CAPABILITY_TTL_MS : undefined;
