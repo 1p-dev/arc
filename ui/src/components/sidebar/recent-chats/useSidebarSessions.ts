@@ -134,6 +134,8 @@ export function useSidebarSessions(
   const outOfScopeRef = useRef<{ scope: string; keys: Map<string, number> }>({ scope: scopeKey, keys: new Map() });
   if (outOfScopeRef.current.scope !== scopeKey) outOfScopeRef.current = { scope: scopeKey, keys: new Map() };
   const awaitingListRef = useRef<Set<string>>(new Set());
+  const filterKindsRef = useRef(filterRequest.kinds);
+  filterKindsRef.current = filterRequest.kinds;
 
   const hasAgents = agents.length > 0;
   const requestPrefetchFolders = useMemo(
@@ -634,7 +636,7 @@ export function useSidebarSessions(
     }
     const verdict = sidebarIndexEventVerdict(event, {
       filterAgentId,
-      kinds: filterRequest.kinds,
+      kinds: filterKindsRef.current,
       isLoaded,
       isKnownOutOfScope: (sessionKey) => {
         const at = outOfScopeRef.current.keys.get(sessionKey);
@@ -662,7 +664,7 @@ export function useSidebarSessions(
       default:
         return;
     }
-  }, [filterAgentId, filterKey, isLoaded, markReadLocal, markReadScopeLocal, patchTitleLocal, projectOrganisation, queueRowPatch, scheduleMaybeNew, scheduleStructural]));
+  }, [filterAgentId, isLoaded, markReadLocal, markReadScopeLocal, patchTitleLocal, projectOrganisation, queueRowPatch, scheduleMaybeNew, scheduleStructural]));
 
   // Engram deliberately bypasses generic plugin hooks and their index events.
   // Its terminal runtime lifecycle event follows the native catalogue write.
