@@ -1,7 +1,9 @@
+import { loadAuthProfileStore } from "../agents/auth-profiles/store.js";
 import {
   type OwnAccountPlanRemoval,
   removePlayerOnePlansForOwnAccount,
 } from "../agents/providers/player-one-plans-own-account.js";
+import { isRoutableOwnChatAccount } from "../agents/providers/player-one-plans-own-chat.js";
 import { PLAYER_ONE_AI_DISPLAY_NAME, PLAYER_ONE_PLANS_REMOVED_TEXT } from "../canon/player-one-plans.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -22,31 +24,46 @@ const liveDeps: OwnAccountHookDeps = {
 };
 
 /**
- * The one hook after a connect wrote an account (A-1201-11, plan section 6): connecting an own AI removes Player One
- * AI (`agents/providers/player-one-plans-own-account.ts`), and the operator reads one line about it on the main
- * session, a `connection-status` entry as every other account change.
+ * The one hook after an account may have become usable for chat (A-1201-11, plan section 6): an own AI that becomes
+ * routable for chat removes Player One AI (`agents/providers/player-one-plans-own-account.ts`), and the operator reads
+ * one line about it on the main session, a `connection-status` entry as every other account change.
  *
- * Every path that adds an account in the gateway ends in one of three places, and each calls this once it has
- * written the account: `providers.connect` (API keys, routers, custom endpoints, an agent's connect and the env-key
- * migration, which connects through it), the OAuth callback (`onboard.oauth.callback`) and the device-code sign-in
- * (`onboard-device-sign-in.ts`).
+ * Called where an account is added and where a held chat use is switched on, once the write is done:
+ * - adding: `providers.connect` (API keys, routers, custom endpoints, an agent's connect and the env-key migration,
+ *   which connects through it), the OAuth callback (`onboard.oauth.callback`) and the device-code sign-in
+ *   (`onboard-device-sign-in.ts`);
+ * - switching on: `providers.setAccountPlace`, the last step's `providers.confirmPlaces`, the `providers` tool's
+ *   use_for once the operator allows it (`switchOnAccountUses`) and an agent's `providers.redeemPlaceGrant`.
  *
- * Only a NEW account counts (`created`): reconnecting or refreshing an account already there is not connecting an own
- * AI, so a plan the operator brought back with "Use this plan" stays when they re-enter a key they already had.
+ * Only a NEW or NEWLY routable account counts: the caller says whether it was an own chat account routable for chat
+ * before its write (`wasRoutableForChat`, read with `isRoutableOwnChatAccountNow`), and one that was does nothing. So
+ * re-entering a key or signing in again does not remove a plan the operator brought back with "Use this plan".
  *
- * Never blocks or fails the connect: it returns at once, the work runs in the background, and a failure is logged.
+ * Never blocks or fails the caller: it returns at once, the work runs in the background, and a failure is logged.
  */
-export function afterAccountConnected(
-  params: { profileId: string; created: boolean },
+export function afterChatUseMayHaveStarted(
+  params: { profileId: string; wasRoutableForChat: boolean },
   deps: OwnAccountHookDeps = liveDeps,
 ): void {
-  if (!params.created) {
+  if (params.wasRoutableForChat) {
     return;
   }
-  // An async function: whatever the work throws, store or Vault, reaches the catch, never the connect.
-  void removePlansAfterConnect(params.profileId, deps).catch((err: unknown) => {
+  // An async function: whatever the work throws, store or Vault, reaches the catch, never the caller.
+  void removePlansAfterChatUse(params.profileId, deps).catch((err: unknown) => {
     log.warn(`evt=plan_own_account_failed profile=${params.profileId} error=${errorText(err)}`);
   });
+}
+
+/**
+ * Whether `profileId` is, right now, an own chat account routable for chat: what a caller reads before its write and
+ * hands to `afterChatUseMayHaveStarted`. A store that cannot be read counts as not routable (the hook then decides).
+ */
+export function isRoutableOwnChatAccountNow(profileId: string): boolean {
+  try {
+    return isRoutableOwnChatAccount(loadAuthProfileStore({ mode: "canonical-no-external-sync" }), profileId);
+  } catch {
+    return false;
+  }
 }
 
 function errorText(err: unknown): string {
@@ -54,7 +71,7 @@ function errorText(err: unknown): string {
 }
 
 /** Exported for tests: the hook's work, awaited. */
-export async function removePlansAfterConnect(
+export async function removePlansAfterChatUse(
   profileId: string,
   deps: OwnAccountHookDeps,
 ): Promise<OwnAccountPlanRemoval> {
