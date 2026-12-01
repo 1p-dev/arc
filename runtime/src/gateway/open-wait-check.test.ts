@@ -50,7 +50,7 @@ vi.mock("../journal/database.js", async (importOriginal) => ({
   getJournalDb: () => stores.db,
 }));
 vi.mock("./session-utils.lookup.js", () => ({
-  loadSessionEntry: (key: string) => ({ entry: stores.rows.get(key) }),
+  loadSessionEntry: (key: string) => ({ entry: stores.rows.get(key), canonicalKey: key }),
 }));
 vi.mock("../trash/store.js", () => ({
   isChatGenerationTrashed: (key: string) => stores.trashed.has(key),
@@ -68,7 +68,12 @@ vi.mock("./session-end-notices.js", () => ({
   gatewaySessionEndDeps: () => ({ pendingWork: async () => [], readRow: () => undefined }),
 }));
 
-import { checkOpenWaitsAtRunEnd, storeLiveness, type OpenWaitCheckDeps } from "./open-wait-check.js";
+import {
+  checkOpenWaitsAtRunEnd,
+  storeLiveness,
+  TASK_APPEAR_GRACE_MS,
+  type OpenWaitCheckDeps,
+} from "./open-wait-check.js";
 
 const DAY = 24 * 60 * 60_000;
 const T0 = Date.parse("2026-12-01T09:00:00Z");
@@ -254,7 +259,9 @@ describe("a wait's liveness", () => {
   it("reads another session's task: alive while open, ended when it ends, missing when nobody wrote it", async () => {
     const deps = useMemoryJournal(() => T0);
     const named = open({ kind: "task", ref: "roll-26b" });
-    expect(storeLiveness(WORKER, named, T0)).toMatchObject({ why: "missing" });
+    // Nobody has journaled it yet: a hand-off, alive for an hour after the wait was written, then missing.
+    expect(storeLiveness(WORKER, named, T0 + TASK_APPEAR_GRACE_MS - 1)).toEqual({ alive: true });
+    expect(storeLiveness(WORKER, named, T0 + TASK_APPEAR_GRACE_MS)).toMatchObject({ why: "missing" });
     await write(deps, { status: "active", taskId: "roll-26b" }, LEAD);
     expect(storeLiveness(WORKER, named, T0)).toEqual({ alive: true });
     await write(deps, { status: "completed", taskId: "roll-26b" }, LEAD);

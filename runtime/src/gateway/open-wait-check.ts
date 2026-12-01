@@ -76,6 +76,9 @@ function readSafely<T>(read: () => T, fallback: T): T {
 
 const ALIVE: WaitLiveness = { alive: true };
 
+/** How long a wait on a task nobody has journaled yet stays a wait (the write warns of it: `journal/wait-refs.ts`). */
+export const TASK_APPEAR_GRACE_MS = 60 * 60_000;
+
 const STALE: Record<Exclude<WaitRefStatus, "open">, WaitLiveness> = {
   ended: { alive: false, why: "ended" },
   passed: { alive: false, why: "passed" },
@@ -96,6 +99,10 @@ export function storeLiveness(
     return { alive: false, why: "unnamed" };
   }
   const status = resolveWaitRef(sessionKey, wait.waitsOn, { project: wait.project, nowMs }, deps);
+  // A task nobody has journaled yet is a hand-off waiting for the worker's first entry; past the grace, it never came.
+  if (status === "missing" && wait.waitsOn.kind === "task" && nowMs - wait.at < TASK_APPEAR_GRACE_MS) {
+    return ALIVE;
+  }
   return status === "open" ? ALIVE : STALE[status];
 }
 
