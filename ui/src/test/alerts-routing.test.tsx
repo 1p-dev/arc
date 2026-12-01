@@ -130,4 +130,42 @@ describe("Alerts routing canonical writes (N-08 P2-2)", () => {
     });
     expect(config.routing).not.toHaveProperty("critical");
   });
+
+  it("shows a warning notice when operator.getConfig reports unverified operator card rows", async () => {
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "operator.getConfig") {
+        return {
+          ok: true,
+          payload: {
+            channels: { telegram: [{ chat_id: "100" }] },
+            routing: { urgent: ["telegram"], normal: ["telegram"], low: ["telegram"] },
+            unverifiedChannels: [
+              {
+                id: "cch_wa_1",
+                channel: "whatsapp",
+                address: "+15550100001",
+                label: "mobile",
+                verified: false,
+                verifiedBy: null,
+                carriesRouting: true,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "operator.listRequests") {
+        return { ok: true, payload: { requests: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/alerts"]}>
+        <Alerts />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/Not verified: alerts to you don.t go here until you verify it\./i)).toBeVisible();
+    expect(screen.getByText("+15550100001")).toBeVisible();
+  });
 });

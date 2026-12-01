@@ -85,8 +85,8 @@ Agent / flow / cron / webhook
            │ operator_ask / operator_notify
            ▼
     operator_requests registry
-           │ the mode in force picks the channels
-           ├─────────────► In-app bell (when listed by mode)
+           │ fans out
+           ├─────────────► In-app bell (the mode in force picks the channels)
            ├─────────────► Telegram  (if configured)
            ├─────────────► Slack     (if configured)
            └─────────────► ...any Arc channel plugin

@@ -69,7 +69,7 @@ import {
   type OperatorRequest,
 } from "./registry.js";
 import { markOperatorReplyRouted, operatorRequestClosedMark, relayOperatorReplyToChat } from "./request-entries.js";
-import { readOperatorChannelConfig } from "./store.js";
+import { listUnverifiedOperatorChannelRows, readOperatorChannelConfig } from "./store.js";
 
 export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   // -- sync config reader -------------------------------------------------
@@ -97,6 +97,23 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
     },
     { cardBacked: true },
   );
+
+  // Surface any unverified / non-operator-vouched rows on the operator card
+  // loudly at startup so day-one routing exclusions are never silent.
+  try {
+    const unverifiedRows = listUnverifiedOperatorChannelRows();
+    if (unverifiedRows.length > 0) {
+      const summary = unverifiedRows
+        .map((row) => `${row.channel}:${row.address}${row.label ? ` (${row.label})` : ""}`)
+        .join(", ");
+      api.logger.warn(
+        `[operator-channel] Operator contact card has unverified channel row(s) (${summary}). ` +
+          `Not verified: alerts to you don't go here until you verify it.`,
+      );
+    }
+  } catch {
+    // Advisory startup diagnostic: never block gateway boot if DB is not ready.
+  }
 
   // -- requests raised in a pretend project ---------------------------------
   // A question a chat of a pretend project asks stays in that project: no channel, and off the operator's own lists

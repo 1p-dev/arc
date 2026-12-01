@@ -25,7 +25,7 @@
 
 import { randomBytes } from "node:crypto";
 import { getAgentProfile } from "../../agents/registry/profiles.js";
-import { listContactCardChannelRows } from "../../flowdown/runtime/contacts.js";
+import { getPrimaryContact, listContactCardChannelRows, MAIN_LIST_ID } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -43,6 +43,7 @@ import {
   listNotificationChannels,
   listNotificationChannelsWithCapability,
   MAX_NOTIFICATION_TAG_FILTER_TERMS,
+  normalizeModeChannelRef,
   normalizeNotificationAddress,
   normalizeNotificationEscapes,
   normalizeNotificationLevel,
@@ -382,6 +383,8 @@ type OperatorRegistryState = {
   openChatAgentExists: ((agentId: string) => boolean) | null;
   /** Requests an `operator_ask` call is still waiting on, so it returns their answer itself. */
   inlineWaits: Set<string>;
+  /** Request ids that already got one bounded retry after an escalation throw (P3-3). */
+  escalationRetriedIds: Set<string>;
   /** How a request is told to be a pretend project's (`pretend-origin.ts`); none until setup wires it. */
   pretendOrigin?: ((source: OperatorRequestSource) => boolean) | null;
 };
@@ -402,6 +405,7 @@ const state = resolveGlobalSingleton<OperatorRegistryState>(Symbol.for("player-o
   channelAdapters: new Map(),
   openChatAgentExists: null,
   inlineWaits: new Set(),
+  escalationRetriedIds: new Set(),
 }));
 
 /**
@@ -855,13 +859,23 @@ function buildOperatorRouteOptions(params: {
   level: NotificationLevel;
   expectReply: boolean;
   explicitChannels?: readonly string[];
+  excludeChannels?: readonly string[];
   strictAvailability?: boolean;
   startStepIndex?: number;
   now: Date;
   timeoutMs: number | undefined;
 }): RouteNotificationOptions {
-  const { request, level, expectReply, explicitChannels, strictAvailability, startStepIndex, now, timeoutMs } = params;
-  const fallbackSender = createLegacyFallbackSender({ request, expectReply });
+  const {
+    request,
+    level,
+    expectReply,
+    explicitChannels,
+    excludeChannels,
+    strictAvailability,
+    startStepIndex,
+    now,
+    timeoutMs,
+  } = params;
 
   const onChannelDelivered: RouteNotificationOptions["onChannelDelivered"] = async ({ channelId, targets }) => {
     const adapter = state.channelAdapters.get(channelId);
@@ -871,12 +885,25 @@ function buildOperatorRouteOptions(params: {
   };
 
   let ruleOverride: ModeLevelRule | undefined;
+  let reportMissingExplicit = false;
   if (explicitChannels && explicitChannels.length > 0) {
     const normalized = explicitChannels
-      .map((entry) => entry.trim().toLowerCase())
-      .filter((entry, idx, arr) => Boolean(entry) && arr.indexOf(entry) === idx);
+      .map((entry) => normalizeModeChannelRef(entry))
+      .filter((entry, idx, arr): entry is string => Boolean(entry) && arr.indexOf(entry) === idx);
     ruleOverride = { channels: normalized, strategy: "all-at-once" };
+    reportMissingExplicit = normalized.length > 0;
   }
+
+  const sharedOptions: Omit<RouteNotificationOptions, "cardRows" | "ruleOverride" | "fallbackSender"> = {
+    ...(strictAvailability ? { strictAvailability: true } : {}),
+    ...(reportMissingExplicit ? { reportMissingExplicit: true } : {}),
+    ...(excludeChannels && excludeChannels.length > 0 ? { excludeChannels } : {}),
+    ...(startStepIndex !== undefined ? { startStepIndex } : {}),
+    now: now.getTime(),
+    onChannelDelivered,
+  };
+
+  const operatorCard = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
 
   // Legacy unit tests install a custom (non-card-backed) `setOperatorConfigReader`
   // without seeding `contact_channels` or `contact_modes` in SQLite. Translate
@@ -885,53 +912,62 @@ function buildOperatorRouteOptions(params: {
   if (state.configReader && !state.configReaderIsCardBacked) {
     const config = readConfig();
     const cardRows = buildSyntheticCardRowsFromConfig(config, explicitChannels);
-    const hasCustomModes = Boolean(getDb().prepare("SELECT 1 FROM contact_active_modes LIMIT 1").get());
+    const hasOperatorModes = operatorCard
+      ? Boolean(
+          getDb()
+            .prepare("SELECT 1 FROM contact_active_modes WHERE contactId = ? LIMIT 1")
+            .get(...sqlParams(operatorCard.id)),
+        )
+      : false;
     const effectiveRule =
-      ruleOverride ?? (!hasCustomModes ? buildCurrentModeRouting(config.routing)[level] : undefined);
+      ruleOverride ?? (!hasOperatorModes ? buildCurrentModeRouting(config.routing)[level] : undefined);
     return {
+      ...sharedOptions,
       cardRows,
       ...(effectiveRule ? { ruleOverride: effectiveRule } : {}),
-      ...(strictAvailability ? { strictAvailability: true } : {}),
-      ...(startStepIndex !== undefined ? { startStepIndex } : {}),
-      now: now.getTime(),
-      fallbackSender,
-      onChannelDelivered,
+      fallbackSender: createLegacyFallbackSender({ request, expectReply }),
     };
   }
 
   // If `setup.ts` installed the card-backed reader AND a test mocked `./store.js`
-  // without populating SQLite `contact_channels` or `contact_active_modes`,
-  // translate that mocked config into synthetic card rows + Current rule so
-  // every send still flows through `router.ts`.
+  // without populating SQLite rows/modes on the primary operator card, translate
+  // that mocked config into synthetic card rows + Current rule so every send
+  // still flows through `router.ts`. Scoped strictly to the operator card (P3-5).
   if (state.configReader && state.configReaderIsCardBacked) {
-    const hasDbRows = Boolean(getDb().prepare("SELECT 1 FROM contact_channels LIMIT 1").get());
-    const hasDbModes = Boolean(getDb().prepare("SELECT 1 FROM contact_active_modes LIMIT 1").get());
-    if (!hasDbRows && !hasDbModes) {
+    const hasOperatorDbRows = operatorCard
+      ? Boolean(
+          getDb()
+            .prepare("SELECT 1 FROM contact_channels WHERE contactId = ? LIMIT 1")
+            .get(...sqlParams(operatorCard.id)),
+        )
+      : false;
+    const hasOperatorDbModes = operatorCard
+      ? Boolean(
+          getDb()
+            .prepare("SELECT 1 FROM contact_active_modes WHERE contactId = ? LIMIT 1")
+            .get(...sqlParams(operatorCard.id)),
+        )
+      : false;
+    if (!hasOperatorDbRows && !hasOperatorDbModes) {
       const config = readConfig();
       if (Object.keys(config.channels).length > 0 || Object.keys(config.routing).length > 0) {
         return {
+          ...sharedOptions,
           cardRows: buildSyntheticCardRowsFromConfig(config, explicitChannels),
           ruleOverride: ruleOverride ?? buildCurrentModeRouting(config.routing)[level],
-          ...(strictAvailability ? { strictAvailability: true } : {}),
-          ...(startStepIndex !== undefined ? { startStepIndex } : {}),
-          now: now.getTime(),
-          fallbackSender,
-          onChannelDelivered,
+          fallbackSender: createLegacyFallbackSender({ request, expectReply }),
         };
       }
     }
   }
 
-  // Production path: `router.ts` reads the real operator contact card rows and
-  // active mode directly from SQLite. When a standalone unit test has registered
-  // zero notification channels at all (no `server.impl.ts` boot), include a
-  // synthetic `in-app` row so `Current` / `pretend` / explicit `in-app` still
-  // succeed via `fallbackSender` without ever appending `in-app` to rules that
-  // omit it.
+  // Standalone unit tests that have registered zero notification channels at all
+  // (no `server.impl.ts` boot) include a synthetic `in-app` row and legacy
+  // `fallbackSender` without ever appending `in-app` to rules that omit it.
   if (listNotificationChannels().length === 0) {
     let dbRows: ContactChannelCardRow[] = [];
     try {
-      const card = ensureOperatorCard();
+      const card = operatorCard ?? ensureOperatorCard();
       dbRows = listContactCardChannelRows(card.id, { declarations: [] }).filter(isOperatorVouchedCardRow);
       if (!dbRows.some((row) => row.channel === WEB_UI_NOTIFICATION_CHANNEL_ID)) {
         dbRows.push({
@@ -951,23 +987,22 @@ function buildOperatorRouteOptions(params: {
       dbRows = [];
     }
     return {
+      ...sharedOptions,
       ...(dbRows.length > 0 ? { cardRows: dbRows } : {}),
       ...(ruleOverride ? { ruleOverride } : {}),
-      ...(strictAvailability ? { strictAvailability: true } : {}),
-      ...(startStepIndex !== undefined ? { startStepIndex } : {}),
-      now: now.getTime(),
-      fallbackSender,
-      onChannelDelivered,
+      fallbackSender: createLegacyFallbackSender({ request, expectReply }),
     };
   }
 
+  // Production path: `router.ts` reads the real operator contact card rows and
+  // active mode directly from SQLite and delivers solely through registered
+  // notification channels — no legacy `fallbackSender` when card-backed (P3-5).
   return {
+    ...sharedOptions,
     ...(ruleOverride ? { ruleOverride } : {}),
-    ...(strictAvailability ? { strictAvailability: true } : {}),
-    ...(startStepIndex !== undefined ? { startStepIndex } : {}),
-    now: now.getTime(),
-    fallbackSender,
-    onChannelDelivered,
+    ...(!state.configReaderIsCardBacked && state.sender
+      ? { fallbackSender: createLegacyFallbackSender({ request, expectReply }) }
+      : {}),
   };
 }
 
@@ -2809,10 +2844,22 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
   return { timedOut: count };
 }
 
+const ESCALATION_CLAIM_LEASE_MS = 60_000;
+
 /**
  * Advance every pending question whose `one-after-another` step wait (or legacy
  * pre-upgrade quiet reminder) is due. Persists `escalationStep` so restarts
  * never reset or repeat steps; marks `escalatedAt` once all steps finish.
+ *
+ * Claim/crash & retry semantics (P3-3):
+ * - Claims each due row atomically by advancing `remindAt` to a 60 s lease
+ *   (`ESCALATION_CLAIM_LEASE_MS`) rather than clearing `remindAt` before send.
+ *   Concurrent sweeps still cannot double-send, and a process crash mid-send
+ *   recovers automatically once the lease expires instead of stranding the row.
+ * - An unexpected throw retries once after the 60 s lease, then marks
+ *   `escalatedAt` on a second failure so a broken row cannot loop forever
+ *   (the inbox always retains the item, D5).
+ *
  * Safe to call repeatedly; `deadline-timer.ts` fires it and the minute's sweep
  * backs it up.
  */
@@ -2820,6 +2867,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
   const db = getDb();
   const nowDate = new Date();
   const now = nowDate.toISOString();
+  const claimLeaseAt = new Date(nowDate.getTime() + ESCALATION_CLAIM_LEASE_MS).toISOString();
   const rows = db
     .prepare(
       `SELECT * FROM operator_requests
@@ -2830,13 +2878,12 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
   let escalated = 0;
   let rearmNeeded = false;
   for (const row of rows) {
-    // Claim the step atomically before sending, so concurrent timers/sweeps
-    // never double-send the same step and a failed send cannot hot-loop.
+    // Claim the step atomically with a bounded 60 s lease before sending.
     const claimed = db
       .prepare(
-        "UPDATE operator_requests SET remindAt = NULL WHERE id = ? AND status = 'pending' AND remindAt = ? AND escalatedAt IS NULL",
+        "UPDATE operator_requests SET remindAt = ? WHERE id = ? AND status = 'pending' AND remindAt = ? AND escalatedAt IS NULL",
       )
-      .run(...sqlParams(row.id, row.remindAt)).changes;
+      .run(...sqlParams(claimLeaseAt, row.id, row.remindAt)).changes;
     if (claimed === 0) {
       continue;
     }
@@ -2860,6 +2907,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
         request: existing,
         level,
         expectReply: true,
+        excludeChannels: existing.channels,
         startStepIndex,
         now: nowDate,
         timeoutMs,
@@ -2887,6 +2935,8 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
         undefined,
         routeOptions,
       );
+
+      state.escalationRetriedIds.delete(row.id);
 
       const mergedChannels = [...existing.channels];
       for (const ch of routeResult.notifiedChannels) {
@@ -2955,12 +3005,24 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
         nextRemindAt,
       });
     } catch (err) {
-      db.prepare("UPDATE operator_requests SET escalatedAt = ? WHERE id = ? AND status = 'pending'").run(
-        ...sqlParams(now, row.id),
-      );
+      const alreadyRetried = state.escalationRetriedIds.has(row.id);
+      if (alreadyRetried) {
+        state.escalationRetriedIds.delete(row.id);
+        db.prepare(
+          "UPDATE operator_requests SET remindAt = NULL, escalatedAt = ? WHERE id = ? AND status = 'pending'",
+        ).run(...sqlParams(now, row.id));
+      } else {
+        if (state.escalationRetriedIds.size >= 1000) {
+          state.escalationRetriedIds.clear();
+        }
+        state.escalationRetriedIds.add(row.id);
+        // Keep the 60 s claim lease in `remindAt` so the next sweep retries once.
+        rearmNeeded = true;
+      }
       log.warn("operator question could not advance to next mode step", {
         evt: "notification-step-escalation-failed",
         requestId: existing.id,
+        willRetry: !alreadyRetried,
         error: err instanceof Error ? err.message : String(err),
       });
     }

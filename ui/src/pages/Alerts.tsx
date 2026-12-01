@@ -103,7 +103,7 @@ type ChannelSpec = {
 // `api.runtime.channel.<id>.sendMessage<Channel>(to, text, opts?)` and add
 // both here and to CHANNEL_SEND_FN in plugin/index.ts.
 const CHANNEL_CATALOGUE: ChannelSpec[] = [
-  { id: "in-app",    label: "In-app bell", blurb: "Always on. Notifications appear in the bell icon and on this page.",      fields: [] },
+  { id: "in-app",    label: "In-app bell", blurb: "The inbox always records every item on this page; the active mode picks when the browser bell alerts.", fields: [] },
   { id: "telegram",  label: "Telegram",    blurb: "DM the operator on Telegram. Needs their chat id.",                        fields: [{ key: "chat_id", label: "Chat ID",        placeholder: "e.g. 123456789 (ask @userinfobot on Telegram)" }, { key: "account", label: "Bot account",      placeholder: "optional — which bot to send from", optional: true }] },
   { id: "slack",     label: "Slack",       blurb: "DM via a configured Slack workspace.",                                     fields: [{ key: "user_id", label: "Slack user ID",  placeholder: "e.g. U01ABC" },                                 { key: "account", label: "Workspace",       placeholder: "optional — which Slack account", optional: true }] },
   { id: "whatsapp",  label: "WhatsApp",    blurb: "DM over WhatsApp. Run the whatsapp-connect skill first.",                  fields: [{ key: "jid",     label: "JID",             placeholder: "e.g. 447700900456@c.us" },                       { key: "account", label: "Account",         placeholder: "optional", optional: true }] },
@@ -136,6 +136,16 @@ type ChannelTarget = Record<string, string>;
  */
 type ChannelTargets = Record<string, ChannelTarget[]>;
 type Routing = Partial<Record<"default" | Tier["key"] | NonNullable<Tier["legacyKey"]>, string[]>>;
+type UnverifiedOperatorChannel = {
+  id?: string;
+  channel: string;
+  address: string;
+  account?: string | null;
+  label?: string | null;
+  verified?: boolean;
+  verifiedBy?: string | null;
+  carriesRouting?: boolean;
+};
 
 function readTierChannels(routing: Routing, tier: Tier): string[] {
   const canonical = routing[tier.key];
@@ -191,6 +201,7 @@ export default function Alerts() {
   const gw = useGateway();
   const [channels, setChannels] = useState<ChannelTargets>({});
   const [routing, setRouting] = useState<Routing>({});
+  const [unverifiedChannels, setUnverifiedChannels] = useState<UnverifiedOperatorChannel[]>([]);
   const [loading, setLoading] = useState(true);
 
   // UI state
@@ -212,9 +223,14 @@ export default function Alerts() {
   const refreshConfig = useCallback(async () => {
     const res = await gw.request("operator.getConfig");
     if (res.ok && res.payload) {
-      const payload = res.payload as { channels?: ChannelTargets; routing?: Routing };
+      const payload = res.payload as {
+        channels?: ChannelTargets;
+        routing?: Routing;
+        unverifiedChannels?: UnverifiedOperatorChannel[];
+      };
       setChannels(payload.channels ?? {});
       setRouting(payload.routing ?? {});
+      setUnverifiedChannels(Array.isArray(payload.unverifiedChannels) ? payload.unverifiedChannels : []);
     }
     setLoading(false);
   }, [gw]);
@@ -232,9 +248,18 @@ export default function Alerts() {
     setSaveError(null);
     const res = await gw.request("operator.setConfig", patch);
     if (res.ok && res.payload) {
-      const payload = res.payload as { channels?: ChannelTargets; routing?: Routing };
+      const payload = res.payload as {
+        channels?: ChannelTargets;
+        routing?: Routing;
+        unverifiedChannels?: UnverifiedOperatorChannel[];
+      };
       setChannels(payload.channels ?? {});
       setRouting(payload.routing ?? {});
+      if (Array.isArray(payload.unverifiedChannels)) {
+        setUnverifiedChannels(payload.unverifiedChannels);
+      } else if ("unverifiedChannels" in payload) {
+        setUnverifiedChannels([]);
+      }
       return true;
     }
     const errPayload = (res.payload ?? {}) as { error?: string; message?: string };
@@ -427,6 +452,26 @@ export default function Alerts() {
         </Notice>
       )}
 
+      {unverifiedChannels.length > 0 && (
+        <Notice tone="warning" accent>
+          <NoticeTitle>Not verified: alerts to you don&rsquo;t go here until you verify it.</NoticeTitle>
+          <NoticeText>
+            These channel rows on your contact card are not verified as yours yet, so alerts and flows to you will skip them until verified:
+          </NoticeText>
+          <ul className="mt-2 space-y-1 text-xs text-foreground">
+            {unverifiedChannels.map((row) => {
+              const label = CATALOGUE_BY_ID[row.channel]?.label ?? row.channel;
+              return (
+                <li key={row.id ?? `${row.channel}:${row.address}`}>
+                  <span className="font-semibold">{label}</span>: <span className="font-mono">{row.address}</span>
+                  {row.label ? <span className="text-muted-foreground"> ({row.label})</span> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </Notice>
+      )}
+
       {/* Waiting for you -- only renders when non-empty */}
       {pendingRequests.length > 0 && (
         <Notice tone="warning" accent>
@@ -456,7 +501,7 @@ export default function Alerts() {
           {activeTab === "routing" && (
             <section className="!mt-6">
               <p className="text-sm text-muted-foreground mb-6 max-w-2xl">
-                Pick which channels get which kinds of notification. The in-app bell is always included as a backup.
+                Pick which channels get which kinds of notification in Current mode. The inbox always records every item; whether the browser bell alerts depends on your active mode.
               </p>
               <div className="space-y-3">
                 {TIERS.map((tier) => {
@@ -482,7 +527,7 @@ export default function Alerts() {
                                   ? "bg-[color-mix(in_srgb,hsl(var(--brand-icon))_12%,hsl(var(--card)))] text-brand-icon"
                                   : "bg-card shadow-surface text-muted-foreground hover:bg-accent"
                               } ${forced ? "cursor-default" : "cursor-pointer"}`}
-                              title={forced ? "In-app is always included" : active ? "Click to remove" : "Click to add"}
+                              title={forced ? "Included in Current mode" : active ? "Click to remove" : "Click to add"}
                             >
                               {active && <Check className="w-3 h-3" />}
                               {spec?.label ?? id}
@@ -508,7 +553,7 @@ export default function Alerts() {
           {activeTab === "channels" && (
             <section className="!mt-6">
               <p className="text-sm text-muted-foreground mb-6 max-w-2xl">
-                Toggle on every place you want to receive messages. Each channel can have several contacts (e.g. two Telegram chats, or work &amp; personal email). The in-app bell is always on.
+                Toggle on every place you want to receive messages. Each channel can have several contacts (e.g. two Telegram chats, or work &amp; personal email). The inbox always records every item.
               </p>
               <div className="grid gap-4">
               {CHANNEL_CATALOGUE.map((spec) => {
@@ -517,6 +562,7 @@ export default function Alerts() {
                 const targets = channels[spec.id] ?? [];
                 const isExpanded = expandedId === spec.id;
                 const perTarget = targetErrors[spec.id] ?? {};
+                const unverifiedForChannel = unverifiedChannels.filter((row) => row.channel === spec.id);
 
                 return (
                   <div
@@ -555,12 +601,18 @@ export default function Alerts() {
                             </span>
                           )}
                           {spec.id === "in-app" && (
-                            <span className="text-[11px] text-muted-foreground">always on</span>
+                            <span className="text-[11px] text-muted-foreground">inbox always records</span>
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5 leading-snug truncate">
                           {enabled && targets.length === 0 ? "" : spec.blurb}
                         </p>
+                        {unverifiedForChannel.length > 0 && (
+                          <p className="text-xs text-[hsl(var(--notice-icon))] mt-1 leading-snug">
+                            Not verified: alerts to you don&rsquo;t go here until you verify it (
+                            {unverifiedForChannel.map((row) => row.address).join(", ")}).
+                          </p>
+                        )}
                       </div>
                       <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                         {/* Messaging offers the same button on the same

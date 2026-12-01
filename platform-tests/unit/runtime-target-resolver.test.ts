@@ -263,14 +263,27 @@ describe("targetResolver — kind: 'operator'", () => {
       verified: true,
       verifiedBy: "agent",
     });
-    const res = await resolveAskTarget(
-      stubApi,
-      { kind: "operator" },
-      { workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID, urgency: "normal" },
-    );
-    expect(res).toMatchObject({ ok: true, pattern: "spawn_fresh" });
-    if (res.ok && res.pattern === "spawn_fresh") {
-      expect(res.resolved).toBeUndefined();
+    addChannel({
+      contactId: operator.id,
+      channel: "email",
+      address: "null-verifier@example.com",
+      verified: true,
+      verifiedBy: null,
+    });
+    // Work mode routes Urgent to `["*"]` and Normal to `["in-app", "push", "*"]`,
+    // so any leak past the operator-vouched filter would surface here (kills M1 & M2).
+    switchContactMode({ contactId: operator.id, modeId: "work" });
+
+    for (const urgency of ["urgent", "normal"] as const) {
+      const res = await resolveAskTarget(
+        stubApi,
+        { kind: "operator" },
+        { workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID, urgency },
+      );
+      expect(res).toMatchObject({ ok: true, pattern: "spawn_fresh" });
+      if (res.ok && res.pattern === "spawn_fresh") {
+        expect(res.resolved).toBeUndefined();
+      }
     }
   });
 

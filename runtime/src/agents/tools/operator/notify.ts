@@ -1,8 +1,8 @@
 /**
  * Tool: operator_notify
  *
- * One-way. Sends a message to the operator across every configured channel
- * (in-app always mirrored). Does not wait for or expect a reply. If a reply
+ * One-way. Sends a message to the operator according to their active mode
+ * (inbox always records; the mode picks which channels deliver). Does not wait for or expect a reply. If a reply
  * is wanted, operator_ask is the two-way tool -- but it is a main/coordinator
  * grant, not a floor name like this one, so the description below points at it
  * conditionally. A worker, support or sandboxed agent reading an unconditional

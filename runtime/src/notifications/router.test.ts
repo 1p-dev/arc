@@ -41,7 +41,12 @@ import {
   setOperatorOutboundSender,
   stopOperatorDeadlineTimer,
 } from "../channels/operator/registry.js";
-import { migrateOperatorJsonToContactCard, readOperatorChannelConfig } from "../channels/operator/store.js";
+import { setupOperatorChannel, stopOperatorTimeoutSweep } from "../channels/operator/setup.js";
+import {
+  listUnverifiedOperatorChannelRows,
+  migrateOperatorJsonToContactCard,
+  readOperatorChannelConfig,
+} from "../channels/operator/store.js";
 import type { ChannelPlugin } from "../channels/plugins/types.plugin.js";
 import {
   addChannel,
@@ -57,6 +62,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { buildApnsPushMessage, type PushNotification } from "../push/notification.js";
 import {
   clearNotificationChannelsForTests,
@@ -69,6 +75,7 @@ import {
   listContactModes,
   planNotificationRoute,
   registerNotificationChannel,
+  resolveContactRouteRows,
   routeNotification,
   switchContactMode,
   type NotificationChannel,
@@ -270,6 +277,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopOperatorTimeoutSweep();
   stopOperatorDeadlineTimer();
   vi.useRealTimers();
   clearNotificationChannelsForTests();
@@ -404,10 +412,17 @@ describe("N-07 notification router — core mechanics", () => {
     expect(slack.updates[0]?.outcome).toBe("answered");
   });
 
-  it("best-one: picks first available, fails over immediately on send error, and defaults for contacts with no modes", async () => {
+  it("best-one: stops after first successful step (kills M3), fails over on error, and defaults for contacts with no modes", async () => {
+    let primaryShouldFail = false;
     const primary = makeMockChannel({
       id: "slack",
-      deliver: async () => ({ ok: false, error: "rate_limited" }),
+      deliver: async (input) =>
+        primaryShouldFail
+          ? { ok: false, error: "rate_limited" }
+          : {
+              ok: true,
+              deliveries: [{ conversationId: input.targets?.[0]?.address ?? "U99", messageId: "sl-1" }],
+            },
     });
     const offline = makeMockChannel({ id: "signal", available: () => false });
     const fallback = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
@@ -421,25 +436,46 @@ describe("N-07 notification router — core mechanics", () => {
     const r2 = addChannel({ contactId: customer.id, channel: "telegram", address: "999" });
     reorderChannels(customer.id, [r0.id, r1.id, r2.id]);
 
-    // No modes exist on `customer` -> defaults to { channels: ["*"], strategy: "best-one" } in card row order.
-    const res = await routeNotification(
+    // Case 1 (kills M3): when the first available step succeeds, later steps stay completely silent.
+    const firstWin = await routeNotification(
       {
         kind: "question",
         tags: ["source:flow", "kind:question"],
         senderName: "Billing Flow",
-        text: "Approve invoice?",
+        text: "Approve first invoice?",
+        expectReply: true,
+      },
+      "normal",
+      customer.id,
+    );
+    expect(firstWin.plan.rule).toEqual({ channels: ["*"], strategy: "best-one" });
+    expect(offline.deliveries).toHaveLength(0);
+    expect(primary.deliveries).toHaveLength(1);
+    expect(fallback.deliveries).toHaveLength(0);
+    expect(firstWin.notifiedChannels).toEqual(["slack"]);
+    expect(firstWin.failedChannels).toEqual([]);
+
+    // Case 2 (kills M4): when the first available step fails, fail over immediately to the next step.
+    primaryShouldFail = true;
+    primary.deliveries.length = 0;
+    const failover = await routeNotification(
+      {
+        kind: "question",
+        tags: ["source:flow", "kind:question"],
+        senderName: "Billing Flow",
+        text: "Approve second invoice?",
         expectReply: true,
       },
       "normal",
       customer.id,
     );
 
-    expect(res.plan.rule).toEqual({ channels: ["*"], strategy: "best-one" });
+    expect(failover.plan.rule).toEqual({ channels: ["*"], strategy: "best-one" });
     expect(offline.deliveries).toHaveLength(0);
     expect(primary.deliveries).toHaveLength(1);
     expect(fallback.deliveries).toHaveLength(1);
-    expect(res.notifiedChannels).toEqual(["telegram"]);
-    expect(res.failedChannels).toEqual([{ channel: "slack", error: "rate_limited" }]);
+    expect(failover.notifiedChannels).toEqual(["telegram"]);
+    expect(failover.failedChannels).toEqual([{ channel: "slack", error: "rate_limited" }]);
   });
 
   it("one-after-another: advances step-by-step across restarts without resetting or repeating steps", async () => {
@@ -659,7 +695,11 @@ describe("N-07 required proofs", () => {
 
     seedMaiOperatorCardAndJson();
 
-    // Critical/Urgent -> telegram + push + in-app (never email, never whatsapp).
+    // Baseline parity comparison vs pre-N-07 mai Current routing:
+    // - Critical/Urgent ask:   base ["telegram","in-app","push"] -> head identical
+    // - Normal question:       base ["telegram","in-app","push"] -> head identical
+    // - Normal notice:         base ["telegram","in-app"]        -> head ["telegram","in-app","push"] (contract §4.3)
+    // - FYI/Low notice:        base ["telegram","in-app"]        -> head identical
     const crit = await askOperator({
       question: "Server down?",
       source: AGENT_SOURCE,
@@ -669,22 +709,27 @@ describe("N-07 required proofs", () => {
     expect(crit.notifiedChannels).toEqual(["telegram", "in-app", "push"]);
     expect(crit.failedChannels).toEqual([]);
 
-    // Normal -> telegram + push + in-app.
-    const norm = await askOperator({ question: "Merge PR?", source: AGENT_SOURCE, urgency: "normal" });
-    expect(norm.notifiedChannels).toEqual(["telegram", "in-app", "push"]);
-    expect(norm.failedChannels).toEqual([]);
+    // Normal question -> telegram + push + in-app.
+    const normAsk = await askOperator({ question: "Merge PR?", source: AGENT_SOURCE, urgency: "normal" });
+    expect(normAsk.notifiedChannels).toEqual(["telegram", "in-app", "push"]);
+    expect(normAsk.failedChannels).toEqual([]);
+
+    // Normal notice -> telegram + push + in-app (the single contracted §4.3 change vs base).
+    const normNotice = await notifyOperator({ message: "Deploy finished", source: AGENT_SOURCE, urgency: "normal" });
+    expect(normNotice.notifiedChannels).toEqual(["telegram", "in-app", "push"]);
+    expect(normNotice.failedChannels).toEqual([]);
 
     // FYI/Low -> telegram + in-app (NO push).
     const fyi = await notifyOperator({ message: "Backup finished", source: AGENT_SOURCE, urgency: "fyi" });
     expect(fyi.notifiedChannels).toEqual(["telegram", "in-app"]);
     expect(fyi.failedChannels).toEqual([]);
 
-    expect(tg.deliveries).toHaveLength(3);
+    expect(tg.deliveries).toHaveLength(4);
     expect(
       tg.deliveries.every((d) => d.targets?.[0]?.chat_id === "100000001" && d.targets?.[0]?.account === "main"),
     ).toBe(true);
-    expect(phoneSends).toHaveLength(2);
-    expect(webAlerts).toHaveLength(3);
+    expect(phoneSends).toHaveLength(3);
+    expect(webAlerts).toHaveLength(4);
     expect(email.deliveries).toHaveLength(0);
     expect(whatsapp.deliveries).toHaveLength(0);
 
@@ -820,15 +865,26 @@ describe("N-07 required proofs", () => {
     expect(tg.deliveries).toHaveLength(1);
   });
 
-  it("Proof 4: operator identity — only verified && verifiedBy='operator' rows count as operator (#680 P1-1)", async () => {
-    const tg = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
+  it("Proof 4 (Probe B + P3-1): operator identity — only verified && verifiedBy='operator' rows count across every path (#680 P1-1)", async () => {
+    let tgShouldFail = false;
+    const tg = makeMockChannel({
+      id: "telegram",
+      addressKey: "chat_id",
+      deliver: async (input) =>
+        tgShouldFail
+          ? { ok: false, error: "tg_down" }
+          : {
+              ok: true,
+              deliveries: [{ conversationId: input.targets?.[0]?.chat_id ?? "100000001", messageId: "tg-ok" }],
+            },
+    });
     const email = makeMockChannel({ id: "email", addressKey: "address" });
     const whatsapp = makeMockChannel({ id: "whatsapp", addressKey: "phone" });
     registerNotificationChannel(tg.channel);
     registerNotificationChannel(email.channel);
     registerNotificationChannel(whatsapp.channel);
 
-    const { operatorId } = seedMaiOperatorCardAndJson();
+    const { operatorId, whatsappRowId, emailSecondaryRowId } = seedMaiOperatorCardAndJson();
     setOperatorConfigReader(
       () => {
         const doc = readOperatorChannelConfig();
@@ -840,8 +896,7 @@ describe("N-07 required proofs", () => {
       { cardBacked: true },
     );
 
-    // Work mode Urgent is ["*"] — must reach ONLY operator-vouched rows (telegram + primary email),
-    // NEVER the unverified WhatsApp row or non-operator-vouched secondary email row.
+    // 1. Work mode Urgent is ["*"] — must reach ONLY operator-vouched rows (telegram + primary email).
     switchContactMode({ contactId: operatorId, modeId: "work", now: START_MS });
     const urgent = await askOperator({
       question: "Emergency?",
@@ -849,14 +904,157 @@ describe("N-07 required proofs", () => {
       urgency: "urgent",
       reason: "Production incident.",
     });
-
     expect(urgent.notifiedChannels).toEqual(["email", "telegram"]);
     expect(whatsapp.deliveries).toHaveLength(0);
     expect(email.deliveries).toHaveLength(1);
     expect(email.deliveries[0]?.targets?.map((t) => t.address)).toEqual(["operator-primary@example.com"]);
     expect(tg.deliveries).toHaveLength(1);
 
-    // Reply-settlement and exec-approval identity gates also reject unverified WhatsApp & non-operator secondary email.
+    // 2. Explicit channels & row:<id> refs (P3-1): unvouched channel/row reports `no_target_configured` (never silent).
+    const explicitWa = await notifyOperator({
+      message: "Ping WA",
+      source: AGENT_SOURCE,
+      urgency: "normal",
+      channels: ["whatsapp"],
+    });
+    expect(explicitWa.notifiedChannels).toEqual([]);
+    expect(explicitWa.failedChannels).toEqual([{ channel: "whatsapp", error: "no_target_configured" }]);
+
+    const explicitWaRow = await notifyOperator({
+      message: "Ping WA row",
+      source: AGENT_SOURCE,
+      urgency: "normal",
+      channels: [`row:${whatsappRowId}`],
+    });
+    expect(explicitWaRow.notifiedChannels).toEqual([]);
+    expect(explicitWaRow.failedChannels).toEqual([{ channel: `row:${whatsappRowId}`, error: "no_target_configured" }]);
+
+    const explicitSecondEmailRow = await notifyOperator({
+      message: "Ping second email row",
+      source: AGENT_SOURCE,
+      urgency: "normal",
+      channels: [`row:${emailSecondaryRowId}`],
+    });
+    expect(explicitSecondEmailRow.notifiedChannels).toEqual([]);
+    expect(explicitSecondEmailRow.failedChannels).toEqual([
+      { channel: `row:${emailSecondaryRowId}`, error: "no_target_configured" },
+    ]);
+
+    // Explicit `email` reaches primary email only; explicit `*` reaches primary email + telegram only.
+    email.deliveries.length = 0;
+    tg.deliveries.length = 0;
+    const explicitEmail = await notifyOperator({
+      message: "Ping email",
+      source: AGENT_SOURCE,
+      urgency: "normal",
+      channels: ["email"],
+    });
+    expect(explicitEmail.notifiedChannels).toEqual(["email"]);
+    expect(email.deliveries.flatMap((d) => d.targets?.map((t) => t.address) ?? [])).toEqual([
+      "operator-primary@example.com",
+    ]);
+
+    // 3. Test-channel path (`kind: "test"`): unverified WhatsApp fails with `no_target_configured`, email hits primary only.
+    const testWa = await notifyOperator({
+      message: "Test WA",
+      source: AGENT_SOURCE,
+      urgency: "low",
+      channels: ["whatsapp"],
+      kind: "test",
+    });
+    expect(testWa.notifiedChannels).toEqual([]);
+    expect(testWa.failedChannels).toEqual([{ channel: "whatsapp", error: "no_target_configured" }]);
+
+    // 4. Mode override naming unvouched rows directly across all three strategies.
+    switchContactMode({
+      contactId: operatorId,
+      override: {
+        name: "Probe B Override",
+        routing: {
+          urgent: {
+            channels: [`row:${whatsappRowId}`, `row:${emailSecondaryRowId}`, "whatsapp", "email"],
+            strategy: "all-at-once",
+          },
+          normal: {
+            channels: [`row:${whatsappRowId}`, "telegram", `row:${emailSecondaryRowId}`, "email"],
+            strategy: "one-after-another",
+            stepWaitMs: 60_000,
+          },
+          low: {
+            channels: [`row:${whatsappRowId}`, "telegram", `row:${emailSecondaryRowId}`, "email"],
+            strategy: "best-one",
+          },
+        },
+      },
+      now: START_MS,
+    });
+
+    email.deliveries.length = 0;
+    const overrideUrgent = await notifyOperator({
+      message: "Override urgent",
+      source: AGENT_SOURCE,
+      urgency: "urgent",
+      reason: "Testing override trust filter.",
+    });
+    expect(overrideUrgent.notifiedChannels).toEqual(["email"]);
+    expect(email.deliveries.flatMap((d) => d.targets?.map((t) => t.address) ?? [])).toEqual([
+      "operator-primary@example.com",
+    ]);
+
+    tg.deliveries.length = 0;
+    email.deliveries.length = 0;
+    const overrideNormal = await askOperator({
+      question: "Override normal?",
+      source: AGENT_SOURCE,
+      urgency: "normal",
+    });
+    expect(overrideNormal.notifiedChannels).toEqual(["telegram"]);
+    vi.setSystemTime(START_MS + 61_000);
+    await escalateDueReminders();
+    expect(email.deliveries.flatMap((d) => d.targets?.map((t) => t.address) ?? [])).toEqual([
+      "operator-primary@example.com",
+    ]);
+
+    tgShouldFail = true;
+    email.deliveries.length = 0;
+    const overrideLow = await notifyOperator({
+      message: "Override low failover",
+      source: AGENT_SOURCE,
+      urgency: "low",
+    });
+    expect(overrideLow.notifiedChannels).toEqual(["email"]);
+    expect(email.deliveries.flatMap((d) => d.targets?.map((t) => t.address) ?? [])).toEqual([
+      "operator-primary@example.com",
+    ]);
+
+    // 5. Flow route resolver (`resolveContactRouteRows`) also excludes unvouched rows.
+    const flowRows = resolveContactRouteRows({ contactId: operatorId, level: "urgent" }).rows;
+    expect(flowRows.map((r) => `${r.channel}:${r.address}`)).toEqual(["email:operator-primary@example.com"]);
+
+    // 6. Total sends to unverified WhatsApp or secondary email across EVERY Probe B path: ZERO.
+    expect(whatsapp.deliveries).toHaveLength(0);
+    expect(email.deliveries.flatMap((d) => d.targets?.map((t) => t.address) ?? [])).not.toContain(
+      "operator-secondary@example.com",
+    );
+
+    // 7. Day-one visibility (Mai): unverified rows are surfaced explicitly for startup log & Alerts page.
+    const unverified = listUnverifiedOperatorChannelRows();
+    expect(unverified.map((r) => `${r.channel}:${r.address}`)).toEqual([
+      "whatsapp:+15550100001",
+      "email:operator-secondary@example.com",
+    ]);
+    const warnSpy = vi.fn();
+    setupOperatorChannel({
+      id: "test-plugin",
+      logger: { info: vi.fn(), warn: warnSpy, error: vi.fn() },
+      on: vi.fn(),
+    } as unknown as PlayerOnePluginApi);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("Not verified: alerts to you don't go here until you verify it."),
+    );
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("whatsapp:+15550100001"));
+
+    // 8. Reply-settlement and exec-approval identity gates also reject unverified WhatsApp & non-operator secondary email.
     expect(isConfiguredOperatorChannelTarget({ channel: "whatsapp", conversationId: "+15550100001" })).toBe(false);
     expect(
       isConfiguredOperatorChannelTarget({ channel: "email", conversationId: "operator-secondary@example.com" }),
@@ -999,5 +1197,106 @@ describe("N-07 planNotificationRoute unit checks", () => {
     const { modes, active } = listContactModes();
     expect(modes.map((m) => m.id)).toEqual(["current", "work", "home", "travelling", "sleep"]);
     expect(active?.modeId).toBe("current");
+  });
+
+  it("Probe D1 (P3-2): Work -> Current switch mid-escalation delivers telegram & push without duplicating in-app", async () => {
+    const webAlerts: WebUiAlertPayload[] = [];
+    const phoneSends: NotificationDeliveryInput[] = [];
+    const tg = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
+
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => true,
+        emitAlert: (payload) => webAlerts.push(payload),
+        now: () => Date.now(),
+      }),
+    );
+    registerNotificationChannel(
+      createPhoneNotificationChannel({
+        hasPhone: () => true,
+        notify: async (input) => {
+          phoneSends.push(input);
+          return true;
+        },
+      }),
+    );
+    registerNotificationChannel(tg.channel);
+
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "work", now: START_MS });
+
+    // Step 0 under Work Normal delivers in-app only.
+    const asked = await askOperator({ question: "Review draft?", source: AGENT_SOURCE, urgency: "normal" });
+    expect(asked.notifiedChannels).toEqual(["in-app"]);
+    expect(webAlerts).toHaveLength(1);
+    expect(phoneSends).toHaveLength(0);
+    expect(tg.deliveries).toHaveLength(0);
+
+    // Operator switches to Current (telegram, in-app, push, all-at-once) before step 1 fires.
+    switchContactMode({ contactId: operatorId, modeId: "current", now: START_MS + 5 * 60_000 });
+    vi.setSystemTime(START_MS + 10 * 60_000 + 1_000);
+    await escalateDueReminders();
+
+    // Telegram and push are delivered; in-app is NOT alerted a second time.
+    expect(webAlerts).toHaveLength(1);
+    expect(phoneSends).toHaveLength(1);
+    expect(tg.deliveries).toHaveLength(1);
+    const updated = getOperatorRequest(asked.requestId);
+    expect(updated?.channels).toEqual(["in-app", "telegram", "push"]);
+    expect(updated?.escalatedAt).toBeDefined();
+    expect(updated?.remindAt).toBeUndefined();
+  });
+
+  it("P3-3: escalation claim advances a 60s lease and retries once after a transient throw", async () => {
+    let throwOnce = true;
+    const webAlerts: WebUiAlertPayload[] = [];
+    const phoneSends: NotificationDeliveryInput[] = [];
+
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => true,
+        emitAlert: (payload) => webAlerts.push(payload),
+        now: () => Date.now(),
+      }),
+    );
+    registerNotificationChannel(
+      createPhoneNotificationChannel({
+        hasPhone: () => true,
+        notify: async (input) => {
+          phoneSends.push(input);
+          return true;
+        },
+      }),
+    );
+
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "work", now: START_MS });
+    const asked = await askOperator({ question: "Transient failure?", source: AGENT_SOURCE, urgency: "normal" });
+    expect(asked.notifiedChannels).toEqual(["in-app"]);
+
+    // Inject a one-shot throw during the first escalation attempt, then restore production routing.
+    setOperatorConfigReader(() => {
+      if (throwOnce) {
+        throwOnce = false;
+        setOperatorConfigReader(null);
+        throw new Error("transient_read_failure");
+      }
+      return { channels: {}, routing: {} };
+    });
+
+    const firstDue = START_MS + 10 * 60_000 + 1_000;
+    vi.setSystemTime(firstDue);
+    await escalateDueReminders();
+
+    // First failure keeps a 60s retry lease rather than permanently closing escalation.
+    const afterFailure = getOperatorRequest(asked.requestId);
+    expect(afterFailure?.escalatedAt).toBeUndefined();
+    expect(afterFailure?.remindAt).toBe(new Date(firstDue + 60_000).toISOString());
+
+    // After the 60s lease expires, the retry succeeds cleanly.
+    vi.setSystemTime(firstDue + 61_000);
+    await escalateDueReminders();
+    expect(phoneSends).toHaveLength(1);
+    expect(getOperatorRequest(asked.requestId)?.channels).toContain("push");
   });
 });

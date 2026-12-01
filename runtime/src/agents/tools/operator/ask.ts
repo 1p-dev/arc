@@ -1,8 +1,8 @@
 /**
  * Tool: operator_ask
  *
- * Two-way. Posts a question to the operator via every configured channel
- * (in-app always mirrored) and polls briefly for a reply. If no reply in the
+ * Two-way. Posts a question to the operator according to their active mode
+ * (inbox always records; the mode picks which channels deliver) and polls briefly for a reply. If no reply in the
  * poll window, returns { status: "pending" }; the answer, whenever and
  * wherever the operator gives it, is then delivered to the asking chat as an
  * `operator-request` system turn (`channels/operator/request-entries.ts`).

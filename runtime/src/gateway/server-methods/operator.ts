@@ -20,7 +20,11 @@ import {
   type OperatorRequestSource,
   type Urgency,
 } from "../../channels/operator/registry.js";
-import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../channels/operator/store.js";
+import {
+  listUnverifiedOperatorChannelRows,
+  readOperatorChannelConfig,
+  writeOperatorChannelConfig,
+} from "../../channels/operator/store.js";
 import {
   getNotificationChannel,
   isAcceptedNotificationLevel,
@@ -152,6 +156,14 @@ function resolveAnswerer(
     };
   }
   return { via: params?.via ?? "in-app", from: params?.from };
+}
+
+function safeListUnverifiedOperatorChannelRows() {
+  try {
+    return listUnverifiedOperatorChannelRows();
+  } catch {
+    return [];
+  }
 }
 
 export const operatorHandlers: GatewayRequestHandlers = {
@@ -361,9 +373,11 @@ export const operatorHandlers: GatewayRequestHandlers = {
   "operator.getConfig": async ({ respond }) => {
     try {
       const parsed = readOperatorChannelConfig();
+      const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
       respond(true, {
         channels: normaliseChannelTargets(parsed.channels),
         routing: parsed.routing ?? {},
+        ...(unverifiedChannels.length > 0 ? { unverifiedChannels } : {}),
       });
     } catch (e: any) {
       respond(false, { error: "get_config_failed", message: e?.message ?? String(e) });
@@ -405,7 +419,11 @@ export const operatorHandlers: GatewayRequestHandlers = {
 
       const next = { channels: mergedChannels, routing: mergedRouting };
       await writeOperatorChannelConfig(next);
-      respond(true, next);
+      const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
+      respond(true, {
+        ...next,
+        ...(unverifiedChannels.length > 0 ? { unverifiedChannels } : {}),
+      });
     } catch (e: any) {
       respond(false, { error: "set_config_failed", message: e?.message ?? String(e) });
     }

@@ -45,6 +45,7 @@ import { readChannelDeclaration } from "./declarations.js";
 import {
   DEFAULT_CONTACT_LEVEL_RULE,
   DEFAULT_ONE_AFTER_ANOTHER_WAIT_MS,
+  normalizeModeChannelRef,
   parseModeChannelRef,
   resolveModeChannelRefs,
   type ActiveContactMode,
@@ -128,6 +129,19 @@ export type RouteNotificationOptions = {
    * are reported as explicit failures rather than skipped silently.
    */
   readonly strictAvailability?: boolean;
+  /**
+   * When true (used when a caller explicitly names `channels: [...]`), any
+   * named channel or `row:<id>` that resolves to no configured/vouched target
+   * is reported as `no_target_configured` in `failedChannels` rather than
+   * returning empty `notified` + empty `failed` (P3-1).
+   */
+  readonly reportMissingExplicit?: boolean;
+  /**
+   * Optional channel ids already delivered for this item (used by escalation
+   * sweeps so a mode switch from `one-after-another` to `all-at-once` never
+   * sends a second alert to an already-notified channel like `in-app`, P3-2).
+   */
+  readonly excludeChannels?: readonly string[];
   /**
    * Optional fallback sender used only when a channel is not registered in the
    * notification channel registry (legacy test seams).
@@ -287,9 +301,32 @@ function buildSteps(
 
   if (includeMissingExplicit) {
     const presentChannels = new Set(steps.map((step) => step.channelId));
+    const presentRefs = new Set(steps.map((step) => normalizeModeChannelRef(step.ref) ?? step.ref));
     for (const rawRef of refs) {
+      const normalizedRef = normalizeModeChannelRef(rawRef);
       const parsed = parseModeChannelRef(rawRef);
-      if (!parsed || parsed.kind !== "channel" || presentChannels.has(parsed.channelId)) {
+      if (!parsed || !normalizedRef) {
+        continue;
+      }
+      if (parsed.kind === "row") {
+        if (presentRefs.has(normalizedRef)) {
+          continue;
+        }
+        presentRefs.add(normalizedRef);
+        steps.push({
+          index: steps.length,
+          ref: normalizedRef,
+          channelId: normalizedRef,
+          rows: [],
+          targets: [],
+          declaration: null,
+          channel: null,
+          available: false,
+          unavailableReason: "no_target_configured",
+        });
+        continue;
+      }
+      if (parsed.kind !== "channel" || presentChannels.has(parsed.channelId)) {
         continue;
       }
       presentChannels.add(parsed.channelId);
@@ -635,10 +672,18 @@ export async function routeNotification(
     };
   }
 
+  const excludedChannels = options?.excludeChannels
+    ? new Set(options.excludeChannels.map((ch) => normalizeNotificationChannelId(ch)).filter(Boolean))
+    : null;
+
   if (plan.rule.strategy === "all-at-once") {
     const strict = options?.strictAvailability === true;
+    const reportMissing = options?.reportMissingExplicit === true;
     const stepsToDispatch: NotificationRouteStep[] = [];
     for (const step of plan.steps) {
+      if (excludedChannels?.has(step.channelId)) {
+        continue;
+      }
       if (canAttemptStep(step, options)) {
         stepsToDispatch.push(step);
       } else if (strict) {
@@ -649,6 +694,19 @@ export async function routeNotification(
         failedChannels.push({
           channel: step.channelId,
           error,
+        });
+      } else if (
+        step.unavailableReason === "no_target_configured" &&
+        (reportMissing || options?.ruleOverride !== undefined)
+      ) {
+        failedChannels.push({
+          channel: step.channelId,
+          error: "no_target_configured",
+        });
+      } else if (reportMissing && !step.channel && step.targets.length === 0) {
+        failedChannels.push({
+          channel: step.channelId,
+          error: "no_target_configured",
         });
       }
     }
@@ -690,7 +748,7 @@ export async function routeNotification(
   if (plan.rule.strategy === "best-one") {
     let deliveredStepIndex: number | null = null;
     for (const step of plan.steps) {
-      if (!canAttemptStep(step, options)) {
+      if (excludedChannels?.has(step.channelId) || !canAttemptStep(step, options)) {
         continue;
       }
       attemptedStepIndexes.push(step.index);
@@ -721,7 +779,7 @@ export async function routeNotification(
   let deliveredStepIndex: number | null = null;
   for (let i = startIdx; i < plan.steps.length; i += 1) {
     const step = plan.steps[i];
-    if (!canAttemptStep(step, options)) {
+    if (excludedChannels?.has(step.channelId) || !canAttemptStep(step, options)) {
       continue;
     }
     attemptedStepIndexes.push(step.index);
