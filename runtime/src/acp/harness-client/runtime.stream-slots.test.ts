@@ -170,6 +170,11 @@ function logged(method: string): Array<{ params: Record<string, unknown> }> {
     .filter((entry) => entry.method === method);
 }
 
+/** The opens that took up a stored session again: `session/resume`, or `session/load` where none is offered. */
+function resumes(): Array<{ params: Record<string, unknown> }> {
+  return [...logged("session/resume"), ...logged("session/load")];
+}
+
 async function onPc(sessionKey: string): Promise<AcpRuntimeHandle> {
   holdHarnessSessionKey({
     keyId: `k-${sessionKey}`,
@@ -271,7 +276,7 @@ describe("a paired computer's process streams, held by harness sessions", () => 
     // Nothing of its work is lost: its next turn resumes the same session on a new process.
     const sessionId = handles[0] ? (await runtime.getStatus({ handle: handles[0] })).backendSessionId : undefined;
     expect(await turn(handles[0], "again")).toEqual({ type: "done", stopReason: "end_turn" });
-    expect(logged("session/load").map((entry) => entry.params.sessionId)).toEqual([sessionId]);
+    expect(resumes().map((entry) => entry.params.sessionId)).toEqual([sessionId]);
     expect(nodeProcessStreamCountForNode(NODE)).toBe(1);
   });
 
@@ -290,7 +295,7 @@ describe("a paired computer's process streams, held by harness sessions", () => 
 
     // The session let go comes back on its own session, and the one idle longest now goes in its place.
     expect(await turn(older, "again")).toEqual({ type: "done", stopReason: "end_turn" });
-    expect(logged("session/load")).toHaveLength(1);
+    expect(resumes()).toHaveLength(1);
     expect(nodeProcessStreamSlots()[0]?.owners).toEqual(["agent:codex:acp:third", "agent:codex:acp:older"]);
     expect(sidekick.live.size).toBe(2);
   });
