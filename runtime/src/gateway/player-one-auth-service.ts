@@ -27,6 +27,7 @@ import {
   deviceCodeStatus,
   issueDeviceCode,
   redeemDeviceCode,
+  type DeviceCodeClaim,
   type DeviceCodeStatus,
   type DeviceCodePlatform,
   type DeviceCodeRedeemResult,
@@ -185,6 +186,12 @@ export type PlayerOneAuthUser = {
   isSeedUser: boolean;
 };
 
+/** Who a renewal key belongs to, and the one device its bootstrap tokens may pair when it is bound to one. */
+export type PlayerOneAuthCompanionKeyHolder = {
+  user: PlayerOneAuthUser;
+  boundDeviceId?: string;
+};
+
 export type PlayerOneAuthSession = {
   token: string;
   user: PlayerOneAuthUser;
@@ -313,6 +320,8 @@ export type PlayerOneAuthBootstrapIssuer = (params: {
   baseDir?: string;
   roles: readonly string[];
   scopes: readonly string[];
+  /** The only device the token may pair (`issueDeviceBootstrapToken`). */
+  deviceId?: string;
 }) => Promise<{ token: string; expiresAtMs: number } | string | null | undefined>;
 
 /**
@@ -467,7 +476,8 @@ export interface PlayerOneAuthService {
    */
   whenUsersPersisted(): Promise<boolean>;
 
-  issueBootstrapToken(role?: GatewayRole): Promise<string | null>;
+  /** `deviceId` binds the token to that device: no other device identity can pair with it. */
+  issueBootstrapToken(role?: GatewayRole, deviceId?: string): Promise<string | null>;
 
   issueDeviceCode(request: PlayerOneAuthDeviceCodeRequest): Promise<string | null>;
   redeemDeviceCode(params: {
@@ -478,8 +488,8 @@ export interface PlayerOneAuthService {
   }): Promise<DeviceCodeRedeemResult>;
   /** What the page that showed a phone's QR code sees of it. */
   deviceCodeStatus(params: { code: string; userId: string }): Promise<DeviceCodeStatus>;
-  /** The person's answer about the phone that scanned their QR code. */
-  decideDeviceCode(params: { code: string; userId: string; approve: boolean }): Promise<boolean>;
+  /** The person's answer about the phone that scanned their QR code: the claim decided, or null when there was none. */
+  decideDeviceCode(params: { code: string; userId: string; approve: boolean }): Promise<DeviceCodeClaim | null>;
 
   /**
    * The standing renewal authority a signed-in companion keeps.
@@ -492,9 +502,9 @@ export interface PlayerOneAuthService {
    * which is what the persisted companion key store is. Null when the user is
    * unknown.
    */
-  issueCompanionKey(params: { userId: string; deviceId: string }): Promise<string | null>;
+  issueCompanionKey(params: { userId: string; deviceId: string; deviceBound?: boolean }): Promise<string | null>;
   /** The user a renewal key belongs to, or null when it is unknown or revoked. */
-  redeemCompanionKey(key: string): Promise<PlayerOneAuthUser | null>;
+  redeemCompanionKey(key: string): Promise<PlayerOneAuthCompanionKeyHolder | null>;
   /** Sign-out from the companion: the key stops being an authority. */
   revokeCompanionKey(key: string): Promise<boolean>;
   /** Every removal path for a device owes the store this call. */
@@ -1618,7 +1628,10 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     return true;
   }
 
-  async issueBootstrapToken(role: GatewayRole = DEFAULT_PLAYER_ONE_AUTH_BOOTSTRAP_ROLE): Promise<string | null> {
+  async issueBootstrapToken(
+    role: GatewayRole = DEFAULT_PLAYER_ONE_AUTH_BOOTSTRAP_ROLE,
+    deviceId?: string,
+  ): Promise<string | null> {
     const profile = PLAYER_ONE_AUTH_BOOTSTRAP_PROFILES[role];
     if (!profile) {
       return null;
@@ -1628,6 +1641,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         baseDir: this.deviceBootstrapBaseDir,
         roles: profile.roles,
         scopes: profile.scopes,
+        ...(deviceId ? { deviceId } : {}),
       });
       const token = typeof issued === "string" ? issued : issued?.token;
       return typeof token === "string" && token.trim().length > 0 ? token : null;
@@ -1683,11 +1697,11 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     }
   }
 
-  async decideDeviceCode(params: { code: string; userId: string; approve: boolean }): Promise<boolean> {
+  async decideDeviceCode(params: { code: string; userId: string; approve: boolean }): Promise<DeviceCodeClaim | null> {
     try {
       return await decideDeviceCode({ baseDir: this.deviceBootstrapBaseDir, now: this.now, ...params });
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -1697,7 +1711,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
    * started the sign-in all live in the same `devices/` folder and are wiped
    * together when an instance is reset.
    */
-  async issueCompanionKey(params: { userId: string; deviceId: string }): Promise<string | null> {
+  async issueCompanionKey(params: { userId: string; deviceId: string; deviceBound?: boolean }): Promise<string | null> {
     const user = this.users.get(params.userId);
     const deviceId = normalizeDeviceId(params.deviceId);
     if (!user || !deviceId) {
@@ -1707,6 +1721,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       return await issueCompanionKey({
         userId: user.id,
         deviceId,
+        ...(params.deviceBound ? { deviceBound: true } : {}),
         baseDir: this.deviceBootstrapBaseDir,
         now: this.now,
       });
@@ -1716,7 +1731,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     }
   }
 
-  async redeemCompanionKey(key: string): Promise<PlayerOneAuthUser | null> {
+  async redeemCompanionKey(key: string): Promise<PlayerOneAuthCompanionKeyHolder | null> {
     try {
       const found = await lookupCompanionKey(key, this.deviceBootstrapBaseDir, this.now);
       if (!found) {
@@ -1725,7 +1740,10 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       // A key outlives the user record it names, so the roster decides: a
       // deleted user's companion must not keep renewing itself.
       const user = this.users.get(found.userId);
-      return user ? publicUser(user) : null;
+      if (!user) {
+        return null;
+      }
+      return { user: publicUser(user), ...(found.deviceBound ? { boundDeviceId: found.deviceId } : {}) };
     } catch {
       return null;
     }

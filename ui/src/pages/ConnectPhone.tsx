@@ -4,7 +4,7 @@ import qrcode from "qrcode-generator";
 import { Loader2, RefreshCw, Smartphone } from "lucide-react";
 import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
-import { createPlayerOneAuthApi, type DeviceCodeStatus } from "@/gateway/playerOneAuthApi";
+import { createPlayerOneAuthApi, PlayerOneAuthHttpError, type DeviceCodeStatus } from "@/gateway/playerOneAuthApi";
 import { getPlayerOneAuthUrl, loadConfig } from "@/gateway/settings";
 import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin } from "@/lib/device-connect";
 
@@ -31,6 +31,12 @@ import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin } from "@/lib/device-connect";
  */
 
 const CODE_LIFETIME_MS = 5 * 60 * 1000;
+
+const SESSION_ENDED = "Your sign in here has ended. Reload the page and sign in again.";
+
+function sessionEnded(err: unknown): boolean {
+  return err instanceof PlayerOneAuthHttpError && err.status === 401;
+}
 
 type Phone = "ios" | "android";
 
@@ -91,10 +97,11 @@ export default function ConnectPhone() {
   const [status, setStatus] = useState<DeviceCodeStatus | null>(null);
   const [refused, setRefused] = useState(false);
   const [deciding, setDeciding] = useState(false);
-  const api = useMemo(() => {
-    const config = loadConfig();
-    return createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => config.sidecarToken);
-  }, []);
+  // The session this page is signed in with ended while it was asking.
+  const [signedOut, setSignedOut] = useState(false);
+  // The session token is read on every call: the tab refreshes it while the
+  // page is open, and the one it replaces stops working at once.
+  const api = useMemo(() => createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => loadConfig().sidecarToken), []);
 
   const make = useCallback(async (kind: Phone) => {
     setBusy(true);
@@ -102,6 +109,7 @@ export default function ConnectPhone() {
     setShown(null);
     setStatus(null);
     setRefused(false);
+    setSignedOut(false);
     try {
       const verifier = randomBase64Url(48);
       const { code } = await api.createDeviceCode({
@@ -123,7 +131,7 @@ export default function ConnectPhone() {
       setShown({ link: link.toString(), code, expiresAt: madeAt + CODE_LIFETIME_MS });
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
-      setError(/\b401\b/.test(message) ? "Your sign in here has ended. Reload the page and sign in again." : message || "Could not make a code.");
+      setError(sessionEnded(err) ? SESSION_ENDED : message || "Could not make a code.");
     } finally {
       setBusy(false);
     }
@@ -137,7 +145,7 @@ export default function ConnectPhone() {
 
   const left = shown ? Math.max(0, Math.ceil((shown.expiresAt - now) / 1000)) : 0;
   const expired = shown !== null && left === 0;
-  const settled = status?.state === "approved" || status?.state === "gone" || refused;
+  const settled = status?.state === "approved" || status?.state === "gone" || refused || signedOut;
 
   // Asks every two seconds whether a phone has scanned the code, until there is an answer.
   useEffect(() => {
@@ -147,8 +155,13 @@ export default function ConnectPhone() {
       try {
         const next = await api.deviceCodeStatus(shown.code);
         if (!stopped) setStatus(next);
-      } catch {
-        // A missed poll is tried again on the next tick.
+      } catch (err) {
+        // A missed poll is tried again on the next tick; an ended session is
+        // not, and the page says so rather than waiting for ever.
+        if (!stopped && sessionEnded(err)) {
+          setSignedOut(true);
+          setError(SESSION_ENDED);
+        }
       }
     };
     void ask();
@@ -167,7 +180,7 @@ export default function ConnectPhone() {
       if (approve) setStatus({ state: "approved" });
       else setRefused(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not answer.");
+      setError(sessionEnded(err) ? SESSION_ENDED : err instanceof Error ? err.message : "Could not answer.");
     } finally {
       setDeciding(false);
     }
@@ -217,8 +230,18 @@ export default function ConnectPhone() {
             {claimed && !settled && !expired && (
               <div className="space-y-3" role="alert">
                 <p className="text-sm text-foreground">
-                  <span className="font-medium">{claimed.deviceName}</span> scanned the code and wants to sign in as
-                  you. Is this your phone?
+                  <span className="font-medium">{claimed.deviceName}</span> (
+                  {claimed.platform === "ios" ? "iPhone or iPad" : "Android"}) scanned the code and wants to sign in
+                  as you. Approve only if your phone shows this code:
+                </p>
+                <p
+                  className="text-center font-mono text-3xl font-semibold tracking-[0.3em] text-foreground"
+                  aria-label={`Confirmation code ${claimed.confirmationCode.split("").join(" ")}`}
+                >
+                  {claimed.confirmationCode}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  If your phone shows other digits, or none, someone else scanned it: choose Not mine.
                 </p>
                 <div className="flex gap-2">
                   <Button type="button" disabled={deciding} onClick={() => void decide(true)}>

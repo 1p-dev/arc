@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  DEVICE_CODE_DEVICE_NAME_MAX_LENGTH,
   DEVICE_CODE_MAX_ATTEMPTS,
   DEVICE_CODE_MINTS,
   DEVICE_CODE_PLATFORMS,
@@ -15,6 +16,7 @@ import {
   redeemDeviceCode,
   type DeviceCodeRecord,
 } from "./device-code.js";
+import { approveDevicePairing, requestDevicePairing } from "./device-pairing.js";
 
 const VERIFIER = "sidekick-verifier-that-is-long-enough-for-pkce-1";
 
@@ -339,30 +341,43 @@ describe("a phone's QR code waits for the person to approve the phone that scann
     deviceName: "iPhone (QR code)",
     approveAfterClaim: true,
   };
-  const redeem = (code: string, deviceId: string | null, codeVerifier = VERIFIER) =>
-    redeemDeviceCode({ baseDir, now, code, codeVerifier, deviceId, deviceName: "contributor's iPhone" });
+  const redeem = (code: string, deviceId: string | null, codeVerifier = VERIFIER, deviceName = "contributor's iPhone") =>
+    redeemDeviceCode({ baseDir, now, code, codeVerifier, deviceId, deviceName });
+  const pending = (newClaim: boolean) => ({
+    ok: false,
+    reason: "pending",
+    newClaim,
+    claim: expect.objectContaining({ deviceId: "phone-1", deviceName: "contributor's iPhone" }),
+  });
 
-  it("claims, shows the phone by name, and signs in only once approved", async () => {
+  it("claims, shows the phone by name and confirmation code, and signs in only once approved", async () => {
     const issued = await issue(phone);
     expect(issued.approval).toBe("after-claim");
     expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({
       state: "waiting",
     });
 
-    expect(await redeem(issued.code, "phone-1")).toEqual({ ok: false, reason: "pending" });
+    const claimed = await redeem(issued.code, "phone-1");
+    expect(claimed).toEqual(pending(true));
+    const confirmationCode = !claimed.ok && claimed.reason === "pending" ? claimed.claim.confirmationCode : "";
+    expect(confirmationCode).toMatch(/^\d{6}$/);
     expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({
       state: "claimed",
       deviceName: "contributor's iPhone",
       platform: "ios",
+      confirmationCode,
     });
-    // Asking again before the answer buys nothing and spends nothing.
-    expect(await redeem(issued.code, "phone-1")).toEqual({ ok: false, reason: "pending" });
+    // Asking again before the answer buys nothing and spends nothing, and shows the same digits.
+    expect(await redeem(issued.code, "phone-1")).toEqual(pending(false));
+    expect(await redeem(issued.code, "phone-1")).toMatchObject({ claim: { confirmationCode } });
 
     // Only the person who made the code can answer for it.
-    expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "someone-else", approve: true })).toBe(
-      false,
-    );
-    expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "seed-user", approve: true })).toBe(true);
+    expect(
+      await decideDeviceCode({ baseDir, now, code: issued.code, userId: "someone-else", approve: true }),
+    ).toBeNull();
+    expect(
+      await decideDeviceCode({ baseDir, now, code: issued.code, userId: "seed-user", approve: true }),
+    ).toMatchObject({ deviceId: "phone-1", deviceName: "contributor's iPhone", confirmationCode });
 
     const signedIn = await redeem(issued.code, "phone-1");
     expect(signedIn.ok).toBe(true);
@@ -372,33 +387,78 @@ describe("a phone's QR code waits for the person to approve the phone that scann
   it("a second device with the same picture burns the code, and a refusal burns it too", async () => {
     const passedOn = await issue(phone);
     await redeem(passedOn.code, "phone-1");
-    expect(await redeem(passedOn.code, "attacker-phone")).toEqual({ ok: false, reason: "code_invalid" });
+    expect(await redeem(passedOn.code, "attacker-phone")).toEqual({ ok: false, reason: "claim_conflict" });
     expect(await redeem(passedOn.code, "phone-1")).toEqual({ ok: false, reason: "code_invalid" });
 
     const refused = await issue(phone);
     await redeem(refused.code, "phone-2");
-    expect(await decideDeviceCode({ baseDir, now, code: refused.code, userId: "seed-user", approve: false })).toBe(
-      true,
-    );
+    expect(
+      await decideDeviceCode({ baseDir, now, code: refused.code, userId: "seed-user", approve: false }),
+    ).toMatchObject({ deviceId: "phone-2" });
     expect(await redeem(refused.code, "phone-2")).toEqual({ ok: false, reason: "code_invalid" });
   });
 
-  it("needs the verifier and a device id, and only a phone app's code can wait", async () => {
+  it("nothing is decided before a phone claims the code", async () => {
+    const issued = await issue(phone);
+    expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "seed-user", approve: true })).toBeNull();
+    expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({
+      state: "waiting",
+    });
+  });
+
+  it("shows the name a phone claims with only once it is cleaned and cut to length", async () => {
+    const issued = await issue(phone);
+    await redeem(issued.code, "phone-1", VERIFIER, `  Bob\u202E's\u0000  \u200Bphone ${"x".repeat(100)}`);
+    const status = await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" });
+    const shown = status.state === "claimed" ? status.deviceName : "";
+    expect(shown.startsWith("Bob's phone xxx")).toBe(true);
+    expect(shown).toHaveLength(DEVICE_CODE_DEVICE_NAME_MAX_LENGTH);
+
+    // A name with nothing visible left falls back to the one the page issued the code with.
+    const blank = await issue(phone);
+    await redeem(blank.code, "phone-2", VERIFIER, "\u202E\u0007 ");
+    expect(await deviceCodeStatus({ baseDir, now, code: blank.code, userId: "seed-user" })).toMatchObject({
+      deviceName: "iPhone (QR code)",
+    });
+  });
+
+  it("a device that is already paired cannot claim it, and the code stays for the phone it was made for", async () => {
+    const asked = await requestDevicePairing(
+      { deviceId: "operators-laptop", publicKey: "laptop-public-key", role: "operator", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(asked.request.requestId, baseDir);
+    const issued = await issue(phone);
+
+    expect(await redeem(issued.code, "operators-laptop")).toEqual({ ok: false, reason: "device_paired" });
+    expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({
+      state: "waiting",
+    });
+    expect(await redeem(issued.code, "phone-1")).toMatchObject({ reason: "pending", newClaim: true });
+  });
+
+  it("needs the verifier and a device id", async () => {
     const issued = await issue(phone);
     expect(await redeem(issued.code, null)).toEqual({ ok: false, reason: "code_invalid" });
     expect(await redeem(issued.code, "phone-1", "wrong-verifier-that-is-long-enough-for-pkce-xx")).toEqual({
       ok: false,
       reason: "verifier_mismatch",
     });
-    const computer = await issue({ approveAfterClaim: true });
-    expect(computer.approval).toBeUndefined();
+  });
+
+  it("refuses to make a waiting code for anything but a phone app, rather than issuing one that signs in at once", async () => {
+    await expect(issue({ approveAfterClaim: true })).rejects.toThrow();
+    await expect(
+      issue({ ...phone, platform: "android", redirectUri: "http://127.0.0.1:53125/callback" }),
+    ).rejects.toThrow();
+    await expect(issue({ ...phone, platform: "macos" })).rejects.toThrow();
   });
 
   it("an approval cannot outlive the code", async () => {
     const issued = await issue(phone);
     await redeem(issued.code, "phone-1");
     clock += DEVICE_CODE_TTL_MS + 1;
-    expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "seed-user", approve: true })).toBe(false);
+    expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "seed-user", approve: true })).toBeNull();
     expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({ state: "gone" });
   });
 });

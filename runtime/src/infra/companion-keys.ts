@@ -54,6 +54,13 @@ export type CompanionKeyRecord = {
   deviceId: string;
   createdAtMs: number;
   lastUsedAtMs: number;
+  /**
+   * The bootstrap tokens this key mints pair its own device and no other. Set
+   * for a phone signed in from a QR code, which connects as one device
+   * identity; a desktop companion seeds chat windows that pair as devices of
+   * their own, so its keys stay unbound.
+   */
+  deviceBound?: true;
 };
 
 /** Digest of the key -> what it names. The key itself is never a value here. */
@@ -104,6 +111,7 @@ function normalizeRecord(entry: unknown): CompanionKeyRecord | null {
     deviceId,
     createdAtMs,
     lastUsedAtMs: typeof record.lastUsedAtMs === "number" ? record.lastUsedAtMs : createdAtMs,
+    ...(record.deviceBound === true ? { deviceBound: true as const } : {}),
   };
 }
 
@@ -137,6 +145,8 @@ async function persistState(state: CompanionKeyStateFile, baseDir?: string): Pro
 export async function issueCompanionKey(params: {
   userId: string;
   deviceId: string;
+  /** Bind the bootstrap tokens the key mints to this device (`CompanionKeyRecord.deviceBound`). */
+  deviceBound?: boolean;
   baseDir?: string;
   now?: () => number;
 }): Promise<string> {
@@ -162,6 +172,7 @@ export async function issueCompanionKey(params: {
       deviceId,
       createdAtMs: issuedAtMs,
       lastUsedAtMs: issuedAtMs,
+      ...(params.deviceBound ? { deviceBound: true as const } : {}),
     };
     await persistState(state, params.baseDir);
     return key;
@@ -190,7 +201,7 @@ export async function lookupCompanionKey(
   key: string,
   baseDir?: string,
   now: () => number = Date.now,
-): Promise<{ userId: string; deviceId: string } | null> {
+): Promise<{ userId: string; deviceId: string; deviceBound?: true } | null> {
   const normalized = normalizeKey(key);
   if (!normalized) {
     return null;
@@ -205,7 +216,11 @@ export async function lookupCompanionKey(
     }
     state[digest] = { ...record, lastUsedAtMs: nowMs };
     await persistState(state, baseDir);
-    return { userId: record.userId, deviceId: record.deviceId };
+    return {
+      userId: record.userId,
+      deviceId: record.deviceId,
+      ...(record.deviceBound ? { deviceBound: true as const } : {}),
+    };
   });
 }
 
