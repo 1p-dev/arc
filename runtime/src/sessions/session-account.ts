@@ -9,7 +9,7 @@
  *   3. the account the session's last measured request went out on (`lastTurn.request.authProfileId`), which every
  *      run writes at its end, spawned sessions included; with a provider named, only a request to that provider.
  *
- * With no provider named (the session list) the record names the account that served: when the current transcript's
+ * With no provider named (the session list), or `servedFirst` (whoami), the record names the account that served: when the current transcript's
  * last request went out on another account than the override (a model fallback to another provider, or a user's pin
  * that yielded at a limit), that account comes first, as `last-turn`, and the override rides beside it (`override`),
  * still the account the next turn tries first. The row itself is not changed: the override stays as it was.
@@ -119,7 +119,8 @@ function lastRequestAccount(row: SessionAccountRow, provider: string | undefined
   if (sessionId && text(turn.sessionId) !== sessionId) {
     return undefined;
   }
-  if (provider && text(turn.request.provider)?.toLowerCase() !== provider.trim().toLowerCase()) {
+  const requestProvider = text(turn.request.provider);
+  if (provider && (!requestProvider || normalizeProviderIdForAuth(requestProvider) !== normalizeProviderIdForAuth(provider))) {
     return undefined;
   }
   return text(turn.request.authProfileId);
@@ -144,6 +145,7 @@ function overrideMatchesProvider(profileId: string, provider: string): boolean {
 export function resolveSessionAccount(
   row: SessionAccountRow | undefined,
   provider?: string | null,
+  options?: { servedFirst?: boolean },
 ): SessionAccount | undefined {
   if (!row) {
     return undefined;
@@ -151,11 +153,12 @@ export function resolveSessionAccount(
   const requestedProvider = text(provider);
   const override = text(row.authProfileOverride);
   const overrideSource = row.authProfileOverrideSource === "user" ? "override-user" : "override-auto";
-  if (override && !requestedProvider) {
-    // The session list: the account the last turn was served on, with the override (the next turn's first try)
-    // beside it when they differ.
-    const served = lastRequestAccount(row, undefined);
-    if (served && served !== override) {
+  if (override && (!requestedProvider || options?.servedFirst)) {
+    // The session list, and whoami with no live attempt account: the account the last turn was served on, with the
+    // override (the next turn's first try) beside it when they differ. With a provider named, only that provider's.
+    const served = lastRequestAccount(row, requestedProvider);
+    const overrideApplies = !requestedProvider || overrideMatchesProvider(override, requestedProvider);
+    if (served && served !== override && overrideApplies) {
       return { profileId: served, source: "last-turn", override: { profileId: override, source: overrideSource } };
     }
   }

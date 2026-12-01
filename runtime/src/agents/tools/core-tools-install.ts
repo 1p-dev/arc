@@ -510,6 +510,7 @@ export function installCoreAgentTools(): void {
       sessionKey: ctx?.sessionKey,
       modelProvider: ctx?.modelProvider,
       modelId: ctx?.modelId,
+      authProfileId: ctx?.authProfileId,
     }),
   );
   api.registerTool(() => createProvidersInfoTool());

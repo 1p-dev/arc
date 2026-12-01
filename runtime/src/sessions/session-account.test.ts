@@ -71,8 +71,24 @@ describe("the session's account", () => {
       source: "last-turn",
       override: { profileId: "anthropic:d2", source: "override-user" },
     });
-    // The provider-named readers (whoami, the compactors) still read the pin.
+    // The provider-named readers (the compactors) still read the pin; whoami asks for the served account first.
     expect(resolveSessionAccount(entry, "anthropic")).toEqual({ profileId: "anthropic:d2", source: "override-user" });
+    expect(resolveSessionAccount(entry, "anthropic", { servedFirst: true })).toEqual({
+      profileId: "anthropic:d4",
+      source: "last-turn",
+      override: { profileId: "anthropic:d2", source: "override-user" },
+    });
+    // servedFirst for another provider than the override's: the override does not apply, so no override beside.
+    expect(
+      resolveSessionAccount({ ...entry, authProfileOverride: "openai-codex:a" }, "anthropic", { servedFirst: true }),
+    ).toEqual({ profileId: "anthropic:d4", source: "last-turn" });
+  });
+
+  it("matches the last request's provider by its auth alias", () => {
+    const entry = {
+      lastTurn: { ...lastTurn("z-ai:work"), request: { ...lastTurn("z-ai:work")!.request, provider: "z-ai" } },
+    };
+    expect(resolveSessionAccount(entry, "zai")).toEqual({ profileId: "z-ai:work", source: "last-turn" });
   });
 
   it("keeps the override when the last request was another transcript's or named no account", () => {

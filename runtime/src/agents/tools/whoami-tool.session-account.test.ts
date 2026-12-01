@@ -14,7 +14,22 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
     hasCredentials: true,
     sources: [],
     providers: [
-      { id: "anthropic:d2", provider: "anthropic", type: "oauth", source: "profile", customName: "D2" },
+      {
+        id: "anthropic:d2",
+        provider: "anthropic",
+        type: "oauth",
+        source: "profile",
+        customName: "D2",
+        billing: "in_your_plan",
+      },
+      {
+        id: "anthropic:api",
+        provider: "anthropic",
+        type: "api_key",
+        source: "profile",
+        customName: "API",
+        billing: "pay_per_use",
+      },
       { id: "anthropic:d4", provider: "anthropic", type: "oauth", source: "profile", customName: "D4" },
       {
         id: "cliproxy:a1",
@@ -49,11 +64,12 @@ vi.mock("../../sessions/session-files.js", async (importOriginal) => ({
 
 const { createWhoamiTool } = await import("./whoami-tool.js");
 
-async function whoami(modelProvider = "anthropic"): Promise<Record<string, unknown>> {
+async function whoami(modelProvider = "anthropic", authProfileId?: string): Promise<Record<string, unknown>> {
   const tool = createWhoamiTool({
     sessionKey: "agent:main:subagent:x",
     modelProvider,
     modelId: "claude-x",
+    ...(authProfileId ? { authProfileId } : {}),
   });
   return (await (tool.execute as (id: string, params: Record<string, unknown>) => Promise<unknown>)(
     "call",
@@ -81,9 +97,60 @@ describe("whoami: the session's own account", () => {
     });
   });
 
-  it("names the row's override first", async () => {
-    row.meta = { sessionId: "s", updatedAt: 1, lastTurn, authProfileOverride: "anthropic:d2" };
-    expect(await whoami()).toMatchObject({ accountId: "anthropic:d2", accountSource: "session" });
+  it("names the row's override when the last request went out on it, or there is none", async () => {
+    row.meta = { sessionId: "s", updatedAt: 1, authProfileOverride: "anthropic:d2" };
+    const answer = await whoami();
+    expect(answer).toMatchObject({ accountId: "anthropic:d2", accountSource: "session" });
+    expect(answer.accountOverride).toBeUndefined();
+  });
+
+  // T-15b94974f8f3: whoami names the account that is serving, with its own billing, and the pin beside it.
+  it("names the attempt's own account over a pin it yielded from, with that account's billing", async () => {
+    row.meta = {
+      sessionId: "s",
+      updatedAt: 1,
+      authProfileOverride: "anthropic:d2",
+      authProfileOverrideSource: "user",
+    };
+    expect(await whoami("anthropic", "anthropic:api")).toMatchObject({
+      accountId: "anthropic:api",
+      accountSource: "session",
+      billing: "Pay per use",
+    });
+    // Without the attempt's account the pin answers, as before.
+    expect(await whoami()).toMatchObject({ accountId: "anthropic:d2", billing: "In your plan" });
+  });
+
+  it("names the attempt's own account over the provider's last-good one during a model fallback", async () => {
+    // The row's override is the pinned provider's; the attempt falls back onto anthropic's per-use key.
+    row.meta = { sessionId: "s", updatedAt: 1, authProfileOverride: "cliproxy:a1" };
+    expect(await whoami("anthropic", "anthropic:api")).toMatchObject({
+      accountId: "anthropic:api",
+      accountSource: "session",
+      billing: "Pay per use",
+    });
+    expect(await whoami("anthropic")).toMatchObject({ accountId: "anthropic:d2", accountSource: "last-served" });
+  });
+
+  it("with no live account, names the account the last turn served on before a pin, with the pin beside it", async () => {
+    row.meta = {
+      sessionId: "s",
+      updatedAt: 1,
+      lastTurn: { ...lastTurn, request: { ...lastTurn.request, authProfileId: "anthropic:api" } },
+      authProfileOverride: "anthropic:d2",
+      authProfileOverrideSource: "user",
+    };
+    expect(await whoami()).toMatchObject({
+      accountId: "anthropic:api",
+      accountSource: "last-request",
+      billing: "Pay per use",
+      accountOverride: { profileId: "anthropic:d2", source: "override-user" },
+    });
+  });
+
+  it("ignores a live account id it does not know, and reads the row", async () => {
+    row.meta = { sessionId: "s", updatedAt: 1, authProfileOverride: "anthropic:d2" };
+    expect(await whoami("anthropic", "anthropic:gone")).toMatchObject({ accountId: "anthropic:d2" });
   });
 
   it("names a harness session's pinned account", async () => {
