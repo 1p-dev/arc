@@ -35,11 +35,11 @@ import {
   normalizeProviderId,
   normalizeProviderIdForAuth,
 } from "./provider-id.js";
+import { discoveredRowsServingCanonical } from "./providers/router-feature-carry.js";
 import { readProviders } from "./providers/store.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { resolveNeedPickOnAccount, resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
 import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
-import { discoveredRowsServingCanonical } from "./providers/router-feature-carry.js";
 import { isSubscriptionServedByStore } from "./subscription-served.js";
 
 export type ModelRef = {
@@ -250,7 +250,10 @@ function planFirst<T extends { provider: string; subscription: boolean }>(
 ): T | undefined {
   let best: T | undefined;
   for (const candidate of served) {
-    if (candidate.subscription && (!best || providerOrderRank(candidate.provider, order) < providerOrderRank(best.provider, order))) {
+    if (
+      candidate.subscription &&
+      (!best || providerOrderRank(candidate.provider, order) < providerOrderRank(best.provider, order))
+    ) {
       best = candidate;
     }
   }
