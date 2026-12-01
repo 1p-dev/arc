@@ -16,7 +16,11 @@
  *
  * Called by the gateway after a connect that wrote a new account (`gateway/player-one-plans-own-account.ts`).
  */
-import { isPlayerOnePlanAccount, PLAYER_ONE_PLAN_PROVIDER_ID, playerOnePlanIdOfProfile } from "../../canon/player-one-plans.js";
+import {
+  isPlayerOnePlanAccount,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
+  playerOnePlanIdOfProfile,
+} from "../../canon/player-one-plans.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PlayerOnePlanEvent } from "../../plugin-sdk/player-one-plans.js";
@@ -85,7 +89,10 @@ export async function removePlayerOnePlansForOwnAccount(
     await removePlanAccounts(await d.getVaultService(), heldPlanIds, d);
     const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
     // A plan the last check listed without a key goes too, so a later check that brings its key does not add it.
-    const planIds = sortedUnion(heldPlanIds, (previous?.plans ?? []).map((plan) => plan.id));
+    const planIds = sortedUnion(
+      heldPlanIds,
+      (previous?.plans ?? []).map((plan) => plan.id),
+    );
     const event: PlayerOnePlanEvent = { type: "own-account-connected", planIds, at: d.now() };
     const base: PlayerOnePlanCheckMarker = {
       ...(previous ?? { at: d.now(), outcome: "ok", trigger: "request" }),

@@ -438,7 +438,11 @@ async function syncPlanAccount(
 }
 
 /** Remove plan accounts and their Vault items. */
-export async function removePlanAccounts(service: VaultService, planIds: string[], d: PlayerOnePlanDeps): Promise<void> {
+export async function removePlanAccounts(
+  service: VaultService,
+  planIds: string[],
+  d: PlayerOnePlanDeps,
+): Promise<void> {
   if (planIds.length === 0) {
     return;
   }

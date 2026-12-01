@@ -5,11 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAYER_ONE_PLAN_PROVIDER_ID, PLAYER_ONE_PLAN_SOURCE_TYPE } from "../../canon/player-one-plans.js";
-import type {
-  PlayerOnePlanCheck,
-  PlayerOnePlanEvent,
-  PlayerOnePlanSource,
-} from "../../plugin-sdk/player-one-plans.js";
+import type { PlayerOnePlanCheck, PlayerOnePlanEvent, PlayerOnePlanSource } from "../../plugin-sdk/player-one-plans.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";

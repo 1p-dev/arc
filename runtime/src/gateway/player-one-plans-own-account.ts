@@ -54,7 +54,10 @@ function errorText(err: unknown): string {
 }
 
 /** Exported for tests: the hook's work, awaited. */
-export async function removePlansAfterConnect(profileId: string, deps: OwnAccountHookDeps): Promise<OwnAccountPlanRemoval> {
+export async function removePlansAfterConnect(
+  profileId: string,
+  deps: OwnAccountHookDeps,
+): Promise<OwnAccountPlanRemoval> {
   const removal = await deps.remove(profileId);
   if (removal.status !== "removed") {
     return removal;

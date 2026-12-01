@@ -40,7 +40,10 @@ export function parsePendingPlanEvents(raw: unknown): PlayerOnePlanEvent[] {
 }
 
 /** `pending` with `event` added last, the oldest dropped past the cap. */
-export function queuePlanEvent(pending: readonly PlayerOnePlanEvent[], event: PlayerOnePlanEvent): PlayerOnePlanEvent[] {
+export function queuePlanEvent(
+  pending: readonly PlayerOnePlanEvent[],
+  event: PlayerOnePlanEvent,
+): PlayerOnePlanEvent[] {
   return [...pending, event].slice(-MAX_PENDING_PLAN_EVENTS);
 }
 
