@@ -243,7 +243,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 512,
       description:
-        "start only. Pair this new worker with an existing worker session below you (by sessionKey or label) for one job so they settle findings and fixes directly and report the outcome to you once.",
+        "start only. Pair with a worker below you (sessionKey or label) to settle one job directly and report once.",
     }),
   ),
 });
