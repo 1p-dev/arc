@@ -187,7 +187,11 @@ export const onboardHandlers: GatewayRequestHandlers = {
         respond(true, { ok: true });
       } else if (result.confirm) {
         // The router connection's own account: removing it takes its derived accounts too, on the operator's confirm.
-        respond(false, undefined, { code: "onboard_auth_remove_confirm", message: result.error, details: result.confirm });
+        respond(false, undefined, {
+          code: "onboard_auth_remove_confirm",
+          message: result.error,
+          details: result.confirm,
+        });
       } else {
         respond(false, undefined, { code: "onboard_auth_remove_failed", message: result.error });
       }
