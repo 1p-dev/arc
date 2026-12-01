@@ -1,0 +1,123 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { addRouterClientKey, removeRouterClientKey, routerManagementWriteRoot } from "./client-key.js";
+import { resetRouterManagementHoldsForTests } from "./management-hold.js";
+
+// T-ed83194ae649: Arc's one write to a CLIProxyAPI router's config. The client key travels in a body only, never in a
+// URL; the management key goes to the router root alone; a redirect is never followed; a held key sends nothing.
+
+const FAKE_MGMT = "fake-management-key"; // secret-scan-ok: test fake
+const FAKE_CLIENT = "fake-client-key"; // secret-scan-ok: test fake
+
+type Call = { url: string; method: string; body?: string; auth?: string; redirect?: string };
+
+function stubRouter(answers: Array<{ status: number; body?: unknown }>) {
+  const calls: Call[] = [];
+  const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({
+      url: input instanceof Request ? input.url : input instanceof URL ? input.href : input,
+      method: init?.method ?? "GET",
+      body: typeof init?.body === "string" ? init.body : undefined,
+      auth: headers.Authorization,
+      redirect: init?.redirect,
+    });
+    const next = answers.shift() ?? { status: 500 };
+    return new Response(next.body === undefined ? "" : JSON.stringify(next.body), { status: next.status });
+  }) as typeof fetch;
+  return { calls, fetchFn };
+}
+
+const params = (fetchFn: typeof fetch, routerRoot = "https://router.example.test") => ({
+  provider: "cliproxy",
+  routerRoot,
+  managementKeyItemId: "mgmt-1",
+  readManagementKey: async () => ({ ok: true as const, secret: FAKE_MGMT }),
+  clientKey: FAKE_CLIENT,
+  fetchFn,
+});
+
+describe("router client keys", () => {
+  afterEach(() => resetRouterManagementHoldsForTests());
+
+  it("adds the key with an idempotent PATCH, the key in the body only", async () => {
+    const { calls, fetchFn } = stubRouter([{ status: 200, body: { status: "ok" } }]);
+    await expect(addRouterClientKey(params(fetchFn))).resolves.toEqual({ ok: true });
+    expect(calls).toEqual([
+      {
+        url: "https://router.example.test/v0/management/api-keys",
+        method: "PATCH",
+        body: JSON.stringify({ old: FAKE_CLIENT, new: FAKE_CLIENT }),
+        auth: `Bearer ${FAKE_MGMT}`,
+        redirect: "error",
+      },
+    ]);
+  });
+
+  it("keeps a reverse-proxy path prefix on the root", async () => {
+    const { calls, fetchFn } = stubRouter([{ status: 200 }]);
+    await addRouterClientKey(params(fetchFn, "https://example.test/router"));
+    expect(calls[0]?.url).toBe("https://example.test/router/v0/management/api-keys");
+  });
+
+  it("removes by index, never by value in the URL", async () => {
+    const { calls, fetchFn } = stubRouter([
+      { status: 200, body: { "api-keys": ["someone-else", FAKE_CLIENT] } },
+      { status: 200 },
+    ]);
+    await expect(removeRouterClientKey(params(fetchFn))).resolves.toEqual({ ok: true });
+    expect(calls.map((call) => [call.method, call.url])).toEqual([
+      ["GET", "https://router.example.test/v0/management/api-keys"],
+      ["DELETE", "https://router.example.test/v0/management/api-keys?index=1"],
+    ]);
+    expect(calls.some((call) => call.url.includes(FAKE_CLIENT))).toBe(false);
+  });
+
+  it("counts a key that is not there as removed, and deletes nothing", async () => {
+    const { calls, fetchFn } = stubRouter([{ status: 200, body: { "api-keys": ["someone-else"] } }]);
+    await expect(removeRouterClientKey(params(fetchFn))).resolves.toEqual({ ok: true });
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    ["plain http to another computer", "http://router.example.test"],
+    ["credentials in the root", "https://user:pw@router.example.test"], // pii-ok: a userinfo URL the test refuses
+    ["a query", "https://router.example.test/?a=1"],
+    ["a fragment", "https://router.example.test/#x"],
+    ["not a URL", "router"],
+  ])("sends nothing for %s", async (_name, root) => {
+    const { calls, fetchFn } = stubRouter([{ status: 200 }]);
+    const result = await addRouterClientKey(params(fetchFn, root));
+    expect(result.ok).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("allows plain http to this computer", () => {
+    expect(routerManagementWriteRoot("http://127.0.0.1:8317")?.href).toBe("http://127.0.0.1:8317/");
+    expect(routerManagementWriteRoot("http://localhost:8317")).toBeDefined();
+  });
+
+  it("treats a redirect as a failure", async () => {
+    const { fetchFn } = stubRouter([{ status: 302 }]);
+    const result = await addRouterClientKey(params(fetchFn));
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("redirect") });
+  });
+
+  it("says when the router refuses the management key, and then holds it", async () => {
+    const { calls, fetchFn } = stubRouter([{ status: 401, body: { error: "invalid management key" } }]);
+    const first = await addRouterClientKey(params(fetchFn));
+    expect(first).toMatchObject({ ok: false, message: expect.stringContaining("refused the management key") });
+    const second = await addRouterClientKey(params(fetchFn));
+    expect(second.ok).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("sends nothing when the management key can't be read", async () => {
+    const { calls, fetchFn } = stubRouter([{ status: 200 }]);
+    const result = await addRouterClientKey({
+      ...params(fetchFn),
+      readManagementKey: async () => ({ ok: false as const, code: "locked" as const, message: "Vault is locked" }),
+    });
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("Vault is locked") });
+    expect(calls).toEqual([]);
+  });
+});

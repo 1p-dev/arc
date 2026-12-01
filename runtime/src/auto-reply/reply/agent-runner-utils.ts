@@ -119,6 +119,7 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
     cfg: run.config,
     provider: run.provider,
     model: run.model,
+    ...(run.pickedModel ? { pickedModel: true } : {}),
     agentDir: run.agentDir,
     fallbacksOverride: withPickedRowNext(
       run.pickedRow,

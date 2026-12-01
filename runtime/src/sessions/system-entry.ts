@@ -225,6 +225,20 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // for and starts it again; listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
   // Its data names the commands and carries a short `uiMessage`.
   "harness-work-lost",
+  // A run ended with the session's journal showing waiting or blocked tasks
+  // that nothing will wake (`gateway/open-wait-check.ts`): turned back to the
+  // session once, so it names what it waits on or closes the task, and told to
+  // its manager once if its next run ends with them still open. A turn with the
+  // chat's tools, listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES; its data
+  // names the entries and tasks and carries a short `uiMessage`.
+  "open-wait",
+  // What a session's named journal wait (`waitsOn`) waited on ended or arrived
+  // (`gateway/wait-wakes.ts`, `gateway/journal-wait-wake.ts`): a watched
+  // session died or was closed, another session changed or ended a watched
+  // task, a wait time arrived, or a subscribed report landed. A turn with the
+  // chat's tools, listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES; its data
+  // names the entry, task and wait and carries a short `uiMessage`.
+  "wait-ended",
   // A scheduled task failed, timed out, lost its delivery path, or recovered
   // after a run of failures. Delivered as a turn into the owner's own chat so
   // the agent says it in their language; absent from
@@ -650,6 +664,8 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   lock: "omit", // a lock changed hands; the locks table is the record
   "run-result": "omit", // a run reported back; its log is the record
   "harness-work-lost": "omit", // a restart ended a harness's background work; it was told once
+  "open-wait": "omit", // open waits nothing will wake; the journal is the record
+  "wait-ended": "omit", // a named wait's subject ended or arrived; the journal is the record
   "operator-request": "keep", // the operator's answer, and the chat it went to
   "a2a-pair-approved": "keep", // which peer may use which agent
   "a2a-pair-revoked": "keep",

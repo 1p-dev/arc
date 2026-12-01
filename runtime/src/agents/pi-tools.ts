@@ -229,6 +229,8 @@ export function createPlayerOneCodingTools(options?: {
   modelProvider?: string;
   /** Model id for the current provider (used for model-specific tool gating). */
   modelId?: string;
+  /** The provider account (auth profile id) serving the current attempt (whoami names it). */
+  authProfileId?: string;
   /** Model context window in tokens (used to scale read-tool output budget). */
   modelContextWindowTokens?: number;
   /** Resolved runtime model compatibility hints. */
@@ -566,6 +568,7 @@ export function createPlayerOneCodingTools(options?: {
       agentSessionKey: options?.sessionKey,
       modelProvider: options?.modelProvider,
       modelId: options?.modelId,
+      authProfileId: options?.authProfileId,
       teamChatChain: options?.teamChatChain,
       teamChat: options?.teamChat,
       agentChannel: resolveGatewayMessageChannel(options?.messageProvider),

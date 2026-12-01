@@ -15,7 +15,7 @@ import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
-import { isUserPromptCapturedVaultItem, operatorOnlyMetadataChange } from "./provenance.js";
+import { isUserPromptCapturedVaultItem, operatorOnlyMetadataChange, ROUTER_MINTED_SOURCE_TYPE } from "./provenance.js";
 import { accessRequestCanBill, isProviderApiKeyItem } from "./provider-key.js";
 import type { VaultItemReference } from "./references.js";
 import { matchesVaultSearchPattern, normalizeVaultSearchPattern } from "./search-pattern.js";
@@ -604,6 +604,14 @@ export class VaultService {
     }
     if (!operator && input.accessMode === "operator-managed") {
       this.#deny(context, "create", undefined, "access_mode_denied");
+    }
+    // A gateway-made router key, and the one endpoint it is bound to, are written by the gateway alone.
+    if (
+      !operator &&
+      (input.metadata.provenance?.sourceType?.trim() === ROUTER_MINTED_SOURCE_TYPE ||
+        input.metadata.provenance?.boundEndpoint !== undefined)
+    ) {
+      this.#deny(context, "create", undefined, "provenance_source_fixed");
     }
     const initialAccess =
       input.initialAccess ?? (creator.principalType === "agent" ? "creator" : context.projectId ? "project" : "none");

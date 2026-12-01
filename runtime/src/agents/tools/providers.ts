@@ -39,6 +39,7 @@ import { readAccountUsage } from "./account-usage-load.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { executeAgentUse } from "./providers-agent-use.js";
+import { executeConnectRouter } from "./providers-connect-router.js";
 import { executeDisconnect } from "./providers-disconnect.js";
 import { connectWithKeyLinkConfirm, KeyLinkAnswer, type KeyLinkToolContext } from "./providers-key-link.js";
 import { withMachineSignInLine } from "./providers-machine-sign-in.js";
@@ -469,7 +470,7 @@ export function createProvidersTool(ctx?: {
     name: "providers",
     label: "Connect AI providers (discover models + link a Vault key)",
     description:
-      "Connect and manage AI providers using a native Vault reference (`credentialRef` from a secret form field or `oc_vault` search). Linking reads no secret value; never accept, request, resolve, or forward a raw key or legacy `vault:` token. Existing keys bind only to their own provider's endpoints; custom endpoints need a key captured for them. Load the `models-providers` skill for data-terms consent, Used-for billing rules, and GitHub Copilot sign-in steps. Actions: `list` (default) returns connected providers, accounts, usage windows, failover order, active router issues, skipped models, `usedFor` rows, and `turnedOff` models. `used_for` returns an account's per-kind rows alone (answer what a key is used for from it). `available` lists installed provider types plus custom OpenAI-compatible and Ollama options. `discover` fetches live models from a custom `baseUrl` (`apiType='decisions'` connects a custom decisions server; see `decision-provider-setup`). `connect` links a Vault key (`provider` for a known provider, `name` and `baseUrl` for custom; distinct `label` adds another account, same `label` replaces its key and keeps places; new accounts hold billing uses). `use_for` enables automatic kinds in chat (raises an approval card for any kind that can bill). `set_order` sets per-provider account failover priority. `set_place` moves one account down to `not_routable` for a kind, or up via `use_for` or the chat notice grant. `disconnect` removes a provider (confirms with counts when still in use). `test` runs a live account check (may cost a fraction of a cent). `cooldowns` and `clear_cooldown` inspect or lift account cooldowns. `sign_in` and `sign_in_status` run GitHub Copilot device sign-in from the operator's chat only. `agent_use` (main or owner only) toggles a sign-in account's \"Let my agents use it\" switch. `retarget` moves references onto another connection (run `dryRun: true` first, then apply with confirm). `link_router_key` links a Vault management key to a CLIProxyAPI router (confirms first). `set_billing` sets how a router or custom account bills (`flat_rate` and `free` raise an approval card; `pay_per_use` and `not_set` confirm). Safety stop: you can see a `disabled` account on `list` but CANNOT change it (only the operator can switch accounts on or off on Admin → Accounts). Never pick an outside-routing or paying use without operator approval.",
+      "Connect and manage AI providers using a native Vault reference (`credentialRef` from a secret form field or `oc_vault` search). Linking reads no secret value; never accept, request, resolve, or forward a raw key or legacy `vault:` token. Existing keys bind only to their own provider's endpoints; custom endpoints need a key captured for them. Load the `models-providers` skill for data-terms consent, Used-for billing rules, and GitHub Copilot sign-in steps. Actions: `list` (default) returns connected providers, accounts, usage windows, failover order, active router issues, skipped models, `usedFor` rows, and `turnedOff` models. `used_for` returns an account's per-kind rows alone (answer what a key is used for from it). `available` lists installed provider types plus custom OpenAI-compatible and Ollama options. `discover` fetches live models from a custom `baseUrl` (`apiType='decisions'` connects a custom decisions server; see `decision-provider-setup`). `connect` links a Vault key (`provider` for a known provider, `name` and `baseUrl` for custom; distinct `label` adds another account, same `label` replaces its key and keeps places; new accounts hold billing uses). `use_for` enables automatic kinds in chat (raises an approval card for any kind that can bill). `set_order` sets per-provider account failover priority. `set_place` moves one account down to `not_routable` for a kind, or up via `use_for` or the chat notice grant. `disconnect` removes a provider (confirms with counts when still in use). `test` runs a live account check (may cost a fraction of a cent). `cooldowns` and `clear_cooldown` inspect or lift account cooldowns. `sign_in` and `sign_in_status` run GitHub Copilot device sign-in from the operator's chat only. `agent_use` (main or owner only) toggles a sign-in account's \"Let my agents use it\" switch. `retarget` moves references onto another connection (run `dryRun: true` first, then apply with confirm). `link_router_key` links a Vault management key to a CLIProxyAPI router (confirms first). `connect_router` (`baseUrl`, `managementKey` Vault ref, optional `provider` defaulting to `cliproxy`) connects a remote CLIProxyAPI router by minting an endpoint-bound client key in the Vault, adding it to the router, connecting it, and linking the management key without exposing the key (asks to confirm once, naming the management key and host, unless already connected there with that key). `set_billing` sets how a router or custom account bills (`flat_rate` and `free` raise an approval card; `pay_per_use` and `not_set` confirm). Safety stop: you can see a `disabled` account on `list` but CANNOT change it (only the operator can switch accounts on or off on Admin → Accounts). Never pick an outside-routing or paying use without operator approval.",
     parameters: {
       type: "object",
       properties: {
@@ -493,6 +494,7 @@ export function createProvidersTool(ctx?: {
             "agent_use",
             "retarget",
             "link_router_key",
+            "connect_router",
             "set_billing",
           ],
           description: "What to do. Defaults to 'list'.",
@@ -548,6 +550,11 @@ export function createProvidersTool(ctx?: {
           ...NativeVaultRefSchema,
           description:
             "link_router_key: the Vault item holding the router's management key, as oc_vault search returns its `ref`.",
+        },
+        managementKey: {
+          ...NativeVaultRefSchema,
+          description:
+            "connect_router: the Vault item holding the router's management key, as oc_vault search returns its `ref`.",
         },
         dryRun: { type: "boolean", description: "retarget: list the references only." },
         confirm: CALL_CONFIRM_PROPERTIES.confirm,
@@ -1079,6 +1086,13 @@ export function createProvidersTool(ctx?: {
               agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
               sandboxed: ctx?.sandboxed === true,
               ...(ctx?.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
+            });
+          case "connect_router":
+            return await executeConnectRouter(params, {
+              sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
+              runId: (typeof ctx?.runId === "string" && ctx.runId) || ctx?.operatorDeviceTurn?.runId || "",
+              agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
+              sandboxed: ctx?.sandboxed === true,
             });
           case "link_router_key":
             return await executeLinkRouterKey(params, {

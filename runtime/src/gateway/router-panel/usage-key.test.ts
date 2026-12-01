@@ -115,12 +115,15 @@ describe("the management key leaves core only for the panel proxy and the two ma
     });
   }
 
-  it("only vault-key.ts, proxy.ts and usage-key.ts touch readRouterManagementKeySecret", () => {
+  // client-key.ts reads it to add or remove a client key Arc made (connect_router, T-ed83194ae649), and sends it to the
+  // router root alone; the agent tool hands over the item's id, never the value.
+  it("only vault-key.ts, proxy.ts, usage-key.ts and client-key.ts touch readRouterManagementKeySecret", () => {
     const users = [...sourceFiles(path.join(runtimeRoot, "src")), ...sourceFiles(path.join(runtimeRoot, "extensions"))]
       .filter((file) => fs.readFileSync(file, "utf8").includes("readRouterManagementKeySecret"))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
     expect(users).toEqual([
+      "src/gateway/router-panel/client-key.ts",
       "src/gateway/router-panel/proxy.ts",
       "src/gateway/router-panel/usage-key.ts",
       "src/gateway/router-panel/vault-key.ts",

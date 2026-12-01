@@ -392,4 +392,52 @@ describe("web UI NotificationChannel declaration and gateway wiring", () => {
     expect(skipped).toBe(false);
     expect(alerts).toHaveLength(1);
   });
+
+  it("emits senderAgentId for non-inbox reply alerts when connected and fails with no_browser_connected when disconnected", async () => {
+    let connected = true;
+    const alerts: WebUiAlertPayload[] = [];
+    const channel = createWebUiNotificationChannel({
+      hasConnectedBrowser: () => connected,
+      emitAlert: (payload) => alerts.push(payload),
+      now: () => START,
+    });
+
+    const delivered = await channel.deliver({
+      kind: "reply",
+      level: "normal",
+      tags: ["source:agent", "kind:reply", "recipient:operator"],
+      senderName: "Ready",
+      senderAgentId: "ready",
+      text: "Hidden reply prose",
+      chatId: "agent:ready:webchat:1",
+      expectReply: false,
+    });
+    expect(delivered).toEqual({ ok: true });
+    expect(alerts).toEqual([
+      {
+        type: "deliver",
+        kind: "reply",
+        level: "normal",
+        tags: ["source:agent", "kind:reply", "recipient:operator"],
+        chatId: "agent:ready:webchat:1",
+        senderAgentId: "ready",
+        expectReply: false,
+        ts: START,
+      },
+    ]);
+    expect(JSON.stringify(alerts)).not.toContain("Hidden reply prose");
+
+    connected = false;
+    const failed = await channel.deliver({
+      kind: "reply",
+      level: "normal",
+      tags: ["source:agent", "kind:reply", "recipient:operator"],
+      senderName: "Ready",
+      senderAgentId: "ready",
+      text: "Hidden reply prose",
+      chatId: "agent:ready:webchat:1",
+      expectReply: false,
+    });
+    expect(failed).toEqual({ ok: false, error: "no_browser_connected" });
+  });
 });

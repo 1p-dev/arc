@@ -23,6 +23,7 @@ import {
   type Selection,
 } from "@/gateway/backupApi";
 import type { ReauthProof } from "@/gateway/backupContracts";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { additionsSummary, entitySummary } from "./export-summary";
 import { clickDownload } from "./downloads";
 import { ExportNotes } from "./ExportNotes";
@@ -297,30 +298,43 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
   const [detail, setDetail] = useState<ExportStatusResponse | null>(null);
   const status = detail?.status ?? item.status;
 
+  // The same ways to take the set as the Backup tab's download area: the
+  // first on the row, the rest in its menu, never the same one twice.
+  const download = useSetDownload(item.exportId, detail);
+
   // A building export is watched on its own, so the list itself never polls;
   // a ready or expanded one is read once, for the ways to take it and its part links.
   const building = status === "building";
   const needsDetail = building || expanded || status === "ready";
-  useEffect(() => {
-    if (!needsDetail) return;
-    let alive = true;
-    const tick = () => {
-      api.exportStatus(item.exportId).then(
-        (next) => { if (alive) setDetail(next); },
-        () => undefined,
-      );
-    };
-    tick();
-    const timer = building ? window.setInterval(tick, 3000) : undefined;
-    return () => {
-      alive = false;
-      if (timer) window.clearInterval(timer);
-    };
-  }, [api, building, item.exportId, needsDetail]);
+  const detailGenRef = useRef(0);
+  const loadDetail = useCallback(() => {
+    const gen = detailGenRef.current;
+    void api.exportStatus(item.exportId).then(
+      (next) => { if (detailGenRef.current === gen) setDetail(next); },
+      () => undefined,
+    );
+  }, [api, item.exportId]);
 
-  // The same ways to take the set as the Backup tab's download area: the
-  // first on the row, the rest in its menu, never the same one twice.
-  const download = useSetDownload(item.exportId, detail);
+  useEffect(() => {
+    detailGenRef.current += 1;
+    if (!needsDetail) return;
+    loadDetail();
+    return () => {
+      detailGenRef.current += 1;
+    };
+  }, [loadDetail, needsDetail]);
+
+  // Keep polling while hidden if the operator started following/saving parts
+  // into a folder from this row; otherwise pause while hidden and catch up on show.
+  const keepPollingHidden = needsDetail && building && download.following;
+  useEffect(() => {
+    if (!keepPollingHidden) return;
+    const timer = window.setInterval(loadDetail, 3000);
+    return () => window.clearInterval(timer);
+  }, [keepPollingHidden, loadDetail]);
+
+  useVisiblePolling(loadDetail, needsDetail && building && !download.following, 3000);
+
   const choices = setDownloadChoices(item.exportId, detail, download);
   const onRow = choices.find((choice) => choice.primary) ?? null;
   const inMenu = choices.filter((choice) => choice !== onRow);

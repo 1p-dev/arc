@@ -11,8 +11,11 @@ import { AWS_SDK_CREDENTIALS_MARKER, GCP_VERTEX_CREDENTIALS_MARKER } from "./mod
 import {
   accountKindOfProfile,
   accountKindServed,
+  billingPhraseOfAccount,
   billingPhraseServingKind,
   isSubscriptionServed,
+  storedAccountIdsOf,
+  storedAccountProvider,
 } from "./model-billing.js";
 import { isSubscriptionServedByStore } from "./subscription-served.js";
 
@@ -439,5 +442,85 @@ describe("accountKindServed: the provider's account kind, the same answer as isS
     expect(billingPhraseServingKind(SWITCH(), "chat")).toBe("in_your_plan");
     writeWith({}, { [`${SWITCH()}:metered`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(false) } });
     expect(billingPhraseServingKind(SWITCH(), "chat")).toBe("pay_per_use");
+  });
+});
+
+// T-cbf778d4a8f4: the provider's phrase reads a provider with a plan sign-in AND a pay-per-use key as in-plan, so the
+// chip's note asks the account a turn runs on. One account's phrase follows that account alone.
+describe("billingPhraseOfAccount: one account's phrase, not the provider's", () => {
+  useFixtureCatalogue();
+
+  const writeFull = (store: Record<string, unknown>) => {
+    storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "model-billing-"));
+    const storePath = path.join(storeDir, "auth-profiles.json");
+    fs.writeFileSync(storePath, JSON.stringify({ version: 1, ...store }));
+    vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
+  };
+
+  it("a plan sign-in and a key on one provider: the key's account bills, the sign-in's does not", () => {
+    writeStore({
+      [`${OAUTH_PLAN()}:max`]: OAUTH(OAUTH_PLAN()),
+      [`${OAUTH_PLAN()}:key`]: API_KEY(OAUTH_PLAN()),
+    });
+    // The gap: the provider reads as in-plan.
+    expect(billingPhraseServingKind(OAUTH_PLAN(), "chat")).toBe("in_your_plan");
+    expect(billingPhraseOfAccount(OAUTH_PLAN(), `${OAUTH_PLAN()}:max`)).toBe("in_your_plan");
+    expect(billingPhraseOfAccount(OAUTH_PLAN(), `${OAUTH_PLAN()}:key`)).toBe("pay_per_use");
+    // The id is matched as stored, trimmed; another provider's or a missing account is not this provider's.
+    expect(billingPhraseOfAccount(OAUTH_PLAN(), ` ${OAUTH_PLAN()}:key `)).toBe("pay_per_use");
+    expect(billingPhraseOfAccount(PER_TOKEN(), `${OAUTH_PLAN()}:key`)).toBeUndefined();
+    expect(billingPhraseOfAccount(OAUTH_PLAN(), `${OAUTH_PLAN()}:gone`)).toBeUndefined();
+  });
+
+  it("an always-plan provider's account, and an account marked on a plan, read as the plan", () => {
+    writeStore({
+      [`${ALWAYS()}:default`]: API_KEY(ALWAYS()),
+      [`${SWITCH()}:flat`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(true) },
+      [`${SWITCH()}:metered`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(false) },
+    });
+    expect(billingPhraseOfAccount(ALWAYS(), `${ALWAYS()}:default`)).toBe("in_your_plan");
+    expect(billingPhraseOfAccount(SWITCH(), `${SWITCH()}:flat`)).toBe("in_your_plan");
+    expect(billingPhraseOfAccount(SWITCH(), `${SWITCH()}:metered`)).toBe("pay_per_use");
+  });
+
+  it("a plan account that draws paid extra usage can cost extra", () => {
+    writeStore({
+      [`${OAUTH_PLAN()}:max`]: { ...OAUTH(OAUTH_PLAN()), metadata: { [PAID_EXTRA_METADATA_KEY]: "on" } },
+    });
+    expect(billingPhraseOfAccount(OAUTH_PLAN(), `${OAUTH_PLAN()}:max`)).toBe("plan_can_cost_extra");
+  });
+
+  it("a router connection: each account's own setting, per model, decides", () => {
+    const at = "2026-12-01T00:00:00.000Z";
+    writeFull({
+      profiles: { "my-router:plan": API_KEY("my-router"), "my-router:metered": API_KEY("my-router") },
+      ownerBilling: {
+        "my-router:plan": {
+          default: { mode: "flat_rate", by: "operator", at },
+          models: { "paid-model": { mode: "pay_per_use", by: "operator", at } },
+        },
+      },
+    });
+    // The provider reads the one explicit setting; the account without one still bills.
+    expect(billingPhraseServingKind("my-router", "chat")).toBe("in_your_plan");
+    expect(billingPhraseOfAccount("my-router", "my-router:plan")).toBe("in_your_plan");
+    expect(billingPhraseOfAccount("my-router", "my-router:plan", "paid-model")).toBe("pay_per_use");
+    expect(billingPhraseOfAccount("my-router", "my-router:metered")).toBe("pay_per_use");
+  });
+
+  it("storedAccountProvider names an account's provider: its own field, else its id's prefix", () => {
+    writeStore({
+      [`${OAUTH_PLAN()}:max`]: OAUTH(OAUTH_PLAN()),
+      "legacy-prefix:old": { type: "oauth", access: "x" },
+      "no-colon": { type: "oauth", access: "x" },
+      [`${OAUTH_PLAN()}:key`]: API_KEY(OAUTH_PLAN()),
+    });
+    expect(storedAccountProvider(` ${OAUTH_PLAN()}:max `)).toBe(OAUTH_PLAN().toLowerCase());
+    expect(storedAccountProvider("legacy-prefix:old")).toBe("legacy-prefix");
+    // Review-748 P3-1: an id with no provider and no colon names no provider, never itself.
+    expect(storedAccountProvider("no-colon")).toBeUndefined();
+    expect(storedAccountProvider("absent:x")).toBeUndefined();
+    expect(storedAccountProvider("")).toBeUndefined();
+    expect(storedAccountIdsOf(OAUTH_PLAN())).toEqual([`${OAUTH_PLAN()}:max`, `${OAUTH_PLAN()}:key`]);
   });
 });

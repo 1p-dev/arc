@@ -25,8 +25,10 @@ import {
   providerCredentialCheck,
 } from "../../agents/providers/connect-checks.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
+import { pruneDiscoveredRowsToLiveRouters } from "../../agents/providers/discoverable-routers.js";
 import {
   clearProviderDiscoveryBackoff,
+  forgetProviderDiscovery,
   refreshProviderDiscovery,
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";
@@ -111,6 +113,7 @@ import { isOperatorCaller } from "./agent-config-writer.js";
 import { disconnectGate } from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";
 import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
+import { mintedKeyMoveProblem } from "./providers-minted-binding.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const ROUTER_PANEL_META_PROTECTED_MESSAGE =
@@ -742,6 +745,19 @@ export const providersHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
         return;
       }
+      // A key Arc made for a router never follows the row to another address, whoever moves it (review-750 P2-1).
+      if (existing && change.endpointOrTypeChanged) {
+        const moveProblem = await mintedKeyMoveProblem({
+          provider: parsed.value.id,
+          nextEndpoint:
+            normalizeConnectionBaseUrl(parsed.value.id, parsed.value.type, parsed.value.baseUrl) ??
+            parsed.value.baseUrl,
+        });
+        if (moveProblem) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, moveProblem));
+          return;
+        }
+      }
       const discovery = parsed.value.discovery ?? false;
       upsertProvider(
         {
@@ -758,6 +774,12 @@ export const providersHandlers: GatewayRequestHandlers = {
       if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
         forgetRouterPanelSessions(parsed.value.id);
       }
+      // Rows recorded from another endpoint are not this one's, and a router taken off discovery or switched off
+      // keeps none: routing must not offer them before the next discovery pass (#758 review P1-4).
+      if (existing && change.endpointOrTypeChanged) {
+        forgetProviderDiscovery(parsed.value.id);
+      }
+      pruneDiscoveredRowsToLiveRouters();
       // P2-3 (A-1129-01): when a non-operator changes a connection's endpoint or
       // type, clear its operator-set billing so a different target is never
       // silently treated as Flat rate or Free.
@@ -837,6 +859,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // succeeded. Otherwise the UI reports a disconnect while the credential
       // remains live and can reappear after a restart.
       deleteProvider(id);
+      forgetProviderDiscovery(id);
       forgetRouterPanelSessions(id);
       const removedProfiles = authRemoval.removedProfiles;
       // A router's derived accounts share the connection's key and own no Vault item: their labels name none.
@@ -896,6 +919,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     try {
       setProviderEnabled(id, enabled, "operator");
+      pruneDiscoveredRowsToLiveRouters();
       if (!enabled || (existing && existing.enabled !== enabled)) {
         forgetRouterPanelSessions(id);
       }
@@ -1293,6 +1317,18 @@ export const providersHandlers: GatewayRequestHandlers = {
           return;
         }
       }
+      // A key Arc made for a router never follows the row to another address, whoever moves it (review-750 P2-1).
+      if (baseUrlChanging) {
+        const moveProblem = await mintedKeyMoveProblem({
+          provider: providerId,
+          nextEndpoint: nextComparableBase,
+          exceptProfileId: profileId,
+        });
+        if (moveProblem) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, moveProblem));
+          return;
+        }
+      }
       // A confirmed link from anyone but the operator: the same session's sandbox and Vault use, checked here too.
       if (credentialInput.confirmedLink && !isOperatorCaller(client)) {
         const callerProblem = await confirmedLinkCallerProblem({
@@ -1409,6 +1445,11 @@ export const providersHandlers: GatewayRequestHandlers = {
           forgetRouterPanelSessions(providerId);
         }
       }
+      // As providers.set: the old endpoint's list and rows go, and a router switched off or off discovery keeps none.
+      if (existing && change.endpointOrTypeChanged) {
+        forgetProviderDiscovery(parsed.value.id);
+      }
+      pruneDiscoveredRowsToLiveRouters();
       if (discovery) {
         // A connect writes the credential, which is exactly the event a refused
         // key was backed off waiting for. Clear the back-off so the new key is
