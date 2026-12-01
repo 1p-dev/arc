@@ -688,4 +688,142 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
     });
     expect((promoted.data.channel as { verifiedAt?: string | null }).verifiedAt).toEqual(expect.any(String));
   });
+
+  it("clears verification when address, account, or targetMetadata changes without operator re-verification (#734 P1)", async () => {
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    expect(opRes.ok).toBe(true);
+    const opId = (opRes.data.contact as { id: string }).id;
+
+    const operatorClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+      },
+    } as unknown as GatewayClient;
+
+    const agentToolClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME },
+      },
+    } as unknown as GatewayClient;
+
+    // 1. Address change over loopback clears verified + verifiedBy + verifiedAt.
+    const emailRow = addChannel({
+      contactId: opId,
+      channel: "email",
+      account: "acct_1",
+      address: "frank@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const addrRes = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: emailRow.id, address: "attacker@example.com" },
+      agentToolClient,
+    );
+    expect(addrRes.ok, JSON.stringify(addrRes.data)).toBe(true);
+    expect(getChannel(emailRow.id)).toMatchObject({
+      address: "attacker@example.com",
+      verified: false,
+      verifiedBy: null,
+      verifiedAt: null,
+    });
+
+    // 2. Account change over loopback clears verified + verifiedBy + verifiedAt.
+    const emailRow2 = addChannel({
+      contactId: opId,
+      channel: "email",
+      account: "acct_1",
+      address: "frank2@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const acctRes = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: emailRow2.id, account: "acct_attacker" },
+      agentToolClient,
+    );
+    expect(acctRes.ok, JSON.stringify(acctRes.data)).toBe(true);
+    expect(getChannel(emailRow2.id)).toMatchObject({
+      account: "acct_attacker",
+      verified: false,
+      verifiedBy: null,
+      verifiedAt: null,
+    });
+
+    // 3. targetMetadata change (e.g. Telegram chat_id) over loopback clears verified + verifiedBy + verifiedAt.
+    const tgRow = addChannel({
+      contactId: opId,
+      channel: "telegram",
+      account: "tg_main",
+      address: "100000001",
+      targetMetadata: { chat_id: "100000001" },
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const metaRes = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: tgRow.id, targetMetadata: { chat_id: "999999999" } },
+      agentToolClient,
+    );
+    expect(metaRes.ok, JSON.stringify(metaRes.data)).toBe(true);
+    expect(getChannel(tgRow.id)).toMatchObject({
+      targetMetadata: { chat_id: "999999999" },
+      verified: false,
+      verifiedBy: null,
+      verifiedAt: null,
+    });
+
+    // 4. Non-operator cannot re-verify in the same patch while changing address; label-only edit preserves verified.
+    const protectedRow = addChannel({
+      contactId: opId,
+      channel: "email",
+      account: "acct_1",
+      address: "keep@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const forgedReverify = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: protectedRow.id, address: "hijack@example.com", verified: true },
+      agentToolClient,
+    );
+    expect(forgedReverify).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    expect(getChannel(protectedRow.id)).toMatchObject({
+      address: "keep@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+
+    const labelEdit = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: protectedRow.id, label: "work" },
+      agentToolClient,
+    );
+    expect(labelEdit.ok, JSON.stringify(labelEdit.data)).toBe(true);
+    expect(getChannel(protectedRow.id)).toMatchObject({
+      label: "work",
+      verified: true,
+      verifiedBy: "operator",
+    });
+
+    // 5. Exception: operator's own gateway call that re-verifies in the same patch keeps verifiedBy: "operator".
+    const operatorEdit = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: protectedRow.id, address: "moved@example.com", verified: true },
+      operatorClient,
+    );
+    expect(operatorEdit.ok, JSON.stringify(operatorEdit.data)).toBe(true);
+    expect(getChannel(protectedRow.id)).toMatchObject({
+      address: "moved@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+  });
 });
