@@ -77,20 +77,26 @@ const PLAN_CONFIRM = { ok: false, error: { code: "player_one_plan_remove_confirm
 const calls = (method: string) => state.request.mock.calls.filter(([name]) => name === method);
 const rowOf = (id: string) => document.querySelector(`[data-routing-row="${id}"]`) as HTMLElement;
 
-async function renderPage(onRemove: (params?: Record<string, unknown>) => unknown) {
+async function renderPage(
+  onRemove: (params?: Record<string, unknown>) => unknown,
+  opts: { rows?: Row[]; onDelete?: (params?: Record<string, unknown>) => unknown } = {},
+) {
   state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
-    if (method === "onboard.status") return { ok: true, payload: { providers: [PLAN] } };
+    if (method === "onboard.status") return { ok: true, payload: { providers: opts.rows ?? [PLAN] } };
     if (method === "config.get") return { ok: true, payload: { config: {} } };
     if (method === "providers.usedFor") return { ok: false, error: { message: "unknown" } };
     if (method === "onboard.auth.remove") return onRemove(params);
+    if (method === "providers.delete" && opts.onDelete) return opts.onDelete(params);
     return { ok: true, payload: {} };
   });
   render(<ProvidersSection />);
-  await waitFor(() => expect(screen.getAllByRole("button", { name: /: details$/ })).toHaveLength(1));
+  await waitFor(() =>
+    expect(screen.getAllByRole("button", { name: /: details$/ })).toHaveLength((opts.rows ?? [PLAN]).length),
+  );
 }
 
-async function pressRemove(): Promise<void> {
-  fireEvent.click(within(rowOf(PLAN.id as string)).getByRole("button", { name: /account actions$/ }));
+async function pressRemove(id: string = PLAN.id as string): Promise<void> {
+  fireEvent.click(within(rowOf(id)).getByRole("button", { name: /account actions$/ }));
   fireEvent.click(await screen.findByRole("button", { name: /^Remove/ }));
   fireEvent.click(await screen.findByRole("button", { name: /^Confirm remove/ }));
 }
@@ -126,6 +132,26 @@ describe("removing Player One AI's plan account", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(calls("onboard.auth.remove")).toHaveLength(1);
+  });
+
+  // Trust review of #774, P3-2: a legacy `:config` connection of Player One Provider is removed through
+  // providers.delete, which asks the same confirm while the connection holds plan accounts.
+  it("asks before removing a :config connection that holds the plan, and Remove sends providers.delete confirmed", async () => {
+    const CONFIG: Row = { id: "player-one-provider:config", provider: "player-one-provider", source: "config", type: "api_key" };
+    await renderPage(() => ({ ok: true, payload: { ok: true } }), {
+      rows: [CONFIG],
+      onDelete: (params) => (params?.confirmPlayerOnePlanRemove === true ? { ok: true, payload: { ok: true } } : PLAN_CONFIRM),
+    });
+    await pressRemove(CONFIG.id as string);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(CONFIRM_TEXT);
+    expect(calls("providers.delete")).toHaveLength(1);
+    expect(calls("config.patch")).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(calls("providers.delete")).toHaveLength(2));
+    expect(calls("providers.delete")[1]?.[1]).toEqual({ id: "player-one-provider", confirmPlayerOnePlanRemove: true });
+    await waitFor(() => expect(calls("config.patch")).toHaveLength(1));
+    expect(calls("onboard.auth.remove")).toHaveLength(0);
   });
 
   it("reads the plan confirm and nothing else", () => {

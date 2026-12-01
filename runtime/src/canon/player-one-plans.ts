@@ -67,6 +67,19 @@ export function playerOnePlanIdOfProfile(profileId: string): string | undefined 
   return isValidPlayerOnePlanId(planId) ? planId : undefined;
 }
 
+/**
+ * True when `profileId` is in the plan accounts' own space (`player-one-provider:plan-...`, any case), which only the
+ * plan check writes. A writer that takes a label from anyone else refuses it, so an operator's or agent's account is
+ * never taken for a plan's and removed, nor a plan's overwritten (trust review of #774, P2-3).
+ */
+export function isReservedPlayerOnePlanProfileId(profileId: string): boolean {
+  return profileId.trim().toLowerCase().startsWith(PLAYER_ONE_PLAN_PROFILE_PREFIX);
+}
+
+/** Why a label in that space is refused. */
+export const PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE =
+  "Labels starting with plan- on Player One Provider are reserved for Player One AI plans; choose another label.";
+
 /** True when `profileId` is a Player One AI plan account. The mask and every plan guard key on this alone. */
 export function isPlayerOnePlanAccount(profileId: string | undefined | null): boolean {
   return typeof profileId === "string" && playerOnePlanIdOfProfile(profileId) !== undefined;

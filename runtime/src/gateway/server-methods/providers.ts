@@ -63,7 +63,9 @@ import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   hasProtectedPlanCheckMetaKey,
+  isReservedPlayerOnePlanProfileId,
   mergePreservingPlanCheckMeta,
+  PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE,
   PLAYER_ONE_PLAN_PROVIDER_ID,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
@@ -1340,6 +1342,10 @@ export const providersHandlers: GatewayRequestHandlers = {
               .replace(/[^a-z0-9._-]+/g, "-")
           : "") || "default";
       const profileId = `${providerId}:${label}`;
+      if (isReservedPlayerOnePlanProfileId(profileId)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE));
+        return;
+      }
       // Changing base_url on a provider row redirects EVERY profile on that
       // provider to the new host (pi-model-discovery reads rec.baseUrl per
       // provider, not per profile). Refuse non-operator base_url changes when

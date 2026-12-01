@@ -1015,6 +1015,17 @@ export function ProvidersSection({
           // the config.patch below clears any lingering config copy (transition).
           const deleted = await gw.request("providers.delete", { id: provider.provider, ...ack }).catch(() => undefined);
           if (deleted && askAbout(deleted)) return;
+          // The connection holds Player One AI's plan accounts: removing it asks first, as the account's removal does.
+          const plan = deleted ? playerOnePlanRemoveAskOf(deleted) : undefined;
+          if (plan) {
+            setPlanAsk({
+              profileId,
+              name: accountName(provider),
+              ask: plan,
+              ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+            });
+            return;
+          }
           // Config-based provider: remove from models.providers via config.patch
           const configRes = await gw.request("config.get", {});
           if (configRes.ok) {
