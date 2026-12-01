@@ -561,7 +561,7 @@ describe("messaging-plugin notification channel adapter", () => {
     });
     expect(sends[1]?.text).toBe("Routine update");
 
-    // Routed reply alerts (`kind: "reply"`, N-10) attribute the sender cleanly for markdown and plain-text channels.
+    // Routed reply alerts (`kind: "reply"`, N-10) attribute the sender cleanly for markdown channels.
     await channel.deliver({
       kind: "reply",
       level: "normal",
@@ -573,7 +573,7 @@ describe("messaging-plugin notification channel adapter", () => {
       expectReply: false,
       targets: [{ to: "ops-room" }],
     });
-    expect(sends[2]?.text).toBe("Ready replied:\n\nThe build is green.");
+    expect(sends[2]?.text).toBe("**Ready** replied:\n\nThe build is green.");
   });
 
   it("contains no hardcoded messaging channel names in notification adapter, router, formatting, reply alerts, operator setup, or operator registry", () => {

@@ -146,7 +146,8 @@ function createRoutedWorld() {
   });
 
   const operator = ensureOperatorCard();
-  addChannel(operator.id, {
+  addChannel({
+    contactId: operator.id,
     channel: "telegram",
     address: "12345",
     verified: true,
