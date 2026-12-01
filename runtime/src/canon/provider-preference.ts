@@ -28,6 +28,15 @@
  *
  * A per-token key that the operator ranked ABOVE a subscription keeps its
  * place, because the order is the operator's to set.
+ *
+ * The exception (D-1201, Frank 1 Dec 2026 09:42: a pick means the model, and
+ * its rotation goes "plan accounts first, pay-per-use last", only among
+ * routable accounts; T-15b94974f8f3): the one step for a picked model's own
+ * rotation, `subscriptionAlternativeFor`, puts any plan-billed alternative of
+ * that model ahead of the per-use row asked for, whatever the order, and lets
+ * the order rank only among the plans. Its alternatives include a router's row
+ * of the same model (by its verified canonical model). Everything else here,
+ * the pickers' group order and its UI parity keep rules 1 and 2.
  */
 
 export type ServingProvider = { provider: string; subscription: boolean };
