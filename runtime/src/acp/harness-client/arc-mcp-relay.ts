@@ -31,6 +31,7 @@ import {
   type HarnessMcpAnswer,
   readHarnessMcpMessage,
 } from "../../mcp-server/harness-session/in-process.js";
+import { ARC_MCP_ATTACHED_NOTIFICATION } from "./arc-mcp-bridge-script.js";
 import { type ArcMcpCatalogue, fetchArcMcpCatalogue } from "./arc-mcp-catalogue.js";
 import { answerServerDiscover, MCP_DISCOVER_METHOD } from "./arc-mcp-discover.js";
 
@@ -58,6 +59,8 @@ export type ArcMcpRelayDeps = {
   token?: (sessionKey: string) => string | undefined;
   /** The session's run now (`credential.ts`), through a revoke that left it standing; the registry's unless a test gives its own. */
   run?: (sessionKey: string) => string | undefined;
+  /** Whether an unattached bridge close should log a warning (only for harnesses declaring `mcp.attachesAtOpen`). */
+  warnUnattachedClose?: boolean;
 };
 
 type Fields = Record<string, unknown>;
@@ -82,12 +85,23 @@ function keyOf(id: string | number): string {
 export class ArcMcpRelay {
   /** The catalogue, with the hash of the credential it was asked with: served beside that credential only. */
   private prepared: { tokenHash: string; catalogue: ArcMcpCatalogue | undefined } | undefined;
-  private readonly open = new Set<() => void>();
+  private readonly open = new Set<(byRelay?: boolean) => void>();
+  /** Connections on the current run whose bridge has listed tools (locally from catalogue or upstream). */
+  private readonly attached = new Set<() => void>();
+  private readonly attachWaiters = new Set<() => void>();
+  private warnUnattachedClose: boolean;
 
   constructor(
     readonly sessionKey: string,
     private readonly deps: ArcMcpRelayDeps = {},
-  ) {}
+  ) {
+    this.warnUnattachedClose = deps.warnUnattachedClose === true;
+  }
+
+  /** Enables or disables the unattached-close warning (set from the harness definition's `mcp.attachesAtOpen`). */
+  setWarnUnattachedClose(warn: boolean): void {
+    this.warnUnattachedClose = warn;
+  }
 
   private token(): string | undefined {
     return (this.deps.token ?? ((key: string) => readHarnessSessionMcpAccess(key)?.token))(this.sessionKey); // secret-scan-ok: read, never sent
@@ -114,7 +128,13 @@ export class ArcMcpRelay {
     const catalogue = await (this.deps.catalogue ?? ((key: string) => fetchArcMcpCatalogue(key)))(
       this.sessionKey,
     ).catch(() => undefined);
-    this.prepared = { tokenHash, catalogue };
+    // Never cache an undefined catalogue: a transient fetch failure must not pin the greeting to `{}` for the
+    // credential's life. If a refresh after `tools_load` fails, drop any stale cached catalogue so the bridge relays.
+    if (catalogue) {
+      this.prepared = { tokenHash, catalogue };
+    } else if (options.again && this.prepared?.tokenHash === tokenHash) {
+      this.prepared = undefined;
+    }
   }
 
   /** The first line each connection is sent: the catalogue for the credential the session holds now, or `{}`. */
@@ -124,12 +144,54 @@ export class ArcMcpRelay {
     return token && prepared?.catalogue && prepared.tokenHash === hashOf(token) ? line(prepared.catalogue) : line({});
   }
 
+  /** O(1) check: whether at least one live bridge connection for this session has completed tool listing. */
+  hasAttachedConnection(): boolean {
+    return this.attached.size > 0;
+  }
+
+  /**
+   * Waits up to `timeoutMs` for a live bridge connection to finish tool listing; resolves immediately when already
+   * attached, so a healthy turn pays no wait.
+   */
+  async waitForAttached(timeoutMs: number): Promise<boolean> {
+    if (this.attached.size > 0) {
+      return true;
+    }
+    if (timeoutMs <= 0) {
+      return false;
+    }
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      let pollDrain: NodeJS.Immediate | undefined;
+      const finish = (value: boolean) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        if (pollDrain) {
+          clearImmediate(pollDrain);
+        }
+        this.attachWaiters.delete(wake);
+        resolve(value);
+      };
+      const wake = () => finish(true);
+      // Let one I/O poll phase run after the timer fires so a buffered attach line that arrived during an event-loop
+      // stall is read before declaring a miss.
+      const timer = setTimeout(() => {
+        pollDrain = setImmediate(() => finish(this.attached.size > 0));
+      }, timeoutMs);
+      this.attachWaiters.add(wake);
+    });
+  }
+
   /** Ends every connection it serves; their waiting requests are let go. */
   closeAll(): void {
     // A Set's iteration takes an entry deleted under it in its stride: each `end` removes itself.
     for (const end of this.open) {
-      end();
+      end(true);
     }
+    this.attached.clear();
   }
 
   /**
@@ -144,15 +206,22 @@ export class ArcMcpRelay {
     let pending: Buffer[] = [];
     let pendingBytes = 0;
     let closed = false;
+    let wasAttached = false;
     const waiting = new Map<string, AbortController>();
     let writes = Promise.resolve();
 
-    const end = () => {
+    const runIsOver = () => openedUnder === undefined || this.run() !== openedUnder;
+
+    const end = (byRelay = false) => {
       if (closed) {
         return;
       }
       closed = true;
       this.open.delete(end);
+      this.attached.delete(end);
+      if (this.warnUnattachedClose && !wasAttached && !byRelay && !runIsOver()) {
+        log.warn(`evt=arc-mcp-relay-closed-unattached session=${this.sessionKey}`);
+      }
       for (const controller of waiting.values()) {
         controller.abort();
       }
@@ -161,12 +230,24 @@ export class ArcMcpRelay {
     };
     this.open.add(end);
 
+    const markAttached = () => {
+      if (closed || wasAttached || runIsOver()) {
+        return;
+      }
+      wasAttached = true;
+      this.attached.add(end);
+      for (const wake of this.attachWaiters) {
+        wake();
+      }
+      this.attachWaiters.clear();
+    };
+
     const send = (message: unknown) => {
       if (closed) {
         return;
       }
       const bytes = line(message);
-      writes = writes.then(() => connection.write(bytes)).catch(() => end());
+      writes = writes.then(() => connection.write(bytes)).catch(() => end(true));
     };
 
     const refuse = (id: string | number | undefined, code: number, message: string) => {
@@ -175,15 +256,13 @@ export class ArcMcpRelay {
       }
     };
 
-    const runIsOver = () => openedUnder === undefined || this.run() !== openedUnder;
-
     const take = (text: string) => {
       if (!text.trim()) {
         return;
       }
       if (runIsOver()) {
         log.info(`evt=arc-mcp-relay-run-over session=${this.sessionKey}`);
-        end();
+        end(true);
         return;
       }
       let parsed: unknown;
@@ -200,6 +279,10 @@ export class ArcMcpRelay {
       const id = "id" in message ? message.id : undefined;
       if (id === undefined) {
         const notification = message as { method: string; params?: Fields };
+        if (notification.method === ARC_MCP_ATTACHED_NOTIFICATION) {
+          markAttached();
+          return;
+        }
         if (notification.method === "notifications/cancelled") {
           const cancelled = idOf({ id: notification.params?.requestId });
           if (cancelled !== undefined) {
@@ -225,6 +308,7 @@ export class ArcMcpRelay {
           // Checked again at the door, so a run that ends while this line waits is never answered under the next one.
           ...(openedUnder ? { harnessRun: openedUnder } : {}),
         });
+      const isToolsList = "method" in message && message.method === "tools/list";
       void ("method" in message && message.method === MCP_DISCOVER_METHOD ? discover(id, ask) : ask(message))
         .then((answer) => {
           if (controller.signal.aborted) {
@@ -232,10 +316,13 @@ export class ArcMcpRelay {
           }
           if (answer.kind === "none" && runIsOver()) {
             log.info(`evt=arc-mcp-relay-run-over session=${this.sessionKey}`);
-            end();
+            end(true);
           } else if (answer.kind === "none") {
             refuse(id, ARC_MCP_RELAY_ERROR.unavailable, "This session has no Player One MCP now.");
           } else {
+            if (isToolsList && answer.message && !("error" in answer.message)) {
+              markAttached();
+            }
             if (answer.message) {
               send(answer.message);
             }
@@ -272,7 +359,7 @@ export class ArcMcpRelay {
           chunk = chunk.subarray(at + 1);
           if (whole.byteLength > ARC_MCP_RELAY_MAX_LINE_BYTES) {
             log.warn(`evt=arc-mcp-relay-line-too-long session=${this.sessionKey} bytes=${whole.byteLength}`);
-            end();
+            end(true);
             return;
           }
           take(whole.toString("utf8"));
@@ -283,14 +370,14 @@ export class ArcMcpRelay {
         pendingBytes += chunk.byteLength;
         if (pendingBytes > ARC_MCP_RELAY_MAX_LINE_BYTES) {
           log.warn(`evt=arc-mcp-relay-line-too-long session=${this.sessionKey} bytes=${pendingBytes}`);
-          end();
+          end(true);
           return;
         }
         if (chunk.byteLength > 0) {
           pending.push(chunk);
         }
       },
-      onClosed: end,
+      onClosed: () => end(false),
     };
   }
 }

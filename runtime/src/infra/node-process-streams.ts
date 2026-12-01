@@ -6,6 +6,7 @@ import {
   SIDEKICK_PROCESS_STREAM_MAX_CHUNK_BYTES,
   SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT,
   SIDEKICK_PROCESS_STREAM_RELAY_EVENT,
+  SIDEKICK_STREAM_LIMIT_COUNT,
 } from "./sidekick-process-stream.js";
 
 /**
@@ -43,9 +44,32 @@ export type NodeProcessStreamExit = {
   reason: string;
 };
 
+/**
+ * Who holds a stream's slot on its computer, for the cap (`SIDEKICK_STREAM_LIMIT`): named in a refusal and in the
+ * status, and, when it can be let go, reclaimed for an open that hit the cap (`node-process-stream-client.ts`).
+ */
+export type NodeProcessStreamHolder = {
+  /** Who it is for, as a person reads it: a session key, or the harness of a shared adapter. Never a secret. */
+  owner: string;
+  /** The computer's name as the operator knows it, for the status; the node id stands in without one. */
+  computer?: string;
+  /**
+   * Since when its owner has used it for nothing (epoch ms), or undefined while it is in use (a turn runs or starts on
+   * it). Only an idle holder is ever reclaimed.
+   */
+  idleSince?: () => number | undefined;
+  /**
+   * Ends the process its owner keeps between uses, so the slot is free, and leaves the owner to start it again when it
+   * next needs it. Called only while `idleSince` answers a time; resolves once the stream has ended.
+   */
+  reclaim?: () => Promise<void>;
+};
+
 export type NodeProcessStreamListener = {
   /** The computer the stream was opened on; an event from any other is not this stream's. */
   nodeId: string;
+  /** Who holds its slot; a stream with none is named as unnamed and never reclaimed. */
+  holder?: NodeProcessStreamHolder;
   /**
    * The next chunk, in order. A promise holds the node event's answer until it
    * settles, which is how a reader that is behind slows the computer down.
@@ -247,6 +271,93 @@ export async function deliverNodeProcessStreamEvent(
     return "delivered";
   }
   return "unknown";
+}
+
+/** What one computer's registered streams are held by, for a refusal and the status. */
+export type NodeProcessStreamSlots = {
+  nodeId: string;
+  /** The computer's name, from a holder that knows it. */
+  name?: string;
+  count: number;
+  /** The holders' owners, oldest stream first; a stream with no holder is counted in `unnamed`. */
+  owners: string[];
+  unnamed: number;
+};
+
+/** Every computer's registered streams, by computer: the gateway's own count, not Sidekick's. */
+export function nodeProcessStreamSlots(): NodeProcessStreamSlots[] {
+  const byNode = new Map<string, NodeProcessStreamSlots>();
+  for (const entry of entries.values()) {
+    const { nodeId, holder } = entry.listener;
+    let slots = byNode.get(nodeId);
+    if (!slots) {
+      slots = { nodeId, count: 0, owners: [], unnamed: 0 };
+      byNode.set(nodeId, slots);
+    }
+    slots.count += 1;
+    if (holder?.computer && !slots.name) {
+      slots.name = holder.computer;
+    }
+    if (holder?.owner) {
+      slots.owners.push(holder.owner);
+    } else {
+      slots.unnamed += 1;
+    }
+  }
+  return [...byNode.values()];
+}
+
+/**
+ * The status line's account of paired computers' process streams: per computer, how many this gateway holds and for
+ * whom. Empty when it holds none. Sidekick allows `SIDEKICK_STREAM_LIMIT_COUNT` per connection.
+ */
+export function describeNodeProcessStreamSlots(slots: readonly NodeProcessStreamSlots[]): string {
+  if (slots.length === 0) {
+    return "";
+  }
+  const parts = slots.map((one) => {
+    const holders = [...one.owners, ...(one.unnamed > 0 ? [`${one.unnamed} with no session named`] : [])];
+    return `${one.name ?? one.nodeId}: ${one.count} of ${SIDEKICK_STREAM_LIMIT_COUNT} (${holders.join(", ")})`;
+  });
+  return ` Process streams on paired computers: ${parts.join("; ")}.`;
+}
+
+/** One computer's registered streams; none registered answers a zero count. */
+export function nodeProcessStreamSlotsFor(nodeId: string): NodeProcessStreamSlots {
+  return (
+    nodeProcessStreamSlots().find((slots) => slots.nodeId === nodeId) ?? { nodeId, count: 0, owners: [], unnamed: 0 }
+  );
+}
+
+/**
+ * The stream on `nodeId` to reclaim for an open that hit the cap: of those whose holder can be let go and is idle
+ * now, the one idle longest. Never `exceptStreamId` (the open asking), nor one whose owner is `exceptOwner`.
+ */
+export function reclaimableNodeProcessStream(params: {
+  nodeId: string;
+  exceptStreamId: string;
+  exceptOwner?: string;
+}):
+  | { streamId: string; holder: NodeProcessStreamHolder & { reclaim: () => Promise<void> }; idleSince: number }
+  | undefined {
+  let best: ReturnType<typeof reclaimableNodeProcessStream>;
+  for (const [streamId, entry] of entries) {
+    const { nodeId, holder } = entry.listener;
+    if (nodeId !== params.nodeId || streamId === params.exceptStreamId || !holder?.reclaim || !holder.idleSince) {
+      continue;
+    }
+    if (params.exceptOwner !== undefined && holder.owner === params.exceptOwner) {
+      continue;
+    }
+    const idleSince = holder.idleSince();
+    if (idleSince === undefined) {
+      continue;
+    }
+    if (!best || idleSince < best.idleSince) {
+      best = { streamId, holder: { ...holder, reclaim: holder.reclaim }, idleSince };
+    }
+  }
+  return best;
 }
 
 /** How many streams are registered now, for a status line and tests. */

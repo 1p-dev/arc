@@ -62,6 +62,21 @@ describe("isOutboundTrustEnvVarName (#14)", () => {
     }
   });
 
+  it("names every phone-notification setting: a relay address, a relay credential, a provider key", () => {
+    for (const name of [
+      "PLAYER_ONE_APNS_RELAY_BASE_URL",
+      "player_one_fcm_relay_base_url",
+      "PLAYER_ONE_APNS_RELAY_ALLOW_HTTP",
+      "PLAYER_ONE_PUSH_RELAY_TOKEN",
+      "PLAYER_ONE_APNS_TEAM_ID",
+      "PLAYER_ONE_APNS_PRIVATE_KEY_PATH",
+      "PLAYER_ONE_FCM_SERVICE_ACCOUNT_JSON",
+    ]) {
+      expect(isOutboundTrustEnvVarName(name), name).toBe(true);
+    }
+    expect(isOutboundTrustEnvVarName("PLAYER_ONE_PUBLIC_URL")).toBe(false);
+  });
+
   it("leaves ordinary names alone, and stays out of the exec policy", () => {
     for (const name of ["OPENROUTER_API_KEY", "PROXY", "HTTPS_PROXY_URL", "KIMI_API_KEY", "", "  "]) {
       expect(isOutboundTrustEnvVarName(name), name).toBe(false);

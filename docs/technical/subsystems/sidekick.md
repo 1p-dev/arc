@@ -65,27 +65,31 @@ Three operator-role methods, each needing `operator.write` and each acting on th
 
 | Method | Params | Answer |
 | --- | --- | --- |
-| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview? }` | `{ registered: true }` |
+| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview?, platformDeviceId? }` | `{ registered: true, refKey }` |
 | `push.unregister` | `{ token }` | `{ unregistered: boolean }` |
 | `push.selfTest` | `{}` | `{ results: [{ kind, appId, ok, transport?, status?, reason? }] }` |
 
 `kind` is `apns` (Apple's production service), `apns-sandbox` or `fcm`. `appId` is `playerone.sidekick`, the id of both the iOS and the Android app and also the APNs topic; the table of apps and the kinds each takes is `runtime/src/infra/push-apps.ts`, and an app id that is not there, or a kind the app does not take, is refused. An APNs token is 32 to 512 hex characters and is stored lower-cased; an FCM token is 16 to 4096 printable characters with no spaces. The schemas refuse unknown properties, so a field added later has to be added here first.
 
+`platformDeviceId` is the phone's device on the platform, the `device_id` of the platform token it signed in with, for a phone signed in through the platform: 1 to 128 printable characters with no spaces. A relayed send names it so the platform's relay can refuse a device the platform ended (below). It is the phone's word, kept as it says it, and registering again without it clears it; a phone paired on the instance itself sends none.
+
 A registration binds the token to the paired device and to the person signed in there (the device's browser session, else the person who approved its sign-in; null when the instance cannot tell). Registering the same token again updates it. A device holds one token per kind and app, so a new token replaces the old one, and a token belongs to one device, so a reinstalled phone takes its token from its old row. `push.unregister` answers false for a token the calling device does not hold. `push.register` succeeds whether or not the instance can send. A connection with no paired device is refused.
 
 `push.selfTest` sends a test notification to every token the calling device registered and waits for the providers' answers, for a "Send a test notification" button. `reason` is the provider's own word for a refusal, or `not-configured` when the instance has no provider for that kind. The older `push.test` is for a paired node's own APNs registration and takes a `nodeId`.
 
-The registrations are in `devices/push-registrations.json` under the state directory, mode 0600, beside the pairing records (`runtime/src/infra/push-registrations.ts`). A registration goes when its device is removed, forgotten, swept as stale or retired by a reinstall, when either of its device tokens is revoked (`runtime/src/infra/device-pairing.ts` removes it in the same call that changes the pairing), and when Apple or Google says the token is gone: APNs 410 or `Unregistered`, APNs 400 `BadDeviceToken`, FCM `UNREGISTERED` or 404.
+The registrations are in `devices/push-registrations.json` under the state directory, mode 0600, beside the pairing records (`runtime/src/infra/push-registrations.ts`). A registration goes when its device is removed, forgotten, swept as stale or retired by a reinstall, when either of its device tokens is revoked (`runtime/src/infra/device-pairing.ts` removes it in the same call that changes the pairing), and when Apple or Google says the token is gone: APNs 410 or `Unregistered`, APNs 400 `BadDeviceToken`, FCM `UNREGISTERED` or 404. A relay's refusal of the phone's device (HTTP 410 with `device-ended`, `no-access` or `unknown-device`) drops it the same way, for APNs and FCM alike.
 
 ### What is sent
 
-Every notification carries the custom fields a tap needs: `instance`, this instance's public origin (left out when none is configured); `chatId`, the chat's session key; `requestId`, for an operator request; and `kind`, one of `reply`, `request`, `notice` and `test`.
+Every notification carries the custom fields a tap needs: `instance`, this instance's public origin (left out when none is configured); `chatRef`, the chat it is about (below); `requestId`, for an operator request; and `kind`, one of `reply`, `request`, `notice` and `test`.
 
-On APNs the payload is `aps.alert.title` and `aps.alert.body`, `aps.sound` `default`, `aps.thread-id` the chat (or `requests` for a request from no chat), `aps.badge` the number of the person's chats with an unread reply when it is above zero, and the custom fields beside `aps`. The request carries `apns-push-type: alert`, priority 10, an `apns-collapse-id` and an expiry a day ahead, so Apple keeps it for a phone that is off.
+No field carries the chat's session key, which goes to Apple, Google and the relay otherwise and can name a contact (a channel chat's key carries a phone number or a handle). Each registration holds a `refKey` of its own, 32 random bytes that `push.register` hands the phone in its answer and nobody else sees. `chatRef` is HMAC-SHA256 of the session key's UTF-8 bytes under that key, base64url without padding, its first 22 characters (`pushChatRef` in `runtime/src/push/notification.ts`). It is stable for a chat and a phone, and it means nothing without the key, a guessable session key included. The phone works out the same digest for each chat it knows and opens the one that matches; a chat it does not know yet it finds after reading its chat list again. The key is kept while the row is: a new token for the same device, kind and app keeps it, and a row stored before keys existed is given one when the file is next read, so that phone learns it the next time it registers. Until it does, its notifications open the app without a chat.
+
+On APNs the payload is `aps.alert.title` and `aps.alert.body`, `aps.sound` `default`, `aps.thread-id` the `chatRef` (or `requests` for a request from no chat), `aps.badge` the number of the person's chats with an unread reply when it is above zero, `aps.content-available` 1 (iOS wakes the app for a moment in the background as the banner shows, so its home and lock screen widgets catch up while it is closed), and the custom fields beside `aps`. The request carries `apns-push-type: alert`, priority 10, an `apns-collapse-id` and an expiry a day ahead, so Apple keeps it for a phone that is off.
 
 On FCM it is an HTTP v1 message with a `notification` (title, body), `data` holding the custom fields as strings, and `android` with `collapse_key`, `priority` `HIGH`, a `ttl` of a day and a `notification` naming the channel and a `tag`. The channel id is `messages` for a reply and a test, `requests` for a request and a notice; the app creates both.
 
-The collapse id (and the Android tag) is a digest: one per chat for replies, so a later reply replaces an earlier one on the phone, and one per request. There is one notification per finished reply; nothing is batched on the server.
+The collapse id (and the Android tag) is a digest under the registration's `refKey` too, 32 hex characters: one per chat for replies, so a later reply replaces an earlier one on the phone, and one per request. There is one notification per finished reply; nothing is batched on the server.
 
 ### Privacy
 
@@ -101,7 +105,7 @@ After that it asks who is looking. A reader is a live connection of a chat clien
 
 ### When a request notifies
 
-The phone is the operator channel's `push` channel; [the channels page](channels.md#the-operator-channel) has the urgency rule. A request goes to every registered phone whoever is reading, with `requestId` and, when a chat asked, `chatId`. The answer comes back through `operator.respondToRequest`, as an in-app answer does; the channel has no reply path of its own.
+The phone is the operator channel's `push` channel; [the channels page](channels.md#the-operator-channel) has the urgency rule. A request goes to every registered phone whoever is reading, with `requestId` and, when a chat asked, `chatRef`. The answer comes back through `operator.respondToRequest`, as an in-app answer does; the channel has no reply path of its own.
 
 ### Never on the chat path
 
@@ -117,9 +121,11 @@ Each provider is used directly when the instance holds its credential, else thro
 | `PLAYER_ONE_FCM_SERVICE_ACCOUNT_JSON` or `PLAYER_ONE_FCM_SERVICE_ACCOUNT_PATH` | FCM, direct: the Firebase service account, inline or as a file |
 | `PLAYER_ONE_APNS_RELAY_BASE_URL` or `gateway.push.apns.relay.baseUrl`; `PLAYER_ONE_APNS_RELAY_TIMEOUT_MS` or `gateway.push.apns.relay.timeoutMs` | APNs through a relay |
 | `PLAYER_ONE_FCM_RELAY_BASE_URL` or `gateway.push.fcm.relay.baseUrl`; `PLAYER_ONE_FCM_RELAY_TIMEOUT_MS` or `gateway.push.fcm.relay.timeoutMs` | FCM through a relay |
-| `PLAYER_ONE_PUSH_RELAY_TOKEN` | The credential both relays know this instance by |
+| `PLAYER_ONE_OIDC_ISSUER`, `PLAYER_ONE_OIDC_CLIENT_ID`, `PLAYER_ONE_OIDC_CLIENT_SECRET` | The instance's own client at the platform's auth server (the one sign in with Player One uses), with which the gateway gets its relay token |
 | `PLAYER_ONE_APNS_RELAY_ALLOW_HTTP`, `PLAYER_ONE_FCM_RELAY_ALLOW_HTTP` | Plain `http` to a relay on loopback, for development |
 | `gateway.push.allowPreviews` | Message previews, off unless `true` |
+
+All of these are the operator's alone. A relay address receives every notification and the instance's relay credential, and `allowPreviews` puts message text on lock screens, so an agent's config write (`config.patch`, `config.apply`, `config.set`, `site_admin` `update_config`) that sets, changes or removes anything under `gateway.push` is refused, and the operator's own write is not (`runtime/src/push/config-write-guard.ts`). The environment names (`PLAYER_ONE_APNS_*`, `PLAYER_ONE_FCM_*`, `PLAYER_ONE_PUSH_*`) are the host's: a config's `env` block and a skill's env cannot set them (`isOutboundTrustEnvVarName` in `runtime/src/infra/host-env-security.ts`), so they come from the host's own environment.
 
 For FCM direct, the service account signs an RS256 assertion (`node:crypto`, no dependency), trades it at the account's `token_uri` for an access token with the `firebase.messaging` scope, and keeps the token until a minute before it lapses (`runtime/src/infra/push-fcm.ts`). APNs direct goes through the sender the paired nodes already use (`runtime/src/infra/push-apns.ts`).
 
@@ -127,13 +133,16 @@ For FCM direct, the service account signs an RS256 assertion (`node:crypto`, no 
 
 A hosted instance holds neither Apple's key nor Google's, so it sends through a relay the platform runs. Both sends are a `POST` of JSON to a path under the relay's base URL, with the same headers:
 
-- `Authorization: Bearer <PLAYER_ONE_PUSH_RELAY_TOKEN>`, left out when the instance was given none. This is how the relay knows which instance is asking.
-- `x-openclaw-gateway-device-id`, `x-openclaw-gateway-signed-at-ms` and `x-openclaw-gateway-signature`: the gateway's device id, the time of signing in milliseconds, and an Ed25519 signature, base64url, over the four lines `openclaw-relay-send-v1`, the device id, the time and the exact body. The device id is the SHA-256 of the gateway's raw public key, so a relay that has been given the key can verify the signature; the names are the ones the node relay send has always used (`runtime/src/canon/legacy-names.ts`).
+- `Authorization: Bearer <token>`: a token for the audience `push` alone, which the gateway gets itself from the platform's auth server by client credentials (`grant_type=client_credentials`, `audience=push`) as its own OIDC client, the `PLAYER_ONE_OIDC_*` client sign in with Player One uses (1p-platform decision D-7f83c16205ea). It opens the relay and nothing else, the platform's API included. The gateway keeps it until a minute before it ends (half its life for a short one) and gets a fresh one on the next send after that; sends at once share one fetch, and a fetch that fails fails that send, which is logged and tried again on the next (`runtime/src/push/relay-token.ts`). This is how the relay knows which instance is asking. An instance with no OIDC client (self-hosted, not registered with the platform) sends no `Authorization` header, which the platform's relay refuses; there is no static relay token.
+- `x-openclaw-gateway-device-id`, `x-openclaw-gateway-signed-at-ms` and `x-openclaw-gateway-signature`: the gateway's device id, the time of signing in milliseconds, and an Ed25519 signature, base64url, over the four lines `openclaw-relay-send-v1`, the device id, the time and the exact body. The device id is the hex SHA-256 of the gateway's raw 32-byte public key; the names are the ones the node relay send has always used (`runtime/src/canon/legacy-names.ts`).
+
+The relay reads the key from the instance itself, unauthenticated: `GET <instance origin>/api/push/gateway-key` answers `{ "publicKey": "<raw 32 bytes, base64url>" }` with `Cache-Control: no-store` (`runtime/src/gateway/push-gateway-key-http.ts`). The relay takes it only when its SHA-256 is the send's `x-openclaw-gateway-device-id`, so it never trusts a key the sender merely shows. It is under `/api/` because that is the prefix an instance's edge routes to the runtime.
 
 `POST /v1/push/send`, for APNs with the phone's own token:
 
 ```json
 {
+  "deviceId": "<the phone's platform device id>",
   "token": "<hex device token>",
   "topic": "playerone.sidekick",
   "environment": "production",
@@ -141,25 +150,25 @@ A hosted instance holds neither Apple's key nor Google's, so it sends through a 
   "priority": 10,
   "collapseId": "<32 hex characters>",
   "expiresAtSec": 1700086400,
-  "payload": { "aps": { "alert": { "title": "Ready", "body": "New message" }, "sound": "default", "thread-id": "<chatId>" }, "instance": "https://arc.example.com", "chatId": "<chatId>", "kind": "reply" }
+  "payload": { "aps": { "alert": { "title": "Ready", "body": "New message" }, "sound": "default", "thread-id": "<chatRef>", "content-available": 1 }, "instance": "https://arc.example.com", "chatRef": "<chatRef>", "kind": "reply" }
 }
 ```
 
-`environment` is `production` or `sandbox`. The relay sends `payload` as the APNs body to `/3/device/<token>` with `apns-topic`, `apns-push-type`, `apns-priority`, `apns-collapse-id` and `apns-expiration` from the fields beside it. This is the path and the signature of the node relay send, whose body names a `relayHandle` where this one names `token`, `topic` and `environment`; a relay tells the two apart by which is present.
+`deviceId` is the registration's `platformDeviceId`, first in the body and left out for a phone with none; the relay asks the platform whether that device still holds and its person may still use the instance. `environment` is `production` or `sandbox`. The relay sends `payload` as the APNs body to `/3/device/<token>` with `apns-topic`, `apns-push-type`, `apns-priority`, `apns-collapse-id` and `apns-expiration` from the fields beside it. This is the path and the signature of the node relay send, whose body names a `relayHandle` where this one names `token`, `topic` and `environment`; a relay tells the two apart by which is present.
 
 `POST /v1/push/fcm/send`, for FCM:
 
 ```json
-{ "message": { "token": "<registration token>", "notification": { "title": "Ready", "body": "New message" }, "data": { "instance": "https://arc.example.com", "chatId": "<chatId>", "kind": "reply" }, "android": { "collapse_key": "<id>", "priority": "HIGH", "ttl": "86400s", "notification": { "channel_id": "messages", "tag": "<id>" } } } }
+{ "deviceId": "<the phone's platform device id>", "message": { "token": "<registration token>", "notification": { "title": "Ready", "body": "New message" }, "data": { "instance": "https://arc.example.com", "chatRef": "<chatRef>", "kind": "reply" }, "android": { "collapse_key": "<id>", "priority": "HIGH", "ttl": "86400s", "notification": { "channel_id": "messages", "tag": "<id>" } } } }
 ```
 
-`message` is the whole HTTP v1 message; the relay posts `{ "message": ... }` unchanged to `projects/<its project>/messages:send` with its own access token.
+`deviceId` is as for APNs, beside `message`. `message` is the whole HTTP v1 message; the relay posts `{ "message": ... }` unchanged to `projects/<its project>/messages:send` with its own access token.
 
-Both answer with JSON: `{ "ok": boolean, "status": number, "reason"?: string }`, plus `apnsId` or `messageName` on success. `status` is the provider's HTTP status and `reason` the provider's own reason (`Unregistered`, `BadDeviceToken`, `UNREGISTERED`), passed on unchanged, because the instance drops a registration on them. A field left out is read from the relay's own HTTP status. A redirect is never followed, and each send waits at most the configured timeout, 10 seconds by default.
+Both answer with JSON: `{ "ok": boolean, "status": number, "reason"?: string }`, plus `apnsId` or `messageName` on success. `status` is the provider's HTTP status and `reason` the provider's own reason (`Unregistered`, `BadDeviceToken`, `UNREGISTERED`), passed on unchanged, because the instance drops a registration on them. The relay's own refusal of the phone's device is HTTP 410 with `reason` `device-ended`, `no-access` or `unknown-device`, never a provider's word, and drops the registration too. A field left out is read from the relay's own HTTP status. A redirect is never followed, and each send waits at most the configured timeout, 10 seconds by default.
 
 ### Not proven
 
-No Apple or Google credential was available when this was built, so delivery to a real phone, through APNs, FCM or a relay, has not been seen. Every send is tested against a stand-in for the provider. The relay does not exist yet; its contract above is what the instance sends.
+No Apple or Google credential was available when this was built, so delivery to a real phone, through APNs, FCM or a relay, has not been seen. Every send is tested against a stand-in for the provider. The platform's relay is built ([example-org/private-repo#249](https://github.com/example-org/private-repo/pull/249)) but has not met this instance: the token grant, the key read and the device refusals are tested against stand-ins for the auth server and the relay.
 
 ## The phone apps as nodes
 

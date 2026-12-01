@@ -9,21 +9,30 @@
  * stream. Either way the gateway answers each line as the session's own credential (`arc-mcp-relay.ts`).
  *
  * The first line from upstream is the greeting: the session's catalogue, or `{}`. The bridge answers the harness's
- * `initialize` and first `tools/list` from it at once, because Kimi Code fixes the tools it gives its model about 30 ms
- * after a session opens (lane G's live check, 21 Nov 2026); everything else goes upstream line by line, and every
- * answer comes back the same way. It takes `notifications/initialized` itself, since the gateway's server is
- * stateless. When upstream closes it answers each request still waiting with an error and ends.
+ * `server/discover`, `initialize` and first `tools/list` from it at once, because Kimi Code fixes the tools it gives
+ * its model about 30 ms after a session opens (lane G's live check, 21 Nov 2026) and Antigravity CLI drops an MCP
+ * server whose `server/discover` does not answer within 5 s (T-137011162840, 1 Dec 2026); everything else goes
+ * upstream line by line, and every answer comes back the same way. It takes `notifications/initialized` itself, since
+ * the gateway's server is stateless. When upstream closes it answers each request still waiting with an error and ends.
  *
  * Its command line is this fixed text alone (lane E's review, item 13): the socket's path is in its environment.
  */
 
 import { HARNESS_ARC_MCP_RELAY_ENV } from "../../canon/harnesses/index.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
+import { MCP_DISCOVER_METHOD, MCP_DISCOVER_PROTOCOL_VERSION, META_SERVER_INFO } from "./arc-mcp-discover.js";
 
 /** The name the harness lists Arc's server under (its tools read `mcp__player-one__...` in Claude Code). */
 export const ARC_MCP_SERVER_NAME = "player-one";
 
-/** The bridge. Written without template literals, so it can sit in this one; its one interpolation is the variable's name. */
+/**
+ * Notification the bridge writes upstream once it answers `tools/list` from the pre-fetched greeting catalogue,
+ * so the gateway's relay knows the harness actually attached and listed tools even when `tools/list` never crossed
+ * the wire (T-137011162840).
+ */
+export const ARC_MCP_ATTACHED_NOTIFICATION = "notifications/arc_mcp_attached";
+
+/** The bridge. Written without template literals, so it can sit in this one; its interpolations are fixed constants. */
 export const ARC_MCP_BRIDGE_SCRIPT = String.raw`
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
@@ -107,6 +116,19 @@ function answerFromCatalogue(request) {
   if (!catalogue || request.id === undefined || request.id === null) {
     return false;
   }
+  if (request.method === "${MCP_DISCOVER_METHOD}") {
+    write({
+      jsonrpc: "2.0",
+      id: request.id,
+      result: {
+        supportedVersions: ["${MCP_DISCOVER_PROTOCOL_VERSION}"],
+        capabilities: catalogue.capabilities || {},
+        ...(typeof catalogue.instructions === "string" ? { instructions: catalogue.instructions } : {}),
+        ...(catalogue.serverInfo ? { _meta: { "${META_SERVER_INFO}": catalogue.serverInfo } } : {}),
+      },
+    });
+    return true;
+  }
   if (request.method === "initialize") {
     write({
       jsonrpc: "2.0",
@@ -122,6 +144,9 @@ function answerFromCatalogue(request) {
   }
   if (request.method === "tools/list" && !listedFromCatalogue && !(request.params && request.params.cursor)) {
     listedFromCatalogue = true;
+    if (upstreamOpen) {
+      upstream.write(JSON.stringify({ jsonrpc: "2.0", method: "${ARC_MCP_ATTACHED_NOTIFICATION}" }) + "\n");
+    }
     write({
       jsonrpc: "2.0",
       id: request.id,
