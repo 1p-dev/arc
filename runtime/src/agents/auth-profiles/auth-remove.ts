@@ -158,11 +158,11 @@ export async function handleOnboardAuthRemove(params: {
   }
   // A router connection's own account takes its derived accounts with it, on the operator's confirm for them: left
   // behind they would sit on a dead key.
-  const derivedProfiles = [
-    ...new Set(
-      agentDirs.flatMap((agentDir) => routerDerivedProfilesOf(loadAuthProfileStoreForAgent(agentDir), profileId)),
-    ),
-  ];
+  // Each agent dir's own derived accounts: the write in each dir is held to that dir's count.
+  const derivedByDir = new Map(
+    agentDirs.map((agentDir) => [agentDir, routerDerivedProfilesOf(loadAuthProfileStoreForAgent(agentDir), profileId)]),
+  );
+  const derivedProfiles = [...new Set([...derivedByDir.values()].flat())];
   const removeDerivedCount = typeof params.removeDerivedCount === "number" ? params.removeDerivedCount : undefined;
   if (derivedProfiles.length > 0 && removeDerivedCount !== derivedProfiles.length) {
     return {
@@ -178,7 +178,7 @@ export async function handleOnboardAuthRemove(params: {
       const result = await deleteAuthProfile({
         profileId,
         agentDir,
-        ...(derivedProfiles.length > 0 ? { withDerivedCount: derivedProfiles.length } : {}),
+        ...(derivedProfiles.length > 0 ? { withDerivedCount: derivedByDir.get(agentDir)?.length ?? 0 } : {}),
       });
       if (result.status === "derived_unconfirmed") {
         // The router's accounts changed since the confirm was asked: ask again for the count there is now.
