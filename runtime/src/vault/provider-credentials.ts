@@ -455,7 +455,7 @@ export async function deleteProviderVaultCredentials(
     }
   }
   // A Player One AI plan account's key is its plan's item (`player-one-plan:<planId>`): it goes with the account.
-  for (const profileId of [...(input.profileIds ?? []), ...[...accountAliases]]) {
+  for (const profileId of [...(input.profileIds ?? []), ...accountAliases]) {
     const planId = playerOnePlanIdOfProfile(profileId.trim());
     if (planId) {
       sourceIds.add(`${PLAYER_ONE_PLAN_SOURCE_TYPE}:${planId}`);
