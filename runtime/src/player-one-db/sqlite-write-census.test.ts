@@ -836,7 +836,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "journal/open-waits.ts": {
     store: "journal.db",
     route: "sync",
-    note: "the open-wait check's marks (journal_wait_checks: told and escalated times), called only from gateway/open-wait-check.ts, which runs each inside inWriteTransaction through runJournalDbWrite.",
+    note: "the open-wait check's marks (journal_wait_checks: told and escalated times) and stale-wait flags (journal_stale_wait_flags), called only from gateway/open-wait-check.ts and gateway/stale-wait-sweep.ts, which run each inside inWriteTransaction through runJournalDbWrite.",
   },
   "journal/project-backfill.ts": {
     store: "journal.db",

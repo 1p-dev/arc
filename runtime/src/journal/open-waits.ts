@@ -161,3 +161,119 @@ export function markOpenWaitsEscalated(
     upsert.run(id, params.sessionKey, params.at, params.at);
   }
 }
+
+export type AgedNamedWait = OpenWait & {
+  who: string;
+  sessionKey: string;
+  managerKey: string | null;
+  rootKey: string;
+  waitsOn: JournalWait;
+};
+
+type AgedWaitRow = Row & {
+  who: string;
+  session_key: string;
+  manager_key: string | null;
+  root_key: string;
+  task_id: string | null;
+};
+
+/**
+ * Open `waiting` or `blocked` entries whose `waitsOn` names a `session` or `task` (no time set), aged between
+ * `minAgeMs` and `maxAgeMs`, not yet marked in `journal_stale_wait_flags`, and still their task's latest entry.
+ * Uses two bounded B-tree range seeks on `idx_journal_entries_status` (`waiting`, `blocked`), never a table scan.
+ */
+export function readAgedSessionOrTaskWaits(
+  db: DatabaseSync,
+  params: { nowMs: number; minAgeMs: number; maxAgeMs: number; limit: number },
+): AgedNamedWait[] {
+  const minAt = params.nowMs - params.maxAgeMs;
+  const maxAt = params.nowMs - params.minAgeMs;
+  if (maxAt < minAt || params.limit <= 0) {
+    return [];
+  }
+  const stmt = db.prepare(
+    `SELECT e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.task_id, e.project, e.status, e.note, e.headline, e.wait_kind, e.wait_ref
+       FROM journal_entries e INDEXED BY idx_journal_entries_status
+       LEFT JOIN journal_stale_wait_flags f ON f.entry_id = e.id
+      WHERE e.status = ?
+        AND e.at >= ? AND e.at <= ?
+        AND e.runtime = 0
+        AND e.wait_kind IN ('session', 'task')
+        AND e.task_id IS NOT NULL
+        AND f.entry_id IS NULL
+      ORDER BY e.at DESC, e.id DESC
+      LIMIT ?`,
+  );
+  const scanCap = Math.min(SCAN_ROWS, Math.max(params.limit * 2, params.limit));
+  const waiting = stmt.all("waiting", minAt, maxAt, scanCap) as AgedWaitRow[];
+  const blocked = stmt.all("blocked", minAt, maxAt, scanCap) as AgedWaitRow[];
+  const merged = [...waiting, ...blocked].toSorted((a, b) => b.at - a.at || b.id - a.id);
+  if (merged.length === 0) {
+    return [];
+  }
+  const latestOf = createTaskLatestReader(db, { kind: null, minScale: null, minUrgency: null, untilMs: null });
+  const seen = new Set<string>();
+  const open: AgedNamedWait[] = [];
+  for (const row of merged) {
+    if (
+      row.task_id === null ||
+      (row.status !== "waiting" && row.status !== "blocked") ||
+      (row.wait_kind !== "session" && row.wait_kind !== "task") ||
+      !row.wait_ref
+    ) {
+      continue;
+    }
+    const key = JSON.stringify([row.task_id, row.project]);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    if (latestOf(row.task_id, row.project)?.id !== row.id) {
+      continue;
+    }
+    open.push({
+      entryId: row.id,
+      at: row.at,
+      who: row.who,
+      sessionKey: row.session_key,
+      managerKey: row.manager_key,
+      rootKey: row.root_key,
+      taskId: row.task_id,
+      project: row.project,
+      status: row.status,
+      note: row.note,
+      headline: row.headline,
+      waitsOn: { kind: row.wait_kind, ref: row.wait_ref },
+    });
+    if (open.length >= params.limit) {
+      break;
+    }
+  }
+  return open;
+}
+
+/** Records that the periodic stale-wait sweep flagged these entries at `at`; an entry marked already keeps its time. */
+export function markStaleWaitsFlagged(
+  db: DatabaseSync,
+  params: { entries: ReadonlyArray<{ entryId: number; sessionKey: string }>; at: number },
+): void {
+  const insert = db.prepare(
+    "INSERT OR IGNORE INTO journal_stale_wait_flags (entry_id, session_key, flagged_at) VALUES (?, ?, ?)",
+  );
+  for (const entry of params.entries) {
+    insert.run(entry.entryId, entry.sessionKey, params.at);
+  }
+}
+
+/** Distinct non-runtime task IDs journaled by one session, via `idx_journal_entries_session`. */
+export function countSessionJournalTasks(db: DatabaseSync, sessionKey: string): number {
+  const row = db
+    .prepare(
+      `SELECT COUNT(DISTINCT task_id) AS n
+         FROM journal_entries INDEXED BY idx_journal_entries_session
+        WHERE session_key = ? AND runtime = 0 AND task_id IS NOT NULL`,
+    )
+    .get(sessionKey) as { n?: number } | undefined;
+  return typeof row?.n === "number" && Number.isFinite(row.n) ? row.n : 0;
+}

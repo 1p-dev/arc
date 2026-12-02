@@ -239,6 +239,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // chat's tools, listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES; its data
   // names the entries and tasks and carries a short `uiMessage`.
   "open-wait",
+  // A worker session took on several distinct tasks or grew very large
+  // (`gateway/worker-overload-check.ts`): sent once per threshold to the
+  // worker's lead, never to division leads themselves. Listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES so the lead can start a fresh
+  // worker or wind the current one down.
+  "worker-overload",
   // What a session's named journal wait (`waitsOn`) waited on ended or arrived
   // (`gateway/wait-wakes.ts`, `gateway/journal-wait-wake.ts`): a watched
   // session died or was closed, another session changed or ended a watched
@@ -676,6 +682,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "run-result": "omit", // a run reported back; its log is the record
   "harness-work-lost": "omit", // a restart ended a harness's background work; it was told once
   "open-wait": "omit", // open waits nothing will wake; the journal is the record
+  "worker-overload": "omit", // advisory nudge to a worker's lead; session row holds the fill and mark
   "wait-ended": "omit", // a named wait's subject ended or arrived; the journal is the record
   "operator-request": "keep", // the operator's answer, and the chat it went to
   "a2a-pair-approved": "keep", // which peer may use which agent

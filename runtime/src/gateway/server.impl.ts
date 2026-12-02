@@ -145,6 +145,7 @@ import { onProjectsChanged } from "../projects/events.js";
 import { registerScheduledTaskProjectEntityPresenceCheck } from "../projects/scheduled-task-presence.js";
 import { installLegacyDirectResumeProbe } from "../routing/legacy-dm-resume.js";
 import { registerRunNoticeExpirySweep } from "../run-notice/expiry-job.js";
+import { registerStaleWaitSweep } from "./stale-wait-sweep.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { startSeatKeys } from "../seat-keys/boot.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
@@ -2654,6 +2655,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // live seat key it can check and a minimal one refuses every seat key.
   let stopSeatKeys: (() => void) | undefined;
   let stopRunNoticeExpirySweep: (() => void) | undefined;
+  let stopStaleWaitSweep: (() => void) | undefined;
   let stopIdleCompaction: (() => void) | undefined;
   // The recovery and the queue below start before plugin services: an ACP turn
   // that meets a backend a plugin has not registered yet waits for it instead
@@ -2729,6 +2731,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopSeatKeys = startSeatKeys();
       // A run-notice URL that expired with no result tells its chat (`run-notice/expiry-job.ts`).
       stopRunNoticeExpirySweep = registerRunNoticeExpirySweep();
+      // Open session/task journal waits older than 4 hours with no time set flag their lead and operator chat (`gateway/stale-wait-sweep.ts`).
+      stopStaleWaitSweep = registerStaleWaitSweep();
       bootJobs.start("lock-service:start", async (signal) => {
         const onAbort = () => stopLockService();
         signal.addEventListener("abort", onAbort, { once: true });
@@ -3143,6 +3147,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       void stopArcHarnessBackend?.();
       stopIdleCompaction?.();
       stopRunNoticeExpirySweep?.();
+      stopStaleWaitSweep?.();
       stopLockService();
       stopSeatKeys?.();
       sessionInputService?.stop();
