@@ -28,8 +28,30 @@ import { createTempHomeEnv } from "../../test-utils/temp-home.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { accountTestHandlers } from "./account-test.js";
 import { modelsHandlers } from "./models.js";
 import { providerPlacesHandlers } from "./providers-places.js";
+
+// The account Test's chat and address checks: no network here. The chat test answers as a working plan would.
+const accountTest = vi.hoisted(() => ({
+  chat: vi.fn(async (params: { modelProvider: string; model: string; profileId?: string }) => ({
+    provider: params.modelProvider,
+    model: `${params.modelProvider}/${params.model}`,
+    profileId: params.profileId ?? "",
+    status: "ok" as const,
+    latencyMs: 5,
+  })),
+  address: vi.fn(async () => ({ ok: false as const, reason: "http_error", message: "It answered with HTTP 404" })),
+}));
+vi.mock("../../agents/providers/account-test/chat.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/providers/account-test/chat.js")>()),
+  testChatAccount: accountTest.chat,
+}));
+vi.mock("../../agents/providers/account-test/address.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/providers/account-test/address.js")>()),
+  checkProviderAddress: accountTest.address,
+}));
 
 // secret-scan-ok: a fake plan key the fake source hands out
 const TRIAL_KEY = "p1-trial-key-running-0001";
@@ -49,6 +71,19 @@ async function usedFor(profileId: string): Promise<Respond> {
     context: {} as never,
     client: null,
     req: { type: "req", id: "req-used-for", method: "providers.usedFor" },
+    isWebchatConnect: () => false,
+  });
+  return respond.mock.calls[0] as Respond;
+}
+
+async function testAccount(account: string): Promise<Respond> {
+  const respond = vi.fn();
+  await accountTestHandlers["providers.testAccount"]({
+    params: { provider: "player-one-provider", account },
+    respond: respond as never,
+    context: { loadGatewayModelCatalog: async () => CATALOG } as never,
+    client: null,
+    req: { type: "req", id: "req-test", method: "providers.testAccount" },
     isWebchatConnect: () => false,
   });
   return respond.mock.calls[0] as Respond;
@@ -155,6 +190,20 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
     expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toBeUndefined();
     expect((await usedFor(PROFILE_ID))[2]?.message).toBe(`unknown provider account: ${PROFILE_ID}`);
     expect(await listedPlanModels()).toEqual([]);
+  });
+
+  it("tests the plan account with a chat on Player One AI, pinned to it, and never only its address (pass 1's HTTP 404)", async () => {
+    expect(await nudge(1)).toMatchObject({ status: "ok" });
+    // The plan's model is the provider's one row (#782), so the Test has a chat model to talk to.
+    expect(curatedRowsForProvider("player-one-provider").map((row) => row.id)).toEqual(["player-one-ai"]);
+
+    const [ok, payload] = await testAccount(PROFILE_ID);
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({ result: { ok: true, via: "chat", account: PROFILE_ID } });
+    expect(accountTest.chat).toHaveBeenCalledWith(
+      expect.objectContaining({ modelProvider: "player-one-provider", model: "player-one-ai", profileId: PROFILE_ID }),
+    );
+    expect(accountTest.address).not.toHaveBeenCalled();
   });
 
   it("keeps the frozen snapshot through a write that changes no account (usage, order)", async () => {
