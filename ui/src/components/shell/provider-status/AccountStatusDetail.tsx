@@ -7,6 +7,7 @@
  */
 import { Activity, Check, ChevronRight, ExternalLink, Volume2, VolumeX } from "lucide-react";
 import type { ProviderAccount } from "@/gateway/jobsApi";
+import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -15,6 +16,7 @@ import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { billingLines } from "@/components/provider-detail/billing-lines";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import type { ProviderAlertMuteMode } from "@/lib/provider-alert-mutes";
+import { routerAccountSubtitle } from "@/lib/routerDerivedAccount";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
 import {
@@ -147,15 +149,14 @@ function AccountHeader({
   const hasDetails = accountHasDetails(account);
   const named = Boolean(account?.customName?.trim());
   const subtitle = chip.routerAccount
-    ? [
-        chip.routerAccount.familyLabel && !label.startsWith(chip.routerAccount.familyLabel)
-          ? chip.routerAccount.familyLabel
-          : undefined,
-        named && account?.routerAccount?.label && account.routerAccount.label !== label
-          ? account.routerAccount.label
-          : undefined,
-        `via ${chip.routerAccount.routerLabel}`,
-      ].filter((part): part is string => Boolean(part))
+    ? routerAccountSubtitle({
+        familyLabel: chip.routerAccount.familyLabel,
+        type: chip.routerAccount.type,
+        routerLabel: chip.routerAccount.routerLabel,
+        accountLabel: account?.routerAccount?.label,
+        displayName: label,
+        named,
+      })
     : [
         label.startsWith(chip.family) ? undefined : chip.family,
         named ? account?.email : undefined,
@@ -258,7 +259,17 @@ export function AccountStatusDetail({
 }) {
   const { chip } = tab;
   const statusId = providerStatusId(chip);
-  const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
+  const routerStatusLinks =
+    chip.routerAccount && chip.profileId
+      ? getCachedProviderAccounts()?.catalogueLinksByProfile?.[chip.profileId]
+      : undefined;
+  const statusUrl = chip.routerAccount
+    ? routerStatusLinks
+      ? providerStatusUrl(statusId ?? chip.providerId ?? "cliproxy", routerStatusLinks)
+      : undefined
+    : statusId
+      ? providerStatusUrl(statusId)
+      : undefined;
   return (
     <div data-account-detail>
       <div className="flex items-start gap-1 px-2 pb-1.5 pt-2.5">

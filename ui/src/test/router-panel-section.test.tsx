@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => {
@@ -328,6 +328,61 @@ describe("ProviderDetailModal CLIProxyAPI-only router panel gating", () => {
     expect(screen.queryByText("Vault key")).not.toBeInTheDocument();
     expect(screen.getByText("Through")).toBeInTheDocument();
     expect(screen.getByText("providers.1p.dev")).toBeInTheDocument();
+  });
+
+  it("renders a derived account modal subtitle as '<Service> · via <Router>' matching the header pop-up, never bare 'CLIProxyAPI'", () => {
+    const { rerender } = render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="cliproxy"
+        profileId="cliproxy:a2"
+        title="CLIProxyAPI"
+        defaultName="alice@example.com"
+        customName="D1"
+        routerAccount={{ type: "antigravity", routerName: "CLIProxyAPI", label: "alice@example.com" }}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Antigravity")).toBeInTheDocument();
+    expect(within(dialog).getByText("alice@example.com")).toBeInTheDocument();
+    expect(within(dialog).getByText("via CLIProxyAPI")).toBeInTheDocument();
+    // Subtitle never shows bare "CLIProxyAPI" (the Through fact still shows the router name below).
+    const desc = dialog.querySelector("p");
+    expect(desc?.textContent).toContain("Antigravity");
+    expect(desc?.textContent).toContain("via CLIProxyAPI");
+    expect(desc?.textContent).not.toMatch(/^CLIProxyAPI$/);
+
+    // Unnamed account titled by email: shows "<Service> · via CLIProxyAPI".
+    rerender(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="cliproxy"
+        profileId="cliproxy:a1"
+        title="CLIProxyAPI"
+        defaultName="bob@example.com"
+        routerAccount={{ type: "claude", routerName: "CLIProxyAPI" }}
+      />,
+    );
+    expect(within(screen.getByRole("dialog")).getByText("Claude Code")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByText("via CLIProxyAPI")).toBeInTheDocument();
+
+    // Name already starting with the service name drops the duplicate service prefix.
+    rerender(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="cliproxy"
+        profileId="cliproxy:a3"
+        title="CLIProxyAPI"
+        defaultName="Claude Code a3"
+        routerAccount={{ type: "claude", routerName: "CLIProxyAPI" }}
+      />,
+    );
+    expect(within(screen.getByRole("dialog")).queryByText("Claude Code")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByText("via CLIProxyAPI")).toBeInTheDocument();
   });
 });
 

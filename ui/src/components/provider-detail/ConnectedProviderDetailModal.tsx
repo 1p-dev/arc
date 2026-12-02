@@ -28,7 +28,7 @@ import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import type { ProviderPageLinks } from "@/lib/provider-links";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
-import { parseRouterAccount, routerPlanName } from "@/lib/routerDerivedAccount";
+import { parseRouterAccount, routerAccountTitle, routerPlanName, type RouterAccountFacts } from "@/lib/routerDerivedAccount";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import type { AccountDetailActions, AccountDetailRefreshState, AccountDetailTestState } from "./AccountActionBar";
 import { AccountStatusBadge } from "./account-status-badge";
@@ -49,18 +49,7 @@ interface StatusAccountRow {
   needsAddress?: boolean;
   baseUrl?: string;
   routerType?: "cliproxy";
-  routerAccount?: {
-    from?: string;
-    name?: string;
-    disabledInRouter?: boolean;
-    notServing?: boolean;
-    signInFailed?: boolean;
-    quotaBlocked?: boolean;
-    unavailable?: boolean;
-    retryAt?: number;
-    type?: string;
-    ref?: string;
-  };
+  routerAccount?: RouterAccountFacts;
   agentUse?: AgentUseView;
   ownerBilling?: OwnerBillingView;
   machineSignIn?: { nodeId: string; status: string };
@@ -166,18 +155,7 @@ export function ConnectedProviderDetailModal({
             needsAddress?: boolean;
             baseUrl?: string;
             routerType?: "cliproxy";
-            routerAccount?: {
-              from?: string;
-              name?: string;
-              disabledInRouter?: boolean;
-              notServing?: boolean;
-              signInFailed?: boolean;
-              quotaBlocked?: boolean;
-              unavailable?: boolean;
-              retryAt?: number;
-              type?: string;
-              ref?: string;
-            };
+            routerAccount?: unknown;
             agentUse?: AgentUseView;
             ownerBilling?: OwnerBillingView;
             machineSignIn?: { nodeId: string; status: string };
@@ -186,9 +164,19 @@ export function ConnectedProviderDetailModal({
         const names: Record<string, string> = {};
         for (const entry of payload.providers ?? []) {
           const id = (entry as { id?: string }).id ?? entry.profileId ?? `${entry.provider}:default`;
-          names[id] = entry.customName || entry.account?.email || providerDisplayName(entry.provider);
+          const parsedRouterAccount = parseRouterAccount(entry.routerAccount);
+          const providerLabel = providerDisplayName(entry.provider);
+          names[id] =
+            entry.customName?.trim() ||
+            (parsedRouterAccount ? routerAccountTitle(parsedRouterAccount, providerLabel) : undefined) ||
+            entry.account?.email ||
+            providerLabel;
           if (id === profileId) {
-            setRow({ ...entry, profileId: id });
+            setRow({
+              ...entry,
+              profileId: id,
+              ...(parsedRouterAccount ? { routerAccount: parsedRouterAccount } : { routerAccount: undefined }),
+            });
           }
         }
         setAccountNames(names);
@@ -218,7 +206,8 @@ export function ConnectedProviderDetailModal({
   const effectiveAccount = row?.account ?? account ?? null;
   const effectiveCustomName = row?.customName ?? effectiveAccount?.customName;
   const displayTitle = providerDisplayName(row?.provider ?? providerId) || title;
-  const displayName = effectiveCustomName || effectiveAccount?.email || displayTitle;
+  const derivedDefaultName = row?.routerAccount ? routerAccountTitle(row.routerAccount, displayTitle) : undefined;
+  const displayName = effectiveCustomName || derivedDefaultName || effectiveAccount?.email || displayTitle;
   const operatorDisabled = activeDisable(row);
   const providerSwitchedOff = row?.providerSwitchedOff === true;
   const routerSwitchedOff = !operatorDisabled && row?.routerAccount?.disabledInRouter === true;
@@ -597,16 +586,21 @@ export function ConnectedProviderDetailModal({
         onOpenChange={onOpenChange}
         providerId={providerId}
         profileId={profileId}
-        {...(row?.routerAccount ? { routerAccount: { type: row.routerAccount.type, routerName } } : {})}
+        {...(row?.routerAccount
+          ? {
+              routerAccount: {
+                type: row.routerAccount.type,
+                routerName,
+                ...(row.routerAccount.label ? { label: row.routerAccount.label } : {}),
+              },
+            }
+          : {})}
         title={displayTitle}
-        defaultName={effectiveAccount?.email || displayTitle}
+        defaultName={row?.routerAccount ? routerAccountTitle(row.routerAccount, displayTitle) : effectiveAccount?.email || displayTitle}
         account={effectiveAccount}
         planTier={
           planTier ??
-          (() => {
-            const parsed = parseRouterAccount(row?.routerAccount);
-            return parsed ? routerPlanName(parsed.type, parsed.plan) : undefined;
-          })()
+          (row?.routerAccount ? routerPlanName(row.routerAccount.type, row.routerAccount.plan) : undefined)
         }
         customName={effectiveCustomName}
         onRename={isProfile && gw?.request ? handleRename : undefined}

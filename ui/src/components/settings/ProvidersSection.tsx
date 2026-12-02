@@ -346,15 +346,29 @@ function accountGroups(ordered: readonly ProviderInfo[]) {
 }
 
 /**
+ * Visual card key for a router connection and its derived rows so they sit in
+ * their own standalone card without joining a linked group or locking drag.
+ */
+function routerCardKey(info: Pick<ProviderInfo, "id" | "provider" | "canonicalProvider" | "routerType" | "routerAccount">): string | undefined {
+  if (info.routerAccount) {
+    return `router:${info.routerAccount.from ?? `${info.provider.toLowerCase()}:default`}`;
+  }
+  if (info.routerType === "cliproxy" || isCliProxyRouterProviderId(info.canonicalProvider ?? info.provider)) {
+    return `router:${info.id}`;
+  }
+  return undefined;
+}
+
+/**
  * The row's second line: the provider when the title is not already the provider
  * (a grouped row has the provider on its group's header), then the plan. The
  * email is the title's, never repeated here.
  */
-function accountIdentity(info: ProviderInfo, grouped: boolean): string | undefined {
+function accountIdentity(info: ProviderInfo, grouped: boolean, usagePlan?: string): string | undefined {
   const providerName = providerDisplayName(info.provider);
   const parts = [
     grouped || accountName(info) === providerName ? undefined : providerName,
-    info.account?.planLabel ?? routerPlanName(info.routerAccount?.type, info.routerAccount?.plan),
+    info.account?.planLabel ?? routerPlanName(info.routerAccount?.type, info.routerAccount?.plan ?? usagePlan),
   ].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -794,6 +808,9 @@ export function ProvidersSection({
     const machineUsage = machine
       ? machineSignInUsage(providerUsage?.providers, { profileId: row.id, nodeId: machine.nodeId })
       : undefined;
+    const usagePlan = row.routerAccount
+      ? providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.plan
+      : undefined;
     const subtitle = machine
       ? [
           machine.plan ?? machineUsage?.plan,
@@ -801,7 +818,8 @@ export function ProvidersSection({
         ]
           .filter((part): part is string => Boolean(part))
           .join(" · ") || undefined
-      : accountIdentity(row, group !== undefined);
+      : accountIdentity(row, group !== undefined, usagePlan);
+    const cardKey = group ? undefined : routerCardKey(row);
     return {
       id: row.id,
       place: "routable" as const,
@@ -812,6 +830,7 @@ export function ProvidersSection({
       // A group's kind is on its header; a lone row carries its own.
       ...(group ? {} : { accountKind: row.accountKind }),
       ...(group ? { group: group.position } : {}),
+      ...(cardKey ? { cardKey } : {}),
       ...(row.migratable ? { note: "Legacy env key" } : {}),
       // A whole provider switched off wears the heavier grey; it informs and blocks nothing.
       ...(row.providerSwitchedOff ? { surfaceClassName: GROUP_SWITCHED_OFF_ROW_CLASSES } : {}),
@@ -1925,7 +1944,12 @@ export function ProvidersSection({
           }
         : undefined;
 
-    return { p, providerName, routerName, statusBadge, actions, usedForProp };
+    const usagePlan = p.routerAccount
+      ? providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.plan
+      : undefined;
+    const planTier = p.routerAccount ? routerPlanName(p.routerAccount.type, p.routerAccount.plan ?? usagePlan) : undefined;
+
+    return { p, providerName, routerName, planTier, statusBadge, actions, usedForProp };
   })();
 
   return (
@@ -2103,15 +2127,18 @@ export function ProvidersSection({
           providerId={detailModalProps.p.provider}
           profileId={detailModalProps.p.id}
           {...(detailModalProps.p.routerAccount
-            ? { routerAccount: { type: detailModalProps.p.routerAccount.type, routerName: detailModalProps.routerName } }
+            ? {
+                routerAccount: {
+                  type: detailModalProps.p.routerAccount.type,
+                  routerName: detailModalProps.routerName,
+                  ...(detailModalProps.p.routerAccount.label ? { label: detailModalProps.p.routerAccount.label } : {}),
+                },
+              }
             : {})}
           title={detailModalProps.providerName}
           defaultName={accountName({ ...detailModalProps.p, customName: undefined })}
           account={detailModalProps.p.account ?? null}
-          planTier={
-            detailModalProps.p.account?.planLabel ??
-            routerPlanName(detailModalProps.p.routerAccount?.type, detailModalProps.p.routerAccount?.plan)
-          }
+          planTier={detailModalProps.p.account?.planLabel ?? detailModalProps.planTier}
           customName={detailModalProps.p.customName}
           catalogueAccount={detailModalProps.p.catalogueAccount}
           catalogueLinks={detailModalProps.p.catalogueLinks}

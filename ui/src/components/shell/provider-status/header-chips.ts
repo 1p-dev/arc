@@ -23,7 +23,7 @@ import type { ModelRouterDeclaration } from "@/monitors/hooks";
 import { formatDurationSpan } from "@/lib/duration";
 import { accountDisplayName } from "@/lib/accountName";
 import { providerDisplayName } from "@/lib/provider-display";
-import { routerAccountLogoId, routerPlanName } from "@/lib/routerDerivedAccount";
+import { routerAccountFamilyLabel, routerAccountLogoId, routerPlanName } from "@/lib/routerDerivedAccount";
 
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
   const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
@@ -168,18 +168,6 @@ export function servingWindows(windows: ProviderUsageWindow[]): ProviderUsageWin
     (window) => !(window.accountWide === false && (window.blocked === true || window.usedPercent >= 100)),
   );
   return serving.length > 0 ? serving : windows;
-}
-
-function routerAccountFamilyLabel(type: string | undefined): string | undefined {
-  const kind = type?.trim().toLowerCase();
-  if (!kind) return undefined;
-  if (kind.startsWith("claude") || kind.startsWith("anthropic")) return "Claude Code";
-  if (kind.startsWith("codex") || kind.startsWith("openai")) return "Codex";
-  if (kind === "antigravity") return "Antigravity";
-  if (kind.startsWith("gemini") || kind.startsWith("vertex") || kind.startsWith("google")) return "Gemini";
-  if (kind.startsWith("xai") || kind.startsWith("grok")) return "Grok";
-  if (kind.startsWith("kimi") || kind.startsWith("moonshot")) return "Kimi";
-  return undefined;
 }
 
 function hasRouterSnapshotFailure(snap: ProviderUsageSnapshot | null | undefined): boolean {
@@ -704,7 +692,7 @@ export function buildHeaderChips(args: {
               : null);
           const company = routerAccountLogoId(routerAccount.type);
           const familyLabel = routerAccountFamilyLabel(routerAccount.type) ?? ownSnap?.plan;
-          const planName = routerPlanName(routerAccount.type, routerAccount.plan);
+          const planName = routerPlanName(routerAccount.type, routerAccount.plan ?? ownSnap?.plan);
           const customName = entry.customName?.trim();
           const operatorLabel = routerAccount.label?.trim();
           const nonOperatorLabel =
