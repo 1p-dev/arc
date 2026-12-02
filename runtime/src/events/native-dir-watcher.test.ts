@@ -678,7 +678,7 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
       }
     }
 
-    let emitNative: ((err: Error | null, events: ParcelWatcherEvent[]) => void) | null = null;
+    const nativeCallbacks: Array<(err: Error | null, events: ParcelWatcherEvent[]) => void> = [];
     const writeDirTree = (target: string, dirs: string[], files: string[]) => {
       const rows = [
         ...dirs.map((p) => `${Buffer.byteLength(p)}${p}1 1`),
@@ -688,7 +688,7 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     };
     const fakeParcel: ParcelWatcherModule = {
       subscribe: async (_dir, cb) => {
-        emitNative = cb;
+        nativeCallbacks.push(cb);
         return { unsubscribe: async () => {} };
       },
       getEventsSince: async () => [],
@@ -720,7 +720,7 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     // Remove the entire folder on disk, then deliver only the first half of
     // file deletes (no delete for root/big or the second half of files).
     fs.rmSync(path.join(root, "big"), { recursive: true, force: true });
-    emitNative?.(
+    nativeCallbacks[0]?.(
       null,
       allFiles.slice(0, 50).map((p) => ({ type: "delete", path: p })),
     );
