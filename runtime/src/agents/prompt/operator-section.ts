@@ -126,15 +126,27 @@ function formatModeEndClock(endsAt: string, timeZone: string | undefined): strin
   }
 }
 
+function singleLinePromptField(raw: string | undefined, maxLen = 100): string {
+  if (!raw) {
+    return "";
+  }
+  return raw
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
 /** One static active-mode line on the operator's card (A7, N-09). Never a ticking countdown. */
 function operatorModeSentence(activeMode: OperatorActiveModeFact | undefined, timeZone: string | undefined): string {
-  const modeName = activeMode?.name?.trim();
+  const modeName = singleLinePromptField(activeMode?.name, 100);
   if (!modeName) {
     return "";
   }
   const parts: string[] = [];
-  if (activeMode?.setBy?.trim()) {
-    parts.push(`set by ${activeMode.setBy.trim()}`);
+  const setBy = singleLinePromptField(activeMode?.setBy, 80);
+  if (setBy) {
+    parts.push(`set by ${setBy}`);
   }
   if (activeMode?.endsAt) {
     const until = formatModeEndClock(activeMode.endsAt, timeZone);

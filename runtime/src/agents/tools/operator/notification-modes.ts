@@ -18,6 +18,7 @@
  */
 
 import { loadConfig } from "../../../config/config.js";
+import { isPrimaryOperatorContactId } from "../../../flowdown/runtime/contacts.js";
 import {
   ContactModeError,
   createContactMode,
@@ -27,6 +28,7 @@ import {
   findContactModeByIdOrName,
   listContactModes,
   listModeCardRowsForContact,
+  MODE_NAME_MAX_LENGTH,
   resolveModeContactId,
   switchContactMode,
   updateContactMode,
@@ -42,6 +44,7 @@ import { toolCallConfirmOf } from "../../confirm/call.js";
 import { factsConfirm } from "../../confirm/facts-confirm.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
 import { TOOL_REFUSAL_RESULT_FIELD } from "../tool-refusal.js";
+import { checkOperatorCardToolAccess } from "./card-tool-access.js";
 
 const TOOL_NAME = "notification_modes";
 const MAX_FOR_MINUTES = 365 * 24 * 60;
@@ -197,6 +200,14 @@ function trimOptionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function sanitizeSingleLineName(raw: string): string {
+  return raw
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MODE_NAME_MAX_LENGTH);
+}
+
 function parseOverrideInput(raw: unknown): ModeOverrideInput | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
@@ -205,8 +216,9 @@ function parseOverrideInput(raw: unknown): ModeOverrideInput | null {
   if (!("routing" in obj)) {
     return null;
   }
+  const sanitizedName = typeof obj.name === "string" ? sanitizeSingleLineName(obj.name) : undefined;
   return {
-    ...(typeof obj.name === "string" ? { name: obj.name } : {}),
+    ...(sanitizedName ? { name: sanitizedName } : {}),
     routing: obj.routing,
     ...(typeof obj.instructions === "string" ? { instructions: obj.instructions } : {}),
   };
@@ -214,22 +226,48 @@ function parseOverrideInput(raw: unknown): ModeOverrideInput | null {
 
 export function createNotificationModesTool(options: NotificationModesToolOptions = {}) {
   const nowFn = options.now ?? Date.now;
-  const sessionKey = options.sessionKey?.trim() || `agent:${options.agentId?.trim() || "unknown"}:session`;
+  const defaultAgentId = options.agentId?.trim() || "";
+  const defaultSessionKey = options.sessionKey?.trim() || "";
   const runId = options.runId?.trim() || "";
 
   return {
     name: TOOL_NAME,
     label: "Notification Modes",
     description:
-      "Read and switch notification modes on a contact card (default: the operator). Read channels, modes, and active mode with action=get; switch to a named mode or timed one-off override with action=switch; end a timed mode with action=end; create, update, or delete custom modes with action=save/delete.",
+      "Read and switch notification modes on the operator's contact card: read channels, modes, and active mode with action=get; switch to a named mode or timed one-off override with action=switch; end a timed mode with action=end; create, update, or delete custom modes with action=save/delete.",
     parameters: NotificationModesInput,
-    async execute(_id: string, params: Record<string, unknown>) {
+    async execute(
+      _id: string,
+      params: Record<string, unknown>,
+      ctx?: { agentId?: unknown; sessionKey?: unknown },
+    ) {
       const action = params.action as "get" | "switch" | "end" | "save" | "delete" | undefined;
       const nowMs = nowFn();
+      const agentId = (typeof ctx?.agentId === "string" && ctx.agentId.trim()) || defaultAgentId;
+      const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey.trim()) || defaultSessionKey;
+      const turn = readRunTurnOrigin(runId || undefined);
+
+      const access = checkOperatorCardToolAccess({
+        agentId,
+        sessionKey,
+        subject: "The operator's notification modes",
+        origin: turn.origin,
+        refuseOutsideOrigins: true,
+      });
+      if (!access.ok) {
+        return refuse("access_denied", access.message);
+      }
+
       const rawContactId = trimOptionalString(params.contactId);
 
       try {
         const contactId = resolveModeContactId(rawContactId);
+        if (!isPrimaryOperatorContactId(contactId)) {
+          return refuse(
+            "access_denied",
+            "Notification modes are only managed on the primary operator contact card.",
+          );
+        }
 
         if (action === "get") {
           const listed = listContactModes(contactId, { now: nowMs });
@@ -247,10 +285,10 @@ export function createNotificationModesTool(options: NotificationModesToolOption
           });
         }
 
-        const turn = readRunTurnOrigin(runId || undefined);
         const isOperatorTurn = turnIsInside(turn);
-        const setBy = buildAgentActor(options.agentId);
+        const setBy = buildAgentActor(agentId);
         const confirmState = toolCallConfirmOf(TOOL_NAME, params);
+        const confirmSessionKey = sessionKey || `agent:${agentId}:session`;
 
         if (action === "switch") {
           const modeQuery = trimOptionalString(params.mode);
@@ -306,7 +344,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
               {
                 kind: "notifications:mode-switch",
                 confirm: confirmState,
-                sessionKey,
+                sessionKey: confirmSessionKey,
                 runId: runId || "no-run",
                 fingerprint: JSON.stringify({
                   contactId,
@@ -370,7 +408,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
               {
                 kind: "notifications:mode-end",
                 confirm: confirmState,
-                sessionKey,
+                sessionKey: confirmSessionKey,
                 runId: runId || "no-run",
                 fingerprint: JSON.stringify({ contactId, isOperatorTurn, origin: turn.origin }),
                 facts: `end the active timed notification mode while this turn was not started by the operator (origin: ${turn.origin})`,
@@ -437,7 +475,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
               {
                 kind: "notifications:mode-save",
                 confirm: confirmState,
-                sessionKey,
+                sessionKey: confirmSessionKey,
                 runId: runId || "no-run",
                 fingerprint: JSON.stringify({
                   contactId,
@@ -504,7 +542,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
               {
                 kind: "notifications:mode-delete",
                 confirm: confirmState,
-                sessionKey,
+                sessionKey: confirmSessionKey,
                 runId: runId || "no-run",
                 fingerprint: JSON.stringify({ contactId, modeId, origin: turn.origin }),
                 facts: `delete notification mode "${modeId}" while this turn was not started by the operator (origin: ${turn.origin})`,
