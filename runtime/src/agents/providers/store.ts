@@ -91,6 +91,7 @@ type StoreState = {
 
 let state: StoreState | null = null;
 let openFailed = false;
+let opening = false;
 let dbPathOverride: string | null = null;
 
 /** Test hook: point the store at a temp file (null = default state dir). */
@@ -201,9 +202,10 @@ function open(): StoreState | null {
   if (state) {
     return state;
   }
-  if (openFailed) {
+  if (openFailed || opening) {
     return null;
   }
+  opening = true;
   try {
     const sqlite = requireNodeSqlite();
     const file = providersDbPath();
@@ -248,6 +250,8 @@ function open(): StoreState | null {
     // flushModelProviderCaches; before that it was false, and honestly so.
     emitStoreOpenFailure({ store: "providers", error: detail, retries: true });
     return null;
+  } finally {
+    opening = false;
   }
 }
 
