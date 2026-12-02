@@ -51,6 +51,9 @@ function resolveProviderCompatConfig(params: ProviderCompatParams): PluginLoadOp
     ? withBundledPluginAllowlistCompat({
         config: params.config,
         pluginIds: bundledProviderCompatPluginIds,
+        // Strip only store-owned address keys on plugins outside `plugins.allow` so a stale disabled
+        // `cliproxy.config.baseUrl` cannot shadow providers.db while openshell/openrouter config survives.
+        stripInjectedEntryConfigKeys: ["baseUrl", "api"],
       })
     : params.config;
   const maybeVitestCompat = params.bundledProviderVitestCompat
@@ -67,6 +70,10 @@ function resolveProviderCompatConfig(params: ProviderCompatParams): PluginLoadOp
       })
     : maybeVitestCompat;
 }
+
+export const __testing = {
+  resolveProviderCompatConfig,
+} as const;
 
 export function resolvePluginProviders(
   params: ProviderCompatParams & {

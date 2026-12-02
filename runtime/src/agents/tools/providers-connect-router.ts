@@ -45,6 +45,8 @@ import {
   type StoredProviderVaultCredential,
   storeRouterMintedClientKey,
 } from "../../vault/provider-credentials.js";
+import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
+import { deleteAuthProfile } from "../auth-profiles/profiles.js";
 import {
   type ToolCallConfirm,
   confirmReasonRequiredMessage,
@@ -56,7 +58,11 @@ import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
 import type { RouterNamingResult } from "../providers/router-account-naming.js";
-import { getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
+import { deleteProvider, getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
+import {
+  type VerifyRouterTurnConnectionParams,
+  verifyRouterConnectionThroughTurnPath,
+} from "./providers-connect-router.verify.js";
 
 export const CONNECT_ROUTER_CONFIRM_KIND = "providers:connect-router";
 
@@ -80,6 +86,14 @@ export type ConnectRouterDeps = {
   removeKey?: typeof removeRouterClientKey;
   /** `providers.connect` through the loopback gateway; resolves with the account's profile id. */
   connect?: (request: Record<string, unknown>) => Promise<{ profileId?: string }>;
+  /** Live turn-path verification (`GET /v1/models` with the resolved turn address and key) before saying Connected. */
+  verifyLive?: (params: VerifyRouterTurnConnectionParams) => Promise<{ ok: true } | { ok: false; message: string }>;
+  /** Rollback for `providers.connect` when the live turn-path check fails. */
+  rollbackConnect?: (params: {
+    provider: string;
+    profileId: string;
+    hadExistingProvider: boolean;
+  }) => Promise<string | undefined>;
   link?: typeof linkRouterManagementKey;
   /** The naming run after a confirmed connect (A-1201-12). */
   nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
@@ -153,6 +167,38 @@ async function connectThroughGateway(request: Record<string, unknown>): Promise<
     await client.request("models.flushCaches", {}).catch(() => {});
     return answer ?? {};
   });
+}
+
+async function rollbackConnectThroughRuntime(params: {
+  provider: string;
+  profileId: string;
+  hadExistingProvider: boolean;
+}): Promise<string | undefined> {
+  const problems: string[] = [];
+  try {
+    const removed = await deleteAuthProfile({
+      profileId: params.profileId,
+      agentDir: resolvePlayerOneCodingAgentDir(),
+    });
+    if (removed.status === "store_unavailable") {
+      problems.push("the auth profile store could not be updated");
+    } else if (removed.status === "derived_unconfirmed") {
+      problems.push("derived router profiles blocked rollback");
+    }
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
+  }
+  if (!params.hadExistingProvider) {
+    try {
+      deleteProvider(params.provider);
+    } catch (error) {
+      problems.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  await withLoopbackGateway(async (client) => {
+    await client.request("models.flushCaches", {});
+  }).catch(() => {});
+  return problems.length > 0 ? problems.join("; ") : undefined;
 }
 
 export async function executeConnectRouter(
@@ -319,7 +365,34 @@ export async function executeConnectRouter(
     ].join(" ");
     return err("connect_failed", `${error instanceof Error ? error.message : String(error)}. ${cleanup}`);
   }
-  // The account is connected: whatever happens to the management-key link, the confirm stands and is recorded.
+  // Prove the connection is live through the same address and key resolution a turn uses before reporting Connected.
+  const verified = await (deps.verifyLive ?? verifyRouterConnectionThroughTurnPath)({
+    provider,
+    profileId,
+    expectedRouterRoot: routerRoot,
+  });
+  if (!verified.ok) {
+    const rollbackProblem = await (deps.rollbackConnect ?? rollbackConnectThroughRuntime)({
+      provider,
+      profileId,
+      hadExistingProvider: existing !== undefined,
+    });
+    const removed = await (deps.removeKey ?? removeRouterClientKey)(routerParams);
+    const left = await discard(stored.ref);
+    const cleanup = [
+      rollbackProblem
+        ? `The local connection could not be rolled back cleanly (${rollbackProblem}).`
+        : "The local connection was rolled back.",
+      removed.ok
+        ? "The key Arc made was taken off the router."
+        : `The key Arc made could not be taken off the router (${removed.message}).`,
+      left
+        ? `It could not be taken out of the Vault (${left}); its item is ${stored.ref.id}.`
+        : "It was taken out of the Vault.",
+    ].join(" ");
+    return err("client_key_not_live", `Nothing was connected: ${verified.message}. ${cleanup}`);
+  }
+  // The account is connected and live: whatever happens to the management-key link, the confirm stands and is recorded.
   verdict.recordConfirmed();
   const record = getProvider(provider);
   let linkProblem: string | undefined;

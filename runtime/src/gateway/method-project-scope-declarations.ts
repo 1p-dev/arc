@@ -238,6 +238,7 @@ export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
   "memory_systems.",
   "models.",
   "node.",
+  "notifications.",
   "observe.",
   "onboard.",
   "onboarding.",

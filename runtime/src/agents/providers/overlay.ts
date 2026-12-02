@@ -73,11 +73,15 @@ export function applyProvidersOverlay(cfg: PlayerOneConfig): PlayerOneConfig {
       }
       const configured = mergedProviders[provider.id];
       if (configured) {
-        // Config wins in transition, except for an Amazon Bedrock connection's
-        // endpoint: its key works only in the region the card stored, so that
-        // region replaces the one a config block names (CLI onboarding writes
-        // us-east-1, and hand-written discovery-era blocks carry their own).
-        if (provider.id === AMAZON_BEDROCK_PROVIDER_ID && provider.baseUrl && configured.baseUrl !== provider.baseUrl) {
+        // Config wins in transition, except where the store's endpoint owns
+        // where the connection's bound key goes: Amazon Bedrock's region
+        // (CLI onboarding writes us-east-1) and CLIProxyAPI routers whose
+        // address moves in providers.db while legacy config blocks lag behind.
+        const storeEndpointWins =
+          provider.id === AMAZON_BEDROCK_PROVIDER_ID ||
+          provider.id.trim().toLowerCase() === "cliproxy" ||
+          provider.type.trim().toLowerCase() === "cliproxy";
+        if (storeEndpointWins && provider.baseUrl && configured.baseUrl !== provider.baseUrl) {
           mergedProviders[provider.id] = {
             ...configured,
             baseUrl: provider.baseUrl,

@@ -11,7 +11,7 @@
 //                                     (`contacts.list` takes `ids`: a page's re-read of the
 //                                      contacts a `contacts.changed` event named)
 //   contacts.merge                    (one contact into another; `by: operator`)
-//   contacts.channels.{add,update,delete,reorder}
+//   contacts.channels.{add,update,delete,reorder,test}
 //   contacts.avatar.{set,remove}      (the operator's own picture of a contact)
 //   contacts.operator.get             (the operator's own card, in every project)
 //   contacts.operator.timezoneHint.set (the browser's zone, a hint, never the card's)
@@ -81,6 +81,7 @@ import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
 import { isOperatorCaller } from "../../server-methods/agent-config-writer.js";
 import type { GatewayClient } from "../../server-methods/types.js";
+import { runContactChannelTest } from "./contactsChannelTest.js";
 
 // Player One's gateway-method `respond` is (success: boolean, data: object).
 // All other registered methods (operator.getConfig, backup.*, etc.) follow
@@ -652,6 +653,19 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
         return fail(respond, e.code, e.message);
       }
       fail(respond, "reorder_failed", (e as Error).message);
+    }
+  });
+
+  // Send a test notification to one saved contact channel row or self-registered channel.
+  register("contacts.channels.test", async ({ params, respond, client }) => {
+    try {
+      const outcome = await runContactChannelTest({ params, client });
+      if (outcome.kind === "rpc_error") {
+        return fail(respond, outcome.error, outcome.message);
+      }
+      ok(respond, outcome.response);
+    } catch (e) {
+      fail(respond, "test_failed", e instanceof Error ? e.message : String(e));
     }
   });
 

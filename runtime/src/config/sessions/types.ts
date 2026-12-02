@@ -233,8 +233,20 @@ export type SessionParticipant = {
 /** Who chose a chat's pinned model when it was not the operator: an agent through its `models` tool, or Auto. */
 export type ModelInitiatedBy = "agent" | "auto";
 
-/** Lifecycle events on which the runtime reminds the session to review and confirm a pin. */
-export type PinTrigger = "pre-compaction";
+/** Lifecycle events on which the runtime reminds or holds the session to review and confirm a pin. */
+export type PinTrigger = "pre-compaction" | "post-compaction";
+
+/** Durable after-compaction check hold armed on a session with `post-compaction` pins. */
+export type PostCompactionHold = {
+  /** Compaction episode id that armed this hold (used for idempotency). */
+  operationId: string;
+  /** Epoch ms when the hold was armed. */
+  armedAt: number;
+  /** Active `post-compaction` pin ids captured when compaction completed. */
+  pinIds: string[];
+  /** Number of hidden post-compaction check turns already run for this hold. */
+  checkTurns: number;
+};
 
 /**
  * One pin on a session (`sessions/session-pins.ts`). A file or a text is the
@@ -486,6 +498,12 @@ export type SessionEntry = {
    * `sessions/session-account.ts` is its one reader.
    */
   harnessAccounts?: Record<string, SessionHarnessAccount>;
+  /**
+   * Active after-compaction check hold armed when compaction completes on a
+   * session with `post-compaction` pins (`agents/pins/post-compaction-hold.ts`).
+   * Cleared once confirmed, after the check-turn escape cap, or on reset.
+   */
+  postCompactionHold?: PostCompactionHold;
   groupActivation?: "mention" | "always";
   groupActivationNeedsSystemIntro?: boolean;
   sendPolicy?: "allow" | "deny";
@@ -1085,6 +1103,8 @@ export function resetSessionConversationAccounting<T extends Partial<SessionEntr
     // Harness account pins belong to one conversation; a reset lets the next
     // conversation pick fresh on the harness pool (unlike harnessKeys).
     harnessAccounts: undefined,
+    // An after-compaction check hold belongs to one conversation; a reset clears it.
+    postCompactionHold: undefined,
   };
 }
 
