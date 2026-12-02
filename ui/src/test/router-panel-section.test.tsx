@@ -340,12 +340,13 @@ describe("ProviderDetailModal CLIProxyAPI-only router panel gating", () => {
         title="CLIProxyAPI"
         defaultName="alice@example.com"
         customName="D1"
-        routerAccount={{ type: "antigravity", routerName: "CLIProxyAPI" }}
+        routerAccount={{ type: "antigravity", routerName: "CLIProxyAPI", label: "alice@example.com" }}
       />,
     );
 
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Antigravity")).toBeInTheDocument();
+    expect(within(dialog).getByText("alice@example.com")).toBeInTheDocument();
     expect(within(dialog).getByText("via CLIProxyAPI")).toBeInTheDocument();
     // Subtitle never shows bare "CLIProxyAPI" (the Through fact still shows the router name below).
     const desc = dialog.querySelector("p");
