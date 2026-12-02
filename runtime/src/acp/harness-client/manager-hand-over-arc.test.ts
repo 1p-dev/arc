@@ -22,10 +22,7 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/session
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { resetHarnessSessionCredentialsForTests } from "../../mcp-server/harness-session/credential.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
-import {
-  holdHarnessSessionKey,
-  resetHarnessSessionKeysForTests,
-} from "../../seat-keys/harness-session-registry.js";
+import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
 import { writeArcTeam } from "../../sessions/arc-team-store.js";
 import { AcpSessionManager } from "../control-plane/manager.js";
 import type { AcpSessionManagerDeps } from "../control-plane/manager.types.js";
@@ -33,19 +30,9 @@ import { readAcpSessionEntry, upsertAcpSessionMeta } from "../runtime/session-me
 import type { AcpRuntimeEvent } from "../runtime/types.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 
-const FAKE_AGENT = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "test-fixtures",
-  "fake-acp-agent.mjs",
-);
-const SHIPPED_ARC_WORKER = path.resolve(
-  import.meta.dirname,
-  "../../../assets/skill-data/arc-worker/SKILL.md",
-);
-const SHIPPED_ARC_CODING = path.resolve(
-  import.meta.dirname,
-  "../../../assets/skill-data/arc-coding/SKILL.md",
-);
+const FAKE_AGENT = path.join(path.dirname(fileURLToPath(import.meta.url)), "test-fixtures", "fake-acp-agent.mjs");
+const SHIPPED_ARC_WORKER = path.resolve(import.meta.dirname, "../../../assets/skill-data/arc-worker/SKILL.md");
+const SHIPPED_ARC_CODING = path.resolve(import.meta.dirname, "../../../assets/skill-data/arc-coding/SKILL.md");
 
 const LEAD_KEY = "agent:arc-manager:subagent:a2a-11111111-1111-4111-8111-111111111111";
 const DIVISION = "arc-000000000000";
@@ -99,11 +86,7 @@ function handOverLogs(): string[] {
   return logRecords.filter((line) => line.includes("evt=harness_hand_over"));
 }
 
-async function seedSessionRow(
-  agentId: string,
-  sessionKey: string,
-  entry: SessionEntry,
-): Promise<void> {
+async function seedSessionRow(agentId: string, sessionKey: string, entry: SessionEntry): Promise<void> {
   const storePath = resolveStorePath(cfg.session?.store, { agentId });
   await SessionStore.upsert(storePath, sessionKey, entry);
 }
@@ -111,8 +94,7 @@ async function seedSessionRow(
 function createManager(): AcpSessionManager {
   const deps: AcpSessionManagerDeps = {
     listAcpSessions: vi.fn(async () => []),
-    readSessionEntry: ({ cfg: readCfg, sessionKey }) =>
-      readAcpSessionEntry({ cfg: readCfg, sessionKey }),
+    readSessionEntry: ({ cfg: readCfg, sessionKey }) => readAcpSessionEntry({ cfg: readCfg, sessionKey }),
     upsertSessionMeta: async (params) => await upsertAcpSessionMeta(params),
     requireRuntimeBackend: () => ({ id: "arc", runtime }),
     isInArc: vi.fn(async () => false),
@@ -143,11 +125,7 @@ function createManager(): AcpSessionManager {
   return new AcpSessionManager(deps);
 }
 
-async function runTurn(
-  manager: AcpSessionManager,
-  sessionKey: string,
-  text: string,
-): Promise<AcpRuntimeEvent[]> {
+async function runTurn(manager: AcpSessionManager, sessionKey: string, text: string): Promise<AcpRuntimeEvent[]> {
   const events: AcpRuntimeEvent[] = [];
   await manager.runTurn({
     cfg,
@@ -209,8 +187,7 @@ beforeEach(async () => {
     acp: { ...KIMI_HARNESS.acp, command: `${process.execPath} ${FAKE_AGENT} --log ${logPath}` },
   };
   runtime = new ArcHarnessRuntime({
-    definitionOf: (agent) =>
-      agent === "claude" ? claudeDef : agent === "kimi" ? firstPromptDef : undefined,
+    definitionOf: (agent) => (agent === "claude" ? claudeDef : agent === "kimi" ? firstPromptDef : undefined),
     sharedProcessCwd: () => scratch,
   });
 
@@ -245,9 +222,7 @@ describe("teammate-started harness workers in an arc", () => {
       updatedAt: Date.now(),
       spawnedBy: LEAD_KEY,
     });
-    expect(
-      await writeArcTeam({ sessionKey: FIRST_PROMPT_KEY, team: DIVISION, role: "worker" }),
-    ).toBe(true);
+    expect(await writeArcTeam({ sessionKey: FIRST_PROMPT_KEY, team: DIVISION, role: "worker" })).toBe(true);
 
     const manager = createManager();
     const init = await manager.initializeSession({
@@ -271,12 +246,8 @@ describe("teammate-started harness workers in an arc", () => {
     expect(firstPrompt).toContain("Can it be solved here?");
     expect(firstPrompt).not.toContain("## For the lead");
     expect(firstPrompt).not.toContain("## For setup");
-    expect(firstPrompt.indexOf("<arc-worker skill>")).toBeLessThan(
-      firstPrompt.indexOf("<arc-coding skill>"),
-    );
-    expect(firstPrompt.indexOf("<arc-coding skill>")).toBeLessThan(
-      firstPrompt.indexOf("diagnose-task"),
-    );
+    expect(firstPrompt.indexOf("<arc-worker skill>")).toBeLessThan(firstPrompt.indexOf("<arc-coding skill>"));
+    expect(firstPrompt.indexOf("<arc-coding skill>")).toBeLessThan(firstPrompt.indexOf("diagnose-task"));
 
     const hash = readAcpSessionEntry({ cfg, sessionKey: FIRST_PROMPT_KEY })?.acp?.handOverHash;
     expect(hash).toMatch(/^[a-f0-9]{32}$/);
@@ -301,9 +272,7 @@ describe("teammate-started harness workers in an arc", () => {
       updatedAt: Date.now(),
       spawnedBy: LEAD_KEY,
     });
-    expect(await writeArcTeam({ sessionKey: CLAUDE_KEY, team: DIVISION, role: "worker" })).toBe(
-      true,
-    );
+    expect(await writeArcTeam({ sessionKey: CLAUDE_KEY, team: DIVISION, role: "worker" })).toBe(true);
 
     const manager = createManager();
     const init = await manager.initializeSession({
@@ -333,9 +302,7 @@ describe("teammate-started harness workers in an arc", () => {
     expect(sysPrompt).toContain("## For the worker");
     expect(sysPrompt).not.toContain("## For the lead");
     expect(sysPrompt).not.toContain("## For setup");
-    expect(sysPrompt.indexOf("<arc-worker skill>")).toBeLessThan(
-      sysPrompt.indexOf("<arc-coding skill>"),
-    );
+    expect(sysPrompt.indexOf("<arc-worker skill>")).toBeLessThan(sysPrompt.indexOf("<arc-coding skill>"));
     const firstPrompt = JSON.stringify(loggedAcp("session/prompt")[0]?.params.prompt);
     expect(firstPrompt).not.toContain("<arc-worker skill>");
     expect(firstPrompt).not.toContain("<arc-coding skill>");
@@ -351,9 +318,7 @@ describe("teammate-started harness workers in an arc", () => {
       updatedAt: Date.now(),
       spawnedBy: LEAD_KEY,
     });
-    expect(await writeArcTeam({ sessionKey: CLAUDE_KEY, team: DIVISION, role: "worker" })).toBe(
-      true,
-    );
+    expect(await writeArcTeam({ sessionKey: CLAUDE_KEY, team: DIVISION, role: "worker" })).toBe(true);
 
     const firstManager = createManager();
     const init = await firstManager.initializeSession({
@@ -370,11 +335,7 @@ describe("teammate-started harness workers in an arc", () => {
     const installedCodingSkill = playerOneConfigHomePath("skill-data", "arc-coding", "SKILL.md");
     const original = fs.readFileSync(installedCodingSkill, "utf8");
     const addedLine = "- **Canary coding rule:** never skip the merge-tree check.";
-    fs.writeFileSync(
-      installedCodingSkill,
-      original.replace("## For setup", `${addedLine}\n\n## For setup`),
-      "utf8",
-    );
+    fs.writeFileSync(installedCodingSkill, original.replace("## For setup", `${addedLine}\n\n## For setup`), "utf8");
 
     const resumedManager = createManager();
     await runTurn(resumedManager, CLAUDE_KEY, "after-skill-update");
