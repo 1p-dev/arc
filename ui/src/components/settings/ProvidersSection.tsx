@@ -345,6 +345,20 @@ function accountGroups(ordered: readonly ProviderInfo[]) {
 }
 
 /**
+ * Visual card key for a router connection and its derived rows so they sit in
+ * their own standalone card without joining a linked group or locking drag.
+ */
+function routerCardKey(info: Pick<ProviderInfo, "id" | "provider" | "canonicalProvider" | "routerType" | "routerAccount">): string | undefined {
+  if (info.routerAccount) {
+    return `router:${info.routerAccount.from ?? `${info.provider.toLowerCase()}:default`}`;
+  }
+  if (info.routerType === "cliproxy" || isCliProxyRouterProviderId(info.canonicalProvider ?? info.provider)) {
+    return `router:${info.id}`;
+  }
+  return undefined;
+}
+
+/**
  * The row's second line: the provider when the title is not already the provider
  * (a grouped row has the provider on its group's header), then the plan. The
  * email is the title's, never repeated here.
@@ -801,6 +815,7 @@ export function ProvidersSection({
           .filter((part): part is string => Boolean(part))
           .join(" · ") || undefined
       : accountIdentity(row, group !== undefined);
+    const cardKey = group ? undefined : routerCardKey(row);
     return {
       id: row.id,
       place: "routable" as const,
@@ -811,6 +826,7 @@ export function ProvidersSection({
       // A group's kind is on its header; a lone row carries its own.
       ...(group ? {} : { accountKind: row.accountKind }),
       ...(group ? { group: group.position } : {}),
+      ...(cardKey ? { cardKey } : {}),
       ...(row.migratable ? { note: "Legacy env key" } : {}),
       // A whole provider switched off wears the heavier grey; it informs and blocks nothing.
       ...(row.providerSwitchedOff ? { surfaceClassName: GROUP_SWITCHED_OFF_ROW_CLASSES } : {}),
