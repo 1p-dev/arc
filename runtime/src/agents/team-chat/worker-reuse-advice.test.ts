@@ -18,7 +18,14 @@ describe("harnessReuseAdviceFor (extended to task counts and embedded workers)",
       sessionId: "s1",
       updatedAt: 1,
       spawnedBy: LEAD,
-      acp: { backend: "acpx", agent: "claude", runtimeSessionName: "s1", mode: "persistent", state: "idle", lastActivityAt: 1 },
+      acp: {
+        backend: "acpx",
+        agent: "claude",
+        runtimeSessionName: "s1",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+      },
       harnessContextFill: { used: 476_000, size: 1_000_000, at: 1, turns: 2 },
     } as SessionEntry;
 
@@ -41,7 +48,14 @@ describe("harnessReuseAdviceFor (extended to task counts and embedded workers)",
       updatedAt: 1,
       spawnedBy: LEAD,
       role: "worker",
-      acp: { backend: "acpx", agent: "claude", runtimeSessionName: "s1", mode: "persistent", state: "idle", lastActivityAt: 1 },
+      acp: {
+        backend: "acpx",
+        agent: "claude",
+        runtimeSessionName: "s1",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+      },
       harnessContextFill: { used: 95_000, size: 1_000_000, at: 1, turns: 4 },
     } as SessionEntry;
 

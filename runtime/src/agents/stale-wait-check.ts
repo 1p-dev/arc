@@ -167,7 +167,8 @@ export function buildStaleWaitNoticeText(params: {
       ? `${count === 1 ? "A journal task has" : `${count} journal tasks have`} been waiting on another session or task with no time set for over 4 hours:`
       : `${count === 1 ? "A journal task in your area has" : `${count} journal tasks in your area have`} been waiting on another session or task with no time set for over 4 hours:`;
   const lines = params.waits.map((wait) => {
-    const who = wait.who && wait.who !== wait.sessionKey ? `${quoteSessionName(wait.who)} (${wait.sessionKey})` : wait.sessionKey;
+    const who =
+      wait.who && wait.who !== wait.sessionKey ? `${quoteSessionName(wait.who)} (${wait.sessionKey})` : wait.sessionKey;
     const said = JSON.stringify(shortLine(wait.headline ?? wait.note));
     const age = formatAgeHours(wait.at, params.nowMs);
     return `- task ${JSON.stringify(wait.taskId)} (${who}), ${wait.status} ${age} since ${new Date(wait.at).toISOString()} on ${wait.waitsOn.kind} ${JSON.stringify(wait.waitsOn.ref)}, ${said}.`;

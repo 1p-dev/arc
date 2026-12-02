@@ -915,7 +915,8 @@ export const REGISTERED_PERIODIC_JOBS = [
   {
     file: "src/gateway/stale-wait-sweep.ts",
     name: "stale-wait-sweep",
-    bound: "two bounded B-tree range seeks on idx_journal_entries_status (waiting/blocked, 4h-7d, LIMIT 200) plus O(1) session lookups per matched wait",
+    bound:
+      "two bounded B-tree range seeks on idx_journal_entries_status (waiting/blocked, 4h-7d, LIMIT 200) plus O(1) session lookups per matched wait",
   },
   {
     file: "src/sessions/passthrough-reaper.ts",

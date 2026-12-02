@@ -59,7 +59,9 @@ function defaultReadSession(sessionKey: string): StaleWaitSessionMeta | undefine
     if (!loaded.entry) {
       return undefined;
     }
-    const trashed = Boolean(loaded.entry.sessionId && isChatGenerationTrashed(loaded.canonicalKey, loaded.entry.sessionId));
+    const trashed = Boolean(
+      loaded.entry.sessionId && isChatGenerationTrashed(loaded.canonicalKey, loaded.entry.sessionId),
+    );
     return {
       canonicalKey: loaded.canonicalKey,
       row: loaded.entry,

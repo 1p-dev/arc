@@ -5,11 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ensureJournalSchema, JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
 import { openJournalDb } from "./database.js";
-import {
-  countSessionJournalTasks,
-  markStaleWaitsFlagged,
-  readAgedSessionOrTaskWaits,
-} from "./open-waits.js";
+import { countSessionJournalTasks, markStaleWaitsFlagged, readAgedSessionOrTaskWaits } from "./open-waits.js";
 
 /**
  * Indexed journal queries for stale session/task waits and per-session distinct task counts

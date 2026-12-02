@@ -101,8 +101,8 @@ export async function checkWorkerOverloadAtRunEnd(
     const leadRow = deps.readRow(leadKey);
     const hasLiveLead = Boolean(
       leadRow &&
-        typeof leadRow.haltedAt !== "number" &&
-        !(leadRow.sessionId && deps.isTrashed(leadKey, leadRow.sessionId)),
+      typeof leadRow.haltedAt !== "number" &&
+      !(leadRow.sessionId && deps.isTrashed(leadKey, leadRow.sessionId)),
     );
     if (!hasLiveLead) {
       return none;

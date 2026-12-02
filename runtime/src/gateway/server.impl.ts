@@ -145,7 +145,6 @@ import { onProjectsChanged } from "../projects/events.js";
 import { registerScheduledTaskProjectEntityPresenceCheck } from "../projects/scheduled-task-presence.js";
 import { installLegacyDirectResumeProbe } from "../routing/legacy-dm-resume.js";
 import { registerRunNoticeExpirySweep } from "../run-notice/expiry-job.js";
-import { registerStaleWaitSweep } from "./stale-wait-sweep.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { startSeatKeys } from "../seat-keys/boot.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
@@ -270,6 +269,13 @@ import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wireArcChangedEvents } from "./server/arc-events.js";
 import { wireContactModesChangedEvents } from "./server/contact-modes-events.js";
 import { wireContactsChangedEvents } from "./server/contacts-events.js";
+import {
+  getHealthCache,
+  getHealthVersion,
+  getPresenceVersion,
+  incrementPresenceVersion,
+  refreshGatewayHealthSnapshot,
+} from "./server/health-state.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -279,13 +285,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import {
-  getHealthCache,
-  getHealthVersion,
-  getPresenceVersion,
-  incrementPresenceVersion,
-  refreshGatewayHealthSnapshot,
-} from "./server/health-state.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
@@ -306,6 +305,7 @@ import { attachPlayerOneTranscriptMeta, loadGatewaySessionRow } from "./session-
 import { loadSessionEntry } from "./session-utils.lookup.js";
 import { removeSessionWakes, takeOverSessionWakes } from "./session-wake-jobs.js";
 import { runSettingsSwapCheck, SETTINGS_SWAP_CHECK_DELAY_MS } from "./settings-swap-notice.js";
+import { registerStaleWaitSweep } from "./stale-wait-sweep.js";
 import { ensureGatewayStartupAuth, mergeGatewayAuthConfig, mergeGatewayTailscaleConfig } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
 import { installStoreFailureNotices } from "./store-failure-notices.js";
