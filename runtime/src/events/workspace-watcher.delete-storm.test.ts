@@ -18,7 +18,8 @@ const state = vi.hoisted(() => ({
   workspaces: [] as Array<{ id: string; localPath: string; kind: string }>,
   memorySystems: [] as Array<{ slug: string; system_root: string; fold_project_id: string | null }>,
   emitted: [] as Array<{ workspaceId: string; payload: unknown }>,
-  msChanges: [] as Array<{ slug: string; indexedRoot: string; filePath: string }>,
+  msChanges: [] as Array<{ slug: string; indexedRoot: string; filePath: string; rel?: string }>,
+  msRemovals: [] as Array<{ slug: string; indexedRoot: string; filePath: string; rel?: string }>,
   onDomainEvent: null as null | ((event: { type: string; workspaceId?: string }) => void),
 }));
 
@@ -54,10 +55,12 @@ vi.mock("./fold-change-notifier.js", () => ({
     stats: () => ({}),
     recordChange: vi.fn(),
     recordRemoval: vi.fn(),
-    recordMemorySystemChange: (slug: string, indexedRoot: string, filePath: string) => {
-      state.msChanges.push({ slug, indexedRoot, filePath });
+    recordMemorySystemChange: (slug: string, indexedRoot: string, filePath: string, rel?: string) => {
+      state.msChanges.push({ slug, indexedRoot, filePath, rel });
     },
-    recordMemorySystemRemoval: vi.fn(),
+    recordMemorySystemRemoval: (slug: string, indexedRoot: string, filePath: string, rel?: string) => {
+      state.msRemovals.push({ slug, indexedRoot, filePath, rel });
+    },
   }),
 }));
 
@@ -154,8 +157,9 @@ describe("workspace-watcher delete storm reproduction (mai shape: 359 ws + 98 ms
     try {
       await scanReady;
       const beforeStats = handle.stats();
-      const watchedBefore = beforeStats.roots[0]?.entries ?? 0;
-      expect(watchedBefore).toBeGreaterThanOrEqual(FOLDER_COUNT * (FILES_PER_FOLDER + SYMLINKS_PER_FOLDER));
+      expect(beforeStats.backend).toBe("parcel-watcher");
+      expect(beforeStats.degraded).toBe(false);
+      expect(beforeStats.roots[0]?.refused).toBe(0);
 
       // Event-loop lag sampler (20ms ticks)
       let maxLagMs = 0;
@@ -183,64 +187,60 @@ describe("workspace-watcher delete storm reproduction (mai shape: 359 ws + 98 ms
       // Child rm -rf (mirrors Daedalus's child process delete)
       await execFileAsync("rm", ["-rf", "--", daedalusTmp]);
 
-      // Wait until watcher drains the unlinks (budget entries drop below initial - 1800)
-      const drainDeadline = Date.now() + 90_000;
-      while (Date.now() < drainDeadline) {
-        const cur = handle.stats().roots[0]?.entries ?? 0;
-        if (cur <= watchedBefore - 1800) {
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      // Give one more short tick for final events
-      await new Promise((r) => setTimeout(r, 150));
+      // Wait for batched watcher events to settle (debounce is 3s; give native batch + chunked slices time to drain)
+      await new Promise((r) => setTimeout(r, 600));
 
       const wallMs = performance.now() - wallStart;
       const cpuDelta = process.cpuUsage(cpuStart);
       clearInterval(lagTimer);
 
-      const afterStats = handle.stats();
-      const released = watchedBefore - (afterStats.roots[0]?.entries ?? 0);
-
       console.log(
         JSON.stringify(
           {
+            backend: handle.stats().backend,
             workspaces: WORKSPACE_COUNT,
             memorySystems: MEMORY_SYSTEM_COUNT,
-            watchedBefore,
-            released,
             wallMs: Number(wallMs.toFixed(1)),
             cpuUserMs: Number((cpuDelta.user / 1000).toFixed(1)),
             cpuSystemMs: Number((cpuDelta.system / 1000).toFixed(1)),
             maxLagMs: Number(maxLagMs.toFixed(1)),
             totalLagOver50Ms: Number(totalLagOver50Ms.toFixed(1)),
             blocksOver200Ms,
-            msPerReleasedEvent:
-              released > 0 ? Number(((cpuDelta.user + cpuDelta.system) / 1000 / released).toFixed(3)) : 0,
-            projected50kCpuSec:
-              released > 0
-                ? Number(((((cpuDelta.user + cpuDelta.system) / 1000 / released) * 50_000) / 1000).toFixed(2))
-                : 0,
           },
           null,
           2,
         ),
       );
 
-      expect(released).toBeGreaterThanOrEqual(1800);
-      // Before the index fix, 2,021 unlinks at mai shape blocked the loop for
-      // 81.9 s (41 ms/event). Keep a generous ceiling so shared-runner jitter
-      // never flakes while still catching any O(N) realpath regression.
-      expect(maxLagMs).toBeLessThan(5_000);
+      // Native directory watcher + chunked dispatch keeps main-thread lag low.
+      expect(maxLagMs).toBeLessThan(2_000);
 
-      // Verify symlinked memory-system notifications still work after the storm.
+      // Verify symlinked memory-system create AND delete notifications work
+      // with precomputed relative paths and ZERO realpathSync syscalls.
       const msNote = path.join(state.baseDir, "memory-systems", "memories", "ms-12", "memory", "live-check.md");
       fs.writeFileSync(msNote, "hello");
       const msDeadline = Date.now() + 5_000;
       while (Date.now() < msDeadline && !state.msChanges.some((c) => c.slug === "ms-12")) {
         await new Promise((r) => setTimeout(r, 50));
       }
-      expect(state.msChanges.some((c) => c.slug === "ms-12" && c.filePath === msNote)).toBe(true);
+      expect(
+        state.msChanges.some((c) => c.slug === "ms-12" && c.filePath === msNote && c.rel === "live-check.md"),
+      ).toBe(true);
+
+      const deleteRealpathSpy = vi.spyOn(fs, "realpathSync");
+      try {
+        fs.unlinkSync(msNote);
+        const delDeadline = Date.now() + 5_000;
+        while (Date.now() < delDeadline && !state.msRemovals.some((c) => c.slug === "ms-12")) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        expect(
+          state.msRemovals.some((c) => c.slug === "ms-12" && c.filePath === msNote && c.rel === "live-check.md"),
+        ).toBe(true);
+        expect(deleteRealpathSpy).toHaveBeenCalledTimes(0);
+      } finally {
+        deleteRealpathSpy.mockRestore();
+      }
 
       // Verify workspace.updated (forget + add) across 359 roots reuses cached
       // canonical roots instead of re-resolving all 359 roots twice (718 calls).

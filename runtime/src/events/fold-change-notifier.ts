@@ -230,11 +230,21 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
     }
   }
 
-  function record(target: BindingTarget, indexedRoot: string, absolutePath: string, kind: "changed" | "removed"): void {
-    const rel = toRelativePath(absolutePath, indexedRoot);
-    // path-comparison-allow: `rel` is the remainder `toRelativePath` already
-    // measured through the canon API; `".."` is its "outside" sentinel.
-    if (!rel || rel.startsWith("..")) {
+  function record(
+    target: BindingTarget,
+    indexedRoot: string,
+    absolutePath: string,
+    kind: "changed" | "removed",
+    precomputedRelativePath?: string,
+  ): void {
+    const rel =
+      precomputedRelativePath !== undefined
+        ? precomputedRelativePath.replace(/\\/g, "/")
+        : toRelativePath(absolutePath, indexedRoot);
+    // path-comparison-allow: `rel` is the remainder `toRelativePath` (or the
+    // caller's `ContainingPathIndex.match`) already measured through the canon
+    // API; `".."` is its "outside" sentinel.
+    if (!rel || rel === "." || rel === ".." || rel.startsWith("../")) {
       return;
     }
     // Never send job data to Fold -- it should not be indexed
@@ -249,11 +259,19 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
      * Record a file change for a WORKSPACE fold binding. `indexedRoot` is the
      * fold project's root — `<localPath>/<foldSubdir>` when a subdir is
      * attached, the workspace root otherwise. Paths sent to Fold are relative
-     * to it.
+     * to it. Callers that already resolved the relative path via
+     * `ContainingPathIndex` can pass `precomputedRelativePath` to avoid a
+     * redundant per-event `relativeWithin` / `realpathSync`.
      */
-    recordChange(workspaceId: string, indexedRoot: string, absolutePath: string, eventType: "rename" | "change"): void {
+    recordChange(
+      workspaceId: string,
+      indexedRoot: string,
+      absolutePath: string,
+      eventType: "rename" | "change",
+      precomputedRelativePath?: string,
+    ): void {
       void eventType; // both map to "changed"; deletions go via recordRemoval
-      record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "changed");
+      record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "changed", precomputedRelativePath);
     },
 
     /**
@@ -261,8 +279,13 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
      * source knows the file was deleted — Fold drops the file's memories
      * instead of warn-skipping an unreadable path.
      */
-    recordRemoval(workspaceId: string, indexedRoot: string, absolutePath: string): void {
-      record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "removed");
+    recordRemoval(
+      workspaceId: string,
+      indexedRoot: string,
+      absolutePath: string,
+      precomputedRelativePath?: string,
+    ): void {
+      record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "removed", precomputedRelativePath);
     },
 
     /**
@@ -271,13 +294,23 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
      * row at flush time, so a heal/re-attach between record and flush is
      * picked up automatically.
      */
-    recordMemorySystemChange(slug: string, indexedRoot: string, absolutePath: string): void {
-      record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "changed");
+    recordMemorySystemChange(
+      slug: string,
+      indexedRoot: string,
+      absolutePath: string,
+      precomputedRelativePath?: string,
+    ): void {
+      record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "changed", precomputedRelativePath);
     },
 
     /** Removal twin of recordMemorySystemChange. */
-    recordMemorySystemRemoval(slug: string, indexedRoot: string, absolutePath: string): void {
-      record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "removed");
+    recordMemorySystemRemoval(
+      slug: string,
+      indexedRoot: string,
+      absolutePath: string,
+      precomputedRelativePath?: string,
+    ): void {
+      record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "removed", precomputedRelativePath);
     },
 
     /** Flush every pending batch immediately (test hook). */
