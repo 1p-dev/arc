@@ -49,16 +49,26 @@ const REPLAY_1404 = Date.parse("2026-12-02T13:04:03.523Z");
 const cfg = {
   agents: {
     defaults: { subagents: { maxSpawnDepth: 3 } },
-    list: [{ id: "main", default: true }, { id: "ops-manager" }, { id: "arc-manager" }, { id: "daedalus" }, { id: "agy-pc" }],
+    list: [
+      { id: "main", default: true },
+      { id: "ops-manager" },
+      { id: "arc-manager" },
+      { id: "daedalus" },
+      { id: "agy-pc" },
+    ],
   },
 } as PlayerOneConfig;
 
 const fixture = vi.hoisted(() => {
   const state = { dir: "" };
   const sessions = new Map<string, Record<string, unknown>>();
-  const steerCalls: Array<{ sessionId: string; text: string; displayText?: string; opts?: Record<string, unknown> }> = [];
-  let steerHandler: ((sessionId: string, text: string, opts?: { onDrained?: () => void; displayText?: string }) => boolean) =
-    () => false;
+  const steerCalls: Array<{ sessionId: string; text: string; displayText?: string; opts?: Record<string, unknown> }> =
+    [];
+  let steerHandler: (
+    sessionId: string,
+    text: string,
+    opts?: { onDrained?: () => void; displayText?: string },
+  ) => boolean = () => false;
   return {
     state,
     sessions,

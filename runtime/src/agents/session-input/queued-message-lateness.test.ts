@@ -119,7 +119,9 @@ describe("applyQueuedMessageLateness", () => {
       processStartedAtMs: SENT_1134 - 1_000,
     });
     expect(atThreshold.late?.ageLabel).toBe("1 min");
-    expect(atThreshold.input.kind === "user" && atThreshold.input.text).toContain("sent 2026-12-02T10:34:11.520Z (1 min ago)");
+    expect(atThreshold.input.kind === "user" && atThreshold.input.text).toContain(
+      "sent 2026-12-02T10:34:11.520Z (1 min ago)",
+    );
   });
 
   it("still flags a message overtaken by a newer delivery from the same sender even under 60 s", () => {

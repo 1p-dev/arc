@@ -75,12 +75,12 @@ describe("session_input_sender_watermarks schema migration", () => {
       const upgraded = getPlayerOneDb();
       expect(readStoredPlayerOneDbSchemaVersion(upgraded)).toBe(PLAYER_ONE_DB_SCHEMA_VERSION);
       const table = upgraded
-        .prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_input_sender_watermarks'",
-        )
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_input_sender_watermarks'")
         .get() as { name: string } | undefined;
       expect(table?.name).toBe("session_input_sender_watermarks");
-      expect(upgraded.prepare("SELECT delivery_id FROM session_input_queue").all()).toEqual([{ delivery_id: "d-keep" }]);
+      expect(upgraded.prepare("SELECT delivery_id FROM session_input_queue").all()).toEqual([
+        { delivery_id: "d-keep" },
+      ]);
 
       const copies = listPreMigrationCopies(path.join(stateDir, PRE_MIGRATION_COPY_DIRNAME), PLAYER_ONE_DB_FILENAME);
       expect(copies).toHaveLength(1);
