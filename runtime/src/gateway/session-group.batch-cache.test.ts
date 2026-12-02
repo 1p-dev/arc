@@ -11,6 +11,7 @@ import { dbReplaceAllEntries, setSessionsDbPathForTests } from "../config/sessio
 import { clearSessionStoreTargetsCache } from "../config/sessions/targets.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
+import { setTrashProofCaptureForTests, trashChatRestoreTree } from "../trash/chat-trash.js";
 import { deleteTrashItems, putTrashItem } from "../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItemInput } from "../trash/types.js";
 import { loadSessionGroup, loadSessionGroupCooperatively } from "./session-utils.js";
@@ -103,6 +104,7 @@ function chatTrashInput(sessionKey: string, sessionId: string, parentKey: string
 describe("session_group.get depth-batched BFS, coalescing, and invalidation (T-1202 Step 3)", () => {
   afterEach(() => {
     vi.useRealTimers();
+    setTrashProofCaptureForTests(null);
     closeChatCatalogDbForTests();
     setChatCatalogDbPathForTests(null);
     setSessionsDbPathForTests(null);
@@ -271,5 +273,75 @@ describe("session_group.get depth-batched BFS, coalescing, and invalidation (T-1
       sqliteSpy.restore();
       findChildrenSpy.mockRestore();
     }
+  });
+
+  it("invalidates the session_group cache immediately when trashChatRestoreTree restores an unlabelled child", async () => {
+    clearConfigCache();
+    clearSessionStoreTargetsCache();
+    resetSubagentRegistryForTests({ persist: false });
+
+    await withStateDirEnv("session-group-restore-", async ({ stateDir }) => {
+      setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+      setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
+
+      await writeConfigFile({
+        session: {
+          mainKey: "main",
+          store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
+        },
+        agents: { list: [{ id: "main", default: true }] },
+      });
+      clearConfigCache();
+      await fs.mkdir(path.join(stateDir, "agents", "main", "sessions"), { recursive: true });
+
+      const rootKey = "agent:main:aa:restore-root";
+      const childKey = "agent:main:subagent:restore-child";
+      dbReplaceAllEntries(path.join(stateDir, "agents", "main", "sessions", "sessions.json"), {
+        [rootKey]: { sessionId: "restore-root-sid", updatedAt: 100 },
+        // Unlabelled child: restoring touches trash_index directly and writes nothing to sessions.db.
+        [childKey]: { sessionId: "restore-child-sid", updatedAt: 101, spawnedBy: rootKey },
+      });
+
+      putTrashItem(chatTrashInput(childKey, "restore-child-sid", rootKey));
+      setTrashProofCaptureForTests(
+        (params) =>
+          ({
+            version: 1,
+            capturedAt: "2026-12-02T12:00:00.000Z",
+            sessionKey: params.sessionKey,
+            agentId: params.agentId,
+            currentSessionId: params.currentSessionId,
+            parent:
+              params.parentKey && params.parentRelation
+                ? { key: params.parentKey, relation: params.parentRelation }
+                : null,
+            generationIds: [params.currentSessionId],
+            generations: [
+              {
+                sessionId: params.currentSessionId,
+                variants: [{ kind: "live", path: `${params.currentSessionId}.jsonl`, size: 64 }],
+              },
+            ],
+            lineageStatus: "complete",
+            missing: [],
+            probeErrors: [],
+            issues: [],
+          }) as never,
+      );
+
+      // Warm the cooperative cache while child is in Trash: only root is visible.
+      const beforeRestore = await loadSessionGroupCooperatively(rootKey);
+      expect(beforeRestore?.members.map((m) => m.key)).toEqual([rootKey]);
+
+      // Real restore path (direct SQL DELETE FROM trash_index inside trashChatRestoreTree).
+      const restored = trashChatRestoreTree(childKey);
+      expect(restored).toEqual([childKey]);
+
+      // Immediate refetch must see the restored child rather than the stale cached tree.
+      const afterRestore = await loadSessionGroupCooperatively(rootKey);
+      expect(afterRestore?.members.map((m) => m.key).toSorted()).toEqual([rootKey, childKey].toSorted());
+
+      await whenOwnerDisplaySecretPersisted();
+    });
   });
 });

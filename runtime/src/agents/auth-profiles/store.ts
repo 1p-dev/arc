@@ -189,14 +189,13 @@ export function getAuthProfileStoreGeneration(): number {
   return authProfileStoreGeneration.generation;
 }
 
-/** Cheap `mtimeMs:size` stamp of the on-disk auth-profiles file (or `"missing"`). */
-export function getAuthProfileStoreFileStamp(agentDir?: string): string {
-  try {
-    const stat = fs.statSync(resolveAuthStorePath(agentDir));
-    return `${stat.mtimeMs}:${stat.size}`;
-  } catch {
-    return "missing";
-  }
+/**
+ * Stable file-change stamp for the on-disk auth-profiles file (inode, size,
+ * mtime, ctime, `"absent"` on ENOENT, or `undefined` when within the settle
+ * window or unreadable). Take before reading; skip caching when `undefined`.
+ */
+export function getAuthProfileStoreFileStamp(agentDir?: string, now?: number): string | undefined {
+  return fileChangeStamp(resolveAuthStorePath(agentDir), now);
 }
 
 export function clearRuntimeAuthProfileStoreSnapshots(): void {

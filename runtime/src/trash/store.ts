@@ -240,7 +240,12 @@ export function trashStoreRevision(): number {
   return trashRevisionState.revision;
 }
 
-function bumpTrashStoreRevision(): void {
+/**
+ * Bump the monotonic `trash_index` revision after a committed direct-SQL
+ * mutation outside `trash/store.ts` (for example restore, purge, or reaper
+ * transactions that commit `trash_index` deletes alongside `session_index`).
+ */
+export function bumpTrashStoreRevision(): void {
   trashRevisionState.revision += 1;
 }
 

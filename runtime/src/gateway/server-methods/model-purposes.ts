@@ -12,6 +12,7 @@ import {
   ownerBillingPhraseOfProvider,
   providerDrawsPaidExtra,
 } from "../../agents/model-billing.js";
+import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { connectionReasonOf, providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider, providersStoreRevision } from "../../agents/providers/store.js";
@@ -644,6 +645,7 @@ type ModelPurposesCacheEntry = {
   cfg: PlayerOneConfig;
   agentDir: string;
   catalogueRevision: number;
+  catalogChangeGeneration: number;
   routingRevision: number;
   providersRevision: number;
   authGeneration: number;
@@ -704,21 +706,24 @@ export function modelPurposesPayload(deps?: ModelPurposesDeps): ModelPurposesPay
   const cache = modelPurposesCache();
   const cfg = loadConfig();
   const agentDir = resolvePlayerOneCodingAgentDir();
+  const now = Date.now();
   const catalogueRevision = curatedCatalogueRevision();
+  const catalogChangeGeneration = getCatalogChangeGeneration();
   const routingRevision = routingStoreRevision();
   const providersRevision = providersStoreRevision();
   const authGeneration = getAuthProfileStoreGeneration();
-  const authFileStamp = getAuthProfileStoreFileStamp(agentDir);
+  const authFileStamp = getAuthProfileStoreFileStamp(agentDir, now);
   const voiceClient = voiceTunnelSlot().client;
   const voiceMask = voiceCapabilitiesMask();
-  const now = Date.now();
   const cached = cache.entry;
   if (
     cached &&
+    authFileStamp !== undefined &&
     now - cached.builtAtMs < MODEL_PURPOSES_CACHE_TTL_MS &&
     cached.cfg === cfg &&
     cached.agentDir === agentDir &&
     cached.catalogueRevision === catalogueRevision &&
+    cached.catalogChangeGeneration === catalogChangeGeneration &&
     cached.routingRevision === routingRevision &&
     cached.providersRevision === providersRevision &&
     cached.authGeneration === authGeneration &&
@@ -732,21 +737,27 @@ export function modelPurposesPayload(deps?: ModelPurposesDeps): ModelPurposesPay
   const payload = withAuthProfileStoreReadScope(() => buildModelPurposesPayload(productionDeps(cfg, agentDir)));
   recordLoopHolder("rpc:models.purposes", Date.now() - startedAt);
   cache.buildCount += 1;
-  // Read post-build store revisions so a first build that lazily opened routing.db
-  // or providers.db (moving revision 0 -> 1) serves immediately as a hit on call #2.
-  cache.entry = {
-    cfg,
-    agentDir,
-    catalogueRevision: curatedCatalogueRevision(),
-    routingRevision: routingStoreRevision(),
-    providersRevision: providersStoreRevision(),
-    authGeneration: getAuthProfileStoreGeneration(),
-    authFileStamp: getAuthProfileStoreFileStamp(agentDir),
-    voiceClient: voiceTunnelSlot().client,
-    voiceCapabilitiesMask: voiceCapabilitiesMask(),
-    builtAtMs: Date.now(),
-    payload,
-  };
+  // Skip caching while `auth-profiles.json` is inside the settle window (`authFileStamp === undefined`).
+  // Keep the pre-read `authFileStamp` so a concurrent write during the build invalidates on next read,
+  // while reading post-build SQLite revisions so lazy store open (0 -> 1) serves as a hit on call #2.
+  if (authFileStamp !== undefined) {
+    cache.entry = {
+      cfg,
+      agentDir,
+      catalogueRevision: curatedCatalogueRevision(),
+      catalogChangeGeneration: getCatalogChangeGeneration(),
+      routingRevision: routingStoreRevision(),
+      providersRevision: providersStoreRevision(),
+      authGeneration: getAuthProfileStoreGeneration(),
+      authFileStamp,
+      voiceClient: voiceTunnelSlot().client,
+      voiceCapabilitiesMask: voiceCapabilitiesMask(),
+      builtAtMs: Date.now(),
+      payload,
+    };
+  } else {
+    cache.entry = null;
+  }
   return payload;
 }
 

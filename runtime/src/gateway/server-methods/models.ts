@@ -10,6 +10,7 @@ import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
+import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import {
   listRouterUpstreams,
   routerUpstreamsRevision,
@@ -70,6 +71,7 @@ type ModelsListCacheEntry = {
   cfg: PlayerOneConfig;
   agentDir: string;
   catalogueRevision: number;
+  catalogChangeGeneration: number;
   routingRevision: number;
   providersRevision: number;
   routerUpstreamsRevision: number;
@@ -214,21 +216,24 @@ function listModelsCached(catalog: ModelCatalogEntry[]): ModelsListPayload {
   const cache = modelsListCache();
   const cfg = loadConfig();
   const agentDir = resolvePlayerOneCodingAgentDir();
+  const now = Date.now();
   const catalogueRevision = curatedCatalogueRevision();
+  const catalogChangeGeneration = getCatalogChangeGeneration();
   const routingRevision = routingStoreRevision();
   const providersRevision = providersStoreRevision();
   const upstreamsRevision = routerUpstreamsRevision();
   const authGeneration = getAuthProfileStoreGeneration();
-  const authFileStamp = getAuthProfileStoreFileStamp(agentDir);
-  const now = Date.now();
+  const authFileStamp = getAuthProfileStoreFileStamp(agentDir, now);
   const cached = cache.entry;
   if (
     cached &&
+    authFileStamp !== undefined &&
     now < cached.expiresAtMs &&
     cached.catalog === catalog &&
     cached.cfg === cfg &&
     cached.agentDir === agentDir &&
     cached.catalogueRevision === catalogueRevision &&
+    cached.catalogChangeGeneration === catalogChangeGeneration &&
     cached.routingRevision === routingRevision &&
     cached.providersRevision === providersRevision &&
     cached.routerUpstreamsRevision === upstreamsRevision &&
@@ -244,20 +249,25 @@ function listModelsCached(catalog: ModelCatalogEntry[]): ModelsListPayload {
   const finishedAt = Date.now();
   recordLoopHolder("rpc:models.list", finishedAt - startedAt);
   cache.buildCount += 1;
-  const expiresAtMs = Math.min(finishedAt + MODELS_LIST_CACHE_TTL_MS, earliestAvailabilityUntil(payload, finishedAt));
-  cache.entry = {
-    catalog,
-    cfg,
-    agentDir,
-    catalogueRevision: curatedCatalogueRevision(),
-    routingRevision: routingStoreRevision(),
-    providersRevision: providersStoreRevision(),
-    routerUpstreamsRevision: routerUpstreamsRevision(),
-    authGeneration: getAuthProfileStoreGeneration(),
-    authFileStamp: getAuthProfileStoreFileStamp(agentDir),
-    expiresAtMs,
-    payload,
-  };
+  if (authFileStamp !== undefined) {
+    const expiresAtMs = Math.min(finishedAt + MODELS_LIST_CACHE_TTL_MS, earliestAvailabilityUntil(payload, finishedAt));
+    cache.entry = {
+      catalog,
+      cfg,
+      agentDir,
+      catalogueRevision: curatedCatalogueRevision(),
+      catalogChangeGeneration: getCatalogChangeGeneration(),
+      routingRevision: routingStoreRevision(),
+      providersRevision: providersStoreRevision(),
+      routerUpstreamsRevision: routerUpstreamsRevision(),
+      authGeneration: getAuthProfileStoreGeneration(),
+      authFileStamp,
+      expiresAtMs,
+      payload,
+    };
+  } else {
+    cache.entry = null;
+  }
   return payload;
 }
 

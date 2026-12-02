@@ -58,9 +58,9 @@ import {
 } from "./providers/router-origin-guard.js";
 import type { DiscoveredRouterModelRaw, EnrichedRouterModel } from "./providers/router-provider.types.js";
 import {
-  clearRouterUpstreams,
   makerCompanyOfCanonicalRef,
   makerCompanyOfOwnedBy,
+  retainRouterUpstreamsFor,
   sanitizeRouterUpstreams,
   setRouterUpstreams,
   upstreamIdsForModel,
@@ -602,12 +602,12 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
   } catch {
     return;
   }
-  // Every pass reads every router afresh, so a disabled or removed router keeps no declaration.
-  clearRouterUpstreams();
-  // ...and no rows: whatever router this pass does not record again is dropped after it (review P1-4).
-  // A pass that throws part way drops nothing: the routers it never reached are not known to be gone.
+  // Every pass updates each active router in place and drops any disabled or removed router
+  // at the end without bumping `routerUpstreamsRevision` when nothing changed. A pass that
+  // throws part way drops nothing: the routers it never reached are not known to be gone.
   const recorded = new Set<string>();
   registerEachDiscoveredProvider(registry, providers, recorded);
+  retainRouterUpstreamsFor(recorded);
   retainDiscoveredModelMetadataFor(recorded);
 }
 

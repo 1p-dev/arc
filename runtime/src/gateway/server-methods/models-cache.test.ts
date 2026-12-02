@@ -9,6 +9,7 @@ import {
   saveAuthProfileStore,
 } from "../../agents/auth-profiles/store.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { clearRouterUpstreams, setRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import {
   closeProvidersStore,
@@ -201,6 +202,12 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
       slot.client = prevClient;
     }
 
+    // 4b. Catalog-changed event invalidates immediately.
+    const afterVoice = counters.hasStaticProviderAuth;
+    emitCatalogChanged({ reason: "providers", providerId: "openai" });
+    callModelsPurposes();
+    expect(counters.hasStaticProviderAuth).toBeGreaterThan(afterVoice);
+
     // 5. Safety TTL (5 s) forces a rebuild even with no store mutation.
     vi.useFakeTimers();
     vi.setSystemTime(Date.now() + 10_000);
@@ -243,26 +250,35 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
     const afterOff = await callModelsList();
     expect(afterOff.models.find((m) => m.provider === "anthropic")?.availability?.reason).toBe("provider_disabled");
 
-    // 3. Router upstreams change invalidates immediately.
+    // 3. Router upstreams change invalidates immediately; identical re-set is a cache hit.
     const buildsBeforeUpstream = counters.collectRoutedModelKeys;
-    setRouterUpstreams("openai", [
-      {
-        id: "codex",
-        company: "openai",
-        kind: "subscription",
-        label: "Codex",
-        accounts: [{ ref: "2910a1b2c3d4e5f6", label: "Account 1", status: "active" }],
-        models: ["gpt-test-a"],
-        source: "management",
-      },
-    ]);
+    const upstreamDecl = {
+      id: "codex",
+      company: "openai",
+      kind: "subscription" as const,
+      label: "Codex",
+      accounts: [{ ref: "2910a1b2c3d4e5f6", label: "Account 1", status: "active" as const }],
+      models: ["gpt-test-a"],
+      source: "management" as const,
+    };
+    setRouterUpstreams("openai", [upstreamDecl]);
     const withRouter = await callModelsList();
     expect(counters.collectRoutedModelKeys).toBe(buildsBeforeUpstream + 1);
     expect(withRouter.routers).toHaveLength(1);
+    // Re-writing the identical upstream declaration must not bust the cache.
+    setRouterUpstreams("openai", [{ ...upstreamDecl, accounts: [{ ...upstreamDecl.accounts[0] }] }]);
+    await callModelsList();
+    expect(counters.collectRoutedModelKeys).toBe(buildsBeforeUpstream + 1);
     clearRouterUpstreams();
     const withoutRouter = await callModelsList();
     expect(counters.collectRoutedModelKeys).toBe(buildsBeforeUpstream + 2);
     expect(withoutRouter.routers).toBeUndefined();
+
+    // 3b. Catalog-changed event invalidates both models.list and models.purposes caches.
+    const buildsBeforeEvent = counters.collectRoutedModelKeys;
+    emitCatalogChanged({ reason: "providers", providerId: "openai" });
+    await callModelsList();
+    expect(counters.collectRoutedModelKeys).toBe(buildsBeforeEvent + 1);
 
     // 4. New catalog array invalidates immediately.
     const buildsBeforeCatalog = counters.collectRoutedModelKeys;
