@@ -45,6 +45,10 @@ import {
   normalizeAgentId,
   parseAgentSessionKey,
 } from "../routing/session-key.js";
+import {
+  readAncestorEntryForArcCompaction,
+  resolveArcChildIdleCompactionDefault,
+} from "../sessions/arc-compaction-default.js";
 import { applyVerboseOverride, parseVerboseOverride } from "../sessions/level-overrides.js";
 import { isMessageOrigin } from "../sessions/message-origin.js";
 import { assertSessionFitsCandidateModel, type ModelFitRefusal } from "../sessions/model-fit-check.js";
@@ -984,6 +988,26 @@ export async function applySessionsPatchToStore(params: {
   // knew them. It fills only what is missing, so an explicit stamp always wins
   // and the immutability rules above are never fought.
   const lineage = stampEntryLineage({ sessionKey: storeKey, entry: next });
+
+  // Every lead, worker and helper started inside an arc gets idle compaction on
+  // at 35% by default when its parentage is first recorded (Frank, 26 Nov 2026),
+  // unless the caller or operator config sets idle otherwise. Runs after
+  // `diffSessionSettings` so initial default stamping never emits a change notice.
+  const isInitialParentage =
+    (!existing?.spawnedBy && Boolean(next.spawnedBy)) ||
+    (!existing && Boolean(params.parentSessionKey) && !supportsSpawnLineage(storeKey));
+  const arcDefaultCompaction = resolveArcChildIdleCompactionDefault({
+    sessionKey: storeKey,
+    entry: next,
+    lineage,
+    patch,
+    cfg,
+    isInitialParentage,
+    readAncestor: (ancestorKey) => readAncestorEntryForArcCompaction({ cfg, store, sessionKey: ancestorKey }),
+  });
+  if (arcDefaultCompaction) {
+    next.compaction = arcDefaultCompaction;
+  }
 
   store[storeKey] = next;
   return {

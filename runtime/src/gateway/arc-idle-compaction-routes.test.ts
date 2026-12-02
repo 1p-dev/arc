@@ -55,6 +55,17 @@ vi.mock("../agents/subagent-depth.js", () => ({
   getSubagentDepthFromSessionStore: () => 1,
 }));
 
+vi.mock("../agents/agent-project-scope.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/agent-project-scope.js")>();
+  return {
+    ...actual,
+    resolveAgentProjectScope: () => ({
+      projectId: "player-one",
+      agentIds: new Set(["main", "ops-manager", "daedalus", "general", "coordinator", "lex", "opal", "dot"]),
+    }),
+  };
+});
+
 vi.mock("../plugins/hook-runner-global.js", () => ({
   getGlobalHookRunner: () => ({ hasHooks: () => false }),
 }));
@@ -307,10 +318,10 @@ describe("arc idle compaction default across all session start routes", () => {
     const started = h.rowsAtDelivery[0];
     expect(started?.entry?.compaction).toEqual({ idle: { enabled: true, percent: 35 } });
     expect(
-      resolveCompactionSettings({ config: baseConfig(), sessionKey: started!.key, entry: started!.entry }).idle,
+      resolveCompactionSettings({ config: baseConfig(), sessionKey: started.key, entry: started.entry }).idle,
     ).toEqual({ enabled: true, percent: 35 });
     // Stamping the default emits no spurious settings-change delta.
-    expect(h.patchResults.find((entry) => entry.key === started!.key)?.changes).toBeUndefined();
+    expect(h.patchResults.find((entry) => entry.key === started.key)?.changes).toBeUndefined();
   });
 
   it("route 1b: teammate start with agentId directly under the arc operator chat (no arcTeam) stamps 35% idle default", async () => {
@@ -393,6 +404,30 @@ describe("arc idle compaction default across all session start routes", () => {
     expect(triggerOnly.details).toMatchObject({ status: "accepted" });
     expect(h.rowsAtDelivery[2]?.entry?.compaction).toEqual({
       trigger: { percent: 50 },
+      idle: { enabled: true, percent: 35 },
+    });
+
+    const percentOnly = await h.execute({
+      action: "start",
+      agentId: "general",
+      title: "Idle percent only helper",
+      message: "Idle at 25.",
+      compaction: { idle: { percent: 25 } },
+    });
+    expect(percentOnly.details).toMatchObject({ status: "accepted" });
+    expect(h.rowsAtDelivery[3]?.entry?.compaction).toEqual({
+      idle: { enabled: true, percent: 25 },
+    });
+
+    const enabledOnly = await h.execute({
+      action: "start",
+      agentId: "general",
+      title: "Idle enabled only helper",
+      message: "Idle on with arc default percent.",
+      compaction: { idle: { enabled: true } },
+    });
+    expect(enabledOnly.details).toMatchObject({ status: "accepted" });
+    expect(h.rowsAtDelivery[4]?.entry?.compaction).toEqual({
       idle: { enabled: true, percent: 35 },
     });
   });
@@ -480,7 +515,20 @@ describe("arc idle compaction default across all session start routes", () => {
     const tool = createTaskSpawnWorkerTool(
       "coordinator",
       coordinatorKey,
-      (async (spawnParams) => {
+      (async (spawnParams: {
+        requesterSessionKey: string;
+        task: string;
+        title?: string;
+        description?: string;
+        agentId: string;
+        sessionKey?: string;
+        label?: string;
+        cleanup?: "delete" | "keep";
+        expectsCompletionMessage?: boolean;
+        suppressCompletionAnnounce?: boolean;
+        inputProvenance?: unknown;
+        teamChat?: unknown;
+      }) => {
         const res = await spawnSubagentDirect(
           {
             task: spawnParams.task,
@@ -498,7 +546,7 @@ describe("arc idle compaction default across all session start routes", () => {
           },
           { agentSessionKey: spawnParams.requesterSessionKey },
         );
-        return { runId: res.runId!, childSessionKey: res.childSessionKey! };
+        return { runId: res.runId ?? "", childSessionKey: res.childSessionKey ?? "" };
       }) as never,
       { sessionKey: coordinatorKey, runId: "coord-run" },
     );
@@ -510,7 +558,10 @@ describe("arc idle compaction default across all session start routes", () => {
       brief: "Verify the fix",
       taskType: "general",
     });
-    const parsed = JSON.parse((raw.content[0] as { text: string }).text) as { status: string; workerSessionKey: string };
+    const parsed = JSON.parse((raw.content[0] as { text: string }).text) as {
+      status: string;
+      workerSessionKey: string;
+    };
     expect(parsed.status).toBe("ok");
     expect(gw.store[parsed.workerSessionKey]?.compaction).toEqual({ idle: { enabled: true, percent: 35 } });
   });
@@ -528,12 +579,13 @@ describe("arc idle compaction default across all session start routes", () => {
       message: "Run a quick probe.",
     });
     expect(plain.details).toMatchObject({ status: "accepted" });
-    expect(plainLauncher.rowsAtDelivery[0]?.entry?.compaction).toBeUndefined();
+    const plainStarted = plainLauncher.rowsAtDelivery[0];
+    expect(plainStarted?.entry?.compaction).toBeUndefined();
     expect(
       resolveCompactionSettings({
         config: baseConfig(),
-        sessionKey: plainLauncher.rowsAtDelivery[0]!.key,
-        entry: plainLauncher.rowsAtDelivery[0]!.entry,
+        sessionKey: plainStarted.key,
+        entry: plainStarted.entry,
       }).idle.enabled,
     ).toBe(false);
 
@@ -676,7 +728,7 @@ describe("arc idle compaction default across all session start routes", () => {
     // Persist the arc operator chat in `main`'s SQLite store only; `store` passed to
     // applySessionsPatchToStore contains only the new `daedalus` child (production shape).
     const mainStorePath = resolveStorePath(storeTemplate, { agentId: "main" });
-    await SessionStore.update(mainStorePath, ARC_ROOT, async () => arcRootEntry());
+    await SessionStore.upsert(mainStorePath, ARC_ROOT, arcRootEntry());
 
     const childKey = "agent:daedalus:subagent:a2a-cross-store";
     const childStore: Record<string, SessionEntry> = {};
@@ -690,6 +742,34 @@ describe("arc idle compaction default across all session start routes", () => {
     expect(applied.ok).toBe(true);
     if (applied.ok) {
       expect(applied.entry.compaction).toEqual({ idle: { enabled: true, percent: 35 } });
+    }
+  });
+
+  it("stamps 35% on a dashboard-created child under an arc and excludes Engram memory sessions", async () => {
+    const store: Record<string, SessionEntry> = { [ARC_ROOT]: arcRootEntry() };
+    const dashboardChildKey = "agent:general:aa:child-under-arc";
+    const created = await applySessionsPatchToStore({
+      cfg: baseConfig(),
+      store,
+      storeKey: dashboardChildKey,
+      patch: { key: dashboardChildKey },
+      parentSessionKey: ARC_ROOT,
+    });
+    expect(created.ok).toBe(true);
+    if (created.ok) {
+      expect(created.entry.compaction).toEqual({ idle: { enabled: true, percent: 35 } });
+    }
+
+    const engramKey = "agent:engram:subagent:sleep-1";
+    const engram = await applySessionsPatchToStore({
+      cfg: baseConfig(),
+      store,
+      storeKey: engramKey,
+      patch: { key: engramKey, spawnedBy: ARC_ROOT },
+    });
+    expect(engram.ok).toBe(true);
+    if (engram.ok) {
+      expect(engram.entry.compaction).toBeUndefined();
     }
   });
 });
