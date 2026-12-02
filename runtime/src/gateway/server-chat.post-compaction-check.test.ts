@@ -117,6 +117,7 @@ describe("post-compaction-check lifecycle isolation (P2-1)", () => {
       inputSystemEntry: {
         type: "post-compaction-check",
         text: "Run post-compaction checks.",
+        idempotencyKey: "post-compaction-check:op-1:1",
       },
     });
 
