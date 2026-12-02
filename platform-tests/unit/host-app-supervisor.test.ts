@@ -7,6 +7,8 @@
 process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
 
 import { EventEmitter } from "node:events";
+import * as fsSync from "node:fs";
+import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isHostAppProcessAlive, readProcessStartTime } from "../../runtime/src/agents/tools/host-app/process-alive.js";
 import { markHostAppsGatewayShuttingDown } from "../../runtime/src/agents/tools/host-app/shutdown-state.js";
@@ -627,10 +629,16 @@ describe("host-app supervisor", () => {
     const first = new FakeChild();
     const second = new FakeChild();
     const h = harness([first, second]);
+    h.deps.isPortOccupied = async () => false;
+    let crashedWriteStartedResolve!: () => void;
+    const crashedWriteStarted = new Promise<void>((resolve) => {
+      crashedWriteStartedResolve = resolve;
+    });
     let releaseCrashedWrite!: () => void;
     const origPersist = h.deps.persistAppState;
     h.deps.persistAppState = async (id, state) => {
       if (state.status === "crashed") {
+        crashedWriteStartedResolve();
         await new Promise<void>((resolve) => {
           releaseCrashedWrite = resolve;
         });
@@ -641,9 +649,7 @@ describe("host-app supervisor", () => {
     const mount = appMount({ id: "race-stop" });
     await launchApp(mount, h.deps);
     first.emit("exit", 1, null);
-    // Let handleExit reach the blocked "crashed" persist.
-    await Promise.resolve();
-    await Promise.resolve();
+    await crashedWriteStarted;
 
     const stopPromise = stopApp("race-stop", h.deps);
     releaseCrashedWrite();
@@ -658,11 +664,14 @@ describe("host-app supervisor", () => {
     }
     const startTime = readProcessStartTime(process.pid);
     expect(startTime).toBeDefined();
+    const cmdFirst = fsSync.readFileSync(`/proc/${process.pid}/cmdline`, "utf-8").split("\0")[0] ?? "";
+    const cmdBase = path.basename(cmdFirst);
+    expect(cmdBase.length).toBeGreaterThan(2);
     // Mismatched start time (e.g. recycled PID from a previous container) must fail immediately.
-    expect(isHostAppProcessAlive(process.pid, ["node"], "0")).toBe(false);
-    // Loose substring / wrong script must not match our own node process.
-    expect(isHostAppProcessAlive(process.pid, ["node", "dist/definitely-not-this-script.js"], startTime)).toBe(false);
-    // Exact interpreter match with valid start time succeeds.
-    expect(isHostAppProcessAlive(process.pid, ["node"], startTime)).toBe(true);
+    expect(isHostAppProcessAlive(process.pid, [cmdBase], "0")).toBe(false);
+    // Loose substring must not match (exact basename only).
+    expect(isHostAppProcessAlive(process.pid, [cmdBase.slice(1)], startTime)).toBe(false);
+    // Exact command match with valid start time succeeds.
+    expect(isHostAppProcessAlive(process.pid, [cmdBase], startTime)).toBe(true);
   });
 });
