@@ -129,8 +129,8 @@ function harness(
       }
       return undefined;
     },
-    link: (params: { vaultItemId: string; by: string }) => {
-      log.push(`link ${params.vaultItemId} ${params.by}`);
+    link: (params: { vaultItemId: string; by: string; grantNamingConsent?: boolean }) => {
+      log.push(`link ${params.vaultItemId} ${params.by}${params.grantNamingConsent ? " consent" : ""}`);
       if (over.linkThrows) {
         throw new Error("store write failed");
       }
@@ -175,7 +175,9 @@ describe("providers connect_router", () => {
     expect(String(answer.message)).toContain("router.example.test");
     expect(String(answer.message)).toContain(ENDPOINT);
     // The same confirm names the router's accounts, and says other apps on the router will see the names (D-1201).
-    expect(String(answer.message)).toContain("name each account behind the router that has no name yet: a1, a2");
+    expect(String(answer.message)).toContain(
+      "name each account behind the router that has no name yet: a1, a2, and so on, and any account added to the router later, until you unlink the key or the router moves",
+    );
     expect(String(answer.message)).toContain("Other apps that use this router will see these names too");
     expect(log).toEqual([]);
     expect(checks).toEqual([
@@ -197,7 +199,7 @@ describe("providers connect_router", () => {
       "add https://router.example.test true mgmt-1",
       "connect",
       "verify cliproxy cliproxy:default https://router.example.test",
-      "link mgmt-1 agent:main",
+      "link mgmt-1 agent:main consent",
     ]);
     expect(stores).toEqual([
       { provider: "cliproxy", label: "default", value: FAKE_CLIENT, boundEndpoint: ENDPOINT, projectId: "project-a" },
@@ -227,7 +229,7 @@ describe("providers connect_router", () => {
     const { deps, log, namings } = harness({ record });
     const done = (await executeConnectRouter(CALL, CTX, deps)) as Record<string, unknown>;
     expect(done).toMatchObject({ status: "ok" });
-    expect(log).not.toContain("link mgmt-1 agent:main");
+    expect(log.some((entry) => entry.startsWith("link "))).toBe(false);
     // No confirm was asked, so nothing is named: the agent is pointed at name_router_accounts, which asks.
     expect(namings).toEqual([]);
     expect(String(done.note)).toContain("providers name_router_accounts names them (it asks first)");
@@ -369,7 +371,7 @@ describe("providers connect_router", () => {
     const done = await confirmed(deps);
     expect(done).toMatchObject({ status: "error", error: "connect_failed" });
     expect(log.slice(-3)).toEqual(["connect", "remove true", "discard"]);
-    expect(log).not.toContain("link mgmt-1 agent:main");
+    expect(log.some((entry) => entry.startsWith("link "))).toBe(false);
   });
 
   it("asks again when the router's address changes after the token was issued", async () => {

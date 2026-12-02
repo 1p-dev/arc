@@ -174,8 +174,7 @@ describe("the management key leaves core only for the panel proxy and the two ma
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
     expect(writeCallers).toEqual(["src/agents/providers/router-account-naming.ts", "src/plugins/provider-runtime.ts"]);
-    // And only the three confirmed triggers start a naming run: connect_router, name_router_accounts and the
-    // operator's routers.panel.nameAccounts (through the lazy runtime wrapper).
+    // Only the three confirmed triggers and the consent-checked adapter Name job start a naming run.
     const runStarters = [
       ...sourceFiles(path.join(runtimeRoot, "src")),
       ...sourceFiles(path.join(runtimeRoot, "extensions")),
@@ -186,8 +185,38 @@ describe("the management key leaves core only for the panel proxy and the two ma
     expect(runStarters).toEqual([
       "src/agents/providers/router-account-naming.runtime.ts",
       "src/agents/providers/router-account-naming.ts",
+      "src/agents/providers/router-accounts/name.runtime.ts",
+      "src/agents/providers/router-accounts/name.ts",
       "src/agents/tools/providers-connect-router.ts",
       "src/agents/tools/providers-name-router-accounts.ts",
+      "src/gateway/router-panel/rpc.ts",
+    ]);
+    // Automatic naming runs ONLY after discovery's router management read — never on page load or panel status.
+    const autoNameCallers = [
+      ...sourceFiles(path.join(runtimeRoot, "src")),
+      ...sourceFiles(path.join(runtimeRoot, "extensions")),
+    ]
+      .filter((file) => /\bautoNameRouterAccountsAfterRead\b/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(autoNameCallers).toEqual([
+      "src/agents/providers/discovery-cache.ts",
+      "src/agents/providers/router-accounts/name.runtime.ts",
+      "src/agents/providers/router-accounts/name.ts",
+    ]);
+    // Only confirmed operator triggers grant naming consent — never discovery, auto-naming, or unconfirmed key linking.
+    const consentGranters = [
+      ...sourceFiles(path.join(runtimeRoot, "src")),
+      ...sourceFiles(path.join(runtimeRoot, "extensions")),
+    ]
+      .filter((file) => /\b(?:grantConsent|grantNamingConsent)\b/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(consentGranters).toEqual([
+      "src/agents/providers/router-account-naming.ts",
+      "src/agents/tools/providers-connect-router.ts",
+      "src/agents/tools/providers-name-router-accounts.ts",
+      "src/gateway/router-panel/link.ts",
       "src/gateway/router-panel/rpc.ts",
     ]);
   });

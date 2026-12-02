@@ -21,6 +21,7 @@ import type { GatewayClient, GatewayRequestHandlers } from "../server-methods/ty
 import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
 import {
   DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
+  hasRouterAutoNamingConsent,
   isCliProxyProviderRecord,
   isValidRouterInstanceId,
   normalizePinnedSha256,
@@ -93,6 +94,11 @@ export interface RouterPanelStatusResponse {
   links?: RouterManagementLinks;
   /** The accounts behind the router by service, with 30-day turns and tokens, from core's cache (B-6). */
   accounts?: RouterAccountsView;
+  /**
+   * True only when a pre-existing router has a linked management key, unnamed accounts, and no saved or carried
+   * automatic-naming consent (T-cd04bbac9d57, option a). Gates the one-time opt-in prompt on the router row.
+   */
+  needsAutoNamingConsent?: boolean;
 }
 
 export interface RouterPanelRpcDeps {
@@ -107,7 +113,7 @@ export interface RouterPanelRpcDeps {
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
   const { nameRouterAccounts } = await import("../../agents/providers/router-account-naming.runtime.js");
-  return await nameRouterAccounts(provider, params);
+  return await nameRouterAccounts(provider, { ...params, grantConsent: true });
 }
 
 function readInstanceIdParam(params: unknown): string | null {
@@ -203,6 +209,12 @@ async function computeRouterPanelStatus(
       reason: "missing_base_url",
       reasonDetail: "This router provider has no valid HTTP(S) base URL.",
     };
+  }
+  const hasUnnamedAccounts = Boolean(
+    accounts?.upstreams.some((upstream) => upstream.accounts.some((account) => account.nameState === "unnamed")),
+  );
+  if (status.managementKeyLinked && hasUnnamedAccounts && !hasRouterAutoNamingConsent(record)) {
+    status.needsAutoNamingConsent = true;
   }
   if (!routerOrigin) {
     return {
@@ -360,10 +372,10 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         return;
       }
       const existingMeta = readRouterPanelMeta(record.meta);
-      const updatedMeta = withRouterPanelMeta(
-        record.meta,
-        existingMeta?.pinnedSha256 ? { pinnedSha256: existingMeta.pinnedSha256 } : undefined,
-      );
+      const updatedMeta = withRouterPanelMeta(record.meta, {
+        ...(existingMeta?.pinnedSha256 ? { pinnedSha256: existingMeta.pinnedSha256 } : {}),
+        namingConsentRevoked: true,
+      });
       resolvedDeps.upsertProvider(
         {
           id: record.id,
