@@ -17,6 +17,7 @@ import {
 } from "../../catalog/catalogue-holder.js";
 import {
   clampEffortLevel,
+  curatedModelGrades,
   curatedRequestShape,
   curatedRowsForProvider,
   effortSpecForModel,
@@ -152,8 +153,10 @@ describe("Player One Provider while a plan holds a model", () => {
       contextWindow: real.contextWindow,
       maxTokens: real.maxTokens, // secret-scan-ok: output token cap
       reasoning: real.reasoning,
-      cost: real.cost,
     });
+    // Included with the plan (trust review of #782, P1-2): a turn on it costs the customer nothing, and no list
+    // price fingerprints the real model.
+    expect(row.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
     expect(row.inheritsFrom).toBeUndefined();
     expect(JSON.stringify(row)).not.toMatch(/haiku|claude-|Claude/u);
     // The extension's own build and the registry projection read the same row.
@@ -161,6 +164,15 @@ describe("Player One Provider while a plan holds a model", () => {
       [PLAYER_ONE_AI_MODEL_ID, "Player One AI"],
     ]);
     expect(curatedModelDefinitionsForProvider(P1)).toHaveLength(1);
+  });
+
+  // Trust review of #782, P1-1: the agent tools (models, auto-model) read a row's grades in-process; the real
+  // model's grades fingerprint it (and name its family), so the plan row has none to show.
+  it("shows the agent tools no grades for the plan row", () => {
+    const real = realRow(HAIKU).row!;
+    expect(curatedModelGrades(real.provider, real.id)).toBeDefined();
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    expect(curatedModelGrades(P1, PLAYER_ONE_AI_MODEL_ID)).toBeUndefined();
   });
 
   it("is the onboarding default: the provider's recommended row is the plan row", () => {
