@@ -803,8 +803,8 @@ const SCRIPT_WRITES: RegExp[] = [
   /\b(?:__import__|importlib|builtins|ctypes|cffi|pty|compile)\b/u,
   /(?<![.\w])(?:exec|eval|getattr|setattr)\s*\(/u,
   /\b(?:io|codecs)\.open\s*\(/u,
-  /(?<![.\w])open\s*\([^,)\n]+,\s*(?!(?:mode\s*=\s*)?["']r[btU]?["']\s*[,)]|(?:encoding|errors|newline|buffering)\s*=)/u,
-  /,\s*mode\s*=\s*(?!["']r[btU]?["']\s*[,)])/u,
+  /(?<![.\w])open\s*\([^,)\n]+,(?!\s*(?:(?:mode\s*=\s*)?["']r[btU]?["']\s*[,)]|(?:encoding|errors|newline|buffering)\s*=))/u,
+  /,\s*mode\s*=(?!\s*["']r[btU]?["']\s*[,)])/u,
 ];
 
 /** SQL that changes a database, and the sqlite3 shell's own writing commands. */
