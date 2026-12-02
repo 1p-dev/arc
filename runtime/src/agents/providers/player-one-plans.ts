@@ -6,7 +6,8 @@
  * - once, when the install is claimed: its first platform sign-in (`runClaimPlayerOnePlanCheck`, called by
  *   `gateway/player-one-auth-http.ts` after the sign-in completes), in the background (Frank, 1 Dec 17:42);
  * - after that only when someone asks: the Add an account card and the providers tool, through
- *   `providers.plans.check` (`runPlayerOnePlanCheck`). Nothing retries by itself.
+ *   `providers.plans.check` (`runPlayerOnePlanCheck`), and the card's "Use this plan" (`providers.plans.use`,
+ *   `usePlayerOnePlan`). Nothing retries by itself.
  *
  * With no source registered (a self-hosted install) nothing is called, written or logged above debug.
  *
@@ -915,7 +916,7 @@ export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partia
 
 /**
  * Forget the operator's removal of a plan, so checks add its account again. Writes nothing when the plan was not
- * removed. The counterpart of `recordRemovedPlayerOnePlan`; `usePlanId` calls it inside `checkOnce`.
+ * removed. The counterpart of `recordRemovedPlayerOnePlan`; `usePlanId` / `usePlayerOnePlan` calls it inside `checkOnce`.
  */
 export function clearRemovedPlayerOnePlan(planId: string, overrides?: Partial<PlayerOnePlanDeps>): void {
   const d = playerOnePlanDeps(overrides);
@@ -926,6 +927,18 @@ export function clearRemovedPlayerOnePlan(planId: string, overrides?: Partial<Pl
   const { removedPlanIds: _removed, ...rest } = previous;
   const left = previous.removedPlanIds.filter((id) => id !== planId);
   writePlayerOnePlanMarker({ ...rest, ...(left.length > 0 ? { removedPlanIds: left } : {}) }, d);
+}
+
+/**
+ * The card's "Use this plan" (`providers.plans.use`): bring back a plan the operator removed (or one waiting while an
+ * own AI is in use) and run one check on the shared lane, clearing the removal inside that check once the platform
+ * answers `ok` so no running check can write the removal back.
+ */
+export async function usePlayerOnePlan(
+  planId: string,
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanCheckResult> {
+  return await runPlayerOnePlanCheck({ trigger: "request", usePlanId: planId }, overrides);
 }
 
 /** The plan accounts in the store, for the removal confirm. */
