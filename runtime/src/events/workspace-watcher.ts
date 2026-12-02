@@ -16,6 +16,7 @@ import { updatePlanTimestampForWorkspace } from "../jobs/store/jobs.js";
 import type { PluginLogger } from "../plugins/types.js";
 import { resolveWorkspaceBase } from "../workspaces/files.js";
 import { workspaceGet, workspaceList } from "../workspaces/manager.js";
+import { isWorkspaceIgnoredRelativePath } from "../workspaces/watch-ignore.js";
 import {
   createFoldChangeNotifier,
   type FoldChangeNotifier,
@@ -30,29 +31,17 @@ const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 // the player-one / player-one-admin repos (~5K dirs each), and the host's
 // `fs.inotify.max_user_watches` is shared across all containers running as the
 // same uid. Without filtering, a handful of tenants on one node exhaust the
-// quota and the workspace-watcher emits ENOSPC. `.git/objects/`, `node_modules/`
-// etc. are bulk dirs we never react to anyway, so excluding dot-prefixed paths
-// and `node_modules` typically reduces the watch count by ~95%.
+// quota and the workspace-watcher emits ENOSPC. Bulk scratch and dependency
+// dirs (`.git/`, `.cache/`, `node_modules/`, `__pycache__/`, `venv/`, `tmp/`)
+// are skipped via `isWorkspaceIgnoredRelativePath` in `workspaces/watch-ignore.ts`.
 //
 // The exclusion MUST be evaluated against the path RELATIVE to the watch
 // root, never the absolute path: the standard workspace base lives inside a
-// dot directory (`~/.1p/workspaces`), so an absolute-path dot test
-// matches `/.1p/` and chokidar ignores THE ROOT ITSELF — zero dirs
-// watched, zero events, silently. That was live from the chokidar switch
-// (9431326) until 2026-07-04 on every standard install; only custom-path
-// workspaces outside dot dirs (e.g. a GoogleDrive default on bare metal)
-// ever produced events, which is why nothing obvious broke.
-const WATCH_IGNORED: RegExp[] = [
-  /(^|[/\\])\../,
-  /(^|[/\\])node_modules([/\\]|$)/,
-  // Per-session prompt captures are internal diagnostics, not customer files.
-  // They are rewritten at LLM input/output boundaries, so treating them as a
-  // workspace edit makes every live preview reload while the agent talks.
-  /(^|[/\\])captures[/\\][a-f0-9]{32}\.json$/i,
-  // Python bytecode is build output: nothing reacts to it, and a workspace
-  // that runs Python holds thousands of these files.
-  /(^|[/\\])__pycache__([/\\]|$)/,
-];
+// dot directory (`~/.1p/workspaces`), and tests root workspaces under `/tmp`,
+// so an absolute-path test would ignore THE ROOT ITSELF — zero dirs watched,
+// zero events, silently. That was live from the chokidar switch (9431326)
+// until 2026-07-04 on every standard install; only custom-path workspaces
+// outside dot dirs ever produced events.
 
 // A watch costs the main thread work and memory for every file and folder
 // under its root: chokidar reads each directory, lstats each entry and keeps an
@@ -128,11 +117,11 @@ export function makeWatchIgnoreFilter(
       return false;
     }
     // path-comparison-allow: the chokidar root against its own event path -- one
-    // watcher, one spelling; the remainder is matched against the ignore regexes.
-    if (rel.startsWith("..")) {
+    // watcher, one spelling; the remainder is matched against the shared ignore rules.
+    if (rel === ".." || rel.startsWith("../") || rel.startsWith("..\\")) {
       return false;
     } // outside the root — chokidar won't emit these anyway
-    if (WATCH_IGNORED.some((re) => re.test(rel))) {
+    if (isWorkspaceIgnoredRelativePath(rel)) {
       return true;
     }
     if (!budgetOptions || admitted.has(rel)) {

@@ -111,8 +111,8 @@ describe("workspace-watcher delete storm reproduction (mai shape: 359 ws + 98 ms
       });
     }
 
-    // Populate daedalus/tmp with real files + symlinks to /bin/sh
-    daedalusTmp = path.join(workspacesRoot, "daedalus", "tmp");
+    // Populate a watched subfolder (outside tmp/, which watch-ignore skips) with real files + symlinks to /bin/sh
+    daedalusTmp = path.join(workspacesRoot, "daedalus", "work");
     fs.mkdirSync(daedalusTmp, { recursive: true });
     const symTarget = fs.existsSync("/bin/sh") ? "/bin/sh" : process.execPath;
     for (let f = 0; f < FOLDER_COUNT; f++) {
