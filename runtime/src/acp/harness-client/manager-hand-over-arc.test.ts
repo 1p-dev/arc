@@ -73,7 +73,7 @@ function handOverLogs(): string[] {
 
 async function seedSessionRow(agentId: string, sessionKey: string, entry: SessionEntry): Promise<void> {
   const storePath = resolveStorePath(cfg.session?.store, { agentId });
-  await SessionStore.update(storePath, sessionKey, () => entry);
+  await SessionStore.upsert(storePath, sessionKey, entry);
 }
 
 function createManager(): AcpSessionManager {
@@ -84,10 +84,14 @@ function createManager(): AcpSessionManager {
     requireRuntimeBackend: () => ({ id: "arc", runtime }),
     isInArc: vi.fn(async () => false),
     loadArcWorkerSkill: vi.fn(async () => undefined),
+    harnessAgentRouting: vi.fn(async (sessionKey: string) =>
+      sessionKey.startsWith("agent:agy-pc:") ? { machine: "host.example.com-wsl" } : undefined,
+    ),
     harnessEndpoint: {
       routingAccount: vi.fn(async () => "routes" as const),
       wasRouted: vi.fn(async () => true),
       servedModels: vi.fn(async () => ({ main: "claude-opus-5-5", served: [] })),
+      ownSignInAccount: vi.fn(async () => undefined),
       ensureKey: vi.fn(async ({ sessionKey, harness }: { sessionKey: string; harness: string }) => {
         holdHarnessSessionKey({
           keyId: `k-${sessionKey}`,
