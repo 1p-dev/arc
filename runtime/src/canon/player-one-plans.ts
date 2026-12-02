@@ -87,6 +87,13 @@ export const PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT =
 /** The error code of a removal that waits on that confirm (`providers.delete`, `onboard.auth.remove`). */
 export const PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE = "player_one_plan_remove_confirm";
 
+/**
+ * The one line the operator sees when connecting their own AI removed the plan accounts (Frank, 1 Dec 17:13: "Own
+ * provider connected: Player One AI is removed"). No confirm and no refusal: the removal is automatic, and the card's
+ * "Use this plan" brings a plan back.
+ */
+export const PLAYER_ONE_PLANS_REMOVED_TEXT = "Player One AI removed: you're using your own AI now.";
+
 /** A plan id the platform may send: letters, digits, `-` and `_`, up to 64 characters. */
 const PLAN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 

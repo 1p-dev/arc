@@ -19,7 +19,16 @@
  */
 
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
+import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
 import type { RunResult } from "./payload.js";
+
+export type RunNoticeProvenanceFields = {
+  originRecorded?: boolean;
+  origin?: MessageOrigin;
+  scheduledJobs?: readonly string[];
+  scheduledJobMakers?: ScheduledJobMakers;
+};
 
 export const RUN_RESULT_SYSTEM_ENTRY_TYPE = "run-result" as const;
 
@@ -43,11 +52,13 @@ function facts(result: RunResult): string {
 }
 
 /** Pure. The delivery for one run's result, from the endpoint that took it. */
-export function runResultDelivery(params: {
-  endpointId: string;
-  sessionKey: string;
-  result: RunResult;
-}): DeliverSessionInputParams {
+export function runResultDelivery(
+  params: {
+    endpointId: string;
+    sessionKey: string;
+    result: RunResult;
+  } & RunNoticeProvenanceFields,
+): DeliverSessionInputParams {
   const { result } = params;
   const what = result.check ?? "A run";
   const text =
@@ -61,10 +72,14 @@ export function runResultDelivery(params: {
     input: {
       kind: "system",
       type: RUN_RESULT_SYSTEM_ENTRY_TYPE,
+      ...(params.origin ? { origin: params.origin } : {}),
+      ...(params.scheduledJobs?.length ? { scheduledJobs: [...params.scheduledJobs] } : {}),
+      ...(params.scheduledJobMakers ? { scheduledJobMakers: params.scheduledJobMakers } : {}),
       text,
       data: {
         source: "run-notice",
         endpointId: params.endpointId,
+        ...(params.originRecorded ? { originRecorded: true } : {}),
         ...result,
         uiMessage: `Run ${result.status}: ${what}${result.runner ? ` on ${result.runner}` : ""}`,
       },
@@ -78,13 +93,15 @@ export function runResultDelivery(params: {
  * carries the endpoint id and the expiry only: never the URL or its name,
  * which is the credential.
  */
-export function runNoticeExpiredDelivery(params: {
-  endpointId: string;
-  sessionKey: string;
-  expiresAt: number;
-  /** A post did reach the URL but was refused (a body outside its shape), so nothing was delivered. */
-  refusedPost?: boolean;
-}): DeliverSessionInputParams {
+export function runNoticeExpiredDelivery(
+  params: {
+    endpointId: string;
+    sessionKey: string;
+    expiresAt: number;
+    /** A post did reach the URL but was refused (a body outside its shape), so nothing was delivered. */
+    refusedPost?: boolean;
+  } & RunNoticeProvenanceFields,
+): DeliverSessionInputParams {
   const at = new Date(params.expiresAt).toISOString();
   const text =
     `The run you got a one-use notice URL for never reported back before that URL expired (at ${at}).` +
@@ -98,10 +115,14 @@ export function runNoticeExpiredDelivery(params: {
     input: {
       kind: "system",
       type: RUN_RESULT_SYSTEM_ENTRY_TYPE,
+      ...(params.origin ? { origin: params.origin } : {}),
+      ...(params.scheduledJobs?.length ? { scheduledJobs: [...params.scheduledJobs] } : {}),
+      ...(params.scheduledJobMakers ? { scheduledJobMakers: params.scheduledJobMakers } : {}),
       text,
       data: {
         source: "run-notice",
         endpointId: params.endpointId,
+        ...(params.originRecorded ? { originRecorded: true } : {}),
         status: "expired",
         expiresAt: params.expiresAt,
         uiMessage: "Run notice expired: the run never reported back",
