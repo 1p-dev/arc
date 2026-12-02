@@ -136,7 +136,7 @@ function instanceSpace(id: string, slug: string, systemRoot: string): MemorySpac
     title: slug,
     provider: "fold-community",
     spaceId: id,
-    indexSource: `fold:${slug}`,
+    indexMade: `proj-${slug}`,
     system: {
       id,
       slug,
@@ -147,7 +147,7 @@ function instanceSpace(id: string, slug: string, systemRoot: string): MemorySpac
       audience: "internal",
       owner_agent_id: null,
     } as unknown as Extract<MemorySpace, { kind: "instance" }>["system"],
-  } as MemorySpace;
+  };
 }
 
 describe("sandboxed agent cannot read an unsearchable local Memory Space (T-1202)", () => {
