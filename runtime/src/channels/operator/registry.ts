@@ -2618,6 +2618,11 @@ export function buildListOperatorRequestsQuery(
   };
 }
 
+/** Map raw SQLite `operator_requests` rows into canonical `OperatorRequest` records. */
+export function mapOperatorRequestRows(rows: readonly unknown[]): OperatorRequest[] {
+  return (rows as Row[]).map(rowToRequest);
+}
+
 export function listOperatorRequests(params: ListOperatorRequestsParams = {}): OperatorRequest[] {
   const db = getDb();
   const built = buildListOperatorRequestsQuery(params);
