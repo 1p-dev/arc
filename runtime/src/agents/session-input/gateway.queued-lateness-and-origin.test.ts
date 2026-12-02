@@ -104,7 +104,7 @@ const fixture = vi.hoisted(() => {
 });
 
 vi.mock("../../gateway/session-utils.js", () => ({
-  loadSessionEntry: fixture.loadSessionEntry,
+  loadSessionEntry: (sessionKey: string) => fixture.loadSessionEntry(sessionKey),
 }));
 
 vi.mock("../../config/sessions/store.js", async (importOriginal) => ({
@@ -123,7 +123,11 @@ vi.mock("../../jobs/store/job-origin.js", () => ({
 }));
 
 vi.mock("../steering.js", () => ({
-  steerIntoActiveRun: fixture.steerIntoActiveRun,
+  steerIntoActiveRun: (
+    sessionId: string,
+    text: string,
+    opts?: { onDrained?: () => void; displayText?: string } & Record<string, unknown>,
+  ) => fixture.steerIntoActiveRun(sessionId, text, opts),
   steerSystemEntryIntoActiveRun: () => false,
   withdrawMidTurnSteer: () => "unknown",
 }));
@@ -294,7 +298,7 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
     await gw.service.waitForIdle();
 
     expect(dispatched).toHaveLength(1);
-    const run = dispatched[0]!;
+    const run = dispatched[0];
     expect(run.message).toBe(
       "[Delayed queued message: sent 2026-12-02T10:34:11.520Z (2 h 30 min ago); " +
         "crossed gateway restart. Verify it is still current before acting.]\n\n" +
@@ -330,11 +334,14 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
       }),
     ).toBeUndefined();
     expect(
-      resolveOperatorDeviceRefusal({
-        sessionKey: ROLLER,
-        origin: replayedTurn,
-        turnAct: true,
-      }),
+      resolveOperatorDeviceRefusal(
+        {
+          sessionKey: ROLLER,
+          origin: replayedTurn,
+          turnAct: true,
+        },
+        "computer",
+      ),
     ).toBeUndefined();
 
     // One hop further: roller reports to Arc lead -> Arc lead can still message its coder.
@@ -468,7 +475,7 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
     await gw2.service.waitForIdle();
 
     expect(dispatched2).toHaveLength(1);
-    const replayed = dispatched2[0]!;
+    const replayed = dispatched2[0];
     expect(replayed.message).toContain(
       "[Delayed queued message: sent 2026-12-02T10:34:11.520Z (2 h 30 min ago); " +
         "crossed gateway restart; superseded by 2026-12-02T10:55:52.000Z message.",
@@ -518,7 +525,7 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
     await gw.service.waitForIdle();
 
     expect(dispatched).toHaveLength(1);
-    const run = dispatched[0]!;
+    const run = dispatched[0];
     // Banner still fires so the receiver sees it is stale.
     expect(run.message).toContain("sent 2026-12-02T10:34:11.520Z (2 h 30 min ago); crossed gateway restart");
     // Origin MUST remain absent (never laundered to OPS_LEAD's sessionOrigin "operator").
@@ -538,11 +545,14 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
       }),
     ).toBeDefined();
     expect(
-      resolveOperatorDeviceRefusal({
-        sessionKey: ROLLER,
-        origin: replayedTurn,
-        turnAct: true,
-      }),
+      resolveOperatorDeviceRefusal(
+        {
+          sessionKey: ROLLER,
+          origin: replayedTurn,
+          turnAct: true,
+        },
+        "computer",
+      ),
     ).toBeDefined();
 
     // One hop further stays outside too.
