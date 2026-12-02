@@ -1415,13 +1415,16 @@ export function createGatewayHttpServer(opts: {
 
 /**
  * Narrow HTTP listener used while deployments move the former sidecar ports
- * to the Node process. It intentionally exposes only Player One auth/health routes
- * plus plugin-owned /internal compatibility routes, never the Control UI or
- * WebSocket endpoint.
+ * to the Node process. It intentionally exposes only Player One auth/health routes,
+ * the unauthenticated `GET`/`HEAD /api/push/gateway-key` public-key route on the
+ * public compatibility listener (`allowPushGatewayKey: true`), and plugin-owned
+ * /internal compatibility routes on the internal listener — never the Control UI
+ * or WebSocket endpoint.
  */
 export function createPlayerOneCompatibilityHttpServer(opts: {
   handlePlayerOneRequest: PlayerOneHttpRequestHandler;
   handlePluginRequest?: PluginHttpRequestHandler;
+  allowPushGatewayKey?: boolean;
   strictTransportSecurityHeader?: string;
 }): HttpServer {
   const httpServer = createHttpServer((req, res) => {
@@ -1438,6 +1441,9 @@ export function createPlayerOneCompatibilityHttpServer(opts: {
         return;
       }
       if (await opts.handlePlayerOneRequest(req, res)) {
+        return;
+      }
+      if (opts.allowPushGatewayKey && handlePushGatewayKeyHttpRequest(req, res)) {
         return;
       }
       const requestPath = new URL(req.url ?? "/", "http://localhost").pathname;
