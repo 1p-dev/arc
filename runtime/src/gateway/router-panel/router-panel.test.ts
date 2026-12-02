@@ -411,7 +411,6 @@ describe("routers.panel.* RPCs & scopes", () => {
       meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } },
     };
     let accountsView: RouterAccountsView | undefined = unnamedAccountsView;
-    let profiles: Record<string, unknown> = {};
     let vaultLocked = false;
 
     const handlers = createRouterPanelRpcHandlers({
@@ -422,7 +421,6 @@ describe("routers.panel.* RPCs & scopes", () => {
         return record;
       },
       readAccounts: () => accountsView,
-      storedProfiles: () => profiles,
       validateVaultItem: async (itemId) =>
         vaultLocked
           ? { ok: false, code: "locked", message: "Vault locked" }
@@ -466,19 +464,35 @@ describe("routers.panel.* RPCs & scopes", () => {
     record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 7 } } };
     expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
 
-    // Carried consent via stored derived cliproxy:a1 profile -> falsy.
-    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } } };
-    profiles = {
-      "cliproxy:default": { type: "api_key", provider: "cliproxy" },
-      "cliproxy:a1": {
-        type: "api_key",
-        provider: "cliproxy",
-        metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1" },
-      },
+    // Customer's own `a1` prefix with no Arc-advanced counter (nextAccountNumber unset or 1) -> still true!
+    const customerA1AndUnnamedView: RouterAccountsView = {
+      observedAt: 1,
+      upstreams: [
+        {
+          service: "claude",
+          label: "Claude",
+          accounts: [
+            {
+              ref: "acc-1",
+              nameState: "named",
+              prefix: "a1",
+              label: "claude-1",
+              status: "active",
+              profileId: "cliproxy:a1",
+            },
+            { ref: "acc-2", nameState: "unnamed", label: "claude-2", status: "active" },
+          ],
+        },
+      ],
     };
-    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+    accountsView = customerA1AndUnnamedView;
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } } };
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 1 } } };
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+    accountsView = unnamedAccountsView;
 
-    // After clearManagementKey + unconfirmed setManagementKey (even with counter > 1 and derived profiles) -> true!
+    // After clearManagementKey + unconfirmed setManagementKey (even with counter > 1) -> true!
     record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 7 } } };
     await handlers["routers.panel.clearManagementKey"]({
       params: { instanceId: "cliproxy" },
@@ -1050,7 +1064,7 @@ describe("router-panel P1 provider RPC protections, revocation & authoritative o
     expect(moveEndpoint.ok).toBe(true);
     expect(getProvider("cliproxy")?.meta).toEqual({
       customNote: "moved-note",
-      routerPanel: { nextAccountNumber: 4 },
+      routerPanel: { nextAccountNumber: 4, namingConsentRevoked: true },
     });
     expect(resolveEnabledRouterTarget("cliproxy", getProvider)).toBeNull();
     expect(resolveRouterSession(cookie2, binding, true, 6_000)).toBeNull();

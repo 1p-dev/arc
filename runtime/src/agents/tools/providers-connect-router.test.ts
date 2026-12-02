@@ -157,7 +157,9 @@ describe("providers connect_router", () => {
     expect(String(answer.message)).toContain("router.example.test");
     expect(String(answer.message)).toContain(ENDPOINT);
     // The same confirm names the router's accounts, and says other apps on the router will see the names (D-1201).
-    expect(String(answer.message)).toContain("name each account behind the router that has no name yet: a1, a2");
+    expect(String(answer.message)).toContain(
+      "name each account behind the router that has no name yet: a1, a2, and so on, and any account added to the router later, until you unlink the key or the router moves",
+    );
     expect(String(answer.message)).toContain("Other apps that use this router will see these names too");
     expect(log).toEqual([]);
     expect(checks).toEqual([

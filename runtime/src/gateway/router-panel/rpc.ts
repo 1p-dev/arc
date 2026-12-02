@@ -9,10 +9,8 @@
  *   router window is the confirm.
  */
 
-import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import type { RouterNamingResult } from "../../agents/providers/router-account-naming.js";
-import { hasStoredArcNamedDerivedProfile } from "../../agents/providers/router-management-view.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
@@ -109,17 +107,8 @@ export interface RouterPanelRpcDeps {
   upsertProvider?: typeof upsertProvider;
   validateVaultItem?: (itemId: string, check?: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
   readAccounts?: (provider: string) => RouterAccountsView | undefined;
-  storedProfiles?: () => Record<string, unknown> | undefined;
   nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
   now?: () => number;
-}
-
-function defaultStoredProfiles(): Record<string, unknown> | undefined {
-  try {
-    return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).profiles as Record<string, unknown>;
-  } catch {
-    return undefined;
-  }
 }
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
@@ -137,12 +126,7 @@ function readInstanceIdParam(params: unknown): string | null {
 
 async function computeRouterPanelStatus(
   instanceId: string,
-  deps: Required<
-    Pick<
-      RouterPanelRpcDeps,
-      "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts" | "storedProfiles"
-    >
-  >,
+  deps: Required<Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts">>,
 ): Promise<RouterPanelStatusResponse> {
   const routerOrigin = deps.resolveRouterOrigin();
   const base: RouterPanelStatusResponse = {
@@ -227,13 +211,7 @@ async function computeRouterPanelStatus(
   const hasUnnamedAccounts = Boolean(
     accounts?.upstreams.some((upstream) => upstream.accounts.some((account) => account.nameState === "unnamed")),
   );
-  if (
-    status.managementKeyLinked &&
-    hasUnnamedAccounts &&
-    !hasRouterAutoNamingConsent(record, {
-      hasArcNamedDerivedProfiles: hasStoredArcNamedDerivedProfile(instanceId, deps.storedProfiles()),
-    })
-  ) {
+  if (status.managementKeyLinked && hasUnnamedAccounts && !hasRouterAutoNamingConsent(record)) {
     status.needsAutoNamingConsent = true;
   }
   if (!routerOrigin) {
@@ -261,7 +239,6 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
     getProvider: deps.getProvider ?? getProvider,
     upsertProvider: deps.upsertProvider ?? upsertProvider,
     readAccounts: deps.readAccounts ?? ((provider: string) => readRouterAccounts(provider)),
-    storedProfiles: deps.storedProfiles ?? defaultStoredProfiles,
     validateVaultItem:
       deps.validateVaultItem ??
       ((itemId: string, check?: RouterManagementKeyCheck) => validateRouterManagementKeyVaultItem(itemId, {}, check)),

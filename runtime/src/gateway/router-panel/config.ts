@@ -46,8 +46,8 @@ export interface RouterPanelMeta {
   /** Server-owned consent for automatic account naming on read (T-cd04bbac9d57). */
   namingConsent?: RouterPanelNamingConsent;
   /**
-   * Set when a management key is cleared or replaced without a naming confirm, so an older monotonic
-   * `nextAccountNumber` or leftover derived profiles can never silently carry consent onto another router or key.
+   * Set when a management key is cleared or replaced without a naming confirm, or when the router moves to another
+   * root, so an older monotonic `nextAccountNumber` can never silently carry consent onto another router or key.
    */
   namingConsentRevoked?: boolean;
 }
@@ -243,14 +243,12 @@ export type RouterAutoNamingConsentState = "saved" | "carried" | "none";
 /**
  * Resolves whether an enabled CLIProxyAPI router has automatic account naming consent (T-cd04bbac9d57, option a):
  * - `"saved"`: explicit server-owned `namingConsent` bound to both the current router root and linked management key;
- * - `"carried"`: pre-existing router with no explicit `namingConsent` and no revocation that already has Arc-assigned
- *   `aN` names (`nextAccountNumber > 1` or stored derived `<provider>:aN` profiles) on the same root and linked key;
- * - `"none"`: otherwise (fails closed on moved root, replaced/cleared key, disabled router, or never-named router).
+ * - `"carried"`: pre-existing router with no explicit `namingConsent` and no revocation whose Arc-owned
+ *   `nextAccountNumber > 1` (moved only by Arc's confirmed naming) on the same root and linked key;
+ * - `"none"`: otherwise (fails closed on moved root, replaced/cleared key, disabled router, or never-named router,
+ *   including a router where the customer named an account `a1` themselves).
  */
-export function resolveRouterAutoNamingConsent(
-  record: ProviderRecord | undefined,
-  options?: { hasArcNamedDerivedProfiles?: boolean },
-): RouterAutoNamingConsentState {
+export function resolveRouterAutoNamingConsent(record: ProviderRecord | undefined): RouterAutoNamingConsentState {
   if (!record || !record.enabled || !isCliProxyProviderRecord(record)) {
     return "none";
   }
@@ -268,19 +266,15 @@ export function resolveRouterAutoNamingConsent(
   if (meta.namingConsentRevoked) {
     return "none";
   }
-  const alreadyNamedByArc = (meta.nextAccountNumber ?? 0) > 1 || options?.hasArcNamedDerivedProfiles === true;
-  return alreadyNamedByArc ? "carried" : "none";
+  return (meta.nextAccountNumber ?? 0) > 1 ? "carried" : "none";
 }
 
 /**
  * True only when `record` is an enabled CLIProxyAPI router with saved or carried automatic account naming consent
  * bound to its current router root and linked management key (T-cd04bbac9d57).
  */
-export function hasRouterAutoNamingConsent(
-  record: ProviderRecord | undefined,
-  options?: { hasArcNamedDerivedProfiles?: boolean },
-): boolean {
-  return resolveRouterAutoNamingConsent(record, options) !== "none";
+export function hasRouterAutoNamingConsent(record: ProviderRecord | undefined): boolean {
+  return resolveRouterAutoNamingConsent(record) !== "none";
 }
 
 /** True when a caller-supplied provider `meta` object attempts to set or clear server-owned `routerPanel`. */
@@ -293,9 +287,9 @@ export function hasProtectedRouterPanelMetaKey(meta: unknown): boolean {
 
 /**
  * Preserves server-owned `meta.routerPanel` from `existingMeta` across routine general provider edits.
- * When `rootOrTypeChanged` is true (G29), unlinks `managementKeyVaultItemId` and clears `pinnedSha256`
- * so the old router's management key is never sent to a different router root, while keeping `nextAccountNumber`
- * (Arc's monotonic counter on this row).
+ * When `rootOrTypeChanged` is true (G29), unlinks `managementKeyVaultItemId`, clears `pinnedSha256`, and marks
+ * `namingConsentRevoked: true` so neither the old router's management key nor carried naming consent can apply to a
+ * different router root, while keeping `nextAccountNumber` (Arc's monotonic counter on this row).
  */
 export function mergePreservingRouterPanelMeta(
   incomingMeta: Record<string, unknown> | undefined,
@@ -307,10 +301,10 @@ export function mergePreservingRouterPanelMeta(
     return incomingMeta;
   }
   if (opts?.rootOrTypeChanged) {
-    const kept: RouterPanelMeta | undefined =
-      existingPanel.nextAccountNumber !== undefined
-        ? { nextAccountNumber: existingPanel.nextAccountNumber }
-        : undefined;
+    const kept: RouterPanelMeta = {
+      ...(existingPanel.nextAccountNumber !== undefined ? { nextAccountNumber: existingPanel.nextAccountNumber } : {}),
+      namingConsentRevoked: true,
+    };
     return withRouterPanelMeta(incomingMeta, kept);
   }
   return withRouterPanelMeta(incomingMeta, existingPanel);
