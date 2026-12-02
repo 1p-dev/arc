@@ -95,12 +95,12 @@ const TeammateToolSchema = Type.Object({
   ),
   preCompactionPins: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
-      description: "start only: ids of pinnedFiles, pinnedText or skills confirmed before compacting.",
+      description: "start only: pins confirmed before compacting.",
     }),
   ),
   postCompactionPins: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
-      description: "start only: ids of pinnedFiles, pinnedText or skills confirmed after compacting.",
+      description: "start only: pins confirmed after compacting.",
     }),
   ),
   headline: Type.Optional(

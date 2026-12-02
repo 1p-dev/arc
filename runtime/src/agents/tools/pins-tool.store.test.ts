@@ -645,6 +645,7 @@ describe("who may pin", () => {
       "value",
       "triggers",
       "id",
+      "confirmedPins",
     ]);
   });
 
