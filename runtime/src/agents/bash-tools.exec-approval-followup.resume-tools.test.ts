@@ -135,16 +135,21 @@ describe("an exec approval's followup resumes the chat with its tools (N2)", () 
     ).toBe(true);
   });
 
-  // The last link in the chain, which no unit can drive: `disableTools` is what
-  // empties the attempt's tool set, and the empty set is what the allow filter
-  // then reports as undispatchable. Whitespace-tolerant so a formatter pass
-  // cannot turn this into a false red.
-  it("wires disableTools to an empty attempt tool set", () => {
+  // The last link in the chain, which no unit can drive: `disableTools` (and
+  // the bare `passthrough` relay) is what empties the attempt's coding tool
+  // set, and the empty set is what the allow filter then reports as
+  // undispatchable. Whitespace-tolerant so a formatter pass cannot turn this
+  // into a false red.
+  it("wires disableTools and passthrough to an empty attempt tool set", () => {
     const attempt = fs.readFileSync(
       path.join(path.dirname(fileURLToPath(import.meta.url)), "pi-embedded-runner/run/attempt.ts"),
       "utf-8",
     );
-    expect(attempt).toMatch(/const\s+toolsRaw\s*=\s*params\.disableTools\s*\?\s*\[\]/u);
+    expect(attempt).toMatch(/const\s+isPassthroughAgent\s*=\s*sessionAgentId\s*===\s*FALLBACK_AGENT_ID\s*;/u);
+    expect(attempt).toMatch(
+      /const\s+skipCodingTools\s*=\s*(?:params\.disableTools\s*\|\|\s*isPassthroughAgent|isPassthroughAgent\s*\|\|\s*params\.disableTools)\s*;/u,
+    );
+    expect(attempt).toMatch(/const\s+toolsRaw\s*=\s*skipCodingTools\s*\?\s*\[\]/u);
     expect(attempt).toMatch(/const\s+toolsEnabled\s*=\s*!params\.disableTools\s*&&/u);
   });
 });

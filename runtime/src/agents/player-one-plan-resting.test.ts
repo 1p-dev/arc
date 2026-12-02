@@ -19,22 +19,42 @@ function row(meta: Record<string, unknown> | undefined): ProviderRecord {
 }
 
 describe("a plan resting on its used-up window", () => {
-  it("gives the used-up refusal when every account is a plan resting with plan-limit", () => {
+  it("gives the used-up refusal for plan-limit and meter-synced allowance cooldown reasons", () => {
+    for (const reason of ["plan-limit", "trial allowance-limit", "weekly-limit", "meter"]) {
+      const error = playerOnePlanUsedUpWhileResting({
+        store: store({ [PLAN]: { usageCooldownUntil: UNTIL, usageCooldownReason: reason } }),
+        profileIds: [PLAN],
+        model: "claude-haiku-5-5",
+        now: NOW,
+        buyUrl: () => "https://1p.dev/buy",
+      });
+      expect(isPlayerOnePlanUsedUpError(error), `reason=${reason}`).toBe(true);
+      expect(error, `reason=${reason}`).toMatchObject({
+        profileId: PLAN,
+        retryAfterMs: 3_600_000,
+        buyUrl: "https://1p.dev/buy",
+      });
+    }
+  });
+
+  it("caps retryAfterMs if a stale far-future cooldown timestamp is on disk", () => {
+    const year2312 = Date.parse("2312-02-14T06:01:37Z");
     const error = playerOnePlanUsedUpWhileResting({
-      store: store({ [PLAN]: { usageCooldownUntil: UNTIL, usageCooldownReason: "plan-limit" } }),
+      store: store({ [PLAN]: { usageCooldownUntil: year2312, usageCooldownReason: "trial allowance-limit" } }),
       profileIds: [PLAN],
       model: "claude-haiku-5-5",
       now: NOW,
       buyUrl: () => "https://1p.dev/buy",
     });
     expect(isPlayerOnePlanUsedUpError(error)).toBe(true);
-    expect(error).toMatchObject({ profileId: PLAN, retryAfterMs: 3_600_000, buyUrl: "https://1p.dev/buy" });
+    expect(error?.retryAfterMs).toBeLessThanOrEqual(31 * 24 * 60 * 60 * 1000);
   });
 
-  it("gives nothing for another reason, a rest that is over, another account beside it, or no account", () => {
+  it("gives nothing for a transient burst, a rest that is over, another account beside it, or no account", () => {
     const resting = { usageCooldownUntil: UNTIL, usageCooldownReason: "plan-limit" };
     for (const [stats, ids] of [
-      [{ [PLAN]: { usageCooldownUntil: UNTIL, usageCooldownReason: "weekly-limit" } }, [PLAN]],
+      [{ [PLAN]: { usageCooldownUntil: UNTIL, usageCooldownReason: "rate-limit-burst" } }, [PLAN]],
+      [{ [PLAN]: { usageCooldownUntil: UNTIL } }, [PLAN]],
       [{ [PLAN]: { usageCooldownUntil: NOW - 1, usageCooldownReason: "plan-limit" } }, [PLAN]],
       [{ [PLAN]: resting, "anthropic:work": resting }, [PLAN, "anthropic:work"]],
       [{ "player-one-provider:default": resting }, ["player-one-provider:default"]],

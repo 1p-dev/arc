@@ -9,7 +9,31 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resetRunTurnOriginsForTest } from "../turn-origin.js";
 
-const hosted = vi.hoisted(() => ({ chats: new Set<string>(), acpRows: new Set<string>() }));
+const hosted = vi.hoisted(() => ({
+  chats: new Set<string>(),
+  acpRows: new Set<string>(),
+  acpLogs: [] as string[],
+}));
+
+vi.mock("../../logging/subsystem.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../logging/subsystem.js")>();
+  return {
+    ...actual,
+    createSubsystemLogger: (subsystem: string) => {
+      const logger = actual.createSubsystemLogger(subsystem);
+      if (subsystem !== "acp") {
+        return logger;
+      }
+      return {
+        ...logger,
+        info: (message: string, ...rest: unknown[]) => {
+          hosted.acpLogs.push(message);
+          return (logger.info as (msg: string, ...args: unknown[]) => unknown)(message, ...rest);
+        },
+      };
+    },
+  };
+});
 
 // The rows the ACP session manager reads (`acp/control-plane/manager.core.ts`, `resolveSession`): a row with ACP meta is
 // a harness to it, whatever its key looks like.
@@ -45,6 +69,7 @@ const operator = { origin: "operator" as const, passedOn: false };
 afterEach(() => {
   hosted.chats.clear();
   hosted.acpRows.clear();
+  hosted.acpLogs.length = 0;
   resetRunTurnOriginsForTest();
 });
 
@@ -235,5 +260,120 @@ describe("a message to a harness agent whose account's agent-use switch is off",
 
   it("goes ahead while on", async () => {
     expect(await send(true)).toBeUndefined();
+  });
+});
+
+// T-4d8f2b6e1a93 (roll 42): every refused send in harnessTargetRefusal writes one structured log line naming the
+// sender session, target harness, origin, passedOn/unverified flags, and refusal reason so operators can count and
+// trace refusals directly in the app log.
+describe("structured refusal logging on harnessTargetRefusal", () => {
+  const sendRefusalLogs = () => hosted.acpLogs.filter((line) => line.startsWith("evt=harness-send-refused "));
+
+  it("logs session, target, origin, passedOn and reason for passed-on, unverified, sandboxed, target-outside, scheduled and agent-use refusals", async () => {
+    // 1. Passed-on stampless turn (exact roll-42 Arc lead -> coder refusal shape).
+    const arcLead = "agent:arc-manager:subagent:a2a-c43eb3df-9336-42fe-a2a1-3f20d7cf560e";
+    expect(
+      await harnessTargetRefusal({
+        cfg,
+        targetSessionKey: HARNESS,
+        sender: { sessionKey: arcLead, sandboxed: false, origin: { passedOn: true } },
+      }),
+    ).toContain("passed on from a turn that may not use them");
+    expect(sendRefusalLogs().at(-1)).toBe(
+      `evt=harness-send-refused reason=passed-on origin=none passedOn=true session=${arcLead} target=${HARNESS}`,
+    );
+
+    // 2. Unverified turn (scan cap exceeded) includes unverified=.
+    expect(
+      await harnessTargetRefusal({
+        cfg,
+        targetSessionKey: HARNESS,
+        sender: {
+          sessionKey: arcLead,
+          sandboxed: false,
+          origin: { passedOn: true, unverifiedReason: "turn-start-scan-cap" },
+        },
+      }),
+    ).toContain("8 MiB transcript scan cap");
+    expect(sendRefusalLogs().at(-1)).toBe(
+      `evt=harness-send-refused reason=passed-on origin=none passedOn=true unverified=turn-start-scan-cap session=${arcLead} target=${HARNESS}`,
+    );
+
+    // 3. Sandboxed sender.
+    expect(
+      await harnessTargetRefusal({
+        cfg,
+        targetSessionKey: HARNESS,
+        sender: { sessionKey: SENDER, sandboxed: true, origin: operator },
+      }),
+    ).toContain("A sandboxed session cannot message a coding harness");
+    expect(sendRefusalLogs().at(-1)).toBe(
+      `evt=harness-send-refused reason=sandboxed origin=operator passedOn=false session=${SENDER} target=${HARNESS}`,
+    );
+
+    // 4. Target session outside (e.g. unreadable target row).
+    expect(
+      await harnessTargetRefusal(
+        { cfg, targetSessionKey: HARNESS, sender: { sessionKey: SENDER, sandboxed: false, origin: operator } },
+        { readTarget: () => ({ unreadable: true }) },
+      ),
+    ).toContain("Nothing was sent.");
+    expect(sendRefusalLogs().at(-1)).toBe(
+      `evt=harness-send-refused reason=target-outside origin=operator passedOn=false session=${SENDER} target=${HARNESS}`,
+    );
+
+    // 5. Scheduled-job refusal.
+    expect(
+      await harnessTargetRefusal(
+        {
+          cfg,
+          targetSessionKey: HARNESS,
+          sender: { sessionKey: SENDER, sandboxed: false, origin: { ...operator, scheduledJobs: ["timer-gone"] } },
+        },
+        {
+          readTarget: () => ({}),
+          scheduled: {
+            readJob: vi.fn(async () => undefined),
+            makerIsOwnAgent: vi.fn(() => true),
+            isSessionSandboxed: vi.fn(async () => false),
+          },
+        },
+      ),
+    ).toContain("could not be found to say who made it");
+    expect(sendRefusalLogs().at(-1)).toBe(
+      `evt=harness-send-refused reason=scheduled origin=operator passedOn=false session=${SENDER} target=${HARNESS}`,
+    );
+
+    // 6. Agent-use switch off.
+    expect(
+      await harnessTargetRefusal(
+        { cfg, targetSessionKey: HARNESS, sender: { sessionKey: SENDER, sandboxed: false, origin: operator } },
+        {
+          readTarget: () => ({}),
+          agentUse: {
+            readFacts: vi.fn(async () => ({
+              kind: "fixed" as const,
+              accountWords: "Google Antigravity account",
+              computer: "Studio",
+              allowed: false,
+            })),
+          },
+        },
+      ),
+    ).toContain("switch is off");
+    expect(sendRefusalLogs().at(-1)).toBe(
+      `evt=harness-send-refused reason=agent-use origin=operator passedOn=false session=${SENDER} target=${HARNESS}`,
+    );
+  });
+
+  it("writes no refusal log line when the send is allowed", async () => {
+    expect(
+      await harnessTargetRefusal({
+        cfg,
+        targetSessionKey: HARNESS,
+        sender: { sessionKey: SENDER, sandboxed: false, origin: operator },
+      }),
+    ).toBeUndefined();
+    expect(sendRefusalLogs()).toEqual([]);
   });
 });
