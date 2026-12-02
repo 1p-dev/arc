@@ -19,6 +19,7 @@ import type { AuthProfileStore } from "../auth-profiles.js";
 import {
   installPlayerOnePlanModels,
   isRevision,
+  keepPlayerOnePlanMarker,
   playerOnePlanModelInUseOf,
   readPlayerOnePlanMarker,
   recordRemovedPlayerOnePlan,
@@ -472,6 +473,68 @@ describe("Player One AI plan check", () => {
         },
       });
       expect(read?.models).toEqual({ trial: { ref: "ok-1", tools: ["web_search"] } });
+    });
+
+    // Trust review of #782, P2-3: the stored marker, the held accounts and the offered model drift apart.
+    it("at gateway start offers no model when the marker's plan holds no account", async () => {
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      delete authStore.profiles["player-one-provider:plan-trial"];
+      const apply = vi.fn(() => true);
+      installPlayerOnePlanModels(vi.fn(), { ...deps, applyPlanModel: apply });
+      expect(apply).toHaveBeenCalledWith(undefined);
+    });
+
+    it("offers no model after a removal that finds no marker and no plan account", () => {
+      keepPlayerOnePlanMarker(undefined, ["player-one-provider:default"], deps);
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it("drops the model of a plan removed in the check's last steps, so the marker never offers it", async () => {
+      answer = async () => ({
+        status: "ok",
+        plans: [trial(), trial({ id: "pro", name: "Pro", key: PRO_KEY, model: { ref: "anthropic/claude-opus-5-5" } })],
+      });
+      let blocked = false;
+      let proceed: () => void = () => {};
+      let entered: () => void = () => {};
+      const upsertEntered = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const writeProfile = deps.upsertAuthProfileWithLock!;
+      deps.upsertAuthProfileWithLock = vi.fn(async (params) => {
+        if (!blocked) {
+          blocked = true;
+          entered();
+          await new Promise<void>((resolve) => {
+            proceed = resolve;
+          });
+        }
+        return await writeProfile(params);
+      });
+      // The check removes the trial account the first removal raced; while it does, the operator removes Pro.
+      const removeProfiles = deps.removeAuthProfilesWithLock!;
+      let proRemoved = false;
+      deps.removeAuthProfilesWithLock = vi.fn(async (profileIds: readonly string[]) => {
+        const done = await removeProfiles(profileIds);
+        if (!proRemoved) {
+          proRemoved = true;
+          delete authStore.profiles["player-one-provider:plan-pro"];
+          recordRemovedPlayerOnePlan("player-one-provider:plan-pro", deps);
+        }
+        return done;
+      });
+      const check = runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      await upsertEntered;
+      delete authStore.profiles["player-one-provider:plan-trial"];
+      recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+      proceed();
+      await check;
+      expect(proRemoved).toBe(true);
+      expect(marker()?.removedPlanIds).toEqual(["pro", "trial"]);
+      expect(marker()?.models).toBeUndefined();
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
+      // The removals' own clean-up runs on the plan lane after the check: let it finish before the Vault closes.
+      await vi.waitFor(async () => expect(await planItems()).toHaveLength(0));
     });
 
     it("at gateway start offers the stored model before any listener is set", async () => {

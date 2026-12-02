@@ -772,6 +772,8 @@ async function checkOnce(
   // Read again right before the write, in the same step: a removal recorded during the awaits above is kept.
   for (const planId of removedSince(removedAtStart, d)) {
     removedPlanIds.add(planId);
+    // Its model goes with it, so the marker never offers a removed plan's model (trust review of #782, P2-3).
+    delete models[planId];
   }
   writeMarker(
     {
@@ -863,6 +865,8 @@ export function keepPlayerOnePlanMarker(
 ): void {
   const planIds = removedProfileIds.flatMap((profileId) => playerOnePlanIdOfProfile(profileId) ?? []);
   if (!previous && planIds.length === 0) {
+    // No marker and no plan account: no plan holds a model, so none is offered (trust review of #782, P2-3).
+    deps(overrides).applyPlanModel(undefined);
     return;
   }
   const d = deps(overrides);
@@ -907,7 +911,20 @@ export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partia
 export function installPlayerOnePlanModels(listener: () => void, overrides?: Partial<PlayerOnePlanDeps>): void {
   const d = deps(overrides);
   try {
-    d.applyPlanModel(playerOnePlanModelInUseOf(readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))));
+    const marker = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+    // Only a plan whose account is still held (trust review of #782, P2-3): a marker whose accounts went another way
+    // (a store restored without them, a hand edit) masks nothing.
+    const held = new Set(
+      heldPlayerOnePlanProfileIds(d.loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles).flatMap(
+        (profileId) => playerOnePlanIdOfProfile(profileId) ?? [],
+      ),
+    );
+    const models = Object.fromEntries(Object.entries(marker?.models ?? {}).filter(([planId]) => held.has(planId)));
+    d.applyPlanModel(
+      playerOnePlanModelInUseOf(
+        marker ? { ...marker, models: Object.keys(models).length > 0 ? models : undefined } : undefined,
+      ),
+    );
   } catch (err) {
     log.warn(`evt=plan_model_install_failed error=${err instanceof Error ? err.message : String(err)}`);
   }
