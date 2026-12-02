@@ -62,6 +62,7 @@ export function createGatewayCloseHandler(params: {
   heartbeatUnsub: (() => void) | null;
   resourcePressureUnsub: (() => void) | null;
   resourceDiskUnsub: (() => void) | null;
+  diskHoldNoticesUnsub?: (() => void) | null;
   credentialDegradationUnsub?: (() => void) | null;
   providerTerminalUnsub?: (() => void) | null;
   providerDiscoveryUnsub?: (() => void) | null;
@@ -268,6 +269,13 @@ export function createGatewayCloseHandler(params: {
       if (params.resourceDiskUnsub) {
         try {
           params.resourceDiskUnsub();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (params.diskHoldNoticesUnsub) {
+        try {
+          params.diskHoldNoticesUnsub();
         } catch {
           /* ignore */
         }

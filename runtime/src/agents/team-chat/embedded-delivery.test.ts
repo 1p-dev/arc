@@ -199,8 +199,7 @@ describe("diskHoldFields and diskHoldOutlook", () => {
     expect(diskHoldFields("disk-safeguard")).toEqual({
       turnHeld: true,
       holdReason: "disk-safeguard",
-      holdNote:
-        "Background turns are paused: low-disk safeguard. Your message is queued and runs once space is freed.",
+      holdNote: "Background turns are paused: low-disk safeguard. Your message is queued and runs once space is freed.",
     });
   });
 

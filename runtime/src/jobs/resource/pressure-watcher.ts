@@ -193,7 +193,7 @@ export function diskNoticeText(event: ResourceDiskAlertEvent): string {
     case "critical":
       return (
         `🔴 Disk critically full: ${diskLine(event)}.` +
-        `${diskConsumersLine(event)}${diskSelfHelpNote(event)} Free space now, or open a chat with the main agent to clean up.`
+        `${diskConsumersLine(event)}${diskSelfHelpNote(event)} Background turns are paused until space is freed; interactive chat keeps running. Free space now, or open a chat with the main agent to clean up.`
       );
     case "high":
       return `⚠️ Disk space running low: ${diskLine(event)}.${diskConsumersLine(event)}${diskSelfHelpNote(event)}`;
@@ -369,8 +369,11 @@ export async function handleDiskAlert(api: PlayerOnePluginApi, event: ResourceDi
   // Disk recovery is always attended. The external page lands first, then the
   // in-app action waits for the operator to open a chat. Clicking the action
   // auto-sends diskRecoveryPrompt as the operator's explicit authorisation.
+  const holdNote = action.persistedHigh
+    ? ""
+    : " Background turns are paused until space is freed; interactive chat keeps running.";
   await notifyOnly(
-    `${diskOpenChatLead(event)}${diskConsumersLine(event)} Open the app and use the "Free disk space" notification to engage the main agent.`,
+    `${diskOpenChatLead(event)}${diskConsumersLine(event)}${holdNote} Open the app and use the "Free disk space" notification to engage the main agent.`,
     "urgent",
     "Disk space is critically low and requires immediate operator action.",
   ).catch((err: unknown) => {
