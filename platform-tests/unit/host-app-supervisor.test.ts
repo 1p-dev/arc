@@ -523,6 +523,8 @@ describe("host-app supervisor", () => {
   it("never hits the crash cap across six rapid gateway stops under a minute apart", async () => {
     const children = Array.from({ length: 7 }, () => new FakeChild());
     const h = harness(children);
+    let nowMs = 1_000;
+    h.deps.now = () => nowMs;
     let triggerShutdown: (() => void) | undefined;
     const origSpawn = h.deps.spawn;
     h.deps.spawn = (argv, opts) => {
@@ -543,7 +545,7 @@ describe("host-app supervisor", () => {
     // alternating SIGTERM signal exits and clean code=0 exits (as cli-proxy-api does on SIGTERM).
     for (let i = 0; i < 6; i++) {
       await launchApp(mount, h.deps);
-      h.advanceNow(5_000);
+      nowMs += 5_000;
       triggerShutdown?.();
       if (i % 2 === 0) {
         children[i]!.emit("exit", 0, null);
@@ -565,6 +567,6 @@ describe("host-app supervisor", () => {
     expect(seventh).not.toHaveProperty("error");
     expect(h.states.at(-1)?.status).toBe("running");
     expect(h.states.at(-1)?.restartsInWindow ?? 0).toBe(0);
-    expect(h.notices).toHaveLength(0);
+    expect(h.notifies).toHaveLength(0);
   });
 });
