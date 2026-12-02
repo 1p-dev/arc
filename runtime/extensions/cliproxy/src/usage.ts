@@ -408,10 +408,53 @@ export function cliProxyPoolWindows(accounts: readonly RouterUsageAccount[]): Us
  */
 export const CLIPROXY_QUOTA_FETCH_FLOOR_MS = 10 * 60 * 1000;
 const quotaFetched = new Map<string, { at: number; windows: UsageWindow[] }>();
+/**
+ * Transient in-process `auth_index -> chatgpt_account_id` map populated from the latest `GET /v8/management/credentials`
+ * response for each router root so Codex `wham/usage` reads send `ChatGPT-Account-Id` for multi-workspace sign-ins
+ * without ever exposing `id_token` or `chatgpt_account_id` on snapshots, views, or disk.
+ */
+const MAX_TRANSIENT_CODEX_ACCOUNT_IDS = 256;
+const transientCodexAccountIds = new Map<string, Map<string, string>>();
+
+function transientRootKey(root: URL): string {
+  return `${root.origin}${root.pathname}`;
+}
+
+function recordTransientCodexAccountIds(root: URL, payload: unknown): void {
+  if (!isRecord(payload) || !Array.isArray(payload.files)) {
+    return;
+  }
+  const byRef = new Map<string, string>();
+  for (const entry of payload.files) {
+    if (byRef.size >= MAX_TRANSIENT_CODEX_ACCOUNT_IDS) {
+      break;
+    }
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const type = (text(entry.provider) ?? text(entry.type))?.toLowerCase();
+    if (type !== "codex" || text(entry.account_type) !== "oauth") {
+      continue;
+    }
+    const ref = text(entry.auth_index);
+    const claims = isRecord(entry.id_token) ? entry.id_token : undefined;
+    const accountId = text(claims?.chatgpt_account_id);
+    if (ref && accountId && accountId.length <= 256 && !/[\r\n]/u.test(accountId)) {
+      byRef.set(ref, accountId);
+    }
+  }
+  transientCodexAccountIds.set(transientRootKey(root), byRef);
+}
+
+/** Transient in-process lookup for Codex `ChatGPT-Account-Id` from the latest credentials read on `root`. */
+export function lookupTransientCodexAccountId(root: URL, ref: string): string | undefined {
+  return transientCodexAccountIds.get(transientRootKey(root))?.get(ref);
+}
 
 /** Test isolation only. */
 export function resetCliProxyQuotaCacheForTests(): void {
   quotaFetched.clear();
+  transientCodexAccountIds.clear();
 }
 
 async function fetchQuotaWindowsAtFloor(params: {
@@ -497,7 +540,9 @@ async function readCliProxyUsage(params: {
       buildUsageHttpErrorSnapshot({ provider: CLIPROXY_PROVIDER_ID, status: res.status, response: res, now }),
     );
   }
-  const parsed = parseCliProxyCredentials((await res.json().catch(() => null)) as unknown, now);
+  const rawPayload = (await res.json().catch(() => null)) as unknown;
+  recordTransientCodexAccountIds(root, rawPayload);
+  const parsed = parseCliProxyCredentials(rawPayload, now);
   if (!parsed) {
     return routerErrorSnapshot(buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Unsupported response shape"));
   }

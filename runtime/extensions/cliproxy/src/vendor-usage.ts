@@ -22,7 +22,12 @@ import {
   resolveCliProxyManagementRoot,
   type CliProxyVendorUsageTarget,
 } from "./management-api.js";
-import { CLIPROXY_USAGE_LABEL, managementKeyRejectedFields, settlePassedWindows } from "./usage.js";
+import {
+  CLIPROXY_USAGE_LABEL,
+  lookupTransientCodexAccountId,
+  managementKeyRejectedFields,
+  settlePassedWindows,
+} from "./usage.js";
 import { CLIPROXY_PROVIDER_ID } from "./wires.js";
 
 /** Minimum slot before retrying a vendor 401 ("Signed out"), matching the 10-minute vendor refresh cadence. */
@@ -146,6 +151,8 @@ async function readVendorAccountUsage(params: {
   if (!root) {
     return buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Router address refused for the management key");
   }
+  const codexAccountId =
+    params.routerAccount.type === "codex" ? lookupTransientCodexAccountId(root, params.routerAccount.ref) : undefined;
   const res = await requestCliProxyVendorUsage({
     root,
     vendor: params.routerAccount.type,
@@ -153,6 +160,7 @@ async function readVendorAccountUsage(params: {
     managementKey: params.managementKey,
     fetchFn: params.fetchFn,
     signal: params.signal,
+    ...(codexAccountId ? { accountId: codexAccountId } : {}),
   });
   // Outer 401/403 is the router refusing the management key (or IP ban), held on the shared hold in management-hold.ts.
   if (res.status === 401 || res.status === 403) {
