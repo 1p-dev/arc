@@ -1,7 +1,7 @@
 // One confirm step for a tool call whose facts can change between the ask and the yes: the token is bound to the
 // call's own arguments and to a fingerprint of the facts the agent was shown, so a change in between asks again. It
 // answers in the words every tool's confirm takes (`call.ts`) and records the confirmed call (a Confirmed notice in
-// the chat and a log line). Used by the `providers` tool's set_billing and disconnect; the older confirms
+// the chat and a log line). Used by the `providers` tool's set_billing, disconnect and use_plan; the older confirms
 // (retarget, link_router_key, agent_use) carry their own copy of the same steps.
 
 import { type ToolCallConfirm, confirmReasonRequiredMessage, confirmRequiredMessage } from "./call.js";

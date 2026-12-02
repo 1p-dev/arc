@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { ProviderAccountTest } from "../../agents/providers/account-test/contract.js";
+import { clearRouterManagementViews, setRouterManagementView } from "../../agents/providers/router-management-view.js";
 import { accountTestHandlers } from "./account-test.js";
 
 const mocks = vi.hoisted(() => ({
@@ -51,6 +52,25 @@ function store(): AuthProfileStore {
         refresh: "fixture-refresh", // secret-scan-ok: inert fixture
         expires: Date.now() + 3_600_000,
       },
+      "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "fixture-router-key" },
+      "cliproxy:a1": {
+        type: "api_key",
+        provider: "cliproxy",
+        key: "fixture-router-key",
+        metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1" },
+      },
+      "cliproxy:a6": {
+        type: "api_key",
+        provider: "cliproxy",
+        key: "fixture-router-key",
+        metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a6" },
+      },
+      "cliproxy:a9": {
+        type: "api_key",
+        provider: "cliproxy",
+        key: "fixture-router-key",
+        metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a9" },
+      },
     },
   };
 }
@@ -72,8 +92,13 @@ async function invoke(params: Record<string, unknown>, catalog: unknown[] = []):
   return reply;
 }
 
+afterEach(() => {
+  clearRouterManagementViews();
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
+  clearRouterManagementViews();
   mocks.providerAccessStatus.mockReturnValue({ ok: false, provider: "brave", reason: "not-connected" });
   mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store());
   mocks.resolveAccountConnection.mockResolvedValue({
@@ -225,5 +250,129 @@ describe("providers.testAccount", () => {
     expect(mocks.testMemoryAccount).toHaveBeenCalledWith({ provider: "fold-cloud", id: "fold-cloud:1" });
     expect(reply.payload?.result).toMatchObject({ ok: true, detail: "2 spaces" });
     expect(mocks.loadAuthProfileStoreForRuntime).not.toHaveBeenCalled();
+  });
+
+  describe("derived router accounts", () => {
+    const ROUTER_CATALOG = [
+      { provider: "cliproxy", id: "claude-haiku-4-5", name: "Claude Haiku", cost: { input: 0.25, output: 1.25 } },
+      { provider: "cliproxy", id: "claude-sonnet-4-5", name: "Claude Sonnet", cost: { input: 3, output: 15 } },
+      { provider: "cliproxy", id: "gpt-5.4-mini", name: "GPT 5.4 Mini", cost: { input: 0.5, output: 2 } },
+      { provider: "cliproxy", id: "gpt-5.4", name: "GPT 5.4", cost: { input: 2.5, output: 10 } },
+    ];
+
+    function seedRouterView() {
+      setRouterManagementView("cliproxy", {
+        observedAt: 1,
+        accounts: [
+          {
+            ref: "ref-a1",
+            type: "claude",
+            signIn: true,
+            label: "claude-a1",
+            disabled: false,
+            unavailable: false,
+            requiresSignIn: false,
+            quotaBlocked: false,
+            cooldowns: [],
+            prefix: "a1",
+            models: [{ id: "claude-haiku-4-5" }, { id: "a1/claude-haiku-4-5" }, { id: "claude-sonnet-4-5" }],
+          },
+          {
+            ref: "ref-a6",
+            type: "codex",
+            signIn: true,
+            label: "codex-a6",
+            disabled: false,
+            unavailable: false,
+            requiresSignIn: false,
+            quotaBlocked: false,
+            cooldowns: [],
+            prefix: "a6",
+            models: [{ id: "gpt-5.4" }, { id: "gpt-5.4-mini" }, { id: "a6/gpt-5.4-mini" }],
+          },
+          {
+            ref: "ref-a9",
+            type: "claude",
+            signIn: true,
+            label: "empty-a9",
+            disabled: false,
+            unavailable: false,
+            requiresSignIn: false,
+            quotaBlocked: false,
+            cooldowns: [],
+            prefix: "a9",
+            models: [],
+          },
+        ],
+      });
+    }
+
+    it("picks the cheapest of the derived account's own models, not the router's globally cheapest model", async () => {
+      seedRouterView();
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "cliproxy",
+        model: "a6/gpt-5.4-mini",
+        profileId: "cliproxy:a6",
+        status: "ok",
+        latencyMs: 14,
+      });
+
+      const reply = await invoke({ provider: "cliproxy", account: "cliproxy:a6" }, ROUTER_CATALOG);
+      expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "cliproxy",
+          model: "gpt-5.4-mini",
+          profileId: "cliproxy:a6",
+        }),
+      );
+      expect(reply.payload?.result).toMatchObject({
+        ok: true,
+        account: "cliproxy:a6",
+        via: "chat",
+        model: "a6/gpt-5.4-mini",
+        method: "Sent a one-line chat to a6/gpt-5.4-mini",
+      });
+    });
+
+    it("fails without falling back to the router pool when the derived account lists no models", async () => {
+      seedRouterView();
+      const reply = await invoke({ provider: "cliproxy", account: "cliproxy:a9" }, ROUTER_CATALOG);
+      expect(mocks.probeProviderAccount).not.toHaveBeenCalled();
+      expect(reply.ok).toBe(true);
+      expect(reply.payload?.result).toMatchObject({
+        ok: false,
+        provider: "cliproxy",
+        account: "cliproxy:a9",
+        via: "chat",
+        reason: "unavailable",
+        message: "This account lists no models on the router.",
+      });
+    });
+
+    it("keeps the pool's globally cheapest model for the router's own pooled row", async () => {
+      seedRouterView();
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "cliproxy",
+        model: "cliproxy/claude-haiku-4-5",
+        profileId: "cliproxy:default",
+        status: "ok",
+        latencyMs: 11,
+      });
+
+      const reply = await invoke({ provider: "cliproxy", account: "cliproxy:default" }, ROUTER_CATALOG);
+      expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "cliproxy",
+          model: "claude-haiku-4-5",
+          profileId: "cliproxy:default",
+        }),
+      );
+      expect(reply.payload?.result).toMatchObject({
+        ok: true,
+        account: "cliproxy:default",
+        via: "chat",
+        model: "cliproxy/claude-haiku-4-5",
+      });
+    });
   });
 });

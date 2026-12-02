@@ -159,6 +159,28 @@ export const PROVIDER_USAGE_POLICIES: Record<UsageProviderId, ProviderUsagePolic
   },
 };
 
+/**
+ * Per-account vendor usage policy for a derived Claude or Codex sign-in behind a router (`cliproxy:aN`):
+ * 10-minute normal schedule, immediate first read when none is held, no read on page load within the floor,
+ * and 429 backoff honoring Retry-After or doubling the 10-minute interval (20m, 40m, capped at 60m).
+ */
+export const ROUTER_VENDOR_ACCOUNT_USAGE_POLICY: ProviderUsagePolicy = {
+  enabled: true,
+  scheduled: true,
+  onDemandOnly: true,
+  concurrency: 1,
+  minimumIntervalMs: 10 * MINUTE_MS,
+  normalIntervalMs: 10 * MINUTE_MS,
+  rateLimitBackoffMs: 20 * MINUTE_MS,
+};
+
+function resolveUsagePolicy(auth: ProviderAuth): ProviderUsagePolicy {
+  if (auth.routerManagement?.account) {
+    return ROUTER_VENDOR_ACCOUNT_USAGE_POLICY;
+  }
+  return PROVIDER_USAGE_POLICIES[auth.provider] ?? DEFAULT_USAGE_POLICY;
+}
+
 export type ProviderUsageInvalidationTarget = {
   profileId?: string;
   provider?: UsageProviderId;
@@ -262,12 +284,17 @@ function projectState(state: AccountState, now: number): ProviderUsageSnapshot {
     Boolean(state.refreshIssue) ||
     Boolean(state.inFlight && state.lastSuccessful) ||
     (Boolean(state.lastSuccessful) && now >= state.nextRefreshAt);
+  const routerAccountStatus =
+    state.lastObserved?.routerAccountStatus === "needs-sign-in"
+      ? "needs-sign-in"
+      : (base.routerAccountStatus ?? state.lastObserved?.routerAccountStatus);
   return {
     ...base,
     profileId: state.auth.profileId ?? base.profileId,
     accountLabel: currentAccountLabel ?? base.accountLabel,
     accountId: currentAccountId ?? base.accountId,
     plan: base.plan ?? state.auth.account?.planLabel ?? state.auth.account?.plan,
+    ...(routerAccountStatus ? { routerAccountStatus } : {}),
     observedAt: state.observedAt,
     lastSuccessAt: state.lastSuccessAt,
     nextRefreshAt: state.nextRefreshAt,
@@ -386,7 +413,7 @@ export class ProviderUsageOrchestrator {
     const seen = new Set<string>();
 
     for (const auth of options.auths) {
-      const policy = PROVIDER_USAGE_POLICIES[auth.provider] ?? DEFAULT_USAGE_POLICY;
+      const policy = resolveUsagePolicy(auth);
       if (!policy.enabled) {
         continue;
       }

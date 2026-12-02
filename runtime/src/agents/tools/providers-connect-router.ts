@@ -116,11 +116,11 @@ export type ConnectRouterDeps = {
 
 /** What every naming confirm says, agent's and operator's alike (D-1201-router-accounts-named-at-connect). */
 export const ROUTER_NAMING_CONFIRM_LINE =
-  "use the management key to name each account behind the router that has no name yet: a1, a2, and so on. Other apps that use this router will see these names too: its model list will also show each model as a1/<model>, a2/<model>. Accounts that already have a name keep it, and the router still decides their order";
+  "use the management key to name each account behind the router that has no name yet: a1, a2, and so on, and any account added to the router later, until you unlink the key or the router moves. Other apps that use this router will see these names too: its model list will also show each model as a1/<model>, a2/<model>. Accounts that already have a name keep it, and the router still decides their order";
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
   const { nameRouterAccounts } = await import("../providers/router-account-naming.runtime.js");
-  return await nameRouterAccounts(provider, params);
+  return await nameRouterAccounts(provider, { ...params, grantConsent: true });
 }
 
 /** One line on what a naming run did, for an agent's answer. */
@@ -462,7 +462,12 @@ export async function executeConnectRouter(
     linkProblem = `${provider}'s connection was not found after it was connected`;
   } else if (readRouterPanelMeta(record.meta)?.managementKeyVaultItemId !== validated.item.id) {
     try {
-      (deps.link ?? linkRouterManagementKey)({ record, vaultItemId: validated.item.id, by: `agent:${ctx.agentId}` });
+      (deps.link ?? linkRouterManagementKey)({
+        record,
+        vaultItemId: validated.item.id,
+        ...(!alreadyThere ? { grantNamingConsent: true } : {}),
+        by: `agent:${ctx.agentId}`,
+      });
     } catch (error) {
       linkProblem = error instanceof Error ? error.message : String(error);
     }

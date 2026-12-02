@@ -23,6 +23,7 @@ import {
 } from "./src/stream-wrappers.js";
 import { describeCliProxyUpstreams } from "./src/upstreams.js";
 import { fetchCliProxyUsageSnapshot } from "./src/usage.js";
+import { fetchCliProxyAccountUsageSnapshot } from "./src/vendor-usage.js";
 import {
   buildCliProxyWireBaseUrls,
   CLIPROXY_DEFAULT_BASE_URL,
@@ -145,13 +146,24 @@ export default definePluginEntry({
       // client key is never read for usage.
       usage: { authMode: "router-management", cooldownMeter: false, usageKind: "router-accounts" },
       fetchUsageSnapshot: async (ctx) =>
-        await fetchCliProxyUsageSnapshot({
-          token: ctx.token,
-          routerRoot: ctx.routerRoot,
-          routerManagementHeldUntil: ctx.routerManagementHeldUntil,
-          timeoutMs: ctx.timeoutMs,
-          fetchFn: ctx.fetchFn,
-        }),
+        ctx.routerAccount
+          ? await fetchCliProxyAccountUsageSnapshot({
+              token: ctx.token,
+              routerRoot: ctx.routerRoot,
+              routerAccount: ctx.routerAccount,
+              routerManagementHeldUntil: ctx.routerManagementHeldUntil,
+              timeoutMs: ctx.timeoutMs,
+              fetchFn: ctx.fetchFn,
+              ...(ctx.now ? { now: ctx.now } : {}),
+            })
+          : await fetchCliProxyUsageSnapshot({
+              token: ctx.token,
+              routerRoot: ctx.routerRoot,
+              routerManagementHeldUntil: ctx.routerManagementHeldUntil,
+              timeoutMs: ctx.timeoutMs,
+              fetchFn: ctx.fetchFn,
+              ...(ctx.now ? { now: ctx.now } : {}),
+            }),
     });
   },
 });

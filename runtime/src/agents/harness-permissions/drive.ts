@@ -58,8 +58,10 @@ import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import {
   describeOperatorDeviceDenial,
   insideSessionPassesOn,
+  isUnverifiedTurnOrigin,
   resolveOperatorDeviceDenial,
   turnIsInside,
+  UNVERIFIED_TURN_ORIGIN_NEXT_STEP,
 } from "../tools/policy/operator-devices.js";
 import { type HarnessAgentUseDeps, harnessAgentUseRefusal } from "./agent-use.js";
 import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal } from "./scheduled.js";
@@ -90,8 +92,15 @@ export function harnessTurnOutsideRefusal(
     return undefined;
   }
   log.info(
-    `evt=harness-turn-refused reason=outside origin=${origin.origin ?? "none"} passedOn=${origin.passedOn} session=${sessionKey}`,
+    `evt=harness-turn-refused reason=outside origin=${origin.origin ?? "none"} passedOn=${origin.passedOn}${origin.unverifiedReason ? ` unverified=${origin.unverifiedReason}` : ""} session=${sessionKey}`,
   );
+  if (isUnverifiedTurnOrigin(origin)) {
+    return (
+      "A coding harness runs on this machine with full access to its folder, so only work from inside this " +
+      "installation may give it work. This turn could not be given to the harness because " +
+      `${describeOperatorDeviceDenial("passed-on", origin)}. ${UNVERIFIED_TURN_ORIGIN_NEXT_STEP}`
+    );
+  }
   return (
     "A coding harness runs on this machine with full access to its folder, so only work from inside this " +
     "installation may give it work: the operator, this installation's own agents, and the jobs and flows they " +
@@ -188,7 +197,9 @@ export async function harnessTargetRefusal(
     harnessMessage: true,
   });
   if (denial) {
-    return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial)}. Nothing was sent.`;
+    const nextStep =
+      denial === "passed-on" && isUnverifiedTurnOrigin(sender.origin) ? ` ${UNVERIFIED_TURN_ORIGIN_NEXT_STEP}` : "";
+    return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial, sender.origin)}. Nothing was sent.${nextStep}`;
   }
   // The turn the delivering door will read (`agents/turn-origin.ts`, `resolveTurnOrigin`): none for a session whose row
   // cannot be read; else the harness session's own recorded origin when it is not the operator's, else the message's

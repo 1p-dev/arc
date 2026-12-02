@@ -408,10 +408,53 @@ export function cliProxyPoolWindows(accounts: readonly RouterUsageAccount[]): Us
  */
 export const CLIPROXY_QUOTA_FETCH_FLOOR_MS = 10 * 60 * 1000;
 const quotaFetched = new Map<string, { at: number; windows: UsageWindow[] }>();
+/**
+ * Transient in-process `auth_index -> chatgpt_account_id` map populated from the latest `GET /v8/management/credentials`
+ * response for each router root so Codex `wham/usage` reads send `ChatGPT-Account-Id` for multi-workspace sign-ins
+ * without ever exposing `id_token` or `chatgpt_account_id` on snapshots, views, or disk.
+ */
+const MAX_TRANSIENT_CODEX_ACCOUNT_IDS = 256;
+const transientCodexAccountIds = new Map<string, Map<string, string>>();
+
+function transientRootKey(root: URL): string {
+  return `${root.origin}${root.pathname}`;
+}
+
+function recordTransientCodexAccountIds(root: URL, payload: unknown): void {
+  if (!isRecord(payload) || !Array.isArray(payload.files)) {
+    return;
+  }
+  const byRef = new Map<string, string>();
+  for (const entry of payload.files) {
+    if (byRef.size >= MAX_TRANSIENT_CODEX_ACCOUNT_IDS) {
+      break;
+    }
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const type = (text(entry.provider) ?? text(entry.type))?.toLowerCase();
+    if (type !== "codex" || text(entry.account_type) !== "oauth") {
+      continue;
+    }
+    const ref = text(entry.auth_index);
+    const claims = isRecord(entry.id_token) ? entry.id_token : undefined;
+    const accountId = text(claims?.chatgpt_account_id);
+    if (ref && accountId && accountId.length <= 256 && !/[\r\n]/u.test(accountId)) {
+      byRef.set(ref, accountId);
+    }
+  }
+  transientCodexAccountIds.set(transientRootKey(root), byRef);
+}
+
+/** Transient in-process lookup for Codex `ChatGPT-Account-Id` from the latest credentials read on `root`. */
+export function lookupTransientCodexAccountId(root: URL, ref: string): string | undefined {
+  return transientCodexAccountIds.get(transientRootKey(root))?.get(ref);
+}
 
 /** Test isolation only. */
 export function resetCliProxyQuotaCacheForTests(): void {
   quotaFetched.clear();
+  transientCodexAccountIds.clear();
 }
 
 async function fetchQuotaWindowsAtFloor(params: {
@@ -497,7 +540,9 @@ async function readCliProxyUsage(params: {
       buildUsageHttpErrorSnapshot({ provider: CLIPROXY_PROVIDER_ID, status: res.status, response: res, now }),
     );
   }
-  const parsed = parseCliProxyCredentials((await res.json().catch(() => null)) as unknown, now);
+  const rawPayload = (await res.json().catch(() => null)) as unknown;
+  recordTransientCodexAccountIds(root, rawPayload);
+  const parsed = parseCliProxyCredentials(rawPayload, now);
   if (!parsed) {
     return routerErrorSnapshot(buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Unsupported response shape"));
   }
@@ -540,12 +585,12 @@ function routerErrorSnapshot(snapshot: ProviderUsageSnapshot): ProviderUsageSnap
  * the management key was rejected. Core holds the key (`gateway/router-panel/management-hold.ts`, shared with the
  * declaration read) so Arc never walks the address into a ban; the snapshot's `retryAt` is that hold.
  */
-function managementKeyRejectedSnapshot(
+export function managementKeyRejectedFields(
   status: 401 | 403,
   body: string,
   now: number,
   heldUntil: number | undefined,
-): ProviderUsageSnapshot {
+): Pick<ProviderUsageSnapshot, "provider" | "displayName" | "windows" | "error" | "issue" | "refreshIssue"> {
   const banned = status === 403 && /banned/iu.test(body);
   const message = banned
     ? "CLIProxyAPI has locked this address out of its management API after wrong management keys. Link the right key in the router's panel on Accounts; Arc waits for the lock to lift before it reads usage again."
@@ -560,7 +605,7 @@ function managementKeyRejectedSnapshot(
     detail: `HTTP ${status}`,
     attention: true,
   };
-  return routerErrorSnapshot({
+  return {
     provider: CLIPROXY_PROVIDER_ID,
     displayName: CLIPROXY_USAGE_LABEL,
     windows: [],
@@ -572,7 +617,16 @@ function managementKeyRejectedSnapshot(
       ...(heldUntil !== undefined ? { retryAt: heldUntil } : {}),
       issue,
     },
-  });
+  };
+}
+
+function managementKeyRejectedSnapshot(
+  status: 401 | 403,
+  body: string,
+  now: number,
+  heldUntil: number | undefined,
+): ProviderUsageSnapshot {
+  return routerErrorSnapshot(managementKeyRejectedFields(status, body, now, heldUntil));
 }
 
 /** The `fetchUsageSnapshot` hook: `token` is the management key, `routerRoot` the root it was linked on. */

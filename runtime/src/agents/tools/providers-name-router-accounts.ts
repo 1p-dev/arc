@@ -49,7 +49,7 @@ function err(code: string, message: string) {
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
   const { nameRouterAccounts } = await import("../providers/router-account-naming.runtime.js");
-  return await nameRouterAccounts(provider, params);
+  return await nameRouterAccounts(provider, { ...params, grantConsent: true });
 }
 
 export async function executeNameRouterAccounts(

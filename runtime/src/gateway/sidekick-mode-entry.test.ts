@@ -32,11 +32,15 @@ vi.mock("../config/sessions/store.js", async (importOriginal) => ({
         },
   }),
 }));
-vi.mock("../sessions/turn-start-transcript.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../sessions/turn-start-transcript.js")>()),
-  readSessionTurnStartIsLatest: (sessionKey: string) =>
-    !rows.noOrigin.has(sessionKey) && !rows.staleStart.has(sessionKey),
-}));
+vi.mock("../sessions/turn-start-transcript.js", async (importOriginal) => {
+  const isLatest = (sessionKey: string) => !rows.noOrigin.has(sessionKey) && !rows.staleStart.has(sessionKey);
+  return {
+    ...(await importOriginal<typeof import("../sessions/turn-start-transcript.js")>()),
+    readSessionTurnStartIsLatest: isLatest,
+    readSessionTurnStartCheck: (sessionKey: string) =>
+      isLatest(sessionKey) ? { status: "matched" as const } : { status: "mismatched" as const },
+  };
+});
 
 vi.mock("./system-entry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./system-entry.js")>()),
