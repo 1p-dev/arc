@@ -536,6 +536,11 @@ export const ProvidersDeleteParamsSchema = Type.Object(
      * or settings still name the connection. Taken only while that exact list stands.
      */
     acknowledgeReferences: Type.Optional(NonEmptyString),
+    /**
+     * Remove Player One AI's plan accounts with it (A-1201-11). Without it, a provider holding a plan account answers
+     * `player_one_plan_remove_confirm` and removes nothing: Player One AI may be the only AI.
+     */
+    confirmPlayerOnePlanRemove: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -729,25 +734,6 @@ export const ProvidersSetBillingParamsSchema = Type.Object(
     profileId: NonEmptyString,
     mode: Type.Optional(Type.Union([OwnerBillingModeSchema, Type.Null()])),
     clearModelOverrides: Type.Optional(Type.Boolean()),
-  },
-  { additionalProperties: false },
-);
-
-/**
- * Sets the accounts behind one router to Flat rate at once, from the router's own
- * account window on Admin -> Accounts (router full integration S6). `shown` is
- * every derived account the confirm listed, each with the billing digest its row
- * carried; nothing is written when the router's derived accounts or any one's
- * billing changed since. Strictly operator-only.
- */
-export const ProvidersSetRouterBillingParamsSchema = Type.Object(
-  {
-    connectionProfileId: NonEmptyString,
-    shown: Type.Array(
-      Type.Object({ profileId: NonEmptyString, digest: NonEmptyString }, { additionalProperties: false }),
-      { minItems: 1, maxItems: 500 },
-    ),
-    set: Type.Array(NonEmptyString, { minItems: 1, maxItems: 500 }),
   },
   { additionalProperties: false },
 );

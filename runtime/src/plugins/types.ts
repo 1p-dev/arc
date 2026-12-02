@@ -522,6 +522,18 @@ export type ProviderFetchUsageSnapshotContext = {
    * or undefined. While it holds, `fetchFn` answers the router's last refusal without sending the key.
    */
   routerManagementHeldUntil?: () => number | undefined;
+  /**
+   * `"router-management"` per-account usage only: one derived sign-in account behind the router (`cliproxy:aN`), read
+   * on its own profile schedule through the router's `requests/api-call` with the router's management key.
+   */
+  routerAccount?: {
+    ref: string;
+    type: "claude" | "codex";
+    prefix: string;
+    plan?: string;
+  };
+  /** Optional clock override for deterministic tests and orchestrated time-aligned reads. */
+  now?: () => number;
   timeoutMs: number;
   fetchFn: typeof fetch;
 };

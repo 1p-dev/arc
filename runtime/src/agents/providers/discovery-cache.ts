@@ -1,3 +1,4 @@
+import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -229,7 +230,10 @@ const realDiscover: DiscoverFns = {
 /** Resolve provider -> api key from the canonical auth-profiles store (the
  *  single store the credential migration writes to). Keyed by normalised
  *  provider id, matching how a provider record's id maps to its credential.
- *  Fail-open to {} (keyless discovery) on any error. */
+ *  Fail-open to {} (keyless discovery) on any error. A Player One AI plan
+ *  account's key is never one: a `/models` list with it would show the plan's
+ *  real model ids (trust review of #774, P1-1), so only the provider's other
+ *  accounts are tried. */
 export async function resolveStoredProviderApiKey(params: {
   provider: string;
   cfg: PlayerOneConfig;
@@ -243,7 +247,7 @@ export async function resolveStoredProviderApiKey(params: {
     cfg: params.cfg,
     store: params.store,
     provider: params.provider,
-  });
+  }).filter((profileId) => !isPlayerOnePlanAccount(profileId));
   let lastError: unknown;
   for (const profileId of order) {
     try {
@@ -262,10 +266,22 @@ export async function resolveStoredProviderApiKey(params: {
       lastError = error;
     }
   }
-  if (hasVaultCutoverForProvider(params.store, params.provider)) {
+  if (hasVaultCutoverForProvider(withoutPlanAccounts(params.store), params.provider)) {
     throw lastError ?? new Error(`Vault-backed credentials for provider "${params.provider}" are unavailable.`);
   }
   return undefined;
+}
+
+/** The store without its Player One AI plan accounts, which a discovery never uses. */
+function withoutPlanAccounts(store: AuthProfileStore): AuthProfileStore {
+  const ids = Object.keys(store.profiles);
+  if (!ids.some((profileId) => isPlayerOnePlanAccount(profileId))) {
+    return store;
+  }
+  return {
+    ...store,
+    profiles: Object.fromEntries(Object.entries(store.profiles).filter(([id]) => !isPlayerOnePlanAccount(id))),
+  };
 }
 
 /** A provider's discovery key plus the auth profile it came from, so a refusal
