@@ -240,7 +240,7 @@ describe("Player One Provider while a plan holds a model", () => {
     expect(row?.inheritsFrom).toBeUndefined();
     expect(row?.compat?.supportsDeferredToolUniverse).toBeUndefined();
     expect(row?.compat?.anthropicAdaptiveThinking).toBe(true);
-    expect(JSON.stringify(row)).not.toMatch(/sonnet|claude|anthropic/iu);
+    expect(JSON.stringify(row)).not.toMatch(/sonnet|opus|haiku|claude-|Claude/iu);
 
     // Direct maker row not listed in player-one-provider.jsonc (e.g. claude-opus-4-6) also strips supportsDeferredToolUniverse.
     applyPlayerOnePlanModel(inUse({ ref: "anthropic/claude-opus-4-6" }));
@@ -248,7 +248,7 @@ describe("Player One Provider while a plan holds a model", () => {
     const opus46Row = curatedRowsForProvider(P1)[0];
     expect(opus46Row?.inheritsFrom).toBeUndefined();
     expect(opus46Row?.compat?.supportsDeferredToolUniverse).toBeUndefined();
-    expect(JSON.stringify(opus46Row)).not.toMatch(/opus|claude|anthropic/iu);
+    expect(JSON.stringify(opus46Row)).not.toMatch(/sonnet|opus|haiku|claude-|Claude/iu);
   });
 
   it("leaves every other provider's rows, a customer's router's included, as they are", () => {

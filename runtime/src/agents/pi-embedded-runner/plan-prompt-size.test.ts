@@ -343,11 +343,13 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     expect(identity.isDelegated).toBe(true);
     expect(identity.effectiveProvider).toBe("anthropic");
 
-    // ...while the catalogue row itself carries no inheritsFrom, no supportsDeferredToolUniverse, and no real model name.
+    // ...while the internal catalogue row carries no inheritsFrom, no supportsDeferredToolUniverse,
+    // and no real model name (internal dispatch fields like api/tokenizerFamily are stripped by
+    // withoutPlanModelIdentity on RPCs, tested in pi-model-discovery.player-one-plan.test.ts).
     const row = curatedRowsForProvider(P1)[0];
     expect(row?.inheritsFrom).toBeUndefined();
     expect(row?.compat?.supportsDeferredToolUniverse).toBeFalsy();
-    expect(JSON.stringify(row)).not.toMatch(/sonnet|claude|anthropic/iu);
+    expect(JSON.stringify(row)).not.toMatch(/sonnet|opus|haiku|claude-|Claude/iu);
 
     // Pricing lookup stays empty (never resolves canonical list price for the plan row).
     expect(getCachedGatewayModelPricing({ provider: P1, model: PLAYER_ONE_AI_MODEL_ID })).toBeUndefined();

@@ -194,6 +194,7 @@ describe("models.list with a Player One AI plan and a customer's own router", ()
   // T-1202: the private gateway canonical ref lets internal cache wrappers recognise the real model on
   // player-one-provider/player-one-ai without ever exposing canonicalRef or the real model name on RPCs.
   it("never exposes canonicalRef or the real model in models.list / models.get after a model change", async () => {
+    vi.stubEnv("PLAYER_ONE_AGENT_DIR", agentDir);
     applyPlayerOnePlanModel({
       planId: "trial",
       displayName: "Player One AI",
@@ -201,6 +202,7 @@ describe("models.list with a Player One AI plan and a customer's own router", ()
     });
     try {
       resetModelCatalogCacheForTest();
+      __setModelCatalogAugmentForTest(async () => []);
       const sonnetCatalog = await loadModelCatalog({ config: {} as PlayerOneConfig, useCache: false });
       const listRespond = vi.fn();
       await modelsHandlers["models.list"]({
