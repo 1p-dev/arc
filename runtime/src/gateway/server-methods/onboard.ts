@@ -15,9 +15,9 @@ import type { RouterUpstream } from "../../agents/providers/router-provider.type
 import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
-import { isPlayerOnePlanAccount, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import {
   isPlayerOnePlanAccount,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
 } from "../../canon/player-one-plans.js";

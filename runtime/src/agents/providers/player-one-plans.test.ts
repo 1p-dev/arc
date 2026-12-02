@@ -518,7 +518,6 @@ describe("Player One AI plan check", () => {
         const done = await removeProfiles(profileIds);
         if (!proRemoved) {
           proRemoved = true;
-          delete authStore.profiles["player-one-provider:plan-pro"];
           recordRemovedPlayerOnePlan("player-one-provider:plan-pro", deps);
         }
         return done;
@@ -533,7 +532,8 @@ describe("Player One AI plan check", () => {
       expect(marker()?.removedPlanIds).toEqual(["pro", "trial"]);
       expect(marker()?.models).toBeUndefined();
       expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
-      // The removals' own clean-up runs on the plan lane after the check: let it finish before the Vault closes.
+      // The removal's own clean-up runs on the plan lane after the check: let it finish before the Vault closes.
+      await vi.waitFor(() => expect(authStore.profiles["player-one-provider:plan-pro"]).toBeUndefined());
       await vi.waitFor(async () => expect(await planItems()).toHaveLength(0));
     });
 
