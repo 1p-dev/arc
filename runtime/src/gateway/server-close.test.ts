@@ -419,5 +419,50 @@ describe("createGatewayCloseHandler", () => {
       expect(stepWhileStuck).toMatch(/^config watcher stop \(\d+ ms in\)$/);
       expect(describeOpenCloseStep()).toBeNull();
     });
+
+    it("tears down hosted apps during full shutdown after session input stops, not during in-process restart", async () => {
+      channelPlugins = [];
+      const order: string[] = [];
+      const sessionInputStop = vi.fn(() => {
+        order.push("sessionInputStop");
+      });
+      const hostAppsStop = vi.fn(async () => {
+        order.push("hostAppsStop");
+      });
+      const close = createGatewayCloseHandler(
+        createCloseParams({
+          sessionInputStop,
+          hostAppsStop,
+          timing: quick,
+        }),
+      );
+
+      // In-process SIGUSR1 restart keeps hosted apps running.
+      await close({ reason: "gateway restarting", restartExpectedMs: 1500 });
+      expect(hostAppsStop).not.toHaveBeenCalled();
+
+      // Full stop tears hosted apps down after sessionInputStop.
+      order.length = 0;
+      await close({ reason: "gateway stopping", restartExpectedMs: null });
+      expect(hostAppsStop).toHaveBeenCalledTimes(1);
+      expect(order.indexOf("sessionInputStop")).toBeLessThan(order.indexOf("hostAppsStop"));
+    });
+
+    it("bounds a stuck host apps stop step so socket teardown still completes", async () => {
+      channelPlugins = [];
+      const hostAppsStop = vi.fn(() => new Promise<void>(() => undefined));
+      const httpClose = vi.fn((cb: (err?: Error | null) => void) => cb(null));
+      const close = createGatewayCloseHandler(
+        createCloseParams({
+          hostAppsStop,
+          httpServer: { close: httpClose, closeIdleConnections: vi.fn() } as never,
+          timing: quick,
+        }),
+      );
+
+      await expect(close({ reason: "gateway stopping", restartExpectedMs: null })).resolves.toBeUndefined();
+      expect(hostAppsStop).toHaveBeenCalledTimes(1);
+      expect(httpClose).toHaveBeenCalledTimes(1);
+    });
   });
 });

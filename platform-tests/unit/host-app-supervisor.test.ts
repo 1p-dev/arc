@@ -16,8 +16,11 @@ import {
   __resetSupervisorForTests,
   appLogs,
   appRuntime,
+  defaultSpawn,
   launchApp,
   restartApp,
+  signalAllHostAppsForGatewayShutdownSync,
+  stopAllHostAppsForGatewayShutdown,
   stopApp,
   type AppMountView,
   type SpawnedChild,
@@ -674,5 +677,101 @@ describe("host-app supervisor", () => {
     expect(isHostAppProcessAlive(process.pid, [cmdBase.slice(1)], startTime)).toBe(false);
     // Exact command match with valid start time succeeds.
     expect(isHostAppProcessAlive(process.pid, [cmdBase], startTime)).toBe(true);
+  });
+
+  it("keeps a defaultSpawn child alive across SIGTERM until post-drain gateway shutdown runs", async () => {
+    vi.useRealTimers();
+    const mount = appMount({
+      id: "drain-router",
+      name: "cliproxyapi-local",
+      app: {
+        argv: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+        autostart: true,
+        respawn: { maxRetries: 5, windowMs: 600_000 },
+      },
+    });
+    const states: AppState[] = [];
+    const deps: SupervisorDeps = {
+      spawn: defaultSpawn,
+      resolveCwd: async () => process.cwd(),
+      prepareLaunch: async ({ argv, cwd, env }) => ({ command: argv[0]!, args: argv.slice(1), cwd, env }),
+      persistAppState: async (_id, state) => {
+        states.push({ ...state });
+      },
+      notifyOwner: async () => {},
+      now: () => Date.now(),
+      random: () => 0.5,
+    };
+
+    const launched = await launchApp(mount, deps);
+    expect("pid" in launched && typeof launched.pid === "number").toBe(true);
+    const pid = "pid" in launched ? launched.pid! : -1;
+
+    try {
+      // Simulate gateway receiving SIGTERM at t = 0 ms while STOP_DRAIN_MS is active.
+      // Attach a no-op listener so emitting SIGTERM in-process does not kill vitest.
+      const noop = () => {};
+      process.on("SIGTERM", noop);
+      try {
+        process.emit("SIGTERM", "SIGTERM");
+      } finally {
+        process.off("SIGTERM", noop);
+      }
+
+      // Give the child a moment to react if anything forwarded SIGTERM at t = 0 ms.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(appRuntime(mount.id).running).toBe(true);
+      expect(() => process.kill(pid, 0)).not.toThrow();
+
+      // Post-drain teardown from server-close.ts stops the child cleanly without writing "stopped".
+      await stopAllHostAppsForGatewayShutdown({ graceMs: 1_500, killGraceMs: 500 });
+      expect(appRuntime(mount.id).running).toBe(false);
+      expect(states.at(-1)?.status).toBe("running");
+      expect(states.some((s) => s.status === "stopped")).toBe(false);
+    } finally {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // already exited
+      }
+    }
+  });
+
+  it("cancels pending respawn timers and blocks late launches once gateway shutdown starts", async () => {
+    const first = new FakeChild();
+    const second = new FakeChild();
+    const h = harness([first, second]);
+    h.deps.isPortOccupied = async () => false;
+    const mount = appMount({ id: "respawn-cancel" });
+
+    await launchApp(mount, h.deps);
+    first.emit("exit", 1, null);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(appRuntime(mount.id).awaitingRespawn).toBe(true);
+
+    await stopAllHostAppsForGatewayShutdown({ graceMs: 200, killGraceMs: 100 });
+    await vi.runAllTimersAsync();
+    expect(h.spawnCount()).toBe(1);
+    expect(appRuntime(mount.id).awaitingRespawn).toBe(false);
+
+    const late = await launchApp(mount, h.deps);
+    expect("error" in late).toBe(true);
+    expect(h.spawnCount()).toBe(1);
+  });
+
+  it("signals live children synchronously on force-exit without writing stopped", async () => {
+    const child = new FakeChild();
+    const killSpy = vi.spyOn(child, "kill");
+    const h = harness([child]);
+    const mount = appMount({ id: "force-exit-router" });
+
+    await launchApp(mount, h.deps);
+    signalAllHostAppsForGatewayShutdownSync();
+    await vi.runAllTimersAsync();
+
+    expect(killSpy).toHaveBeenCalledWith("SIGTERM");
+    expect(h.states.at(-1)?.status).toBe("running");
+    expect(h.states.some((s) => s.status === "stopped")).toBe(false);
   });
 });
