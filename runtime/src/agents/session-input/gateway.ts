@@ -387,6 +387,7 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   sessionKey: string;
   item: QueuedSessionInput;
   callbacks: SessionInputSteerCallbacks;
+  onHarnessRefused?: (outcome: string) => void;
 }): boolean {
   const { item, callbacks } = params;
   const input = item.payload.input;
@@ -412,6 +413,9 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   )
     .then((outcome) => {
       if (outcome !== "injected") {
+        if (outcome !== "no-turn") {
+          params.onHarnessRefused?.(outcome);
+        }
         fallBack();
         return;
       }
@@ -431,6 +435,13 @@ function steerQueuedSessionInputIntoActiveRun(params: {
 }): boolean {
   const { sessionId, item, callbacks } = params;
   const input = item.payload.input;
+  const onRejected =
+    callbacks.onRefused || params.onSteerRejected
+      ? (reason: string) => {
+          callbacks.onRefused?.(reason);
+          params.onSteerRejected?.(reason);
+        }
+      : undefined;
   // Only a caller that can handle an armed steer gets one. The FIFO drain
   // supplies onArmed/onExpired; the interrupt worker keeps its retry budget
   // and its own fallback, so it passes neither and behaves exactly as before.
@@ -476,6 +487,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
           }
         : {}),
       ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
+      ...(onRejected ? { onRejected } : {}),
       onDrained: callbacks.onDrained,
       onLost: callbacks.onLost,
       ...(item.payload.origin ? { origin: item.payload.origin } : {}),
@@ -496,7 +508,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     onDrained: callbacks.onDrained,
     onLost: callbacks.onLost,
     ...(item.payload.origin ? { origin: item.payload.origin } : {}),
-    ...(params.onSteerRejected ? { onRejected: params.onSteerRejected } : {}),
+    ...(onRejected ? { onRejected } : {}),
     ...(nextRun ? { nextRun } : {}),
     // Its own origin, which the steer check reads (`steerSystemEntryIntoActiveRun`).
     ...(input.origin ? { messageOrigin: input.origin } : {}),
@@ -615,6 +627,20 @@ export function createGatewaySessionInputDeliveryService(params: {
           sessionKey: loaded.canonicalKey,
           item,
           callbacks,
+          onHarnessRefused: (outcome) => {
+            const line =
+              `evt=harness-steer-refused deliveryId=${item.deliveryId} ` +
+              `sessionKey=${loaded.canonicalKey} reason=${outcome}`;
+            if (steerRefusalsLogged.get(item.deliveryId) === outcome) {
+              params.logger.debug?.(line);
+              return;
+            }
+            if (steerRefusalsLogged.size > 1_000) {
+              steerRefusalsLogged.clear();
+            }
+            steerRefusalsLogged.set(item.deliveryId, outcome);
+            params.logger.info?.(line);
+          },
         });
       }
       const guardedCallbacks = admission

@@ -1,5 +1,7 @@
 import { JOURNAL_SCALES, type JournalKind, type JournalScale, type JournalStatus } from "../journal/fields.js";
 import type { OpenWaitSubscriber } from "../journal/wait-subscribers.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
+import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
 import type { DurableWakeInput } from "./durable-wake-ledger.js";
 import { quoteSessionName } from "./session-branch-halt.js";
 import type { SessionDeath } from "./session-end-notice.js";
@@ -182,6 +184,12 @@ export function buildWaitEndedDelivery(params: {
   data?: Record<string, unknown>;
   /** Optional per-event suffix for repeatable event sources (`wait-ended:<entryId>:<eventKey>`). */
   eventKey?: string;
+  /** Provenance stamp for notices triggered by another session (session-end / task update). */
+  origin?: MessageOrigin;
+  scheduledJobs?: string[];
+  scheduledJobMakers?: ScheduledJobMakers;
+  /** Marks that provenance was computed for this notice; an unstamped notice then fails closed as outside. */
+  originRecorded?: true;
 }): DeliverSessionInputParams {
   const wake = buildWaitEndedLedgerInput(params);
   return {
@@ -191,11 +199,14 @@ export function buildWaitEndedDelivery(params: {
     input: {
       kind: "system",
       type: wake.type,
+      ...(params.origin ? { origin: params.origin } : {}),
+      ...(params.scheduledJobs ? { scheduledJobs: params.scheduledJobs } : {}),
+      ...(params.scheduledJobMakers ? { scheduledJobMakers: params.scheduledJobMakers } : {}),
       text: wake.text,
       severity: wake.severity,
       rollupKey: wake.rollupKey,
       modelContextLimit: wake.modelContextLimit,
-      data: wake.data,
+      data: params.originRecorded ? { ...wake.data, originRecorded: true } : wake.data,
     },
   };
 }
