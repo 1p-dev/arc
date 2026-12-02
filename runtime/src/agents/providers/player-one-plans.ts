@@ -1,0 +1,854 @@
+/**
+ * Player One AI plans (A-1201-11): the check that turns the platform's AI plans into accounts.
+ *
+ * The platform is asked through the plan source the Player One Cloud package registers
+ * (`plugin-sdk/player-one-plans.ts`). Arc asks it:
+ * - once, when the install is claimed: its first platform sign-in (`runClaimPlayerOnePlanCheck`, called by
+ *   `gateway/player-one-auth-http.ts` after the sign-in completes), in the background (Frank, 1 Dec 17:42);
+ * - after that only when someone asks: the Add an account card and the providers tool, through
+ *   `providers.plans.check` (`runPlayerOnePlanCheck`). Nothing retries by itself.
+ *
+ * With no source registered (a self-hosted install) nothing is called, written or logged above debug.
+ *
+ * Each check:
+ * - `ok`: one account per plan that carries a key, `player-one-provider:plan-<id>` (`canon/player-one-plans.ts`),
+ *   its key an operator-managed Vault item granted only to `provider:player-one-provider`; a rotated key replaces
+ *   the item's material in place; a plan no longer listed loses its account and item. A plan the operator removed
+ *   is not added back (`removedPlanIds`): the card offers it again. A plan whose account cannot be written keeps the
+ *   account it had, and the nudge's revision stays open.
+ * - `none`: every plan account goes, and the keys of plans the operator removed.
+ * - `unreachable`: nothing changes (a trial survives a platform outage).
+ * Checks run one at a time, on one lane with the clean-up after an operator's removal; a removal recorded while a
+ * check runs wins over what the check wrote.
+ * Every outcome, `unreachable` included, writes the marker `meta.planCheck = {at, outcome, ...}` on the
+ * `player-one-provider` row in providers.db, so no later sign-in or restart runs the check again.
+ */
+import {
+  isPlayerOnePlanAccount,
+  isValidPlayerOnePlanId,
+  PLAYER_ONE_AI_DISPLAY_NAME,
+  PLAYER_ONE_PLAN_PROFILE_MARKER,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_PLAN_SOURCE_TYPE,
+  playerOnePlanAccountName,
+  playerOnePlanIdOfProfile,
+  playerOnePlanProfileId,
+} from "../../canon/player-one-plans.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import {
+  getPlayerOnePlanSource,
+  type PlayerOnePlan,
+  type PlayerOnePlanCheck,
+  type PlayerOnePlanSource,
+} from "../../plugin-sdk/player-one-plans.js";
+import { removeAuthProfilesWithLock } from "../../vault/managed-infrastructure-credentials.js";
+import { getVaultService } from "../../vault/runtime.js";
+import type { VaultService } from "../../vault/service.js";
+import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata } from "../../vault/types.js";
+import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profiles.js";
+import type { AuthProfileCredential } from "../auth-profiles/types.js";
+import { emitCatalogChanged } from "./events.js";
+import { getKnownProvider } from "./known-providers.js";
+import { getProvider, type ProviderRecord, type ProviderWriteSource, upsertProvider } from "./store.js";
+
+const log = createSubsystemLogger("agents/player-one-plans");
+
+/** How long one check may take before it counts as unreachable. */
+export const PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS = 20_000;
+
+/** The most plans one answer may carry; the rest are dropped (an install is given a handful at most). */
+const MAX_PLANS = 20;
+/** The longest plan name kept; a longer one is cut. */
+const MAX_PLAN_NAME = 80;
+/** The longest key stored; a longer one is not a plan key, and its plan gets no account. */
+const MAX_KEY_LENGTH = 4096;
+
+/** The Vault integration a plan key is granted to (`secrets/vault-resolution.ts`). */
+const PLAN_INTEGRATION = `provider:${PLAYER_ONE_PLAN_PROVIDER_ID}`;
+
+const managementContext: VaultAuthorizationContext = {
+  principalType: "operator",
+  principalId: "system:player-one-plans",
+  consumer: "player-one-plans",
+  purpose: "keep Player One AI plan accounts in step with the platform",
+  operator: true,
+};
+
+export type PlayerOnePlanOutcome = "ok" | "none" | "unreachable";
+export type PlayerOnePlanTrigger = "nudge" | "claim" | "request" | "provider-refusal";
+
+/** What a check was asked with: why, and for a platform nudge its id and revision. */
+export type PlayerOnePlanCheckInput = { trigger: PlayerOnePlanTrigger; revision?: number; nudgeId?: string };
+
+/** The marker on the `player-one-provider` row: present means a start never checks again. */
+export type PlayerOnePlanCheckMarker = {
+  at: number;
+  outcome: PlayerOnePlanOutcome;
+  trigger: PlayerOnePlanTrigger;
+  /** Plans the last `ok` listed, without keys: what the card shows. */
+  plans?: PlayerOnePlanSummary[];
+  plansUrl?: string;
+  /** Plans the operator removed: a check does not add them back. */
+  removedPlanIds?: string[];
+  /** The platform nudge this check answered (`POST /platform/ai-plans/check`). */
+  revision?: number;
+  nudgeId?: string;
+  /** The highest nudge revision a check ended `ok` for: a nudge at or below it is a duplicate. */
+  okRevision?: number;
+};
+
+export type PlayerOnePlanSummary = {
+  id: string;
+  name: string;
+  displayName: string;
+  status: "active" | "exhausted" | "suspended";
+  buyUrl?: string;
+  connectUrl?: string;
+};
+
+export type PlayerOnePlanCheckResult =
+  | { status: "no-source" }
+  | {
+      status: PlayerOnePlanOutcome;
+      plans: Array<PlayerOnePlanSummary & { profileId: string; account: "connected" | "removed" | "no-key" }>;
+      plansUrl?: string;
+      added: string[];
+      removed: string[];
+      rotated: string[];
+    };
+
+export type PlayerOnePlanDeps = {
+  getSource: () => PlayerOnePlanSource | undefined;
+  getVaultService: () => Promise<VaultService>;
+  loadAuthProfileStore: typeof loadAuthProfileStore;
+  upsertAuthProfileWithLock: typeof upsertAuthProfileWithLock;
+  removeAuthProfilesWithLock: (profileIds: readonly string[]) => Promise<boolean>;
+  getProvider: typeof getProvider;
+  upsertProvider: typeof upsertProvider;
+  emitCatalogChanged: (reason: string) => void;
+  now: () => number;
+  timeoutMs: number;
+};
+
+const defaultDeps: PlayerOnePlanDeps = {
+  getSource: getPlayerOnePlanSource,
+  getVaultService,
+  loadAuthProfileStore,
+  upsertAuthProfileWithLock,
+  removeAuthProfilesWithLock,
+  getProvider,
+  upsertProvider,
+  emitCatalogChanged,
+  now: Date.now,
+  timeoutMs: PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS,
+};
+
+function deps(overrides: Partial<PlayerOnePlanDeps> | undefined): PlayerOnePlanDeps {
+  return overrides ? { ...defaultDeps, ...overrides } : defaultDeps;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** An https URL, else undefined: the card links it. */
+function httpsUrl(value: unknown): string | undefined {
+  const raw = text(value);
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    return new URL(raw).protocol === "https:" ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The marker stored on the row, or undefined when the row has none (a start has never checked). */
+export function readPlayerOnePlanMarker(
+  record: Pick<ProviderRecord, "meta"> | undefined,
+): PlayerOnePlanCheckMarker | undefined {
+  const raw = record?.meta?.planCheck;
+  if (!isRecord(raw) || typeof raw.at !== "number") {
+    return undefined;
+  }
+  const outcome =
+    raw.outcome === "ok" || raw.outcome === "none" || raw.outcome === "unreachable" ? raw.outcome : "unreachable";
+  const trigger =
+    raw.trigger === "nudge" ||
+    raw.trigger === "claim" ||
+    raw.trigger === "request" ||
+    raw.trigger === "provider-refusal"
+      ? raw.trigger
+      : "claim";
+  const revision = isRevision(raw.revision) ? raw.revision : undefined;
+  const okRevision = isRevision(raw.okRevision) ? raw.okRevision : undefined;
+  const nudgeId = text(raw.nudgeId);
+  const removedPlanIds = Array.isArray(raw.removedPlanIds) ? raw.removedPlanIds.filter(isValidPlayerOnePlanId) : [];
+  const plans = Array.isArray(raw.plans) ? raw.plans.flatMap((plan) => (isRecord(plan) ? summaryOf(plan) : [])) : [];
+  const plansUrl = httpsUrl(raw.plansUrl);
+  return {
+    at: raw.at,
+    outcome,
+    trigger,
+    ...(plans.length > 0 ? { plans } : {}),
+    ...(plansUrl ? { plansUrl } : {}),
+    ...(removedPlanIds.length > 0 ? { removedPlanIds } : {}),
+    ...(revision !== undefined ? { revision } : {}),
+    ...(nudgeId ? { nudgeId } : {}),
+    ...(okRevision !== undefined ? { okRevision } : {}),
+  };
+}
+
+/**
+ * The highest nudge revision taken. A revision past it (a timestamp sent by mistake, or a forged one) would hold
+ * `okRevision` so high that every later nudge read as a duplicate. Later the authoritative revision should come from
+ * the source's own answer (`source.check()`), not the nudge body alone.
+ */
+export const MAX_PLAYER_ONE_PLAN_REVISION = 2 ** 40;
+
+/** A nudge revision: a whole number from 0 to `MAX_PLAYER_ONE_PLAN_REVISION`. */
+export function isRevision(value: unknown): value is number {
+  return (
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_PLAYER_ONE_PLAN_REVISION
+  );
+}
+
+/** A plan's name as Arc keeps it: the platform's, cut to `MAX_PLAN_NAME`, else its id. */
+function planName(plan: { id: string; name?: unknown }): string {
+  return (text(plan.name) ?? plan.id).slice(0, MAX_PLAN_NAME);
+}
+
+function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
+  if (!isValidPlayerOnePlanId(plan.id)) {
+    return [];
+  }
+  const status = plan.status === "exhausted" || plan.status === "suspended" ? plan.status : "active";
+  const buyUrl = httpsUrl(plan.buyUrl);
+  const connectUrl = httpsUrl(plan.connectUrl);
+  return [
+    {
+      id: plan.id,
+      name: planName({ id: plan.id, name: plan.name }),
+      displayName: (text(plan.displayName) ?? PLAYER_ONE_AI_DISPLAY_NAME).slice(0, MAX_PLAN_NAME),
+      status,
+      ...(buyUrl ? { buyUrl } : {}),
+      ...(connectUrl ? { connectUrl } : {}),
+    },
+  ];
+}
+
+/** The source's answer, checked: anything malformed counts as unreachable; plans with a bad id are dropped. */
+function normaliseCheck(raw: unknown): PlayerOnePlanCheck {
+  if (!isRecord(raw)) {
+    return { status: "unreachable" };
+  }
+  if (raw.status === "none") {
+    const plansUrl = httpsUrl(raw.plansUrl);
+    return { status: "none", ...(plansUrl ? { plansUrl } : {}) };
+  }
+  if (raw.status !== "ok" || !Array.isArray(raw.plans)) {
+    return { status: "unreachable" };
+  }
+  const seen = new Set<string>();
+  const plans = raw.plans.slice(0, MAX_PLANS).filter((plan): plan is PlayerOnePlan => {
+    if (!isRecord(plan) || !isValidPlayerOnePlanId(plan.id) || seen.has(plan.id)) {
+      return false;
+    }
+    seen.add(plan.id);
+    return true;
+  });
+  // An "ok" listing no plan is the platform saying there is none.
+  return plans.length > 0 ? { status: "ok", plans } : { status: "none" };
+}
+
+async function askSource(source: PlayerOnePlanSource, timeoutMs: number): Promise<PlayerOnePlanCheck> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const answer = await Promise.race([
+      source.check(),
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+    if (answer === "timeout") {
+      log.info(`evt=plan_check_timeout source=${source.id} timeoutMs=${timeoutMs}`);
+      return { status: "unreachable" };
+    }
+    return normaliseCheck(answer);
+  } catch (err) {
+    log.info(`evt=plan_check_failed source=${source.id} error=${err instanceof Error ? err.name : "unknown"}`);
+    return { status: "unreachable" };
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function planSourceId(planId: string): string {
+  return `${PLAYER_ONE_PLAN_SOURCE_TYPE}:${planId}`;
+}
+
+function planItemMetadata(
+  plan: PlayerOnePlan,
+  previous: VaultItemMetadata | undefined,
+  now: number,
+): VaultItemMetadata {
+  return {
+    kind: "api-key",
+    exposure: "secure-only",
+    title: `Player One AI plan key (${planName(plan)})`,
+    description:
+      "The key of a Player One AI plan this install was given. Player One keeps it in step with the platform; it is used only by Player One Provider.",
+    tags: ["managed", "player-one-ai", "provider", PLAYER_ONE_PLAN_PROVIDER_ID],
+    aliases: [playerOnePlanProfileId(plan.id)],
+    provenance: {
+      sourceType: PLAYER_ONE_PLAN_SOURCE_TYPE,
+      sourceId: planSourceId(plan.id),
+      sourceName: planName(plan),
+      provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+      consumers: [PLAN_INTEGRATION],
+      importedAt: previous?.provenance?.importedAt ?? now,
+    },
+  };
+}
+
+function isExactPlanGrant(grant: VaultGrant): boolean {
+  return (
+    grant.principalType === "integration" &&
+    grant.principalId === PLAN_INTEGRATION &&
+    grant.effect === "allow" &&
+    grant.expiresAt === undefined &&
+    grant.actions.length === 1 &&
+    grant.actions[0] === "use"
+  );
+}
+
+/** Only Player One Provider may use the key: one `use` grant to it, every other grant revoked. */
+async function restrictToPlayerOneProvider(service: VaultService, itemId: string): Promise<void> {
+  let grants = await service.listItemGrants(managementContext, itemId);
+  let retained = grants.find(isExactPlanGrant);
+  if (!retained) {
+    retained = await service.grantItem(managementContext, {
+      itemId,
+      principalType: "integration",
+      principalId: PLAN_INTEGRATION,
+      actions: ["use"],
+    });
+    grants = [...grants, retained];
+  }
+  for (const grant of grants) {
+    if (grant.id !== retained.id) {
+      await service.revokeGrant(managementContext, grant.id);
+    }
+  }
+}
+
+function planCredential(plan: PlayerOnePlan, itemId: string): AuthProfileCredential {
+  return {
+    type: "api_key",
+    provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+    keyRef: { source: "vault", provider: "player-one", id: itemId },
+    metadata: {
+      vaultCutover: "player-one-vault-v1",
+      vaultCutoverMode: "secure",
+      vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER,
+      playerOnePlanId: plan.id,
+      displayName: playerOnePlanAccountName(planName(plan)),
+    },
+  };
+}
+
+/** Write (or keep) one plan's Vault item and account. Returns whether the key was new or rotated. */
+async function syncPlanAccount(
+  service: VaultService,
+  plan: PlayerOnePlan & { key: string },
+  d: PlayerOnePlanDeps,
+  existing: AuthProfileCredential | undefined,
+): Promise<{ created: boolean; rotated: boolean }> {
+  const target = await service.findImportedItem(managementContext, planSourceId(plan.id));
+  const material = Buffer.from(plan.key, "utf8"); // secret-scan-ok: the platform's plan key, straight into the Vault
+  let itemId: string;
+  let created = false;
+  let rotated = false;
+  try {
+    const metadata = planItemMetadata(plan, target?.metadata, d.now());
+    if (!target) {
+      const item = await service.createItem(managementContext, {
+        metadata,
+        material,
+        accessMode: "operator-managed",
+        initialAccess: "none",
+      });
+      itemId = item.id;
+      created = true;
+    } else {
+      const same = (await service.findItemsWithMaterial(managementContext, material)).some((c) => c.id === target.id);
+      if (!same) {
+        itemId = (await service.replaceItem(managementContext, target.id, { metadata, material })).id;
+        rotated = true;
+      } else {
+        itemId = target.id;
+        if (JSON.stringify(metadata) !== JSON.stringify(target.metadata)) {
+          await service.updateItemMetadata(managementContext, target.id, metadata);
+        }
+      }
+      if (target.status === "disabled") {
+        await service.setItemEnabled(managementContext, target.id, true);
+      }
+      if (target.accessMode !== "operator-managed") {
+        await service.setItemAccessMode(managementContext, target.id, "operator-managed");
+      }
+    }
+  } finally {
+    material.fill(0);
+  }
+  await restrictToPlayerOneProvider(service, itemId);
+  const credential = planCredential(plan, itemId); // secret-scan-ok: a Vault reference, not a key
+  if (rotated || JSON.stringify(credential) !== JSON.stringify(existing)) {
+    const written = await d.upsertAuthProfileWithLock({ profileId: playerOnePlanProfileId(plan.id), credential });
+    if (!written) {
+      throw new Error(`Unable to write the Player One AI plan account for plan ${plan.id}`);
+    }
+  }
+  return { created, rotated };
+}
+
+/** Remove plan accounts and their Vault items. */
+async function removePlanAccounts(service: VaultService, planIds: string[], d: PlayerOnePlanDeps): Promise<void> {
+  if (planIds.length === 0) {
+    return;
+  }
+  const profileIds = planIds.map(playerOnePlanProfileId);
+  if (!(await d.removeAuthProfilesWithLock(profileIds))) {
+    const store = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    if (profileIds.some((id) => store.profiles[id])) {
+      throw new Error(`Unable to remove Player One AI plan accounts (${profileIds.join(", ")})`);
+    }
+  }
+  for (const planId of planIds) {
+    await removePlanItem(service, planId);
+  }
+}
+
+async function removePlanItem(service: VaultService, planId: string): Promise<void> {
+  const item = await service.findImportedItem(managementContext, planSourceId(planId));
+  if (item) {
+    await service.deleteItem(managementContext, item.id, { force: true });
+  }
+}
+
+/** Writers whose row is the platform's, not the operator's: a marker write may take such a row as its own. */
+const PLATFORM_ROW_WRITERS = new Set<string | undefined>([undefined, "seed", "migration", "plan-check"]);
+
+/**
+ * Write the marker on the `player-one-provider` row, creating the row when there is none. The row is written as the
+ * plan check's own (`plan-check`, which the fresh check does not count as an operator connection) unless an operator
+ * or an import wrote it, which keeps their attribution.
+ */
+function writeMarker(marker: PlayerOnePlanCheckMarker, d: PlayerOnePlanDeps): void {
+  const existing = d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID);
+  const meta = { ...existing?.meta, planCheck: marker };
+  if (existing) {
+    const { position: _position, updatedAt: _updatedAt, updatedBy, ...rest } = existing;
+    const writer: ProviderWriteSource = PLATFORM_ROW_WRITERS.has(updatedBy)
+      ? "plan-check"
+      : (updatedBy as ProviderWriteSource);
+    d.upsertProvider({ ...rest, meta }, writer);
+    return;
+  }
+  const known = getKnownProvider(PLAYER_ONE_PLAN_PROVIDER_ID);
+  d.upsertProvider(
+    {
+      id: PLAYER_ONE_PLAN_PROVIDER_ID,
+      type: known?.type ?? PLAYER_ONE_PLAN_PROVIDER_ID,
+      ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
+      ...(known?.api ? { api: known.api } : {}),
+      enabled: true,
+      discovery: false,
+      meta,
+    },
+    "plan-check",
+  );
+}
+
+/**
+ * Every check, and every clean-up after an operator's removal, runs on this one lane, one after the other: two of them
+ * never write the same Vault items, accounts or marker at once, whatever order callers arrive in.
+ */
+let lane: Promise<unknown> = Promise.resolve();
+
+function onLane<T>(job: () => Promise<T>): Promise<T> {
+  const next = lane.then(job);
+  lane = next.catch(() => undefined);
+  return next;
+}
+
+type Run = { input: PlayerOnePlanCheckInput; promise: Promise<PlayerOnePlanCheckResult> };
+type Queued = {
+  input: PlayerOnePlanCheckInput;
+  overrides?: Partial<PlayerOnePlanDeps>;
+  promise: Promise<PlayerOnePlanCheckResult>;
+  begin: (run: Promise<PlayerOnePlanCheckResult>) => void;
+};
+let current: Run | undefined;
+let queued: Queued | undefined;
+
+function startRun(input: PlayerOnePlanCheckInput, overrides?: Partial<PlayerOnePlanDeps>): Run {
+  const run: Run = { input, promise: Promise.resolve() as unknown as Promise<PlayerOnePlanCheckResult> };
+  current = run;
+  run.promise = onLane(() => checkOnce(input, overrides)).finally(() => {
+    if (current !== run) {
+      return;
+    }
+    // Hand over to the waiting nudge here, in the same step as the run ends: `current` is never empty while one
+    // waits, so a caller arriving now joins it rather than starting a check of its own beside it.
+    const next = queued;
+    queued = undefined;
+    current = undefined;
+    if (next) {
+      next.begin(startRun(next.input, next.overrides).promise);
+    }
+  });
+  return run;
+}
+
+/**
+ * Ask the plan source once and bring the plan accounts in line with its answer (see the module comment). Never
+ * throws for the source's sake: a source that fails or times out is `unreachable`. With no source, does nothing.
+ *
+ * One check at a time. A caller that arrives while one runs shares its answer, rather than writing the same accounts
+ * twice; a platform nudge with a newer revision than the running check's waits for it and then runs once more, and
+ * every newer nudge that arrives meanwhile folds into that one rerun, at the highest revision.
+ */
+export async function runPlayerOnePlanCheck(
+  input: PlayerOnePlanCheckInput,
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanCheckResult> {
+  const running = current;
+  if (!running) {
+    return await startRun(input, overrides).promise;
+  }
+  const revision = input.revision;
+  if (revision === undefined || revision <= (running.input.revision ?? -1)) {
+    return await running.promise;
+  }
+  let slot = queued;
+  if (!slot) {
+    let begin: (run: Promise<PlayerOnePlanCheckResult>) => void = () => {};
+    const promise = new Promise<PlayerOnePlanCheckResult>((resolve) => {
+      begin = resolve;
+    });
+    slot = { input, overrides, promise, begin };
+    queued = slot;
+  } else if (revision > (slot.input.revision ?? -1)) {
+    slot.input = input;
+    slot.overrides = overrides;
+  }
+  return await slot.promise;
+}
+
+/** Plans the operator removed since `before` was read: their removal wins over anything a check wrote meanwhile. */
+function removedSince(before: ReadonlySet<string>, d: PlayerOnePlanDeps): string[] {
+  const now = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))?.removedPlanIds ?? [];
+  return now.filter((planId) => !before.has(planId));
+}
+
+async function checkOnce(
+  input: PlayerOnePlanCheckInput,
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanCheckResult> {
+  const d = deps(overrides);
+  const source = d.getSource();
+  if (!source) {
+    log.debug(`evt=plan_check_skipped reason=no-source trigger=${input.trigger}`);
+    return { status: "no-source" };
+  }
+  const answer = await askSource(source, d.timeoutMs);
+  const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+  const removedAtStart = new Set(previous?.removedPlanIds ?? []);
+  const removedPlanIds = new Set(removedAtStart);
+  const store = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+  const heldPlanIds = Object.keys(store.profiles).flatMap((profileId) => {
+    const planId = playerOnePlanIdOfProfile(profileId);
+    return planId ? [planId] : [];
+  });
+  let service: VaultService | undefined;
+  const vault = async () => (service ??= await d.getVaultService());
+
+  let added: string[] = [];
+  const rotated: string[] = [];
+  let removed: string[] = [];
+  let summaries: PlayerOnePlanSummary[] = [];
+  let plansUrl: string | undefined;
+  let keyed = new Set<string>();
+  // Plans whose account could not be written: an account they already had stays, and the revision stays open.
+  const failed = new Set<string>();
+
+  if (answer.status === "ok") {
+    summaries = answer.plans.flatMap((plan) => summaryOf(plan as unknown as Record<string, unknown>));
+    const listed = new Set(answer.plans.map((plan) => plan.id));
+    for (const plan of answer.plans) {
+      const key = text(plan.key);
+      if (!key || key.length > MAX_KEY_LENGTH || removedPlanIds.has(plan.id)) {
+        continue;
+      }
+      let outcome: { created: boolean; rotated: boolean };
+      try {
+        outcome = await syncPlanAccount(
+          await vault(),
+          { ...plan, key },
+          d,
+          store.profiles[playerOnePlanProfileId(plan.id)],
+        );
+      } catch (err) {
+        // One plan that cannot be written leaves the others, and the marker, as they would be.
+        log.warn(
+          `evt=plan_account_write_failed plan=${plan.id} error=${err instanceof Error ? err.message : "unknown"}`,
+        );
+        failed.add(plan.id);
+        continue;
+      }
+      keyed.add(plan.id);
+      if (outcome.created || !heldPlanIds.includes(plan.id)) {
+        added.push(plan.id);
+      }
+      if (outcome.rotated) {
+        rotated.push(plan.id);
+      }
+    }
+    // A plan no longer listed, or listed without a key, has no account; nor does one the operator removed (its
+    // key is dropped from the Vault too: "Use this plan" writes it again). A listed plan whose write failed keeps the
+    // account it had: a passing fault is not the platform taking the plan away.
+    removed = heldPlanIds.filter((planId) => !listed.has(planId) || (!keyed.has(planId) && !failed.has(planId)));
+    if (removed.length > 0) {
+      await removePlanAccounts(await vault(), removed, d);
+    }
+    for (const planId of removedPlanIds) {
+      if (!removed.includes(planId)) {
+        await removePlanItem(await vault(), planId);
+      }
+    }
+    for (const planId of failed) {
+      if (heldPlanIds.includes(planId) && !removed.includes(planId)) {
+        keyed.add(planId);
+      }
+    }
+    // A removal the operator made is kept only while the plan is still listed.
+    for (const planId of removedPlanIds) {
+      if (!listed.has(planId)) {
+        removedPlanIds.delete(planId);
+      }
+    }
+  } else if (answer.status === "none") {
+    plansUrl = answer.plansUrl;
+    if (heldPlanIds.length > 0) {
+      await removePlanAccounts(await vault(), heldPlanIds, d);
+    }
+    // The keys of plans the operator removed go too: with no plan left, nothing would ever delete them.
+    for (const planId of removedPlanIds) {
+      if (!heldPlanIds.includes(planId)) {
+        await removePlanItem(await vault(), planId);
+      }
+    }
+    removed = heldPlanIds;
+    removedPlanIds.clear();
+  } else {
+    // Unreachable: keep what there is, and what the card last showed.
+    summaries = previous?.plans ?? [];
+    keyed = new Set(heldPlanIds);
+  }
+
+  // The operator may have removed a plan while this check ran (its account and key may have been written again after
+  // the removal took them): the removal wins. Its account and key go, and it stays removed.
+  const removedMeanwhile = removedSince(removedAtStart, d);
+  if (removedMeanwhile.length > 0) {
+    const nowHeld = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles;
+    const back = removedMeanwhile.filter(
+      (planId) => keyed.has(planId) || nowHeld[playerOnePlanProfileId(planId)] !== undefined,
+    );
+    if (back.length > 0) {
+      await removePlanAccounts(await vault(), back, d);
+    }
+    for (const planId of removedMeanwhile) {
+      keyed.delete(planId);
+      if (back.includes(planId) && !removed.includes(planId)) {
+        removed.push(planId);
+      }
+    }
+    added = added.filter((planId) => !removedMeanwhile.includes(planId));
+  }
+
+  // A check that heard back (`ok` or `none`) and wrote every plan has handled the nudge's revision; `unreachable` or a
+  // plan it could not write leaves the revision open, so the platform's retry runs again.
+  const handled = (answer.status === "ok" || answer.status === "none") && failed.size === 0;
+  const okRevision =
+    handled && input.revision !== undefined
+      ? Math.max(input.revision, previous?.okRevision ?? -1)
+      : previous?.okRevision;
+  // Read again right before the write, in the same step: a removal recorded during the awaits above is kept.
+  for (const planId of removedSince(removedAtStart, d)) {
+    removedPlanIds.add(planId);
+  }
+  writeMarker(
+    {
+      at: d.now(),
+      outcome: answer.status,
+      trigger: input.trigger,
+      ...(input.revision !== undefined ? { revision: input.revision } : {}),
+      ...(input.nudgeId ? { nudgeId: input.nudgeId } : {}),
+      ...(okRevision !== undefined ? { okRevision } : {}),
+      ...(summaries.length > 0 ? { plans: summaries } : {}),
+      ...(plansUrl ? { plansUrl } : {}),
+      ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}),
+    },
+    d,
+  );
+  if (added.length > 0 || removed.length > 0 || rotated.length > 0) {
+    d.emitCatalogChanged("player-one-plans");
+  }
+  log.info(
+    `evt=plan_check source=${source.id} trigger=${input.trigger} outcome=${answer.status} plans=${summaries.length} added=${added.length} removed=${removed.length} rotated=${rotated.length} failed=${failed.size}`,
+  );
+  return {
+    status: answer.status,
+    plans: summaries.map((plan) => ({
+      ...plan,
+      profileId: playerOnePlanProfileId(plan.id),
+      account: removedPlanIds.has(plan.id) ? "removed" : keyed.has(plan.id) ? "connected" : "no-key",
+    })),
+    ...(plansUrl ? { plansUrl } : {}),
+    added,
+    removed,
+    rotated,
+  };
+}
+
+/**
+ * The claim's check: runs only when a plan source is registered and the row carries no marker yet. Called after every
+ * platform sign-in; once any check has run (whatever its outcome) it does nothing, and so does a self-hosted install,
+ * quietly.
+ */
+export async function runClaimPlayerOnePlanCheck(
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanCheckResult | { status: "already-checked" }> {
+  const d = deps(overrides);
+  if (!d.getSource()) {
+    log.debug("evt=plan_check_skipped reason=no-source trigger=claim");
+    return { status: "no-source" };
+  }
+  if (readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))) {
+    return { status: "already-checked" };
+  }
+  return await runPlayerOnePlanCheck({ trigger: "claim" }, overrides);
+}
+
+/**
+ * After a removal, on the check lane: a plan account the operator removed that is back in the store (a check wrote it
+ * after the removal took it, and before the removal was recorded) goes again, with its key.
+ */
+async function enforceRemovedPlans(overrides?: Partial<PlayerOnePlanDeps>): Promise<void> {
+  const d = deps(overrides);
+  const removedPlanIds = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))?.removedPlanIds ?? [];
+  if (removedPlanIds.length === 0) {
+    return;
+  }
+  const profiles = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles;
+  const back = removedPlanIds.filter((planId) => profiles[playerOnePlanProfileId(planId)] !== undefined);
+  if (back.length === 0) {
+    return;
+  }
+  await removePlanAccounts(await d.getVaultService(), back, d);
+  d.emitCatalogChanged("player-one-plans");
+  log.info(`evt=plan_removal_enforced plans=${back.length}`);
+}
+
+/**
+ * Write the marker `previous` back with the plans of `removedProfileIds` added to its removals, so no later check adds
+ * them back by itself. With no marker and nothing removed, writes nothing. `providers.delete` calls it with the marker
+ * it read before deleting the row, so the marker-only row it leaves keeps the handled revision and the removals.
+ *
+ * The write is synchronous, so the removal holds at once. The clean-up of an account a running check wrote back runs
+ * on the check lane, after that check: the removal paths stay synchronous (they need not wait out a check of up to
+ * `PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS`), and a check reads the removals again before it writes (`checkOnce`).
+ */
+export function keepPlayerOnePlanMarker(
+  previous: PlayerOnePlanCheckMarker | undefined,
+  removedProfileIds: readonly string[],
+  overrides?: Partial<PlayerOnePlanDeps>,
+): void {
+  const planIds = removedProfileIds.flatMap((profileId) => playerOnePlanIdOfProfile(profileId) ?? []);
+  if (!previous && planIds.length === 0) {
+    return;
+  }
+  const d = deps(overrides);
+  const removedPlanIds = new Set([...(previous?.removedPlanIds ?? []), ...planIds]);
+  const base: PlayerOnePlanCheckMarker = previous ?? { at: d.now(), outcome: "ok", trigger: "request" };
+  const { removedPlanIds: _removed, ...rest } = base;
+  writeMarker({ ...rest, ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}) }, d);
+  if (planIds.length > 0) {
+    void onLane(() => enforceRemovedPlans(overrides)).catch((err: unknown) => {
+      log.warn(`evt=plan_removal_enforce_failed error=${err instanceof Error ? err.message : "unknown"}`);
+    });
+  }
+}
+
+/**
+ * Record that the operator (or an agent they confirmed) removed a plan account, so no later check adds it back by
+ * itself. The card's check still lists the plan, and "Use this plan" brings it back.
+ */
+export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partial<PlayerOnePlanDeps>): void {
+  if (!playerOnePlanIdOfProfile(profileId)) {
+    return;
+  }
+  const d = deps(overrides);
+  keepPlayerOnePlanMarker(readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID)), [profileId], overrides);
+}
+
+/** The plan accounts in the store, for the removal confirm. */
+export function heldPlayerOnePlanProfileIds(profiles: Record<string, unknown>): string[] {
+  return Object.keys(profiles).filter((profileId) => isPlayerOnePlanAccount(profileId));
+}
+
+export type PlayerOnePlanNudgeAnswer =
+  | { status: "no-source" }
+  | { status: "duplicate"; revision: number }
+  | { status: "checked"; outcome: PlayerOnePlanOutcome; revision: number };
+
+/**
+ * A nudge from the platform (`POST /platform/ai-plans/check`, `gateway/player-one-plans-http.ts`): its plans changed
+ * at `revision`. A revision at or below the last one a check ended `ok` for is a duplicate and asks nothing;
+ * otherwise one check runs (folded with any running or waiting one, see `runPlayerOnePlanCheck`).
+ */
+export async function runNudgedPlayerOnePlanCheck(
+  nudge: { id: string; revision: number },
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<PlayerOnePlanNudgeAnswer> {
+  const d = deps(overrides);
+  if (!d.getSource()) {
+    return { status: "no-source" };
+  }
+  if (!isRevision(nudge.revision)) {
+    // Past the bound (or not a revision at all): the HTTP route refuses it first; this keeps it off the marker too.
+    throw new Error("A Player One AI plan nudge needs a revision from 0 to 2^40.");
+  }
+  const okRevision = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))?.okRevision;
+  if (okRevision !== undefined && nudge.revision <= okRevision) {
+    return { status: "duplicate", revision: okRevision };
+  }
+  const result = await runPlayerOnePlanCheck(
+    { trigger: "nudge", revision: nudge.revision, nudgeId: nudge.id },
+    overrides,
+  );
+  if (result.status === "no-source") {
+    return { status: "no-source" };
+  }
+  const ran = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))?.revision;
+  return { status: "checked", outcome: result.status, revision: Math.max(nudge.revision, ran ?? -1) };
+}
