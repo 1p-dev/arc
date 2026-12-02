@@ -13254,7 +13254,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "workspaces.watchIgnore": {
       label: "Workspace Watch Ignore Patterns",
-      help: 'Relative folder or path patterns skipped by the workspace file watcher (for example "arc-repos", "**/arc/arc-repos", or "<workspace-dir>/arc/arc-repos"). Use this for periodically synced repo copies or bulk generated trees that do not need live watch events.',
+      help: 'Literal relative folder names and paths skipped by the workspace file watcher (optional leading "**/" matches a subpath at any depth; a plain single name such as "arc-repos" matches at every depth below the watched root; glob wildcards * ? [ ] { } ! are not supported and are skipped with a warning). Applies only to the file watcher and takes effect after a gateway restart.',
       tags: ["advanced"],
     },
     signedRequests: {

@@ -103,7 +103,7 @@ describe("watch-ignore shared workspace ignore rules", () => {
       expect(isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/rules.md", matcher)).toBe(false);
     });
 
-    it("ignores unsafe or empty patterns so rules never match root or paths outside root", () => {
+    it("rejects unsafe patterns and unsupported glob metacharacters so chokidar and parcel match identically", () => {
       const matcher = compileCustomWatchIgnore([
         "",
         "  ",
@@ -114,12 +114,35 @@ describe("watch-ignore shared workspace ignore rules", () => {
         "*",
         "**",
         "**/",
+        "*.log",
+        "cache-*",
+        "a[1]",
+        "{a,b}",
+        "!keep",
+        "foo/**/bar",
         "arc-repos",
       ]);
       expect(matcher.patterns).toEqual(["arc-repos"]);
+      expect(matcher.rejected.map((r) => r.pattern)).toEqual([
+        ".",
+        "..",
+        "/etc/passwd",
+        "a/../b",
+        "*",
+        "**",
+        "**/",
+        "*.log",
+        "cache-*",
+        "a[1]",
+        "{a,b}",
+        "!keep",
+        "foo/**/bar",
+      ]);
       expect(isWorkspaceIgnoredRelativePath("", matcher)).toBe(false);
       expect(isWorkspaceIgnoredRelativePath(".", matcher)).toBe(false);
       expect(isWorkspaceIgnoredRelativePath("../arc-repos/outside.md", matcher)).toBe(false);
+      expect(isWorkspaceIgnoredRelativePath("app/debug.log", matcher)).toBe(false);
+      expect(formatCustomWatchIgnoreGlobs(["*.log", "a[1]", "{a,b}", "arc-repos"])).toEqual(["**/arc-repos"]);
     });
 
     it("formats parcel-compatible relative ignore globs", () => {

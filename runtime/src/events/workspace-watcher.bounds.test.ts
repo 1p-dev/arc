@@ -27,6 +27,7 @@ const fakes = vi.hoisted(() => ({
     handlers: Map<string, (...args: unknown[]) => void>;
   }>,
   workspaceList: vi.fn(),
+  memorySystems: [] as Array<{ slug: string; system_root: string; fold_project_id?: string | null }>,
   /** Called as the fake watch is created, to read state at that instant. */
   onWatch: null as null | (() => void),
   // Not under /tmp: the watcher skips temp paths, so the tree is faked to exist.
@@ -83,7 +84,7 @@ vi.mock("./fold-change-notifier.js", () => ({
 }));
 vi.mock("../jobs/store/jobs.js", () => ({ updatePlanTimestampForWorkspace: vi.fn(async () => undefined) }));
 vi.mock("../knowledge/memory-systems.js", () => ({
-  listMemorySystems: () => [],
+  listMemorySystems: () => fakes.memorySystems,
   foldIndexedRoot: (root: string) => root,
 }));
 
@@ -108,6 +109,7 @@ beforeEach(() => {
   fakes.onWatch = null;
   fakes.watchCalls.length = 0;
   fakes.workspaceList.mockReset();
+  fakes.memorySystems = [];
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ws-watch-bounds-")));
 });
 
@@ -392,6 +394,57 @@ describe("startWorkspaceWatcher bounds its watch", () => {
       expect(call.options.ignored(`${fakes.base}/alpha/vendor-mirror/pkg/index.js`)).toBe(true);
       expect(call.options.ignored(`${fakes.base}/alpha/arc/rules.md`)).toBe(false);
       expect(handle.stats().roots[0]?.entries).toBe(1);
+    } finally {
+      handle.stop();
+    }
+  });
+
+  it("warns and surfaces watchIgnore overlaps on workspace, Fold, and Memory Space roots plus invalid globs", async () => {
+    const log = logger();
+    fakes.fakeChokidar = true;
+    fakes.workspaceList.mockResolvedValue([
+      { id: "notes", localPath: `${fakes.base}/notes`, kind: "agent" },
+      {
+        id: "proj-fold",
+        localPath: `${fakes.base}/projects/p1`,
+        kind: "project",
+        foldProjectId: "fp-1",
+        foldSubdir: "docs",
+      },
+    ]);
+    fakes.memorySystems = [
+      {
+        slug: "div-arc",
+        system_root: `${fakes.base}/memory-systems/memories/div-arc/memory`,
+        fold_project_id: "fp-ms",
+      },
+    ];
+    const handle = startWorkspaceWatcher(log as never, {
+      watchIgnore: ["notes", "docs", "memory", "*.log"],
+    });
+    try {
+      await vi.waitFor(() => expect(fakes.watchCalls).toHaveLength(1));
+      await vi.waitFor(() => expect(handle.stats().watchIgnore?.overlaps).toHaveLength(3));
+
+      const warnings = log.warn.mock.calls.map((c) => String(c[0]));
+      expect(warnings.some((w) => w.includes("invalid workspaces.watchIgnore") && w.includes("*.log"))).toBe(true);
+      expect(warnings.some((w) => w.includes('"notes"') && w.includes("workspace"))).toBe(true);
+      expect(warnings.some((w) => w.includes('"docs"') && w.includes("fold-workspace"))).toBe(true);
+      expect(warnings.some((w) => w.includes('"memory"') && w.includes("memory-system"))).toBe(true);
+
+      expect(handle.stats().watchIgnore).toEqual({
+        patterns: ["notes", "docs", "memory"],
+        overlaps: expect.arrayContaining([
+          { rule: "notes", kind: "workspace", label: "notes", path: "notes" },
+          { rule: "docs", kind: "fold-workspace", label: "proj-fold", path: "projects/p1/docs" },
+          {
+            rule: "memory",
+            kind: "memory-system",
+            label: "div-arc",
+            path: "memory-systems/memories/div-arc/memory",
+          },
+        ]),
+      });
     } finally {
       handle.stop();
     }

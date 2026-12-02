@@ -1000,7 +1000,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Project ids whose Live arc is a pretend one, built from that project's own records (a test project). An app opened in one reaches nothing outside it: it cannot answer a question another project asked, nor name another project. Empty by default; changing it applies at once.",
   workspaces: "Workspace-wide file watching and storage controls.",
   "workspaces.watchIgnore":
-    'Relative folder or path patterns skipped by the workspace file watcher (for example "arc-repos", "**/arc/arc-repos", or "<workspace-dir>/arc/arc-repos"). Use this for periodically synced repo copies or bulk generated trees that do not need live watch events.',
+    'Literal relative folder names and paths skipped by the workspace file watcher (optional leading "**/" matches a subpath at any depth; a plain single name such as "arc-repos" matches at every depth below the watched root; glob wildcards * ? [ ] { } ! are not supported and are skipped with a warning). Applies only to the file watcher and takes effect after a gateway restart.',
   signedRequests:
     "Services this instance signs HTTP requests to with its own Ed25519 identity, so no shared secret is needed. Operator-only: an agent's config write that changes this section is refused.",
   "signedRequests.destinations":

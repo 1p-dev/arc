@@ -53,11 +53,20 @@ export function isWorkspaceIgnoredCaptureRelativePath(relativePath: string): boo
   );
 }
 
+export type RejectedWatchIgnorePattern = {
+  pattern: string;
+  reason: string;
+};
+
 export type CustomWatchIgnoreMatcher = {
-  /** Normalized patterns accepted by this matcher. */
+  /** Normalized literal patterns accepted by this matcher. */
   readonly patterns: readonly string[];
+  /** Patterns skipped during compilation (empty, unsafe, or containing unsupported glob wildcards). */
+  readonly rejected: readonly RejectedWatchIgnorePattern[];
   /** Whether a split relative path (POSIX segments, non-empty) matches. */
   matchesSegments(segments: readonly string[]): boolean;
+  /** Return the first matching normalized rule for `segments`, or `null`. */
+  matchingRuleForSegments(segments: readonly string[]): string | null;
 };
 
 type CompiledCustomRule =
@@ -65,22 +74,28 @@ type CompiledCustomRule =
   | { kind: "subpath"; segments: readonly string[]; normalized: string }
   | { kind: "prefix"; segments: readonly string[]; normalized: string };
 
+const UNSUPPORTED_GLOB_CHAR_RE = /[*?[\]{}!]/;
+
 // Compile customer-configured workspace watch-ignore entries into an O(1)-alloc
-// matcher. Each entry is evaluated strictly RELATIVE to the watched root:
+// matcher. Each entry uses LITERAL path segments plus an optional leading "**/"
+// so chokidar and @parcel/watcher (picomatch) evaluate every accepted rule
+// identically:
 //
-// - Single segment (e.g. "arc-repos"): skips that folder/file name at any
+// - Single literal name (e.g. "arc-repos"): skips that folder/file name at any
 //   depth below the watched root.
-// - Any-depth subpath (e.g. "**/arc/arc-repos"): skips any contiguous
+// - Any-depth literal subpath (e.g. "**/arc/arc-repos"): skips any contiguous
 //   matching segment sequence at any depth (works whether the watcher roots at
 //   workspaceBase or an individual workspace folder).
-// - Root-relative prefix (e.g. "websites-workspace-00000000/arc/arc-repos"):
+// - Root-relative literal prefix (e.g. "websites-workspace-00000000/arc/arc-repos"):
 //   skips that exact subtree below the watched root.
 //
-// Empty entries, ".", leading "/", or entries containing ".." or bare
-// wildcards are ignored so a rule can never skip the watched root itself or
-// paths outside it.
+// Empty entries, ".", leading "/", "..", or segments containing glob
+// metacharacters (* ? [ ] { } !) are rejected and recorded in `rejected` so a
+// rule can never skip the watched root, reach outside it, or behave differently
+// between chokidar and native backends.
 export function compileCustomWatchIgnore(patterns?: readonly string[]): CustomWatchIgnoreMatcher {
   const rules: CompiledCustomRule[] = [];
+  const rejected: RejectedWatchIgnorePattern[] = [];
   const seen = new Set<string>();
 
   for (const raw of patterns ?? []) {
@@ -88,16 +103,30 @@ export function compileCustomWatchIgnore(patterns?: readonly string[]): CustomWa
       continue;
     }
     const trimmed = raw.trim().replace(/\\/g, "/").replace(/\/+$/u, "");
-    if (!trimmed || trimmed === "." || trimmed.startsWith("/")) {
+    if (!trimmed) {
+      continue;
+    }
+    if (trimmed === "." || trimmed.startsWith("/")) {
+      rejected.push({ pattern: raw, reason: "must be a relative path below the watched root" });
       continue;
     }
     const anyDepth = trimmed.startsWith("**/");
     const body = anyDepth ? trimmed.slice(3).replace(/^\/+/u, "") : trimmed;
     if (!body) {
+      rejected.push({ pattern: raw, reason: "must name at least one literal path segment" });
       continue;
     }
     const segments = body.split("/").filter(Boolean);
-    if (segments.length === 0 || segments.some((s) => s === "." || s === ".." || s === "*" || s === "**")) {
+    if (segments.length === 0 || segments.some((s) => s === "." || s === "..")) {
+      rejected.push({ pattern: raw, reason: "must not contain '.' or '..' segments" });
+      continue;
+    }
+    if (segments.some((s) => UNSUPPORTED_GLOB_CHAR_RE.test(s))) {
+      rejected.push({
+        pattern: raw,
+        reason:
+          "only literal path segments and optional leading '**/' are supported (glob wildcards * ? [ ] { } ! are not allowed)",
+      });
       continue;
     }
     if (segments.length === 1) {
@@ -124,59 +153,63 @@ export function compileCustomWatchIgnore(patterns?: readonly string[]): CustomWa
   const singleSegments = new Set(
     rules.filter((r): r is Extract<CompiledCustomRule, { kind: "segment" }> => r.kind === "segment").map((r) => r.name),
   );
-  const subpaths = rules
-    .filter((r): r is Extract<CompiledCustomRule, { kind: "subpath" }> => r.kind === "subpath")
-    .map((r) => r.segments);
-  const prefixes = rules
-    .filter((r): r is Extract<CompiledCustomRule, { kind: "prefix" }> => r.kind === "prefix")
-    .map((r) => r.segments);
+  const subpaths = rules.filter((r): r is Extract<CompiledCustomRule, { kind: "subpath" }> => r.kind === "subpath");
+  const prefixes = rules.filter((r): r is Extract<CompiledCustomRule, { kind: "prefix" }> => r.kind === "prefix");
 
-  return {
-    patterns: rules.map((r) => r.normalized),
-    matchesSegments(segments: readonly string[]): boolean {
-      if (rules.length === 0 || segments.length === 0) {
-        return false;
-      }
-      if (singleSegments.size > 0) {
-        for (const seg of segments) {
-          if (singleSegments.has(seg)) {
-            return true;
-          }
+  const matchingRuleForSegments = (segments: readonly string[]): string | null => {
+    if (rules.length === 0 || segments.length === 0) {
+      return null;
+    }
+    if (singleSegments.size > 0) {
+      for (const seg of segments) {
+        if (singleSegments.has(seg)) {
+          return seg;
         }
       }
-      for (const prefix of prefixes) {
-        if (segments.length < prefix.length) {
-          continue;
+    }
+    for (const rule of prefixes) {
+      const prefix = rule.segments;
+      if (segments.length < prefix.length) {
+        continue;
+      }
+      let match = true;
+      for (let i = 0; i < prefix.length; i++) {
+        if (segments[i] !== prefix[i]) {
+          match = false;
+          break;
         }
+      }
+      if (match) {
+        return rule.normalized;
+      }
+    }
+    for (const rule of subpaths) {
+      const sub = rule.segments;
+      if (segments.length < sub.length) {
+        continue;
+      }
+      for (let start = 0; start <= segments.length - sub.length; start++) {
         let match = true;
-        for (let i = 0; i < prefix.length; i++) {
-          if (segments[i] !== prefix[i]) {
+        for (let j = 0; j < sub.length; j++) {
+          if (segments[start + j] !== sub[j]) {
             match = false;
             break;
           }
         }
         if (match) {
-          return true;
+          return rule.normalized;
         }
       }
-      for (const sub of subpaths) {
-        if (segments.length < sub.length) {
-          continue;
-        }
-        for (let start = 0; start <= segments.length - sub.length; start++) {
-          let match = true;
-          for (let j = 0; j < sub.length; j++) {
-            if (segments[start + j] !== sub[j]) {
-              match = false;
-              break;
-            }
-          }
-          if (match) {
-            return true;
-          }
-        }
-      }
-      return false;
+    }
+    return null;
+  };
+
+  return {
+    patterns: rules.map((r) => r.normalized),
+    rejected,
+    matchingRuleForSegments,
+    matchesSegments(segments: readonly string[]): boolean {
+      return matchingRuleForSegments(segments) !== null;
     },
   };
 }
