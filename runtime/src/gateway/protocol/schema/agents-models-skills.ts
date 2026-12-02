@@ -739,25 +739,6 @@ export const ProvidersSetBillingParamsSchema = Type.Object(
 );
 
 /**
- * Sets the accounts behind one router to Flat rate at once, from the router's own
- * account window on Admin -> Accounts (router full integration S6). `shown` is
- * every derived account the confirm listed, each with the billing digest its row
- * carried; nothing is written when the router's derived accounts or any one's
- * billing changed since. Strictly operator-only.
- */
-export const ProvidersSetRouterBillingParamsSchema = Type.Object(
-  {
-    connectionProfileId: NonEmptyString,
-    shown: Type.Array(
-      Type.Object({ profileId: NonEmptyString, digest: NonEmptyString }, { additionalProperties: false }),
-      { minItems: 1, maxItems: 500 },
-    ),
-    set: Type.Array(NonEmptyString, { minItems: 1, maxItems: 500 }),
-  },
-  { additionalProperties: false },
-);
-
-/**
  * Sets or clears one per-model billing override on a router or custom
  * connection from Admin -> Accounts (A-1129-01, D-1130). Strictly operator-only.
  */

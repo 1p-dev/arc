@@ -8,7 +8,7 @@ import { withProgress } from "../cli/progress.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig, readBestEffortConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
-import { readWorkspaceWatcherBudgetHealth, type WatcherBudgetHealthSummary } from "../events/watcher-budget-health.js";
+import { readWorkspaceWatcherHealth, type WatcherHealthSummary } from "../events/watcher-health.js";
 import { buildGatewayConnectionDetails, callGateway } from "../gateway/call.js";
 import { readIdleCompactionFailures } from "../gateway/idle-compaction-running.js";
 import type { IdleCompactionFailure } from "../gateway/idle-compaction.js";
@@ -88,10 +88,11 @@ export type HealthSummary = {
    */
   idleCompactionFailures?: IdleCompactionFailure[];
   /**
-   * Chokidar watch-budget health (O(1) read from the in-memory workspace
-   * watcher handle; omitted when the watcher has not started).
+   * Active workspace watcher health (O(1) read from the in-memory watcher
+   * handle: backend, degraded flag, overflow counter, fallback reasons, and
+   * startup catch-up outcome; omitted when the watcher has not started).
    */
-  watcherBudget?: WatcherBudgetHealthSummary;
+  watcher?: WatcherHealthSummary;
 };
 
 /**
@@ -673,7 +674,7 @@ export async function getHealthSnapshot(params?: { timeoutMs?: number; probe?: b
   }
 
   const idleCompactionFailures = readIdleCompactionFailures();
-  const watcherBudget = readWorkspaceWatcherBudgetHealth();
+  const watcher = readWorkspaceWatcherHealth();
   const summary: HealthSummary = {
     ok: true,
     ts: Date.now(),
@@ -691,7 +692,7 @@ export async function getHealthSnapshot(params?: { timeoutMs?: number; probe?: b
     },
     degraded: getStartupDegradedState(),
     ...(idleCompactionFailures.length > 0 ? { idleCompactionFailures } : {}),
-    ...(watcherBudget ? { watcherBudget } : {}),
+    ...(watcher ? { watcher } : {}),
   };
 
   return summary;
@@ -934,17 +935,6 @@ export async function healthCommand(
       for (const failure of summary.idleCompactionFailures) {
         runtime.log(`- ${failure.sessionKey} [${failure.step}]: ${failure.error}`);
       }
-    }
-    if (summary.watcherBudget?.exhausted) {
-      const b = summary.watcherBudget;
-      const overflowNote =
-        b.readmitOverflow > 0 ? `, readmitOverflow=${b.readmitOverflow} (restart gateway to recover)` : "";
-      runtime.log(
-        info(
-          `Workspace watcher budget exhausted: ${b.entries}/${b.maxEntries} entries ` +
-            `(refused=${b.refused}, pendingReadmit=${b.pendingReadmit}${overflowNote})`,
-        ),
-      );
     }
   }
 

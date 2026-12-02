@@ -45,7 +45,8 @@ describe("a hunting call", () => {
 });
 
 describe("what the observer sees", () => {
-  it("marks hunting only after more than the threshold of calls with no memory search", () => {
+  it("marks hunting only after more than the threshold (60) of calls with no memory search", () => {
+    expect(HUNT_AFTER_CALLS).toBe(60);
     const observer = new HarnessNudgeObserver(HARNESSES.claude);
     callsOf(observer, HUNT_AFTER_CALLS - 1);
     observer.heard(call("grep -rn foo", "execute"));

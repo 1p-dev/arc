@@ -3,6 +3,7 @@ import type { ProviderUsageSnapshot, UsageWindow } from "../../infra/provider-us
 import {
   decidePlayerOnePlanUsageNotice,
   maybeNotifyPlayerOnePlanUsage,
+  playerOnePlanUsageNoticeText,
   type PlayerOnePlanUsageNoticeDeps,
 } from "./player-one-plan-usage-notice.js";
 
@@ -166,5 +167,14 @@ describe("telling the chat", () => {
     });
     expect(await maybeNotifyPlayerOnePlanUsage({ sessionKey: "agent:main:chat", profileId: PLAN }, d)).toBeUndefined();
     expect(d.deliver).not.toHaveBeenCalled();
+  });
+
+  it("does not repeat the word allowance when the provider's window label already ends with it", () => {
+    const text = playerOnePlanUsageNoticeText({
+      cycle: `Trial allowance@open`,
+      usedPercent: 80,
+      window: { label: "Trial allowance", usedPercent: 80 },
+    });
+    expect(text).toBe("Player One AI: 80% of this plan's Trial allowance is used.");
   });
 });

@@ -99,7 +99,7 @@ describe("the first workspace watch", () => {
   it("at boot, walks nothing until the boot has passed, then watches the base once", async () => {
     const logger = { info: vi.fn(), warn: vi.fn() };
     const boot = deferredWait();
-    const watcher = startWorkspaceWatcher(logger as never, { waitForBootWindow: boot.wait });
+    const watcher = startWorkspaceWatcher(logger as never, { waitForBootWindow: boot.wait, backend: "chokidar" });
     await settle();
 
     // The list is read once at once, to know which workspaces the boot has;
@@ -122,7 +122,7 @@ describe("the first workspace watch", () => {
 
   it("during the wait, ignores the boot's own workspaces but watches a new one straight away", async () => {
     const boot = deferredWait();
-    const watcher = startWorkspaceWatcher(undefined, { waitForBootWindow: boot.wait });
+    const watcher = startWorkspaceWatcher(undefined, { waitForBootWindow: boot.wait, backend: "chokidar" });
     await settle();
 
     // The minute-by-minute sync pass announces the boot's own workspaces: the
@@ -153,7 +153,7 @@ describe("the first workspace watch", () => {
   });
 
   it("without a boot wait, watches at once and handles every update from the start", async () => {
-    const watcher = startWorkspaceWatcher();
+    const watcher = startWorkspaceWatcher(undefined, { backend: "chokidar" });
     await settle();
     expect(fakes.watch).toHaveBeenCalledTimes(1);
     expect(watcher.stats().workspaceCount).toBe(2);
@@ -168,7 +168,7 @@ describe("the first workspace watch", () => {
 
   it("stopped during the wait, it never walks", async () => {
     const boot = deferredWait();
-    const watcher = startWorkspaceWatcher(undefined, { waitForBootWindow: boot.wait });
+    const watcher = startWorkspaceWatcher(undefined, { waitForBootWindow: boot.wait, backend: "chokidar" });
     await settle();
 
     watcher.stop();

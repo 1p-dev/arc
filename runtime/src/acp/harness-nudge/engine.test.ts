@@ -140,7 +140,7 @@ describe("the memory nudges at a seam", () => {
     fresh.hunt();
     await fresh.nudges.atSeam();
     fresh.nudges.jobStarted();
-    fresh.hunt();
+    fresh.nudges.heard(call("rg -n foo", "execute"));
     await fresh.nudges.atSeam();
     expect(fresh.sent).toHaveLength(1);
     fresh.hunt();

@@ -86,5 +86,33 @@ describe("teammate and teammate_send queued-behind-turn forwarding", () => {
     expect(sendRes.details).not.toHaveProperty("queuedBehindTurn");
     expect(sendRes.details).not.toHaveProperty("queuedReason");
     expect(sendRes.details).not.toHaveProperty("queuedNote");
+    expect(sendRes.details).not.toHaveProperty("targetQueue");
+  });
+
+  it("forwards targetQueue summary (count, oldest age, origins) through both teammate and teammate_send", async () => {
+    const targetQueue = {
+      count: 3,
+      waitingCount: 2,
+      oldestAgeMs: 9_000_000,
+      oldestAge: "2 h 30 min",
+      oldestSentAt: "2026-12-02T10:34:11.520Z",
+      origins: { none: 2, operator: 1 },
+    };
+    hoisted.details = {
+      status: "accepted",
+      sessionKey: TARGET,
+      hopsRemaining: 99,
+      queuedBehindTurn: true,
+      queuedReason: "origin_mismatch",
+      targetQueue,
+    };
+
+    const teammate = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const teammateRes = await teammate.execute("call-5", { action: "send", sessionKey: TARGET, message: "Pool 34" });
+    expect(teammateRes.details).toMatchObject({ status: "accepted", targetQueue });
+
+    const sendTool = createTeammateSendTool({ agentSessionKey: "agent:main:main", config });
+    const sendRes = await sendTool.execute("call-6", { sessionKey: TARGET, message: "Pool 34" });
+    expect(sendRes.details).toMatchObject({ status: "accepted", targetQueue });
   });
 });

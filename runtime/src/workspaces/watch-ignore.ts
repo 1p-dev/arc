@@ -81,3 +81,23 @@ export function isWorkspaceIgnoredRelativePath(relativePath: string): boolean {
   }
   return false;
 }
+
+/**
+ * Build relative ignore globs for `@parcel/watcher`.
+ *
+ * `@parcel/watcher`'s C++ `Watcher::isIgnored` strips `mDir + sep` before
+ * testing `ignoreGlobs` (so the watched root itself and any dot-dir or `/tmp`
+ * ancestors above it are never matched). Using picomatch glob strings (rather
+ * than raw `RegExp`s, which `@parcel/watcher` wraps in `^[\s\S]*(?:...)$` and
+ * triggers a `libstdc++` inner-`$` matching quirk on Linux prebuilds) prunes
+ * ignored subtrees (`tmp/`, `.git/`, `node_modules/`, `__pycache__/`, `venv/`)
+ * in C++ before `readdir` and before allocating kernel `inotify` watches, while
+ * keeping sibling files like `tmp.txt` watched.
+ */
+export function buildParcelWatcherIgnorePatterns(): string[] {
+  const patterns: string[] = [".*", "**/.*", "**/.*/**"];
+  for (const dirName of WORKSPACE_IGNORED_DIR_NAMES) {
+    patterns.push(dirName, `**/${dirName}`, `**/${dirName}/**`);
+  }
+  return patterns;
+}

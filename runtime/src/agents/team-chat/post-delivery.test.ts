@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { guardSessionManager } from "../session-tool-result-guard-wrapper.js";
 import { drainPendingTeamChatPostsIntoSessionManager } from "./post-delivery.js";
 import {
@@ -121,5 +121,17 @@ describe("next-turn team chat delivery", () => {
     expect(guidanceContent(3)).not.toContain("Otherwise stay silent.");
     expect(listPendingTeamChatPosts(thread.targetSessionKey)).toEqual([]);
     expect(drainPendingTeamChatPostsIntoSessionManager(sessionManager, thread.targetSessionKey)).toBe(0);
+  });
+
+  it("returns immediately without scanning sessionManager.getEntries() when no posts are pending", () => {
+    const sessionManager = guardSessionManager(SessionManager.inMemory(), {
+      sessionKey: "agent:researcher:subagent:empty-queue",
+    });
+    const getEntriesSpy = vi.spyOn(sessionManager, "getEntries");
+
+    expect(drainPendingTeamChatPostsIntoSessionManager(sessionManager, "agent:researcher:subagent:empty-queue")).toBe(
+      0,
+    );
+    expect(getEntriesSpy).not.toHaveBeenCalled();
   });
 });

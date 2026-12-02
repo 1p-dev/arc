@@ -70,7 +70,9 @@ function formatReset(resetAt: number | undefined): string {
 /** The notice's words: the share used, of which window, and when it resets. Never the model's real name. */
 export function playerOnePlanUsageNoticeText(notice: PlayerOnePlanUsageNotice): string {
   const share = Math.floor(notice.usedPercent);
-  return `${PLAYER_ONE_AI_DISPLAY_NAME}: ${share}% of this plan's ${notice.window.label} allowance is used.${formatReset(notice.window.resetAt)}`;
+  const windowLabel = notice.window.label.trim();
+  const phrase = /\ballowance$/i.test(windowLabel) ? windowLabel : `${windowLabel} allowance`;
+  return `${PLAYER_ONE_AI_DISPLAY_NAME}: ${share}% of this plan's ${phrase} is used.${formatReset(notice.window.resetAt)}`;
 }
 
 export type PlayerOnePlanUsageNoticeDeps = {

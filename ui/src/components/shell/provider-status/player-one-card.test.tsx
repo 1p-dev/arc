@@ -162,11 +162,13 @@ const NO_PLAN_SNAPSHOT: ProviderUsageSnapshot = {
 const ROUTER_SNAPSHOT: ProviderUsageSnapshot = {
   provider: "cliproxy",
   displayName: "CLIProxyAPI",
-  usageKind: "router-accounts",
+  profileId: "cliproxy:a1",
+  accountLabel: "Claude Code a1",
+  plan: "Claude Code",
+  routerAccountStatus: "active",
   observedAt: NOW,
   lastSuccessAt: NOW,
-  windows: [{ label: "Claude Code", usedPercent: 35 }],
-  routerAccounts: [],
+  windows: [{ label: "5h", usedPercent: 35 }],
 };
 
 function chipsFor(providers: ProviderUsageSnapshot[], accounts: ProviderAccountsMap | null = null) {
@@ -514,11 +516,11 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(chips.map((c) => [c.key, c.family])).toEqual([
       ["player-one-provider:a", "Player One"],
       ["player-one-provider:b", "Player One"],
-      ["router:cliproxy", "Router"],
+      ["cliproxy:a1", "Router"],
     ]);
     const routerChip = chips[2];
     expect(headerChipSuppliesUsage(routerChip)).toBe(true);
-    expect(headerChipTileState(routerChip, null)).toEqual({ kind: "meter", percent: 35, label: "Claude Code" });
+    expect(headerChipTileState(routerChip, null)).toEqual({ kind: "meter", percent: 35, label: "5h" });
     expect(tileValueText(headerChipTileState(routerChip, null))).toBe("35%");
   });
 
