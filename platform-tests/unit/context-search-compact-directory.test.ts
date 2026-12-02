@@ -661,7 +661,7 @@ describe("native, hydrated, harness and MCP compact named-only source directory"
       cfg: { agents: { list: stubs.configAgents } } as never,
       sessionKey: restrictedSession,
       clampToAgentAllowlist: true,
-      senderIsOwner: false,
+      turn: { senderIsOwner: false },
     });
     expect(door.ok).toBe(true);
     if (!door.ok) {
