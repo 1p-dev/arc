@@ -71,14 +71,18 @@ const { createGatewaySessionInputDeliveryService } = await import("./gateway.js"
 
 const databases: Array<{ close(): void }> = [];
 
-function gatewayTrySteer(): TrySteer {
+function gatewayTrySteer(logger?: {
+  info?: (msg: string) => void;
+  debug?: (msg: string) => void;
+  warn: (msg: string) => void;
+}): TrySteer {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   databases.push(db);
   migratePlayerOneDb(db);
   hoisted.store = createSessionInputQueueStore(db);
   createGatewaySessionInputDeliveryService({
     store: hoisted.store,
-    logger: { warn: vi.fn() },
+    logger: logger ?? { warn: vi.fn() },
     subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
     runFromStoredAuthority: vi.fn(async () => ({ runId: "run-1" })),
   });
@@ -193,6 +197,31 @@ describe("a queued message for a working harness", () => {
     await settle();
 
     expect(cb.order).toEqual(["armed", "expired"]);
+  });
+
+  it("logs harness steer refusals at info once per delivery per reason, skipping no-turn", async () => {
+    const info = vi.fn();
+    const debug = vi.fn();
+    const trySteer = gatewayTrySteer({ info, debug, warn: vi.fn() });
+
+    hoisted.steerIntoHarnessTurn.mockResolvedValueOnce("no-turn");
+    expect(trySteer(fromLead, callbacks())).toBe(true);
+    await settle();
+    expect(info).not.toHaveBeenCalled();
+
+    hoisted.steerIntoHarnessTurn.mockResolvedValueOnce("origin-differs");
+    expect(trySteer(fromLead, callbacks())).toBe(true);
+    await settle();
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info.mock.calls[0]?.[0]).toContain("evt=harness-steer-refused");
+    expect(info.mock.calls[0]?.[0]).toContain("reason=origin-differs");
+
+    // Repeated same reason for same delivery downgrades to debug.
+    hoisted.steerIntoHarnessTurn.mockResolvedValueOnce("origin-differs");
+    expect(trySteer(fromLead, callbacks())).toBe(true);
+    await settle();
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(debug).toHaveBeenCalledTimes(1);
   });
 
   it("is not steered when it is a typed system input", () => {

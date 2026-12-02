@@ -35,6 +35,12 @@ vi.mock("../../agents/auth-profiles/device-sign-in.js", () => ({
 vi.mock("../../agents/auth-profiles/device-sign-in-store.js", () => ({ completeDeviceSignIn: vi.fn() }));
 vi.mock("../../agents/auth-profiles/oauth-connect-trail.js", () => ({ recordOAuthConnectStart: vi.fn() }));
 vi.mock("../system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.append }));
+// The own-account hook (Player One AI) is tested on the full route, in onboard.sign-in-routes.test.ts.
+vi.mock("../player-one-plans-own-account.js", () => ({
+  afterChatUseMayHaveStarted: vi.fn(),
+  isRoutableOwnChatAccountNow: vi.fn(() => false),
+  ownChatAccountsOfProvider: vi.fn(() => []),
+}));
 
 const { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn, PROVIDER_SIGN_IN_ENTRY_TYPE } =
   await import("./onboard-device-sign-in.js");
