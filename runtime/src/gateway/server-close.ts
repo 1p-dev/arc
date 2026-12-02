@@ -10,6 +10,7 @@ import type { SentryRunner } from "../infra/sentry-runner.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
 import type { BootJobs } from "./boot-jobs.js";
+import { CLOSE_CGROUP_STOP_GRACE_MS, terminateSystemdCgroupChildren } from "./cgroup-shutdown.js";
 import {
   boundedCloseStep,
   CLOSE_BROWSER_STEP_BUDGET_MS,
@@ -77,6 +78,14 @@ export function createGatewayCloseHandler(params: {
   browserControl: { stop: () => Promise<void> } | null;
   /** Stop supervised permanent host apps on full gateway shutdown (never on in-process restart). */
   hostAppsStop?: (() => Promise<void>) | null;
+  /**
+   * Under systemd KillMode=mixed, SIGTERM any remaining processes in our own
+   * `.service` cgroup after host apps stop so children the gateway does not
+   * signal directly (e.g. non-isolated ACP adapters, Sidekick bridges, or exec
+   * children like git) still get SIGTERM before systemd's SIGKILL backstop.
+   * Defaults to `terminateSystemdCgroupChildren`; pass `null` to skip in tests.
+   */
+  cgroupChildrenStop?: (() => Promise<void>) | null;
   wss: WebSocketServer;
   httpServer: HttpServer;
   httpServers?: HttpServer[];
@@ -367,6 +376,17 @@ export function createGatewayCloseHandler(params: {
       if (restartExpectedMs === null && params.hostAppsStop) {
         const hostAppsStop = params.hostAppsStop;
         await boundedCloseStep("host apps stop", timing.stepBudgetMs, () => hostAppsStop());
+      }
+      // Under KillMode=mixed, give any remaining processes in our own systemd
+      // service cgroup (non-isolated ACP adapters, Sidekick bridges, exec
+      // children such as git) a SIGTERM + bounded grace wait before exit so
+      // they can clean up instead of hitting systemd's final SIGKILL directly.
+      const cgroupChildrenStop =
+        params.cgroupChildrenStop === undefined
+          ? () => terminateSystemdCgroupChildren({ waitMs: CLOSE_CGROUP_STOP_GRACE_MS })
+          : params.cgroupChildrenStop;
+      if (restartExpectedMs === null && cgroupChildrenStop) {
+        await boundedCloseStep("cgroup children stop", CLOSE_CGROUP_STOP_GRACE_MS + 500, () => cgroupChildrenStop());
       }
     } finally {
       // Listener teardown must run no matter what failed above: the socket

@@ -448,6 +448,40 @@ describe("createGatewayCloseHandler", () => {
       expect(order.indexOf("sessionInputStop")).toBeLessThan(order.indexOf("hostAppsStop"));
     });
 
+    it("sweeps remaining systemd cgroup children after host apps stop on full shutdown, never on in-process restart", async () => {
+      channelPlugins = [];
+      const order: string[] = [];
+      const hostAppsStop = vi.fn(async () => {
+        order.push("hostAppsStop");
+      });
+      const cgroupChildrenStop = vi.fn(async () => {
+        order.push("cgroupChildrenStop");
+      });
+      const httpClose = vi.fn((cb: (err?: Error | null) => void) => {
+        order.push("httpClose");
+        cb(null);
+      });
+      const close = createGatewayCloseHandler(
+        createCloseParams({
+          hostAppsStop,
+          cgroupChildrenStop,
+          httpServer: { close: httpClose, closeIdleConnections: vi.fn() } as never,
+          timing: quick,
+        }),
+      );
+
+      // In-process SIGUSR1 reload must not SIGTERM cgroup children.
+      await close({ reason: "gateway restarting", restartExpectedMs: 1500 });
+      expect(cgroupChildrenStop).not.toHaveBeenCalled();
+
+      // Full stop runs cgroupChildrenStop strictly after hostAppsStop and before listener close.
+      order.length = 0;
+      await close({ reason: "gateway stopping", restartExpectedMs: null });
+      expect(cgroupChildrenStop).toHaveBeenCalledTimes(1);
+      expect(order.indexOf("hostAppsStop")).toBeLessThan(order.indexOf("cgroupChildrenStop"));
+      expect(order.indexOf("cgroupChildrenStop")).toBeLessThan(order.indexOf("httpClose"));
+    });
+
     it("bounds a stuck host apps stop step so socket teardown still completes", async () => {
       channelPlugins = [];
       const hostAppsStop = vi.fn(() => new Promise<void>(() => undefined));

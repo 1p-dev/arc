@@ -10,6 +10,7 @@ import {
   stopRegisteredHostAppsForGatewayShutdown,
 } from "../../agents/tools/host-app/shutdown-state.js";
 import { isKubernetesPod } from "../../dev-fake/gate.js";
+import { CLOSE_CGROUP_STOP_GRACE_MS, terminateSystemdCgroupChildren } from "../../gateway/cgroup-shutdown.js";
 import { describeOpenCloseStep } from "../../gateway/close-steps.js";
 import type { startGatewayServer } from "../../gateway/server.js";
 import { openLateBootStepNames } from "../../infra/boot-profiler.js";
@@ -146,6 +147,13 @@ export async function runGatewayLoop(params: {
         await stopRegisteredHostAppsForGatewayShutdown();
       } catch (err) {
         gatewayLog.warn(`host apps stop before full-process restart failed: ${String(err)}`);
+      }
+      if (respawn.mode === "supervised") {
+        try {
+          await terminateSystemdCgroupChildren({ waitMs: CLOSE_CGROUP_STOP_GRACE_MS });
+        } catch (err) {
+          gatewayLog.warn(`cgroup children stop before supervised restart failed: ${String(err)}`);
+        }
       }
       const modeLabel = respawn.mode === "spawned" ? `spawned pid ${respawn.pid ?? "unknown"}` : "supervisor restart";
       gatewayLog.info(`restart mode: full process restart (${modeLabel})`);
