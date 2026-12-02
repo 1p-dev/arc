@@ -95,6 +95,23 @@ describe("onboard.status: unkeyed player-one-provider plan-check marker row", ()
     expect(status.hasCredentials).toBe(true);
   });
 
+  it("counts a plan-only install as onboarded with hasCredentials=true and shows the plan row", () => {
+    writeProfiles({
+      [P1_PLAN_PROFILE]: {
+        type: "api_key",
+        provider: "player-one-provider",
+        key: TEST_KEY,
+        metadata: { playerOnePlanId: "free-trial", playerOnePlanName: "Free trial" },
+      },
+    });
+    seedPlanMarkerRow();
+
+    const status = checkOnboardStatus(stateDir);
+    expect(status.hasCredentials).toBe(true);
+    expect(status.sources).toEqual([`profile:${P1_PLAN_PROFILE}`]);
+    expect(status.providers.map((row) => row.id)).toEqual([P1_PLAN_PROFILE]);
+  });
+
   it("keeps keyed player-one-provider accounts (operator API key and active plan account)", () => {
     writeProfiles({
       [P1_OPERATOR_PROFILE]: { type: "api_key", provider: "player-one-provider", key: TEST_KEY },
