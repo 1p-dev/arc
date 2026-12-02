@@ -179,10 +179,14 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
     }));
     // A row the operator wrote by hand for a provider that serves the kind (a model the catalogue does not list) is a row.
     // A stored live-call transcriber that cannot take a file stays out too, so no stored place puts it back.
-    const rows = withHandWrittenRows(catalogue, kind === "transcription" ? storedFileRows(stored) : stored, (written) => {
-      const provider = normalizeMediaProviderId(written);
-      return provider && has(getMediaUnderstandingProvider(provider, registry), kind) ? provider : undefined;
-    });
+    const rows = withHandWrittenRows(
+      catalogue,
+      kind === "transcription" ? storedFileRows(stored) : stored,
+      (written) => {
+        const provider = normalizeMediaProviderId(written);
+        return provider && has(getMediaUnderstandingProvider(provider, registry), kind) ? provider : undefined;
+      },
+    );
 
     const kindBlockOf =
       params.blockOf ??

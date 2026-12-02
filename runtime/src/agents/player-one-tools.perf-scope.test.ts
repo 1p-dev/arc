@@ -16,8 +16,8 @@ import {
   isAuthProfileStoreReadScopeOpen,
   saveAuthProfileStore,
 } from "./auth-profiles/store.js";
-import { createPlayerOneTools } from "./player-one-tools.js";
 import "./test-helpers/fast-core-tools.js";
+import { createPlayerOneTools } from "./player-one-tools.js";
 import { pdfReadingKindOrder } from "./tools/pdf-kind.js";
 
 async function withTempAgentDir<T>(prefix: string, run: (agentDir: string) => Promise<T>): Promise<T> {
@@ -59,7 +59,9 @@ describe("Step 1 tool-build read scope and provider memoization", () => {
         },
       });
       const totalRows =
-        orderWithCustomBlock.routable.length + orderWithCustomBlock.notRoutable.length + orderWithCustomBlock.off.length;
+        orderWithCustomBlock.routable.length +
+        orderWithCustomBlock.notRoutable.length +
+        orderWithCustomBlock.off.length;
       expect(totalRows).toBeGreaterThan(counts.size);
       for (const [provider, calls] of counts) {
         expect(calls, `pdfReadingKindOrder called blockOf(${provider}) ${calls} times`).toBe(1);
@@ -95,7 +97,9 @@ describe("Step 1 tool-build read scope and provider memoization", () => {
         },
       });
       const totalRows =
-        orderWithCustomBlock.routable.length + orderWithCustomBlock.notRoutable.length + orderWithCustomBlock.off.length;
+        orderWithCustomBlock.routable.length +
+        orderWithCustomBlock.notRoutable.length +
+        orderWithCustomBlock.off.length;
       expect(totalRows).toBeGreaterThan(counts.size);
       for (const [provider, calls] of counts) {
         expect(calls, `mediaKindOrder called blockOf(${provider}) ${calls} times`).toBe(1);

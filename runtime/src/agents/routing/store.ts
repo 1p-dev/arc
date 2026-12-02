@@ -589,7 +589,10 @@ export function readRoutingTable(): ModelRoutingConfig {
     return {};
   }
   const lists: Record<string, RoutingList> = {};
-  for (const row of stmt(s, `SELECT id, label, models_json, on_limit FROM routing_lists ORDER BY position, id`).all() as Array<{
+  for (const row of stmt(
+    s,
+    `SELECT id, label, models_json, on_limit FROM routing_lists ORDER BY position, id`,
+  ).all() as Array<{
     id: string;
     label: string | null;
     models_json: string;
