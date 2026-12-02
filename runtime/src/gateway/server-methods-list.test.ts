@@ -473,7 +473,6 @@ const ADVERTISED = [
   "providers.setBilling",
   "providers.setEnabled",
   "providers.setModelBilling",
-  "providers.setRouterBilling",
   "providers.test",
   "providers.testAccount",
   "providers.usedFor",

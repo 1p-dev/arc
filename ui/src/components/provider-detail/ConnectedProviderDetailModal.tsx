@@ -49,10 +49,14 @@ interface StatusAccountRow {
   baseUrl?: string;
   routerType?: "cliproxy";
   routerAccount?: {
-    from: string;
-    name: string;
+    from?: string;
+    name?: string;
     disabledInRouter?: boolean;
     notServing?: boolean;
+    signInFailed?: boolean;
+    quotaBlocked?: boolean;
+    unavailable?: boolean;
+    retryAt?: number;
     type?: string;
     ref?: string;
   };
@@ -162,10 +166,14 @@ export function ConnectedProviderDetailModal({
             baseUrl?: string;
             routerType?: "cliproxy";
             routerAccount?: {
-              from: string;
-              name: string;
+              from?: string;
+              name?: string;
               disabledInRouter?: boolean;
               notServing?: boolean;
+              signInFailed?: boolean;
+              quotaBlocked?: boolean;
+              unavailable?: boolean;
+              retryAt?: number;
               type?: string;
               ref?: string;
             };
@@ -176,7 +184,7 @@ export function ConnectedProviderDetailModal({
         };
         const names: Record<string, string> = {};
         for (const entry of payload.providers ?? []) {
-          const id = entry.profileId ?? `${entry.provider}:default`;
+          const id = (entry as { id?: string }).id ?? entry.profileId ?? `${entry.provider}:default`;
           names[id] = entry.customName || entry.account?.email || providerDisplayName(entry.provider);
           if (id === profileId) {
             setRow({ ...entry, profileId: id });
@@ -506,6 +514,29 @@ export function ConnectedProviderDetailModal({
   }, [confirmRemove, removeAccount]);
 
   const effectiveNow = nowMs ?? Date.now();
+  const isRouterDerived = Boolean(row?.routerAccount);
+  const routerCooldown =
+    row?.routerAccount?.retryAt && row.routerAccount.retryAt > effectiveNow
+      ? {
+          reason: (row.routerAccount.quotaBlocked ? "rate_limit" : "overloaded") as ProviderAccountCooldown["reason"],
+          until: row.routerAccount.retryAt,
+        }
+      : null;
+  const effectiveCooldown = cooldown ?? routerCooldown;
+  const routerUnavailableIssue =
+    !signedOut && !operatorDisabled && !routerSwitchedOff && !providerSwitchedOff && row?.routerAccount?.unavailable
+      ? {
+          reason: "unknown" as const,
+          title: "Unavailable in CLIProxyAPI",
+          message: "The router marked this account unavailable.",
+        }
+      : null;
+  const routerSignInFailed =
+    row?.routerAccount?.signInFailed === true
+      ? "Sign-in failed in CLIProxyAPI. Sign in again in the router's own panel."
+      : undefined;
+  const routerName =
+    (row?.routerAccount?.from ? accountNames[row.routerAccount.from] : undefined) || displayTitle;
   const statusBadge = (
     <AccountStatusBadge
       profileId={profileId}
@@ -513,10 +544,11 @@ export function ConnectedProviderDetailModal({
       routerSwitchedOff={routerSwitchedOff}
       routerNotServing={routerNotServing}
       providerSwitchedOff={providerSwitchedOff}
-      needsAddress={row?.needsAddress}
+      needsAddress={!isRouterDerived && row?.needsAddress}
       signedOut={signedOut}
-      cooldown={cooldown ?? null}
-      accountIssue={!signedOut ? healthIssue : null}
+      cooldown={effectiveCooldown}
+      accountIssue={!signedOut ? (healthIssue ?? routerUnavailableIssue) : null}
+      lastSignInFailed={routerSignInFailed}
       nowMs={effectiveNow}
       compact
       alwaysShowText
@@ -564,7 +596,7 @@ export function ConnectedProviderDetailModal({
         onOpenChange={onOpenChange}
         providerId={providerId}
         profileId={profileId}
-        {...(row?.routerAccount ? { routerAccount: { type: row.routerAccount.type, ref: row.routerAccount.ref } } : {})}
+        {...(row?.routerAccount ? { routerAccount: { type: row.routerAccount.type, routerName } } : {})}
         title={displayTitle}
         defaultName={effectiveAccount?.email || displayTitle}
         account={effectiveAccount}
@@ -591,16 +623,16 @@ export function ConnectedProviderDetailModal({
         agentUse={row?.agentUse}
         onSetAgentUse={row?.agentUse ? (allowed) => void handleSetAgentUse(allowed) : undefined}
         settingAgentUse={settingAgentUse}
-        ownerBilling={row?.source === "profile" ? row.ownerBilling : undefined}
-        onSetOwnerBilling={row?.source === "profile" ? (mode) => void handleSetOwnerBilling(mode) : undefined}
+        ownerBilling={row?.source === "profile" && !isRouterDerived ? row.ownerBilling : undefined}
+        onSetOwnerBilling={row?.source === "profile" && !isRouterDerived ? (mode) => void handleSetOwnerBilling(mode) : undefined}
         onSetModelOwnerBilling={
-          row?.source === "profile" ? (modelId, mode) => void handleSetModelOwnerBilling(modelId, mode) : undefined
+          row?.source === "profile" && !isRouterDerived ? (modelId, mode) => void handleSetModelOwnerBilling(modelId, mode) : undefined
         }
-        onClearModelOwnerBilling={row?.source === "profile" ? () => void handleClearModelOwnerBilling() : undefined}
+        onClearModelOwnerBilling={row?.source === "profile" && !isRouterDerived ? () => void handleClearModelOwnerBilling() : undefined}
         settingOwnerBilling={settingOwnerBilling}
         settingOwnerBillingModel={settingOwnerBillingModel}
-        showRouterPanelControls={row?.routerType === "cliproxy" || isCliProxyRouterProviderId(providerId)}
-        routerType={row?.routerType}
+        showRouterPanelControls={!isRouterDerived && (row?.routerType === "cliproxy" || isCliProxyRouterProviderId(providerId))}
+        routerType={isRouterDerived ? undefined : row?.routerType}
         statusBadge={statusBadge}
         actions={actions}
       />

@@ -265,6 +265,8 @@ export function hasVaultCutoverForProvider(
 // auth-profiles, never in curated-models.ts.
 export async function resolveApiKeyForProvider(params: {
   provider: string;
+  /** Optional model id; when set, derived router accounts that do not serve it are skipped. */
+  modelId?: string;
   cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
@@ -598,6 +600,7 @@ export async function getApiKeyForModel(params: {
 }): Promise<ResolvedProviderAuth> {
   const auth = await resolveApiKeyForProvider({
     provider: params.model.provider,
+    modelId: params.model.id,
     cfg: params.cfg,
     profileId: params.profileId,
     preferredProfile: params.preferredProfile,
