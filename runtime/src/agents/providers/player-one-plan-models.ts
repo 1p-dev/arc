@@ -208,7 +208,18 @@ const GENERIC_LADDER: EffortSpec = {
  */
 function fixedEffort(real: CuratedModel | undefined, model: PlayerOnePlanModelFacts, reasoning: boolean): EffortSpec {
   if (!reasoning) {
-    return { levels: ["off"], native: "off", default: "off" };
+    // Keep adaptive shaping active on adaptive Claude rows even when the plan sets reasoning:false so models
+    // that support thinkingOff (e.g. Haiku 5.5) send thinking:{type:"disabled"} instead of thinking by default,
+    // while always-on models (Sonnet/Opus 5.5, where disabled is a 400) omit thinking and still enforce
+    // refusedParams, refusedToolTypes and forcedToolChoice (T-1202-plan-model-effort-dropped).
+    return real?.effort?.adaptive
+      ? {
+          levels: ["off"],
+          native: real.thinkingOff ? real.effort.native : "off",
+          default: "off",
+          adaptive: true,
+        }
+      : { levels: ["off"], native: "off", default: "off" };
   }
   const planLadder: EffortSpec | undefined =
     model.effortLevels && model.effortLevels.length > 0
