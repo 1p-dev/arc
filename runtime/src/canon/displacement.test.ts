@@ -337,3 +337,32 @@ describe("channel fallback notice and route-compile trace helpers", () => {
     );
   });
 });
+
+describe("Player One AI's own sentences (A-1201-11)", () => {
+  it("names Player One AI, never a model behind it, and the model the chat now uses", () => {
+    expect(
+      formatDisplacementDetail({
+        reason: "plan_model_gone",
+        from: "player-one-provider/player-one-ai",
+        to: "anthropic/claude-opus-5",
+      }),
+    ).toBe("Player One AI is no longer on this install, so this chat now uses anthropic/claude-opus-5");
+    expect(
+      formatDisplacementDetail({
+        reason: "plan_hides_model",
+        from: "player-one-provider/claude-opus-5-5",
+        to: "player-one-provider/player-one-ai",
+      }),
+    ).toBe(
+      "player-one-provider/claude-opus-5-5 is not offered while Player One AI is on this install, so this chat now uses player-one-provider/player-one-ai",
+    );
+    expect(describeTraceReason("plan_model_gone")).toBe("no longer on this install");
+  });
+
+  it("is news on any selection, and never the operator's own doing", () => {
+    for (const reason of ["plan_model_gone", "plan_hides_model"] as const) {
+      expect(shouldAnnounceDisplacement({ reason, selection: "default" })).toBe(true);
+      expect(isOperatorIntentDisplacement(reason)).toBe(false);
+    }
+  });
+});
