@@ -24,8 +24,14 @@
  */
 
 import { randomBytes } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 import { getAgentProfile } from "../../agents/registry/profiles.js";
-import { getPrimaryContact, listContactCardChannelRows, MAIN_LIST_ID } from "../../flowdown/runtime/contacts.js";
+import {
+  getContact,
+  getPrimaryContact,
+  listContactCardChannelRows,
+  MAIN_LIST_ID,
+} from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -118,7 +124,88 @@ export type OperatorRequestSource =
    * its contact in the directory and the name it goes by, both taken from the
    * API key the request arrived with and never from what it sent.
    */
-  | { kind: "harness"; contactId: string; displayName: string };
+  | { kind: "harness"; contactId: string; displayName: string }
+  | { kind: "contact"; contactId: string; displayName?: string }
+  | { kind: "system"; id?: string; label?: string };
+
+export type OperatorRequestSenderKind = "agent" | "flow" | "harness" | "contact" | "system";
+
+/**
+ * Normalized sender identity exposed on API responses alongside the raw
+ * `source` JSON for backwards compatibility (N-13).
+ */
+export type OperatorRequestSender = {
+  kind: OperatorRequestSenderKind;
+  id: string;
+  label: string;
+  runId?: string;
+  stepName?: string;
+  sessionKey?: string;
+};
+
+export function normalizeOperatorRequestSender(source: OperatorRequestSource): OperatorRequestSender {
+  switch (source.kind) {
+    case "agent": {
+      const id = source.agentId?.trim() || "agent";
+      const sessionKey = source.sessionKey?.trim() || undefined;
+      if (id === "system" && !sessionKey) {
+        return { kind: "system", id: "system", label: "System" };
+      }
+      return {
+        kind: "agent",
+        id,
+        label: id,
+        ...(sessionKey ? { sessionKey } : {}),
+      };
+    }
+    case "flow": {
+      const runId = source.runId?.trim() || "";
+      const stepName = source.stepName?.trim() || "";
+      const id = runId || source.dispatchId?.trim() || "flow";
+      const label = stepName || (runId ? `Flow ${runId}` : "Flow");
+      return {
+        kind: "flow",
+        id,
+        label,
+        ...(runId ? { runId } : {}),
+        ...(stepName ? { stepName } : {}),
+      };
+    }
+    case "harness": {
+      const id = source.contactId?.trim() || "harness";
+      const label = source.displayName?.trim() || id;
+      return { kind: "harness", id, label };
+    }
+    case "contact": {
+      const id = source.contactId?.trim() || "contact";
+      const label = source.displayName?.trim() || id;
+      return { kind: "contact", id, label };
+    }
+    case "system": {
+      const id = source.id?.trim() || "system";
+      const label = source.label?.trim() || (id === "system" ? "System" : id);
+      return { kind: "system", id, label };
+    }
+    case "job": {
+      const id = source.jobId?.trim() || "job";
+      const runId = source.runId?.trim() || undefined;
+      return {
+        kind: "system",
+        id,
+        label: `Job ${id}`,
+        ...(runId ? { runId } : {}),
+      };
+    }
+    case "cron": {
+      const id = source.cronId?.trim() || "cron";
+      return { kind: "system", id, label: `Scheduled task ${id}` };
+    }
+    case "webhook": {
+      const id = source.webhookId?.trim() || "webhook";
+      return { kind: "system", id, label: `Webhook ${id}` };
+    }
+  }
+}
 
 /**
  * Who answered a request, when the channel knows: a conversation and sender on
@@ -244,6 +331,12 @@ export type OperatorRequest = {
    * Shown on inbox items and text-carrying channels; privacy-gated on phone push (N-04).
    */
   reason?: string;
+  /** Contact id this request is addressed to (defaults to the primary operator contact). */
+  recipientContactId?: string;
+  /** Display name of the recipient (live from `contacts` when present, snapshot fallback if deleted). */
+  recipientDisplayName?: string;
+  /** Normalized sender identity derived from `source` (N-13). */
+  sender?: OperatorRequestSender;
 };
 
 /**
@@ -755,7 +848,9 @@ function createLegacyFallbackSender(params: {
   const hasChoices = orderedOptions.length > 0;
   const numbered = numberedOperatorOptions(request.options, request.recommendation);
   const explain = expectReply && operatorRequestExplainable(request);
-  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, { explain });
+  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, {
+    explain,
+  });
   const text = operatorRequestChannelText(request);
 
   return async ({ channelId, targets, step }): Promise<NotificationDeliveryResult> => {
@@ -837,7 +932,10 @@ function createLegacyFallbackSender(params: {
           failedTargets.push({ target: tag, error: result.error ?? "send_failed" });
         }
       } catch (err) {
-        failedTargets.push({ target: tag, error: err instanceof Error ? err.message : String(err) });
+        failedTargets.push({
+          target: tag,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
 
@@ -860,6 +958,7 @@ function buildOperatorRouteOptions(params: {
   request: OperatorRequest;
   level: NotificationLevel;
   expectReply: boolean;
+  isPrimaryOperator?: boolean;
   explicitChannels?: readonly string[];
   excludeChannels?: readonly string[];
   excludeTargets?: readonly ExcludedNotificationTarget[];
@@ -872,6 +971,7 @@ function buildOperatorRouteOptions(params: {
     request,
     level,
     expectReply,
+    isPrimaryOperator = true,
     explicitChannels,
     excludeChannels,
     excludeTargets,
@@ -907,6 +1007,18 @@ function buildOperatorRouteOptions(params: {
     now: now.getTime(),
     onChannelDelivered,
   };
+
+  // Non-operator recipients always route from their own contact card & mode in
+  // `router.ts`, never from the operator's legacy config/in-app shims (N-13).
+  if (!isPrimaryOperator) {
+    return {
+      ...sharedOptions,
+      ...(ruleOverride ? { ruleOverride } : {}),
+      ...(listNotificationChannels().length === 0 && state.sender
+        ? { fallbackSender: createLegacyFallbackSender({ request, expectReply }) }
+        : {}),
+    };
+  }
 
   const operatorCard = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
 
@@ -1076,7 +1188,116 @@ type Row = {
   pretend?: number | null;
   tags?: string | null;
   reason?: string | null;
+  recipientContactId?: string | null;
+  recipientDisplayName?: string | null;
 };
+
+type ResolvedRecipient = {
+  recipientContactId: string | null;
+  recipientDisplayName: string | null;
+  isPrimaryOperator: boolean;
+};
+
+function resolveAskRecipient(params: {
+  recipientContactId?: string;
+  recipientDisplayName?: string;
+}): ResolvedRecipient {
+  const rawId = typeof params.recipientContactId === "string" ? params.recipientContactId.trim() : "";
+  const explicitName = typeof params.recipientDisplayName === "string" ? params.recipientDisplayName.trim() : "";
+  const primaryOperator = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+
+  if (!rawId) {
+    return {
+      recipientContactId: primaryOperator?.id ?? null,
+      recipientDisplayName: explicitName || primaryOperator?.displayName?.trim() || null,
+      isPrimaryOperator: true,
+    };
+  }
+
+  if (primaryOperator && (primaryOperator.id === rawId || primaryOperator.handle === rawId)) {
+    return {
+      recipientContactId: primaryOperator.id,
+      recipientDisplayName: explicitName || primaryOperator.displayName?.trim() || null,
+      isPrimaryOperator: true,
+    };
+  }
+
+  const contact = getContact(rawId);
+  if (contact) {
+    const isPrimaryOperator = primaryOperator?.id === contact.id;
+    return {
+      recipientContactId: contact.id,
+      recipientDisplayName: explicitName || contact.displayName?.trim() || null,
+      isPrimaryOperator,
+    };
+  }
+
+  return {
+    recipientContactId: rawId,
+    recipientDisplayName: explicitName || null,
+    isPrimaryOperator: false,
+  };
+}
+
+function lookupContactDisplayNames(db: DatabaseSync, contactIds: readonly string[]): Map<string, string> {
+  const uniqueIds = [...new Set(contactIds.map((id) => id.trim()).filter(Boolean))];
+  const names = new Map<string, string>();
+  if (uniqueIds.length === 0) {
+    return names;
+  }
+  const placeholders = uniqueIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(`SELECT id, displayName, mergedInto FROM contacts WHERE id IN (${placeholders})`)
+    .all(...sqlParams(...uniqueIds)) as Array<{
+    id: string;
+    displayName: string | null;
+    mergedInto: string | null;
+  }>;
+  const mergedTargets = new Map<string, string>();
+  for (const row of rows) {
+    if (row.mergedInto?.trim()) {
+      mergedTargets.set(row.id, row.mergedInto.trim());
+    }
+    if (row.displayName?.trim()) {
+      names.set(row.id, row.displayName.trim());
+    }
+  }
+  if (mergedTargets.size > 0) {
+    const targetIds = [...new Set(mergedTargets.values())];
+    const targetPlaceholders = targetIds.map(() => "?").join(", ");
+    const targetRows = db
+      .prepare(`SELECT id, displayName FROM contacts WHERE id IN (${targetPlaceholders})`)
+      .all(...sqlParams(...targetIds)) as Array<{ id: string; displayName: string | null }>;
+    const targetNames = new Map<string, string>();
+    for (const row of targetRows) {
+      if (row.displayName?.trim()) {
+        targetNames.set(row.id, row.displayName.trim());
+      }
+    }
+    for (const [sourceId, targetId] of mergedTargets) {
+      const targetName = targetNames.get(targetId);
+      if (targetName) {
+        names.set(sourceId, targetName);
+      }
+    }
+  }
+  return names;
+}
+
+function hydrateRows(db: DatabaseSync, rows: readonly Row[]): OperatorRequest[] {
+  if (rows.length === 0) {
+    return [];
+  }
+  const contactIds = rows
+    .map((row) => row.recipientContactId)
+    .filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+  const contactNames = lookupContactDisplayNames(db, contactIds);
+  return rows.map((row) => rowToRequest(row, contactNames));
+}
+
+function hydrateRow(db: DatabaseSync, row: Row): OperatorRequest {
+  return hydrateRows(db, [row])[0];
+}
 
 function deriveRequestProjectId(
   source: OperatorRequestSource,
@@ -1118,13 +1339,17 @@ function parseStoredTags(raw: string | null | undefined): string[] | undefined {
   return undefined;
 }
 
-function rowToRequest(row: Row): OperatorRequest {
+function rowToRequest(row: Row, contactNames?: ReadonlyMap<string, string>): OperatorRequest {
   const source = JSON.parse(row.source) as OperatorRequestSource;
   const channels = JSON.parse(row.channels) as string[];
   const action = row.action ? (JSON.parse(row.action) as OperatorRequestAction) : undefined;
   const expectReply = row.expectsReply === 0 || row.expectsReply === 1 ? row.expectsReply === 1 : undefined;
+  const recipientContactId = row.recipientContactId?.trim() || undefined;
+  const liveDisplayName = recipientContactId ? contactNames?.get(recipientContactId) : undefined;
+  const recipientDisplayName = liveDisplayName || row.recipientDisplayName?.trim() || undefined;
+  const storedTags = parseStoredTags(row.tags);
   const tags =
-    parseStoredTags(row.tags) ??
+    storedTags ??
     buildNotificationTags({
       sourceKind: source.kind,
       kind: deriveRequestNotificationKind({ expectReply, action }),
@@ -1138,6 +1363,7 @@ function rowToRequest(row: Row): OperatorRequest {
     question: row.question,
     context: row.context ?? undefined,
     source,
+    sender: normalizeOperatorRequestSender(source),
     urgency: normalizeNotificationLevel(row.urgency),
     channels,
     status: row.status as OperatorRequestStatus,
@@ -1165,6 +1391,8 @@ function rowToRequest(row: Row): OperatorRequest {
     ...(row.pretend === 1 ? { pretend: true as const } : {}),
     tags,
     ...(row.reason ? { reason: row.reason } : {}),
+    ...(recipientContactId ? { recipientContactId } : {}),
+    ...(recipientDisplayName ? { recipientDisplayName } : {}),
   };
 }
 
@@ -1313,6 +1541,10 @@ export type AskOperatorParams = {
   kind?: NotificationKind;
   /** Optional free-form caller tags (colons refused; fixed system tags are added automatically). */
   tags?: readonly string[];
+  /** Target contact id (defaults to the primary operator contact id when omitted). */
+  recipientContactId?: string;
+  /** Display name snapshot for the recipient (resolved from `contacts` when omitted). */
+  recipientDisplayName?: string;
 };
 
 /**
@@ -1370,10 +1602,16 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   });
   const initialChannels = pretend ? [WEB_UI_NOTIFICATION_CHANNEL_ID] : [];
   const projectId = deriveRequestProjectId(params.source, params.action);
+  const recipient = resolveAskRecipient({
+    recipientContactId: params.recipientContactId,
+    recipientDisplayName: params.recipientDisplayName,
+  });
+  const recipientRole = recipient.isPrimaryOperator ? "operator" : "other";
   const initialTags = buildNotificationTags({
     sourceKind: params.source.kind,
     kind: notificationKind,
-    recipientRole: "operator",
+    recipientRole,
+    ...(recipient.recipientContactId ? { recipientContactId: recipient.recipientContactId } : {}),
     channels: initialChannels,
     projectId,
     customTags: params.tags,
@@ -1388,33 +1626,41 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   }
   // D5: always record the inbox item FIRST, before mode lookup or outbound
   // routing, so empty rules or corrupt config/mode lookups never lose an item.
-  const insert = db
-    .prepare(
-      `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, escalationStep, recommendation, pretend, tags, reason)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
-    )
-    .run(
-      ...sqlParams(
-        id,
-        token,
-        question,
-        context ?? null,
-        JSON.stringify(params.source),
-        urgency,
-        JSON.stringify(initialChannels),
-        params.action ? JSON.stringify(params.action) : null,
-        params.dedupeKey ?? null,
-        createdAt,
-        deadline,
-        expectReply ? 1 : 0,
-        options ? JSON.stringify(options) : null,
-        recommendation ?? null,
-        pretend ? 1 : null,
-        JSON.stringify(initialTags),
-        reason ?? null,
-      ),
-    );
+  const insert = runInSavepoint(db, "op_req_insert_tags", () => {
+    const res = db
+      .prepare(
+        `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, escalationStep, recommendation, pretend, tags, reason, recipientContactId, recipientDisplayName)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        ...sqlParams(
+          id,
+          token,
+          question,
+          context ?? null,
+          JSON.stringify(params.source),
+          urgency,
+          JSON.stringify(initialChannels),
+          params.action ? JSON.stringify(params.action) : null,
+          params.dedupeKey ?? null,
+          createdAt,
+          deadline,
+          expectReply ? 1 : 0,
+          options ? JSON.stringify(options) : null,
+          recommendation ?? null,
+          pretend ? 1 : null,
+          JSON.stringify(initialTags),
+          reason ?? null,
+          recipient.recipientContactId,
+          recipient.recipientDisplayName,
+        ),
+      );
+    if (Number(res.changes) > 0) {
+      syncOperatorRequestTags(db, id, initialTags);
+    }
+    return res;
+  });
 
   if (params.dedupeKey && insert.changes === 0) {
     const existing = db
@@ -1459,6 +1705,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     question,
     context,
     source: params.source,
+    sender: normalizeOperatorRequestSender(params.source),
     urgency,
     channels: initialChannels,
     status: "pending",
@@ -1469,6 +1716,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     deadline: deadline ?? undefined,
     tags: initialTags,
     ...(reason ? { reason } : {}),
+    ...(recipient.recipientContactId ? { recipientContactId: recipient.recipientContactId } : {}),
+    ...(recipient.recipientDisplayName ? { recipientDisplayName: recipient.recipientDisplayName } : {}),
   };
 
   const senderName = describeOperatorRequestSource(request.source);
@@ -1483,6 +1732,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       request,
       level: urgency,
       expectReply,
+      isPrimaryOperator: recipient.isPrimaryOperator,
       explicitChannels: params.channels,
       strictAvailability: notificationKind === "test",
       now,
@@ -1508,7 +1758,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       },
       urgency,
-      undefined,
+      recipient.isPrimaryOperator ? undefined : (recipient.recipientContactId ?? undefined),
       routeOptions,
     );
   } catch (error) {
@@ -1530,7 +1780,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const finalTags = buildNotificationTags({
     sourceKind: params.source.kind,
     kind: notificationKind,
-    recipientRole: "operator",
+    recipientRole,
+    ...(recipient.recipientContactId ? { recipientContactId: recipient.recipientContactId } : {}),
     channels: notified,
     projectId,
     customTags: params.tags,
@@ -1544,9 +1795,12 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       ? new Date(now.getTime() + quietReminderDelayMs(routeResult.nextStepWaitMs, timeoutMs)).toISOString()
       : null;
 
-  db.prepare("UPDATE operator_requests SET channels = ?, tags = ?, remindAt = ?, escalationStep = ? WHERE id = ?").run(
-    ...sqlParams(JSON.stringify(notified), JSON.stringify(finalTags), remindAt, escalationStep, id),
-  );
+  runInSavepoint(db, "op_req_route_tags", () => {
+    db.prepare(
+      "UPDATE operator_requests SET channels = ?, tags = ?, remindAt = ?, escalationStep = ? WHERE id = ?",
+    ).run(...sqlParams(JSON.stringify(notified), JSON.stringify(finalTags), remindAt, escalationStep, id));
+    syncOperatorRequestTags(db, id, finalTags);
+  });
 
   const updatedRequest: OperatorRequest = {
     ...request,
@@ -1601,6 +1855,10 @@ export type NotifyOperatorParams = {
   kind?: NotificationKind;
   /** Optional free-form caller tags (fixed system tags are added automatically). */
   tags?: readonly string[];
+  /** Target contact id (defaults to the primary operator contact id when omitted). */
+  recipientContactId?: string;
+  /** Display name snapshot for the recipient (resolved from `contacts` when omitted). */
+  recipientDisplayName?: string;
 };
 
 export type NotifyOperatorResult = {
@@ -1625,6 +1883,10 @@ export type NotifyOperatorResult = {
 export async function notifyOperator(params: NotifyOperatorParams): Promise<NotifyOperatorResult> {
   const question =
     params.source.kind === "harness" ? `${params.source.displayName} (MCP): ${params.message}` : params.message;
+  const recipient = resolveAskRecipient({
+    recipientContactId: params.recipientContactId,
+    recipientDisplayName: params.recipientDisplayName,
+  });
   const { requestId, notifiedChannels, failedChannels } = await askOperator({
     question,
     source: params.source,
@@ -1633,6 +1895,8 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
     ...(params.channels ? { channels: params.channels } : {}),
     ...(params.kind ? { kind: params.kind } : {}),
     ...(params.tags ? { tags: params.tags } : {}),
+    ...(params.recipientContactId !== undefined ? { recipientContactId: params.recipientContactId } : {}),
+    ...(params.recipientDisplayName !== undefined ? { recipientDisplayName: params.recipientDisplayName } : {}),
     expectReply: false,
   });
   await cancelOperatorRequest({ requestId, reason: params.cancelReason ?? "notify_only" });
@@ -1641,8 +1905,10 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
   // connected at the exact instant the notice arrived or when the active mode
   // leaves the browser alert off (e.g. Low in Work/Sleep). Callers that do not
   // want a bell badge (such as `operator.testChannel` for an external channel)
-  // pass `showInBell: false`.
-  if (params.showInBell !== false) {
+  // pass `showInBell: false`. Notices sent to another contact default to not
+  // marking the operator's personal unread bell unless explicitly requested.
+  const shouldMarkUnread = recipient.isPrimaryOperator ? params.showInBell !== false : params.showInBell === true;
+  if (shouldMarkUnread) {
     getDb()
       .prepare("UPDATE operator_requests SET noticeUnread = 1 WHERE id = ?")
       .run(...sqlParams(requestId));
@@ -1792,7 +2058,12 @@ export type NotifyRestoreSettingsParams = {
 /** Create a one-click notification whose button restores the settings a boot swapped for a backup. */
 export async function notifyRestoreSettings(params: NotifyRestoreSettingsParams): Promise<NotifyInAppActionResult> {
   return notifyInAppAction(
-    { message: params.message, prompt: params.message, dedupeKey: params.dedupeKey, urgency: "normal" },
+    {
+      message: params.message,
+      prompt: params.message,
+      dedupeKey: params.dedupeKey,
+      urgency: "normal",
+    },
     { kind: "restore_settings", label: params.buttonLabel },
   );
 }
@@ -2050,16 +2321,29 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
     return { ok: false, sourceHandled: false, error: "not_found" };
   }
 
-  const existing = rowToRequest(row);
+  const existing = hydrateRow(db, row);
   // Past its deadline but not yet stamped: time it out now, so the asker is
   // told at the moment the operator finds it gone, not at the next sweep.
   if (existing.status === "pending" && !stillWaiting(existing)) {
     await timeoutPastDeadline();
-    const expired = getOperatorRequest(existing.id) ?? { ...existing, status: "timed_out" as const };
-    return { ok: false, sourceHandled: false, error: `already_${expired.status}`, request: expired };
+    const expired = getOperatorRequest(existing.id) ?? {
+      ...existing,
+      status: "timed_out" as const,
+    };
+    return {
+      ok: false,
+      sourceHandled: false,
+      error: `already_${expired.status}`,
+      request: expired,
+    };
   }
   if (existing.status !== "pending") {
-    return { ok: false, sourceHandled: false, error: `already_${existing.status}`, request: existing };
+    return {
+      ok: false,
+      sourceHandled: false,
+      error: `already_${existing.status}`,
+      request: existing,
+    };
   }
   // A row that expects no reply (a bell such as a share join request, a
   // widening card's or a vault review's) is not a question: answering it would
@@ -2091,7 +2375,12 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   if (written === 0) {
     // Another answer, a cancel or a timeout landed since the read above: the first one stands.
     const current = getOperatorRequest(existing.id) ?? existing;
-    return { ok: false, sourceHandled: false, error: `already_${current.status}`, request: current };
+    return {
+      ok: false,
+      sourceHandled: false,
+      error: `already_${current.status}`,
+      request: current,
+    };
   }
   announceQuestionChange(existing);
   // Read in the same synchronous step as the write. An `operator_ask` still
@@ -2190,7 +2479,10 @@ export async function explainOperatorRequest(params: ExplainParams): Promise<Exp
   // Past its deadline but not yet stamped: time it out now, as an answer would.
   if (existing.status === "pending" && !stillWaiting(existing)) {
     await timeoutPastDeadline();
-    const expired = getOperatorRequest(existing.id) ?? { ...existing, status: "timed_out" as const };
+    const expired = getOperatorRequest(existing.id) ?? {
+      ...existing,
+      status: "timed_out" as const,
+    };
     return { ok: false, error: `already_${expired.status}`, request: expired };
   }
   if (existing.status !== "pending") {
@@ -2322,7 +2614,10 @@ export function updateOperatorQuestionText(params: {
  * never taken away: it must still be waiting (set, and not yet pushed), and
  * the new time is the caller's to bound (`question.ts`, `quietReminderDelayMs`).
  */
-export function moveOperatorReminder(params: { requestId: string; remindAt: string }): { ok: boolean; error?: string } {
+export function moveOperatorReminder(params: { requestId: string; remindAt: string }): {
+  ok: boolean;
+  error?: string;
+} {
   const changed = getDb()
     .prepare(
       `UPDATE operator_requests SET remindAt = ?
@@ -2415,7 +2710,57 @@ export type OperatorRequestCursor = { createdAt: string; id: string };
  * newest, and a harness catching up reads forward from its cursor
  * (private-repo/1p/plans/easy-mcp/PLAN.md, `decisions_list`).
  */
-function buildTagFilterSql(filter: NotificationTagFilter | undefined): { clause: string; params: string[] } {
+/**
+ * Run a short SQLite write sequence inside a named SAVEPOINT so mutations
+ * across `operator_requests` and `operator_request_tags` stay atomic even when
+ * called inside an outer transaction.
+ */
+function runInSavepoint<T>(db: DatabaseSync, name: string, fn: () => T): T {
+  db.exec(`SAVEPOINT ${name}`);
+  try {
+    const result = fn();
+    db.exec(`RELEASE SAVEPOINT ${name}`);
+    return result;
+  } catch (err) {
+    try {
+      db.exec(`ROLLBACK TO SAVEPOINT ${name}`);
+      db.exec(`RELEASE SAVEPOINT ${name}`);
+    } catch {
+      // Preserve the original failure when rollback itself fails.
+    }
+    throw err;
+  }
+}
+
+/**
+ * Replace the indexed tag rows for one `operator_requests` item.
+ * Always invoke inside the same transaction/savepoint as the `operator_requests`
+ * INSERT or UPDATE so `operator_requests.tags` and `operator_request_tags` never diverge.
+ */
+export function syncOperatorRequestTags(db: DatabaseSync, requestId: string, tags: readonly string[]): void {
+  db.prepare("DELETE FROM operator_request_tags WHERE requestId = ?").run(...sqlParams(requestId));
+  if (tags.length === 0) {
+    return;
+  }
+  const insert = db.prepare("INSERT OR IGNORE INTO operator_request_tags (requestId, tag) VALUES (?, ?)");
+  for (const tag of tags) {
+    if (typeof tag === "string" && tag.length > 0) {
+      insert.run(...sqlParams(requestId, tag));
+    }
+  }
+}
+
+/**
+ * Build indexed SQL filter clauses against `operator_request_tags` (never `LIKE`
+ * or `json_each` full-table scans).
+ *
+ * Leading `all` / `any` predicates use `id IN (SELECT requestId FROM operator_request_tags WHERE tag ...)`
+ * so SQLite drives the query from `PRIMARY KEY (tag, requestId)` via `SEARCH operator_request_tags`.
+ */
+export function buildOperatorRequestTagFilterSql(
+  filter: NotificationTagFilter | undefined,
+  tableAlias = "operator_requests",
+): { clause: string; params: string[] } {
   if (!filter) {
     return { clause: "", params: [] };
   }
@@ -2425,97 +2770,200 @@ function buildTagFilterSql(filter: NotificationTagFilter | undefined): { clause:
       `Notification tag filter exceeds maximum of ${MAX_NOTIFICATION_TAG_FILTER_TERMS} terms (got ${totalTerms}).`,
     );
   }
-  const safeTagsJson = "CASE WHEN json_valid(operator_requests.tags) THEN operator_requests.tags ELSE '[]' END";
   const parts: string[] = [];
   const params: string[] = [];
+  let usedLeadingIn = false;
+
   if (filter.all && filter.all.length > 0) {
-    for (const tag of filter.all) {
-      parts.push(`EXISTS (SELECT 1 FROM json_each(${safeTagsJson}) WHERE value = ?)`);
+    const [first, ...rest] = filter.all;
+    parts.push(`${tableAlias}.id IN (SELECT requestId FROM operator_request_tags WHERE tag = ?)`);
+    params.push(first);
+    usedLeadingIn = true;
+    for (const tag of rest) {
+      parts.push(`EXISTS (SELECT 1 FROM operator_request_tags t WHERE t.tag = ? AND t.requestId = ${tableAlias}.id)`);
       params.push(tag);
     }
   }
   if (filter.any && filter.any.length > 0) {
     const placeholders = filter.any.map(() => "?").join(", ");
-    parts.push(`EXISTS (SELECT 1 FROM json_each(${safeTagsJson}) WHERE value IN (${placeholders}))`);
+    if (!usedLeadingIn) {
+      parts.push(`${tableAlias}.id IN (SELECT requestId FROM operator_request_tags WHERE tag IN (${placeholders}))`);
+      usedLeadingIn = true;
+    } else {
+      parts.push(
+        `EXISTS (SELECT 1 FROM operator_request_tags t WHERE t.requestId = ${tableAlias}.id AND t.tag IN (${placeholders}))`,
+      );
+    }
     params.push(...filter.any);
   }
   if (filter.exclude && filter.exclude.length > 0) {
     const placeholders = filter.exclude.map(() => "?").join(", ");
-    parts.push(`NOT EXISTS (SELECT 1 FROM json_each(${safeTagsJson}) WHERE value IN (${placeholders}))`);
+    parts.push(
+      `NOT EXISTS (SELECT 1 FROM operator_request_tags t WHERE t.requestId = ${tableAlias}.id AND t.tag IN (${placeholders}))`,
+    );
     params.push(...filter.exclude);
   }
   if (parts.length === 0) {
     return { clause: "", params: [] };
   }
   return {
-    clause: ` AND operator_requests.tags IS NOT NULL AND json_valid(operator_requests.tags) AND ${parts.join(" AND ")}`,
+    clause: ` AND ${parts.join(" AND ")} AND ${tableAlias}.tags IS NOT NULL AND json_valid(${tableAlias}.tags)`,
     params,
   };
 }
 
-export function listOperatorRequests(
-  params: {
-    status?: OperatorRequestStatus;
-    limit?: number;
-    after?: OperatorRequestCursor;
-    /** Only the notices the bell still shows, newest first (#880). */
-    unreadNotices?: boolean;
-    /**
-     * Also the requests raised by chats of a pretend project. Left out unless asked for: every list is the
-     * operator's own (Alerts, the bell, Activity, a harness's decisions), and only the pretend arc's Now and a
-     * chat's own questions ask for them (`pretend-origin.ts`).
-     */
-    includePretend?: boolean;
-    /** Filter by fixed system tags (`source:*`, `kind:*`, `recipient:*`, `channel:*`, `project:*`) or free-form tags. */
-    tags?: NotificationTagFilter;
-  } = {},
-): OperatorRequest[] {
-  const db = getDb();
+export type OperatorRequestRecipientFilter = "mine" | "others" | "all" | (string & {});
+
+/**
+ * Validate and normalize the `recipient` filter accepted by `listOperatorRequests`
+ * and `operator.listRequests` (N-13). Defaults to `"mine"` when omitted.
+ */
+export function normalizeOperatorRequestRecipientFilter(
+  raw: unknown,
+): { ok: true; recipient: OperatorRequestRecipientFilter } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, recipient: "mine" };
+  }
+  if (typeof raw !== "string") {
+    return { ok: false, error: "invalid_recipient" };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: "invalid_recipient" };
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === "mine" || lower === "others" || lower === "all") {
+    return { ok: true, recipient: lower };
+  }
+  return { ok: true, recipient: trimmed };
+}
+
+export type ListOperatorRequestsParams = {
+  status?: OperatorRequestStatus;
+  limit?: number;
+  after?: OperatorRequestCursor;
+  /** Only the notices the bell still shows, newest first (#880). */
+  unreadNotices?: boolean;
+  /**
+   * Also the requests raised by chats of a pretend project. Left out unless asked for: every list is the
+   * operator's own (Alerts, the bell, Activity, a harness's decisions), and only the pretend arc's Now and a
+   * chat's own questions ask for them (`pretend-origin.ts`).
+   */
+  includePretend?: boolean;
+  /** Filter by fixed system tags (`source:*`, `kind:*`, `recipient:*`, `channel:*`, `project:*`) or free-form tags. */
+  tags?: NotificationTagFilter;
+  /**
+   * Recipient scope filter (N-13):
+   * - `"mine"` (default): operator's own items (preserving zero change for single-person installs)
+   * - `"others"`: items addressed to non-operator contacts (visible to the owner)
+   * - `"all"`: every recipient
+   * - `<contactId>`: items addressed to a specific contact id
+   */
+  recipient?: OperatorRequestRecipientFilter;
+};
+
+/**
+ * Build the exact SQL and bound parameters executed by `listOperatorRequests`.
+ * Exported so EXPLAIN QUERY PLAN tests verify the real production query shape.
+ */
+export function buildListOperatorRequestsQuery(
+  params: ListOperatorRequestsParams = {},
+  nowIso: string = nowIsoString(),
+  primaryOperatorContactId?: string | null,
+): { sql: string; params: unknown[] } {
   const limit = params.limit ?? 100;
   // The pretend ones were stamped when they were made, so the operator's lists leave them out in the query itself: a
   // page is still a page, and no project or config is read here.
   const own = params.includePretend ? "" : " AND pretend IS NULL";
-  const tagFilter = buildTagFilterSql(params.tags);
+  const parsedRecipient = normalizeOperatorRequestRecipientFilter(params.recipient);
+  const recipient = parsedRecipient.ok ? parsedRecipient.recipient : "mine";
+  const tagFilter = buildOperatorRequestTagFilterSql(params.tags);
+  const hasLeadingTagIn = Boolean(
+    (params.tags?.all && params.tags.all.length > 0) || (params.tags?.any && params.tags.any.length > 0),
+  );
+
+  let recipientClause = "";
+  const recipientParams: unknown[] = [];
+  if (recipient === "all") {
+    // No recipient restriction.
+  } else if (recipient === "others") {
+    if (hasLeadingTagIn) {
+      recipientClause =
+        " AND EXISTS (SELECT 1 FROM operator_request_tags rt WHERE rt.tag = ? AND rt.requestId = operator_requests.id)";
+    } else {
+      recipientClause = " AND operator_requests.id IN (SELECT requestId FROM operator_request_tags WHERE tag = ?)";
+    }
+    recipientParams.push("recipient:other");
+  } else if (recipient === "mine") {
+    const resolvedPrimaryId =
+      primaryOperatorContactId !== undefined
+        ? primaryOperatorContactId
+        : (() => {
+            try {
+              return getPrimaryContact({ listId: MAIN_LIST_ID }, "operator")?.id ?? null;
+            } catch {
+              return null;
+            }
+          })();
+    if (resolvedPrimaryId) {
+      recipientClause = " AND (recipientContactId = ? OR recipientContactId IS NULL)";
+      recipientParams.push(resolvedPrimaryId);
+    } else {
+      recipientClause = " AND recipientContactId IS NULL";
+    }
+  } else {
+    recipientClause = " AND recipientContactId = ?";
+    recipientParams.push(recipient);
+  }
+
   if (params.unreadNotices) {
-    return (
-      db
-        .prepare(
-          `SELECT * FROM operator_requests WHERE noticeUnread = 1${own}${tagFilter.clause} ORDER BY createdAt DESC LIMIT ?`,
-        )
-        .all(...sqlParams(...tagFilter.params, limit)) as Row[]
-    ).map(rowToRequest);
+    return {
+      sql: `SELECT * FROM operator_requests WHERE noticeUnread = 1${own}${recipientClause}${tagFilter.clause} ORDER BY createdAt DESC, id DESC LIMIT ?`,
+      params: [...recipientParams, ...tagFilter.params, limit],
+    };
   }
   if (params.after) {
     const { createdAt, id } = params.after;
-    const rows = db
-      .prepare(
-        `SELECT * FROM operator_requests
-          WHERE (createdAt > ? OR (createdAt = ? AND id > ?))${params.status ? " AND status = ?" : ""}${own}${tagFilter.clause}
+    return {
+      sql: `SELECT * FROM operator_requests
+          WHERE (createdAt > ? OR (createdAt = ? AND id > ?))${params.status ? " AND status = ?" : ""}${own}${recipientClause}${tagFilter.clause}
           ORDER BY createdAt ASC, id ASC
           LIMIT ?`,
-      )
-      .all(
-        ...sqlParams(createdAt, createdAt, id, ...(params.status ? [params.status] : []), ...tagFilter.params, limit),
-      ) as Row[];
-    return waitingOnly(rows.map(rowToRequest), params.status);
+      params: [
+        createdAt,
+        createdAt,
+        id,
+        ...(params.status ? [params.status] : []),
+        ...recipientParams,
+        ...tagFilter.params,
+        limit,
+      ],
+    };
   }
-  const rows = params.status
-    ? (db
-        .prepare(
-          `SELECT * FROM operator_requests WHERE status = ?${params.status === "pending" ? ` AND ${BEFORE_DEADLINE}` : ""}${own}${tagFilter.clause} ORDER BY createdAt DESC LIMIT ?`,
-        )
-        .all(
-          ...sqlParams(
-            params.status,
-            ...(params.status === "pending" ? [nowIsoString()] : []),
-            ...tagFilter.params,
-            limit,
-          ),
-        ) as Row[])
-    : (db
-        .prepare(`SELECT * FROM operator_requests WHERE 1 = 1${own}${tagFilter.clause} ORDER BY createdAt DESC LIMIT ?`)
-        .all(...sqlParams(...tagFilter.params, limit)) as Row[]);
-  return rows.map(rowToRequest);
+  if (params.status) {
+    return {
+      sql: `SELECT * FROM operator_requests WHERE status = ?${params.status === "pending" ? ` AND ${BEFORE_DEADLINE}` : ""}${own}${recipientClause}${tagFilter.clause} ORDER BY createdAt DESC, id DESC LIMIT ?`,
+      params: [
+        params.status,
+        ...(params.status === "pending" ? [nowIso] : []),
+        ...recipientParams,
+        ...tagFilter.params,
+        limit,
+      ],
+    };
+  }
+  return {
+    sql: `SELECT * FROM operator_requests WHERE 1 = 1${own}${recipientClause}${tagFilter.clause} ORDER BY createdAt DESC, id DESC LIMIT ?`,
+    params: [...recipientParams, ...tagFilter.params, limit],
+  };
+}
+
+export function listOperatorRequests(params: ListOperatorRequestsParams = {}): OperatorRequest[] {
+  const db = getDb();
+  const built = buildListOperatorRequestsQuery(params);
+  const rows = db.prepare(built.sql).all(...sqlParams(...built.params)) as Row[];
+  const requests = hydrateRows(db, rows);
+  return params.after ? waitingOnly(requests, params.status) : requests;
 }
 
 /**
@@ -2536,13 +2984,13 @@ export function getOperatorRequest(requestId: string): OperatorRequest | null {
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(requestId)) as
     | Row
     | undefined;
-  return row ? rowToRequest(row) : null;
+  return row ? hydrateRow(db, row) : null;
 }
 
 export function getOperatorRequestByToken(token: string): OperatorRequest | null {
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE token = ?").get(...sqlParams(token)) as Row | undefined;
-  return row ? rowToRequest(row) : null;
+  return row ? hydrateRow(db, row) : null;
 }
 
 /** Resolve a provider-native Reply to the exact pending operator request. */
@@ -2554,7 +3002,8 @@ export function findPendingOperatorRequestForReply(params: {
 }): OperatorRequest | null {
   const channel = params.channel.trim().toLowerCase();
   const conversationId = normalizeNotificationAddress(channel, params.conversationId);
-  const row = getDb()
+  const db = getDb();
+  const row = db
     .prepare(
       `SELECT r.*
        FROM operator_request_deliveries d
@@ -2578,7 +3027,7 @@ export function findPendingOperatorRequestForReply(params: {
         nowIsoString(),
       ),
     ) as Row | undefined;
-  return row ? rowToRequest(row) : null;
+  return row ? hydrateRow(db, row) : null;
 }
 
 /**
@@ -2595,7 +3044,8 @@ export function findOperatorRequestForNativeReply(params: {
 }): { request: OperatorRequest; answers: boolean } | null {
   const channel = params.channel.trim().toLowerCase();
   const conversationId = normalizeNotificationAddress(channel, params.conversationId);
-  const row = getDb()
+  const db = getDb();
+  const row = db
     .prepare(
       `SELECT r.*
        FROM operator_request_deliveries d
@@ -2620,9 +3070,10 @@ export function findOperatorRequestForNativeReply(params: {
   if (!row) {
     return null;
   }
+  const request = hydrateRow(db, row);
   return {
-    request: rowToRequest(row),
-    answers: stillWaiting(rowToRequest(row)) && (row.expectsReply ?? 1) === 1,
+    request,
+    answers: stillWaiting(request) && (row.expectsReply ?? 1) === 1,
   };
 }
 
@@ -2636,7 +3087,8 @@ export function listOpenOperatorQuestionsDeliveredTo(sessionKey: string): Operat
   if (!key) {
     return [];
   }
-  const rows = getDb()
+  const db = getDb();
+  const rows = db
     .prepare(
       `SELECT DISTINCT r.*
        FROM operator_request_deliveries d
@@ -2650,7 +3102,7 @@ export function listOpenOperatorQuestionsDeliveredTo(sessionKey: string): Operat
        LIMIT 20`,
     )
     .all(...sqlParams(key, nowIsoString(), nowIsoString())) as Row[];
-  return rows.map(rowToRequest);
+  return hydrateRows(db, rows);
 }
 
 /**
@@ -2734,7 +3186,8 @@ export function findSolePendingForChannelTarget(params: {
 
   const ageCutoff = Date.now() - (params.maxAgeMs ?? 60 * 60 * 1000);
   const accountId = params.accountId?.trim().toLowerCase() ?? "";
-  const rows = getDb()
+  const db = getDb();
+  const rows = db
     .prepare(
       `SELECT DISTINCT r.*
        FROM operator_request_deliveries d
@@ -2750,7 +3203,7 @@ export function findSolePendingForChannelTarget(params: {
        LIMIT 50`,
     )
     .all(...sqlParams(channel, accountId, conversationId, nowIsoString(), new Date(ageCutoff).toISOString())) as Row[];
-  const matches = rows.map(rowToRequest);
+  const matches = hydrateRows(db, rows);
   return matches.length === 1 ? matches[0] : null;
 }
 
@@ -2842,7 +3295,10 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
   for (const req of timedOut) {
     await runCancelAdapters(req, "timed_out");
     settleDeliveredMessages(req, "expired");
-    await tellChatOperatorRequestExpired({ request: req, answeredInline: state.inlineWaits.has(req.id) });
+    await tellChatOperatorRequestExpired({
+      request: req,
+      answeredInline: state.inlineWaits.has(req.id),
+    });
   }
   pruneExpiredOperatorDeliveries(now);
   deadlineTimer.arm();
@@ -2907,7 +3363,11 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
       continue;
     }
     escalated++;
-    const existing = rowToRequest(row);
+    const existing = hydrateRow(db, row);
+    const primaryOp = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+    const existingIsPrimaryOperator =
+      !existing.recipientContactId ||
+      (primaryOp ? existing.recipientContactId === primaryOp.id : !existing.tags?.includes("recipient:other"));
     const level = normalizeNotificationLevel(existing.urgency);
     const itemKind =
       extractNotificationKindFromTags(existing.tags) ??
@@ -2940,6 +3400,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
         request: existing,
         level,
         expectReply: true,
+        isPrimaryOperator: existingIsPrimaryOperator,
         excludeChannels,
         excludeTargets,
         startStepIndex,
@@ -2967,7 +3428,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
           ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         },
         level,
-        undefined,
+        existingIsPrimaryOperator ? undefined : existing.recipientContactId,
         routeOptions,
       );
 
@@ -2982,7 +3443,8 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
       const updatedTags = buildNotificationTags({
         sourceKind: existing.source.kind,
         kind: itemKind,
-        recipientRole: "operator",
+        recipientRole: existingIsPrimaryOperator ? "operator" : "other",
+        ...(existing.recipientContactId ? { recipientContactId: existing.recipientContactId } : {}),
         channels: mergedChannels,
         projectId: deriveRequestProjectId(existing.source, existing.action),
         customTags: extractFreeFormNotificationTags(existing.tags),
@@ -3001,18 +3463,21 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
         rearmNeeded = true;
       }
 
-      db.prepare(
-        "UPDATE operator_requests SET channels = ?, tags = ?, escalationStep = ?, remindAt = ?, escalatedAt = ? WHERE id = ?",
-      ).run(
-        ...sqlParams(
-          JSON.stringify(mergedChannels),
-          JSON.stringify(updatedTags),
-          nextStepIndex,
-          nextRemindAt,
-          finalEscalatedAt,
-          row.id,
-        ),
-      );
+      runInSavepoint(db, "op_req_escalate_tags", () => {
+        db.prepare(
+          "UPDATE operator_requests SET channels = ?, tags = ?, escalationStep = ?, remindAt = ?, escalatedAt = ? WHERE id = ?",
+        ).run(
+          ...sqlParams(
+            JSON.stringify(mergedChannels),
+            JSON.stringify(updatedTags),
+            nextStepIndex,
+            nextRemindAt,
+            finalEscalatedAt,
+            row.id,
+          ),
+        );
+        syncOperatorRequestTags(db, row.id, updatedTags);
+      });
 
       const updatedRequest: OperatorRequest = {
         ...existing,
@@ -3079,8 +3544,12 @@ export function settleDeliveredMessages(request: OperatorRequest, outcome: "answ
   if (deliveries.length === 0) {
     return;
   }
-  const legacyDeliveries: Array<{ channel: string; accountId?: string; conversationId: string; messageId: string }> =
-    [];
+  const legacyDeliveries: Array<{
+    channel: string;
+    accountId?: string;
+    conversationId: string;
+    messageId: string;
+  }> = [];
   for (const delivery of deliveries) {
     const registered = getNotificationChannel(delivery.channel);
     if (registered) {
@@ -3145,7 +3614,9 @@ export function settledOperatorRequestMessage(request: OperatorRequest, channel:
  * expiry: they are kept while their question is pending and dropped once it
  * has been closed for a day. Runs with the timeout sweep.
  */
-export function pruneExpiredOperatorDeliveries(nowIso = new Date().toISOString()): { pruned: number } {
+export function pruneExpiredOperatorDeliveries(nowIso = new Date().toISOString()): {
+  pruned: number;
+} {
   const db = getDb();
   const legacyCutoff = new Date(Date.parse(nowIso) - OPERATOR_NOTICE_REPLY_WINDOW_MS).toISOString();
   const expired = db

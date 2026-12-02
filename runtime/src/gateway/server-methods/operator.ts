@@ -9,6 +9,7 @@ import {
   listOperatorRequests,
   markOperatorNoticesRead,
   normaliseChannelTargets,
+  normalizeOperatorRequestRecipientFilter,
   notifyOperator,
   operatorRequestExplainable,
   releaseOperatorRequestAction,
@@ -110,7 +111,10 @@ function withProjectId<
  * here on every read and never stored. Absent otherwise.
  */
 function forTheInbox(request: OperatorRequest): OperatorRequest & { projectId?: string; explainable?: true } {
-  return { ...withProjectId(request), ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}) };
+  return {
+    ...withProjectId(request),
+    ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}),
+  };
 }
 
 function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
@@ -190,7 +194,10 @@ export const operatorHandlers: GatewayRequestHandlers = {
           ? parseFreeFormNotificationTags(params.tags)
           : { ok: false as const, error: "invalid_tag_type" };
     if (!parsedTags.ok) {
-      return respond(false, { error: "invalid_tags", message: `Invalid tags: ${parsedTags.error}` });
+      return respond(false, {
+        error: "invalid_tags",
+        message: `Invalid tags: ${parsedTags.error}`,
+      });
     }
     try {
       const result = await askOperator({
@@ -241,10 +248,16 @@ export const operatorHandlers: GatewayRequestHandlers = {
       return respond(false, { error: "missing_param", message: "requestId is required" });
     }
     try {
-      const result = await explainOperatorRequest({ requestId: id, ...resolveAnswerer(client, {}) });
+      const result = await explainOperatorRequest({
+        requestId: id,
+        ...resolveAnswerer(client, {}),
+      });
       respond(result.ok, result.ok ? { ok: true, explained: result.explained } : { ok: false, error: result.error });
     } catch (e: unknown) {
-      respond(false, { error: "explain_failed", message: e instanceof Error ? e.message : String(e) });
+      respond(false, {
+        error: "explain_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
     }
   },
 
@@ -321,12 +334,20 @@ export const operatorHandlers: GatewayRequestHandlers = {
         message: "tags must be a tag string or { all?, any?, exclude? }.",
       });
     }
+    const parsedRecipient = normalizeOperatorRequestRecipientFilter(params?.recipient);
+    if (!parsedRecipient.ok) {
+      return respond(false, {
+        error: "invalid_recipient",
+        message: "recipient must be 'mine', 'others', 'all', or a contact id.",
+      });
+    }
     try {
       const requests = listOperatorRequests({
         status: params?.status,
         limit: typeof params?.limit === "number" ? params.limit : undefined,
         ...(after ? { after } : {}),
         ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
+        recipient: parsedRecipient.recipient,
         // The notices the bell still shows (#880); they are closed rows, so no
         // status finds them.
         ...(params?.unreadNotices === true ? { unreadNotices: true } : {}),
@@ -501,7 +522,11 @@ export const operatorHandlers: GatewayRequestHandlers = {
       }
       const source: OperatorRequestSource =
         identity.kind === "api-key"
-          ? { kind: "harness", contactId: identity.caller.contactId, displayName: identity.caller.displayName }
+          ? {
+              kind: "harness",
+              contactId: identity.caller.contactId,
+              displayName: identity.caller.displayName,
+            }
           : { kind: "agent", agentId: "ui" };
       const { requestId, notifiedChannels, failedChannels } = await notifyOperator({
         message,
@@ -516,7 +541,10 @@ export const operatorHandlers: GatewayRequestHandlers = {
         failedChannels,
       });
     } catch (e: unknown) {
-      respond(false, { error: "notify_failed", message: e instanceof Error ? e.message : String(e) });
+      respond(false, {
+        error: "notify_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
     }
   },
 };
