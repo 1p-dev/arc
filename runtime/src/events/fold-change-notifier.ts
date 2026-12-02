@@ -62,13 +62,35 @@ export type FoldChangeNotifierStats = {
   pendingWorkspaces: number;
   totalPendingFiles: number;
   flushCount: number;
+  inFlightFlushes?: number;
+  retryingBatches?: number;
+  failureCount?: number;
 };
 
-export function createFoldChangeNotifier(logger?: PluginLogger) {
+export type FoldChangeNotifierCallbacks = {
+  /** Invoked when pending batches, in-flight sends, and retry timers all reach zero cleanly. */
+  onIdle?: () => void;
+  /** Invoked when a batch is dropped after retries or fails with a transport error. */
+  onDeliveryFailure?: (info: { key: string; reason: string }) => void;
+};
+
+export function createFoldChangeNotifier(logger?: PluginLogger, callbacks?: FoldChangeNotifierCallbacks) {
   const batches = new Map<string, PendingBatch>();
   const retryTimers = new Set<ReturnType<typeof setTimeout>>();
   let stopped = false;
   let flushCount = 0;
+  let inFlightCount = 0;
+  let failureCount = 0;
+
+  function isQuiescent(): boolean {
+    return batches.size === 0 && inFlightCount === 0 && retryTimers.size === 0;
+  }
+
+  function maybeNotifyIdle(): void {
+    if (!stopped && isQuiescent()) {
+      callbacks?.onIdle?.();
+    }
+  }
 
   function targetKey(target: BindingTarget): string {
     return target.kind === "workspace" ? `ws:${target.workspaceId}` : `ms:${target.slug}`;
@@ -118,6 +140,7 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
       return;
     }
 
+    inFlightCount += 1;
     send(batch.target, { changed, removed })
       .then((result) => {
         if (!result) {
@@ -127,14 +150,15 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
         // project, our file list was DROPPED (the pre-existing job may not
         // cover it). Re-queue the batch so the changes land once the running
         // job finishes. After MAX_RETRIES the batch is genuinely given up and
-        // said so in the warning below: no boot-time sweep picks it up any
-        // more, because nothing reindexes off a health reading (#681). The
-        // next change to those files, or an explicit rebuild, carries them.
+        // said so in the warning below: snapshot commits freeze and a bounded
+        // incremental reindex is retried with backoff until Fold accepts it.
         if (/already in progress/i.test(result.message ?? "")) {
           if (batch.retryCount >= MAX_RETRIES) {
+            failureCount += 1;
             logger?.warn?.(
               `[fold-notify] dropped ${describe(batch.target)} after ${MAX_RETRIES} retries (Fold busy); ${changed.length + removed.length} file(s) await the next reindex`,
             );
+            callbacks?.onDeliveryFailure?.({ key: batch.key, reason: "dropped_after_retries" });
             return;
           }
           logger?.info?.(
@@ -162,9 +186,14 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
         );
       })
       .catch((err) => {
-        logger?.warn?.(
-          `[fold-notify] failed ${describe(batch.target)}: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        failureCount += 1;
+        const msg = err instanceof Error ? err.message : String(err);
+        logger?.warn?.(`[fold-notify] failed ${describe(batch.target)}: ${msg}`);
+        callbacks?.onDeliveryFailure?.({ key: batch.key, reason: msg });
+      })
+      .finally(() => {
+        inFlightCount = Math.max(0, inFlightCount - 1);
+        maybeNotifyIdle();
       });
   }
 
@@ -321,6 +350,12 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
       }
     },
 
+    isQuiescent,
+
+    failureSeq(): number {
+      return failureCount;
+    },
+
     stats(): FoldChangeNotifierStats {
       let totalPendingFiles = 0;
       for (const batch of batches.values()) {
@@ -330,6 +365,9 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
         pendingWorkspaces: batches.size,
         totalPendingFiles,
         flushCount,
+        ...(inFlightCount > 0 ? { inFlightFlushes: inFlightCount } : {}),
+        ...(retryTimers.size > 0 ? { retryingBatches: retryTimers.size } : {}),
+        ...(failureCount > 0 ? { failureCount } : {}),
       };
     },
 

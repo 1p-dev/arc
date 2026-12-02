@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isWorkspaceIgnoredRelativePath } from "../workspaces/watch-ignore.js";
 import {
+  resetNativeDirWatcherLogStateForTests,
   snapshotPathForRoot,
   watchDirectory,
   type DirWatchEvent,
@@ -16,6 +17,7 @@ const openHandles: DirWatcherHandle[] = [];
 const tempDirs: string[] = [];
 
 afterEach(async () => {
+  resetNativeDirWatcherLogStateForTests();
   await Promise.all(openHandles.splice(0).map((h) => h.close()));
   while (tempDirs.length > 0) {
     const d = tempDirs.pop();
@@ -347,7 +349,9 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
       subscribe: async () => ({ unsubscribe: async () => {} }),
       getEventsSince: async () => hugeDiff,
       writeSnapshot: async (_dir, target) => {
-        writeSnapshotCalls += 1;
+        if (target.startsWith(`${snapFile}.`)) {
+          writeSnapshotCalls += 1;
+        }
         fs.writeFileSync(target, "new-snapshot-bytes");
         return target;
       },
@@ -384,6 +388,7 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
         dir: snapDir,
         maxReplayEvents: 10,
         refreshIntervalMs: 0,
+        commitSettleMs: 10,
         onReplayCapExceeded: async () => true,
       },
       onBatch: () => {},
@@ -393,8 +398,119 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
 
     expect(okHandle.state().catchup?.status).toBe("reindex-queued");
     expect(okHandle.state().degraded).toBe(false);
-    expect(writeSnapshotCalls).toBe(1);
-    expect(fs.readFileSync(snapFile, "utf8")).toBe("new-snapshot-bytes");
+    await vi.waitFor(() => {
+      expect(writeSnapshotCalls).toBeGreaterThanOrEqual(1);
+      expect(fs.readFileSync(snapFile, "utf8")).toBe("new-snapshot-bytes");
+    });
+  });
+
+  it("holds snapshot commits until Fold is quiescent, sweeps stale *.tmp files, and routes diff errors to diff-failed", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-barrier-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const snapDir = path.join(outer, "snapshots");
+    fs.mkdirSync(root, { recursive: true });
+    fs.mkdirSync(snapDir, { recursive: true });
+    const snapFile = snapshotPathForRoot(snapDir, root);
+    fs.writeFileSync(snapFile, "prev-snap");
+    const staleTmp = `${snapFile}.99999.deadbeef.tmp`;
+    fs.writeFileSync(staleTmp, "leftover");
+
+    let quiescent = false;
+    let writes = 0;
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async () => ({ unsubscribe: async () => {} }),
+      getEventsSince: async () => [{ type: "update", path: path.join(root, "note.md") }],
+      writeSnapshot: async (_dir, target) => {
+        writes += 1;
+        fs.writeFileSync(target, "committed-after-idle");
+        return target;
+      },
+    };
+
+    const handle = watchDirectory({
+      root,
+      parcelLoader: async () => fakeParcel,
+      snapshot: {
+        dir: snapDir,
+        refreshIntervalMs: 0,
+        commitSettleMs: 10,
+        isQuiescent: () => quiescent,
+      },
+      onBatch: () => {},
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    // Stale *.tmp from prior crash was swept on startup.
+    expect(fs.existsSync(staleTmp)).toBe(false);
+    // Not quiescent -> snapshot must NOT have advanced.
+    expect(fs.readFileSync(snapFile, "utf8")).toBe("prev-snap");
+    expect(await handle.writeSnapshotNow()).toBe(false);
+
+    // Once Fold becomes quiescent, notifyQuiescent() commits the snapshot.
+    quiescent = true;
+    handle.notifyQuiescent();
+    await vi.waitFor(() => expect(fs.readFileSync(snapFile, "utf8")).toBe("committed-after-idle"));
+    expect(writes).toBeGreaterThanOrEqual(1);
+    await handle.close();
+
+    // Now simulate corrupt snapshot / getEventsSince failure -> routes to diff-failed + freezes commits.
+    let capReason = "";
+    const brokenParcel: ParcelWatcherModule = {
+      subscribe: async () => ({ unsubscribe: async () => {} }),
+      getEventsSince: async () => {
+        throw new Error("corrupt snapshot");
+      },
+      writeSnapshot: async (_dir, target) => {
+        fs.writeFileSync(target, "should-not-overwrite");
+        return target;
+      },
+    };
+    const brokenHandle = watchDirectory({
+      root,
+      parcelLoader: async () => brokenParcel,
+      snapshot: {
+        dir: snapDir,
+        refreshIntervalMs: 0,
+        commitSettleMs: 10,
+        retryBackoffMs: 60_000,
+        onReplayCapExceeded: async ({ reason }) => {
+          capReason = reason;
+          return false;
+        },
+      },
+      onBatch: () => {},
+    });
+    openHandles.push(brokenHandle);
+    await brokenHandle.ready;
+
+    expect(capReason).toBe("diff-failed");
+    expect(brokenHandle.state().catchup?.status).toBe("diff-failed");
+    expect(brokenHandle.state().degraded).toBe(true);
+    expect(fs.readFileSync(snapFile, "utf8")).toBe("committed-after-idle");
+  });
+
+  it("logs a shared native load failure warning only once across multiple roots", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-warn-once-")));
+    tempDirs.push(outer);
+    const r1 = path.join(outer, "r1");
+    const r2 = path.join(outer, "r2");
+    fs.mkdirSync(r1, { recursive: true });
+    fs.mkdirSync(r2, { recursive: true });
+
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const failLoader = async () => {
+      throw new Error("missing prebuild for test");
+    };
+    const h1 = watchDirectory({ root: r1, logger, parcelLoader: failLoader, onBatch: () => {} });
+    const h2 = watchDirectory({ root: r2, logger, parcelLoader: failLoader, onBatch: () => {} });
+    openHandles.push(h1, h2);
+    await Promise.all([h1.ready, h2.ready]);
+
+    expect(h1.state().backend).toBe("chokidar-fallback");
+    expect(h2.state().backend).toBe("chokidar-fallback");
+    expect(logger.warn).toHaveBeenCalledTimes(1);
   });
 
   it("honors PLAYER_ONE_WATCHER_BACKEND=chokidar forced fallback while preserving shared ignores", async () => {

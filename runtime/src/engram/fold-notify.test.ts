@@ -117,4 +117,38 @@ describe("engram fold-notify", () => {
 
     await expect(flushEngramFoldNotifications("down-space")).resolves.toBe(false);
   });
+
+  it("re-queues and retries when Fold replies 'already in progress'", async () => {
+    vi.useFakeTimers();
+    let attempts = 0;
+    const notifyFn = vi.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return { job_id: "", message: "Indexing already in progress for project" };
+      }
+      return { job_id: "job-42", message: "queued" };
+    });
+
+    recordEngramSleepFoldMutation({
+      slug: "busy-space",
+      systemRoot: "/ws/busy-space",
+      indexedRoot: "memory",
+      removed: ["memory/inbox/moved.md"],
+      changed: ["memory/concepts/moved.md"],
+      notifyFn,
+      retryDelayMs: 5_000,
+    });
+
+    // First flush sees "already in progress" and schedules retry.
+    await expect(flushEngramFoldNotifications("busy-space")).resolves.toBe(false);
+    expect(notifyFn).toHaveBeenCalledTimes(1);
+
+    // After retryDelayMs, the batch is re-sent and accepted.
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(notifyFn).toHaveBeenCalledTimes(2);
+    expect(notifyFn).toHaveBeenLastCalledWith("busy-space", {
+      changed: ["concepts/moved.md"],
+      removed: ["inbox/moved.md"],
+    });
+  });
 });

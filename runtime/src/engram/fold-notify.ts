@@ -13,19 +13,33 @@ import { foldIndexedRoot } from "../knowledge/memory-systems.js";
  * mutation here and flushing directly on `memory_system_sleep_complete` (plus a
  * short debounce for mid-run timeouts) closes that gap without adding per-file
  * HTTP chatter.
+ *
+ * Like `fold-change-notifier.ts`, handles Fold's `"already in progress"`
+ * dedup reply by re-queueing the batch with a bounded retry delay so changes
+ * are not silently dropped when Fold is busy running an index job.
  */
 
-export type EngramFoldNotifyFn = (slug: string, files: { changed: string[]; removed: string[] }) => Promise<unknown>;
+export type EngramFoldNotifyResult = { job_id?: string; message?: string } | null | undefined;
+
+export type EngramFoldNotifyFn = (
+  slug: string,
+  files: { changed: string[]; removed: string[] },
+) => Promise<EngramFoldNotifyResult | unknown>;
 
 type PendingSpaceBatch = {
   changed: Set<string>;
   removed: Set<string>;
   timer: ReturnType<typeof setTimeout> | null;
   notifyFn: EngramFoldNotifyFn;
+  retryCount: number;
+  retryDelayMs: number;
 };
 
 const DEBOUNCE_MS = 2_000;
+const RETRY_DELAY_MS = 60_000;
+const MAX_RETRIES = 5;
 const pendingBySlug = new Map<string, PendingSpaceBatch>();
+const retryTimers = new Set<ReturnType<typeof setTimeout>>();
 
 /**
  * Translate a Memory Space `system_root`-relative mutation path (e.g.
@@ -55,13 +69,20 @@ export function toEngramFoldRelativePath(
   return foldRel.replace(/\\/g, "/");
 }
 
-function getOrCreateBatch(slug: string, notifyFn: EngramFoldNotifyFn): PendingSpaceBatch {
+function getOrCreateBatch(
+  slug: string,
+  notifyFn: EngramFoldNotifyFn,
+  retryCount = 0,
+  retryDelayMs = RETRY_DELAY_MS,
+): PendingSpaceBatch {
   let batch = pendingBySlug.get(slug);
   if (!batch) {
-    batch = { changed: new Set(), removed: new Set(), timer: null, notifyFn };
+    batch = { changed: new Set(), removed: new Set(), timer: null, notifyFn, retryCount, retryDelayMs };
     pendingBySlug.set(slug, batch);
   } else {
     batch.notifyFn = notifyFn;
+    batch.retryCount = Math.max(batch.retryCount, retryCount);
+    batch.retryDelayMs = retryDelayMs;
   }
   if (batch.timer) {
     clearTimeout(batch.timer);
@@ -84,6 +105,7 @@ export function recordEngramSleepFoldMutation(params: {
   changed?: readonly string[];
   removed?: readonly string[];
   notifyFn?: EngramFoldNotifyFn;
+  retryDelayMs?: number;
 }): void {
   const slug = params.slug.trim();
   if (!slug || !params.systemRoot) {
@@ -107,7 +129,7 @@ export function recordEngramSleepFoldMutation(params: {
   if (changedRels.length === 0 && removedRels.length === 0) {
     return;
   }
-  const batch = getOrCreateBatch(slug, notifyFn);
+  const batch = getOrCreateBatch(slug, notifyFn, 0, params.retryDelayMs ?? RETRY_DELAY_MS);
   for (const rel of changedRels) {
     batch.removed.delete(rel);
     batch.changed.add(rel);
@@ -118,9 +140,19 @@ export function recordEngramSleepFoldMutation(params: {
   }
 }
 
+function isAlreadyInProgressReply(result: unknown): boolean {
+  if (!result || typeof result !== "object") {
+    return false;
+  }
+  const message = (result as { message?: unknown }).message;
+  return typeof message === "string" && /already in progress/i.test(message);
+}
+
 /**
  * Flush any pending Sleep mutations for `slug` directly to Fold. Best-effort:
- * swallows transport errors so Fold downtime never blocks Sleep completion.
+ * swallows transport errors so Fold downtime never blocks Sleep completion,
+ * and re-queues with bounded retries when Fold reports an index job is
+ * `"already in progress"`.
  */
 export async function flushEngramFoldNotifications(slug: string, notifyFn?: EngramFoldNotifyFn): Promise<boolean> {
   const batch = pendingBySlug.get(slug);
@@ -140,14 +172,40 @@ export async function flushEngramFoldNotifications(slug: string, notifyFn?: Engr
   }
   const deliver = notifyFn ?? batch.notifyFn;
   try {
-    await deliver(slug, { changed, removed });
+    const result = await deliver(slug, { changed, removed });
+    if (isAlreadyInProgressReply(result)) {
+      if (batch.retryCount >= MAX_RETRIES) {
+        return false;
+      }
+      const nextRetry = batch.retryCount + 1;
+      const delayMs = batch.retryDelayMs;
+      const timer = setTimeout(() => {
+        retryTimers.delete(timer);
+        const reBatch = getOrCreateBatch(slug, deliver, nextRetry, delayMs);
+        for (const rel of changed) {
+          if (!reBatch.removed.has(rel)) {
+            reBatch.changed.add(rel);
+          }
+        }
+        for (const rel of removed) {
+          if (!reBatch.changed.has(rel)) {
+            reBatch.removed.add(rel);
+          }
+        }
+        // Flush immediately on retry wake instead of waiting another DEBOUNCE_MS.
+        void flushEngramFoldNotifications(slug, deliver);
+      }, delayMs);
+      timer.unref?.();
+      retryTimers.add(timer);
+      return false;
+    }
     return true;
   } catch {
     return false;
   }
 }
 
-/** Reset pending Sleep notification batches (tests). */
+/** Reset pending Sleep notification batches and retry timers (tests). */
 export function resetEngramFoldNotificationsForTests(): void {
   for (const batch of pendingBySlug.values()) {
     if (batch.timer) {
@@ -155,4 +213,8 @@ export function resetEngramFoldNotificationsForTests(): void {
     }
   }
   pendingBySlug.clear();
+  for (const timer of retryTimers) {
+    clearTimeout(timer);
+  }
+  retryTimers.clear();
 }

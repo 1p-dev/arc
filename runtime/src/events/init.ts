@@ -205,8 +205,12 @@ function startSkillWatchers(logger?: PlayerOnePluginApi["logger"]): void {
         onBatch: (events) => {
           let matchedFilename: string | null = null;
           for (const ev of events) {
-            // Only care about SKILL.md changes
-            if (nodePath.basename(ev.path) !== "SKILL.md") {
+            const isSkillFile = nodePath.basename(ev.path) === "SKILL.md";
+            // A skill installed by moving/deleting its folder reports folder
+            // events; treat directory create/delete under a skill root as a
+            // skills change as well so moved skill folders always refresh.
+            const isFolderLifecycle = ev.isDirectory === true && (ev.type === "create" || ev.type === "delete");
+            if (!isSkillFile && !isFolderLifecycle) {
               continue;
             }
             const rel = relativeWithin(resolvedRoot, ev.path, { realpath: false });

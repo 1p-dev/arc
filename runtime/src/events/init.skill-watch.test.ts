@@ -16,7 +16,9 @@ const fakes = vi.hoisted(() => ({
   watched: [] as string[],
   releases: [] as Array<() => void>,
   readyResolvers: [] as Array<() => void>,
-  onBatches: [] as Array<(events: Array<{ type: "create" | "update" | "delete"; path: string }>) => void>,
+  onBatches: [] as Array<
+    (events: Array<{ type: "create" | "update" | "delete"; path: string; isDirectory?: boolean }>) => void
+  >,
   skillsUpdated: [] as unknown[],
 }));
 
@@ -24,7 +26,7 @@ vi.mock("./native-dir-watcher.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./native-dir-watcher.js")>()),
   watchDirectory: (opts: {
     root: string;
-    onBatch: (events: Array<{ type: "create" | "update" | "delete"; path: string }>) => void;
+    onBatch: (events: Array<{ type: "create" | "update" | "delete"; path: string; isDirectory?: boolean }>) => void;
   }) => {
     fakes.watched.push(opts.root);
     fakes.onBatches.push(opts.onBatch);
@@ -193,6 +195,16 @@ describe("the skill watchers", () => {
         action: "file_change",
         root: skillsRoot,
         filename: path.join("my-skill", "SKILL.md"),
+      });
+
+      // Moving/creating or deleting a skill folder also triggers skills.updated.
+      fakes.skillsUpdated.length = 0;
+      onBatch([{ type: "create", path: path.join(skillsRoot, "moved-in-skill"), isDirectory: true }]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fakes.skillsUpdated).toContainEqual({
+        action: "file_change",
+        root: skillsRoot,
+        filename: "moved-in-skill",
       });
     } finally {
       vi.useRealTimers();

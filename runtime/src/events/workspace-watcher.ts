@@ -262,7 +262,12 @@ export type WorkspaceWatcherStats = {
   backend?: DirWatcherBackend | "mixed";
   /** True if any root fell back from native watching or hit `ENOSPC`. */
   degraded?: boolean;
-  /** Total Linux `IN_Q_OVERFLOW` events observed across roots. */
+  /**
+   * Count of overflow errors reported by the backend callback. Note: on Linux,
+   * `@parcel/watcher` 2.6.0 silently drops `IN_Q_OVERFLOW` inside C++ so this
+   * stays 0 on inotify queue overflow; hosts should set
+   * `fs.inotify.max_queued_events >= 65536`.
+   */
   overflowCount?: number;
   /** Non-empty when one or more roots fell back from `@parcel/watcher`. */
   fallbackReasons?: string[];
@@ -340,7 +345,18 @@ export function startWorkspaceWatcher(
     deps.snapshotDir === null
       ? null
       : (deps.snapshotDir ?? nodePath.join(resolvePlayerOneStateDir(), "watcher-snapshots"));
-  const foldNotifier: FoldChangeNotifier = createFoldChangeNotifier(logger);
+  const foldNotifier: FoldChangeNotifier = createFoldChangeNotifier(logger, {
+    onIdle: () => {
+      for (const handle of watchers.values()) {
+        handle.notifyQuiescent();
+      }
+    },
+    onDeliveryFailure: () => {
+      for (const handle of watchers.values()) {
+        handle.freezeSnapshots("delivery-failed");
+      }
+    },
+  });
 
   /**
    * Queue one bounded incremental (`force: false`) Fold reindex per Fold
@@ -622,6 +638,8 @@ export function startWorkspaceWatcher(
           ? {
               snapshot: {
                 dir: snapshotDir,
+                isQuiescent: () => foldNotifier.isQuiescent(),
+                getFailureSeq: () => foldNotifier.failureSeq(),
                 onReplayCapExceeded: () => queueCatchupIncrementalReindex(root),
               },
             }
@@ -963,7 +981,13 @@ export function startWorkspaceWatcher(
           if (st.fallbackReason) {
             fallbackReasons.push(`${root}: ${st.fallbackReason}`);
           }
-          if (st.catchup) {
+          if (
+            st.catchup &&
+            (st.catchup.status === "reindex-queued" ||
+              st.catchup.status === "reindex-failed" ||
+              st.catchup.status === "diff-failed" ||
+              (st.catchup.status === "replayed" && st.catchup.eventCount > 0))
+          ) {
             catchup.push({ root, ...st.catchup });
           }
         }
