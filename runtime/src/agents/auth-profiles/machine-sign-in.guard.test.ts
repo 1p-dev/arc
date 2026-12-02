@@ -67,6 +67,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/pi-embedded-runner/run/attempt.ts": { branches: 1, machine: "API key only" },
   "src/agents/pi-model-discovery.ts": { branches: 3, machine: "API keys only" },
   "src/agents/providers/account-test/chat.ts": { branches: 4, machine: "no secrets to redact; OAuth refresh only" },
+  "src/agents/providers/player-one-plans-own-chat.ts": {
+    branches: 1,
+    machine: "serves no kind (isOwnChatAccount) and ineligible before the OAuth expiry check",
+  },
   "src/agents/providers/provider-access.ts": { branches: 2, machine: "not an API key: refused" },
   "src/agents/tools/nodes-steps.text.ts": { branches: 1, machine: "a step target, not a credential" },
   "src/agents/tools/whoami-tool.ts": { branches: 1, machine: "never matches a model's provider" },

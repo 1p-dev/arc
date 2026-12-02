@@ -100,6 +100,11 @@ import {
 } from "../../vault/provider-credentials.js";
 import type { VaultRef } from "../../vault/types.js";
 import {
+  afterChatUseMayHaveStarted,
+  isRoutableOwnChatAccountNow,
+  ownChatAccountsOfProvider,
+} from "../player-one-plans-own-account.js";
+import {
   ErrorCodes,
   errorShape,
   type ErrorShape,
@@ -797,6 +802,9 @@ export const providersHandlers: GatewayRequestHandlers = {
         }
       }
       const discovery = parsed.value.discovery ?? false;
+      // Re-enabling a disabled provider via providers.set can make its accounts the operator's AI for chat again.
+      const reenabledAccounts =
+        existing?.enabled === false && nextEnabled === true ? ownChatAccountsOfProvider(parsed.value.id) : [];
       upsertProvider(
         {
           id: parsed.value.id,
@@ -854,6 +862,9 @@ export const providersHandlers: GatewayRequestHandlers = {
       // own). For a discovery provider the refresh above lands the live list a
       // beat later and emits again, so the new models appear without a reload.
       emitCatalogChanged("providers.set");
+      for (const account of reenabledAccounts) {
+        afterChatUseMayHaveStarted(account);
+      }
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -1023,12 +1034,17 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      // Switching a provider back on can make its accounts the operator's AI for chat again: read them first.
+      const before = enabled ? ownChatAccountsOfProvider(id) : [];
       setProviderEnabled(id, enabled, "operator");
       pruneDiscoveredRowsToLiveRouters();
       if (!enabled || (existing && existing.enabled !== enabled)) {
         forgetRouterPanelSessions(id);
       }
       emitCatalogChanged("providers.setEnabled");
+      for (const account of before) {
+        afterChatUseMayHaveStarted(account);
+      }
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -1186,12 +1202,15 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const { profileId } = params as { profileId: string };
     try {
+      const wasRoutableForChat = isRoutableOwnChatAccountNow(profileId);
       const cleared = await clearOperatorDisable({
         profileId,
         agentDir: resolvePlayerOneCodingAgentDir(),
       });
       invalidateProviderUsageSummaryCache({ profileId });
       emitCatalogChanged("providers.clearAccountDisabled");
+      // An own account switched back on while its chat place is routable removes Player One AI.
+      afterChatUseMayHaveStarted({ profileId, wasRoutableForChat });
       respond(true, { ok: true, profileId, cleared }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -1480,6 +1499,8 @@ export const providersHandlers: GatewayRequestHandlers = {
             provenFacts = proven?.metadata ?? {};
           })
         : await linkProviderVaultCredential(vaultInput);
+      // Read before the write: an account already routable for chat (a reconnect) does not remove Player One AI.
+      const wasRoutableForChat = isRoutableOwnChatAccountNow(`${providerId}:${label}`);
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
       //    this account after a successful connect.
@@ -1580,6 +1601,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool, a second tab). Curated built-ins show immediately;
       // discovery providers reappear when the refresh above lands their live list.
       emitCatalogChanged("providers.connect");
+      // An own AI routable for chat removes Player One AI, in the background (never fails this connect).
+      afterChatUseMayHaveStarted({ profileId: `${providerId}:${label}`, wasRoutableForChat });
       respond(true, { ok: true, profileId: `${providerId}:${label}`, provider: providerId }, undefined);
     } catch (err) {
       respond(false, undefined, providerConnectErrorShape(err));
