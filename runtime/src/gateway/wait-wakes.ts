@@ -17,6 +17,8 @@ import {
 } from "../journal/wait-subscribers.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
+import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import { hasActiveJournalTimeWait } from "./journal-wait-timer-state.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
@@ -60,6 +62,8 @@ export type WakeWaitersParams = {
   maxAgeMs?: number;
   /** Optional per-event suffix appended to `wait-ended:<entryId>` for repeatable event sources (e.g. report fileName). */
   eventKey?: string;
+  /** Session whose death/close or journal write triggered this wake, used to stamp the more-outside notice origin. */
+  sourceSessionKey?: string;
 };
 
 export type WakeWaitersResult = {
@@ -67,6 +71,12 @@ export type WakeWaitersResult = {
   matched: number;
   /** Subscribers whose `wait-ended` wake delivery succeeded. */
   woken: number;
+};
+
+export type WakeWaitersNoticeStamp = {
+  origin?: MessageOrigin;
+  scheduledJobs?: string[];
+  scheduledJobMakers?: ScheduledJobMakers;
 };
 
 export type WakeWaitersDeps = {
@@ -82,6 +92,11 @@ export type WakeWaitersDeps = {
   }) => OpenWaitSubscriber[];
   isSessionLive: (sessionKey: string) => boolean;
   deliver: (params: DeliverSessionInputParams) => Promise<void>;
+  /** Computes the provenance stamp for a notice caused by `sourceSessionKey` waking `receiverSessionKey`. */
+  resolveNoticeOrigin?: (params: {
+    sourceSessionKey: string;
+    receiverSessionKey: string;
+  }) => Promise<WakeWaitersNoticeStamp>;
 };
 
 export type JournalWriteWakeDeps = WakeWaitersDeps & {
@@ -146,6 +161,18 @@ export function gatewayWakeWaitersDeps(): WakeWaitersDeps {
       const { deliverSystemSessionInput } = await import("../agents/session-input/system-delivery.runtime.js");
       await deliverSystemSessionInput(params);
     },
+    resolveNoticeOrigin: async ({ sourceSessionKey, receiverSessionKey }) => {
+      const [{ sessionEndNoticeTurn }, { turnProvenanceStamp }] = await Promise.all([
+        import("../agents/turn-origin.js"),
+        import("../sessions/message-origin.js"),
+      ]);
+      return turnProvenanceStamp(
+        sessionEndNoticeTurn({
+          childSessionKey: sourceSessionKey,
+          leadSessionKey: receiverSessionKey,
+        }),
+      );
+    },
   };
 }
 
@@ -207,12 +234,26 @@ export async function wakeWaiters(
     }
     matched += 1;
     try {
+      let noticeStamp: (WakeWaitersNoticeStamp & { originRecorded: true }) | undefined;
+      if (params.sourceSessionKey && deps.resolveNoticeOrigin) {
+        try {
+          const resolved = await deps.resolveNoticeOrigin({
+            sourceSessionKey: params.sourceSessionKey,
+            receiverSessionKey: wait.sessionKey,
+          });
+          noticeStamp = { ...resolved, originRecorded: true };
+        } catch {
+          // Provenance lookup failed: fail closed as outside rather than falling back to the waiter's last turn.
+          noticeStamp = { originRecorded: true };
+        }
+      }
       await deps.deliver(
         buildWaitEndedDelivery({
           wait,
           summary: params.text,
           data: params.data,
           ...(params.eventKey ? { eventKey: params.eventKey } : {}),
+          ...noticeStamp,
         }),
       );
       woken += 1;
@@ -250,6 +291,7 @@ export async function wakeSessionEndWaiters(
       kind: "session",
       ref: canonicalKey,
       excludeSessionKey: canonicalKey,
+      sourceSessionKey: canonicalKey,
       text: buildSessionEndedWakeSummary({
         sessionKey: canonicalKey,
         ...(params.label ? { label: params.label } : {}),
@@ -343,6 +385,7 @@ export async function notifyJournalWriteWaiters(
       ref: entry.taskId,
       project: entry.project,
       excludeSessionKey: entry.sessionKey,
+      sourceSessionKey: entry.sessionKey,
       text: buildTaskStatusWakeSummary({
         taskId: entry.taskId,
         status: entry.status,

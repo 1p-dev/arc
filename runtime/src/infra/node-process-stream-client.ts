@@ -260,7 +260,7 @@ export async function openNodeProcessStream(
    * end the process too, once, rather than leaving a harness running with
    * nobody reading it.
    */
-  const finish = (reason: string, code: number | null, failure?: Error, tellComputer = false) => {
+  const finish = (reason: string, code: number | null, failure?: Error, tellComputer = false, errorCode?: string) => {
     if (endReason !== undefined) {
       return;
     }
@@ -285,7 +285,9 @@ export async function openNodeProcessStream(
     }
     letReaderOn();
     resolveExited(code);
-    log.info(`process stream ended node=${nodeId} stream=${tag} reason=${reason}`);
+    log.info(
+      `process stream ended node=${nodeId} stream=${tag} reason=${reason}${errorCode ? ` code=${errorCode}` : ""}`,
+    );
   };
 
   release = registerNodeProcessStream(streamId, {
@@ -383,7 +385,7 @@ export async function openNodeProcessStream(
     opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
   }
   if (!opened.ok) {
-    finish("refused", null);
+    finish("refused", null, undefined, false, opened.error.code);
     if (opened.error.code === SIDEKICK_STREAM_LIMIT) {
       const slots = nodeProcessStreamSlotsFor(nodeId);
       log.warn(
@@ -427,8 +429,11 @@ export async function openNodeProcessStream(
     streamId,
     call,
     renewMs: deps.renewMs ?? SIDEKICK_PROCESS_STREAM_RENEW_MS,
-    onFailed: (error: NodeProcessStreamError) =>
-      finish(isFinalStreamError(error) ? "refused" : "lost", null, error, true),
+    onFailed: (error: NodeProcessStreamError) => {
+      const reason =
+        error.code === SIDEKICK_STREAM_UNKNOWN ? "stream-unknown" : isFinalStreamError(error) ? "refused" : "lost";
+      finish(reason, null, error, true, error.code);
+    },
     onAbort: stop,
   });
   if (endReason !== undefined) {

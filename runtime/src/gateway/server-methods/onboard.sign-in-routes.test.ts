@@ -96,6 +96,14 @@ vi.mock("../../agents/auth-profiles/cli-projection.js", () => ({
   projectCliCredentials: vi.fn(async () => {}),
 }));
 
+// The own-account hook (Player One AI, A-1201-11): each finished sign-in hands it the new account.
+const ownAccountHook = vi.hoisted(() => ({
+  afterChatUseMayHaveStarted: vi.fn(),
+  isRoutableOwnChatAccountNow: vi.fn(() => false),
+  ownChatAccountsOfProvider: vi.fn(() => []),
+}));
+vi.mock("../player-one-plans-own-account.js", () => ownAccountHook);
+
 const { onboardHandlers } = await import("./onboard.js");
 const { accountBackfillAttempts, backfillAccountProfiles } =
   await import("../../agents/auth-profiles/account-identity.js");
@@ -146,6 +154,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
     pendingOAuthSessions.clear();
     clearDeviceSignInsForTests();
     accountBackfillAttempts().clear();
+    ownAccountHook.afterChatUseMayHaveStarted.mockClear();
   });
 
   afterEach(() => {
@@ -233,6 +242,10 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
     });
     const { profileId } = cbRespond.mock.calls[0][1] as { profileId: string };
     expect(broadcast).toHaveBeenCalledOnce();
+    expect(ownAccountHook.afterChatUseMayHaveStarted).toHaveBeenCalledExactlyOnceWith({
+      profileId,
+      wasRoutableForChat: false,
+    });
 
     const store = readCanonicalStore();
     expect(store.profiles[profileId]).toMatchObject({ type: "oauth", provider: "anthropic" });
@@ -535,6 +548,10 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
     expect(JSON.stringify(doneStatus.mock.calls)).not.toContain(DEVICE_CODE);
 
     const { profileId } = doneStatus.mock.calls[0][1] as { profileId: string };
+    expect(ownAccountHook.afterChatUseMayHaveStarted).toHaveBeenCalledExactlyOnceWith({
+      profileId,
+      wasRoutableForChat: false,
+    });
     const store = readCanonicalStore();
     expect(store.profiles[profileId]).toMatchObject({
       type: "oauth",

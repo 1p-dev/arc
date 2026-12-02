@@ -27,6 +27,7 @@ import {
   SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT,
   SIDEKICK_STREAM_LIMIT,
   SIDEKICK_STREAM_SPAWN_FAILED,
+  SIDEKICK_STREAM_UNKNOWN,
 } from "./sidekick-process-stream.js";
 
 const NODE = "node-a";
@@ -796,6 +797,28 @@ describe("openNodeProcessStream", () => {
       ).rejects.toMatchObject({ code: "SIDEKICK_STREAM_RELAY_FAILED" });
       await vi.waitFor(() => expect(badComputer.calls.some((c) => c.command === "process.stream.kill")).toBe(true));
     }
+  });
+
+  it("logs reason=stream-unknown and code=SIDEKICK_STREAM_UNKNOWN (never bare reason=refused) when lease renewal fails on an unknown stream", async () => {
+    const computer = fakeComputer();
+    const baseInvoke = computer.deps.invoke;
+    computer.deps.invoke = async (call) => {
+      if (call.command === "process.stream.write") {
+        return {
+          ok: false,
+          error: { code: SIDEKICK_STREAM_UNKNOWN, message: "unknown stream" },
+        };
+      }
+      return baseInvoke(call);
+    };
+    const stream = await openNodeProcessStream({ ...computer.deps, renewMs: 25 }, NODE, launch);
+    await expect(stream.exited).resolves.toBeNull();
+    expect(stream.endReason()).toBe("stream-unknown");
+    const endLog = logged.lines.find((line) => line.includes("process stream ended"));
+    expect(endLog).toBeDefined();
+    expect(endLog).toContain("reason=stream-unknown");
+    expect(endLog).toContain(`code=${SIDEKICK_STREAM_UNKNOWN}`);
+    expect(endLog).not.toContain("reason=refused");
   });
 });
 

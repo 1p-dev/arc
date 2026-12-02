@@ -13,15 +13,38 @@ import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
 
+export type QueuedDeliveryReason = "origin_mismatch" | "busy";
+
 /** `{ refused }`: the harness agent's account takes only a person's own chat, with the sentence that says so. */
-export type HarnessDeliveryOutlook = "joins-turn" | "next-turn" | "own-turn" | { refused: string };
+export type HarnessDeliveryOutlook =
+  | "joins-turn"
+  | "next-turn"
+  | "own-turn"
+  | { queued: QueuedDeliveryReason }
+  | { refused: string };
 
 export function harnessDeliveryFields(outlook: HarnessDeliveryOutlook): {
   harnessDelivery: string;
   harnessDeliveryNote: string;
+  queuedReason?: QueuedDeliveryReason;
 } {
   if (typeof outlook === "object") {
-    return { harnessDelivery: "refused", harnessDeliveryNote: outlook.refused };
+    if ("refused" in outlook) {
+      return { harnessDelivery: "refused", harnessDeliveryNote: outlook.refused };
+    }
+    return outlook.queued === "origin_mismatch"
+      ? {
+          harnessDelivery: "queued",
+          queuedReason: "origin_mismatch",
+          harnessDeliveryNote:
+            "The harness is working on a turn with a different origin and cannot take your message into its running turn. It is queued, and the harness gets it as a turn of its own: after the running turn ends, or by cutting a turn that started before your message.",
+        }
+      : {
+          harnessDelivery: "queued",
+          queuedReason: "busy",
+          harnessDeliveryNote:
+            "The harness is working and cannot take your message into its running turn right now. It is queued, and the harness gets it as a turn of its own: after the running turn ends, or by cutting a turn that started before your message.",
+        };
   }
   if (outlook === "next-turn") {
     return {
@@ -44,9 +67,9 @@ export function harnessDeliveryFields(outlook: HarnessDeliveryOutlook): {
 
 /**
  * R3: the advice for a send from `fromSessionKey` to the harness session `sessionKey`, or undefined. A send starts a
- * turn when it takes a turn of its own (`own-turn`) or finds the harness idle (no outlook); one that joins a running or
- * coming turn is a follow-up, and a refused one runs nothing. Only the harness's lead is told: it is the one who
- * chooses between a fresh coder and this one.
+ * turn when it takes a turn of its own (`own-turn` or `{ queued }`) or finds the harness idle (no outlook); one that
+ * joins a running or coming turn is a follow-up, and a refused one runs nothing. Only the harness's lead is told: it
+ * is the one who chooses between a fresh coder and this one.
  */
 export function harnessReuseAdviceFor(params: {
   outlook: HarnessDeliveryOutlook | undefined;
@@ -54,7 +77,11 @@ export function harnessReuseAdviceFor(params: {
   fromSessionKey: string;
   readEntry?: (sessionKey: string) => SessionEntry | undefined;
 }): string | undefined {
-  if (params.outlook !== undefined && params.outlook !== "own-turn") {
+  const startsOwnTurn =
+    params.outlook === undefined ||
+    params.outlook === "own-turn" ||
+    (typeof params.outlook === "object" && "queued" in params.outlook);
+  if (!startsOwnTurn) {
     return undefined;
   }
   const entry = (params.readEntry ?? ((key) => readAcpSessionEntry({ sessionKey: key })?.entry))(params.sessionKey);
