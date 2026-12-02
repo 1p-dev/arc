@@ -72,6 +72,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { AMAZON_BEDROCK_PROVIDER_ID } from "../agents/amazon-bedrock-region.js";
 import { resolvePlayerOneConfigPath } from "../canon/paths.js";
+import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import {
   curatedRowIdForSpelling,
@@ -100,6 +101,21 @@ function providerInfo(provider: string): ProviderInfo | undefined {
   return { flagship: recommendedModelForProvider(provider) };
 }
 
+/**
+ * A Player One Provider pin this pass leaves exactly as written (A-1201-11): Player One AI itself, which is gone only
+ * while no plan holds a model and serves again when one does; and, while a plan holds one, every other row of the
+ * provider, which the plan row hides rather than retires. Either is passed over at run time and kept, never moved.
+ */
+function heldByPlayerOnePlan(provider: string, id: string): boolean {
+  if (provider.trim() !== PLAYER_ONE_PLAN_PROVIDER_ID) {
+    return false;
+  }
+  if (id.trim().toLowerCase() === PLAYER_ONE_AI_MODEL_ID) {
+    return true;
+  }
+  return isCuratedModel(PLAYER_ONE_PLAN_PROVIDER_ID, PLAYER_ONE_AI_MODEL_ID);
+}
+
 type ReplacementDecision =
   | { kind: "fresh" }
   | { kind: "not-curated" }
@@ -118,6 +134,9 @@ function classify(modelRef: string): ReplacementDecision {
   }
   const provider = modelRef.slice(0, slashIdx);
   const id = modelRef.slice(slashIdx + 1);
+  if (heldByPlayerOnePlan(provider, id)) {
+    return { kind: "not-curated" };
+  }
   const info = providerInfo(provider);
   if (!info) {
     return { kind: "not-curated" };
@@ -396,7 +415,7 @@ function migrateModelMapKeys(map: Record<string, unknown>, path: string, edits: 
     }
     const provider = key.slice(0, slash);
     const id = key.slice(slash + 1);
-    if (!isCuratedProvider(provider)) {
+    if (!isCuratedProvider(provider) || heldByPlayerOnePlan(provider, id)) {
       continue;
     }
     // A key written as a spelling of a current row moves to the row's own key.
