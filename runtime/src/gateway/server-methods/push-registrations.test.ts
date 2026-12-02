@@ -308,6 +308,15 @@ describe("push.register with liveActivity", () => {
     ]);
   });
 
+  it("binds an activity of a phone signed in to the platform to the person its instance token named", async () => {
+    await call("push.register", forRun("agent:main:aa:1"), "sams-phone", {
+      platformToken: { subject: "platform-person" },
+    });
+    expect(await listLiveActivityRegistrations({ baseDir })).toEqual([
+      expect.objectContaining({ deviceId: "sams-phone", userId: "platform-person" }),
+    ]);
+  });
+
   it("answers the phone's own refKey and keeps its platform device on the activity", async () => {
     const phone = await call("push.register", { ...iosRegistration, platformDeviceId: "dev_7Hq2" }, "sams-phone");
     const phoneKey = (phone.payload as { refKey: string }).refKey;

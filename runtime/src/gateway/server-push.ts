@@ -1,5 +1,6 @@
 import { resolveOwnAgentName } from "../agents/agent-name.js";
 import { PRODUCT_NAME } from "../canon/product-name.js";
+import { pretendOriginOf } from "../channels/operator/pretend-origin.js";
 import { sessionIndexCount, sessionIndexGet } from "../chat-catalog/session-index.js";
 import { loadConfig } from "../config/config.js";
 import { listLiveActivityRegistrations, removeLiveActivityTokens } from "../infra/push-live-activities.js";
@@ -15,6 +16,7 @@ import {
   registerNotificationChannel,
   type NotificationDeliveryInput,
 } from "../notifications/index.js";
+import { isWorkerReplySessionKey } from "../notifications/reply-alerts.js";
 import { createPushOutbox } from "../push/outbox.js";
 import { setProcessPushService } from "../push/process.js";
 import { createPushProviders } from "../push/providers.js";
@@ -84,6 +86,9 @@ export function readRunPushChatFacts(sessionKey: string): RunPushChatFacts {
   const channel = extractGatewayChannelFromSessionKey(sessionKey);
   // No catalogue: no title, which is what a phone without a preview gets anyway.
   const title = row?.title?.trim() || undefined;
+  // As the reply alerts decide (N-10): a helper's or teammate's chat, and a pretend project's, start nothing on a phone.
+  const workerSession = isWorkerReplySessionKey(sessionKey) || Boolean(row?.leadKey?.trim()) || (row?.depth ?? 0) > 0;
+  const pretend = pretendOriginOf({ kind: "agent", agentId, sessionKey });
   return {
     chatKind: row?.chatKind ?? deriveChatKind(sessionKey),
     agentName: resolveOwnAgentName(loadConfig(), agentId) ?? PRODUCT_NAME,
@@ -91,6 +96,8 @@ export function readRunPushChatFacts(sessionKey: string): RunPushChatFacts {
     startedElsewhere: (row?.participantCount ?? 0) > 0,
     voiceCallLive: hasDynamicSurface(sessionKey, "voice"),
     harness: isAcpSessionKey(sessionKey),
+    ...(workerSession ? { workerSession: true } : {}),
+    ...(pretend ? { pretend: true } : {}),
     ...(title ? { title } : {}),
   };
 }

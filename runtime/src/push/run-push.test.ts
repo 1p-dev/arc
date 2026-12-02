@@ -298,9 +298,11 @@ describe("when a run's status is pushed", () => {
     expect(w.sent.map((entry) => w.data(entry).event)).toEqual(["start", "end"]);
   });
 
-  it("a helper's, a channel's, a shared room's, a harness's or a voice call's run moves an activity the app made, but starts none and tells no Android phone", async () => {
+  it("a helper's, a teammate's, a pretend project's, a channel's, a shared room's, a harness's or a voice call's run moves an activity the app made, but starts none and tells no Android phone", async () => {
     for (const chat of [
       { ...PERSONS_CHAT, chatKind: "helper" },
+      { ...PERSONS_CHAT, workerSession: true },
+      { ...PERSONS_CHAT, pretend: true },
       { ...PERSONS_CHAT, onChannel: true },
       { ...PERSONS_CHAT, startedElsewhere: true },
       { ...PERSONS_CHAT, harness: true },
@@ -550,33 +552,36 @@ describe("how much a run sends", () => {
 });
 
 describe("a relay that does not take a Live Activity's push", () => {
-  it("is said once, then skipped for activities while Android goes on", async () => {
-    const w = world();
-    w.state.transport = "relay";
-    w.state.activities = [activity("sams-iphone")];
-    w.state.registrations = [android("sams-pixel")];
-    w.state.answer = async (sent) =>
-      sent.message.family === "apns"
-        ? { ok: false, transport: "relay", status: 403, reason: "topic-not-allowed", gone: false }
-        : { ok: true, transport: "relay" };
-    w.start();
-    w.tool("read");
-    await w.advance(RUN_PUSH_START_AFTER_MS);
-    w.tool("exec");
-    await w.advance(RUN_PUSH_MIN_INTERVAL_MS);
-    w.end();
-    await w.settle();
-    expect(w.sent.filter((entry) => entry.message.family === "apns")).toHaveLength(1);
-    expect(w.sent.filter((entry) => entry.message.family === "fcm").map((entry) => w.data(entry).event)).toEqual([
-      "start",
-      "update",
-      "end",
-    ]);
-    const said = w.warn.mock.calls.filter(([, meta]) => meta?.evt === "push-run-relay-no-liveactivity");
-    expect(said).toHaveLength(1);
-    // Not a gone token: the activity's row stays until its age.
-    expect(w.state.activities).toHaveLength(1);
-  });
+  it.each(["topic-not-allowed", "liveactivity-not-allowed"])(
+    "%s is said once, then activities are skipped while Android goes on",
+    async (reason) => {
+      const w = world();
+      w.state.transport = "relay";
+      w.state.activities = [activity("sams-iphone")];
+      w.state.registrations = [android("sams-pixel")];
+      w.state.answer = async (sent) =>
+        sent.message.family === "apns"
+          ? { ok: false, transport: "relay", status: 403, reason, gone: false }
+          : { ok: true, transport: "relay" };
+      w.start();
+      w.tool("read");
+      await w.advance(RUN_PUSH_START_AFTER_MS);
+      w.tool("exec");
+      await w.advance(RUN_PUSH_MIN_INTERVAL_MS);
+      w.end();
+      await w.settle();
+      expect(w.sent.filter((entry) => entry.message.family === "apns")).toHaveLength(1);
+      expect(w.sent.filter((entry) => entry.message.family === "fcm").map((entry) => w.data(entry).event)).toEqual([
+        "start",
+        "update",
+        "end",
+      ]);
+      const said = w.warn.mock.calls.filter(([, meta]) => meta?.evt === "push-run-relay-no-liveactivity");
+      expect(said).toHaveLength(1);
+      // Not a gone token: the activity's row stays until its age.
+      expect(w.state.activities).toHaveLength(1);
+    },
+  );
 
   it("an ActivityKit token longer than the relay takes is not sent through it", async () => {
     const w = world();

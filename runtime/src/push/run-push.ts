@@ -107,6 +107,10 @@ export type RunPushChatFacts = {
   voiceCallLive: boolean;
   /** A coding harness's chat (an ACP session): it runs in the background, and starts nothing on a phone. */
   harness: boolean;
+  /** A helper's or teammate's chat, under the chat that started it. */
+  workerSession?: boolean;
+  /** A pretend project's chat, which stays inside its fence (D-1127). */
+  pretend?: boolean;
   /** The chat's title, which only a preview may carry. */
   title?: string;
 };
@@ -179,13 +183,21 @@ function isBeingReadBy(
 
 /** Whether the instance may start a run's status on a phone for this chat: a person's own, here, in the background. */
 export function mayAutoStart(facts: RunPushChatFacts): boolean {
-  return facts.chatKind === "chat" && !facts.onChannel && !facts.startedElsewhere && !facts.harness;
+  return (
+    facts.chatKind === "chat" &&
+    !facts.onChannel &&
+    !facts.startedElsewhere &&
+    !facts.harness &&
+    !facts.workerSession &&
+    !facts.pretend
+  );
 }
 
 /** Whether a reason from the platform's relay says it does not take a Live Activity's push. */
 function isRelayLiveActivityRefusal(outcome: { status: number; reason?: string }): boolean {
   return (
     (outcome.status === 403 && outcome.reason === "topic-not-allowed") ||
+    (outcome.status === 403 && outcome.reason === "liveactivity-not-allowed") ||
     (outcome.status === 400 && outcome.reason === "bad-request")
   );
 }

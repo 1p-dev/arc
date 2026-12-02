@@ -112,7 +112,8 @@ export function createPushRegistrationHandlers(
         if (liveActivity && kind !== "fcm") {
           const row = await deps.registerLiveActivity({
             deviceId,
-            userId: await deps.userIdOf(deviceId),
+            // As for the phone's own registration below: a phone signed in to the platform names its person itself.
+            userId: client?.internal?.platformToken?.subject ?? (await deps.userIdOf(deviceId)),
             token: token.token,
             kind,
             appId,

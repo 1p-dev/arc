@@ -69,6 +69,12 @@ describe("what a run's status needs of a chat", () => {
     expect(facts.agentName.length).toBeGreaterThan(0);
   });
 
+  it("a helper's or teammate's chat is a worker's, and the person's own chat is not", () => {
+    expect(readRunPushChatFacts("agent:main:subagent:a2a-7d1e")).toMatchObject({ workerSession: true });
+    expect(readRunPushChatFacts(CHAT)).not.toHaveProperty("workerSession");
+    expect(readRunPushChatFacts(CHAT)).not.toHaveProperty("pretend");
+  });
+
   it("has no title without a catalogue row, which is what a phone without a preview gets anyway", () => {
     expect(readRunPushChatFacts(CHAT)).not.toHaveProperty("title");
   });
