@@ -45,7 +45,7 @@ export function extractSkillSection(body: string, heading: string): string | und
     }
   }
   const section = lines.slice(start, end).join("\n").trim();
-  const notesStart = lines.findIndex((line, i) => i >= end && /^## Skill notes from /.test(line));
+  const notesStart = lines.findIndex((line, i) => i >= end && line.startsWith("## Skill notes from "));
   const notes = notesStart === -1 ? "" : lines.slice(notesStart).join("\n").trim();
   return [section, notes].filter(Boolean).join("\n\n") || undefined;
 }
