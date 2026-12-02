@@ -325,6 +325,8 @@ export type RouterManagementModelDefinition = {
 export type RouterManagementView = {
   observedAt: number;
   accounts: RouterManagementAccount[];
+  /** Prefixes held by two or more raw credentials in the read (dropped from `account.prefix`, never carried forward). */
+  sharedPrefixes?: string[];
   /** Per channel (an account `type`), the models it defines, when the router was asked (B-4: Antigravity only). */
   modelDefinitions?: Record<string, RouterManagementModelDefinition[]>;
 };

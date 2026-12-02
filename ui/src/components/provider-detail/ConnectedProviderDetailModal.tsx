@@ -162,13 +162,13 @@ export function ConnectedProviderDetailModal({
             baseUrl?: string;
             routerType?: "cliproxy";
             routerAccount?: {
-    from: string;
-    name: string;
-    disabledInRouter?: boolean;
-    notServing?: boolean;
-    type?: string;
-    ref?: string;
-  };
+              from: string;
+              name: string;
+              disabledInRouter?: boolean;
+              notServing?: boolean;
+              type?: string;
+              ref?: string;
+            };
             agentUse?: AgentUseView;
             ownerBilling?: OwnerBillingView;
             machineSignIn?: { nodeId: string; status: string };
