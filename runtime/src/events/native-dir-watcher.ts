@@ -88,7 +88,7 @@ export type DirWatcherHandle = {
   /** Notify the watcher that downstream consumers (e.g. Fold notifier) just became idle. */
   notifyQuiescent(): void;
   /** Freeze snapshot commits until a bounded incremental reindex is queued (retrying with backoff). */
-  freezeSnapshots(reason?: "delivery-failed"): void;
+  freezeSnapshots(reason?: "delivery-failed", bindingKey?: string): void;
   close(): Promise<void>;
 };
 
@@ -171,6 +171,8 @@ export type DirWatcherSnapshotOptions = {
     eventCount: number;
     cap: number;
     reason: DirWatcherCatchupReason;
+    /** When `reason === "delivery-failed"`, the specific binding key(s) (`ws:<id>` / `ms:<slug>`) that failed delivery. */
+    failedBindings?: readonly string[];
   }) => Promise<boolean> | boolean;
 };
 
@@ -197,7 +199,7 @@ export type WatchDirectoryOptions = {
   logger?: PluginLogger;
 };
 
-const DEFAULT_BATCH_SLICE_SIZE = 500;
+const DEFAULT_BATCH_SLICE_SIZE = 250;
 export const DEFAULT_MAX_REPLAY_EVENTS = 10_000;
 const DEFAULT_SNAPSHOT_REFRESH_MS = 15 * 60_000;
 const DEFAULT_COMMIT_SETTLE_MS = 600;
@@ -206,6 +208,8 @@ const MAX_RETRY_BACKOFF_MS = 10 * 60_000;
 const DEFAULT_CHOKIDAR_MAX_ENTRIES = 50_000;
 const MAX_DIR_EXPAND_DEPTH = 24;
 const DIR_EXPAND_YIELD_EVERY = 100;
+const SEED_PARSE_YIELD_EVERY = 500;
+const DIFF_FILTER_YIELD_EVERY = 1_000;
 const OVERFLOW_RE = /overflow|IN_Q_OVERFLOW/i;
 
 let defaultParcelPromise: Promise<ParcelWatcherModule> | null = null;
@@ -296,6 +300,63 @@ export function parseParcelDirTreeBuffer(buf: Buffer): Array<{ path: string; isD
     entries.push({ path: entryPath, isDir });
   }
   return entries;
+}
+
+/**
+ * Async chunked parser for `@parcel/watcher`'s `DirTree::write` snapshot
+ * format. Yields to the event loop every `yieldEvery` entries so seeding a
+ * 40k-entry root never blocks the main thread for more than a few ms.
+ */
+async function parseParcelDirTreeBufferChunked(
+  buf: Buffer,
+  onEntry: (entryPath: string, isDir: boolean) => void,
+  opts: { yieldEvery: number; isCancelled: () => boolean },
+): Promise<boolean> {
+  let pos = 0;
+  const len = buf.length;
+  const firstNl = buf.indexOf(0x0a, pos);
+  if (firstNl <= 0) {
+    return false;
+  }
+  const countStr = buf.subarray(pos, firstNl).toString("ascii").trim();
+  if (!/^\d+$/.test(countStr)) {
+    return false;
+  }
+  const count = Number(countStr);
+  pos = firstNl + 1;
+  for (let i = 0; i < count; i++) {
+    if (opts.isCancelled()) {
+      return false;
+    }
+    if (pos >= len) {
+      return false;
+    }
+    const numStart = pos;
+    while (pos < len && buf[pos] >= 0x30 && buf[pos] <= 0x39) {
+      pos += 1;
+    }
+    if (pos === numStart) {
+      return false;
+    }
+    const byteLen = Number(buf.subarray(numStart, pos).toString("ascii"));
+    if (!Number.isFinite(byteLen) || byteLen < 0 || pos + byteLen > len) {
+      return false;
+    }
+    const entryPath = buf.subarray(pos, pos + byteLen).toString("utf8");
+    pos += byteLen;
+    const lineEnd = buf.indexOf(0x0a, pos);
+    if (lineEnd === -1) {
+      return false;
+    }
+    const tail = buf.subarray(pos, lineEnd).toString("ascii").trim();
+    pos = lineEnd + 1;
+    const isDir = tail.endsWith(" 1") || tail === "1";
+    onEntry(entryPath, isDir);
+    if ((i + 1) % opts.yieldEvery === 0) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+  return true;
 }
 
 function createSimpleChokidarBudget(maxEntries: number): {
@@ -459,13 +520,21 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
   const dirChildren = new Map<string, Set<string>>();
   const subSubscriptions = new Map<string, ParcelWatcherSubscription>();
   const subscribingDirs = new Set<string>();
+  /** Directories with subfolders that were deleted/renamed away (guards against stale Linux inotify watches). */
+  const movedDirPrefixes = new Set<string>();
+  /** Specific Fold binding keys (`ws:<id>` / `ms:<slug>`) awaiting scoped reindex on delivery failure. */
+  const pendingFailedBindings = new Set<string>();
 
   // Live events arriving while startup `getEventsSince` runs are buffered so
   // nothing between the old snapshot and live attach is lost.
   let bufferingLive = false;
   const bufferedLive: ParcelWatcherEvent[] = [];
 
-  // Chunked event dispatcher: keeps main-thread turns bounded during large bursts.
+  // Two-stage chunked dispatcher: raw native events are sliced BEFORE running
+  // path filtering, untrackTree, and lstatSync so a 40k-file burst never blocks
+  // the event loop for > 200 ms.
+  const rawQueue: ParcelWatcherEvent[] = [];
+  let rawQueueHead = 0;
   const queue: DirWatchEvent[] = [];
   let queueHead = 0;
   let draining = false;
@@ -510,7 +579,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
   }
 
-  function untrackTree(callerPath: string): DirWatchEvent[] {
+  function untrackTreeInto(callerPath: string, out: DirWatchEvent[]): void {
     const parent = nodePath.dirname(callerPath);
     const siblings = dirChildren.get(parent);
     if (siblings) {
@@ -520,28 +589,47 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       }
     }
     if (!knownDirs.has(callerPath)) {
-      return [{ type: "delete", path: callerPath, isDirectory: false }];
+      out.push({ type: "delete", path: callerPath, isDirectory: false });
+      return;
     }
 
-    const fileDeletes: DirWatchEvent[] = [];
     const dirDeletes: DirWatchEvent[] = [];
-    const collect = (dir: string) => {
+    const stack: string[] = [callerPath];
+    while (stack.length > 0) {
+      const dir = stack.pop()!;
       knownDirs.delete(dir);
       const kids = dirChildren.get(dir);
       dirChildren.delete(dir);
       if (kids) {
         for (const child of kids) {
           if (knownDirs.has(child)) {
-            collect(child);
+            stack.push(child);
           } else {
-            fileDeletes.push({ type: "delete", path: child, isDirectory: false });
+            out.push({ type: "delete", path: child, isDirectory: false });
           }
         }
       }
       dirDeletes.push({ type: "delete", path: dir, isDirectory: true });
-    };
-    collect(callerPath);
-    return [...fileDeletes, ...dirDeletes];
+    }
+    if (dirDeletes.length > 1) {
+      movedDirPrefixes.add(callerPath);
+    }
+    // Emit directory deletes bottom-up (children before parent).
+    for (let i = dirDeletes.length - 1; i >= 0; i--) {
+      out.push(dirDeletes[i]);
+    }
+  }
+
+  function isUnderMovedDirPrefix(callerPath: string): boolean {
+    if (movedDirPrefixes.size === 0) {
+      return false;
+    }
+    for (const pref of movedDirPrefixes) {
+      if (callerPath === pref || isWithin(pref, callerPath, { realpath: false })) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function teardownSubSubscriptionsUnder(callerPrefix: string): void {
@@ -569,18 +657,18 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         return;
       }
       const buf = await fs.promises.readFile(seedPath);
-      const entries = parseParcelDirTreeBuffer(buf);
-      if (!entries) {
-        return;
-      }
-      for (const entry of entries) {
-        const callerPath = toCallerPath(entry.path);
-        const rel = relativeWithin(resolvedRoot, callerPath, { realpath: false });
-        if (!rel || isIgnoredRel(rel)) {
-          continue;
-        }
-        trackEntry(callerPath, entry.isDir);
-      }
+      await parseParcelDirTreeBufferChunked(
+        buf,
+        (entryPath, isDir) => {
+          const callerPath = toCallerPath(entryPath);
+          const rel = relativeWithin(resolvedRoot, callerPath, { realpath: false });
+          if (!rel || isIgnoredRel(rel)) {
+            return;
+          }
+          trackEntry(callerPath, isDir);
+        },
+        { yieldEvery: SEED_PARSE_YIELD_EVERY, isCancelled: () => closed },
+      );
     } catch {
       // Non-fatal: tree seeding only optimizes folder-delete expansion.
     } finally {
@@ -615,7 +703,9 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           }
           if (Array.isArray(events) && events.length > 0) {
             if (bufferingLive) {
-              bufferedLive.push(...events);
+              for (const ev of events) {
+                bufferedLive.push(ev);
+              }
             } else {
               enqueueNativeEvents(events);
             }
@@ -734,22 +824,117 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
   }
 
+  function processRawSlice(rawSlice: readonly ParcelWatcherEvent[]): void {
+    const filtered = filterNativeEvents(rawSlice);
+    if (!expandLinuxFolders) {
+      for (const ev of filtered) {
+        queue.push(ev);
+      }
+      return;
+    }
+
+    const dirsToExpand: Array<{ callerPath: string; subscribePath: string }> = [];
+
+    for (const ev of filtered) {
+      if (ev.type === "delete") {
+        // Guard against ghost deletes fired by stale Linux inotify watches on
+        // moved subfolders: if the old path still exists on disk, or was never
+        // re-created after moving away, drop the ghost event.
+        if (isUnderMovedDirPrefix(ev.path)) {
+          const subPath = toSubscribePath(ev.path);
+          let stillExists = false;
+          try {
+            fs.lstatSync(subPath);
+            stillExists = true;
+          } catch {
+            stillExists = false;
+          }
+          if (stillExists) {
+            continue;
+          }
+          const isTracked =
+            knownDirs.has(ev.path) || (dirChildren.get(nodePath.dirname(ev.path))?.has(ev.path) ?? false);
+          if (!isTracked) {
+            continue;
+          }
+        }
+        teardownSubSubscriptionsUnder(ev.path);
+        untrackTreeInto(ev.path, queue);
+        continue;
+      }
+
+      if (ev.type === "create") {
+        const subPath = toSubscribePath(ev.path);
+        let st: fs.Stats;
+        try {
+          st = fs.lstatSync(subPath);
+        } catch {
+          // Path does not exist on disk (e.g. ghost create from a moved folder's
+          // stale inotify watch, or already unlinked before delivery).
+          continue;
+        }
+        const isRealDir = st.isDirectory() && !st.isSymbolicLink();
+        trackEntry(ev.path, isRealDir);
+        queue.push({ type: "create", path: ev.path, isDirectory: isRealDir });
+        if (isRealDir) {
+          dirsToExpand.push({ callerPath: ev.path, subscribePath: subPath });
+        }
+        continue;
+      }
+
+      // update: drop ghost updates under moved prefixes when the old path does not exist.
+      if (isUnderMovedDirPrefix(ev.path)) {
+        try {
+          fs.lstatSync(toSubscribePath(ev.path));
+        } catch {
+          continue;
+        }
+      }
+      const isDir = knownDirs.has(ev.path);
+      trackEntry(ev.path, isDir);
+      queue.push({ type: "update", path: ev.path, isDirectory: isDir });
+    }
+
+    for (const dir of dirsToExpand) {
+      void expandCreatedDirectory(dir.callerPath, dir.subscribePath);
+    }
+  }
+
   function drainSlice(): void {
     draining = false;
-    if (closed || queueHead >= queue.length) {
+    if (closed) {
+      rawQueue.length = 0;
+      rawQueueHead = 0;
       queue.length = 0;
       queueHead = 0;
       return;
     }
-    const end = Math.min(queue.length, queueHead + sliceSize);
-    const slice = queue.slice(queueHead, end);
-    queueHead = end;
-    if (queueHead >= queue.length) {
-      queue.length = 0;
-      queueHead = 0;
+
+    // If the filtered dispatch queue is empty, process at most `sliceSize` raw
+    // native events per turn so filter/untrack/lstat never monopolize the loop.
+    if (queueHead >= queue.length && rawQueueHead < rawQueue.length) {
+      const rawEnd = Math.min(rawQueue.length, rawQueueHead + sliceSize);
+      const rawSlice = rawQueue.slice(rawQueueHead, rawEnd);
+      rawQueueHead = rawEnd;
+      if (rawQueueHead >= rawQueue.length) {
+        rawQueue.length = 0;
+        rawQueueHead = 0;
+      }
+      processRawSlice(rawSlice);
     }
-    options.onBatch(slice);
-    if (!closed && queueHead < queue.length) {
+
+    if (queueHead < queue.length) {
+      const end = Math.min(queue.length, queueHead + sliceSize);
+      const slice = queue.slice(queueHead, end);
+      queueHead = end;
+      if (queueHead >= queue.length) {
+        queue.length = 0;
+        queueHead = 0;
+      }
+      options.onBatch(slice);
+    }
+
+    if (!closed && (queueHead < queue.length || rawQueueHead < rawQueue.length)) {
       draining = true;
       setImmediate(drainSlice);
     }
@@ -768,6 +953,25 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     return out;
   }
 
+  async function filterNativeEventsAsync(rawEvents: readonly ParcelWatcherEvent[]): Promise<DirWatchEvent[]> {
+    const out: DirWatchEvent[] = [];
+    for (let i = 0; i < rawEvents.length; i++) {
+      if (closed) {
+        return out;
+      }
+      const ev = rawEvents[i];
+      const callerPath = toCallerPath(ev.path);
+      const rel = relativeWithin(resolvedRoot, callerPath, { realpath: false });
+      if (!rel || !isIgnoredRel(rel)) {
+        out.push({ type: ev.type, path: callerPath });
+      }
+      if ((i + 1) % DIFF_FILTER_YIELD_EVERY === 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    }
+    return out;
+  }
+
   function enqueueFilteredEvents(filtered: readonly DirWatchEvent[]): void {
     if (closed || filtered.length === 0) {
       return;
@@ -775,8 +979,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     for (const ev of filtered) {
       queue.push(ev);
     }
-    if (queueHead < queue.length && !draining) {
-      // Deliver small batches immediately; yield between subsequent slices.
+    if ((queueHead < queue.length || rawQueueHead < rawQueue.length) && !draining) {
       drainSlice();
     }
   }
@@ -787,50 +990,11 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
     activityEpoch += 1;
     dirtySinceSnapshot = true;
-    const filtered = filterNativeEvents(rawEvents);
-    if (!expandLinuxFolders) {
-      enqueueFilteredEvents(filtered);
-      return;
+    for (const ev of rawEvents) {
+      rawQueue.push(ev);
     }
-
-    const readyToDispatch: DirWatchEvent[] = [];
-    const dirsToExpand: Array<{ callerPath: string; subscribePath: string }> = [];
-
-    for (const ev of filtered) {
-      if (ev.type === "delete") {
-        teardownSubSubscriptionsUnder(ev.path);
-        const expanded = untrackTree(ev.path);
-        for (const item of expanded) {
-          readyToDispatch.push(item);
-        }
-        continue;
-      }
-
-      if (ev.type === "create") {
-        const subPath = toSubscribePath(ev.path);
-        let isRealDir = false;
-        try {
-          const st = fs.lstatSync(subPath);
-          isRealDir = st.isDirectory() && !st.isSymbolicLink();
-        } catch {
-          isRealDir = false;
-        }
-        trackEntry(ev.path, isRealDir);
-        readyToDispatch.push({ type: "create", path: ev.path, isDirectory: isRealDir });
-        if (isRealDir) {
-          dirsToExpand.push({ callerPath: ev.path, subscribePath: subPath });
-        }
-        continue;
-      }
-
-      // update
-      trackEntry(ev.path, knownDirs.has(ev.path));
-      readyToDispatch.push({ type: "update", path: ev.path, isDirectory: knownDirs.has(ev.path) });
-    }
-
-    enqueueFilteredEvents(readyToDispatch);
-    for (const dir of dirsToExpand) {
-      void expandCreatedDirectory(dir.callerPath, dir.subscribePath);
+    if (!draining) {
+      drainSlice();
     }
   }
 
@@ -838,7 +1002,13 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     if (closed || commitFrozen || !snapshotFile || !parcelModule || typeof parcelModule.writeSnapshot !== "function") {
       return false;
     }
-    if (bufferingLive || queueHead < queue.length || draining || pendingDirExpansions > 0) {
+    if (
+      bufferingLive ||
+      rawQueueHead < rawQueue.length ||
+      queueHead < queue.length ||
+      draining ||
+      pendingDirExpansions > 0
+    ) {
       return false;
     }
     if (snapshotOpts?.isQuiescent && !snapshotOpts.isQuiescent()) {
@@ -915,6 +1085,8 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     if (closed) {
       return false;
     }
+    const bindingsToRetry =
+      reason === "delivery-failed" && pendingFailedBindings.size > 0 ? Array.from(pendingFailedBindings) : undefined;
     let queued = false;
     try {
       queued =
@@ -923,6 +1095,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           eventCount,
           cap: maxReplayEvents,
           reason,
+          ...(bindingsToRetry ? { failedBindings: bindingsToRetry } : {}),
         })) === true;
     } catch (err) {
       options.logger?.warn?.(
@@ -932,14 +1105,25 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
 
     if (queued) {
-      commitFrozen = false;
-      retryAttempt = 0;
-      if (!fallbackReason) {
-        degraded = false;
+      if (bindingsToRetry) {
+        for (const key of bindingsToRetry) {
+          pendingFailedBindings.delete(key);
+        }
+      } else {
+        pendingFailedBindings.clear();
       }
-      catchup = { status: "reindex-queued", eventCount, cap: maxReplayEvents, at: Date.now() };
-      dirtySinceSnapshot = true;
-      void commitSnapshotIfQuiescent();
+      if (pendingFailedBindings.size === 0) {
+        commitFrozen = false;
+        retryAttempt = 0;
+        if (!fallbackReason) {
+          degraded = false;
+        }
+        catchup = { status: "reindex-queued", eventCount, cap: maxReplayEvents, at: Date.now() };
+        dirtySinceSnapshot = true;
+        void commitSnapshotIfQuiescent();
+      } else {
+        scheduleReindexRetry(0, "delivery-failed");
+      }
       return true;
     }
 
@@ -1000,7 +1184,10 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       return;
     }
 
-    const filtered = filterNativeEvents(rawMissed);
+    const filtered = await filterNativeEventsAsync(rawMissed);
+    if (closed) {
+      return;
+    }
     if (filtered.length <= maxReplayEvents) {
       catchup = { status: "replayed", eventCount: filtered.length, cap: maxReplayEvents, at: Date.now() };
       if (filtered.length > 0) {
@@ -1186,9 +1373,12 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         void commitSnapshotIfQuiescent();
       }
     },
-    freezeSnapshots(reason: "delivery-failed" = "delivery-failed"): void {
+    freezeSnapshots(reason: "delivery-failed" = "delivery-failed", bindingKey?: string): void {
       if (closed || !snapshotFile) {
         return;
+      }
+      if (bindingKey) {
+        pendingFailedBindings.add(bindingKey);
       }
       commitFrozen = true;
       degraded = true;
@@ -1202,6 +1392,8 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       closed = true;
       bufferingLive = false;
       bufferedLive.length = 0;
+      rawQueue.length = 0;
+      rawQueueHead = 0;
       queue.length = 0;
       queueHead = 0;
       if (snapshotTimer) {

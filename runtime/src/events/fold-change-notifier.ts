@@ -43,7 +43,9 @@ const MAX_FILES = 50;
 const RETRY_DELAY_MS = 60_000;
 const MAX_RETRIES = 5;
 
-type BindingTarget = { kind: "workspace"; workspaceId: string } | { kind: "memory-system"; slug: string };
+export type FoldBindingTarget = { kind: "workspace"; workspaceId: string } | { kind: "memory-system"; slug: string };
+
+type BindingTarget = FoldBindingTarget;
 
 type PendingBatch = {
   key: string;
@@ -67,11 +69,18 @@ export type FoldChangeNotifierStats = {
   failureCount?: number;
 };
 
+export type FoldDeliveryFailureInfo = {
+  key: string;
+  target: FoldBindingTarget;
+  indexedRoot: string;
+  reason: string;
+};
+
 export type FoldChangeNotifierCallbacks = {
   /** Invoked when pending batches, in-flight sends, and retry timers all reach zero cleanly. */
   onIdle?: () => void;
   /** Invoked when a batch is dropped after retries or fails with a transport error. */
-  onDeliveryFailure?: (info: { key: string; reason: string }) => void;
+  onDeliveryFailure?: (info: FoldDeliveryFailureInfo) => void;
 };
 
 export function createFoldChangeNotifier(logger?: PluginLogger, callbacks?: FoldChangeNotifierCallbacks) {
@@ -158,7 +167,12 @@ export function createFoldChangeNotifier(logger?: PluginLogger, callbacks?: Fold
             logger?.warn?.(
               `[fold-notify] dropped ${describe(batch.target)} after ${MAX_RETRIES} retries (Fold busy); ${changed.length + removed.length} file(s) await the next reindex`,
             );
-            callbacks?.onDeliveryFailure?.({ key: batch.key, reason: "dropped_after_retries" });
+            callbacks?.onDeliveryFailure?.({
+              key: batch.key,
+              target: batch.target,
+              indexedRoot: batch.indexedRoot,
+              reason: "dropped_after_retries",
+            });
             return;
           }
           logger?.info?.(
@@ -189,7 +203,12 @@ export function createFoldChangeNotifier(logger?: PluginLogger, callbacks?: Fold
         failureCount += 1;
         const msg = err instanceof Error ? err.message : String(err);
         logger?.warn?.(`[fold-notify] failed ${describe(batch.target)}: ${msg}`);
-        callbacks?.onDeliveryFailure?.({ key: batch.key, reason: msg });
+        callbacks?.onDeliveryFailure?.({
+          key: batch.key,
+          target: batch.target,
+          indexedRoot: batch.indexedRoot,
+          reason: msg,
+        });
       })
       .finally(() => {
         inFlightCount = Math.max(0, inFlightCount - 1);

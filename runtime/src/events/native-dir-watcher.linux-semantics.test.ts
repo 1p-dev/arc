@@ -129,9 +129,28 @@ describe("native-dir-watcher Linux folder semantics & snapshot barrier (S1–S8,
         events.some((e) => e.path === path.join(root, "n2", "s", "orig.md") && e.type === "create" && !e.isDirectory),
     );
 
+    const baselineBeforeWrite = events.length;
     const laterWrite = path.join(root, "n2", "s", "after-rename.md");
     fs.writeFileSync(laterWrite, "hello");
-    await waitFor(() => events.some((e) => e.path === laterWrite));
+    await waitFor(() => events.slice(baselineBeforeWrite).some((e) => e.path === laterWrite));
+    // P3-7: stale kernel watch on moved subfolder must NOT emit ghost events under old `n/s/...`.
+    await new Promise((r) => setTimeout(r, 200));
+    expect(events.slice(baselineBeforeWrite).some((e) => e.path === path.join(root, "n", "s", "after-rename.md"))).toBe(
+      false,
+    );
+
+    // P3-7: recreating a new folder `n/s/after-rename.md` and deleting `n2/s/after-rename.md`
+    // must NOT emit a ghost delete for the real `n/s/after-rename.md`.
+    fs.mkdirSync(path.join(root, "n", "s"), { recursive: true });
+    const recreated = path.join(root, "n", "s", "after-rename.md");
+    fs.writeFileSync(recreated, "real-new-file");
+    await waitFor(() => events.some((e) => e.path === recreated && e.type === "create"));
+
+    const beforeDelete = events.length;
+    fs.unlinkSync(laterWrite);
+    await waitFor(() => events.slice(beforeDelete).some((e) => e.path === laterWrite && e.type === "delete"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(events.slice(beforeDelete).some((e) => e.path === recreated && e.type === "delete")).toBe(false);
   });
 
   it("S4 & S8: folder moved out emits per-file deletes for all nested children so Fold removes every note", async () => {

@@ -345,45 +345,108 @@ export function startWorkspaceWatcher(
     deps.snapshotDir === null
       ? null
       : (deps.snapshotDir ?? nodePath.join(resolvePlayerOneStateDir(), "watcher-snapshots"));
+  function findWatcherRootForBinding(indexedRoot: string, workspaceId?: string): string | null {
+    if (workspaceId) {
+      for (const [root, entries] of watcherEntries.entries()) {
+        if (entries.some((ws) => ws.id === workspaceId)) {
+          return root;
+        }
+      }
+    }
+    let bestRoot: string | null = null;
+    for (const root of watchers.keys()) {
+      if (isWithin(root, indexedRoot) && (!bestRoot || root.length > bestRoot.length)) {
+        bestRoot = root;
+      }
+    }
+    return bestRoot;
+  }
+
   const foldNotifier: FoldChangeNotifier = createFoldChangeNotifier(logger, {
     onIdle: () => {
       for (const handle of watchers.values()) {
         handle.notifyQuiescent();
       }
     },
-    onDeliveryFailure: () => {
-      for (const handle of watchers.values()) {
-        handle.freezeSnapshots("delivery-failed");
+    onDeliveryFailure: (info) => {
+      const targetRoot = findWatcherRootForBinding(
+        info.indexedRoot,
+        info.target.kind === "workspace" ? info.target.workspaceId : undefined,
+      );
+      if (targetRoot) {
+        watchers.get(targetRoot)?.freezeSnapshots("delivery-failed", info.key);
       }
     },
   });
 
   /**
-   * Queue one bounded incremental (`force: false`) Fold reindex per Fold
-   * project under `root` when startup `getEventsSince` exceeds the 10k event
-   * replay cap (`D-1202-watcher-plan-yes`). Runs off the main thread in async
-   * slices of 2 projects at a time and never passes `force: true`.
+   * Queue one bounded incremental (`force: false`) Fold reindex per affected
+   * Fold project under `root`. When `failedBindings` is supplied (from a
+   * scoped Fold delivery failure), ONLY those exact `ws:<id>` / `ms:<slug>`
+   * project(s) are reindexed — never every project under `root`. Runs off the
+   * main thread in async slices of 2 projects at a time and never passes
+   * `force: true` (`D-1202-watcher-plan-yes`).
    */
-  async function queueCatchupIncrementalReindex(root: string): Promise<boolean> {
+  async function queueCatchupIncrementalReindex(root: string, failedBindings?: readonly string[]): Promise<boolean> {
     const projectIds = new Set<string>();
-    for (const ws of watcherEntries.get(root) ?? []) {
-      if (ws.foldProjectId) {
-        projectIds.add(ws.foldProjectId);
-      }
-    }
-    try {
-      const mod = await import("../knowledge/memory-systems.js");
-      for (const row of mod.listMemorySystems()) {
-        if (!row.fold_project_id) {
-          continue;
-        }
-        const indexedRoot = nodePath.resolve(mod.foldIndexedRoot(row.system_root));
-        if (isWithin(root, indexedRoot)) {
-          projectIds.add(row.fold_project_id);
+    if (failedBindings && failedBindings.length > 0) {
+      const wsIds = new Set<string>();
+      const msSlugs = new Set<string>();
+      for (const key of failedBindings) {
+        if (key.startsWith("ws:")) {
+          wsIds.add(key.slice(3));
+        } else if (key.startsWith("ms:")) {
+          msSlugs.add(key.slice(3));
         }
       }
-    } catch {
-      // Best-effort memory-system discovery; workspace bindings still collected.
+      for (const ws of watcherEntries.get(root) ?? []) {
+        if (wsIds.has(ws.id) && ws.foldProjectId) {
+          projectIds.add(ws.foldProjectId);
+          wsIds.delete(ws.id);
+        }
+      }
+      for (const missingWsId of wsIds) {
+        try {
+          const ws = await workspaceGet(missingWsId);
+          if (ws?.foldProjectId) {
+            projectIds.add(ws.foldProjectId);
+          }
+        } catch {
+          // Best-effort lookup.
+        }
+      }
+      if (msSlugs.size > 0) {
+        try {
+          const mod = await import("../knowledge/memory-systems.js");
+          for (const row of mod.listMemorySystems()) {
+            if (msSlugs.has(row.slug) && row.fold_project_id) {
+              projectIds.add(row.fold_project_id);
+            }
+          }
+        } catch {
+          // Best-effort memory-system lookup.
+        }
+      }
+    } else {
+      for (const ws of watcherEntries.get(root) ?? []) {
+        if (ws.foldProjectId) {
+          projectIds.add(ws.foldProjectId);
+        }
+      }
+      try {
+        const mod = await import("../knowledge/memory-systems.js");
+        for (const row of mod.listMemorySystems()) {
+          if (!row.fold_project_id) {
+            continue;
+          }
+          const indexedRoot = nodePath.resolve(mod.foldIndexedRoot(row.system_root));
+          if (isWithin(root, indexedRoot)) {
+            projectIds.add(row.fold_project_id);
+          }
+        }
+      } catch {
+        // Best-effort memory-system discovery; workspace bindings still collected.
+      }
     }
 
     const ids = [...projectIds];
@@ -640,7 +703,7 @@ export function startWorkspaceWatcher(
                 dir: snapshotDir,
                 isQuiescent: () => foldNotifier.isQuiescent?.() ?? true,
                 getFailureSeq: () => foldNotifier.failureSeq?.() ?? 0,
-                onReplayCapExceeded: () => queueCatchupIncrementalReindex(root),
+                onReplayCapExceeded: ({ failedBindings }) => queueCatchupIncrementalReindex(root, failedBindings),
               },
             }
           : {}),

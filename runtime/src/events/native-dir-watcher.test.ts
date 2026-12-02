@@ -572,4 +572,48 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     const tsdownConfig = fs.readFileSync(path.join(runtimeRoot, "tsdown.config.ts"), "utf8");
     expect(tsdownConfig).toContain('"@parcel/watcher"');
   });
+
+  it("scopes delivery-failed snapshot freeze to the failed binding key(s) on that root (P2-4)", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-p2-4-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const snapDir = path.join(outer, "snaps");
+    fs.mkdirSync(root, { recursive: true });
+
+    const seenBindings: Array<readonly string[] | undefined> = [];
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async () => ({ unsubscribe: async () => {} }),
+      getEventsSince: async () => [],
+      writeSnapshot: async (_dir, target) => {
+        fs.writeFileSync(target, "snap");
+        return target;
+      },
+    };
+
+    const handle = watchDirectory({
+      root,
+      parcelLoader: async () => fakeParcel,
+      snapshot: {
+        dir: snapDir,
+        refreshIntervalMs: 0,
+        commitSettleMs: 10,
+        retryBackoffMs: 50,
+        onReplayCapExceeded: async ({ failedBindings }) => {
+          seenBindings.push(failedBindings);
+          return true;
+        },
+      },
+      onBatch: () => {},
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    handle.freezeSnapshots("delivery-failed", "ms:alpha");
+    expect(handle.state().degraded).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(seenBindings).toEqual([["ms:alpha"]]);
+      expect(handle.state().degraded).toBe(false);
+    });
+  });
 });
