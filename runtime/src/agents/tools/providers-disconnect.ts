@@ -81,18 +81,39 @@ function planConfirmOf(error: unknown): { message: string; planProfiles: string[
   return { message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT, planProfiles };
 }
 
+type RouterKeyLeftover = { label: string; message: string };
+
+function leftoversOf(raw: unknown): RouterKeyLeftover[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter(
+    (entry): entry is RouterKeyLeftover =>
+      Boolean(entry) &&
+      typeof entry === "object" &&
+      typeof (entry as { label?: unknown }).label === "string" &&
+      typeof (entry as { message?: unknown }).message === "string",
+  );
+}
+
+function leftoverNote(provider: string, leftovers: readonly RouterKeyLeftover[]): string {
+  const details = leftovers.map((entry) => `${provider}:${entry.label} (${entry.message})`).join("; ");
+  return `The client key Arc made could not be removed from CLIProxyAPI (${details}); remove the unused key in CLIProxyAPI's panel.`;
+}
+
 async function removeIt(
   client: Client,
   id: string,
   opts: { acknowledgeReferences?: string; confirmPlayerOnePlanRemove?: boolean } = {},
-): Promise<void> {
-  await client.request("providers.delete", {
+): Promise<{ routerClientKeyLeftovers: RouterKeyLeftover[] }> {
+  const answer = await client.request<{ routerClientKeyLeftovers?: unknown }>("providers.delete", {
     id,
     ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
     ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
   });
   // Flush so the provider drops out of the catalogue and pickers (the image-model list too) at once.
   await client.request("models.flushCaches", {}).catch(() => {});
+  return { routerClientKeyLeftovers: leftoversOf(answer?.routerClientKeyLeftovers) };
 }
 
 export async function executeDisconnect(
@@ -114,8 +135,14 @@ export async function executeDisconnect(
   let left: { message: string; check: ReferencesCheck; planProfiles?: string[] } | undefined;
   let plan: { message: string; planProfiles: string[] } | undefined;
   try {
-    await removeIt(client, targetId);
-    return { status: "ok", id: targetId, note: REMOVED_NOTE };
+    const removed = await removeIt(client, targetId);
+    const leftovers = removed.routerClientKeyLeftovers;
+    return {
+      status: "ok",
+      id: targetId,
+      ...(leftovers.length > 0 ? { routerClientKeyLeftovers: leftovers } : {}),
+      note: leftovers.length > 0 ? `${REMOVED_NOTE} ${leftoverNote(targetId, leftovers)}` : REMOVED_NOTE,
+    };
   } catch (error) {
     left = referencesLeftOf(error);
     plan = left?.planProfiles
@@ -174,8 +201,9 @@ export async function executeDisconnect(
       ...(plan ? { playerOnePlan: plan } : {}),
     });
   }
+  let removed: { routerClientKeyLeftovers: RouterKeyLeftover[] };
   try {
-    await removeIt(client, targetId, {
+    removed = await removeIt(client, targetId, {
       ...(check ? { acknowledgeReferences: check.fingerprint } : {}),
       ...(plan ? { confirmPlayerOnePlanRemove: true } : {}),
     });
@@ -193,12 +221,15 @@ export async function executeDisconnect(
     throw error;
   }
   verdict.recordConfirmed();
+  const leftovers = removed.routerClientKeyLeftovers;
   return {
     status: "ok",
     id: targetId,
     ...(check ? { referencesLeft: check.counts } : {}),
+    ...(leftovers.length > 0 ? { routerClientKeyLeftovers: leftovers } : {}),
     note: [
       REMOVED_NOTE,
+      ...(leftovers.length > 0 ? [leftoverNote(targetId, leftovers)] : []),
       ...(check
         ? [
             `What still named it (${check.total}) now points at a connection that is gone: change each, or retarget them, before they run.`,
