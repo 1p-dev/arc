@@ -1633,4 +1633,155 @@ describe("N-07 planNotificationRoute unit checks", () => {
       { channel: "row:missing-row", error: "no_target_configured" },
     ]);
   });
+
+  it("sendTest targets only the requested row:<id>, fans out across every target for channel-wide tests, and preserves legacy target keys", async () => {
+    const sendTestCalls: Array<{
+      recipientId?: string;
+      accountId?: string;
+      target?: Record<string, string>;
+    }> = [];
+    const customEmail: NotificationChannel = {
+      id: "email",
+      declare: () => ({
+        id: "email",
+        label: "Email",
+        addressing: {
+          kind: "configured",
+          fields: [{ key: "address", label: "Email address" }],
+          multiple: true,
+        },
+        payload: { content: "full", markdown: false },
+        answering: { modes: ["text-reply"] },
+        canUpdate: false,
+        navigation: { openItem: false, openChat: false, openFreshChat: false },
+        testable: true,
+      }),
+      canDeliverNow: () => ({ ok: true }),
+      deliver: async () => ({ ok: false, error: "deliver_should_not_run_when_sendTest_present" }),
+      sendTest: async (context) => {
+        sendTestCalls.push({
+          recipientId: context?.recipientId,
+          accountId: context?.accountId,
+          target: context?.target ? { ...context.target } : undefined,
+        });
+        if (context?.target?.address === "fail@example.com") {
+          return { ok: false, error: "smtp_bounce" };
+        }
+        return {
+          ok: true,
+          deliveries: [
+            {
+              conversationId: context?.target?.address,
+              ...(context?.accountId ? { accountId: context.accountId } : {}),
+            },
+          ],
+        };
+      },
+    };
+    registerNotificationChannel(customEmail);
+
+    const op = ensureOperatorCard();
+    const row1 = addChannel({
+      contactId: op.id,
+      channel: "email",
+      account: "acct_primary",
+      address: "primary@example.com",
+      label: "primary",
+      targetMetadata: { to: "primary@example.com" },
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+    const row2 = addChannel({
+      contactId: op.id,
+      channel: "email",
+      account: "acct_secondary",
+      address: "secondary@example.com",
+      label: "secondary",
+      targetMetadata: { to: "secondary@example.com" },
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+
+    const testItem = {
+      kind: "test" as const,
+      tags: ["source:system", "kind:test"],
+      senderName: "Arc",
+      text: "Test ping",
+      expectReply: false,
+    };
+
+    // 1. Targeting row:<row2.id> invokes sendTest ONLY for row2 with recipientId, accountId, and preserved legacy `to`.
+    const singleRow = await routeNotification(testItem, "low", op.id, {
+      ruleOverride: { channels: [`row:${row2.id}`], strategy: "all-at-once" },
+      strictAvailability: true,
+    });
+    expect(singleRow.notifiedChannels).toEqual(["email"]);
+    expect(singleRow.failedChannels).toEqual([]);
+    expect(sendTestCalls).toEqual([
+      {
+        recipientId: op.id,
+        accountId: "acct_secondary",
+        target: {
+          to: "secondary@example.com",
+          address: "secondary@example.com",
+          account: "acct_secondary",
+          label: "secondary",
+        },
+      },
+    ]);
+
+    // 2. Channel-wide test ("email") invokes sendTest for EVERY row (not just step.targets[0]) and reports partial failure.
+    sendTestCalls.length = 0;
+    const row3 = addChannel({
+      contactId: op.id,
+      channel: "email",
+      account: "acct_fail",
+      address: "fail@example.com",
+      label: "broken",
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+    const channelWide = await routeNotification(testItem, "low", op.id, {
+      ruleOverride: { channels: ["email"], strategy: "all-at-once" },
+      strictAvailability: true,
+    });
+    expect(sendTestCalls.map((c) => c.target?.address)).toEqual([
+      "primary@example.com",
+      "secondary@example.com",
+      "fail@example.com",
+    ]);
+    expect(sendTestCalls.map((c) => c.accountId)).toEqual(["acct_primary", "acct_secondary", "acct_fail"]);
+    expect(channelWide.notifiedChannels).toEqual(["email"]);
+    expect(channelWide.deliveries).toHaveLength(2);
+    expect(channelWide.failedChannels).toEqual([{ channel: "email[broken]", error: "smtp_bounce" }]);
+    expect(row1.id).not.toBe(row3.id);
+
+    // 3. Self-registered channel implementing sendTest receives recipientId even with zero targets.
+    const selfTestCalls: Array<{ recipientId?: string }> = [];
+    registerNotificationChannel({
+      id: "in-app",
+      declare: () => ({
+        id: "in-app",
+        label: "Web UI",
+        addressing: { kind: "self-registered", unit: "browser" },
+        payload: { content: "full", markdown: true },
+        answering: { modes: ["open-item"] },
+        canUpdate: true,
+        navigation: { openItem: true, openChat: true, openFreshChat: true },
+        testable: true,
+      }),
+      canDeliverNow: () => ({ ok: true }),
+      deliver: async () => ({ ok: false, error: "deliver_should_not_run" }),
+      sendTest: async (context) => {
+        selfTestCalls.push({ recipientId: context?.recipientId });
+        return { ok: true };
+      },
+    });
+    const selfResult = await routeNotification(testItem, "low", op.id, {
+      ruleOverride: { channels: ["in-app"], strategy: "all-at-once" },
+      strictAvailability: true,
+    });
+    expect(selfResult.notifiedChannels).toEqual(["in-app"]);
+    expect(selfTestCalls).toEqual([{ recipientId: op.id }]);
+  });
 });
