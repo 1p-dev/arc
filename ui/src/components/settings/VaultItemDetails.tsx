@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -63,6 +63,7 @@ import {
   useTabNavigate,
 } from "@/components/settings/VaultAccessPanels";
 import { VAULT_RECORD_LIST_CLASS } from "@/components/settings/vault/VaultRecordRow";
+import { VaultDeleteDialog } from "@/components/settings/vault/VaultDeleteDialog";
 import { VaultGrantRow } from "@/components/settings/vault/VaultGrantRow";
 import { useVaultDirectory, useVaultNames } from "@/components/settings/vault/useVaultNames";
 import { vaultParty } from "@/components/settings/vault/vault-names";
@@ -267,6 +268,7 @@ export function VaultItemDetails({
   useAssistDefinitions(VAULT_ITEM_ASSIST_DEFS, `manage-vault-item-${tab}`, "tab");
   const navigate = useNavigate();
   const gateway = useGateway();
+  const queryClient = useQueryClient();
   const { projects, selectedProjectId } = useProject();
   const api = useMemo(
     () => createVaultApi(gateway, { projectId: selectedProjectId }),
@@ -282,6 +284,9 @@ export function VaultItemDetails({
   const [agentScope, setAgentScope] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<GrantRevokeTarget | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const currentAccessRef = useRef<HTMLDivElement>(null);
   const { data: agentsData } = useAgentsMonitor();
   const grantableAgents = useMemo(
@@ -303,6 +308,13 @@ export function VaultItemDetails({
 
   const setPageSubtitle = useSetPageSubtitle(`/admin/vault/${itemId}`);
 
+  const deleteReferencesQuery = useQuery({
+    queryKey: ["vault", "references", selectedProjectId, itemId],
+    queryFn: () => api.references(ref),
+    enabled: deleteOpen,
+    retry: false,
+  });
+
   const details = useQuery({
     queryKey: ["vault", "item", itemId, selectedProjectId],
     queryFn: async () => {
@@ -319,6 +331,7 @@ export function VaultItemDetails({
         sessions: sessions.filter((session) => session.itemId === itemId),
       };
     },
+    enabled: !deleted,
     staleTime: 5_000,
     retry: 1,
   });
@@ -417,6 +430,27 @@ export function VaultItemDetails({
       toast.error(`Couldn't change the sharing setting: ${errorMessage(error)}`);
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function deleteItem(force = false) {
+    setDeleting(true);
+    try {
+      await api.delete(ref, { force });
+      setDeleted(true);
+      setDeleteOpen(false);
+      await queryClient.cancelQueries({ queryKey: ["vault", "item", itemId] });
+      toast.success(force ? "Item force deleted" : "Item deleted");
+      navigate("/admin/vault/items", { replace: true });
+      queueMicrotask(() => {
+        queryClient.removeQueries({ queryKey: ["vault", "item", itemId] });
+      });
+      void queryClient.resetQueries({ queryKey: ["vault", "items"] });
+    } catch (error) {
+      toast.error(`Couldn't delete the item: ${errorMessage(error)}`);
+      if (!force) void deleteReferencesQuery.refetch();
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -574,6 +608,19 @@ export function VaultItemDetails({
             title={item.metadata.title}
             titleAction={<div className="flex flex-wrap items-center gap-1.5"><VaultItemBadges item={item} /></div>}
             description={item.metadata.description ?? "No description yet. Edit details from the item's menu on the Vault page to add one; agents use it to choose the right item."}
+            actions={(
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className={VAULT_DANGER_BUTTON_CLASS}
+                disabled={busy !== null || deleting}
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Delete
+              </Button>
+            )}
           />
 
           <section aria-labelledby="vault-item-details-heading" className="space-y-4">
@@ -1047,6 +1094,18 @@ export function VaultItemDetails({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <VaultDeleteDialog
+        target={deleteOpen ? item : null}
+        references={deleteReferencesQuery.data}
+        grants={grants}
+        directory={principalDirectory}
+        names={names}
+        checking={deleteReferencesQuery.isPending}
+        checkFailed={deleteReferencesQuery.isError}
+        deleting={deleting}
+        onCancel={() => setDeleteOpen(false)}
+        onDelete={(force) => void deleteItem(force)}
+      />
     </div>
   );
 }
