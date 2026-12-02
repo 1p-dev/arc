@@ -204,7 +204,7 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
 
     // 4b. Catalog-changed event invalidates immediately.
     const afterVoice = counters.hasStaticProviderAuth;
-    emitCatalogChanged({ reason: "providers", providerId: "openai" });
+    emitCatalogChanged("providers");
     callModelsPurposes();
     expect(counters.hasStaticProviderAuth).toBeGreaterThan(afterVoice);
 
@@ -276,7 +276,7 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
 
     // 3b. Catalog-changed event invalidates both models.list and models.purposes caches.
     const buildsBeforeEvent = counters.collectRoutedModelKeys;
-    emitCatalogChanged({ reason: "providers", providerId: "openai" });
+    emitCatalogChanged("providers");
     await callModelsList();
     expect(counters.collectRoutedModelKeys).toBe(buildsBeforeEvent + 1);
 
