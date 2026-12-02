@@ -87,7 +87,7 @@ describe("checkWorkerOverloadAtRunEnd", () => {
     expect(delivered[0]?.input.kind).toBe("system");
     if (delivered[0]?.input.kind === "system") {
       expect(delivered[0].input.type).toBe(WORKER_OVERLOAD_TYPE);
-      expect(delivered[0].input.text).toContain("3 tasks");
+      expect(delivered[0].input.text).toContain("3 open tasks");
     }
 
     // Second run end at 4 tasks: already nudged for tasks, does not spam.

@@ -134,9 +134,11 @@ describe("journal.db schema v9 and stale-wait indexing", () => {
     const taskPlan = db
       .prepare(
         `EXPLAIN QUERY PLAN
-         SELECT COUNT(DISTINCT task_id) AS n
+         SELECT id, task_id, project, status
            FROM journal_entries INDEXED BY idx_journal_entries_session
-          WHERE session_key = ? AND runtime = 0 AND task_id IS NOT NULL`,
+          WHERE session_key = ? AND runtime = 0 AND task_id IS NOT NULL
+          ORDER BY at DESC, id DESC
+          LIMIT 500`,
       )
       .all("agent:agy-pc:acp:w1") as Array<{ detail: string }>;
     const taskText = taskPlan.map((row) => row.detail).join(" | ");
@@ -269,7 +271,12 @@ describe("journal.db schema v9 and stale-wait indexing", () => {
     insertRow({ at: NOW - 4 * HOUR, sessionKey: worker, status: "active", taskId: "T-3" });
     insertRow({ at: NOW - 3 * HOUR, sessionKey: worker, status: "failed", taskId: "T-3" });
     insertRow({ at: NOW - 3 * HOUR, sessionKey: worker, status: "waiting", taskId: "T-4" });
-    insertRow({ at: NOW - 2 * HOUR, sessionKey: "agent:arc-manager:subagent:lead", status: "completed", taskId: "T-4" });
+    insertRow({
+      at: NOW - 2 * HOUR,
+      sessionKey: "agent:arc-manager:subagent:lead",
+      status: "completed",
+      taskId: "T-4",
+    });
     insertRow({ at: NOW - 2 * HOUR, sessionKey: worker, status: "active", taskId: "T-5" });
     insertRow({ at: NOW - HOUR, sessionKey: worker, status: "active", taskId: null, runtime: 1 });
     insertRow({ at: NOW - HOUR, sessionKey: "agent:agy-pc:acp:other", status: "active", taskId: "T-other" });

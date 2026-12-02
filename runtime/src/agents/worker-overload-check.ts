@@ -120,7 +120,7 @@ function isSizeOver(snapshot: WorkerLoadSnapshot, tokenThreshold: number, inclus
 function describeLoad(snapshot: WorkerLoadSnapshot, tokenThreshold: number): string {
   const parts: string[] = [];
   if (snapshot.tasks >= WORKER_OVERLOAD_TASKS) {
-    parts.push(`has worked on ${snapshot.tasks} tasks`);
+    parts.push(`has ${snapshot.tasks} open tasks`);
   }
   parts.push(...sizeFacts(snapshot, tokenThreshold - 1));
   return parts.join(" and ");

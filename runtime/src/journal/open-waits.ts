@@ -266,14 +266,49 @@ export function markStaleWaitsFlagged(
   }
 }
 
-/** Distinct non-runtime task IDs journaled by one session, via `idx_journal_entries_session`. */
+const OPEN_TASK_STATUSES: ReadonlySet<string> = new Set(["active", "waiting", "blocked"]);
+
+/**
+ * Distinct open non-runtime tasks (`active`, `waiting`, or `blocked` as the task's latest entry by any writer)
+ * held by one session, walked newest first via `idx_journal_entries_session` (bounded by `SCAN_ROWS`, no full scan).
+ */
 export function countSessionJournalTasks(db: DatabaseSync, sessionKey: string): number {
-  const row = db
+  const rows = db
     .prepare(
-      `SELECT COUNT(DISTINCT task_id) AS n
+      `SELECT id, task_id, project, status
          FROM journal_entries INDEXED BY idx_journal_entries_session
-        WHERE session_key = ? AND runtime = 0 AND task_id IS NOT NULL`,
+        WHERE session_key = ? AND runtime = 0 AND task_id IS NOT NULL
+        ORDER BY at DESC, id DESC
+        LIMIT ?`,
     )
-    .get(sessionKey) as { n?: number } | undefined;
-  return typeof row?.n === "number" && Number.isFinite(row.n) ? row.n : 0;
+    .all(sessionKey, SCAN_ROWS) as Array<{
+    id: number;
+    task_id: string | null;
+    project: string | null;
+    status: string;
+  }>;
+  if (rows.length === 0) {
+    return 0;
+  }
+  const latestOf = createTaskLatestReader(db, { kind: null, minScale: null, minUrgency: null, untilMs: null });
+  const seen = new Set<string>();
+  let openCount = 0;
+  for (const row of rows) {
+    if (row.task_id === null) {
+      continue;
+    }
+    const key = JSON.stringify([row.task_id, row.project]);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    if (!OPEN_TASK_STATUSES.has(row.status)) {
+      continue;
+    }
+    const latest = latestOf(row.task_id, row.project);
+    if (latest && OPEN_TASK_STATUSES.has(latest.status)) {
+      openCount += 1;
+    }
+  }
+  return openCount;
 }

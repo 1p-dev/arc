@@ -66,7 +66,7 @@ describe("harnessReuseAdviceFor (extended to task counts and embedded workers)",
       readEntry: () => entry,
       countTasks: () => 3,
     });
-    expect(advice).toContain("3 tasks");
+    expect(advice).toContain("3 open tasks");
     expect(advice).toContain("fresh");
   });
 
