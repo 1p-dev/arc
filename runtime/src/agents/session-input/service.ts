@@ -86,6 +86,8 @@ export type SessionInputSteerCallbacks = {
   onQueued?: () => void;
   /** The armed steer was never collected: the queued-turn fallback applies. */
   onExpired?: () => void;
+  /** Why an immediate steer attempt was refused, when known (`runs.ts`). */
+  onRefused?: (reason: string) => void;
 };
 
 /**
@@ -969,6 +971,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                 once: true,
               });
               try {
+                let refusalReason: string | undefined;
                 const accepted = deps.trySteer(item, {
                   onDrained: () => settle("drained"),
                   onLost: (reason) => settle(reason),
@@ -978,8 +981,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                   // No run collected the armed steer, so this delivery starts
                   // the turn it would have started had the handler refused.
                   onExpired: () => settle("not-active"),
+                  onRefused: (reason) => {
+                    refusalReason = reason;
+                  },
                 });
-                trace("steer", item, "fifo", `accepted=${accepted} armed=${armed}`);
+                trace(
+                  "steer",
+                  item,
+                  "fifo",
+                  `accepted=${accepted} armed=${armed}${!accepted && refusalReason ? ` reason=${refusalReason}` : ""}`,
+                );
                 if (accepted) {
                   // An armed steer has dispatched nothing yet, so it must stay
                   // cancellable; its capacity slot is still freed, because it
@@ -1167,6 +1178,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           once: true,
         });
         try {
+          let refusalReason: string | undefined;
           const accepted = deps.trySteer(item, {
             onDrained: () => settle("drained"),
             onLost: (reason) => settle(reason),
@@ -1186,8 +1198,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             // Nothing collected it and the lane went quiet: this attempt
             // refused, so the retry budget and the FIFO fallback run as before.
             onExpired: () => settle("not-active"),
+            onRefused: (reason) => {
+              refusalReason = reason;
+            },
           });
-          trace("steer", item, "interrupt", `accepted=${accepted} armed=${armed}`);
+          trace(
+            "steer",
+            item,
+            "interrupt",
+            `accepted=${accepted} armed=${armed}${!accepted && refusalReason ? ` reason=${refusalReason}` : ""}`,
+          );
           if (accepted) {
             // An armed steer has dispatched nothing yet, so it stays
             // cancellable, exactly as on the FIFO path.

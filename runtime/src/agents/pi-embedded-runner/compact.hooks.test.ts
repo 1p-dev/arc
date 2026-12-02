@@ -43,6 +43,7 @@ let compactTesting: typeof import("./compact.js").__testing;
 let getApiProvider: typeof import("../pi-api-registry.js").getApiProvider;
 let unregisterApiProviders: typeof import("../pi-api-registry.js").unregisterApiProviders;
 let onSessionTranscriptUpdate: typeof import("../../sessions/transcript-events.js").onSessionTranscriptUpdate;
+let embeddedLogger: typeof import("./logger.js").log;
 let resolveCompactionPolicySpy: Awaited<ReturnType<typeof loadCompactHooksHarness>>["resolveCompactionPolicySpy"];
 
 const TEST_SESSION_ID = "session-1";
@@ -105,6 +106,7 @@ beforeAll(async () => {
   getApiProvider = loaded.getApiProvider;
   unregisterApiProviders = loaded.unregisterApiProviders;
   onSessionTranscriptUpdate = loaded.onSessionTranscriptUpdate;
+  embeddedLogger = (await import("./logger.js")).log;
   resolveCompactionPolicySpy = loaded.resolveCompactionPolicySpy;
 });
 
@@ -1766,6 +1768,96 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       report: persistedEntry.summary,
       startedBy: "idle",
     });
+  });
+
+  it("logs trigger=idle mechanism=manual in compaction-diag for idle compactions and keeps manual for operator compactions", async () => {
+    const enabledSpy = vi.spyOn(embeddedLogger, "isEnabled").mockReturnValue(true);
+    const debugSpy = vi.spyOn(embeddedLogger, "debug").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(embeddedLogger, "warn").mockImplementation(() => {});
+    try {
+      await compactEmbeddedPiSessionDirect({
+        sessionId: TEST_SESSION_ID,
+        runId: "compact-cmp-idle-1",
+        sessionKey: TEST_SESSION_KEY,
+        sessionFile: TEST_SESSION_FILE,
+        workspaceDir: TEST_WORKSPACE_DIR,
+        trigger: "manual",
+        requestSource: "auto",
+        autoCause: "idle",
+      });
+      const idleLines = debugSpy.mock.calls.map(([line]) => String(line));
+      expect(
+        idleLines.some(
+          (line) =>
+            line.includes("[compaction-diag] start runId=compact-cmp-idle-1") &&
+            line.includes("trigger=idle mechanism=manual"),
+        ),
+      ).toBe(true);
+      expect(
+        idleLines.some(
+          (line) =>
+            line.includes("[compaction-diag] end runId=compact-cmp-idle-1") &&
+            line.includes("trigger=idle mechanism=manual"),
+        ),
+      ).toBe(true);
+
+      debugSpy.mockClear();
+      await compactEmbeddedPiSessionDirect({
+        sessionId: TEST_SESSION_ID,
+        runId: "compact-cmp-manual-1",
+        sessionKey: TEST_SESSION_KEY,
+        sessionFile: TEST_SESSION_FILE,
+        workspaceDir: TEST_WORKSPACE_DIR,
+        trigger: "manual",
+        requestSource: "user",
+      });
+      const manualLines = debugSpy.mock.calls.map(([line]) => String(line));
+      expect(
+        manualLines.some(
+          (line) =>
+            line.includes("[compaction-diag] start runId=compact-cmp-manual-1") &&
+            line.includes("trigger=manual mechanism=manual"),
+        ),
+      ).toBe(true);
+      expect(
+        manualLines.some(
+          (line) =>
+            line.includes("[compaction-diag] end runId=compact-cmp-manual-1") &&
+            line.includes("trigger=manual mechanism=manual"),
+        ),
+      ).toBe(true);
+
+      warnSpy.mockClear();
+      resolveModelMock.mockReturnValueOnce({
+        model: null,
+        error: "Unknown model: openai/fake",
+        authStorage: { setRuntimeApiKey: vi.fn() },
+        modelRegistry: {},
+      });
+      await compactEmbeddedPiSessionDirect({
+        sessionId: TEST_SESSION_ID,
+        runId: "compact-cmp-idle-fail",
+        sessionKey: TEST_SESSION_KEY,
+        sessionFile: TEST_SESSION_FILE,
+        workspaceDir: TEST_WORKSPACE_DIR,
+        trigger: "manual",
+        requestSource: "auto",
+        autoCause: "idle",
+      });
+      const failLines = warnSpy.mock.calls.map(([line]) => String(line));
+      expect(
+        failLines.some(
+          (line) =>
+            line.includes("[compaction-diag] end runId=compact-cmp-idle-fail") &&
+            line.includes("trigger=idle mechanism=manual") &&
+            line.includes("outcome=failed"),
+        ),
+      ).toBe(true);
+    } finally {
+      enabledSpy.mockRestore();
+      debugSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 
   it("aborts in-flight compaction when the caller abort signal fires", async () => {
