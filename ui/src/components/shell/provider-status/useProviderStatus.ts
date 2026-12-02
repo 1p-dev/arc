@@ -67,7 +67,7 @@ function stripTrackMetrics(list: HTMLElement): { inner: number; gap: number } {
 export function useProviderStatus() {
   const { status: gatewayStatus } = useGatewayStatus();
   const { data: providerData, refreshing: usageRefreshing, refetch: refetchProviderUsage } = useProviderUsage();
-  const { data: accounts } = useProviderAccounts();
+  const { data: accounts, refetch: refetchAccounts } = useProviderAccounts();
   const { routers } = useConnectedModels({ autoFetch: false });
   const { data: cooldowns, refetch: refetchCooldowns } = useProviderCooldownState();
   const { data: providerHealth, refetch: refetchProviderHealth } = useProviderHealth();
@@ -136,12 +136,12 @@ export function useProviderStatus() {
           chip.key,
           headerChipTileState(
             chip,
-            chipCooldown(cooldowns, chip),
+            chipCooldown(cooldowns, chip, nowTick),
             chip.profileId ? (healthIssues[chip.profileId] ?? null) : null,
           ),
         ]),
       ),
-    [usualChips, cooldowns, healthIssues],
+    [usualChips, cooldowns, healthIssues, nowTick],
   );
   // The strip's order (./tile-order.ts): active accounts first, those whose provider supplies usage ahead, each part
   // in the usual order, as one list. Held still while the panel is open, so nothing moves under the operator's eye.
@@ -171,12 +171,12 @@ export function useProviderStatus() {
           chip.key,
           headerChipAlertStateKey(
             chip,
-            chipCooldown(cooldowns, chip),
+            chipCooldown(cooldowns, chip, nowTick),
             chip.profileId ? (healthIssues[chip.profileId] ?? null) : null,
           ),
         ]),
       ),
-    [chips, cooldowns, healthIssues],
+    [chips, cooldowns, healthIssues, nowTick],
   );
   const { alertCount, mutedAlertCount, activeAlertKeys } = useMemo(() => {
     let active = 0;
@@ -207,7 +207,7 @@ export function useProviderStatus() {
   // (B50, the 2026-07-13 ruling). Keyed on the alerts themselves, so a new or
   // changed alert remounts the animated pieces and plays them again.
   const providerAttentionKey = activeAlertKeys.join("|");
-  const anyCooldown = chips.some((chip) => chipCooldown(cooldowns, chip));
+  const anyCooldown = chips.some((chip) => chipCooldown(cooldowns, chip, nowTick));
   const detailsChip = detailsChipKey
     ? (chips.find((chip) => chip.key === detailsChipKey) ?? null)
     : null;
@@ -354,7 +354,8 @@ export function useProviderStatus() {
   const refreshLocalProviderStatus = useCallback(() => {
     refetchCooldowns();
     refetchProviderHealth();
-  }, [refetchCooldowns, refetchProviderHealth]);
+    refetchAccounts();
+  }, [refetchCooldowns, refetchProviderHealth, refetchAccounts]);
   // The footer's refresh is the panel's, not one tab's: usage is the slow read
   // an operator is usually waiting on, and cooldowns/health are cheap local
   // reads that would otherwise stay as stale as whenever the panel opened.
