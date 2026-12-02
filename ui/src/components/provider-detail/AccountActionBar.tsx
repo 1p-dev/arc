@@ -275,7 +275,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   title="This account comes from the router. Remove it in CLIProxyAPI, or take off its prefix there."
                   data-router-remove-hint={actions.profileId}
                 >
-                  Removed in CLIProxyAPI
+                  Remove it in CLIProxyAPI
                 </span>
               ) : actions.onRemoveClick ? (
                 <button
