@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isWorkspaceIgnoredRelativePath } from "../workspaces/watch-ignore.js";
 import {
   snapshotPathForRoot,
   watchDirectory,
@@ -394,5 +395,65 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     expect(okHandle.state().degraded).toBe(false);
     expect(writeSnapshotCalls).toBe(1);
     expect(fs.readFileSync(snapFile, "utf8")).toBe("new-snapshot-bytes");
+  });
+
+  it("honors PLAYER_ONE_WATCHER_BACKEND=chokidar forced fallback while preserving shared ignores", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-env-fallback-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    fs.mkdirSync(path.join(root, "main"), { recursive: true });
+    fs.mkdirSync(path.join(root, "main", "tmp"), { recursive: true });
+
+    const prevBackend = process.env.PLAYER_ONE_WATCHER_BACKEND;
+    process.env.PLAYER_ONE_WATCHER_BACKEND = "chokidar";
+    try {
+      const events: DirWatchEvent[] = [];
+      const handle = watchDirectory({
+        root,
+        onBatch: (batch) => events.push(...batch),
+      });
+      openHandles.push(handle);
+      await handle.ready;
+
+      expect(handle.state().backend).toBe("chokidar-fallback");
+      expect(handle.state().degraded).toBe(false);
+      expect(handle.state().fallbackReason).toBeUndefined();
+
+      const ignoredFile = path.join(root, "main", "tmp", "scratch.txt");
+      const watchedFile = path.join(root, "main", "keep.md");
+      fs.writeFileSync(ignoredFile, "ignore");
+      fs.writeFileSync(watchedFile, "watch");
+
+      await waitForEvent(events, (e) => e.path === watchedFile);
+      expect(events.some((e) => e.path === ignoredFile)).toBe(false);
+    } finally {
+      if (prevBackend === undefined) {
+        delete process.env.PLAYER_ONE_WATCHER_BACKEND;
+      } else {
+        process.env.PLAYER_ONE_WATCHER_BACKEND = prevBackend;
+      }
+    }
+  });
+
+  it("normalizes Windows backslash paths consistently in shared ignore matching", () => {
+    expect(isWorkspaceIgnoredRelativePath("daedalus\\tmp\\scratch.txt")).toBe(true);
+    expect(isWorkspaceIgnoredRelativePath("daedalus\\node_modules\\pkg\\index.js")).toBe(true);
+    expect(isWorkspaceIgnoredRelativePath("daedalus\\.git\\HEAD")).toBe(true);
+    expect(isWorkspaceIgnoredRelativePath("daedalus\\tmp.txt")).toBe(false);
+    expect(isWorkspaceIgnoredRelativePath("daedalus\\work\\notes.md")).toBe(false);
+  });
+
+  it("keeps @parcel/watcher external in tsdown and uses prebuilt binaries without postinstall compile", () => {
+    const runtimeRoot = path.resolve(import.meta.dirname, "../..");
+    const pkg = JSON.parse(fs.readFileSync(path.join(runtimeRoot, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+      pnpm?: { ignoredBuiltDependencies?: string[]; onlyBuiltDependencies?: string[] };
+    };
+    expect(pkg.dependencies?.["@parcel/watcher"]).toBeTruthy();
+    expect(pkg.pnpm?.ignoredBuiltDependencies).toContain("@parcel/watcher");
+    expect(pkg.pnpm?.onlyBuiltDependencies ?? []).not.toContain("@parcel/watcher");
+
+    const tsdownConfig = fs.readFileSync(path.join(runtimeRoot, "tsdown.config.ts"), "utf8");
+    expect(tsdownConfig).toContain('"@parcel/watcher"');
   });
 });
