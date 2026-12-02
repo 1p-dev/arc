@@ -736,7 +736,7 @@ export function createModelFallbackFailureError(params: {
   const usedUp = isPlayerOnePlanUsedUpError(params.lastError) ? params.lastError : undefined;
   return new ModelFallbackFailureError(params.message, {
     attempts: params.attempts,
-    presentation: usedUp ? { ...presentation, ...playerOnePlanUsedUpCard(usedUp.buyUrl) } : presentation,
+    presentation: usedUp ? { ...presentation, ...playerOnePlanUsedUpCard(usedUp.buyUrl, usedUp.tier) } : presentation,
     profileId,
     retryAfterMs: params.retryAfterMs,
     cause: params.lastError,

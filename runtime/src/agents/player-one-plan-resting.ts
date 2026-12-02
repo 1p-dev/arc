@@ -10,10 +10,12 @@
  */
 import {
   isPlayerOnePlanAccount,
+  parsePlayerOnePlanTier,
   PLAYER_ONE_PLAN_META_KEY,
   PLAYER_ONE_PLAN_PROVIDER_ID,
   PLAYER_ONE_PLAN_REST_REASON,
   playerOnePlanIdOfProfile,
+  type PlayerOnePlanTier,
 } from "../canon/player-one-plans.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInUsageCooldown } from "./auth-profiles/usage.js";
@@ -24,21 +26,40 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function readPlanSummaryEntry(profileId: string, read: typeof getProvider): Record<string, unknown> | undefined {
+  const planId = playerOnePlanIdOfProfile(profileId);
+  if (!planId) {
+    return undefined;
+  }
+  const marker = read(PLAYER_ONE_PLAN_PROVIDER_ID)?.meta?.[PLAYER_ONE_PLAN_META_KEY];
+  const plans = isRecord(marker) && Array.isArray(marker.plans) ? marker.plans : [];
+  return plans.find((entry): entry is Record<string, unknown> => isRecord(entry) && entry.id === planId);
+}
+
 /**
  * The plan's buy page (https) as the last plan check recorded it on the marker (`meta.planCheck.plans[].buyUrl`,
  * written by `agents/providers/player-one-plans.ts`), or undefined.
  */
 export function playerOnePlanBuyUrl(profileId: string, read: typeof getProvider = getProvider): string | undefined {
-  const planId = playerOnePlanIdOfProfile(profileId);
-  if (!planId) {
-    return undefined;
-  }
   try {
-    const marker = read(PLAYER_ONE_PLAN_PROVIDER_ID)?.meta?.[PLAYER_ONE_PLAN_META_KEY];
-    const plans = isRecord(marker) && Array.isArray(marker.plans) ? marker.plans : [];
-    const plan = plans.find((entry): entry is Record<string, unknown> => isRecord(entry) && entry.id === planId);
+    const plan = readPlanSummaryEntry(profileId, read);
     const url = typeof plan?.buyUrl === "string" ? plan.buyUrl : undefined;
     return url && new URL(url).protocol === "https:" ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The plan's tier (`"free-trial"` or `"paid"`) as recorded on the marker (`meta.planCheck.plans[].tier`), or
+ * undefined when absent or unknown.
+ */
+export function playerOnePlanTier(
+  profileId: string,
+  read: typeof getProvider = getProvider,
+): PlayerOnePlanTier | undefined {
+  try {
+    return parsePlayerOnePlanTier(readPlanSummaryEntry(profileId, read)?.tier);
   } catch {
     return undefined;
   }
@@ -54,6 +75,7 @@ export function playerOnePlanUsedUpWhileResting(params: {
   model?: string;
   now: number;
   buyUrl?: (profileId: string) => string | undefined;
+  tier?: (profileId: string) => PlayerOnePlanTier | undefined;
 }): PlayerOnePlanUsedUpError | undefined {
   const ids = params.profileIds.filter((id): id is string => typeof id === "string" && id.length > 0);
   const resting = (id: string) =>
@@ -70,5 +92,6 @@ export function playerOnePlanUsedUpWhileResting(params: {
     until: params.store.usageStats?.[first]?.usageCooldownUntil,
     now: params.now,
     buyUrl: (params.buyUrl ?? playerOnePlanBuyUrl)(first),
+    tier: (params.tier ?? playerOnePlanTier)(first),
   });
 }
