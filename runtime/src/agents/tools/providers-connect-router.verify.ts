@@ -6,7 +6,7 @@
  * 1. Rebuild `models.json` via `ensurePlayerOneModelsJson` (so the store overlay updates `models.json`).
  * 2. Discover models and resolve the provider's model via `resolveModelWithRegistry` (the exact path turns and Test use).
  * 3. Verify the resolved root matches the confirmed router root before sending any secret over the wire.
- * 4. Resolve the credential via `getApiKeyForModel` for the newly connected `profileId`.
+ * 4. Resolve the credential through the sanctioned `resolveAccountConnection` seam for the newly connected `profileId`.
  * 5. Probe `GET <resolvedRoot>/v1/models` with the resolved key until HTTP 200 (or fail cleanly so the caller rolls back).
  */
 
@@ -14,10 +14,10 @@ import { loadConfig } from "../../config/config.js";
 import { type RouterClientKeyResult, verifyRouterClientKey } from "../../gateway/router-panel/client-key.js";
 import { normalizeRouterUpstreamRootUrl } from "../../gateway/router-panel/config.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
-import { getApiKeyForModel } from "../model-auth.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
 import { resolveModelWithRegistry } from "../pi-embedded-runner/model.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
+import { resolveAccountConnection } from "../providers/provider-access.js";
 
 const CONNECT_CHECK_MODEL_ID = "__connect_check__";
 
@@ -34,7 +34,7 @@ export type VerifyRouterTurnConnectionDeps = {
   discoverAuthStorage?: typeof discoverAuthStorage;
   discoverModels?: typeof discoverModels;
   resolveModelWithRegistry?: typeof resolveModelWithRegistry;
-  getApiKeyForModel?: typeof getApiKeyForModel;
+  resolveAccountConnection?: typeof resolveAccountConnection;
   verifyClientKey?: typeof verifyRouterClientKey;
   fetchFn?: typeof fetch;
   retryDelaysMs?: readonly number[];
@@ -72,21 +72,19 @@ export async function verifyRouterConnectionThroughTurnPath(
       message: `turn resolution pointed ${params.provider} at ${resolvedRoot} instead of ${params.expectedRouterRoot}, so the new client key was not sent there`,
     };
   }
-  let apiKey: string | undefined;
-  try {
-    const auth = await (deps.getApiKeyForModel ?? getApiKeyForModel)({
-      model,
-      cfg,
-      profileId: params.profileId,
-      agentDir,
-    });
-    apiKey = auth.apiKey?.trim(); // secret-scan-ok: resolved credential variable, not a literal
-  } catch (error) {
+  const access = await (deps.resolveAccountConnection ?? resolveAccountConnection)({
+    provider: model.provider,
+    profileId: params.profileId,
+    cfg,
+    agentDir,
+  });
+  if (!access.ok) {
     return {
       ok: false,
-      message: `turn credential resolution failed for ${params.profileId} (${error instanceof Error ? error.message : String(error)})`,
+      message: `turn credential resolution failed for ${params.profileId} (${access.reason})`,
     };
   }
+  const apiKey = access.apiKey.trim(); // secret-scan-ok: resolved credential variable, not a literal
   if (!apiKey) {
     return { ok: false, message: `turn credential resolution returned no key for ${params.profileId}` };
   }

@@ -492,7 +492,12 @@ describe("providers connect_router", () => {
             api: "openai-completions",
             baseUrl: "https://providers.1p.dev/v1",
           }) as never,
-        getApiKeyForModel: async () => ({ apiKey: FAKE_CLIENT, mode: "api-key", source: "test" }), // secret-scan-ok: test fake
+        resolveAccountConnection: async () => ({
+          ok: true,
+          provider: "cliproxy",
+          profileId: "cliproxy:default",
+          apiKey: FAKE_CLIENT, // secret-scan-ok: test fake
+        }),
         fetchFn: (async (input: string | URL | Request) => {
           const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
           fetchCalls.push(url);
@@ -525,7 +530,12 @@ describe("providers connect_router", () => {
             api: "openai-completions",
             baseUrl: "http://127.0.0.1:8317/v1",
           }) as never,
-        getApiKeyForModel: async () => ({ apiKey: FAKE_CLIENT, mode: "api-key", source: "test" }), // secret-scan-ok: test fake
+        resolveAccountConnection: async () => ({
+          ok: true,
+          provider: "cliproxy",
+          profileId: "cliproxy:default",
+          apiKey: FAKE_CLIENT, // secret-scan-ok: test fake
+        }),
         fetchFn: (async (input: string | URL | Request, init?: RequestInit) => {
           const headers = (init?.headers ?? {}) as Record<string, string>;
           const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
