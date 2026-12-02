@@ -8,6 +8,7 @@ import { startHarnessTeammate } from "../team-chat/start-harness.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { runTeammateMove, runTeammateReparent } from "../team-chat/teammate-move.js";
 import { runTeammatePlace } from "../team-chat/teammate-place.js";
+import { runTeammateQueue } from "../team-chat/teammate-queue.js";
 import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
 import { compactionSettingsParameter, normalizeCompactionArgument } from "./compaction-settings-param.js";
@@ -25,6 +26,7 @@ const TeammateToolSchema = Type.Object({
     Type.Literal("move"),
     Type.Literal("reparent"),
     Type.Literal("place"),
+    Type.Literal("queue"),
   ]),
   agentId: Type.Optional(
     Type.String({
@@ -286,6 +288,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       "action=move: hand a running session below you to another manager without restarting it, when work changes hands.\n" +
       "action=reparent: give a division a new parent; its managers and all below move.\n" +
       "action=place: take finished sessions off your tree as top-level chats (top), or attach a top-level chat (under, top chat only).\n" +
+      "action=queue: show waiting input queue (count, oldest age, origin) for your own session, a session below you, or a session you messaged (by sessionKey or label).\n" +
       "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A coding harness answers with teammate when it chooses to, or not at all: nothing relays its reply. To a busy coding harness, harnessDelivery says whether it joined the running turn. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
@@ -307,6 +310,10 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       if (action === "place") {
         // Detach to the top, or attach under a lead (sessions/arc-place.ts), in batches that can be undone.
         return jsonResult(await runTeammatePlace(input, options ?? {}, `teammate:${toolCallId}`));
+      }
+      if (action === "queue") {
+        // Read-only queue summary (count, age, origin) for self, lead, or prior sender (T-7e2c9a14b5f3 item 5).
+        return jsonResult(await runTeammateQueue(input, options ?? {}));
       }
       if (action === "reparent") {
         // A division's parent is wherever its managers sit, so this moves its lead and the managers beside it.

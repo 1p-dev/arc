@@ -46,7 +46,8 @@ const loadSessionEntry = (sessionKey: string) => ({
   storePath: "/tmp/sessions.json",
 });
 
-const readLineage = (sessionKey: string) => entries.get(sessionKey) as { spawnedBy?: string; reportsTo?: string } | undefined;
+const readLineage = (sessionKey: string) =>
+  entries.get(sessionKey) as { spawnedBy?: string; reportsTo?: string } | undefined;
 
 let tmpDir = "";
 

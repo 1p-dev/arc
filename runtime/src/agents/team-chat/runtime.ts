@@ -47,6 +47,7 @@ import {
 import type { QueuedRunState } from "../pi-embedded-runner/queued-runs.js";
 import { findActiveEmbeddedRunForChat } from "../pi-embedded-runner/runs.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
+import { tryReadSessionInputQueueSummary } from "../session-input/queue-view.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
@@ -831,11 +832,22 @@ export function createAgentChatRuntime(
             readEntry: readTargetEntry,
           })
         : undefined;
+    // Show the target's waiting queue (count, oldest age, origins) to the sender whenever other rows are already
+    // waiting or this send itself is queued behind a running turn (T-7e2c9a14b5f3 item 5). Aggregate metadata only.
+    const rawTargetQueue =
+      action === "send" && exchange.incoming.toSessionKey && !stopped
+        ? tryReadSessionInputQueueSummary(exchange.incoming.toSessionKey)
+        : undefined;
+    const targetQueue =
+      rawTargetQueue && (rawTargetQueue.count > 1 || Boolean(embeddedQueued) || outlook?.state === "queued")
+        ? rawTargetQueue
+        : undefined;
     return publicResult(
       {
         status: "accepted",
         ...(outlook ? harnessDeliveryFields(outlook) : {}),
         ...(embeddedQueued ? embeddedDeliveryFields(embeddedQueued) : {}),
+        ...(targetQueue ? { targetQueue } : {}),
         ...(reuseAdvice ? { harnessReuseAdvice: reuseAdvice } : {}),
         ...stopped,
         runId: exchange.runId,

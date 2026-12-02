@@ -141,7 +141,10 @@ describe("session input queue view", () => {
         oldestSentAt: "2026-12-02T10:34:11.520Z",
         origins: { none: 2, operator: 1 },
       });
-      expect(formatQueueSummaryPhrase(summary!)).toBe("3 queued (oldest 2 h 30 min, origins: none=2, operator=1)");
+      if (!summary) {
+        throw new Error("expected summary");
+      }
+      expect(formatQueueSummaryPhrase(summary)).toBe("3 queued (oldest 2 h 30 min, origins: none=2, operator=1)");
 
       const batch = readSessionInputQueueSummaries(db, [ROLLER, ARC_LEAD], { now: NOW_1404 });
       expect(batch.size).toBe(1);
