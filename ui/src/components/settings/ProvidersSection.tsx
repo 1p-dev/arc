@@ -1153,9 +1153,9 @@ export function ProvidersSection({
   }, []);
 
   // A router's address, set or changed: its own connect card on the same account, so the account keeps its id and
-  // no second one is made. The card asks for this account's key again, but the address is the router's, not the
-  // account's: every other account on it, and its linked management key, move with it. The card names them and
-  // asks once before it saves.
+  // no second one is made. The card asks for this account's key again, and the address is the router's: every other
+  // account on it moves with it, and any linked management key is unlinked (G29) so the old key is never sent to the
+  // new address. The card states both in plain words and asks once before it saves.
   const openAddress = useCallback(
     (p: ProviderInfo) => {
       const others = providers
