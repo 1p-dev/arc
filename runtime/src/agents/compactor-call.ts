@@ -19,6 +19,7 @@ import { extractAssistantText } from "./pi-embedded-utils.js";
 import { resolveEffectiveEffortSpecOrDerived } from "./providers/delegated-effort.js";
 import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
 import type { RouterAccountRoute } from "./providers/router-provider.types.js";
+import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 import { reportSystemUsage } from "./usage-sink.js";
 
@@ -174,6 +175,8 @@ export async function runPlayerOneCompactorCall(params: {
    * names `<prefix>/<model>` too, so the same account serves it and Arc books it where it ran.
    */
   routerAccount?: RouterAccountRoute;
+  /** Resolved auth profile id for the compactor call, carried to the transport seam for plan masking. */
+  authProfileId?: string;
 }): Promise<PlayerOneCompactorCallResult> {
   const budget = resolveCompactorInputBudget({
     contextWindowTokens: params.contextWindowTokens,
@@ -286,11 +289,10 @@ export async function runPlayerOneCompactorCall(params: {
           maxRetries: 0,
           reasoning: reasoning as SimpleStreamOptions["reasoning"],
         };
-        const attempt = await invoke(
-          sendModel,
-          context,
-          params.routerAccount ? withRouterAccountPrefix(sendOptions, params.routerAccount) : sendOptions,
-        );
+        const routedOptions = params.routerAccount
+          ? withRouterAccountPrefix(sendOptions, params.routerAccount)
+          : sendOptions;
+        const attempt = await invoke(sendModel, context, withStreamAuthProfileId(routedOptions, params.authProfileId));
         // completeSimple RESOLVES provider failures as a response with
         // stopReason "error" rather than throwing. Mapping that to a throw
         // used to happen AFTER this retry block, so the three attempts never
