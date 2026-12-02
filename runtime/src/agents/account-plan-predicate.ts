@@ -11,6 +11,7 @@
 
 import { type AccountKind, accountKindOf } from "../canon/account-kind.js";
 import { credentialPlanFacts } from "../canon/account-plan.js";
+import { isPlayerOnePlanCredential, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
 import {
   type OwnerBillingSetting,
   ownerBillingToAccountKind,
@@ -21,7 +22,8 @@ import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 
 /**
  * True when turns this credential serves on this provider cost nothing per
- * token: the account's kind (canon/account-kind.ts) is "subscription", or the
+ * token: the account's kind (canon/account-kind.ts) is "subscription" or
+ * "included" (a Player One AI plan account, which comes with the plan), or the
  * operator set this router/custom connection (or model) to Flat rate or Free
  * (`canon/owner-billing.ts`).
  */
@@ -37,7 +39,8 @@ export function accountPlanZeroesCost(
       return ownerBillingZeroesCost(resolved.mode);
     }
   }
-  return accountKindForCredential(provider, credential, ownerBilling, modelId) === "subscription";
+  const kind = accountKindForCredential(provider, credential, ownerBilling, modelId);
+  return kind === "subscription" || kind === "included";
 }
 
 /**
@@ -57,6 +60,11 @@ export function accountKindForCredential(
   if (credential?.type === "machine") {
     return "subscription";
   }
+  // A Player One AI plan account comes with the plan (trust review of #782, P1-2): "Included", whatever its
+  // provider's catalogue says of the keys an operator pastes. Keyed on the plan account's own credential alone.
+  if (isPlanProvider(provider) && isPlayerOnePlanCredential(credential)) {
+    return "included";
+  }
   const base = accountKindOf(
     curatedProviderBillingFacts(provider),
     credential ? credentialPlanFacts(credential) : undefined,
@@ -68,4 +76,9 @@ export function accountKindForCredential(
     }
   }
   return base;
+}
+
+/** True when `provider` names Player One Provider, the plan accounts' provider. */
+function isPlanProvider(provider: string): boolean {
+  return provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID;
 }

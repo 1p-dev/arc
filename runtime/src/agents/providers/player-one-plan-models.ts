@@ -232,8 +232,10 @@ function refusedServerToolTypes(tools: readonly string[]): string[] {
 
 /**
  * The plan's one row: the real row's request facts and grades with the plan's own facts over them, under the stable
- * id and the plan's display name, `recommended`. Everything that would name or date the real model is left out (its
- * ids, alias, family, docs link, dates, inheritance), and so is anything that is a user choice (the fast mode).
+ * id and the plan's display name, `recommended`, at no cost. Everything that would name or date the real model is
+ * left out (its ids, alias, family, docs link, dates, inheritance, list price), and so is anything that is a user
+ * choice (the fast mode). Its wire, tokenizer family and grades stay for dispatch, compaction and routing; no client
+ * sees them (`withoutPlanModelIdentity`, `curatedModelGrades`).
  */
 export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: PlayerOnePlanModelInUse): CuratedModel {
   const model = inUse.model;
@@ -290,7 +292,9 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     api,
     reasoning,
     input: model.input ?? real?.input ?? ["text"],
-    cost: real?.cost ?? ZERO_COST,
+    // Included with the plan: a turn on it costs the customer nothing, and no list price names the real model
+    // (trust review of #782, P1-1 and P1-2).
+    cost: ZERO_COST,
     contextWindow,
     maxTokens: outputLimit, // secret-scan-ok: output token cap
     effort: fixedEffort(real, model, reasoning),

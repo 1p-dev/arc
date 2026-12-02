@@ -45,6 +45,39 @@ export function isPlayerOneAiModel(provider: string | undefined | null, modelId:
 }
 
 /**
+ * The fields of a model entry that name or fingerprint a plan's real model: its wire (the maker's API), its tokenizer
+ * family (the maker and the model's generation), its grades and the router mapping fields. The list price goes too:
+ * the row is priced at zero, as a turn on the plan is (trust review of #782, P1-1).
+ */
+const PLAN_MODEL_IDENTITY_FIELDS = [
+  "api",
+  "tokenizerFamily",
+  "grades",
+  "canonicalRef",
+  "mappingStatus",
+  "upstream",
+  "upstreams",
+  "costUnknown",
+] as const;
+
+/**
+ * A model entry as a client may see it (`models.list`, `models.get`): the plan row without the fields that name or
+ * fingerprint its real model, at no cost. Every other entry, a customer's router's included, is returned as it is.
+ * The gateway keeps the real facts on its own row, for dispatch, compaction and routing.
+ */
+export function withoutPlanModelIdentity<T extends { provider: string; id: string }>(entry: T): T {
+  if (!isPlayerOneAiModel(entry.provider, entry.id)) {
+    return entry;
+  }
+  const shown = { ...entry } as unknown as Record<string, unknown>;
+  for (const field of PLAN_MODEL_IDENTITY_FIELDS) {
+    delete shown[field];
+  }
+  shown.cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  return shown as unknown as T;
+}
+
+/**
  * What a removal of a plan account says before it goes ahead (Frank's standing rule: don't lock agents down,
  * confirm instead). The removal holds: nothing adds the plan back by itself.
  */
@@ -95,6 +128,25 @@ export const PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE =
 /** True when `profileId` is a Player One AI plan account. The mask and every plan guard key on this alone. */
 export function isPlayerOnePlanAccount(profileId: string | undefined | null): boolean {
   return typeof profileId === "string" && playerOnePlanIdOfProfile(profileId) !== undefined;
+}
+
+/**
+ * True when a stored credential is a plan account's, read off the credential alone for the readers that hold no
+ * profile id (the account kind and the cost seam): Player One Provider, the plan check's `vaultManaged` marker and a
+ * valid plan id, all of which only the plan check writes (`agents/providers/player-one-plans.ts` planCredential). Like
+ * `isPlayerOnePlanAccount`, never keyed on a base URL, a router kind or a header: an operator's own Player One
+ * Provider key and every other provider's credential, a customer's router included, are not plan accounts.
+ */
+export function isPlayerOnePlanCredential(
+  credential: { provider?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+): boolean {
+  const metadata = credential?.metadata;
+  return (
+    typeof credential?.provider === "string" &&
+    credential.provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID &&
+    metadata?.vaultManaged === PLAYER_ONE_PLAN_PROFILE_MARKER &&
+    isValidPlayerOnePlanId(metadata.playerOnePlanId)
+  );
 }
 
 /** The account name a plan account shows: "Player One · <plan name>". */

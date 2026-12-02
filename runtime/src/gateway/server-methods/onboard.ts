@@ -15,6 +15,7 @@ import type { RouterUpstream } from "../../agents/providers/router-provider.type
 import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { isPlayerOnePlanAccount, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import {
   isPlayerOnePlanAccount,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
@@ -69,6 +70,12 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       if (!account && !links && !facts && kinds.length === 0) {
         return row;
       }
+      // A Player One AI plan account comes with the plan: its row says Included, as the runtime's own kind for it
+      // does (`account-plan-predicate.ts`), while an operator's own key of the provider keeps the file's answer.
+      const isPlanAccountRow =
+        row.source === "profile" &&
+        provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID &&
+        isPlayerOnePlanAccount(row.id);
       // On a provider whose accounts are on a plan unless declined, an account
       // never answered is on it, so the panel says so as it does for an "on".
       const onPlanUnlessDeclined =
@@ -79,7 +86,7 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
         ...(links ? { catalogueLinks: links } : {}),
         ...(kinds.length > 0 ? { catalogueKinds: kinds } : {}),
         ...(facts ? { catalogueBilling: facts.billing ?? impliedBilling(facts.account) } : {}),
-        ...(facts?.included === true ? { catalogueIncluded: true as const } : {}),
+        ...(facts?.included === true || isPlanAccountRow ? { catalogueIncluded: true as const } : {}),
         ...(onPlanUnlessDeclined ? { accountPlan: true as const } : {}),
       };
     }),
