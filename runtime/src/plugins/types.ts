@@ -548,11 +548,19 @@ export type ProviderAccountLimitContext = {
  *   is the cooldown store's name for the window (`5h-limit`, `weekly-limit`, `usage-limit`).
  * - `model`: the window is one model's, so the account still serves its other models and is not rested.
  * - `unstated`: a usage limit on the account whose reset the refusal does not give; the runtime's burst rule decides.
+ * - `throttle`: a passing refusal, not the account's usage (too many requests at once): nothing rests, a short retry
+ *   on the same account serves.
+ * - `recheck`: the key no longer serves this request as it was given (the model was refused under the key's rules, or
+ *   the key itself was refused): whoever gave the key is worth asking again, once. Only an account whose key comes
+ *   from a source the runtime can ask again acts on it (Player One AI plan accounts, `agents/providers/
+ *   player-one-plan-refusal.ts`); for every other caller it is no limit at all.
  */
 export type ProviderAccountLimit =
   | { kind: "account"; until: number; reason: string }
   | { kind: "model" }
-  | { kind: "unstated" };
+  | { kind: "unstated" }
+  | { kind: "throttle" }
+  | { kind: "recheck"; cause: "model-refused" | "key-refused" };
 
 /**
  * What the placer is told about one of the provider's accounts (account placement, part 4): the plan facts the auth
@@ -1412,6 +1420,8 @@ export type ProviderPlugin = {
   id: string;
   pluginId?: string;
   label: string;
+  /** Optional short description shown on the Add an account chooser card and connect dialog. */
+  description?: string;
   docsPath?: string;
   aliases?: string[];
   /**
@@ -2257,6 +2267,38 @@ export type PlayerOnePluginService = {
   stop?: (ctx: PlayerOnePluginServiceContext) => void | Promise<void>;
 };
 
+/** Context passed to an operator-extension pre-listen boot task. */
+export type PlayerOnePluginPreListenContext = {
+  config: PlayerOneConfig;
+  workspaceDir?: string;
+  stateDir: string;
+  logger: PluginLogger;
+  signal: AbortSignal;
+};
+
+/**
+ * Async boot task registered by a trusted operator extension during `register(api)`.
+ * Runs after plugins load and before the gateway binds HTTP/WS listeners, starts
+ * provider discovery, or accepts turns. Always bounded and fail-open.
+ */
+export type PlayerOnePluginPreListenTask = {
+  id: string;
+  /** Maximum wait before failing open (clamped to [100, 15_000] ms; default 10_000 ms). */
+  timeoutMs?: number;
+  /**
+   * When true, owns host-app boot reconciliation so core skips its default pass
+   * (kept on timeout so the task's own `finally` reconciles without racing core;
+   * core falls back only if the task throws).
+   */
+  claimsHostAppReconcile?: boolean;
+  /**
+   * When true (the default), runs at most once per container process so in-process
+   * SIGUSR1 reloads do not repeat boot waits while preserving `claimsHostAppReconcile`.
+   */
+  oncePerProcess?: boolean;
+  run: (ctx: PlayerOnePluginPreListenContext) => void | Promise<void>;
+};
+
 export type PlayerOnePluginChannelRegistration = {
   plugin: ChannelPlugin;
 };
@@ -2304,6 +2346,11 @@ export type PlayerOnePluginApi = {
   registerGatewayMethod: (method: string, handler: GatewayRequestHandler) => void;
   registerCli: (registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => void;
   registerService: (service: PlayerOnePluginService) => void;
+  /**
+   * Register an async pre-listen boot task that runs after plugins load and
+   * before HTTP/WS listen, provider discovery, and turns (operator extensions only).
+   */
+  registerPreListenTask: (task: PlayerOnePluginPreListenTask) => void;
   /** Register a native model/provider plugin (text inference capability). */
   registerProvider: (provider: ProviderPlugin, opts?: ProviderRegistrationOptions) => void;
   /**

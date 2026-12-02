@@ -23,6 +23,7 @@ import { deliverSystemSessionInput } from "../agents/session-input/system-delive
 import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
+import { startHostAppsAutostartOnce } from "../agents/tools/host-site.js";
 import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
@@ -127,6 +128,7 @@ import {
   enforceRequiredOperatorExtensions,
   enforceRequiredOperatorPluginLoads,
 } from "../plugins/operator-extensions/required.js";
+import { runPreListenTasks } from "../plugins/pre-listen.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { pinGatewayPluginToolRegistry } from "../plugins/runtime.js";
 import {
@@ -1226,6 +1228,19 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       preferSetupRuntimeForChannelPlugins: deferredConfiguredChannelPluginIds.length > 0,
     }));
     enforceRequiredOperatorPluginLoads(pluginRegistry.plugins);
+    const preListenResult = await runPreListenTasks({
+      registry: pluginRegistry,
+      config: cfgAtStart,
+      workspaceDir: defaultWorkspaceDir,
+      logger: log,
+    });
+    // Default boot autostart for permanent host-apps. Skipped when a trusted
+    // operator extension claimed host-app orchestration in its pre-listen task
+    // (for example hosted router-first boot in `player-one-cloud`). Guarded so
+    // an in-process SIGUSR1 restart does not double-run.
+    if (!preListenResult.claimedHostAppReconcile) {
+      startHostAppsAutostartOnce(log);
+    }
   } else {
     baseMethods = listGatewayMethods();
     baseGatewayMethods = baseMethods;
@@ -2449,7 +2464,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const messagingNotificationsUnsub = registerMessagingNotificationChannels({
     getConfig: loadConfig,
     getRuntimeSnapshot: () => channelManager.getRuntimeSnapshot(),
-    send: async ({ channel, to, text, accountId, interactive, idempotencyKey }) => {
+    send: async ({ channel, to, text, subject, accountId, interactive, idempotencyKey }) => {
       if (process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" || process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
         return { ok: true, ...(accountId ? { accountId } : {}), conversationId: to };
       }
@@ -2458,6 +2473,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           channel,
           to,
           content: text,
+          ...(subject ? { subject } : {}),
           ...(interactive ? { interactive } : {}),
           ...(accountId ? { accountId } : {}),
           ...(idempotencyKey ? { idempotencyKey } : {}),

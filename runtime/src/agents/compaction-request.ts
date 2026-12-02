@@ -1,5 +1,6 @@
 import { loadConfig } from "../config/config.js";
 import { clearAgentRunContext, registerAgentRunContext } from "../infra/agent-events.js";
+import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { type CompactionActivityOutcome, compactionBroadcastKey } from "./compaction-activity.js";
 import type { CompactionCallUsage } from "./compaction-cache-call.js";
@@ -69,6 +70,8 @@ export type SessionCompactionRequest = {
   joinRunningTurn?: boolean;
   /** Summary instructions (`/compact <instructions>`): only the separate compactor applies them. */
   instructions?: string;
+  /** Pin ids confirmed at the `oc_subagents compact` gate for an agent-asked compaction. */
+  confirmedPins?: readonly string[];
 };
 
 export type SessionCompactionOutcome =
@@ -89,7 +92,15 @@ export type SessionCompactionOutcome =
    * status entry tells the chat why. `benign`: of those, the ones where nothing needed
    * compacting (isNeedlessCompactionSkip), which are no failure to report.
    */
-  | { status: "not_compacted"; episodeId?: string; reason: string; declined?: true; benign?: true };
+  | {
+      status: "not_compacted";
+      episodeId?: string;
+      reason: string;
+      /** Redacted single-line error summary when `reason` is `"run_failed"`. */
+      error?: string;
+      declined?: true;
+      benign?: true;
+    };
 
 /** What the separate compactor made, for a caller that falls back to it: `ok` when it ran without failing. */
 export type CompactorFallbackResult = { ok: boolean; compacted: boolean; tokensAfter?: number; reason?: string };
@@ -148,14 +159,29 @@ export function chooseCompactOnlyTurn(params: {
   return turn.sessionId === params.sessionId ? { turn } : { turn: undefined, reason: "last_turn_stale" };
 }
 
+function summarizeCompactionError(error: unknown): string {
+  const sanitized = formatErrorMessage(error)
+    .replace(/SecretRef\s+"[^"]*"/g, "SecretRef")
+    .replace(/\s+/g, " ")
+    .trim();
+  const base = sanitized || (error instanceof Error ? error.name : typeof error);
+  return base.length > 240 ? `${base.slice(0, 239)}…` : base;
+}
+
 async function compactWithFallback(params: {
   deps: SessionCompactionDeps;
   episodeId: string;
   skipReason: string;
+  error?: string;
 }): Promise<SessionCompactionOutcome> {
   const { deps, episodeId } = params;
   if (!deps.fallback) {
-    return { status: "not_compacted", episodeId, reason: params.skipReason };
+    return {
+      status: "not_compacted",
+      episodeId,
+      reason: params.skipReason,
+      ...(params.error ? { error: params.error } : {}),
+    };
   }
   log.info(`evt=compaction_request_fallback reason=${params.skipReason} episode=${episodeId}`);
   const result = await deps.fallback(episodeId);
@@ -253,14 +279,18 @@ async function compactLatched(params: {
     return await compactWithFallback({ deps, episodeId, skipReason: chosen.reason });
   }
   let outcome: CompactOnlyOutcome;
+  let runError: string | undefined;
   try {
     outcome = await deps.runCompactOnly({ turn: chosen.turn, request, episodeId });
   } catch (error) {
     // A run that throws before its outcome (no account for the route, a lane
-    // withdrawn) made no compaction.
-    const kind = error instanceof Error ? error.name : typeof error;
-    log.warn(`evt=compaction_request_run_failed episode=${episodeId} error=${kind}`);
-    outcome = { compacted: false, reason: "run_failed", detail: kind };
+    // withdrawn) made no compaction. Idle logs the failure once at warn with
+    // session, step and error; other callers log here.
+    runError = summarizeCompactionError(error);
+    if (request.autoCause !== "idle") {
+      log.warn(`evt=compaction_request_run_failed episode=${episodeId} error=${JSON.stringify(runError)}`);
+    }
+    outcome = { compacted: false, reason: "run_failed", detail: runError };
   }
   if (outcome.compacted) {
     await deps.onCompacted?.(outcome.tokensAfter);
@@ -278,7 +308,7 @@ async function compactLatched(params: {
       ...(usage ? { usage } : {}),
     };
   }
-  return await compactWithFallback({ deps, episodeId, skipReason: outcome.reason });
+  return await compactWithFallback({ deps, episodeId, skipReason: outcome.reason, error: runError });
 }
 
 /**
@@ -344,6 +374,7 @@ async function runRegisteredCompactOnly(params: {
       requestSource: request.source,
       ...(request.requestedBy ? { requestedBy: request.requestedBy } : {}),
       ...(request.autoCause ? { autoCause: request.autoCause } : {}),
+      ...(request.confirmedPins?.length ? { confirmedPins: request.confirmedPins } : {}),
       ...(request.onlyRoute ? { onlyRoute: true } : {}),
     },
   });

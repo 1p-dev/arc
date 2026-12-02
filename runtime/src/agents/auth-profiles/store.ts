@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/account-routability.js";
 import { parseAgentUseSetting } from "../../canon/agent-use.js";
@@ -11,6 +12,7 @@ import { coerceSecretRef, isValidEnvSecretRefId } from "../../config/types.secre
 import { fileChangeStamp } from "../../infra/file-change-stamp.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { COPILOT_MODELS_METADATA_KEY } from "../providers/github-copilot-api.js";
 import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
 import {
@@ -172,7 +174,23 @@ export function replaceRuntimeAuthProfileStoreSnapshots(
   }
 }
 
+const AUTH_PROFILE_STORE_GENERATION_KEY = Symbol.for("player-one.auth-profiles.store-generation");
+const authProfileStoreGeneration = resolveGlobalSingleton<{ generation: number }>(
+  AUTH_PROFILE_STORE_GENERATION_KEY,
+  () => ({ generation: 0 }),
+);
+
+/**
+ * Process-wide monotonic counter bumped on every in-process auth-profile store
+ * write or cache clear. Held on a `Symbol.for` slot so plugin and gateway
+ * module graphs share the same counter.
+ */
+export function getAuthProfileStoreGeneration(): number {
+  return authProfileStoreGeneration.generation;
+}
+
 export function clearRuntimeAuthProfileStoreSnapshots(): void {
+  authProfileStoreGeneration.generation += 1;
   runtimeAuthStoreSnapshots.clear();
   loadedAuthStoreCache.clear();
   freshAvailabilityCache.clear();
@@ -266,6 +284,11 @@ export async function updateAuthProfileStoreWithLock(params: {
   agentDir?: string;
   loadMode?: AuthProfileStoreLoadMode;
   updater: (store: AuthProfileStore) => boolean | Promise<boolean>;
+  /**
+   * The write sets an account's credential: drop the frozen runtime snapshots after it even when the stored profile
+   * reads the same, as a key rotated in place under the same Vault item does (the snapshot holds the old key).
+   */
+  accountWrite?: boolean;
   /** Runs synchronously after the atomic save, before the keyed mutation is released. */
   onSavedSync?: (store: AuthProfileStore) => void;
 }): Promise<AuthProfileStore | null> {
@@ -295,10 +318,22 @@ export async function updateAuthProfileStoreWithLock(params: {
           });
           return null;
         }
+        // The accounts as loaded, to tell whether this write adds, removes or replaces one (below).
+        const accountsBefore = structuredClone(store.profiles);
         const updaterChanged = await params.updater(store);
         if (updaterChanged || loaded.persistOnMutation) {
           reconcileAuthProfileStoreReferences(store);
           saveAuthProfileStore(store, params.agentDir);
+          // A write that adds, removes or replaces an account drops the frozen runtime snapshots, as an OAuth sign-in
+          // does, so the running gateway reads the accounts from disk from now on. The snapshot overlay refreshes only
+          // availability state and settings: without this, an account written while the gateway runs (a Player One
+          // plan from the platform's nudge, a managed key, a plugin's sign-in) stayed unseen until a restart, and a
+          // removed one kept serving. That covers a credential write that stores the same profile (a key rotated in
+          // place under its Vault item) and accounts the load itself brought in (a legacy file, a CLI sync, the main
+          // agent's), which are saved here too. A write that changes only usage, order or settings keeps the snapshots.
+          if (params.accountWrite || loaded.persistOnMutation || !isDeepStrictEqual(accountsBefore, store.profiles)) {
+            clearRuntimeAuthProfileStoreSnapshots();
+          }
           if (loaded.inheritedFromMain) {
             log.info("inherited auth-profiles from main agent", { agentDir: params.agentDir });
           }
@@ -1467,6 +1502,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
   writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);
+  authProfileStoreGeneration.generation += 1;
   // A save inside an open read scope: later readers in it load the saved store, never the one held before it.
   readScope?.stores.clear();
 }

@@ -7,12 +7,9 @@ metadata:
   player-one:
     emoji: "💻"
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
 # Devices (/admin/devices)
-
-Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
 
 In the sidebar: Admin → Security → Devices. One list of everything that holds a credential for this installation: each browser a person signed in from, and each computer or browser paired through Sidekick. The page re-reads itself every fifteen seconds while open, so a request or a reconnect shows without a reload. From the top: the requests waiting (only while there are any), a **This device** card for the browser the operator is in, a **System device** card for the installation's own internal network, then **Other devices** with its count.
 

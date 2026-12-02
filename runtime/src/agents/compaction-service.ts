@@ -4,6 +4,7 @@ import { isSessionCompacting, markSessionCompacting, readCompactingEpisodeId } f
 import type { AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { generateSecureToken } from "../infra/secure-random.js";
 import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
+import type { SessionPin } from "../sessions/session-pins.js";
 import {
   closeCompactionActivity,
   type CompactionActivityOutcome,
@@ -24,6 +25,7 @@ import {
   isOpenCompactionStatusState,
   readCompactionStatusEdgesFromTranscriptTail,
 } from "./compaction-status.js";
+import { armPostCompactionHold } from "./pins/post-compaction-hold.js";
 import { forgetRepoRulesTold } from "./repo-rules/told.js";
 
 /**
@@ -187,6 +189,8 @@ export type CompactionEdgeInput = {
   request?: CompactionRequestFacts;
   /** On `completed`: the tools still loaded in the session, names only. */
   loadedTools?: readonly string[];
+  /** On `completed`: active `pre-compaction` pins due without a prior reminder turn. */
+  duePreCompactionPins?: readonly SessionPin[];
 };
 
 /**
@@ -209,6 +213,7 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
     ...(params.report ? { report: params.report } : {}),
     ...(params.request ? { request: params.request } : {}),
     ...(params.loadedTools ? { loadedTools: params.loadedTools } : {}),
+    ...(params.duePreCompactionPins ? { duePreCompactionPins: params.duePreCompactionPins } : {}),
   };
   let result: AppendSystemEntryResult = { ok: true };
   if (params.writer) {
@@ -259,6 +264,9 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
   if (params.state === "completed") {
     void forgetHydratedRecord(params.sessionKey);
     forgetRepoRulesTold(params.sessionKey);
+    void armPostCompactionHold({ sessionKey: params.sessionKey, operationId: params.operationId }).catch(
+      () => undefined,
+    );
   }
   if (params.signalRunId && params.state !== "requested") {
     // Named for the chat, so its tab hears the frame whatever run carries it.

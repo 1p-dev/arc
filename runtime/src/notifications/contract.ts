@@ -278,6 +278,12 @@ export type NotificationDeliveryCheckContext = {
   readonly recipientId?: string;
   readonly target?: NotificationTarget;
   readonly accountId?: string;
+  /**
+   * Optional per-request memo map shared across channel `declare` and
+   * `canDeliverNow` calls in one list/route pass so providers read config and
+   * runtime snapshots once per request instead of once per channel.
+   */
+  readonly snapshotCache?: Map<symbol, unknown>;
 };
 
 /** Declarations 1-6 plus display metadata owned by the channel. */
@@ -345,6 +351,8 @@ export type NotificationDeliveryInput = {
   readonly senderAgentId?: string;
   /** Primary text (question, notice, or reply prose). Channels with pointer payloads gate or omit this. */
   readonly text: string;
+  /** Optional subject line for channels that carry one (e.g. email). */
+  readonly subject?: string;
   readonly context?: string;
   /** Source chat session key, when raised from a chat. */
   readonly chatId?: string;

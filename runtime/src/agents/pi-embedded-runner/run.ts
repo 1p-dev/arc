@@ -4,13 +4,20 @@ import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/stat
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
+import { PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { clampEffortLevel } from "../../catalog/curated-models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
+import { restAccountAtLimit } from "../../gateway/harness-pool/resting.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
-import { emitAgentEvent, getAgentRunContext } from "../../infra/agent-events.js";
+import {
+  clearAgentRunContext,
+  emitAgentEvent,
+  getAgentRunContext,
+  registerAgentRunContext,
+} from "../../infra/agent-events.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
@@ -119,7 +126,15 @@ import {
   pickFallbackThinkingLevel,
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
+import { playerOnePlanUsedUpWhileResting } from "../player-one-plan-resting.js";
 import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effort.js";
+import {
+  createPlayerOnePlanRefusalHandler,
+  notePlayerOnePlanTurnServed,
+  playerOnePlanRefusalDeps,
+  readPlayerOnePlanRefusal,
+  reloadPlayerOnePlanAccount,
+} from "../providers/player-one-plan-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { profilesPassedOverForModel } from "../providers/router-derived-models.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
@@ -146,6 +161,7 @@ import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
+import { runPostCompactionCheckPreTurns } from "./run/post-compaction-check.js";
 import {
   persistSessionAccountMove,
   persistSessionLastTurn,
@@ -688,42 +704,42 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
             }
 
-            const { model, error, authStorage, modelRegistry } = await resolveModelAsync(
-              provider,
-              modelId,
-              agentDir,
-              params.config,
-            );
-            if (!model) {
+            const initialResolved = await resolveModelAsync(provider, modelId, agentDir, params.config);
+            if (!initialResolved.model) {
               // code marks this as a RESOLUTION-time failure (no session activity
               // yet) -- provider-surfaced model_not_found (e.g. a 403 region gate)
               // arrives without it, after the user turn persisted.
-              throw new FailoverError(error ?? `Unknown model: ${provider}/${modelId}`, {
+              throw new FailoverError(initialResolved.error ?? `Unknown model: ${provider}/${modelId}`, {
                 reason: "model_not_found",
                 code: MODEL_RESOLUTION_ERROR_CODE,
                 provider,
                 model: modelId,
               });
             }
+            let model = initialResolved.model;
+            let authStorage = initialResolved.authStorage;
+            let modelRegistry = initialResolved.modelRegistry;
             let runtimeModel = model;
 
-            const ctxInfo = resolveContextWindowInfo({
-              cfg: params.config,
-              provider,
-              modelId,
-              modelContextWindow: runtimeModel.contextWindow,
-              ...((runtimeModel as { contextWindowKnown?: boolean }).contextWindowKnown === false
-                ? { modelContextWindowKnown: false }
-                : {}),
-              defaultTokens: DEFAULT_CONTEXT_TOKENS,
-            });
+            const resolveModelContextWindow = (candidate: typeof model) =>
+              resolveContextWindowInfo({
+                cfg: params.config,
+                provider,
+                modelId,
+                modelContextWindow: candidate.contextWindow,
+                ...((candidate as { contextWindowKnown?: boolean }).contextWindowKnown === false
+                  ? { modelContextWindowKnown: false }
+                  : {}),
+                defaultTokens: DEFAULT_CONTEXT_TOKENS, // secret-scan-ok: token count constant
+              });
             // Apply the resolved context window to Pi's model so native compaction,
             // notices, and the provider output-allowance guard share the same effective
             // window (both when capped smaller and when overriding a discovery placeholder).
-            let effectiveModel =
-              ctxInfo.tokens !== runtimeModel.contextWindow
-                ? { ...runtimeModel, contextWindow: ctxInfo.tokens }
-                : runtimeModel;
+            const toEffectiveModel = (candidate: typeof model, info: ReturnType<typeof resolveModelContextWindow>) =>
+              info.tokens !== candidate.contextWindow ? { ...candidate, contextWindow: info.tokens } : candidate;
+
+            let ctxInfo = resolveModelContextWindow(runtimeModel);
+            let effectiveModel = toEffectiveModel(runtimeModel, ctxInfo);
             const ctxGuard = evaluateContextWindowGuard({
               info: ctxInfo,
               warnBelowTokens: CONTEXT_WINDOW_WARN_BELOW_TOKENS,
@@ -1039,6 +1055,19 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 params.message?.trim() ||
                 (params.error ? describeUnknownError(params.error).trim() : "") ||
                 fallbackMessage;
+              // A3: every account is a Player One AI plan resting because its allowance is used up: the turn ends
+              // with the used-up card, as the refusal that rested it did.
+              const planUsedUp = params.allInCooldown
+                ? playerOnePlanUsedUpWhileResting({
+                    store: authStore,
+                    profileIds: profileCandidates,
+                    model: modelId,
+                    now: Date.now(),
+                  })
+                : undefined;
+              if (planUsedUp) {
+                throw planUsedUp;
+              }
               const reason = resolveAuthProfileFailoverReason({
                 allInCooldown: params.allInCooldown,
                 message,
@@ -1581,7 +1610,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // cleared when the run compacts. Still set when the run ends (it
             // aborted, failed or retried past it), it is queued after the turn,
             // so a press is never lost.
-            let unservedAskedCompaction: AskedCompactionCause | undefined;
+            let unservedAskedCompaction: { cause: AskedCompactionCause; confirmedPins?: readonly string[] } | undefined;
             // A run that only compacts, queued on the session's lane behind
             // this one (run/end-of-turn-compaction.ts): the trigger crossed on
             // the last reply, or an asked-for compaction the turn did not
@@ -1590,6 +1619,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             const queueCompactionAfterTurn = async (queued: {
               route: CompactionRoute;
               askedBy?: "user" | "agent";
+              confirmedPins?: readonly string[];
               request?: PlayerOneCompactionRequest;
             }) => {
               const sessionKey = params.sessionKey?.trim();
@@ -1597,11 +1627,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 return;
               }
               const { queueEndOfTurnCompaction } = await import("./run/end-of-turn-compaction.runtime.js");
+              const confirmedPins = queued.confirmedPins ?? queued.request?.confirmedPins;
               void queueEndOfTurnCompaction({
                 sessionKey,
                 sessionId: params.sessionId,
                 route: queued.route,
                 ...(queued.askedBy ? { askedBy: queued.askedBy } : {}),
+                ...(confirmedPins?.length ? { confirmedPins } : {}),
                 compactor: {
                   ...buildEmbeddedCompactionRuntimeContext({
                     sessionKey: params.sessionKey,
@@ -1670,11 +1702,27 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               let authRetryPending = false;
               // #498: profiles that already spent their one-shot refresh rescue.
               const rescuedOAuthProfiles = new Set<string>();
+              // A3: a Player One AI plan account's refusals (used up, busy, refused model or key) are the plan's to
+              // read, before the generic matchers bench the account or say "reconnect" (player-one-plan-refusal.ts).
+              const playerOnePlanRefusals = createPlayerOnePlanRefusalHandler(
+                playerOnePlanRefusalDeps(async (profileId, until) => {
+                  await restAccountAtLimit({
+                    limit: { kind: "account", until, reason: PLAYER_ONE_PLAN_REST_REASON },
+                    provider,
+                    profileId,
+                    store: authStore,
+                    agentDir,
+                    cfg: params.config,
+                    now: Date.now(),
+                  });
+                }),
+              );
               const playerOneCompactionContinuationGate = createPlayerOneCompactionContinuationGate();
               // Monotonic, explicit persistence state. Credential/model failures can
               // happen after the embedded session exists but before prompt submission,
               // so merely returning from an attempt is not evidence that a turn exists.
               let turnPersisted = params.resumeFailedTurn === true;
+              let checkedPostCompactionHoldThisRun = false;
               const markTurnPersisted = () => {
                 if (turnPersisted) {
                   return;
@@ -1825,6 +1873,149 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   runId: params.runId,
                   aborted: params.abortSignal?.aborted === true,
                 });
+                if (
+                  !checkedPostCompactionHoldThisRun &&
+                  !params.compactOnly &&
+                  !params.promptDryRun &&
+                  !params.telephonyTurn &&
+                  !turnPersisted &&
+                  params.inputSystemEntry?.type !== "post-compaction-check"
+                ) {
+                  checkedPostCompactionHoldThisRun = true;
+                  let checkPreTurns: Awaited<ReturnType<typeof runPostCompactionCheckPreTurns>> | undefined;
+                  try {
+                    checkPreTurns = await runPostCompactionCheckPreTurns({
+                      cfg: params.config,
+                      sessionKey: params.sessionKey,
+                      agentId: workspaceResolution.agentId,
+                      abortSignal: params.abortSignal,
+                      runCheckAttempt: async ({ inputSystemEntry, attempt: checkAttemptIndex }) => {
+                        const checkRunId = `${params.runId}:post-compaction-check:${checkAttemptIndex}`;
+                        const releaseCheckTurnOrigin = holdRunTurnOrigin(checkRunId, turnOrigin, params.sessionKey);
+                        const parentRunContext = params.runId ? getAgentRunContext(params.runId) : undefined;
+                        registerAgentRunContext(checkRunId, {
+                          ...parentRunContext,
+                          sessionKey: parentRunContext?.sessionKey ?? params.sessionKey,
+                          inputSystemEntry,
+                          isControlUiVisible: false,
+                          activeProvider: provider,
+                          activeModel: modelId,
+                        });
+                        try {
+                          const checkAttempt = await runEmbeddedAttempt({
+                            sessionId: params.sessionId,
+                            sessionKey: params.sessionKey,
+                            trigger: params.trigger,
+                            messageChannel: params.messageChannel,
+                            messageProvider: params.messageProvider,
+                            agentAccountId: params.agentAccountId,
+                            messageTo: params.messageTo,
+                            messageThreadId: params.messageThreadId,
+                            groupId: params.groupId,
+                            groupChannel: params.groupChannel,
+                            groupSpace: params.groupSpace,
+                            spawnedBy: params.spawnedBy,
+                            senderId: params.senderId,
+                            senderName: params.senderName,
+                            senderUsername: params.senderUsername,
+                            senderE164: params.senderE164,
+                            senderIsOwner: params.senderIsOwner,
+                            ownerAuthoritySource: params.ownerAuthoritySource,
+                            closedToSteering: "compaction",
+                            telephonyTurn: params.telephonyTurn,
+                            isFallbackRetry: false,
+                            resumeFailedTurn: false,
+                            acceptsModelSwitch: false,
+                            beforeSessionAccess: params.beforeSessionAccess,
+                            currentChannelId: params.currentChannelId,
+                            currentThreadTs: params.currentThreadTs,
+                            currentMessageId: params.currentMessageId,
+                            replyToMode: params.replyToMode,
+                            hasRepliedRef: undefined,
+                            disableMessageTool: true,
+                            sessionFile: params.sessionFile,
+                            workspaceDir: resolvedWorkspace,
+                            agentDir,
+                            config: params.config,
+                            allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+                            contextEngine,
+                            contextTokenBudget: ctxInfo.tokens,
+                            ...(ctxInfo.estimated ? { contextWindowEstimated: true } : {}),
+                            skillsSnapshot: params.skillsSnapshot,
+                            prompt: "",
+                            inputSystemEntry,
+                            suppressAssistantDisplay: true,
+                            suppressLifecycleEvents: true,
+                            clientTools: undefined,
+                            disableTools: false,
+                            provider,
+                            modelId,
+                            model: applyAccountPlanCost(
+                              applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo),
+                              apiKeyInfo,
+                              { store: authStore },
+                            ),
+                            listedModelCost: effectiveModel.cost,
+                            authProfileId: lastProfileId,
+                            credentialType,
+                            authProfileIdSource:
+                              preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
+                            authStorage,
+                            modelRegistry,
+                            agentId: workspaceResolution.agentId,
+                            legacyBeforeAgentStartResult,
+                            thinkLevel,
+                            fastMode: params.fastMode,
+                            verboseLevel: params.verboseLevel,
+                            reasoningLevel: params.reasoningLevel,
+                            toolResultFormat: resolvedToolResultFormat,
+                            execOverrides: params.execOverrides,
+                            bashElevated: params.bashElevated,
+                            attended: params.attended,
+                            timeoutMs: params.timeoutMs,
+                            runId: checkRunId,
+                            abortSignal: params.abortSignal,
+                            deferAttemptTimeoutLifecycle: false,
+                            extraSystemPrompt: params.extraSystemPrompt,
+                            streamParams: params.streamParams,
+                            ownerNumbers: params.ownerNumbers,
+                            enforceFinalTag: params.enforceFinalTag,
+                            bootstrapPromptWarningSignaturesSeen,
+                            bootstrapPromptWarningSignature:
+                              bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
+                          });
+                          const checkUsage =
+                            checkAttempt.attemptUsage ?? normalizeUsage(checkAttempt.lastAssistant?.usage as UsageLike);
+                          mergeUsageIntoAccumulator(usageAccumulator, checkUsage);
+                          return {
+                            aborted: checkAttempt.aborted,
+                            promptError: checkAttempt.promptError,
+                          };
+                        } finally {
+                          releaseCheckTurnOrigin();
+                          clearAgentRunContext(checkRunId);
+                        }
+                      },
+                    });
+                  } catch (error) {
+                    log.warn(`post-compaction check threw; delivering message: ${describeUnknownError(error)}`);
+                  }
+                  if (checkPreTurns?.outcome === "aborted") {
+                    return {
+                      payloads: [],
+                      meta: {
+                        durationMs: Date.now() - started,
+                        agentMeta: {
+                          sessionId: params.sessionId,
+                          provider,
+                          model: modelId,
+                          usage: toNormalizedUsage(usageAccumulator),
+                        },
+                        aborted: true,
+                      },
+                    };
+                  }
+                }
                 const attempt = await runEmbeddedAttempt({
                   sessionId: params.sessionId,
                   sessionKey: params.sessionKey,
@@ -2051,7 +2242,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // if the run compacts, else queued after the turn when it ends.
                 const pendingCause = attempt.playerOneCompactionRequest?.cause;
                 if (isAskedCompactionCause(pendingCause)) {
-                  unservedAskedCompaction = pendingCause;
+                  const pendingConfirmedPins = attempt.playerOneCompactionRequest?.confirmedPins;
+                  unservedAskedCompaction = {
+                    cause: pendingCause,
+                    ...(pendingConfirmedPins?.length ? { confirmedPins: pendingConfirmedPins } : {}),
+                  };
                 }
                 const attemptCompactionCount = Math.max(0, attempt.compactionCount ?? 0);
                 autoCompactionCount += attemptCompactionCount;
@@ -2297,7 +2492,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         sessionId: params.sessionId,
                         sessionKey: params.sessionKey,
                         sessionFile: params.sessionFile,
-                        tokenBudget: ctxInfo.tokens,
+                        // The window the provider's overflow named, when smaller than the row's (a model change
+                        // that shrank it): compaction aims at what the provider will take (A3).
+                        tokenBudget:
+                          overflowVerdict.limitTokens !== undefined &&
+                          Number.isFinite(overflowVerdict.limitTokens) &&
+                          overflowVerdict.limitTokens > 0
+                            ? Math.min(ctxInfo.tokens, overflowVerdict.limitTokens)
+                            : ctxInfo.tokens,
                         ...(observedOverflowTokens !== undefined ? { currentTokenCount: observedOverflowTokens } : {}),
                         force: true,
                         compactionTarget: "budget",
@@ -2494,6 +2696,99 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   };
                 }
 
+                // A3: a Player One AI plan account's refusal, read by the provider before generic failover handling
+                // (shared between thrown promptError and assistant stopReason="error").
+                const handlePlayerOnePlanRefusal = async (
+                  errorText: string | undefined,
+                ): Promise<"continue" | "unhandled"> => {
+                  if (aborted || !attemptProfileId) {
+                    return "unhandled";
+                  }
+                  const refusal = readPlayerOnePlanRefusal({
+                    provider,
+                    profileId: attemptProfileId,
+                    errorText,
+                    cfg: params.config,
+                    now: Date.now(),
+                  });
+                  if (!refusal) {
+                    return "unhandled";
+                  }
+                  const step = await playerOnePlanRefusals.onRefusal({
+                    refusal,
+                    profileId: attemptProfileId,
+                    model: modelId,
+                    now: Date.now(),
+                  });
+                  if (step.action === "retry") {
+                    log.info(`evt=plan_refusal_busy_retry runId=${params.runId} delayMs=${step.delayMs}`);
+                    try {
+                      await sleepWithAbort(step.delayMs, params.abortSignal);
+                    } catch (err) {
+                      const abortErr = new Error("Operation aborted", { cause: err });
+                      abortErr.name = "AbortError";
+                      throw abortErr;
+                    }
+                    return "continue";
+                  }
+                  // The check may have rotated the key or changed the plan's real model/wire:
+                  // reload the account, refresh models.json and the resolved model/context window,
+                  // then re-apply the API key on the refreshed authStorage before the one retry.
+                  if (
+                    step.action === "retry-after-check" &&
+                    reloadPlayerOnePlanAccount(authStore, agentDir, attemptProfileId)
+                  ) {
+                    try {
+                      await ensurePlayerOneModelsJson(params.config, agentDir);
+                      const refreshed = await resolveModelAsync(provider, modelId, agentDir, params.config);
+                      if (!refreshed.model) {
+                        log.warn(`evt=plan_refusal_retry_skipped runId=${params.runId} reason=model_unavailable`);
+                      } else {
+                        const refreshedCtxInfo = resolveModelContextWindow(refreshed.model);
+                        const refreshedCtxGuard = evaluateContextWindowGuard({
+                          info: refreshedCtxInfo,
+                          warnBelowTokens: CONTEXT_WINDOW_WARN_BELOW_TOKENS, // secret-scan-ok: token count constant
+                          hardMinTokens: CONTEXT_WINDOW_HARD_MIN_TOKENS, // secret-scan-ok: token count constant
+                        });
+                        if (refreshedCtxGuard.shouldWarn) {
+                          log.warn(
+                            `low context window: ${provider}/${modelId} ctx=${refreshedCtxGuard.tokens} (warn<${CONTEXT_WINDOW_WARN_BELOW_TOKENS}) source=${refreshedCtxGuard.source}`,
+                          );
+                        }
+                        if (refreshedCtxGuard.shouldBlock) {
+                          log.error(
+                            `blocked model (context window too small): ${provider}/${modelId} ctx=${refreshedCtxGuard.tokens} (min=${CONTEXT_WINDOW_HARD_MIN_TOKENS}) source=${refreshedCtxGuard.source}`,
+                          );
+                          log.warn(
+                            `evt=plan_refusal_retry_skipped runId=${params.runId} reason=context_window_too_small`,
+                          );
+                        } else {
+                          model = refreshed.model;
+                          authStorage = refreshed.authStorage;
+                          modelRegistry = refreshed.modelRegistry;
+                          runtimeModel = model;
+                          ctxInfo = refreshedCtxInfo;
+                          effectiveModel = toEffectiveModel(runtimeModel, ctxInfo);
+                          await applyApiKeyInfo(attemptProfileId);
+                          return "continue";
+                        }
+                      }
+                    } catch (err) {
+                      log.warn(
+                        `evt=plan_refusal_retry_skipped runId=${params.runId} error=${err instanceof Error ? err.name : "unknown"}`,
+                      );
+                    }
+                  }
+                  if (step.action === "fail") {
+                    if (await advanceAuthProfile(step.error.reason)) {
+                      return "continue";
+                    }
+                    await recordHandedOverCost();
+                    throw step.error;
+                  }
+                  return "unhandled";
+                };
+
                 if (promptError && !aborted) {
                   // Normalize wrapped errors (e.g. abort-wrapped RESOURCE_EXHAUSTED) into
                   // FailoverError so rate-limit classification works even for nested shapes.
@@ -2565,6 +2860,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         error: { kind: "image_size", message: errorText },
                       },
                     };
+                  }
+                  const planPromptErrorText =
+                    promptErrorDetails.status !== undefined && !/^\d{3}\b/.test(errorText.trim())
+                      ? `${promptErrorDetails.status}: ${errorText}`
+                      : errorText;
+                  if ((await handlePlayerOnePlanRefusal(planPromptErrorText)) === "continue") {
+                    continue;
                   }
                   const promptFailureVerdict = await reportThroughSeam(normalizedPromptFailover ?? promptError);
                   const promptFailoverReason =
@@ -2675,6 +2977,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     thinkLevel = lowerEffort;
                     continue;
                   }
+                }
+
+                // A3: a Player One AI plan account's refusal, read by the provider before the generic handling.
+                if (
+                  lastAssistant?.stopReason === "error" &&
+                  (await handlePlayerOnePlanRefusal(lastAssistant.errorMessage)) === "continue"
+                ) {
+                  continue;
                 }
 
                 const authFailure = isAuthAssistantError(lastAssistant);
@@ -2807,6 +3117,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   logAssistantFailoverDecision("surface_error");
                 }
 
+                // A3: the account served. A Player One AI plan account's next refusal may check the plan again, and
+                // its chat is told once per usage window when the plan runs low (no-op for any other account).
+                if (!aborted && !promptError && lastAssistant && lastAssistant.stopReason !== "error") {
+                  notePlayerOnePlanTurnServed({ profileId: attemptProfileId, sessionKey: params.sessionKey });
+                }
+
                 // The session's trigger crossed on the turn's last reply: a run
                 // that only compacts is queued behind this one on the session's
                 // lane, and this run returns its reply without waiting for it
@@ -2892,7 +3208,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     // Recorded on the episode's `requested` entry (compaction-status.ts):
                     // who asked, or why the runtime did.
                     ...(isAskedCompactionCause(request.cause)
-                      ? { requestSource: askedCompactionSource(request.cause) }
+                      ? {
+                          requestSource: askedCompactionSource(request.cause),
+                          ...(request.confirmedPins?.length ? { confirmedPins: request.confirmedPins } : {}),
+                        }
                       : {
                           autoCause:
                             request.cause === "measured_threshold" ? ("trigger" as const) : ("overflow" as const),
@@ -3274,12 +3593,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               // The turn ended or aborted before serving a compaction someone
               // asked of it: it runs straight after, as theirs.
               if (unservedAskedCompaction && !params.compactOnly) {
-                const askedBy = askedCompactionSource(unservedAskedCompaction);
+                const askedBy = askedCompactionSource(unservedAskedCompaction.cause);
+                const confirmedPins = unservedAskedCompaction.confirmedPins;
                 unservedAskedCompaction = undefined;
                 try {
                   await queueCompactionAfterTurn({
                     route: { provider, model: modelId, ...(lastProfileId ? { authProfileId: lastProfileId } : {}) },
                     askedBy,
+                    ...(confirmedPins?.length ? { confirmedPins } : {}),
                   });
                 } catch (error) {
                   log.warn(

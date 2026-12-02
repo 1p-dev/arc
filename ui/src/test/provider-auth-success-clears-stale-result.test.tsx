@@ -90,9 +90,13 @@ vi.mock("@/components/ProviderLogo", () => ({
   ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span>,
 }));
 
-vi.mock("@/components/ProviderDetailModal", () => ({
-  ProviderDetailModal: () => null,
-}));
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { AccountActionBar } = await import("@/components/provider-detail/AccountActionBar");
+  return {
+    ProviderDetailModal: ({ actions }: { actions?: Parameters<typeof AccountActionBar>[0]["actions"] }) =>
+      actions ? <div data-test-modal><AccountActionBar actions={actions} /></div> : null,
+  };
+});
 
 vi.mock("@/components/ModelPickerModal", () => ({
   isModelFresh: () => true,
@@ -180,7 +184,7 @@ describe("ProvidersSection credential changes", () => {
     );
 
     await screen.findByText("ChatGPT");
-    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /: details$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
     expect(await screen.findByText("ChatGPT sign-in expired")).toBeInTheDocument();
 
@@ -202,7 +206,7 @@ describe("ProvidersSection credential changes", () => {
     render(<ProvidersSection />);
 
     expect(await screen.findByText("Signed out")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /: details$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
 
     await waitFor(() => {
@@ -226,7 +230,7 @@ describe("ProvidersSection credential changes", () => {
     render(<ProvidersSection />);
 
     expect(await screen.findByText("Signed out")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /: details$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
 
     const signIn = await screen.findByRole("button", { name: "Complete provider sign-in" });
@@ -239,7 +243,7 @@ describe("ProvidersSection credential changes", () => {
     render(<ProvidersSection />);
 
     await screen.findByText("ChatGPT");
-    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /: details$/ }));
     expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
   });
 
@@ -295,7 +299,7 @@ describe("ProvidersSection credential changes", () => {
 
     render(<ProvidersSection />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
     await screen.findByRole("button", { name: "Test" });
     expect(screen.queryByText("Signed out")).not.toBeInTheDocument();
   });

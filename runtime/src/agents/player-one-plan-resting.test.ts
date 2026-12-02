@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { playerOnePlanBuyUrl, playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
+import { isPlayerOnePlanUsedUpError } from "./player-one-plan-used-up.js";
+import type { ProviderRecord } from "./providers/store.js";
+
+// A3: is every account of a turn a Player One AI plan resting on its used-up window, and where its buy page is.
+
+const NOW = 1_765_000_000_000;
+const PLAN = "player-one-provider:plan-trial";
+const UNTIL = NOW + 3_600_000;
+
+function store(stats: Record<string, { usageCooldownUntil?: number; usageCooldownReason?: string }>): AuthProfileStore {
+  return { version: 1, profiles: {}, usageStats: stats } as unknown as AuthProfileStore;
+}
+
+function row(meta: Record<string, unknown> | undefined): ProviderRecord {
+  return { id: "player-one-provider", type: "player-one-provider", enabled: true, discovery: false, position: 0, meta };
+}
+
+describe("a plan resting on its used-up window", () => {
+  it("gives the used-up refusal when every account is a plan resting with plan-limit", () => {
+    const error = playerOnePlanUsedUpWhileResting({
+      store: store({ [PLAN]: { usageCooldownUntil: UNTIL, usageCooldownReason: "plan-limit" } }),
+      profileIds: [PLAN],
+      model: "claude-haiku-5-5",
+      now: NOW,
+      buyUrl: () => "https://1p.dev/buy",
+    });
+    expect(isPlayerOnePlanUsedUpError(error)).toBe(true);
+    expect(error).toMatchObject({ profileId: PLAN, retryAfterMs: 3_600_000, buyUrl: "https://1p.dev/buy" });
+  });
+
+  it("gives nothing for another reason, a rest that is over, another account beside it, or no account", () => {
+    const resting = { usageCooldownUntil: UNTIL, usageCooldownReason: "plan-limit" };
+    for (const [stats, ids] of [
+      [{ [PLAN]: { usageCooldownUntil: UNTIL, usageCooldownReason: "weekly-limit" } }, [PLAN]],
+      [{ [PLAN]: { usageCooldownUntil: NOW - 1, usageCooldownReason: "plan-limit" } }, [PLAN]],
+      [{ [PLAN]: resting, "anthropic:work": resting }, [PLAN, "anthropic:work"]],
+      [{ "player-one-provider:default": resting }, ["player-one-provider:default"]],
+      [{}, []],
+    ] as const) {
+      expect(
+        playerOnePlanUsedUpWhileResting({ store: store(stats), profileIds: ids, now: NOW, buyUrl: () => undefined }),
+      ).toBeUndefined();
+    }
+  });
+
+  it("reads the plan's https buy page off the marker, and nothing else", () => {
+    const marker = (buyUrl: unknown) => ({ planCheck: { at: 1, outcome: "ok", plans: [{ id: "trial", buyUrl }] } });
+    expect(playerOnePlanBuyUrl(PLAN, () => row(marker("https://1p.dev/buy")))).toBe("https://1p.dev/buy");
+    expect(playerOnePlanBuyUrl(PLAN, () => row(marker("http://1p.dev/buy")))).toBeUndefined();
+    expect(playerOnePlanBuyUrl(PLAN, () => row(marker("not a url")))).toBeUndefined();
+    expect(playerOnePlanBuyUrl(PLAN, () => row(undefined))).toBeUndefined();
+    expect(playerOnePlanBuyUrl("player-one-provider:default", () => row(marker("https://1p.dev/buy")))).toBeUndefined();
+  });
+});

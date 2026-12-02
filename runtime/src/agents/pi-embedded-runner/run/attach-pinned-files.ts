@@ -1,4 +1,6 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
+import { isEngramAgentId } from "../../../engram/runtime-policy.js";
+import { appendSystemEntryToSessionManager } from "../../../gateway/system-entry.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { isPinnedFilesMessage } from "../../system-message-context.js";
 import {
@@ -98,38 +100,14 @@ export function attachPinnedFiles(
       return drained;
     }
     const inView = copyInView([...agent.state.messages, ...drained], keys);
-    const { prepared } = params;
     if (inView.state === "current") {
       return drained;
     }
-    const listChanged = inView.state === "other-list";
-    const text = renderPinnedFilesText(prepared, {
-      ...(listChanged ? { given: inView.given } : {}),
-      // A changed list, or a copy kept from before the latest compaction that
-      // may name a pin removed since (review of pins, should-fix 4).
-      replaces: listChanged || inView.older,
+    const text = renderAndLogPinnedFilesDelivery({
+      prepared: params.prepared,
+      inView: { state: inView.state, given: inView.given, older: inView.older },
+      sessionKey: params.sessionKey,
     });
-    const given = listChanged ? prepared.blocks.filter((block) => inView.given.has(block.key)).length : 0;
-    log.info("pinned files delivered", {
-      evt: "pinned-files-delivered",
-      session: params.sessionKey,
-      files: prepared.blocks.length,
-      unreadable: prepared.unreadable,
-      bytes: prepared.blocks.reduce(
-        (sum, block) => sum + (block.hasText && !inView.given.has(block.key) ? block.bytes : 0),
-        0,
-      ),
-      listChanged,
-      given,
-    });
-    if (prepared.unreadable > 0) {
-      log.warn("pinned files delivered with files that could not be read", {
-        evt: "pinned-files-unreadable",
-        session: params.sessionKey,
-        files: prepared.blocks.length,
-        unreadable: prepared.unreadable,
-      });
-    }
     return [...drained, buildPinnedFilesEntry(text)];
   };
 
@@ -157,6 +135,95 @@ export function attachPinnedFiles(
       followUpQueue.drain = originalFollowUpDrain;
     }
   };
+}
+
+function renderAndLogPinnedFilesDelivery(params: {
+  prepared: PreparedPinnedFiles;
+  inView: { state: "other-list" | "none"; given: ReadonlySet<string>; older: boolean };
+  sessionKey?: string;
+}): string {
+  const { prepared, inView } = params;
+  const listChanged = inView.state === "other-list";
+  const text = renderPinnedFilesText(prepared, {
+    ...(listChanged ? { given: inView.given } : {}),
+    // A changed list, or a copy kept from before the latest compaction that
+    // may name a pin removed since (review of pins, should-fix 4).
+    replaces: listChanged || inView.older,
+  });
+  const given = listChanged ? prepared.blocks.filter((block) => inView.given.has(block.key)).length : 0;
+  log.info("pinned files delivered", {
+    evt: "pinned-files-delivered",
+    session: params.sessionKey,
+    files: prepared.blocks.length,
+    unreadable: prepared.unreadable,
+    bytes: prepared.blocks.reduce(
+      (sum, block) => sum + (block.hasText && !inView.given.has(block.key) ? block.bytes : 0),
+      0,
+    ),
+    listChanged,
+    given,
+  });
+  if (prepared.unreadable > 0) {
+    log.warn("pinned files delivered with files that could not be read", {
+      evt: "pinned-files-unreadable",
+      session: params.sessionKey,
+      files: prepared.blocks.length,
+      unreadable: prepared.unreadable,
+    });
+  }
+  return text;
+}
+
+type TranscriptEntryWriterParams = Parameters<typeof appendSystemEntryToSessionManager>[0];
+
+/**
+ * After a compaction, persist the fresh `pinned-files` copy into the live
+ * session straight after the completed-compaction notice and ahead of any
+ * waiting message (operator ruling 2026-12-01).
+ *
+ * Runs at attempt start, ahead of `persistAttemptTranscriptSystemEntries` and
+ * ahead of the turn's input. Only acts when a compaction summary is in view and
+ * no copy written after it exists yet (`state === "none"`): session start,
+ * mid-session pin list edits, and pi-native mid-attempt compaction stay on
+ * `attachPinnedFiles`'s steering-queue seam, and once this copy is in
+ * `agent.state.messages`, `attachPinnedFiles` sees `state === "current"` and
+ * writes nothing duplicate.
+ */
+export function persistPostCompactionPinnedFiles(params: {
+  agentId: string | undefined;
+  prepared: PreparedPinnedFiles | undefined;
+  sessionKey?: string;
+  sessionManager: TranscriptEntryWriterParams["sessionManager"];
+  agent: NonNullable<TranscriptEntryWriterParams["agent"]>;
+  warn: (message: string) => void;
+}): boolean {
+  if (isEngramAgentId(params.agentId) || !params.prepared) {
+    return false;
+  }
+  const keys = params.prepared.blocks.map((block) => block.key);
+  const inView = copyInView(params.agent.state.messages, keys);
+  if (!inView.hasCompaction || inView.state !== "none") {
+    return false;
+  }
+  const text = renderAndLogPinnedFilesDelivery({
+    prepared: params.prepared,
+    inView: { state: "none", given: inView.given, older: inView.older },
+    sessionKey: params.sessionKey,
+  });
+  // Stamp strictly after `compactedAt` so `copyInView` always recognises this
+  // copy as post-compaction even within the same millisecond.
+  const now = inView.compactedAt !== undefined ? Math.max(Date.now(), inView.compactedAt + 1) : Date.now();
+  const result = appendSystemEntryToSessionManager({
+    sessionManager: params.sessionManager,
+    agent: params.agent,
+    type: "pinned-files",
+    text,
+    now,
+  });
+  if (!result.ok || result.error) {
+    params.warn(`post-compaction pinned-files entry not written cleanly: ${result.error ?? "unknown error"}`);
+  }
+  return result.ok;
 }
 
 function timestampOf(message: unknown): number | undefined {
@@ -192,12 +259,22 @@ function sameKeys(a: readonly string[], b: readonly string[]): boolean {
 function copyInView(
   messages: readonly AgentMessage[],
   keys: readonly string[],
-): { state: "current" | "other-list" | "none"; given: Set<string>; older: boolean } {
+): {
+  state: "current" | "other-list" | "none";
+  given: Set<string>;
+  older: boolean;
+  hasCompaction: boolean;
+  compactedAt?: number;
+} {
+  let hasCompaction = false;
   let compactedAt: number | undefined;
   for (const message of messages) {
-    const at = (message as { role?: unknown }).role === "compactionSummary" ? timestampOf(message) : undefined;
-    if (at !== undefined) {
-      compactedAt = compactedAt === undefined ? at : Math.max(compactedAt, at);
+    if ((message as { role?: unknown }).role === "compactionSummary") {
+      hasCompaction = true;
+      const at = timestampOf(message);
+      if (at !== undefined) {
+        compactedAt = compactedAt === undefined ? at : Math.max(compactedAt, at);
+      }
     }
   }
   let newest: PinnedCopyBlock[] | undefined;
@@ -220,12 +297,18 @@ function copyInView(
     }
   }
   if (!newest) {
-    return { state: "none", given, older };
+    return { state: "none", given, older, hasCompaction, ...(compactedAt !== undefined ? { compactedAt } : {}) };
   }
   const current =
     sameKeys(
       newest.map((block) => block.key),
       keys,
     ) && newest.every((block) => block.gave !== "earlier" || given.has(block.key));
-  return { state: current ? "current" : "other-list", given, older };
+  return {
+    state: current ? "current" : "other-list",
+    given,
+    older,
+    hasCompaction,
+    ...(compactedAt !== undefined ? { compactedAt } : {}),
+  };
 }

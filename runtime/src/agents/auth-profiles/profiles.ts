@@ -574,6 +574,8 @@ async function upsertAuthProfileWithLockInternal(params: {
   const runtimeCredential = params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
   return await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
+    // Every upsert sets a credential, a rotation under the same Vault item included: the running gateway re-reads it.
+    accountWrite: true,
     updater: (store) => {
       applyAuthProfileUpdate(store, params.profileId, params.credential, {
         holdBillingUses: params.holdBillingUses,
@@ -1239,12 +1241,7 @@ export async function refreshOAuthProfileWithLock(
   return { status: "exchange_failed", error: first.error };
 }
 
-export function listProfilesForProvider(store: AuthProfileStore, provider: string): string[] {
-  const providerKey = normalizeProviderIdForAuth(provider);
-  return Object.entries(store.profiles)
-    .filter(([, cred]) => normalizeProviderIdForAuth(cred.provider) === providerKey)
-    .map(([id]) => id);
-}
+export { listProfilesForProvider } from "./provider-profiles.js";
 
 export type DeletedAuthProfile = {
   profileId: string;

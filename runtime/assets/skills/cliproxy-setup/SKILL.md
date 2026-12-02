@@ -31,7 +31,7 @@ Before downloading or generating keys, check whether a local router already exis
 - local listeners (`ss -tln`) for that router port already listening;
 - `oc_vault` search (by `kind: "api-key"` and router alias or title) for existing management-key and client-key Vault items.
 
-If a local router is already installed, skip steps 1 to 5 and **never regenerate its keys**: `oc_vault generate` under an existing item's name rotates the key in place and breaks the running router. Go straight to step 6 if it is not yet connected in Accounts, or load `cliproxy-use` if it is.
+If a local router is already installed, skip steps 1 to 5 and do not regenerate its keys unless the operator asked to rotate them: `oc_vault generate` under an existing item's name rotates the key in place, which breaks the running router until `config.yaml` is re-rendered and the router restarted — say that and confirm once first before rotating. Otherwise go straight to step 6 if it is not yet connected in Accounts, or load `cliproxy-use` if it is.
 
 ## 1. Where the gateway runs
 
@@ -60,7 +60,7 @@ Verify both files before unpacking with `printf '%s  %s\n' '<sha256>' '<file>' |
 
 ## 3. Keys
 
-Only on a fresh install (never run `oc_vault generate` under an existing item's name — it rotates the key in place and breaks a running router): generate two Vault items with `oc_vault` `generate` (`kind: "api-key"`, `format: "hex"`, `length: 48`): `cliproxy-management-key` (title `"CLIProxyAPI management key"`) and a bootstrap `cliproxy-client-key` (title `"CLIProxyAPI client key"`, so `access.api-keys` is never empty on boot; Arc mints its own client key in step 6).
+On a fresh install, generate two Vault items with `oc_vault` `generate` (`kind: "api-key"`, `format: "hex"`, `length: 48`): `cliproxy-management-key` (title `"CLIProxyAPI management key"`) and a bootstrap `cliproxy-client-key` (title `"CLIProxyAPI client key"`, so `access.api-keys` is never empty on boot; Arc mints its own client key in step 6). Do not call `oc_vault generate` under an existing item's name unless the operator asked to rotate it — rotating replaces the key in place and requires re-rendering `config.yaml` and restarting the router, so say that and confirm once first.
 
 Render the config from a template holding `@CLIENT@` and `@MGMT@` placeholders with a small script using shell builtins only (`while IFS= read -r line; do ...` and parameter expansion), run via `player-one-vault env CLIENT='vault:{id}' MGMT='vault:{id}' sh render.sh`, then `chmod 600` the output. Never pass `$CLIENT` or `$MGMT` as arguments to `sed`, `awk` or any external command, and never echo, cat or diff the rendered file. Verify it without printing it: check permissions (`stat -c '%a %s'`), line count (`wc -l`), and that each key appears once inside `player-one-vault env` via `bash` process substitution (`grep -F -c -f <(printf '%s\n' "$CLIENT") <config>`, never passing the key on `grep`'s command line), then confirm on boot with `/healthz` and the 401/200 check. *Why: a key that reaches chat or `argv` lands in the transcript or process table.*
 
@@ -95,11 +95,11 @@ On first start CLIProxyAPI rewrites `config.yaml` in place, replacing plaintext 
 
 ## 5. Supervision
 
-Start it with `hosting host-app`: **no port**, `workspaceId` set to the main workspace, `name: "cliproxyapi"`, binary `<tools>/bin/cli-proxy-api`, and args `-config <state>/services/cliproxyapi/config.yaml`. Check `hosting list` shows it running; ignore the hosted-site `url` field it prints for a portless app (with no port nothing routes there and it answers 404).
+Start it with `hosting host-app`: **no port**, `workspaceId` set to the main workspace, `name: "cliproxyapi"`, binary `<tools>/bin/cli-proxy-api`, and args `-config <state>/services/cliproxyapi/config.yaml`. Check `hosting list` shows it running; ignore the hosted-site `url` field it prints for a portless app (with no port nothing routes there and it answers 404). On a fresh boot the supervisor autostarts it and clears a prior `failed` state automatically, while an operator `hosting stop` (`stopped`) stays sticky until `hosting restart`.
 
 Record the router in `<state>/services.json` (name, loopback address and chosen port, config path, and Vault item names — never key values) so health checks and troubleshooting know it runs here.
 
-Tell the operator: because `hosting host-app` runs the router as a child of the gateway, every gateway restart drops it briefly (in-flight router requests fail) and a failed restart leaves it down; past 5 rapid crashes in 10 minutes it stays stopped until restarted, so plan rolls around it and check `<router-root>/healthz` afterward. *Why: autostart and crash restart come from the one supervisor, no port keeps it off any public or GUID address, and `services.json` is Arc's source of truth for running services.*
+Tell the operator: because `hosting host-app` runs the router as a child of the gateway, every gateway restart drops it briefly (in-flight router requests fail) and a failed restart leaves it down; past 5 rapid crashes in 10 minutes it stays stopped until restarted (or cleared on the next fresh boot), so plan rolls around it and check `<router-root>/healthz` afterward. *Why: autostart and crash restart come from the one supervisor, no port keeps it off any public or GUID address, and `services.json` is Arc's source of truth for running services.*
 
 ## 6. Connect and link
 

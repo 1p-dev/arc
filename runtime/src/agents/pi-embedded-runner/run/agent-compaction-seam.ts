@@ -23,20 +23,27 @@ export type AgentCompactionOffer =
   | { accepted: true }
   | { accepted: false; reason: "no_live_run" | "unavailable" | "model_switch_pending" };
 
-const handlers = createRunHandlers<(cause: AskedCompactionCause) => AgentCompactionOffer>(
-  "__g1_runAgentCompactionHandlers",
-);
+const handlers = createRunHandlers<
+  (cause: AskedCompactionCause, confirmedPins?: readonly string[]) => AgentCompactionOffer
+>("__g1_runAgentCompactionHandlers");
 
 export const registerRunAgentCompaction = handlers.register;
 
 /** Offers a compaction to the session's running turn, made at its next seam. */
-export function offerRunCompaction(sessionKeys: readonly string[], cause: AskedCompactionCause): AgentCompactionOffer {
-  return handlers.find(sessionKeys)?.(cause) ?? { accepted: false, reason: "no_live_run" };
+export function offerRunCompaction(
+  sessionKeys: readonly string[],
+  cause: AskedCompactionCause,
+  confirmedPins?: readonly string[],
+): AgentCompactionOffer {
+  return handlers.find(sessionKeys)?.(cause, confirmedPins) ?? { accepted: false, reason: "no_live_run" };
 }
 
 /** The agent's own request (`oc_subagents` action `compact`). */
-export function offerRunAgentCompaction(sessionKeys: readonly string[]): AgentCompactionOffer {
-  return offerRunCompaction(sessionKeys, "agent_requested");
+export function offerRunAgentCompaction(
+  sessionKeys: readonly string[],
+  confirmedPins?: readonly string[],
+): AgentCompactionOffer {
+  return offerRunCompaction(sessionKeys, "agent_requested", confirmedPins);
 }
 
 export const resetRunAgentCompactionHandlersForTests = handlers.clear;
@@ -53,6 +60,7 @@ export function requestAgentCompaction(params: {
   scheduler: PlayerOneCompactionScheduler | undefined;
   boundaries: CompactionBoundaries | undefined;
   cause?: AskedCompactionCause;
+  confirmedPins?: readonly string[];
 }): AgentCompactionOffer {
   if (params.switchPending) {
     return { accepted: false, reason: "model_switch_pending" };
@@ -60,7 +68,11 @@ export function requestAgentCompaction(params: {
   if (!params.scheduler || !params.boundaries) {
     return { accepted: false, reason: "unavailable" };
   }
-  return params.scheduler.requestImmediateCompaction(params.cause ?? "agent_requested", params.boundaries)
+  return params.scheduler.requestImmediateCompaction(
+    params.cause ?? "agent_requested",
+    params.boundaries,
+    params.confirmedPins,
+  )
     ? { accepted: true }
     : { accepted: false, reason: "unavailable" };
 }

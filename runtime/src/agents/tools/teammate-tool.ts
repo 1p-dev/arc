@@ -95,7 +95,12 @@ const TeammateToolSchema = Type.Object({
   ),
   preCompactionPins: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
-      description: "start only: ids of pinnedFiles, pinnedText or skills the session confirms before compacting.",
+      description: "start only: pins confirmed before compacting.",
+    }),
+  ),
+  postCompactionPins: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description: "start only: pins confirmed after compacting.",
     }),
   ),
   headline: Type.Optional(
@@ -425,6 +430,15 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           ? {
               harnessDelivery: details.harnessDelivery,
               harnessDeliveryNote: details.harnessDeliveryNote,
+              ...(details.queuedReason !== undefined ? { queuedReason: details.queuedReason } : {}),
+            }
+          : {}),
+        // An embedded target whose running turn cannot take this message mid-turn (T-7e2c9a14b5f3): queued and why.
+        ...(details.queuedBehindTurn === true
+          ? {
+              queuedBehindTurn: true,
+              queuedReason: details.queuedReason,
+              queuedNote: details.queuedNote,
             }
           : {}),
         // From its lead, a new turn on a coder carrying a large context: use a fresh one for new work (R3).

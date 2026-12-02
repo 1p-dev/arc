@@ -92,6 +92,8 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
     "Drops a one-click notification in the operator's in-app bell that opens a fresh chat with a chosen agent and a starting prompt. For handing the operator a task to start, not for urgent alerts.",
   operator_channel_config:
     "Reads and sets how the operator wants to be reached: their Telegram, Slack and email targets and which channels get urgent, normal or low alerts. Configuration only; sending a message is operator_notify.",
+  notification_modes:
+    "Reads and switches notification modes on a contact card (default: the operator): get rows and modes, switch to a named mode or timed one-off override, end a timed mode, or save and delete custom modes.",
   operator_notes:
     "Reads and keeps the notes about the operator that every agent is given, and sets their name, time zone and language. Use it when they share a preference or personal detail, and to check the notes before acting for them.",
   team_chat_display:

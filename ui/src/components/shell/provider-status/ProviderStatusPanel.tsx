@@ -15,6 +15,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ConnectedProviderDetailModal } from "@/components/provider-detail/ConnectedProviderDetailModal";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { PassthroughIndicatorView, PassthroughTabLabel } from "@/components/PassthroughIndicator";
 import { providerStatusTabClassName } from "@/lib/provider-status-tabs";
@@ -380,20 +381,51 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
 
 /** The account window a tile's detail opens, kept outside the panel's surface so it outlives the panel closing. */
 export function ProviderStatusDetails({ status }: { status: ProviderStatus }) {
-  const { detailsChip, detailsChipKey, setDetailsChipKey, usesFor } = status;
+  const {
+    detailsChip,
+    detailsChipKey,
+    setDetailsChipKey,
+    usesFor,
+    cooldowns,
+    healthIssues,
+    nowTick,
+    refreshLocalProviderStatus,
+  } = status;
   if (!detailsChip || !accountHasDetails(detailsChip.account)) return null;
+  const profileId = detailsChip.account.profileId;
+  const title = providerPanelLabel(detailsChip.provider?.displayName ?? detailsChip.family);
+  const planTier = detailsChip.routerAccount?.planName ?? planTierLabel(detailsChip.account);
+  if (!profileId) {
+    return (
+      <ProviderDetailModal
+        open={Boolean(detailsChipKey)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setDetailsChipKey(null);
+        }}
+        providerId={detailsChip.account.provider}
+        account={detailsChip.account}
+        title={title}
+        planTier={planTier}
+        uses={usesFor(detailsChip.profileId)}
+      />
+    );
+  }
   return (
-    <ProviderDetailModal
+    <ConnectedProviderDetailModal
       open={Boolean(detailsChipKey)}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) setDetailsChipKey(null);
       }}
       providerId={detailsChip.account.provider}
-      profileId={detailsChip.account.profileId}
+      profileId={profileId}
       account={detailsChip.account}
-      title={providerPanelLabel(detailsChip.provider?.displayName ?? detailsChip.family)}
-      planTier={detailsChip.routerAccount?.planName ?? planTierLabel(detailsChip.account)}
-      uses={usesFor(detailsChip.profileId)}
+      title={title}
+      planTier={planTier}
+      fallbackUses={usesFor(detailsChip.profileId)}
+      cooldown={chipCooldown(cooldowns, detailsChip)}
+      healthIssue={healthIssues[profileId] ?? null}
+      nowMs={nowTick}
+      onChanged={refreshLocalProviderStatus}
     />
   );
 }

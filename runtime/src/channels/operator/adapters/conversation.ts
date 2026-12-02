@@ -2,6 +2,7 @@ import {
   findOperatorRequestForNativeReply,
   findSolePendingForChannelTarget,
   isConfiguredOperatorChannelTarget,
+  type OperatorRequest,
 } from "../registry.js";
 import type { AdapterInboundMatch, OperatorChannelInboundEvent, OperatorChannelReturnAdapter } from "./contract.js";
 
@@ -10,6 +11,21 @@ export type ConversationReplyAdapterConfig = {
   enabled?: () => boolean;
   log?: { info: (message: string) => void };
 };
+
+/**
+ * True when an inbox item is addressed to a non-operator contact (N-13 / N-14).
+ * Non-operator contacts are authorized for native replies by the exact
+ * `(channel, accountId, conversationId, messageId)` delivery row recorded in
+ * `operator_request_deliveries` (plus `inbound_claim`'s `senderUnverified` gate),
+ * whereas operator-addressed items additionally require the sender to still be
+ * a configured operator target.
+ */
+function isNonOperatorInboxRequest(request: OperatorRequest): boolean {
+  if (request.tags?.includes("recipient:other")) {
+    return true;
+  }
+  return Boolean(request.tags?.some((tag) => tag.startsWith("recipient:contact:")));
+}
 
 /** Correlate a reply while leaving the conversation owned by its channel agent. */
 export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConfig): OperatorChannelReturnAdapter {
@@ -20,16 +36,14 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
     async onInbound(event: OperatorChannelInboundEvent): Promise<AdapterInboundMatch> {
       const conversationId = event.conversationId?.trim();
       const content = event.content ?? "";
-      if (
-        !conversationId ||
-        !isConfiguredOperatorChannelTarget({
-          channel,
-          accountId: event.accountId,
-          conversationId,
-        })
-      ) {
+      if (!conversationId) {
         return { matched: false };
       }
+      const isOperatorTarget = isConfiguredOperatorChannelTarget({
+        channel,
+        accountId: event.accountId,
+        conversationId,
+      });
 
       const replyCandidates: string[] = [];
       const seenReplyIds = new Set<string>();
@@ -53,7 +67,13 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
             conversationId,
             replyToMessageId,
           });
-          if (target && (target.answers || content.trim())) {
+          if (!target) {
+            continue;
+          }
+          if (!isOperatorTarget && !isNonOperatorInboxRequest(target.request)) {
+            continue;
+          }
+          if (target.answers || content.trim()) {
             const kind = target.answers ? "answer" : "reply";
             cfg.log?.info(`native-reply ${kind} request=${target.request.id} conversation=${conversationId}`);
             return {

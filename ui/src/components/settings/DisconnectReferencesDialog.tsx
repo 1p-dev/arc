@@ -1,3 +1,4 @@
+import { Link, useInRouterContext } from "react-router-dom";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -8,10 +9,38 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useChatDeliveryTitle } from "@/components/cron/useChatDeliveryTitle";
+import { NEW_CHAT_TITLE } from "@/components/session-helpers";
 import { referencesCountLines, type ReferencesLeft } from "@/gateway/disconnectReferences";
+import { chatPathForSessionKey } from "@/lib/chat-routes";
 
 /** The most places named one by one; the counts above them always cover every one. */
 const NAMED = 8;
+
+const CHAT_LINK_CLASS =
+  "text-foreground underline decoration-muted-foreground/60 underline-offset-2 hover:decoration-foreground";
+
+/** One chat reference, shown by its human title and linked to the chat — never its raw session key or field names. */
+function ChatReferenceItem({
+  sessionKey,
+  onNavigate,
+}: {
+  sessionKey: string;
+  onNavigate: () => void;
+}) {
+  const title = useChatDeliveryTitle(sessionKey);
+  const href = chatPathForSessionKey(sessionKey);
+  const inRouter = useInRouterContext();
+  return inRouter ? (
+    <Link to={href} onClick={onNavigate} className={CHAT_LINK_CLASS}>
+      {title}
+    </Link>
+  ) : (
+    <a href={href} onClick={onNavigate} className={CHAT_LINK_CLASS}>
+      {title}
+    </a>
+  );
+}
 
 /**
  * Disconnecting while things still name the connection (T-763d03a052cd): says what is left, in counts, and asks
@@ -32,7 +61,7 @@ export function DisconnectReferencesDialog({
 }) {
   const lines = left ? referencesCountLines(left) : [];
   const named = left ? left.references.slice(0, NAMED) : [];
-  const unnamed = left ? left.references.length - named.length + left.more : 0;
+  const unnamed = left ? Math.max(0, left.total - named.length) : 0;
   return (
     <AlertDialog open={left !== null} onOpenChange={(open) => (open ? undefined : onCancel())}>
       <AlertDialogContent data-disconnect-references>
@@ -49,9 +78,20 @@ export function DisconnectReferencesDialog({
               </ul>
               {named.length > 0 && (
                 <ul className="space-y-0.5 text-xs text-muted-foreground" data-disconnect-places>
-                  {named.map((ref) => (
-                    <li key={`${ref.group}:${ref.where}`} className="truncate">
-                      {ref.where}
+                  {named.map((ref, idx) => (
+                    <li
+                      key={ref.group === "chats" && ref.sessionKey ? `chats:${ref.sessionKey}` : `${ref.group}:${ref.where}:${idx}`}
+                      className="truncate leading-5"
+                    >
+                      {ref.group === "chats" ? (
+                        ref.sessionKey ? (
+                          <ChatReferenceItem sessionKey={ref.sessionKey} onNavigate={onCancel} />
+                        ) : (
+                          NEW_CHAT_TITLE
+                        )
+                      ) : (
+                        ref.where
+                      )}
                     </li>
                   ))}
                   {unnamed > 0 && <li>and {unnamed} more</li>}

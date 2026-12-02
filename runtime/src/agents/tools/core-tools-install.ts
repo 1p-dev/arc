@@ -104,6 +104,7 @@ import { createOperatorNotesTool } from "../../agents/tools/operator-notes.js";
 import { createOperatorAnswerTool } from "../../agents/tools/operator/answer.js";
 import { createOperatorAskTool } from "../../agents/tools/operator/ask.js";
 import { createOperatorChannelConfigTool } from "../../agents/tools/operator/channel-config.js";
+import { createNotificationModesTool } from "../../agents/tools/operator/notification-modes.js";
 import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js";
 import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
@@ -332,7 +333,9 @@ export function installCoreAgentTools(): void {
   // A one-use URL a run on another machine posts its result to, which reaches this run's session as a notice
   // (`run-notice/`): loadable by every active agent by name or search, never force-loaded, and refused
   // in-tool to a sandboxed session, as `lock` is.
-  api.registerTool((ctx) => createRunNoticeTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }));
+  api.registerTool((ctx) =>
+    createRunNoticeTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, runId: ctx.runId }),
+  );
   // The machines work can run on (private-repo/1p/plans/machines/PLAN.md): loadable by every
   // active agent through the `machines` toolset, never force-loaded. Open to every turn but a
   // sandboxed session, the passthrough agent, an agent-to-agent chat and a remote peer's turn,
@@ -464,6 +467,9 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) =>
+    createNotificationModesTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, runId: ctx.runId }),
+  );
 
   api.registerTool((ctx: any) => createTaskSubmitPlanTool(ctx.agentId));
   api.registerTool((ctx: any) => createTaskApprovePlanTool(ctx.agentId));
