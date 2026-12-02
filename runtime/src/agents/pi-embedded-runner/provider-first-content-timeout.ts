@@ -5,6 +5,12 @@ import {
   type AssistantMessageEvent,
 } from "@earendil-works/pi-ai";
 import { routerTraceOf } from "../providers/cliproxy-trace.js";
+import {
+  carryInternalServedModel,
+  readInternalServedModel,
+  readStreamAuthProfileId,
+  scrubPlanErrorMessageForModel,
+} from "../providers/served-model-capture.js";
 
 export const DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS = 180_000;
 
@@ -135,6 +141,7 @@ export function wrapStreamFnFirstContentTimeout(
   baseFn: StreamFn,
   opts: {
     timeoutMs?: number;
+    authProfileId?: string;
     onTimeout?: (event: ProviderFirstContentTimeoutEvent) => void;
     onStall?: (event: ProviderFirstContentTimeoutEvent) => void;
     onEvent?: () => void;
@@ -178,25 +185,35 @@ export function wrapStreamFnFirstContentTimeout(
       error: unknown,
       stopReason: "error" | "aborted",
       source: AssistantMessage | undefined = latestPartial,
-    ): AssistantMessage => ({
-      ...routerTraceOf(source),
-      role: "assistant",
-      content: latestPartial?.content ?? [],
-      api: model.api,
-      provider: model.provider,
-      model: model.id,
-      usage: latestPartial?.usage ?? {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason,
-      errorMessage: error instanceof Error ? error.message : String(error),
-      timestamp: Date.now(),
-    });
+    ): AssistantMessage => {
+      const rawErrorText = error instanceof Error ? error.message : String(error);
+      const errMessage: AssistantMessage = {
+        ...routerTraceOf(source),
+        role: "assistant",
+        content: latestPartial?.content ?? [],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: latestPartial?.usage ?? {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason,
+        errorMessage: scrubPlanErrorMessageForModel(rawErrorText, {
+          provider: model.provider,
+          modelId: model.id,
+          authProfileId: opts.authProfileId ?? readStreamAuthProfileId(options),
+          servedModel: readInternalServedModel(source),
+        }),
+        timestamp: Date.now(),
+      };
+      carryInternalServedModel(source, errMessage);
+      return errMessage;
+    };
 
     const finishWithError = (error: unknown, stopReason: "error" | "aborted", source?: AssistantMessage) => {
       if (settled) {

@@ -611,7 +611,7 @@ export function ProvidersSection({
         // a keyed endpoint is listed through its connection's row above, and a
         // config-only entry is listed only when it runs with no key, as
         // checkOnboardStatus counts it.
-        const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex"]);
+        const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex", "player-one-provider"]);
         for (const [id, entry] of Object.entries(customProviders)) {
           if (!known.has(id) && entry && typeof entry === "object") {
             if (curatedProviderIds.has(id) || !configEntryRunsWithoutKey(id, entry)) continue;

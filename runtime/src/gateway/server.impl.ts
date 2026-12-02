@@ -2468,7 +2468,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const messagingNotificationsUnsub = registerMessagingNotificationChannels({
     getConfig: loadConfig,
     getRuntimeSnapshot: () => channelManager.getRuntimeSnapshot(),
-    send: async ({ channel, to, text, accountId, interactive, idempotencyKey }) => {
+    send: async ({ channel, to, text, subject, accountId, interactive, idempotencyKey }) => {
       if (process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" || process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
         return { ok: true, ...(accountId ? { accountId } : {}), conversationId: to };
       }
@@ -2477,6 +2477,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           channel,
           to,
           content: text,
+          ...(subject ? { subject } : {}),
           ...(interactive ? { interactive } : {}),
           ...(accountId ? { accountId } : {}),
           ...(idempotencyKey ? { idempotencyKey } : {}),

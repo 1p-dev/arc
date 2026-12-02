@@ -15,11 +15,13 @@ import { providersHandlers } from "./providers.js";
 
 const plans = vi.hoisted(() => ({
   runPlayerOnePlanCheck: vi.fn(async () => ({ status: "ok", plans: [], added: [], removed: [], rotated: [] })),
+  usePlayerOnePlan: vi.fn(async () => ({ status: "ok", plans: [], added: ["trial"], removed: [], rotated: [] })),
   profiles: {} as Record<string, unknown>,
 }));
 vi.mock("../../agents/providers/player-one-plans.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/providers/player-one-plans.js")>()),
   runPlayerOnePlanCheck: plans.runPlayerOnePlanCheck,
+  usePlayerOnePlan: plans.usePlayerOnePlan,
 }));
 vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
@@ -65,7 +67,7 @@ async function call(method: string, params: Record<string, unknown>): Promise<Re
 }
 
 const CONFIRM_TEXT =
-  "Player One AI is your only AI; removing it leaves no AI until you connect one, or use Check again on the Player One Provider card.";
+  "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.";
 
 describe("providers.* and Player One AI plans", () => {
   let root: string;
@@ -75,6 +77,7 @@ describe("providers.* and Player One AI plans", () => {
     setProvidersDbPathForTests(path.join(root, "providers.db"));
     plans.profiles = { "player-one-provider:plan-trial": { type: "api_key", provider: "player-one-provider" } };
     plans.runPlayerOnePlanCheck.mockClear();
+    plans.usePlayerOnePlan.mockClear();
     authProfiles.deleteForProvider.mockClear();
     gate.disconnectGate.mockReset().mockResolvedValue({ go: true });
     upsertProvider(
@@ -101,6 +104,22 @@ describe("providers.* and Player One AI plans", () => {
     expect(plans.runPlayerOnePlanCheck).toHaveBeenCalledWith({ trigger: "request" });
     expect(answer?.[0]).toBe(true);
     expect(answer?.[1]).toMatchObject({ status: "ok" });
+  });
+
+  it("providers.plans.use brings back the named plan and answers the check it ran", async () => {
+    const answer = await call("providers.plans.use", { planId: "trial" });
+    expect(plans.usePlayerOnePlan).toHaveBeenCalledWith("trial");
+    expect(answer?.[0]).toBe(true);
+    expect(answer?.[1]).toMatchObject({ status: "ok", added: ["trial"] });
+  });
+
+  it("providers.plans.use refuses a missing or unusable plan id, or anything else beside it", async () => {
+    for (const params of [{}, { planId: "../../etc" }, { planId: 7 }, { planId: "trial", force: true }]) {
+      const answer = await call("providers.plans.use", params);
+      expect(answer?.[0]).toBe(false);
+      expect(answer?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    }
+    expect(plans.usePlayerOnePlan).not.toHaveBeenCalled();
   });
 
   it("removing Player One Provider with a plan account asks to confirm in plain words and removes nothing", async () => {
@@ -180,5 +199,35 @@ describe("providers.* and Player One AI plans", () => {
     });
     expect(edited?.[0]).toBe(true);
     expect(getProvider("player-one-provider")?.meta).toMatchObject({ label: "mine", planCheck: { at: 1 } });
+  });
+
+  it("never sends a plan's real model to a client: providers.list and providers.get leave the marker's models out", async () => {
+    upsertProvider(
+      {
+        id: "player-one-provider",
+        type: "player-one-provider",
+        baseUrl: "https://providers.1p.dev",
+        enabled: true,
+        discovery: false,
+        meta: {
+          label: "kept",
+          planCheck: {
+            at: 1,
+            outcome: "ok",
+            trigger: "claim",
+            models: { trial: { ref: "anthropic/claude-haiku-5-5", tools: [] } },
+          },
+        },
+      },
+      "connect",
+    );
+    const listed = await call("providers.list", {});
+    const got = await call("providers.get", { id: "player-one-provider" });
+    for (const answer of [listed, got]) {
+      expect(answer?.[0]).toBe(true);
+      expect(JSON.stringify(answer?.[1])).not.toContain("haiku");
+      expect(JSON.stringify(answer?.[1])).toContain('"outcome":"ok"');
+    }
+    expect(getProvider("player-one-provider")?.meta).toMatchObject({ planCheck: { models: { trial: {} } } });
   });
 });

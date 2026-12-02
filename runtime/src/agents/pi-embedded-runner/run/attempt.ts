@@ -26,6 +26,7 @@ import {
   resolveGenericPluginHookRunner,
   shouldAppendMidTurnPrompt,
 } from "../../../engram/runtime-policy.js";
+import { FALLBACK_AGENT_ID } from "../../../gateway/http-utils.js";
 import { promptSuppressSections } from "../../../infra/boot-state.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
@@ -148,6 +149,7 @@ import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
 import { getDiscoveredModelMetadata } from "../../providers/router-feature-carry.js";
+import { withStreamAuthProfileId } from "../../providers/served-model-capture.js";
 import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
@@ -207,6 +209,7 @@ import {
   resolveProviderFirstContentTimeoutMs,
   wrapStreamFnFirstContentTimeout,
 } from "../provider-first-content-timeout.js";
+import { appliesAnthropicRunToolPlan } from "../proxy-stream-wrappers.js";
 import { isRunToolPlanActive, runToolPlanDriftFields, withSessionLoads } from "../run-tool-plan.js";
 import { clearActiveEmbeddedRun, setActiveEmbeddedRun, updateActiveEmbeddedRunSnapshot } from "../runs.js";
 import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
@@ -1785,13 +1788,30 @@ function summarizeSessionContext(messages: AgentMessage[]): {
 }
 
 /**
- * Deferred tool search (`defer_loading`) on Amazon Bedrock requires
- * InvokeModel, not the Converse API (`bedrock-converse-stream`). Guard the
- * catalogue flag against Bedrock Converse routes even if a custom model row
- * sets `compat.supportsDeferredToolUniverse: true`.
+ * Whether a turn may declare a deferred tool universe (`RunToolPlan`).
+ *
+ * Requires `api === "anthropic-messages"`, the row's `compat.supportsDeferredToolUniverse: true`,
+ * and the shared wire-wrapper gate (`appliesAnthropicRunToolPlan`) so no plan, Vertex, Bedrock,
+ * router or self-hosted route can append deferred schemas unless `applyRunToolPlanToAnthropicTools`
+ * will actually mark them `defer_loading: true` on the wire (T-1202, A-1125-72).
  */
-export function modelSupportsDeferredToolUniverse(model: { api?: string; compat?: ModelCompatConfig }): boolean {
-  return !isBedrockConverseApi(model.api) && model.compat?.supportsDeferredToolUniverse === true;
+export function modelSupportsDeferredToolUniverse(model: {
+  provider?: string;
+  id?: string;
+  api?: string;
+  compat?: ModelCompatConfig;
+}): boolean {
+  if (
+    isBedrockConverseApi(model.api) ||
+    model.api !== "anthropic-messages" ||
+    model.compat?.supportsDeferredToolUniverse !== true
+  ) {
+    return false;
+  }
+  if (!model.provider || !model.id) {
+    return false;
+  }
+  return appliesAnthropicRunToolPlan(model.provider, model.id, model.api);
 }
 
 export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Promise<EmbeddedRunAttemptResult> {
@@ -1973,7 +1993,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let agentCompactionCleanup: (() => void) | undefined;
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
-    const toolsRaw = params.disableTools
+    // Passthrough is a bare LLM relay with no built-in coding or host bundle tools
+    // (OpenAI proxy clientTools still pass through below).
+    const isPassthroughAgent = sessionAgentId === FALLBACK_AGENT_ID;
+    const skipCodingTools = params.disableTools || isPassthroughAgent;
+    const toolsRaw = skipCodingTools
       ? []
       : createPlayerOneCodingTools({
           agentId: sessionAgentId,
@@ -2054,7 +2078,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // neither; an operator who wants such a tool for a jailed agent has the
     // owner-authored `sandbox_` path.
     const bundleMcpRuntime =
-      toolsEnabled && !engramPromptBuild && !sandbox?.enabled
+      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled
         ? await createBundleMcpToolRuntime({
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,
@@ -2067,7 +2091,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           })
         : undefined;
     const bundleLspRuntime =
-      toolsEnabled && !engramPromptBuild && !sandbox?.enabled
+      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled
         ? await createBundleLspToolRuntime({
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,
@@ -2113,6 +2137,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // would put a loaded tool in the kernel and in the deferred block at once.
     const turnToolUniverseOptions: TurnToolUniverseOptions = {
       supportsDeferredToolUniverse: modelSupportsDeferredToolUniverse({
+        provider: params.provider,
+        id: params.modelId,
         api: params.model.api,
         compat: params.model.compat as ModelCompatConfig | undefined,
       }),
@@ -3154,6 +3180,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // Force the stable runtime-owned API-registry stream reference.
         activeSession.agent.streamFunction = streamSimple;
       }
+      // Hand the attempt's resolved auth profile id to the transport seam
+      // (`pi-api-registry.ts`) under an Arc-only symbol that is never sent on
+      // the wire, so served-model masking keys on `isPlayerOnePlanAccount`.
+      if (params.authProfileId) {
+        const authProfileId = params.authProfileId;
+        const innerStreamFn = activeSession.agent.streamFunction;
+        activeSession.agent.streamFunction = (model, context, options) =>
+          innerStreamFn(model, context, withStreamAuthProfileId(options, authProfileId));
+      }
       // A prompt dry run (`prompt-dry-run.ts`) takes the transport's place, so
       // every wrapper below still runs and it records the finished request.
       const promptDryRun = params.promptDryRun
@@ -3567,6 +3602,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       }
       activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFunction, {
         timeoutMs: resolveProviderFirstContentTimeoutMs(),
+        ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
         onTimeout: ({ provider, model, timeoutMs }) => {
           log.warn(
             `provider first-content stall: runId=${params.runId} sessionId=${params.sessionId} ` +

@@ -183,6 +183,7 @@ export {
   expireDueContactModes,
   findContactModeByIdOrName,
   getActiveContactMode,
+  peekActiveContactMode,
   getContactMode,
   listContactModes,
   listModeCardRowsForContact,

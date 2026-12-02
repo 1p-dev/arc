@@ -45,6 +45,7 @@ import {
   keepPlayerOnePlanMarker,
   readPlayerOnePlanMarker,
   runPlayerOnePlanCheck,
+  usePlayerOnePlan,
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
@@ -64,11 +65,13 @@ import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   hasProtectedPlanCheckMetaKey,
   isReservedPlayerOnePlanProfileId,
+  isValidPlayerOnePlanId,
   mergePreservingPlanCheckMeta,
   PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE,
   PLAYER_ONE_PLAN_PROVIDER_ID,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+  withoutPlanModelsMeta,
 } from "../../canon/player-one-plans.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
@@ -96,6 +99,11 @@ import {
   withValidatedProviderVaultCredential,
 } from "../../vault/provider-credentials.js";
 import type { VaultRef } from "../../vault/types.js";
+import {
+  afterChatUseMayHaveStarted,
+  isRoutableOwnChatAccountNow,
+  ownChatAccountsOfProvider,
+} from "../player-one-plans-own-account.js";
 import {
   ErrorCodes,
   errorShape,
@@ -669,6 +677,12 @@ export function resolveUpsertEnabled(params: {
  * (`isUserAddressProvider`, CLIProxyAPI today) and the row holds none, so no request can reach the router. Accounts
  * reads it to say "Needs address" rather than look connected.
  */
+/** A provider row as a client sees it: the Player One AI plan check marker without the plans' real models. */
+export function withoutPlanModels<T extends ProviderRecord>(record: T): T {
+  const meta = withoutPlanModelsMeta(record.meta);
+  return meta === record.meta ? record : { ...record, meta };
+}
+
 export function withNeedsAddress(record: ProviderRecord): ProviderRecord & { needsAddress?: true } {
   return isUserAddressProvider(record.id) && !record.baseUrl?.trim() ? { ...record, needsAddress: true } : record;
 }
@@ -703,7 +717,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     respond(
       true,
-      { providers: readProviders().map((row) => withRouterManagementLinks(withNeedsAddress(row))) },
+      { providers: readProviders().map((row) => withRouterManagementLinks(withNeedsAddress(withoutPlanModels(row)))) },
       undefined,
     );
   },
@@ -721,7 +735,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     const { id } = params as { id: string };
-    respond(true, { provider: getProvider(id) ?? null }, undefined);
+    const record = getProvider(id);
+    respond(true, { provider: record ? withoutPlanModels(record) : null }, undefined);
   },
 
   "providers.set": async ({ params, respond, client }) => {
@@ -787,6 +802,9 @@ export const providersHandlers: GatewayRequestHandlers = {
         }
       }
       const discovery = parsed.value.discovery ?? false;
+      // Re-enabling a disabled provider via providers.set can make its accounts the operator's AI for chat again.
+      const reenabledAccounts =
+        existing?.enabled === false && nextEnabled === true ? ownChatAccountsOfProvider(parsed.value.id) : [];
       upsertProvider(
         {
           id: parsed.value.id,
@@ -844,6 +862,9 @@ export const providersHandlers: GatewayRequestHandlers = {
       // own). For a discovery provider the refresh above lands the live list a
       // beat later and emits again, so the new models appear without a reload.
       emitCatalogChanged("providers.set");
+      for (const account of reenabledAccounts) {
+        afterChatUseMayHaveStarted(account);
+      }
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -974,6 +995,26 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
   },
 
+  // The card's "Use this plan" (A-1201-11): bring back a plan the operator removed, then one check as above, whose
+  // answer it returns. Admin like providers.plans.check: it writes the plan's account.
+  "providers.plans.use": async ({ params, respond }) => {
+    const planId = (params as { planId?: unknown } | undefined)?.planId;
+    const keys = params && typeof params === "object" ? Object.keys(params) : [];
+    if (!isValidPlayerOnePlanId(planId) || keys.some((key) => key !== "planId")) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "invalid providers.plans.use params: planId must be a plan id"),
+      );
+      return;
+    }
+    try {
+      respond(true, await usePlayerOnePlan(planId), undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, err instanceof Error ? err.message : String(err)));
+    }
+  },
+
   "providers.setEnabled": async ({ params, respond, client }) => {
     if (!validateProvidersSetEnabledParams(params)) {
       respond(
@@ -993,12 +1034,17 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      // Switching a provider back on can make its accounts the operator's AI for chat again: read them first.
+      const before = enabled ? ownChatAccountsOfProvider(id) : [];
       setProviderEnabled(id, enabled, "operator");
       pruneDiscoveredRowsToLiveRouters();
       if (!enabled || (existing && existing.enabled !== enabled)) {
         forgetRouterPanelSessions(id);
       }
       emitCatalogChanged("providers.setEnabled");
+      for (const account of before) {
+        afterChatUseMayHaveStarted(account);
+      }
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -1156,12 +1202,15 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const { profileId } = params as { profileId: string };
     try {
+      const wasRoutableForChat = isRoutableOwnChatAccountNow(profileId);
       const cleared = await clearOperatorDisable({
         profileId,
         agentDir: resolvePlayerOneCodingAgentDir(),
       });
       invalidateProviderUsageSummaryCache({ profileId });
       emitCatalogChanged("providers.clearAccountDisabled");
+      // An own account switched back on while its chat place is routable removes Player One AI.
+      afterChatUseMayHaveStarted({ profileId, wasRoutableForChat });
       respond(true, { ok: true, profileId, cleared }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -1450,6 +1499,8 @@ export const providersHandlers: GatewayRequestHandlers = {
             provenFacts = proven?.metadata ?? {};
           })
         : await linkProviderVaultCredential(vaultInput);
+      // Read before the write: an account already routable for chat (a reconnect) does not remove Player One AI.
+      const wasRoutableForChat = isRoutableOwnChatAccountNow(`${providerId}:${label}`);
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
       //    this account after a successful connect.
@@ -1550,6 +1601,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool, a second tab). Curated built-ins show immediately;
       // discovery providers reappear when the refresh above lands their live list.
       emitCatalogChanged("providers.connect");
+      // An own AI routable for chat removes Player One AI, in the background (never fails this connect).
+      afterChatUseMayHaveStarted({ profileId: `${providerId}:${label}`, wasRoutableForChat });
       respond(true, { ok: true, profileId: `${providerId}:${label}`, provider: providerId }, undefined);
     } catch (err) {
       respond(false, undefined, providerConnectErrorShape(err));
@@ -1597,7 +1650,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         const known = getKnownProvider(id);
         available.push({
           id,
-          label: plugin.label || id,
+          label: (!plugin.fromExtension && known?.card?.title) || plugin.label || id,
           ...(plugin.description ? { description: plugin.description } : {}),
           authKinds,
           // The agent can link a captured ref; oauth + device_code need the browser.

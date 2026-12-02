@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { sessionIndexSetLineage } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
+import { PlayerOneSchema } from "../config/zod-schema.js";
 import { setProcessPlayerOneAuthServiceForTest } from "./player-one-auth-process.js";
 import type { PlayerOneAuthService } from "./player-one-auth-service.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
@@ -150,5 +151,21 @@ describe("what kind of chat a reply finished in", () => {
     expect(readReplyChatFacts(rootChat).workerSession).toBeUndefined();
     expect(readReplyChatFacts(childChat).workerSession).toBe(true);
     expect(readReplyChatFacts(leadOnlyChat).workerSession).toBe(true);
+  });
+});
+
+describe("gateway.notifications.replyAlerts.enabled config schema (T-2b616525581c)", () => {
+  it("accepts boolean enabled and rejects unknown sibling keys", () => {
+    const off = PlayerOneSchema.safeParse({ gateway: { notifications: { replyAlerts: { enabled: false } } } });
+    expect(off.success).toBe(true);
+
+    const on = PlayerOneSchema.safeParse({ gateway: { notifications: { replyAlerts: { enabled: true } } } });
+    expect(on.success).toBe(true);
+
+    const bad = PlayerOneSchema.safeParse({ gateway: { notifications: { replyAlerts: { enabled: "nope" } } } });
+    expect(bad.success).toBe(false);
+
+    const extra = PlayerOneSchema.safeParse({ gateway: { notifications: { replyAlerts: { unknown: true } } } });
+    expect(extra.success).toBe(false);
   });
 });

@@ -40,6 +40,7 @@ manifest time, and artifact-emission time.
 4. **Auditability.** "Who did the flow notify on Tuesday?" is a SQL
    query against `flow_events` joined on `contactId`. Ad-hoc addresses
    mean grep over a JSON blob in `payload`.
+   A question or notice the flow sends to a person is also an item in the one inbox, tagged as the flow's and with its recipient, so the owner can see what waits on whom. Only the question or notice: the flow's conversation with them stays in the flow.
 5. **One source of truth.** When the operator updates a phone number in
    the contacts UI, every running and future flow picks it up
    immediately. Ad-hoc addresses are frozen at compile time.

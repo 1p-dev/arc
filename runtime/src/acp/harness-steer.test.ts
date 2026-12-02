@@ -397,19 +397,19 @@ describe("harnessDeliveryOutlook", () => {
     expect(await outlook()).toBe("joins-turn");
   });
 
-  it("a running turn without steering means a turn of its own", async () => {
+  it("a running turn without steering means queued for busy", async () => {
     hoisted.runningTurnOffersSteering.mockReturnValue(false);
-    expect(await outlook()).toBe("own-turn");
+    expect(await outlook()).toEqual({ queued: "busy" });
   });
 
-  it("a running turn of another origin means a turn of its own", async () => {
+  it("a running turn of another origin means queued for origin_mismatch", async () => {
     hoisted.readTurnOrigin.mockReturnValue({ origin: "contact", passedOn: false });
-    expect(await outlook()).toBe("own-turn");
+    expect(await outlook()).toEqual({ queued: "origin_mismatch" });
   });
 
-  it("a draining gateway means a turn of its own: the send waits for the next process", async () => {
+  it("a draining gateway means queued for busy: the send waits for the next process", async () => {
     hoisted.isGatewayDraining.mockReturnValueOnce(true);
-    expect(await outlook()).toBe("own-turn");
+    expect(await outlook()).toEqual({ queued: "busy" });
   });
 
   it("a harness between turns, with one about to start, says the message joins the next turn", async () => {
@@ -417,7 +417,7 @@ describe("harnessDeliveryOutlook", () => {
     hoisted.hasLiveTurn.mockReturnValue(true);
     expect(await outlook()).toBe("next-turn");
     hoisted.isGatewayDraining.mockReturnValueOnce(true);
-    expect(await outlook()).toBe("own-turn");
+    expect(await outlook()).toEqual({ queued: "busy" });
   });
 
   it("an idle harness or no harness says nothing", async () => {

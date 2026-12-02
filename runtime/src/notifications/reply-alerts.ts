@@ -161,6 +161,8 @@ export type ReplyAlertServiceDeps = {
   readonly chatViewers: (sessionKey: string) => ChatViewer[];
   readonly route?: typeof routeNotification;
   readonly now?: () => number;
+  /** Optional emergency kill-switch (`gateway.notifications.replyAlerts.enabled`). Defaults to true. */
+  readonly enabled?: () => boolean;
   readonly log: ReplyAlertLogger;
 };
 
@@ -198,6 +200,7 @@ export function createReplyAlertService(deps: ReplyAlertServiceDeps): ReplyAlert
       const nowMs = now();
       // Cheapest refusals happen synchronously before queuing anything.
       if (
+        deps.enabled?.() === false ||
         !reply.sessionKey ||
         isWorkerReplySessionKey(reply.sessionKey) ||
         !reply.text.trim() ||
