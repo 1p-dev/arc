@@ -7,11 +7,11 @@ import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.j
 import { PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE } from "../compaction-scheduler.js";
 import { repairSessionFileIfNeeded } from "../session-file-repair.js";
 import { captureTurnInputBoundary, stripSilentAbortedTurn } from "./run/aborted-turn.js";
+import { stripSessionsYieldArtifacts } from "./run/attempt.js";
 import {
   capturePlayerOneCompactionSafeSeamSnapshot,
   removePlayerOneCompactionSafeSeamSyntheticTail,
 } from "./run/attempt.thread-helpers.js";
-import { stripSessionsYieldArtifacts } from "./run/attempt.js";
 import { prepareSessionManagerForRun } from "./session-manager-init.js";
 
 const tempDirs: string[] = [];
@@ -142,7 +142,14 @@ describe("pre-compaction bytes stay identical across all four turn-time rewrite 
       api: "anthropic-messages",
       provider: "anthropic",
       model: "claude-sonnet-5-5",
-      usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      usage: {
+        input: 10,
+        output: 5,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 15,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
       stopReason: "stop",
       timestamp: 10_001,
     });

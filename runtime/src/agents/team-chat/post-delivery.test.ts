@@ -129,7 +129,9 @@ describe("next-turn team chat delivery", () => {
     });
     const getEntriesSpy = vi.spyOn(sessionManager, "getEntries");
 
-    expect(drainPendingTeamChatPostsIntoSessionManager(sessionManager, "agent:researcher:subagent:empty-queue")).toBe(0);
+    expect(drainPendingTeamChatPostsIntoSessionManager(sessionManager, "agent:researcher:subagent:empty-queue")).toBe(
+      0,
+    );
     expect(getEntriesSpy).not.toHaveBeenCalled();
   });
 });
