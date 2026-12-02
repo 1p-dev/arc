@@ -22,9 +22,11 @@ import {
 import { FLOW_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import {
   deriveSessionChatType,
+  isA2aSessionKeyShape,
   isAcpSessionKey,
   isSubagentSessionKey,
   isVoiceSessionKey,
+  parseAgentSessionKey,
 } from "../sessions/session-key-utils.js";
 import {
   readSessionAgentCreated,
@@ -661,10 +663,19 @@ type ReceiverSessionCeiling =
   | { kind: "outside"; jobs: ScheduledJobsStamp }
   | { kind: "origin"; origin: MessageOrigin | undefined; jobs: ScheduledJobsStamp };
 
+/** True only for the operator's own dashboard webchat key shapes (`main`, `aa:*`, `webchat:*`). */
+function isOperatorDashboardWebchatKey(sessionKey: string): boolean {
+  const rest = parseAgentSessionKey(sessionKey)?.rest?.toLowerCase();
+  if (!rest) {
+    return false;
+  }
+  return rest === "main" || rest.startsWith("aa:") || rest.startsWith("webchat:");
+}
+
 /**
  * The widest origin a runtime notice delivered to `sessionKey` may carry based on that session's own immutable record
- * (row origin, job origin, voice/cron key, and whether an agent created it without recording an origin), without
- * reading its mutable `lastTurn`. Throws are caught and fail closed (`unreadable`).
+ * (row origin, job origin, hosted/group/voice/cron/external-channel key, and whether an agent created it without
+ * recording an origin), without reading its mutable `lastTurn`. Throws are caught and fail closed (`unreadable`).
  */
 function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
   const key = sessionKey.trim();
@@ -673,6 +684,13 @@ function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
   }
   try {
     let rowOrigin = readSessionNoticeOrigin(key);
+    if (isA2aSessionKeyShape(key)) {
+      rowOrigin = rowOrigin === undefined ? "remote" : moreOutsideOrigin(rowOrigin, "remote");
+    }
+    const chatType = deriveSessionChatType(key);
+    if (chatType === "group" || chatType === "channel") {
+      rowOrigin = rowOrigin === undefined ? "group" : moreOutsideOrigin(rowOrigin, "group");
+    }
     if (isVoiceSessionKey(key)) {
       rowOrigin = rowOrigin === undefined ? "phone" : moreOutsideOrigin(rowOrigin, "phone");
     }
@@ -682,8 +700,12 @@ function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
       isSubagentSessionKey(key) ? readJobScheduledJobsForSession(key) : undefined,
     );
     const agentCreated = readAgentCreated(key);
-    if (agentCreated && rowOrigin === undefined && jobOrigin === undefined) {
-      return { kind: "outside", jobs };
+    if (rowOrigin === undefined && jobOrigin === undefined) {
+      // Only a non-agent operator dashboard webchat (`main`, `aa:*`, `webchat:*`) may have no row `messageOrigin`.
+      // Any agent-created session or unrecorded external-channel chat fails closed as outside.
+      if (agentCreated || !isOperatorDashboardWebchatKey(key)) {
+        return { kind: "outside", jobs };
+      }
     }
     const origin =
       rowOrigin === undefined || jobOrigin === undefined

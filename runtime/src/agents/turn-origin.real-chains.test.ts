@@ -743,5 +743,17 @@ describe("outside-origin chains and notices stay refused at every hop", () => {
     );
     expect(doorDefaultSend).not.toContain("door");
     expect(doorDefaultSend).not.toContain(UNVERIFIED_TURN_ORIGIN_NEXT_STEP);
+
+    // Notices delivered into hosted, group, or unrecorded external-channel chats never keep "operator".
+    for (const [key, expected] of [
+      ["agent:main:a2a:deadbeef01234567", "remote"],
+      ["agent:main:whatsapp:group:120363000@g.us", "group"],
+      ["agent:main:telegram:default:direct:4242", undefined],
+    ] as const) {
+      store.set(key, { sessionId: `s-${key}` });
+      const narrowed = narrowNoticeOriginForSession({ sessionKey: key, origin: "operator" });
+      expect(narrowed.origin).toBe(expected);
+      expect(turnIsInside({ ...(narrowed.origin ? { origin: narrowed.origin } : {}), passedOn: true })).toBe(false);
+    }
   });
 });
