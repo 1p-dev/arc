@@ -56,12 +56,12 @@ function restingStore(reason: string, profileId = PLAN): AuthProfileStore {
   return {
     version: 1,
     profiles: {
-      [profileId]: { provider: "player-one-provider", type: "api_key", key: "test-plan-key", label: profileId }, // secret-scan-ok: fake key for a test store
+      [profileId]: { provider: "player-one-provider", type: "api_key", key: "test-plan-key" }, // secret-scan-ok: fake key for a test store
     },
     usageStats: {
       [profileId]: { errorCount: 0, usageCooldownUntil: NOW + 3 * 24 * 3_600_000, usageCooldownReason: reason },
     },
-  } as AuthProfileStore;
+  };
 }
 
 async function walk(store: AuthProfileStore) {
