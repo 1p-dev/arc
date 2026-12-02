@@ -1,6 +1,9 @@
 import { readCompactedSinceRequest } from "../agents/compaction-idle-transcript.js";
 import { liveSessionCompactionDeps, requestSessionCompaction } from "../agents/compaction-request.js";
+import { hasPendingSessionTurn } from "../agents/pi-embedded-runner/runs.js";
+import { isEmbeddedPiRunActive } from "../agents/pi-embedded.js";
 import type { BootJobs } from "./boot-jobs.js";
+import { readCompactedSinceIndexed } from "./idle-compaction-indexed.js";
 import { installIdleCompactionTimer } from "./idle-compaction-running.js";
 import {
   countIdleCompaction,
@@ -25,7 +28,10 @@ export function liveIdleCompactionDeps(): IdleCompactionTimerDeps {
       return () => clearTimeout(timer);
     },
     readSession: readIdleSession,
+    turnUnderWay: ({ sessionId, sessionKeys }) =>
+      isEmbeddedPiRunActive(sessionId) || sessionKeys.some((key) => hasPendingSessionTurn(key)),
     compactedSince: readCompactedSinceRequest,
+    compactedSinceIndexed: readCompactedSinceIndexed,
     compact: async (request) => {
       // The turn stored with the request the check was armed for, in the live
       // row's place. Without one there is nothing to repeat, and asking would
