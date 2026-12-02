@@ -82,8 +82,11 @@ describe("checkWorkerOverloadAtRunEnd", () => {
     expect(first.reasons).toEqual(["tasks"]);
     expect(delivered).toHaveLength(1);
     expect(delivered[0]?.sessionKey).toBe(LEAD);
-    expect(delivered[0]?.input.type).toBe(WORKER_OVERLOAD_TYPE);
-    expect(delivered[0]?.input.text).toContain("3 tasks");
+    expect(delivered[0]?.input.kind).toBe("system");
+    if (delivered[0]?.input.kind === "system") {
+      expect(delivered[0].input.type).toBe(WORKER_OVERLOAD_TYPE);
+      expect(delivered[0].input.text).toContain("3 tasks");
+    }
 
     // Second run end at 4 tasks: already nudged for tasks, does not spam.
     const second = await checkWorkerOverloadAtRunEnd({ sessionKey: HARNESS, row: deps.readRow(HARNESS)! }, deps);

@@ -99,11 +99,14 @@ describe("sweepStaleJournalWaits", () => {
     expect(summary.deliveredTurns).toBe(2);
     expect(delivered.map((item) => item.sessionKey).toSorted()).toEqual([ARC_LEAD, ROOT].toSorted());
     for (const item of delivered) {
-      expect(item.input.type).toBe(OPEN_WAIT_TYPE);
-      expect(item.input.text).toContain("T-router-chain");
-      expect(item.input.text).toContain("6h");
-      expect(item.input.text).toContain(CODER);
-      expect(item.input.modelContextLimit).toBe(1);
+      expect(item.input.kind).toBe("system");
+      if (item.input.kind === "system") {
+        expect(item.input.type).toBe(OPEN_WAIT_TYPE);
+        expect(item.input.text).toContain("T-router-chain");
+        expect(item.input.text).toContain("6h");
+        expect(item.input.text).toContain(CODER);
+        expect(item.input.modelContextLimit).toBe(1);
+      }
     }
     expect(marked).toEqual([{ entryId: 101, sessionKey: WORKER }]);
   });
@@ -180,7 +183,7 @@ describe("sweepStaleJournalWaits", () => {
       ],
       sessions: {
         ...LIVE_SESSIONS,
-        [WORKER]: { ...LIVE_SESSIONS[WORKER]!, trashed: true },
+        [WORKER]: { ...LIVE_SESSIONS[WORKER], trashed: true },
         [OPS_LEAD]: {
           canonicalKey: OPS_LEAD,
           row: { label: "ops:lead", role: "manager", spawnedBy: ROOT, rootSessionKey: ROOT },
