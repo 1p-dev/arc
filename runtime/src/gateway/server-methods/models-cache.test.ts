@@ -2,9 +2,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   replaceRuntimeAuthProfileStoreSnapshots,
+  saveAuthProfileStore,
 } from "../../agents/auth-profiles/store.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { clearRouterUpstreams, setRouterUpstreams } from "../../agents/providers/router-upstreams.js";
@@ -201,7 +203,7 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
 
     // 5. Safety TTL (5 s) forces a rebuild even with no store mutation.
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+    vi.setSystemTime(Date.now() + 10_000);
     modelPurposesPayload();
     const beforeTtl = counters.hasStaticProviderAuth;
     vi.advanceTimersByTime(4_000);
@@ -269,22 +271,21 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
 
     // 5. Cooldown deadline (`availability.until`) expires the cache at `until` even before the 5 s TTL.
     vi.useFakeTimers();
-    const baseMs = Date.parse("2026-12-02T12:00:00.000Z");
+    const baseMs = Date.now() + 10_000;
     vi.setSystemTime(baseMs);
     const coolUntil = baseMs + 1_200;
-    replaceRuntimeAuthProfileStoreSnapshots([
+    saveAuthProfileStore(
       {
-        store: {
-          version: 1,
-          profiles: {
-            "openai:default": { type: "api_key", provider: "openai", key: "test-key" },
-          },
-          usageStats: {
-            "openai:default": { cooldownUntil: coolUntil },
-          },
+        version: 1,
+        profiles: {
+          "openai:default": { type: "api_key", provider: "openai", key: "test-key" },
+        },
+        usageStats: {
+          "openai:default": { cooldownUntil: coolUntil },
         },
       },
-    ]);
+      resolvePlayerOneCodingAgentDir(),
+    );
     const cooled = await callModelsList();
     const buildsWhileCooled = counters.collectRoutedModelKeys;
     expect(cooled.models.find((m) => m.id === "gpt-test-a")?.availability).toMatchObject({
