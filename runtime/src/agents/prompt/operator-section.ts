@@ -127,10 +127,7 @@ function formatModeEndClock(endsAt: string, timeZone: string | undefined): strin
 }
 
 /** One static active-mode line on the operator's card (A7, N-09). Never a ticking countdown. */
-function operatorModeSentence(
-  activeMode: OperatorActiveModeFact | undefined,
-  timeZone: string | undefined,
-): string {
+function operatorModeSentence(activeMode: OperatorActiveModeFact | undefined, timeZone: string | undefined): string {
   const modeName = activeMode?.name?.trim();
   if (!modeName) {
     return "";

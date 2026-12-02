@@ -53,8 +53,7 @@ function registerMaiTestChannels(options?: { readonly phoneAvailable?: boolean }
       navigation: { openItem: true, openChat: true, openFreshChat: false },
       testable: true,
     }),
-    canDeliverNow: () =>
-      options?.phoneAvailable ? { ok: true } : { ok: false, reason: "no_phone_registered" },
+    canDeliverNow: () => (options?.phoneAvailable ? { ok: true } : { ok: false, reason: "no_phone_registered" }),
     deliver: async () => (options?.phoneAvailable ? { ok: true } : { ok: false, error: "no_phone_registered" }),
   });
   for (const [id, label] of [
@@ -196,7 +195,11 @@ describe("notification_modes tool (N-09)", () => {
   });
 
   it("supports timed one-off overrides without saving a mode and restores the previous mode on end", async () => {
-    const release = holdRunTurnOrigin("run-op-override", { origin: "operator", passedOn: false }, "agent:main:aa:op-chat");
+    const release = holdRunTurnOrigin(
+      "run-op-override",
+      { origin: "operator", passedOn: false },
+      "agent:main:aa:op-chat",
+    );
     try {
       const tool = createNotificationModesTool({
         agentId: "main",
@@ -233,8 +236,16 @@ describe("notification_modes tool (N-09)", () => {
   });
 
   it("requires a bound confirm token + reason when a non-operator turn switches mode, and rejects replays or other runs", async () => {
-    const releaseContact = holdRunTurnOrigin("run-contact-1", { origin: "direct", passedOn: false }, "agent:main:telegram:direct:999");
-    const releaseOther = holdRunTurnOrigin("run-contact-2", { origin: "direct", passedOn: false }, "agent:main:telegram:direct:999");
+    const releaseContact = holdRunTurnOrigin(
+      "run-contact-1",
+      { origin: "direct", passedOn: false },
+      "agent:main:telegram:direct:999",
+    );
+    const releaseOther = holdRunTurnOrigin(
+      "run-contact-2",
+      { origin: "direct", passedOn: false },
+      "agent:main:telegram:direct:999",
+    );
     try {
       const tool = createNotificationModesTool({
         agentId: "main",
@@ -307,7 +318,11 @@ describe("notification_modes tool (N-09)", () => {
   });
 
   it("requires confirm even on an operator turn when the switch would leave Urgent with nowhere to go", async () => {
-    const release = holdRunTurnOrigin("run-op-silent", { origin: "operator", passedOn: false }, "agent:main:aa:op-chat");
+    const release = holdRunTurnOrigin(
+      "run-op-silent",
+      { origin: "operator", passedOn: false },
+      "agent:main:aa:op-chat",
+    );
     try {
       const tool = createNotificationModesTool({
         agentId: "main",

@@ -126,8 +126,20 @@ function ok(payload: Record<string, unknown>) {
 function refuse(error: string, message: string, extra?: Record<string, unknown>) {
   return {
     status: "error" as const,
-    content: [{ type: "text" as const, text: JSON.stringify({ ok: false, status: "error", error, message, ...extra }, null, 2) }],
-    details: { ok: false as const, status: "error" as const, error, message, ...extra, [TOOL_REFUSAL_RESULT_FIELD]: true },
+    content: [
+      {
+        type: "text" as const,
+        text: JSON.stringify({ ok: false, status: "error", error, message, ...extra }, null, 2),
+      },
+    ],
+    details: {
+      ok: false as const,
+      status: "error" as const,
+      error,
+      message,
+      ...extra,
+      [TOOL_REFUSAL_RESULT_FIELD]: true,
+    },
   };
 }
 
@@ -307,7 +319,8 @@ export function createNotificationModesTool(options: NotificationModesToolOption
                 summary: `switch notification mode to "${targetLabel}" (${reasons.join("; ")})`,
                 intent: "switch the notification mode",
                 why: "you are switching the notification mode",
-                factsChanged: "the turn origin or target mode's reachable Urgent channels changed since the token was issued",
+                factsChanged:
+                  "the turn origin or target mode's reachable Urgent channels changed since the token was issued",
                 data: {
                   contactId,
                   mode: targetModeId ?? "override",
@@ -426,7 +439,13 @@ export function createNotificationModesTool(options: NotificationModesToolOption
                 confirm: confirmState,
                 sessionKey,
                 runId: runId || "no-run",
-                fingerprint: JSON.stringify({ contactId, modeId: modeId ?? "new", isActiveMode, urgentGoesNowhere, origin: turn.origin }),
+                fingerprint: JSON.stringify({
+                  contactId,
+                  modeId: modeId ?? "new",
+                  isActiveMode,
+                  urgentGoesNowhere,
+                  origin: turn.origin,
+                }),
                 facts: `save notification mode "${name ?? modeId ?? "mode"}" while ${reasons.join(" and ")}`,
                 summary: `save notification mode (${reasons.join("; ")})`,
                 intent: "save this notification mode",
