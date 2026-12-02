@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContextSource } from "../context-sources/service.js";
-import type { MemorySpace } from "../memory-space-registry/types.js";
+import type { MemorySpace } from "../memory-space-registry/registry.js";
 
 const stubs = vi.hoisted(() => ({
   sources: [] as ContextSource[],
