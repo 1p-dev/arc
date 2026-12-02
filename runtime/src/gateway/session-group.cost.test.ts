@@ -261,7 +261,9 @@ test(
           clearConfigCache();
 
           await Promise.all(
-            agentIds.map((agentId) => fs.mkdir(path.join(stateDir, "agents", agentId, "sessions"), { recursive: true })),
+            agentIds.map((agentId) =>
+              fs.mkdir(path.join(stateDir, "agents", agentId, "sessions"), { recursive: true }),
+            ),
           );
 
           const rootKey = "agent:main:mai-group-root";
