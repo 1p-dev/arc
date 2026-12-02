@@ -28,7 +28,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
+import { isPlatformOwnedProfile } from "../agents/auth-profiles/credential-state.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig } from "../config/config.js";
@@ -416,8 +416,9 @@ export function operatorRoutingEntries(db: DatabaseSync): string[] {
 
 /**
  * The provider connections an operator made: every row a person or an import
- * wrote. The boot's seed from the config and a migration are not theirs; a
- * row from before the store recorded who wrote it is unknown and not counted.
+ * wrote. The boot's seed from the config, a migration and the Player One AI
+ * plan check's marker row (`plan-check`) are not theirs; a row from before the
+ * store recorded who wrote it is unknown and not counted.
  */
 export function operatorProviderConnections(db: DatabaseSync): string[] {
   if (!hasTable(db, "providers")) {
@@ -431,15 +432,17 @@ export function operatorProviderConnections(db: DatabaseSync): string[] {
   }
   return (
     db
-      .prepare("SELECT id FROM providers WHERE updated_by IS NOT NULL AND updated_by NOT IN ('seed', 'migration')")
+      .prepare(
+        "SELECT id FROM providers WHERE updated_by IS NOT NULL AND updated_by NOT IN ('seed', 'migration', 'plan-check')",
+      )
       .all() as Array<{ id: string }>
   ).map((provider) => provider.id);
 }
 
-/** Provider accounts the operator connected: every auth profile but the platform's own infrastructure keys. */
+/** Provider accounts the operator connected: every auth profile but the platform's own (infrastructure keys, plan accounts). */
 export function operatorProviderAccountIds(profiles: Record<string, AuthProfileCredential>): string[] {
   return Object.entries(profiles)
-    .filter(([, credential]) => !isManagedInfrastructureCredential(credential))
+    .filter(([id, credential]) => !isPlatformOwnedProfile(id, credential))
     .map(([id]) => id);
 }
 
