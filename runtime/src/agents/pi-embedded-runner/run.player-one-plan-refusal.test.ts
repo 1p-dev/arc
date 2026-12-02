@@ -40,6 +40,7 @@ let mockedEnsurePlayerOneModelsJson: ReturnType<typeof vi.fn>;
 let mockedResolveContextWindowInfo: ReturnType<typeof vi.fn>;
 let mockedResolveAuthProfileOrder: ReturnType<typeof vi.fn>;
 let mockedGetApiKeyForModel: ReturnType<typeof vi.fn>;
+let mockedSelectAuthProfile: ReturnType<typeof vi.fn>;
 
 const FORBIDDEN =
   '403: {"message":"API key is not allowed to use model.","type":"permission_error","code":"insufficient_quota"}';
@@ -79,11 +80,13 @@ describe("runEmbeddedPiAgent with a Player One AI plan account's refusal", () =>
     const modelsConfigMod = await import("../models-config.js");
     const ctxWindowMod = await import("../context-window-guard.js");
     const modelAuthMod = await import("../model-auth.js");
+    const authProfilesMod = await import("../auth-profiles.js");
     mockedResolveModelAsync = vi.mocked(modelMod.resolveModelAsync);
     mockedEnsurePlayerOneModelsJson = vi.mocked(modelsConfigMod.ensurePlayerOneModelsJson);
     mockedResolveContextWindowInfo = vi.mocked(ctxWindowMod.resolveContextWindowInfo);
     mockedResolveAuthProfileOrder = vi.mocked(modelAuthMod.resolveAuthProfileOrder);
     mockedGetApiKeyForModel = vi.mocked(modelAuthMod.getApiKeyForModel);
+    mockedSelectAuthProfile = vi.mocked(authProfilesMod.selectAuthProfile);
   });
 
   beforeEach(() => {
@@ -122,6 +125,8 @@ describe("runEmbeddedPiAgent with a Player One AI plan account's refusal", () =>
       profileId: "test-profile",
       source: "test",
     });
+    mockedSelectAuthProfile.mockReset();
+    mockedSelectAuthProfile.mockReturnValue({ profileId: undefined, order: [], allInCooldown: false });
   });
 
   it("asks the handler about the refusal it read, and retries once after the plan check", async () => {
@@ -266,7 +271,12 @@ describe("runEmbeddedPiAgent with a Player One AI plan account's refusal", () =>
   // Trust review of #783, P1-2 (1): step.action === "fail" tries advanceAuthProfile() before throwing so a
   // healthy sibling account on player-one-provider can serve the turn.
   it("advances to another usable account on the provider before failing on a used-up or refused plan", async () => {
-    mockedResolveAuthProfileOrder.mockReturnValue(["player-one-provider:plan-trial", "player-one-provider:default"]);
+    const candidates = ["player-one-provider:plan-trial", "player-one-provider:default"];
+    mockedResolveAuthProfileOrder.mockReturnValue(candidates);
+    mockedSelectAuthProfile.mockImplementation((input?: { exclude?: Set<string> }) => {
+      const next = candidates.find((id) => !input?.exclude?.has(id));
+      return { profileId: next, order: candidates, allInCooldown: false, isProbe: false };
+    });
     mockedGetApiKeyForModel.mockImplementation(async (input?: { profileId?: string }) => ({
       apiKey: input?.profileId === "player-one-provider:default" ? "manual-key" : "trial-key", // secret-scan-ok: test stub
       profileId: input?.profileId ?? "player-one-provider:plan-trial",

@@ -2548,7 +2548,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
 
                 // A3: a Player One AI plan account's refusal, read by the provider before generic failover handling
                 // (shared between thrown promptError and assistant stopReason="error").
-                const handlePlayerOnePlanRefusal = async (errorText: string | undefined): Promise<"continue" | "unhandled"> => {
+                const handlePlayerOnePlanRefusal = async (
+                  errorText: string | undefined,
+                ): Promise<"continue" | "unhandled"> => {
                   if (aborted || !attemptProfileId) {
                     return "unhandled";
                   }
