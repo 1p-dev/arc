@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   Bell,
   ExternalLink,
   FolderKanban,
   Infinity as InfinityIcon,
   MessageSquarePlus,
   Play,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Terminal,
@@ -54,6 +56,13 @@ import {
 import { useProject } from "@/contexts/ProjectContext";
 import { QuestionActions } from "@/components/operator/QuestionActions";
 import { QuestionContext, QuestionTitle } from "@/components/operator/QuestionText";
+import { InboxListFilters } from "@/components/notifications/InboxListFilters";
+import {
+  classifyClientInboxItem,
+  emptyTextForInboxPreset,
+  matchesInboxPresetFallback,
+  type InboxListPresetId,
+} from "@/lib/inbox-classification";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { assignInitialSessionProject } from "@/monitors/projects";
 import { ShareRequestsInboxSection } from "@/components/sharing/ShareRequestsInboxSection";
@@ -67,10 +76,10 @@ import { formatModeUntil, useActiveContactMode } from "@/gateway/notificationsAp
 /**
  * A notice (operator_notify): closed as soon as it is sent, because nothing
  * waits on it, so it reaches the bell only as an unread notice (#880). Read
- * only: no answer box, no expiry.
+ * only: no answer box, no expiry. Uses the single server classification rule.
  */
 function isNotice(req: OperatorRequest): boolean {
-  return req.expectReply === false && req.status !== "pending";
+  return classifyClientInboxItem(req) === "notice" && req.status !== "pending";
 }
 
 const NO_NOTICES: OperatorRequest[] = [];
@@ -344,9 +353,17 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     limit: 20,
     offset: 0,
   });
+  const [activePreset, setActivePreset] = useState<InboxListPresetId>("all");
   const {
     requests: allPendingRequests,
     notices: allUnreadNotices = NO_NOTICES,
+    counts: serverCounts,
+    serverFiltered = false,
+    hasMore = false,
+    loadingMore = false,
+    loadMore,
+    error: inboxError,
+    retry: retryInbox,
     respond: respondToRequest,
     explain: explainRequest,
     cancel: cancelRequest,
@@ -354,7 +371,14 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     claimAction,
     finaliseAction,
     releaseAction,
-  } = useOperatorRequests({ status: "pending", limit: 50, includeUnreadNotices: true });
+  } = useOperatorRequests({
+    view: "bell",
+    preset: activePreset,
+    status: "pending",
+    limit: 50,
+    includeUnreadNotices: true,
+    includeCounts: true,
+  });
   // Join requests (private-repo/1p/plans/shared-documents/ D6): their own section, first and at
   // once. A share's bell row stands for the requests that section already shows,
   // so it is left out of the generic list and never offers a generic answer.
@@ -374,10 +398,14 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
   const [heldNotices, setHeldNotices] = useState<OperatorRequest[]>(NO_NOTICES);
   const shownNotices = useMemo(() => {
     const byId = new Map<string, OperatorRequest>();
-    for (const notice of heldNotices) byId.set(notice.id, notice);
+    for (const notice of heldNotices) {
+      if (activePreset === "all" || matchesInboxPresetFallback(notice, activePreset)) {
+        byId.set(notice.id, notice);
+      }
+    }
     for (const notice of unreadNotices) byId.set(notice.id, notice);
     return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [heldNotices, unreadNotices]);
+  }, [activePreset, heldNotices, unreadNotices]);
   const readNotices = useCallback(
     (ids: string[]) => {
       if (ids.length === 0 || !markNoticesRead) return;
@@ -531,9 +559,21 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     shareJoinRequests.length +
     replyAlerts.length;
   const bellRequests = useMemo(() => [...pendingRequests, ...shownNotices], [pendingRequests, shownNotices]);
+  const visibleBellRequests = useMemo(
+    () =>
+      activePreset === "all" || serverFiltered
+        ? bellRequests
+        : bellRequests.filter((req) => matchesInboxPresetFallback(req, activePreset)),
+    [activePreset, serverFiltered, bellRequests],
+  );
   const notificationGroups = useMemo(
-    () => groupNotificationsByProject(bellRequests, messages, projects),
-    [messages, bellRequests, projects],
+    () =>
+      groupNotificationsByProject(
+        visibleBellRequests,
+        activePreset === "all" ? messages : [],
+        projects,
+      ),
+    [activePreset, messages, visibleBellRequests, projects],
   );
 
   // Classify each unread message as "needs attention" (negative) vs
@@ -559,17 +599,23 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
   // A notice is news, not a demand: it counts as good news unless it was
   // sent as critical.
   const criticalNoticeCount = unreadNotices.filter((notice) => isUrgentNotificationLevel(notice.urgency)).length;
+  // Switching to a narrow tag filter (e.g. "From flows") must not zero out the
+  // bell badge when unfiltered items are still waiting on the server.
+  const useUnfilteredCounts = activePreset !== "all" && serverFiltered && serverCounts != null;
+  const badgeNegativeRequests = useUnfilteredCounts
+    ? serverCounts.presets.questions
+    : replyRequests.length + siteAssistRequests.length + criticalNoticeCount;
+  const badgePositiveRequests = useUnfilteredCounts
+    ? Math.max(0, serverCounts.total - serverCounts.presets.questions)
+    : nudgeRequests.length + (unreadNotices.length - criticalNoticeCount);
   const positiveUnreadCount =
     activeMessages.length -
     negativeUnreadMessages.length +
-    nudgeRequests.length +
-    (unreadNotices.length - criticalNoticeCount) +
+    badgePositiveRequests +
     replyAlerts.length;
   const negativeUnread =
     negativeUnreadMessages.length +
-    replyRequests.length +
-    siteAssistRequests.length +
-    criticalNoticeCount +
+    badgeNegativeRequests +
     execApprovals.length +
     shareJoinRequests.length;
   const notificationKeys = [
@@ -1137,20 +1183,59 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
           aria-label="Toggle alert sound"
         />
       </div>
+      <InboxListFilters
+        value={activePreset}
+        onChange={(next) => setActivePreset(next as InboxListPresetId)}
+        counts={serverCounts}
+        density="compact"
+        testId="bell-inbox-filters"
+      />
     </>
   );
+  const showAuxiliarySections = activePreset === "all";
+  const hasVisibleItems =
+    notificationGroups.length > 0 ||
+    (showAuxiliarySections &&
+      (execApprovals.length > 0 ||
+        expiredExecApprovals.length > 0 ||
+        shareJoinRequests.length > 0 ||
+        replyAlerts.length > 0));
   const list = (
     <>
-      <ShareRequestsInboxSection
-        requests={shareJoinRequests}
-        onAnswered={refreshShareRequests}
-        onOpenChat={(sessionKey) => {
-          setOpen(false);
-          navigate(chatPathForSessionKey(sessionKey));
-        }}
-      />
-      {/* Take-on cards (A-1127-14) ask about work, not a command: their own group, headed as the card is. */}
-      {approvalGroups.map((group) =>
+      {inboxError ? (
+        <div
+          role="alert"
+          data-testid="bell-inbox-error"
+          className="flex items-center justify-between gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive"
+        >
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{inboxError}</span>
+          </span>
+          {retryInbox ? (
+            <button
+              type="button"
+              onClick={retryInbox}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-destructive/40 bg-card px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-accent cursor-pointer"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Retry
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {showAuxiliarySections ? (
+        <>
+          <ShareRequestsInboxSection
+            requests={shareJoinRequests}
+            onAnswered={refreshShareRequests}
+            onOpenChat={(sessionKey) => {
+              setOpen(false);
+              navigate(chatPathForSessionKey(sessionKey));
+            }}
+          />
+          {/* Take-on cards (A-1127-14) ask about work, not a command: their own group, headed as the card is. */}
+          {approvalGroups.map((group) =>
         group.pending.length > 0 || group.expired.length > 0 ? (
         <section key={group.key} className="border-b border-border" data-exec-approval-group={group.key}>
           <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
@@ -1377,12 +1462,12 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
           })}
         </section>
       ) : null}
-      {notificationGroups.length === 0 &&
-      execApprovals.length === 0 &&
-      expiredExecApprovals.length === 0 &&
-      shareJoinRequests.length === 0 &&
-      replyAlerts.length === 0 ? (
-        <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
+        </>
+      ) : null}
+      {!hasVisibleItems ? (
+        <p data-testid="bell-inbox-empty" className="text-xs text-muted-foreground text-center py-8">
+          {emptyTextForInboxPreset(activePreset, "pending")}
+        </p>
       ) : (
         notificationGroups.map((group) => (
           <section key={group.key}>
@@ -1812,6 +1897,19 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
           </section>
         ))
       )}
+      {hasMore && loadMore ? (
+        <div className="flex justify-center border-t border-border px-4 py-2.5">
+          <button
+            type="button"
+            data-testid="bell-inbox-load-more"
+            disabled={loadingMore}
+            onClick={() => void loadMore()}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-[11px] font-semibold text-foreground hover:bg-accent disabled:opacity-50 cursor-pointer transition-colors"
+          >
+            {loadingMore ? "Loading…" : "Load more"}
+          </button>
+        </div>
+      ) : null}
     </>
   );
 
