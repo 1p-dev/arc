@@ -35,6 +35,10 @@ const SHIPPED_ARC_WORKER = path.resolve(
   import.meta.dirname,
   "../../../assets/skill-data/arc-worker/SKILL.md",
 );
+const SHIPPED_ARC_CODING = path.resolve(
+  import.meta.dirname,
+  "../../../assets/skill-data/arc-coding/SKILL.md",
+);
 
 const LEAD_KEY = "agent:arc-manager:subagent:a2a-11111111-1111-4111-8111-111111111111";
 const DIVISION = "arc-000000000000";
@@ -139,10 +143,13 @@ beforeEach(async () => {
   resetHarnessSessionCredentialsForTests();
   resetHarnessSessionKeysForTests();
 
-  // Install the shipped arc-worker skill where the runtime resolves child skills.
-  const installedSkill = playerOneConfigHomePath("skill-data", "arc-worker", "SKILL.md");
-  fs.mkdirSync(path.dirname(installedSkill), { recursive: true });
-  fs.copyFileSync(SHIPPED_ARC_WORKER, installedSkill);
+  // Install the shipped arc-worker and arc-coding skills where the runtime resolves child skills.
+  const installedWorkerSkill = playerOneConfigHomePath("skill-data", "arc-worker", "SKILL.md");
+  fs.mkdirSync(path.dirname(installedWorkerSkill), { recursive: true });
+  fs.copyFileSync(SHIPPED_ARC_WORKER, installedWorkerSkill);
+  const installedCodingSkill = playerOneConfigHomePath("skill-data", "arc-coding", "SKILL.md");
+  fs.mkdirSync(path.dirname(installedCodingSkill), { recursive: true });
+  fs.copyFileSync(SHIPPED_ARC_CODING, installedCodingSkill);
 
   await setAgentHarness(defaultAgentHarnessRow("first-prompt-coder", "kimi"));
   await setAgentHarness(defaultAgentHarnessRow("arc-coder", "claude"));
@@ -228,7 +235,13 @@ describe("teammate-started harness workers in an arc", () => {
     expect(firstPrompt).toContain(`Your manager is \\"${DIVISION}:lead\\"`);
     expect(firstPrompt).toContain("<arc-worker skill>");
     expect(firstPrompt).toContain("# Working in an arc");
-    expect(firstPrompt.indexOf("<arc-worker skill>")).toBeLessThan(firstPrompt.indexOf("diagnose-task"));
+    expect(firstPrompt).toContain("<arc-coding skill>");
+    expect(firstPrompt).toContain("## For the worker");
+    expect(firstPrompt).toContain("Can it be solved here?");
+    expect(firstPrompt).not.toContain("## For the lead");
+    expect(firstPrompt).not.toContain("## For setup");
+    expect(firstPrompt.indexOf("<arc-worker skill>")).toBeLessThan(firstPrompt.indexOf("<arc-coding skill>"));
+    expect(firstPrompt.indexOf("<arc-coding skill>")).toBeLessThan(firstPrompt.indexOf("diagnose-task"));
 
     const hash = readAcpSessionEntry({ cfg, sessionKey: FIRST_PROMPT_KEY })?.acp?.handOverHash;
     expect(hash).toMatch(/^[a-f0-9]{32}$/);
@@ -279,15 +292,64 @@ describe("teammate-started harness workers in an arc", () => {
     expect(sysPrompt).toContain(`Your manager is \\"${DIVISION}:lead\\"`);
     expect(sysPrompt).toContain("<arc-worker skill>");
     expect(sysPrompt).toContain("# Working in an arc");
+    expect(sysPrompt).toContain("<arc-coding skill>");
+    expect(sysPrompt).toContain("## For the worker");
+    expect(sysPrompt).not.toContain("## For the lead");
+    expect(sysPrompt).not.toContain("## For setup");
+    expect(sysPrompt.indexOf("<arc-worker skill>")).toBeLessThan(sysPrompt.indexOf("<arc-coding skill>"));
     const firstPrompt = JSON.stringify(loggedAcp("session/prompt")[0]?.params.prompt);
     expect(firstPrompt).not.toContain("<arc-worker skill>");
+    expect(firstPrompt).not.toContain("<arc-coding skill>");
     expect(handOverLogs()).toHaveLength(1);
 
     await runTurn(manager, CLAUDE_KEY, "follow-up");
     expect(handOverLogs()).toHaveLength(1);
   });
 
-  it("logs inArc=false and arcSkill=false for a harness chat outside any arc", async () => {
+  it("re-sends the updated hand-over on resume when arc-coding's worker section changes", async () => {
+    await seedSessionRow("arc-coder", CLAUDE_KEY, {
+      sessionId: "claude-resume",
+      updatedAt: Date.now(),
+      spawnedBy: LEAD_KEY,
+    });
+    expect(await writeArcTeam({ sessionKey: CLAUDE_KEY, team: DIVISION, role: "worker" })).toBe(true);
+
+    const firstManager = createManager();
+    const init = await firstManager.initializeSession({
+      cfg,
+      sessionKey: CLAUDE_KEY,
+      agent: "claude",
+      mode: "persistent",
+    });
+    const hashBefore = init.meta.handOverHash;
+    expect(hashBefore).toMatch(/^[a-f0-9]{32}$/);
+    await runTurn(firstManager, CLAUDE_KEY, "initial-work");
+
+    // Edit arc-coding's "For the worker" section and simulate a restart resuming the stored session.
+    const installedCodingSkill = playerOneConfigHomePath("skill-data", "arc-coding", "SKILL.md");
+    const original = fs.readFileSync(installedCodingSkill, "utf8");
+    const addedLine = "- **Canary coding rule:** never skip the merge-tree check.";
+    fs.writeFileSync(
+      installedCodingSkill,
+      original.replace("## For setup", `${addedLine}\n\n## For setup`),
+      "utf8",
+    );
+
+    const resumedManager = createManager();
+    await runTurn(resumedManager, CLAUDE_KEY, "after-skill-update");
+
+    const hashAfter = readAcpSessionEntry({ cfg, sessionKey: CLAUDE_KEY })?.acp?.handOverHash;
+    expect(hashAfter).toMatch(/^[a-f0-9]{32}$/);
+    expect(hashAfter).not.toBe(hashBefore);
+    const resumedPrompt = JSON.stringify(loggedAcp("session/prompt").at(-1)?.params.prompt);
+    expect(resumedPrompt).toContain("Your instructions have changed since this session started");
+    expect(resumedPrompt).toContain(addedLine);
+    expect(handOverLogs()).toHaveLength(2);
+    expect(handOverLogs()[1]).toContain("via=first-prompt");
+    expect(handOverLogs()[1]).toContain(`hash=${hashAfter}`);
+  });
+
+  it("delivers neither arc-worker nor arc-coding and logs inArc=false, arcSkill=false outside any arc", async () => {
     await seedSessionRow("first-prompt-coder", PLAIN_KEY, {
       sessionId: "fp-plain",
       updatedAt: Date.now(),
@@ -304,6 +366,7 @@ describe("teammate-started harness workers in an arc", () => {
 
     const firstPrompt = JSON.stringify(loggedAcp("session/prompt")[0]?.params.prompt);
     expect(firstPrompt).not.toContain("<arc-worker skill>");
+    expect(firstPrompt).not.toContain("<arc-coding skill>");
 
     const hash = readAcpSessionEntry({ cfg, sessionKey: PLAIN_KEY })?.acp?.handOverHash;
     expect(hash).toMatch(/^[a-f0-9]{32}$/);
