@@ -141,11 +141,7 @@ type CapturedWirePayload = {
   messages?: unknown[];
 };
 
-async function captureAnthropicWirePayload(params: {
-  provider: string;
-  modelId: string;
-  baseUrl: string;
-}): Promise<{
+async function captureAnthropicWirePayload(params: { provider: string; modelId: string; baseUrl: string }): Promise<{
   payload: CapturedWirePayload;
   requestParams: Record<string, unknown> | undefined;
   supportsDeferred: boolean;

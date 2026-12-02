@@ -372,8 +372,7 @@ function build(base: CatalogueSnapshot, inUse: PlayerOnePlanModelInUse): Built {
           ),
         };
   const canonicalRef = real
-    ? (real.inheritsFrom ??
-      (real.provider !== PLAYER_ONE_PLAN_PROVIDER_ID ? `${real.provider}/${real.id}` : undefined))
+    ? (real.inheritsFrom ?? (real.provider !== PLAYER_ONE_PLAN_PROVIDER_ID ? `${real.provider}/${real.id}` : undefined))
     : undefined;
   const built: Built = { snapshot, wireModelId, canonicalRef, known: Boolean(real) };
   state.built.set(base, built);

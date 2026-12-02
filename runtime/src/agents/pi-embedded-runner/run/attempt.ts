@@ -188,7 +188,6 @@ import { runContextEngineMaintenance } from "../context-engine-maintenance.js";
 import { assertEngramSessionIsolation, createEmbeddedResourceLoader } from "../engram-resource-loader.js";
 import { buildEmbeddedExtensionFactories } from "../extensions.js";
 import { applyExtraParamsToAgent, resolveExtraParams } from "../extra-params.js";
-import { appliesAnthropicRunToolPlan } from "../proxy-stream-wrappers.js";
 import { logToolSchemasForGoogle, sanitizeSessionHistory, sanitizeToolsForGoogle } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";
@@ -209,6 +208,7 @@ import {
   resolveProviderFirstContentTimeoutMs,
   wrapStreamFnFirstContentTimeout,
 } from "../provider-first-content-timeout.js";
+import { appliesAnthropicRunToolPlan } from "../proxy-stream-wrappers.js";
 import { isRunToolPlanActive, runToolPlanDriftFields, withSessionLoads } from "../run-tool-plan.js";
 import { clearActiveEmbeddedRun, setActiveEmbeddedRun, updateActiveEmbeddedRunSnapshot } from "../runs.js";
 import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
