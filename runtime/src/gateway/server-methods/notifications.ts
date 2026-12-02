@@ -6,10 +6,7 @@
  * pages and agents read channel capabilities without hardcoded channel lists (D11).
  */
 
-import {
-  listNotificationChannelDeclarations,
-  sortNotificationChannelDeclarations,
-} from "../../notifications/index.js";
+import { listNotificationChannelDeclarations, sortNotificationChannelDeclarations } from "../../notifications/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 function readParamsObject(raw: unknown): Record<string, unknown> {
