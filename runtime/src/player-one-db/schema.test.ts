@@ -1198,7 +1198,11 @@ describe("1p.db schema", () => {
           ORDER BY name`,
       )
       .all();
-    expect(tables).toEqual([{ name: "session_input_queue" }, { name: "session_input_receipts" }]);
+    expect(tables).toEqual([
+      { name: "session_input_queue" },
+      { name: "session_input_receipts" },
+      { name: "session_input_sender_watermarks" },
+    ]);
     expect(
       db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'media_audio_transcript_checkpoints'")

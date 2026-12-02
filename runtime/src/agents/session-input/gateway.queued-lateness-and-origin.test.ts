@@ -205,6 +205,7 @@ function startGatewayInstance(options: {
   clock: () => number;
   processStartedAt: number;
   dispatched: SubagentRunParams[];
+  waitForRun?: (params: { runId: string; timeoutMs?: number }) => Promise<{ status: "ok" }>;
 }) {
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() };
   const store = createSessionInputQueueStore(getPlayerOneDb());
@@ -214,7 +215,7 @@ function startGatewayInstance(options: {
     now: options.clock,
     processStartedAt: options.processStartedAt,
     subagent: {
-      waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      waitForRun: vi.fn(options.waitForRun ?? (async () => ({ status: "ok" as const }))),
     },
     runFromStoredAuthority: vi.fn(async (params: SubagentRunParams) => {
       options.dispatched.push(params);
@@ -345,31 +346,56 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
 
   it("flags a queued message overtaken by a newer delivery from the same sender (ignoring other senders) with an O(1) index", async () => {
     const db = getPlayerOneDb();
-    let nowMs = SENT_1134;
+    let nowMs = SENT_1134 - 20 * 60_000;
     const dispatched1: SubagentRunParams[] = [];
     const gw1 = startGatewayInstance({
       clock: () => nowMs,
-      processStartedAt: SENT_1134 - 60_000,
+      processStartedAt: SENT_1134 - 60 * 60_000,
       dispatched: dispatched1,
+      // Hold ROLLER's running turn open so 11:34 stays in FIFO behind it (matching mai's 3-hour steered turn).
+      waitForRun: () => new Promise(() => undefined),
     });
 
-    // Enqueue Moss's 11:34 message directly (simulating origin_mismatch fallback to FIFO).
+    // Active turn already running on ROLLER (consumeOnClaim settles its own queue row on claim).
     gw1.store.enqueue(
+      {
+        sessionKey: ROLLER,
+        idempotencyKey: "active-turn:b19dd4ff",
+        steerMode: "defer",
+        consumeOnClaim: true,
+        input: {
+          kind: "system",
+          type: "gateway-restart-continuation",
+          text: "Continue prior turn.",
+        },
+      },
+      { now: nowMs },
+    );
+    gw1.service.start();
+    await vi.waitFor(() => {
+      expect(dispatched1).toHaveLength(1);
+    });
+
+    // Moss's 11:34 message hits origin_mismatch on steer and falls back to FIFO behind the active run.
+    nowMs = SENT_1134;
+    fixture.setSteerHandler((_sessionId, text, opts) => {
+      if (text.includes("ef55ed27ca")) {
+        return false;
+      }
+      queueMicrotask(() => opts?.onDrained?.());
+      return true;
+    });
+    const olderMoss = await gw1.service.deliver(
       teammateSendRow({
         idempotencyKey: "teammate:toolu_01FfBvCYkpHxoGRRiLjHFioY",
         text: "Moss: #839 merged. Prep now on ef55ed27ca.",
         origin: "operator",
       }),
-      { now: SENT_1134 },
     );
+    expect(olderMoss.status).toBe("queued");
 
     // Later Moss message (11:55:52) steers into the active run and drains -> settles processed.
     nowMs = SENT_1155;
-    fixture.setSteerHandler((_sessionId, _text, opts) => {
-      queueMicrotask(() => opts?.onDrained?.());
-      return true;
-    });
-    gw1.service.start();
     const newerMoss = await gw1.service.deliver(
       teammateSendRow({
         idempotencyKey: "teammate:toolu_0165P88c3bcUYbXKkpowjGpq",
@@ -378,7 +404,6 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
       }),
     );
     expect(newerMoss.status).toBe("queued");
-    // Wait for interrupt worker to settle the newer Moss message (without running FIFO for 11:34).
     await vi.waitFor(() => {
       expect(
         gw1.store.deliveryStatus({
@@ -407,6 +432,12 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
         }).status,
       ).toBe("processed");
     });
+    expect(
+      gw1.store.deliveryStatus({
+        sessionKey: ROLLER,
+        idempotencyKey: "teammate:toolu_01FfBvCYkpHxoGRRiLjHFioY",
+      }).status,
+    ).toBe("queued");
     gw1.service.stop();
 
     // Restart at 14:03:44, no active run; 11:34 row replays at 14:04:03.
