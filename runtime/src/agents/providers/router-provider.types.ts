@@ -297,6 +297,14 @@ export type RouterDerivedAccount = {
   plan?: string;
   /** The router itself has switched the account off; Arc shows it read-only and routes nothing to it. */
   disabledInRouter: boolean;
+  /** The router reports the account's sign-in has failed and needs re-auth in the router's own panel. */
+  requiresSignIn?: boolean;
+  /** The router reports the account is blocked on quota. */
+  quotaBlocked?: boolean;
+  /** The router reports the account is unavailable. */
+  unavailable?: boolean;
+  /** When the router will try the account again (epoch ms), when cooling or quota-blocked. */
+  nextRetryAt?: number;
   /** The account's own model ids, without the prefix. */
   models: string[];
 };

@@ -126,13 +126,14 @@ export async function probeProviderAccount(params: {
     : MIN_PROVIDER_PROBE_OUTPUT_TOKENS;
 
   const startedAt = Date.now();
+  let reportedModel = `${params.provider}/${params.model}`;
   const buildResult = (
     status: ProviderProbeStatus,
     reason?: FailoverReason,
     error?: string,
   ): ProviderAccountProbeResult => ({
     provider: params.provider,
-    model: `${params.provider}/${params.model}`,
+    model: reportedModel,
     profileId: params.profileId,
     status,
     ...(reason ? { reason } : {}),
@@ -226,6 +227,9 @@ export async function probeProviderAccount(params: {
       modelId: effectiveModel.id,
       agentDir,
     });
+    if (routerAccount) {
+      reportedModel = `${routerAccount.route.prefix}/${params.model}`;
+    }
     const message = await attemptProviderDispatch({
       provider: params.provider,
       modelId: params.model,

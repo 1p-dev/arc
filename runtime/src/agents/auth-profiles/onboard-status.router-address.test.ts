@@ -166,27 +166,48 @@ describe("onboard.status: a router's address", () => {
     });
     setRouterManagementView("cliproxy", {
       observedAt: 1,
-      accounts: [account("8640a1b2c3d4e5f6", "a1", { disabled: true })],
+      accounts: [
+        account("8640a1b2c3d4e5f6", "a1", {
+          disabled: true,
+          requiresSignIn: true,
+          quotaBlocked: true,
+          unavailable: true,
+          nextRetryAt: 1_900_000_000_000,
+        }),
+      ],
     } as never);
     try {
-      expect(rowOf("cliproxy:a1")?.routerAccount).toEqual({
+      const a1 = rowOf("cliproxy:a1");
+      expect(a1?.routerAccount).toEqual({
         prefix: "a1",
         ref: "8640a1b2c3d4e5f6",
         type: "claude",
         label: "label-a1",
         plan: "max",
         disabledInRouter: true,
+        signInFailed: true,
+        quotaBlocked: true,
+        unavailable: true,
+        retryAt: 1_900_000_000_000,
         from: ROUTER_PROFILE,
         billingDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
       });
+      // Derived accounts do not inherit the router's own address, panel type or management-key state.
+      expect(a1).not.toHaveProperty("baseUrl");
+      expect(a1).not.toHaveProperty("needsAddress");
+      expect(a1).not.toHaveProperty("routerKeyLinked");
+      expect(a1).not.toHaveProperty("routerType");
       // The router's latest read doesn't list a2 (yet, or any more): only its prefix, and where it comes from.
       expect(rowOf("cliproxy:a2")?.routerAccount).toEqual({
         prefix: "a2",
         from: ROUTER_PROFILE,
         billingDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
       });
-      // The connection's own account is not derived.
-      expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("routerAccount");
+      // The connection's own account is not derived and keeps the router's own address and type.
+      const own = rowOf(ROUTER_PROFILE);
+      expect(own).not.toHaveProperty("routerAccount");
+      expect(own?.baseUrl).toBe("https://a.example.com/v1");
+      expect(own?.routerType).toBe("cliproxy");
       expect(rowOf("cliproxy:a3")).not.toHaveProperty("routerAccount");
     } finally {
       clearRouterManagementViews();
