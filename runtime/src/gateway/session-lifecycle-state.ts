@@ -35,8 +35,10 @@ type LifecycleEventLike = Pick<AgentEventPayload, "ts"> & {
 
 type LifecycleSessionShape = Pick<
   GatewaySessionRow,
-  "updatedAt" | "status" | "startedAt" | "endedAt" | "runtimeMs" | "abortedLastRun"
->;
+  "updatedAt" | "startedAt" | "endedAt" | "runtimeMs" | "abortedLastRun"
+> & {
+  status?: SessionRunStatus;
+};
 
 type PersistedLifecycleSessionShape = Pick<
   SessionEntry,
