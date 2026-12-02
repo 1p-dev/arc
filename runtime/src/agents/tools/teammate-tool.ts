@@ -284,11 +284,10 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Message another agent session: start a chat, send, move a running session to another manager, or reparent a division. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label.\n" +
+      "Message another agent session: action=start creates a chat (or places work without agentId); action=send targets a sessionKey or label; action=queue shows a session's waiting queue.\n" +
       "action=move: hand a running session below you to another manager without restarting it, when work changes hands.\n" +
       "action=reparent: give a division a new parent; its managers and all below move.\n" +
       "action=place: take finished sessions off your tree as top-level chats (top), or attach a top-level chat (under, top chat only).\n" +
-      "action=queue: show waiting input queue (count, oldest age, origin) for your own session, a session below you, or a session you messaged (by sessionKey or label).\n" +
       "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A coding harness answers with teammate when it chooses to, or not at all: nothing relays its reply. To a busy coding harness, harnessDelivery says whether it joined the running turn. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
@@ -448,6 +447,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
               queuedNote: details.queuedNote,
             }
           : {}),
+        // Aggregate waiting queue summary on the target when queued or backlogged (T-7e2c9a14b5f3 item 5).
+        ...(details.targetQueue !== undefined ? { targetQueue: details.targetQueue } : {}),
         // From its lead, a new turn on a coder carrying a large context: use a fresh one for new work (R3).
         ...(typeof details.harnessReuseAdvice === "string" ? { harnessReuseAdvice: details.harnessReuseAdvice } : {}),
         // A stopped target its sender cannot resume: the message waits for its lead or the operator, or was not kept

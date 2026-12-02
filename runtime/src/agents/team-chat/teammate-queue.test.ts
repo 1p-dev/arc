@@ -97,6 +97,7 @@ beforeEach(() => {
     requesterSessionKey: ARC_LEAD,
     targetAgentId: "daedalus",
     targetSessionKey: ROLLER,
+    createdBy: ARC_LEAD,
   });
 });
 
