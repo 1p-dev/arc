@@ -474,7 +474,6 @@ describe("routers.panel.* RPCs & scopes", () => {
           accounts: [
             {
               ref: "acc-1",
-              nameState: "named",
               prefix: "a1",
               label: "claude-1",
               status: "active",
