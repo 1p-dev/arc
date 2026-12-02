@@ -807,6 +807,8 @@ const SCRIPT_WRITES: RegExp[] = [
   /\bshutil\./u,
   /\bos\.(?:rename|renames|replace|remove|unlink|rmdir|removedirs|truncate|ftruncate|symlink|link|chmod|chown|lchown|open|write|utime|system|popen|exec\w*|spawn\w*)\s*\(/u,
   /\.(?:unlink|rename|touch|chmod|symlink_to|hardlink_to|rmdir)\s*\(/u,
+  /\b(?:pathlib|Path)\b[\s\S]*\.replace\s*\(/u,
+  /\._(?:sys|os|io|builtins)\b|\bmodules\s*\[/u,
   /\bsubprocess\b|\bchild_process\b|\bexecSync\b|\bexecFileSync\b|\bspawnSync\b|\bspawn\s*\(/u,
   /\binplace\s*=\s*(?:True|1)\b/u,
   /\bexecutescript\s*\(/u,
@@ -1858,6 +1860,9 @@ function interpreterWrite(
       const result = verifiedPythonWriteHit(code, call, simple, scan, inline !== null, Boolean(fed), fed);
       if (result.verified) {
         return result.hit;
+      }
+      if (!target && /\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|N\{|[0-7]{1,3})/u.test(code)) {
+        return protectedBasenameInText(code, scan.env);
       }
       return target;
     }
@@ -2916,7 +2921,10 @@ function commandNamesFile(simple: ShellSimpleCommand, scan: Scan): string | null
  */
 function unrecognisedCommandOnFile(simple: ShellSimpleCommand, scan: Scan): string | null {
   const call = resolveCall(simple.words);
-  const handsOnUnknown = call?.wrapped === true && scan.named !== null && simple.words.some((word) => word.opaque);
+  const handsOnUnknown =
+    call?.wrapped === true &&
+    scan.named !== null &&
+    (call.stdin !== undefined || simple.words.some((word) => word.opaque));
   const file = commandNamesFile(simple, scan) ?? (handsOnUnknown ? scan.named : null);
   if (!file) {
     return null;
