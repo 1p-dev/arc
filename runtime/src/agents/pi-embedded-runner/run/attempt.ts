@@ -1978,7 +1978,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // Passthrough is a bare LLM relay with no built-in coding or host bundle tools
     // (OpenAI proxy clientTools still pass through below).
     const isPassthroughAgent = sessionAgentId === FALLBACK_AGENT_ID;
-    const toolsRaw = params.disableTools || isPassthroughAgent
+    const skipCodingTools = params.disableTools || isPassthroughAgent;
+    const toolsRaw = skipCodingTools
       ? []
       : createPlayerOneCodingTools({
           agentId: sessionAgentId,
