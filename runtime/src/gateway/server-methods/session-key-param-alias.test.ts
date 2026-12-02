@@ -181,11 +181,24 @@ describe("session_index.* accepts key, trash.* accepts sessionKey", () => {
     expect(withKey.ok).toBe(true);
     expect(usageStore.getSessionContextUsage.mock.calls.map(([key]) => key)).toEqual([KEY, KEY]);
 
-    // A key the store does not know still reaches the store, so the caller is
-    // told the chat is unknown rather than that they sent no key.
+    // A valid key the store does not know yet (unsaved chat) still reaches the
+    // store and answers ok: true with empty zeroed usage rather than failing
+    // not_found, matching session_index.get.
     usageStore.getSessionContextUsage.mockResolvedValue(undefined);
     const unknown = await callIndex("session_index.context_usage", { sessionKey: KEY });
-    expect(unknown.payload).toEqual({ error: "not_found", message: "no session_index row for this sessionKey" });
+    expect(unknown.ok).toBe(true);
+    expect(unknown.payload).toMatchObject({
+      sessionKey: KEY,
+      model: null,
+      contextWindow: null,
+      contextWindowSource: "none",
+      lastTurnPromptTokens: 0,
+      inputTokens: 0,
+      effective: 0,
+      pct: null,
+      bucket: "unknown",
+      source: "none",
+    });
 
     // The control: neither name, and the store is never asked.
     usageStore.getSessionContextUsage.mockClear();

@@ -67,6 +67,10 @@ export function ConnectionManager({ children }: { children?: ReactNode }) {
   // Genuine recovery: connected AND the readiness probe has resolved. Only this
   // dismisses the panel -- everything else holds it (see useStablePhase).
   const recovered = status === "connected" && !loading && hasModels !== null;
+  // When sign-out or pairing-required hands control back to SetupGate (login or
+  // pairing screen), dismiss any active connection overlay immediately so it
+  // never covers SetupForm.
+  const dismissedByGate = !configured || status === "pairing-required";
 
   // Only a page that has already reached the usable app can be revealed behind
   // the connection card. Initial connection/setup still needs the blocking
@@ -82,8 +86,8 @@ export function ConnectionManager({ children }: { children?: ReactNode }) {
   // State buffering, kept out of the UI: a 500ms buffer absorbs early bounces
   // (connecting/error flaps) so the panel doesn't jump, and once shown it stays
   // put until a real reconnection -- it is never torn down by a transient blip.
-  const phase = useStablePhase(rawPhase, recovered);
-  const activePhase = recovered ? null : phase;
+  const phase = useStablePhase(rawPhase, recovered || dismissedByGate);
+  const activePhase = recovered || dismissedByGate ? null : phase;
   const offlineReadingMode =
     activePhase !== null && overlayDismissed && appWasReadyRef.current;
   useGatewayDowntimeToast(offlineReadingMode);

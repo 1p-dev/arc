@@ -71,6 +71,11 @@ export type RouterAccountView = {
   retryAt?: number;
   /** The Arc account derived from it; absent when the router gives it no prefix ("not named yet"). */
   profileId?: string;
+  /**
+   * Without an Arc account: `unnamed` when Arc can name it (Name accounts), `unknown` when the router lists no plain
+   * models for it, so Arc leaves it alone.
+   */
+  nameState?: "unnamed" | "unknown";
   usage?: RouterAccountUsage;
 };
 
@@ -190,4 +195,31 @@ export async function mintRouterPanelSignin(
     throw new Error("Gateway returned an invalid router sign-in URL.");
   }
   return result;
+}
+
+/**
+ * What a naming run did (runtime `RouterNamingResult`), flat: ui/ has strictNullChecks off, so a union on `ok` would
+ * not narrow. With `ok`, the name lists; without, `code` and `message`.
+ */
+export type RouterNamingResult = {
+  ok: boolean;
+  named?: Array<{ ref: string; prefix: string }>;
+  unverified?: Array<{ ref: string; prefix: string }>;
+  skipped?: Array<{ ref: string; reason: string }>;
+  unknown?: string[];
+  code?: string;
+  message?: string;
+  leftNamed?: Array<{ ref: string; prefix: string }>;
+};
+
+/** Arc names the router's unnamed accounts (A-1201-12); the caller's dialog is the operator's confirm. */
+export async function nameRouterPanelAccounts(
+  gateway: RouterPanelGateway,
+  instanceId: string,
+): Promise<{ naming: RouterNamingResult; status: RouterPanelStatus }> {
+  return requestOrThrow<{ naming: RouterNamingResult; status: RouterPanelStatus }>(
+    gateway,
+    "routers.panel.nameAccounts",
+    { instanceId },
+  );
 }

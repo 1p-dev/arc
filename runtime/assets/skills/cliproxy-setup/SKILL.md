@@ -16,7 +16,7 @@ disable-model-invocation: true
 
 ## Remote or local
 
-A router the operator already runs elsewhere needs only steps 6 to 10, with its address and a client key the operator captures on the connect card. Everything below installs one locally.
+A router the operator already runs elsewhere needs its address and its management key in the Vault (the operator's own capture on a secret field, or an item already there). Then `providers connect_router` with `baseUrl` and `managementKey`: Arc makes a new client key, adds it to the router and connects it, so nobody types or sees the client key. It asks to confirm once, naming the management key and the router's host. Then steps 7 to 10. Everything below installs one locally.
 
 ## 1. Where the gateway runs
 
@@ -62,7 +62,7 @@ Generate two items with `oc_vault` `generate` (format: hex, length 48): `cliprox
 
 ## 5. Supervision
 
-`hosting host-app` with **no port**, the binary and `-config <that file>`. Then check `hosting list` shows it running. *Why: autostart and crash restart come from the one supervisor, and no port means no public or GUID address.*
+`hosting host-app` with **no port**, the binary and `-config <that file>`. Then check `hosting list` shows it running. On a fresh boot the supervisor autostarts it and clears a prior `failed` state automatically, while an operator `hosting stop` (`stopped`) stays sticky until `hosting restart`. *Why: autostart and crash restart come from the one supervisor, and no port means no public or GUID address.*
 
 ## 6. Connect and link
 
@@ -89,7 +89,7 @@ One line, neutral, once: each vendor's terms apply to how its accounts are used 
 
 ## 8. Prefixes
 
-Give each account without a prefix the next free opaque one, `a1`, `a2` and so on: `PATCH /v8/management/credentials/fields {"name": <file>, "prefix": "aN"}`. Never reuse a prefix, never use an email or a plan name, and never set `force-model-prefix`. *Why: the prefix is how Arc routes to one account, every client of the router can list prefixed model ids, and plain ids must keep reaching the whole pool.*
+Arc names them: connect_router does it inside its confirm, or run providers name_router_accounts (it asks first). Tell the operator other apps on the router will see the names. Never PATCH prefixes by hand. *Why: the prefix is how Arc routes to one account, every client of the router can list prefixed model ids, and plain ids must keep reaching the whole pool.*
 
 ## 9. Billing
 

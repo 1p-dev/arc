@@ -3,6 +3,7 @@ import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
 import { writeHarnessKeys } from "../../sessions/harness-keys-store.js";
 import { turnProvenanceStamp } from "../../sessions/message-origin.js";
+import { writePairedWith } from "../../sessions/paired-session-store.js";
 import { isManagerRole } from "../../sessions/session-role.js";
 import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import {
@@ -24,6 +25,7 @@ import {
 } from "../harness-permissions/index.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
 import { HARNESS_START_KEEPS_NO_HEADLINE } from "./headline-warnings.js";
+import { type ResolvePairWithDeps, resolvePairWithTarget } from "./pair-with.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import {
   recordHarnessKeyStart,
@@ -70,6 +72,8 @@ const NOT_FOR_A_HARNESS: Record<string, string> = {
   auto: "a harness's model is its agent's default, or the one you name with model",
   pinnedFiles: "a harness cannot hold pins; name the files it must read in message, by absolute path",
   pinnedText: "a harness cannot hold pins; put the text in message",
+  preCompactionPins: "a harness cannot hold pins",
+  postCompactionPins: "a harness cannot hold pins",
   compaction: "a harness compacts its own context",
   team: "a harness works in no core team",
   among: "a harness is named, never placed",
@@ -96,6 +100,8 @@ export type StartHarnessDeps = {
   scheduled?: ScheduledMakerDeps;
   /** What the start's `project` is read against; the project store's when left out. */
   startProject?: StartProjectDeps;
+  /** Optional `pairWith` target resolution and persistence overrides for tests. */
+  pairWith?: { resolve?: ResolvePairWithDeps; write?: typeof writePairedWith };
 };
 
 const DEFAULT_DEPS: StartHarnessDeps = {
@@ -269,6 +275,11 @@ export async function startHarnessTeammate(
   if (!filing.ok) {
     return refuse(filing.error, filing.status);
   }
+  const paired = resolvePairWithTarget({ raw: args.pairWith, starterKey }, deps.pairWith?.resolve);
+  if (!paired.ok) {
+    return refuse(paired.error, paired.status);
+  }
+  const pairedTarget = paired.pair;
   let keys: Awaited<ReturnType<HarnessStartKeys>> = { ok: true, keys: [] };
   const keyDeps = deps.harnessKeys ?? {
     resolve: resolveHarnessStartKeys,
@@ -329,6 +340,16 @@ export async function startHarnessTeammate(
           if (harnessKeys.length > 0 && !(await keyDeps.write({ sessionKey, keys: harnessKeys }))) {
             throw new Error("The harness's keys could not be recorded: the session store has no row for it.");
           }
+          if (
+            pairedTarget &&
+            !(await (deps.pairWith?.write ?? writePairedWith)({
+              sessionKey,
+              partnerSessionKey: pairedTarget.sessionKey,
+              pairedBy: starterKey,
+            }))
+          ) {
+            throw new Error("The harness's pairing could not be recorded: the session store has no row for it.");
+          }
         },
       },
     );
@@ -358,6 +379,7 @@ export async function startHarnessTeammate(
       ...(settings.effort ? { effort: settings.effort } : {}),
       ...(placed.team ? { arcDivision: placed.team } : {}),
       ...(placed.role ? { role: placed.role } : {}),
+      ...(pairedTarget ? { pairedWith: pairedTarget.sessionKey } : {}),
       ...(harnessKeys.length > 0
         ? { keys: harnessKeys.map(({ itemId, env }) => ({ item: `vault:{${itemId}}`, env })) }
         : {}),

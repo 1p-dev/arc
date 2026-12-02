@@ -1060,6 +1060,18 @@ export function createAgentEventHandler({
     const chatLink = chatRunState.registry.peek(evt.runId);
     const eventSessionKey = typeof evt.sessionKey === "string" && evt.sessionKey.trim() ? evt.sessionKey : undefined;
     const runContext = getAgentRunContext(evt.runId);
+    if (runContext?.inputSystemEntry?.type === "post-compaction-check") {
+      // Internal pre-turn running inside the parent run before the waiting
+      // message is delivered: never emit chat/agent/session frames, lifecycle
+      // durability patches, Live arc / journal events, manager end notices, or
+      // auto-title. The parent run owns clearAgentRunContext(checkRunId).
+      const phase = evt.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : null;
+      if (phase === "end" || phase === "error") {
+        agentRunSeq.delete(evt.runId);
+        toolEventRecipients.markFinal(evt.runId);
+      }
+      return;
+    }
     const sessionKey =
       chatLink?.sessionKey ?? eventSessionKey ?? runContext?.sessionKey ?? resolveSessionKeyForRun(evt.runId);
     // Passthrough runs are infrastructure, not conversations: Fold's file

@@ -101,6 +101,8 @@ const ADVERTISED = [
   "arc.needs",
   "arc.tree",
   "arc.waiting",
+  // A connection on an instance token hands over the next one (server-methods/auth-renew.ts); a phone checks for it.
+  "auth.renew",
   "browser.request",
   "channel.allow.list",
   "channel.allow.remove",
@@ -324,6 +326,7 @@ const ADVERTISED = [
   // Renames a memory space of any kind (Frank, 2026-11-20).
   "memory_spaces.set_title",
   "node.rename",
+  "notifications.channels.list",
   "observe.enabled",
   "observe.session.get",
   "observe.sessions.list",
@@ -431,6 +434,7 @@ const ADVERTISED = [
   "providers.clearAccountDisabled",
   "providers.connect",
   "providers.delete",
+  "providers.plans.check",
   "providers.discover",
   "providers.get",
   "providers.health",
@@ -481,6 +485,7 @@ const ADVERTISED = [
   "push.unregister",
   "queue.pause",
   "routers.panel.clearManagementKey",
+  "routers.panel.nameAccounts",
   "routers.panel.setManagementKey",
   "routers.panel.signin",
   "routers.panel.status",

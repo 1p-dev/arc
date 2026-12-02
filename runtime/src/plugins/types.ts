@@ -18,11 +18,13 @@ import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
 import type {
   EnrichedRouterModel,
+  ProviderAssignRouterAccountPrefixesContext,
   ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
   ProviderReadRouterManagementContext,
   ProviderRouterWireBaseUrlsFn,
+  RouterAccountNamingWrite,
   RouterAccountRoute,
   RouterCapabilityReport,
   RouterManagementRead,
@@ -130,6 +132,8 @@ export type PlayerOnePluginToolContext = {
   modelProvider?: string;
   /** Model serving the current attempt. */
   modelId?: string;
+  /** The provider account (auth profile id) serving the current attempt, when the runner chose one. */
+  authProfileId?: string;
   /** Ephemeral session UUID, regenerated when the chat is reset. Use for per-conversation isolation. */
   sessionId?: string;
   /** The run this tool set serves: one turn, the same across its attempts. Use for per-turn state. */
@@ -1408,6 +1412,8 @@ export type ProviderPlugin = {
   id: string;
   pluginId?: string;
   label: string;
+  /** Optional short description shown on the Add an account chooser card and connect dialog. */
+  description?: string;
   docsPath?: string;
   aliases?: string[];
   /**
@@ -1603,6 +1609,13 @@ export type ProviderPlugin = {
    * before `describeUpstreams` sees them.
    */
   readRouterManagement?: (ctx: ProviderReadRouterManagementContext) => Promise<RouterManagementRead>;
+  /**
+   * Names accounts behind a router through its management API (A-1201-12): one allow-listed write per account, with
+   * the same key, root and guarded fetch as `readRouterManagement`, and only on the same bundled owner. Core decides
+   * which accounts and which names; the plugin writes each in order, never one the router shows as already named, and
+   * stops at the first failure.
+   */
+  assignRouterAccountPrefixes?: (ctx: ProviderAssignRouterAccountPrefixesContext) => Promise<RouterAccountNamingWrite>;
   /**
    * Provider-owned binary thinking toggle.
    *
@@ -2246,6 +2259,38 @@ export type PlayerOnePluginService = {
   stop?: (ctx: PlayerOnePluginServiceContext) => void | Promise<void>;
 };
 
+/** Context passed to an operator-extension pre-listen boot task. */
+export type PlayerOnePluginPreListenContext = {
+  config: PlayerOneConfig;
+  workspaceDir?: string;
+  stateDir: string;
+  logger: PluginLogger;
+  signal: AbortSignal;
+};
+
+/**
+ * Async boot task registered by a trusted operator extension during `register(api)`.
+ * Runs after plugins load and before the gateway binds HTTP/WS listeners, starts
+ * provider discovery, or accepts turns. Always bounded and fail-open.
+ */
+export type PlayerOnePluginPreListenTask = {
+  id: string;
+  /** Maximum wait before failing open (clamped to [100, 15_000] ms; default 10_000 ms). */
+  timeoutMs?: number;
+  /**
+   * When true, owns host-app boot reconciliation so core skips its default pass
+   * (kept on timeout so the task's own `finally` reconciles without racing core;
+   * core falls back only if the task throws).
+   */
+  claimsHostAppReconcile?: boolean;
+  /**
+   * When true (the default), runs at most once per container process so in-process
+   * SIGUSR1 reloads do not repeat boot waits while preserving `claimsHostAppReconcile`.
+   */
+  oncePerProcess?: boolean;
+  run: (ctx: PlayerOnePluginPreListenContext) => void | Promise<void>;
+};
+
 export type PlayerOnePluginChannelRegistration = {
   plugin: ChannelPlugin;
 };
@@ -2293,6 +2338,11 @@ export type PlayerOnePluginApi = {
   registerGatewayMethod: (method: string, handler: GatewayRequestHandler) => void;
   registerCli: (registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => void;
   registerService: (service: PlayerOnePluginService) => void;
+  /**
+   * Register an async pre-listen boot task that runs after plugins load and
+   * before HTTP/WS listen, provider discovery, and turns (operator extensions only).
+   */
+  registerPreListenTask: (task: PlayerOnePluginPreListenTask) => void;
   /** Register a native model/provider plugin (text inference capability). */
   registerProvider: (provider: ProviderPlugin, opts?: ProviderRegistrationOptions) => void;
   /**

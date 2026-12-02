@@ -95,9 +95,7 @@ export const OUTSIDE_ROUTING_TOOL_RULE =
 
 /** The `instruction` param's words, after the tool's own actions: which of the operator's recorded words to read. */
 export const OUTSIDE_ROUTING_INSTRUCTION_PARAM =
-  "the operator's words that name it, which Arc reads itself: 'message' (the words that started this turn: " +
-  "their own message, or a scheduled job they wrote), 'pins' (inside an arc they approved: the brief and directives " +
-  "pinned to you by your manager or the operator), or leave it out to read both. Anything else asks the operator on a card.";
+  "which recorded operator words to check ('message', 'pins', or omit to check both). Anything else asks the operator on a card.";
 
 /**
  * The warning a tool's answer carries whenever an agent's choice lands on a

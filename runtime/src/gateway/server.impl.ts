@@ -23,6 +23,7 @@ import { deliverSystemSessionInput } from "../agents/session-input/system-delive
 import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
+import { startHostAppsAutostartOnce } from "../agents/tools/host-site.js";
 import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
@@ -127,6 +128,7 @@ import {
   enforceRequiredOperatorExtensions,
   enforceRequiredOperatorPluginLoads,
 } from "../plugins/operator-extensions/required.js";
+import { runPreListenTasks } from "../plugins/pre-listen.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { pinGatewayPluginToolRegistry } from "../plugins/runtime.js";
 import {
@@ -200,6 +202,7 @@ import { tellHarnessesOfLostWork } from "./harness-work-lost.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
+import { registerJournalWaitWakeHandler } from "./journal-wait-wake.js";
 import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 import { writeManagerStopNotice } from "./manager-stop-notice.js";
@@ -251,6 +254,7 @@ import {
 } from "./server-plugins.js";
 import { startGatewayPush } from "./server-push.js";
 import { createGatewayReloadHandlers } from "./server-reload-handlers.js";
+import { startGatewayReplyAlerts } from "./server-reply-alerts.js";
 import { resolveGatewayRuntimeConfig } from "./server-runtime-config.js";
 import { createGatewayRuntimeState } from "./server-runtime-state.js";
 import { resolveSessionKeyForRun } from "./server-session-key.js";
@@ -1224,6 +1228,19 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       preferSetupRuntimeForChannelPlugins: deferredConfiguredChannelPluginIds.length > 0,
     }));
     enforceRequiredOperatorPluginLoads(pluginRegistry.plugins);
+    const preListenResult = await runPreListenTasks({
+      registry: pluginRegistry,
+      config: cfgAtStart,
+      workspaceDir: defaultWorkspaceDir,
+      logger: log,
+    });
+    // Default boot autostart for permanent host-apps. Skipped when a trusted
+    // operator extension claimed host-app orchestration in its pre-listen task
+    // (for example hosted router-first boot in `player-one-cloud`). Guarded so
+    // an in-process SIGUSR1 restart does not double-run.
+    if (!preListenResult.claimedHostAppReconcile) {
+      startHostAppsAutostartOnce(log);
+    }
   } else {
     baseMethods = listGatewayMethods();
     baseGatewayMethods = baseMethods;
@@ -1616,16 +1633,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Shared by the agent frames and the transcript listener below: a durable
   // row flushes its session's held text so the text reaches the wire first.
   const agentTextCoalescer = createAgentTextCoalescer();
-  // The Sidekick phone apps' notifications (`server-push.ts`): a finished reply
-  // nobody is looking at, and the operator channel's requests. It only queues
-  // from the reply path below and from the operator channel's fan-out.
+  // The Sidekick phone apps' notification channel and run status (`server-push.ts`, N-04):
+  // registers the `push` channel in the unified notification registry and drives Live Activities / Android run status.
   const push = minimalTestGateway
     ? null
     : startGatewayPush({
         connections: () => clients,
         messageSubscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
       });
-  const pushService = push?.service ?? null;
   // The web UI bell as a notification channel (`notifications/web-ui.ts`, N-03):
   // live browser presence + targeted alert fan-out separate from the inbox record.
   const webUiNotificationsUnsub = minimalTestGateway
@@ -1634,11 +1649,19 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         connections: () => clients,
         broadcastToConnIds,
       });
+  // Routed reply alerts (`server-reply-alerts.ts`, D6, A2, N-10): finished
+  // replies in chats nobody is reading route at Normal through the active mode.
+  const replyAlertService = minimalTestGateway
+    ? null
+    : startGatewayReplyAlerts({
+        connections: () => clients,
+        messageSubscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+      });
   const agentUnsub = minimalTestGateway
     ? null
     : onAgentEvent(
         createAgentEventHandler({
-          onChatReplyFinal: (reply) => pushService?.replyFinished(reply),
+          onChatReplyFinal: (reply) => replyAlertService?.replyFinished(reply),
           onRunProgress: (event) => push?.runs.progress(event),
           broadcast,
           broadcastToConnIds,
@@ -2687,6 +2710,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // than relied on to have been imported: a handler the reload cannot find
       // makes every record unactionable, silently.
       registerExecWakeHandler();
+      registerJournalWaitWakeHandler();
       // Scheduled, not run: the ledger waits for the readiness marker and a
       // quiet event loop before it opens a turn, and then paces what it sends.
       // Nothing here blocks boot.

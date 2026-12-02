@@ -10,10 +10,22 @@ import {
 import { recordOAuthConnectResult } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
+import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
+import { forgetProviderDiscovery } from "../../agents/providers/discovery-cache.js";
+import { emitCatalogChanged } from "../../agents/providers/events.js";
+import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
 import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
+import { deleteProvider, getProvider } from "../../agents/providers/store.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import {
+  isPlayerOnePlanAccount,
+  PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
+  PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+} from "../../canon/player-one-plans.js";
 import {
   curatedProviderAccount,
   curatedProviderBillingFacts,
@@ -23,6 +35,10 @@ import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
+import { isCliProxyProviderRecord, isLinkedRouterProvider } from "../router-panel/config.js";
+import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
+import { forgetRouterPanelSessions } from "../router-panel/signin.js";
+import { invalidateHelloOnboardingCache } from "../server/ws-connection/hello-onboarding-cache.js";
 import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
@@ -167,6 +183,7 @@ function signInThrewMessage(stage: "start" | "finish", error: unknown): string {
  * for a connect it burns the pending session.
  */
 function broadcastProviderAuthChanged(context: { broadcast?: (event: string, payload: unknown) => void }): void {
+  invalidateHelloOnboardingCache();
   try {
     context.broadcast?.("config.changed", { reasons: ["auth:providers.changed"] });
   } catch {
@@ -187,11 +204,20 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * stores: an unreadable auth store leaves config alone rather than stripping
    * references to a credential still on disk (#351).
    */
-  "onboard.auth.remove": async ({ params, respond, context }) => {
+  "onboard.auth.remove": async ({ params, respond, context, client }) => {
     try {
       const input = params as
-        | { profileId?: unknown; removeDerivedCount?: unknown; acknowledgeReferences?: unknown }
+        | {
+            profileId?: unknown;
+            removeDerivedCount?: unknown;
+            acknowledgeReferences?: unknown;
+            confirmPlayerOnePlanRemove?: unknown;
+          }
         | undefined;
+      const planProfileId =
+        typeof input?.profileId === "string" && isPlayerOnePlanAccount(input.profileId.trim())
+          ? input.profileId.trim()
+          : undefined;
       // Removing a provider's last account disconnects it: what still names the provider is checked first, and
       // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
       const last = typeof input?.profileId === "string" ? lastAccountProvider(input.profileId.trim()) : undefined;
@@ -202,6 +228,16 @@ export const onboardHandlers: GatewayRequestHandlers = {
           return;
         }
       }
+      // After the references check (so its dialog comes first and its answer is carried): a Player One AI plan account
+      // goes only on a confirm (Frank: confirm, never refuse): it may be the only AI.
+      if (planProfileId && input?.confirmPlayerOnePlanRemove !== true) {
+        respond(false, undefined, {
+          code: PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
+          message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+          details: { planProfiles: [planProfileId] },
+        });
+        return;
+      }
       const result = await handleOnboardAuthRemove({
         profileId: input?.profileId,
         removeDerivedCount: input?.removeDerivedCount,
@@ -209,6 +245,39 @@ export const onboardHandlers: GatewayRequestHandlers = {
         log: context.logGateway,
       });
       if (result.ok) {
+        if (planProfileId) {
+          // The removal holds: no later check adds the plan back by itself (the card offers it again).
+          recordRemovedPlayerOnePlan(planProfileId);
+        }
+        // Removing a router's own last account disconnects the whole router row too (no leftover empty
+        // `<provider>:config` row still pointing at the old address). Re-check synchronously right before
+        // deleting: a connect that landed during the awaits keeps its row (P3-2), a linked router's row is
+        // dropped only for an authoritative operator so account removal matches main (P3-1), and a row
+        // cleanup error never fails an already-completed account removal or skips the broadcast (P3-3).
+        if (last) {
+          try {
+            const authStore = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+            const currentRouter = getProvider(last);
+            const canDropRouterRow =
+              !getAuthStoreLoadError() &&
+              isCliProxyProviderRecord(currentRouter) &&
+              (!isLinkedRouterProvider(currentRouter) || isAuthoritativeRouterOperator(client)) &&
+              listProfilesForProvider(authStore, last).length === 0;
+            if (canDropRouterRow) {
+              deleteProvider(last);
+              forgetProviderDiscovery(last);
+              forgetRouterPanelSessions(last);
+              flushModelProviderCaches();
+              emitCatalogChanged("providers.delete");
+            }
+          } catch (rowError) {
+            context.logGateway.warn(
+              `onboard.auth.remove: router row cleanup failed for ${last}: ${
+                rowError instanceof Error ? rowError.message : String(rowError)
+              }`,
+            );
+          }
+        }
         broadcastProviderAuthChanged(context);
         respond(true, { ok: true });
       } else if (result.confirm) {

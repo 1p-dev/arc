@@ -82,6 +82,7 @@ export {
   readChannelDeclaration,
   readNotificationChannelDeclaration,
   resolveNotificationTargetAddress,
+  sortNotificationChannelDeclarations,
   type ListNotificationChannelDeclarationsOptions,
 } from "./declarations.js";
 
@@ -213,6 +214,7 @@ export {
   planNotificationRoute,
   resolveContactRouteRows,
   routeNotification,
+  type ExcludedNotificationTarget,
   type NotificationRouteItem,
   type NotificationRouteStep,
   type PlannedNotificationRoute,
@@ -234,3 +236,20 @@ export {
   type WebUiBrowserConnection,
   type WebUiNotificationChannelDeps,
 } from "./web-ui.js";
+
+export {
+  createReplyAlertService,
+  decideReplyAlert,
+  isWorkerReplySessionKey,
+  RECENT_REPLY_MAX,
+  RECENT_REPLY_TTL_MS,
+  type ChatViewer,
+  type FinishedReply,
+  type ReplyAlertDecision,
+  type ReplyAlertFacts,
+  type ReplyAlertLogger,
+  type ReplyAlertService,
+  type ReplyAlertServiceDeps,
+  type ReplyAlertSkipReason,
+  type ReplyChatFacts,
+} from "./reply-alerts.js";

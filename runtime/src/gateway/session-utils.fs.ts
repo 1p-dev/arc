@@ -38,6 +38,12 @@ import { hasToolCall } from "../utils/transcript-tools.js";
 import { readAudioSaySpokenText } from "../voice/audio-say-spoken.js";
 import { stripEnvelope } from "./chat-sanitize.js";
 import { transcriptCandidateOnDisk } from "./session-archive.fs.js";
+import {
+  beginSessionDirMutation,
+  commitSessionDirMutation,
+  getSessionDirInventory,
+  invalidateSessionDirInventory,
+} from "./session-dir-inventory-cache.js";
 import type { SessionPreviewItem } from "./session-utils.types.js";
 
 type SessionTitleFields = {
@@ -596,7 +602,15 @@ function canonicalizePathForComparison(filePath: string): string {
 export function archiveFileOnDisk(filePath: string, reason: ArchiveFileReason): string {
   const ts = formatSessionArchiveTimestamp();
   const archived = `${filePath}.${reason}.${ts}`;
+  const directory = path.dirname(filePath);
+  const oldName = path.basename(filePath);
+  const mutation = beginSessionDirMutation(directory);
+  const kind = mutation?.entry.entryKind.get(oldName) ?? "file";
   fs.renameSync(filePath, archived);
+  commitSessionDirMutation(mutation, {
+    removed: [oldName],
+    added: [{ name: path.basename(archived), kind }],
+  });
   invalidateSessionTranscriptMutation({ path: filePath, reason: "replace" });
   return archived;
 }
@@ -670,13 +684,13 @@ export function restoreDeletedSessionTranscript(opts: {
       return undefined;
     }
     const directory = path.dirname(candidatePath);
-    const prefix = `${path.basename(candidatePath)}.deleted.`;
+    const baseName = path.basename(candidatePath);
+    const prefix = `${baseName}.deleted.`;
     let archives: string[];
     try {
-      archives = fs
-        .readdirSync(directory, { withFileTypes: true })
-        .filter((entry) => entry.isFile() && entry.name.startsWith(prefix))
-        .map((entry) => entry.name)
+      const inventory = getSessionDirInventory(directory);
+      archives = (inventory.namesByCandidateBase.get(baseName) ?? [])
+        .filter((name) => inventory.entryKind.get(name) === "file" && name.startsWith(prefix))
         .toSorted((a, b) => b.localeCompare(a));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
@@ -689,7 +703,12 @@ export function restoreDeletedSessionTranscript(opts: {
       continue;
     }
     const archivePath = path.join(directory, newest);
+    const mutation = beginSessionDirMutation(directory);
     fs.renameSync(archivePath, candidatePath);
+    commitSessionDirMutation(mutation, {
+      removed: [newest],
+      added: [{ name: baseName, kind: "file" }],
+    });
     invalidateSessionTranscriptMutation({ path: candidatePath, reason: "replace" });
     return archivePath;
   }
@@ -736,14 +755,26 @@ export function restoreExactDeletedSessionTranscript(opts: {
   }
   const livePath = uniqueLivePaths[0];
 
+  const directory = path.dirname(livePath);
+  const mutation = beginSessionDirMutation(directory);
   // linkSync is deliberately used instead of renameSync. It fails with EEXIST
   // rather than replacing a live transcript created by another process after
   // our proof was captured. Both paths are in the same directory, so a hard
   // link is supported whenever this recovery can be completed safely.
   fs.linkSync(archivePath, livePath);
+  let unlinked = false;
   try {
     fs.unlinkSync(archivePath);
+    unlinked = true;
   } finally {
+    if (unlinked) {
+      commitSessionDirMutation(mutation, {
+        removed: [path.basename(archivePath)],
+        added: [{ name: path.basename(livePath), kind: "file" }],
+      });
+    } else {
+      invalidateSessionDirInventory(directory);
+    }
     // On unlink failure both links remain. The mutation notification ensures
     // readers can see that ambiguity, and a fresh proof blocks the migration.
     invalidateSessionTranscriptMutation({ path: livePath, reason: "replace" });
@@ -769,26 +800,25 @@ export function listSessionTranscriptVariants(opts: {
     const candidatePath = transcriptCandidateOnDisk(candidate);
     const directory = path.dirname(candidatePath);
     const baseName = path.basename(candidatePath);
-    let entries: fs.Dirent[];
+    let candidateNames: readonly string[];
     try {
-      entries = fs.readdirSync(directory, { withFileTypes: true });
+      const inventory = getSessionDirInventory(directory);
+      candidateNames = inventory.namesByCandidateBase.get(baseName) ?? [];
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
         continue;
       }
       throw error;
     }
-    for (const entry of entries) {
+    for (const name of candidateNames) {
       const isMatch =
-        entry.name === baseName ||
-        entry.name.startsWith(`${baseName}.deleted.`) ||
-        entry.name.startsWith(`${baseName}.reset.`);
+        name === baseName || name.startsWith(`${baseName}.deleted.`) || name.startsWith(`${baseName}.reset.`);
       // A link in a variant's place is the variant's entry: it goes as a link (`unlinkSync` never follows), and the
       // Trash proof, which counts links, then finds nothing left.
-      if (!isMatch || !(entry.isFile() || entry.isSymbolicLink())) {
+      if (!isMatch) {
         continue;
       }
-      const filePath = path.resolve(directory, entry.name);
+      const filePath = path.resolve(directory, name);
       if (visited.has(filePath)) {
         continue;
       }
@@ -808,7 +838,10 @@ export function purgeSessionTranscripts(opts: {
 }): string[] {
   const purged = listSessionTranscriptVariants(opts);
   for (const filePath of purged) {
+    const directory = path.dirname(filePath);
+    const mutation = beginSessionDirMutation(directory);
     fs.unlinkSync(filePath);
+    commitSessionDirMutation(mutation, { removed: [path.basename(filePath)] });
     invalidateSessionTranscriptMutation({ path: filePath, reason: "replace" });
   }
   const remaining = listSessionTranscriptVariants(opts);

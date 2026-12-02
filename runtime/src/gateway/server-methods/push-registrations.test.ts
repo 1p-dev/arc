@@ -47,7 +47,12 @@ function handlers() {
   return createPushRegistrationHandlers(deps);
 }
 
-async function call(method: (typeof METHODS)[number], params: unknown, deviceId?: string): Promise<Answer> {
+async function call(
+  method: (typeof METHODS)[number],
+  params: unknown,
+  deviceId?: string,
+  internal?: { platformToken: { subject: string } },
+): Promise<Answer> {
   let answer: Answer | undefined;
   const handler = handlers()[method] as unknown as (options: unknown) => Promise<void>;
   await handler({
@@ -55,7 +60,7 @@ async function call(method: (typeof METHODS)[number], params: unknown, deviceId?
     client:
       deviceId === undefined
         ? { connect: { role: "operator" } }
-        : { connect: { role: "operator", device: { id: deviceId } } },
+        : { connect: { role: "operator", device: { id: deviceId } }, ...(internal ? { internal } : {}) },
     context: { logGateway: { info } },
     respond: (ok: boolean, payload?: unknown, error?: Answer["error"]) => {
       answer = { ok, payload, error };
@@ -122,6 +127,16 @@ describe("push.register", () => {
         locale: "en-GB",
         preview: false,
       }),
+    ]);
+  });
+
+  it("binds a phone signed in to the platform to the person its instance token named", async () => {
+    const answer = await call("push.register", iosRegistration, "sams-phone", {
+      platformToken: { subject: "platform-person" },
+    });
+    expect(answer.ok).toBe(true);
+    expect(await listPushRegistrations(baseDir)).toEqual([
+      expect.objectContaining({ deviceId: "sams-phone", userId: "platform-person" }),
     ]);
   });
 

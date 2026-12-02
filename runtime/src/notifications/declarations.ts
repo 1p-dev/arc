@@ -114,14 +114,51 @@ export function listNotificationChannelDeclarations(
   options?: ListNotificationChannelDeclarationsOptions,
 ): NotificationChannelDeclaration[] {
   const includeHidden = options?.includeHidden === true;
+  const effectiveContext: ListNotificationChannelDeclarationsOptions = options?.snapshotCache
+    ? options
+    : { ...options, snapshotCache: new Map<symbol, unknown>() };
   const out: NotificationChannelDeclaration[] = [];
   for (const channel of listNotificationChannels()) {
-    const declaration = readChannelDeclaration(channel, options);
+    const declaration = readChannelDeclaration(channel, effectiveContext);
     if (declaration && (includeHidden || !declaration.hidden)) {
       out.push(declaration);
     }
   }
   return out;
+}
+
+function declarationSortTier(declaration: NotificationChannelDeclaration): number {
+  if (declaration.addressing.kind === "self-registered") {
+    return declaration.addressing.unit === "browser" ? 0 : 1;
+  }
+  return declaration.availability.ok ? 2 : 3;
+}
+
+function compareAscii(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Sort notification channel declarations stably for UI pickers and API responses:
+ *   1. Self-registered browser channels (`in-app`)
+ *   2. Self-registered device channels (`push`)
+ *   3. Configured, currently available messaging channels (alphabetically by label)
+ *   4. Remaining declared plugins (alphabetically by label)
+ */
+export function sortNotificationChannelDeclarations(
+  declarations: readonly NotificationChannelDeclaration[],
+): NotificationChannelDeclaration[] {
+  return [...declarations].toSorted((a, b) => {
+    const tierDiff = declarationSortTier(a) - declarationSortTier(b);
+    if (tierDiff !== 0) {
+      return tierDiff;
+    }
+    const labelDiff = compareAscii(a.label.toLowerCase(), b.label.toLowerCase());
+    if (labelDiff !== 0) {
+      return labelDiff;
+    }
+    return compareAscii(a.id, b.id);
+  });
 }
 
 /** Resolve a target object through the registered channel's hook when present. */

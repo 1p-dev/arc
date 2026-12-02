@@ -14,6 +14,7 @@ import { describeCooldownReason } from "@/lib/cooldown-copy";
 import { explainRequest, type ExplainResult } from "@/lib/operator-explain";
 import type { NotificationLevel } from "@/lib/notification-level";
 import { toast } from "sonner";
+import { createThrottledTask } from "@/lib/throttledTask";
 import {
   clearAccountCooldown,
   getCachedProviderHealth,
@@ -2289,10 +2290,9 @@ export function useOperatorRequests(
 
   useEffect(() => {
     refresh();
-    if (!poll) return;
-    const id = setInterval(refresh, pollIntervalMs);
-    return () => clearInterval(id);
-  }, [refresh, poll, pollIntervalMs]);
+  }, [refresh]);
+
+  useVisiblePolling(refresh, connected && poll, pollIntervalMs);
 
   const respond = useCallback(
     async (requestId: string, answer: string) => {
@@ -2374,6 +2374,8 @@ const POLL_INTERVAL = 10_000;
 // anything had changed — the dominant source of the dashboard's repeated fat
 // job.list traffic.
 const LIST_SAFETY_POLL_INTERVAL = 60_000;
+/** Job, task and run events read the list at most once per this window. */
+const JOB_LIST_EVENT_WINDOW_MS = 1_000;
 
 interface JobListSnapshot {
   key: string;
@@ -2505,13 +2507,24 @@ export function useJobList(params?: ListJobsParams) {
 
   useEffect(() => {
     void refresh();
-    const id = setInterval(() => void refresh(), LIST_SAFETY_POLL_INTERVAL);
     return () => {
-      clearInterval(id);
       requestId.current += 1;
     };
   }, [refresh]);
+  // The safety net runs only while the tab is shown, and once on its return:
+  // a hidden dashboard read up to 1,000 jobs a minute for nobody.
+  useVisiblePolling(() => void refresh(), true, LIST_SAFETY_POLL_INTERVAL);
 
+  // A run's steps arrive as a burst of job, task and run events; the list is
+  // read at most once per window for them (lib/throttledTask.ts), not once
+  // per event.
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const eventRead = useMemo(
+    () => createThrottledTask(() => void refreshRef.current(), { windowMs: JOB_LIST_EVENT_WINDOW_MS, leading: true }),
+    [],
+  );
+  useEffect(() => () => eventRead.cancel(), [eventRead]);
   useOrchestrationEvents(
     useCallback(
       (event: OrchestrationEvent) => {
@@ -2521,10 +2534,10 @@ export function useJobList(params?: ListJobsParams) {
           event.type === "tasks.updated" ||
           event.type === "runs.updated"
         ) {
-          refresh();
+          eventRead.request();
         }
       },
-      [refresh],
+      [eventRead],
     ),
   );
 
@@ -2576,9 +2589,9 @@ export function useJobDetail(jobId: string | null) {
     }
 
     refresh();
-    const id = setInterval(refresh, POLL_INTERVAL);
-    return () => clearInterval(id);
   }, [jobId, refresh]);
+
+  useVisiblePolling(refresh, Boolean(jobId) && connected, POLL_INTERVAL);
 
   useOrchestrationEvents(
     useCallback(
@@ -2622,9 +2635,9 @@ export function useJobActivities(jobId: string | null) {
       return;
     }
     refresh();
-    const id = setInterval(refresh, POLL_INTERVAL);
-    return () => clearInterval(id);
   }, [jobId, refresh]);
+
+  useVisiblePolling(refresh, Boolean(jobId) && connected, POLL_INTERVAL);
 
   useOrchestrationEvents(
     useCallback(
@@ -2724,10 +2737,9 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
 
   useEffect(() => {
     refresh();
-    if (!poll) return;
-    const id = setInterval(refresh, pollIntervalMs);
-    return () => clearInterval(id);
-  }, [refresh, poll, pollIntervalMs]);
+  }, [refresh]);
+
+  useVisiblePolling(refresh, connected && enabled && poll, pollIntervalMs);
 
   useOrchestrationEvents(
     useCallback(
@@ -3585,28 +3597,27 @@ const HEALTH_CHECK_INTERVAL = 15_000;
 export function useJobHealthCheck() {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const connectedRef = useRef(status === "connected");
-  connectedRef.current = status === "connected";
+  const connected = status === "connected";
 
   // The runtime does the work: `job.healthCheck` resumes a stalled coordinator
   // and sends a worker its restart nudge itself (runtime
   // jobs/orchestrator/task-resume-nudge.ts). This poll only makes both happen
   // sooner while a tab is open. The browser used to send the worker nudges; a
   // message the browser sends is recorded as a person writing in that chat.
-  useEffect(() => {
-    const poll = async () => {
-      if (!connectedRef.current) return;
-      try {
-        await gw.request("job.healthCheck");
-      } catch {
-        // Silently ignore when runtime is unavailable.
-      }
-    };
+  const poll = useCallback(() => {
+    if (!connected) return;
+    void gw.request("job.healthCheck").catch(() => {
+      // Silently ignore when runtime is unavailable.
+    });
+  }, [gw, connected]);
 
+  useEffect(() => {
+    if (!connected) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
     poll();
-    const id = setInterval(poll, HEALTH_CHECK_INTERVAL);
-    return () => clearInterval(id);
-  }, [gw]);
+  }, [connected, poll]);
+
+  useVisiblePolling(poll, connected, HEALTH_CHECK_INTERVAL);
 }
 
 // ---------------------------------------------------------------------------

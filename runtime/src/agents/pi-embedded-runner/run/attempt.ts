@@ -246,7 +246,7 @@ import {
   registerRunAgentCompaction,
   requestAgentCompaction,
 } from "./agent-compaction-seam.js";
-import { attachPinnedFiles } from "./attach-pinned-files.js";
+import { attachPinnedFiles, persistPostCompactionPinnedFiles } from "./attach-pinned-files.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 import {
   dispatchAttemptPluginObservation,
@@ -2018,6 +2018,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           abortSignal: runAbortController.signal,
           modelProvider: params.model.provider,
           modelId: params.modelId,
+          // The account this attempt is served on: a failover onto another account is a new attempt.
+          authProfileId: params.authProfileId,
           // pi 0.82 narrows Model.compat to per-API pi compat shapes; our runtime
           // values still carry the Player One compat fields this config type names.
           modelCompat: params.model.compat as ModelCompatConfig | undefined,
@@ -2956,19 +2958,23 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // a request on this attempt's scheduler, compacted at the next safe seam
       // by the same path as every other. A run that only compacts has no seam.
       if (!engramCompactionSession && !params.compactOnly) {
-        agentCompactionCleanup = registerRunAgentCompaction([params.sessionKey, sandboxSessionKey], (cause) => {
-          const offer = requestAgentCompaction({
-            switchPending: modelSwitchPending !== undefined,
-            scheduler: playerOneCompactionScheduler,
-            boundaries: compactionBoundaries,
-            cause,
-          });
-          log.info(
-            `agent compaction requested: cause=${cause} accepted=${offer.accepted}` +
-              `${offer.accepted ? "" : ` reason=${offer.reason}`} runId=${params.runId}`,
-          );
-          return offer;
-        });
+        agentCompactionCleanup = registerRunAgentCompaction(
+          [params.sessionKey, sandboxSessionKey],
+          (cause, confirmedPins) => {
+            const offer = requestAgentCompaction({
+              switchPending: modelSwitchPending !== undefined,
+              scheduler: playerOneCompactionScheduler,
+              boundaries: compactionBoundaries,
+              cause,
+              confirmedPins,
+            });
+            log.info(
+              `agent compaction requested: cause=${cause} accepted=${offer.accepted}` +
+                `${offer.accepted ? "" : ` reason=${offer.reason}`} runId=${params.runId}`,
+            );
+            return offer;
+          },
+        );
       }
       let fallbackSystemEntry = params.resumeFailedTurn
         ? undefined
@@ -3805,6 +3811,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           : {}),
         onAgentEvent: params.onAgentEvent,
         suppressAssistantDisplay: params.suppressAssistantDisplay,
+        suppressLifecycleEvents: params.suppressLifecycleEvents,
         enforceFinalTag: params.enforceFinalTag,
         config: params.config,
         sessionKey: sandboxSessionKey,
@@ -4432,6 +4439,20 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // of its own and writes none: no hidden entries, no input, no prompt.
           // The compaction call below is its one request.
           if (!params.compactOnly) {
+            // After a compaction, place the fresh pinned files and notes
+            // straight after the completed-compaction notice and ahead of any
+            // waiting message (operator ruling 2026-12-01). No-op before the
+            // first compaction or once a post-compaction copy is already in
+            // view; `attachPinnedFiles` still handles session start, mid-session
+            // pin edits, and pi-native mid-attempt compaction.
+            persistPostCompactionPinnedFiles({
+              agentId: sessionAgentId,
+              prepared: pinnedFiles,
+              sessionKey: params.sessionKey,
+              sessionManager,
+              agent: activeSession.agent,
+              warn: (message) => log.warn(message),
+            });
             // Deliver system-provided request context as a HIDDEN entry immediately
             // before the turn. Go through the
             // LIVE session -- NOT appendSystemEntry, which opens a second

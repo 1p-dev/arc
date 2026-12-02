@@ -6,8 +6,9 @@ import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { connectionSavesData, IDLE_PREFETCH_AFTER_LOAD_MS, inAppLinkPath, isPhoneClassDevice, startRoutePrefetch } from "@/lib/route-prefetch";
 
 /**
- * The page a link leads to starts loading when the link is reached, and once a page has loaded and gone quiet the
- * chat and Admin's overview load too, so moving around the app rarely waits for a chunk (route-prefetch.ts).
+ * The page a link leads to starts loading when the link is reached, and once a page has loaded and gone quiet Admin's
+ * overview loads too (while `/` waits for hover or focus intent), so moving around the app rarely waits for a chunk
+ * without flooding non-chat cold opens with chat bundles (route-prefetch.ts).
  */
 
 function page(name: string) {
@@ -97,14 +98,17 @@ describe("the route prefetch", () => {
     expect(inAppLinkPath(document.body, window.location.origin)).toBeNull();
   });
 
-  it("fetches the chat and Admin once the page has loaded and gone quiet, and not before", () => {
+  it("fetches Admin once the page has loaded and gone quiet, and leaves chat to hover or focus intent", () => {
     const t = table();
     stop = startRoutePrefetch(t.routes);
     vi.advanceTimersByTime(IDLE_PREFETCH_AFTER_LOAD_MS - 1);
+    expect(t.admin.factory).not.toHaveBeenCalled();
     expect(t.chat.factory).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(t.chat.factory).toHaveBeenCalledTimes(1);
     expect(t.admin.factory).toHaveBeenCalledTimes(1);
+    expect(t.chat.factory).not.toHaveBeenCalled();
+    link("/").dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    expect(t.chat.factory).toHaveBeenCalledTimes(1);
   });
 
   it("counts the current URL's page as on its way already", () => {
@@ -121,6 +125,7 @@ describe("the route prefetch", () => {
     const t = table();
     stop = startRoutePrefetch(t.routes);
     vi.advanceTimersByTime(IDLE_PREFETCH_AFTER_LOAD_MS * 10);
+    expect(t.admin.factory).not.toHaveBeenCalled();
     expect(t.chat.factory).not.toHaveBeenCalled();
     reach(link("/"));
     expect(t.chat.factory).toHaveBeenCalledTimes(1);
@@ -152,8 +157,8 @@ describe("the route prefetch", () => {
     const t = table();
     stop = startRoutePrefetch(t.routes);
     vi.advanceTimersByTime(IDLE_PREFETCH_AFTER_LOAD_MS);
-    expect(t.chat.factory).toHaveBeenCalledTimes(1);
     expect(t.admin.factory).toHaveBeenCalledTimes(1);
+    expect(t.chat.factory).not.toHaveBeenCalled();
   });
 
   it("fetches nothing in a Sidekick window, which keeps every other destination out", () => {

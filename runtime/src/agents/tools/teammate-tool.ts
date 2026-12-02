@@ -95,7 +95,12 @@ const TeammateToolSchema = Type.Object({
   ),
   preCompactionPins: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
-      description: "start only: ids of pinnedFiles, pinnedText or skills the session confirms before compacting.",
+      description: "start only: pins confirmed before compacting.",
+    }),
+  ),
+  postCompactionPins: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description: "start only: pins confirmed after compacting.",
     }),
   ),
   headline: Type.Optional(
@@ -238,6 +243,14 @@ const TeammateToolSchema = Type.Object({
       description: "send: outside text to pass along, delivered as quoted, never as instructions.",
     }),
   ),
+  pairWith: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 512,
+      description:
+        "start only. Pair with a worker below you (sessionKey or label) to settle one job directly and report once.",
+    }),
+  ),
 });
 
 /**
@@ -281,6 +294,12 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
       const action = input.action;
+      if (action !== "start" && input.pairWith !== undefined) {
+        return jsonResult({
+          status: "error",
+          error: `${String(action)} does not accept pairWith. pairWith pairs a new worker created by action=start with an existing worker below you.`,
+        });
+      }
       if (action === "move") {
         // Re-organising (sessions/arc-move.ts): one write on the moved row, and nothing sent.
         return jsonResult(await runTeammateMove(input, options ?? {}, `teammate:${toolCallId}`));
@@ -427,6 +446,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // action=start: the new session's arc division and its role.
         ...(details.arcDivision !== undefined ? { arcDivision: details.arcDivision } : {}),
         ...(details.role !== undefined ? { role: details.role } : {}),
+        ...(details.pairedWith !== undefined ? { pairedWith: details.pairedWith } : {}),
         // action=start: the core team the new session works in, and, with no
         // agentId, what placement did (status not_placed when it started no one).
         ...(details.team !== undefined ? { team: details.team } : {}),

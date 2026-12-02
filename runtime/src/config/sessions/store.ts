@@ -1766,10 +1766,12 @@ function changedPluginSessionState(
       "conversationModes",
       "todos",
       "pins",
+      "postCompactionHold",
       "arcTeamsLed",
       "arcApprovedAt",
       "harnessKeys",
       "harnessAccounts",
+      "pairedWith",
       ...LIVE_ROW_PLACE_FIELDS,
     ] as const
   ).filter((field) => existing[field] === undefined && next[field] !== undefined);
@@ -1798,12 +1800,16 @@ function changedPluginSessionState(
   const hydratedChanged =
     (existing.hydrated !== undefined && !isDeepStrictEqual(existing.hydrated, next.hydrated)) ||
     (existing.pins !== undefined && !isDeepStrictEqual(existing.pins, next.pins)) ||
+    (existing.postCompactionHold !== undefined &&
+      !isDeepStrictEqual(existing.postCompactionHold, next.postCompactionHold)) ||
     (existing.arcTeamsLed !== undefined && !isDeepStrictEqual(existing.arcTeamsLed, next.arcTeamsLed)) ||
     (existing.arcApprovedAt !== undefined && existing.arcApprovedAt !== next.arcApprovedAt) ||
     // The keys a harness was started with, written once in the spawn.
     (existing.harnessKeys !== undefined && !isDeepStrictEqual(existing.harnessKeys, next.harnessKeys)) ||
     // The harness pool's account for the session, written while the harness runs.
-    (existing.harnessAccounts !== undefined && !isDeepStrictEqual(existing.harnessAccounts, next.harnessAccounts));
+    (existing.harnessAccounts !== undefined && !isDeepStrictEqual(existing.harnessAccounts, next.harnessAccounts)) ||
+    // One-job peer pairing written at `teammate(action="start", pairWith=...)` (`sessions/paired-session-store.ts`).
+    (existing.pairedWith !== undefined && !isDeepStrictEqual(existing.pairedWith, next.pairedWith));
   // A session's place, which only a move changes, and through the partial
   // update: a full-value write that differs from a set place is a stale one.
   const placeChanged = LIVE_ROW_PLACE_FIELDS.filter(

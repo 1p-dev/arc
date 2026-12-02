@@ -1,5 +1,6 @@
 import type { LiveActivityRegistration } from "../infra/push-live-activities.js";
 import type { PushRegistration, RunPushTargets } from "../infra/push-registrations.js";
+import type { ChatViewer } from "../notifications/reply-alerts.js";
 import type { ChatKind } from "../sessions/session-kind.js";
 import {
   buildLiveActivityPush,
@@ -12,7 +13,6 @@ import {
 import { type BuiltPushMessage, type PushInstanceFacts, previewAllowed } from "./notification.js";
 import type { PushOutbox } from "./outbox.js";
 import type { PushProviders, PushSendTarget, PushTransport } from "./providers.js";
-import { type ChatViewer, isBeingReadBy } from "./reply-decision.js";
 
 /**
  * A run's status on a phone whose app is not running: the iPhone's Live
@@ -162,6 +162,20 @@ type Followed = {
   pendingText?: string;
   seenAtMs: number;
 };
+
+/** Is this phone's person looking at the chat on some connection? */
+function isBeingReadBy(
+  registration: Pick<PushRegistration, "deviceId" | "userId">,
+  viewers: readonly ChatViewer[],
+): boolean {
+  return viewers.some(
+    (viewer) =>
+      viewer.deviceId === registration.deviceId ||
+      viewer.userId === null ||
+      registration.userId === null ||
+      viewer.userId === registration.userId,
+  );
+}
 
 /** Whether the instance may start a run's status on a phone for this chat: a person's own, here, in the background. */
 export function mayAutoStart(facts: RunPushChatFacts): boolean {

@@ -131,6 +131,9 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
         </div>
       );
     }
+    if (!hasFailure && provider.resting) {
+      return null;
+    }
     const reason =
       hasFailure
         ? (actionableIssue?.message ??
@@ -138,9 +141,11 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
           provider.refreshIssue?.message ??
           legacyError ??
           "Usage information is temporarily unavailable.")
-        : provider.lastSuccessAt !== undefined || provider.observedAt !== undefined
-          ? "No usage limits reported for this account."
-          : "Waiting for the first usage reading.";
+        : provider.routerAccountStatus === "active"
+          ? "No usage limits observed yet."
+          : provider.lastSuccessAt !== undefined || provider.observedAt !== undefined
+            ? "No usage limits reported for this account."
+            : "Waiting for the first usage reading.";
     return <p className="px-4 py-3 text-[13px] text-muted-foreground">{reason}</p>;
   }
   const extraDimensions = provider.windows.flatMap((w) =>

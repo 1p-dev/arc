@@ -50,7 +50,19 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
 vi.mock("@/components/setup/ProviderSetupScreen", () => ({ ProviderSetupScreen: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
-vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { UsedForSection } = await import("@/components/provider-detail/UsedForSection");
+  return {
+    ProviderDetailModal: (props: {
+      profileId?: string;
+      usedFor?: Parameters<typeof UsedForSection>[0];
+    }) => (
+      <div data-test-modal={props.profileId}>
+        {props.usedFor ? <UsedForSection {...props.usedFor} /> : null}
+      </div>
+    ),
+  };
+});
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true, modelVersion: () => 1 }));
 vi.mock("@/components/ui/popover", () => ({
   Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -110,7 +122,7 @@ function serve(providers: Row[], providerOrder: string[] = [], usedFor: Record<s
 const rows = () => [...document.querySelectorAll<HTMLElement>("[data-routing-row]")];
 const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-routing-row="${id}"]`)!;
 const headers = () => [...document.querySelectorAll<HTMLElement>("[data-account-group]")];
-const titleOf = (id: string) => rowOf(id).querySelector("[data-rename-account]")?.textContent;
+const titleOf = (id: string) => rowOf(id).querySelector("p")?.textContent;
 /** The row's second line: the account line under the name. */
 const secondLine = (id: string) => rowOf(id).querySelector("p.text-xs")?.textContent ?? "";
 
@@ -161,122 +173,13 @@ describe("what an account is called", () => {
   });
 });
 
-describe("the rename target", () => {
-  it("is the name and its pencil, with a pencil that shows when the row is hovered or has focus, and always on touch", async () => {
+describe("renaming belongs to the account window, not the row", () => {
+  it("renders a plain row name with no inline hover-pencil rename control", async () => {
     serve([oauth("anthropic:a", "anthropic", { customName: "Work" })]);
     render(<ProvidersSection />);
     await waitFor(() => expect(titleOf("anthropic:a")).toBe("Work"));
-    const line = rowOf("anthropic:a").querySelector<HTMLElement>("[data-rename-account]")!;
-    // 32px tall on desktop and 44px on touch, across the name's column, without making the row taller.
-    expect(line.className).toContain("min-h-8");
-    expect(line.className).toContain("[@media(pointer:coarse)]:min-h-11");
-    // From the name's first character to the pencil's right edge, and no wider: the space right of it is the row's.
-    expect(line.className).toContain("w-fit");
-    expect(line.className).not.toContain("w-[calc");
-    expect(line.className).not.toMatch(/(^| )-?m[xl]-/);
-    expect(line.className).not.toMatch(/(^| )p[xlr]-/);
-    expect(line.className).toContain("-my-1.5");
-    // The pencil answers the row's hover and the row's focus, not only the name's, and stays on touch.
-    const pencil = line.querySelector("svg")!;
-    const classes = pencil.getAttribute("class") ?? "";
-    expect(classes).toContain("group-hover:opacity-100");
-    expect(classes).toContain("group-focus-within:opacity-100");
-    expect(classes).toContain("[@media(pointer:coarse)]:opacity-100");
-    expect(rowOf("anthropic:a").className).toContain("group");
-    // A press on the name, not just on the icon, opens the editor.
-    fireEvent.click(line.querySelector("span")!);
-    expect(await screen.findByRole("textbox", { name: "Connection name" })).toBeInTheDocument();
-  });
-});
-
-describe("renaming an account on its row", () => {
-  it("saves through the account window's call on Enter", async () => {
-    serve([oauth("anthropic:a", "anthropic", { account: account("anthropic", { email: "ada@example.com" }) })]);
-    render(<ProvidersSection />);
-    await waitFor(() => expect(rows()).toHaveLength(1));
-    fireEvent.click(rowOf("anthropic:a").querySelector("[data-rename-account]")!);
-    const field = await screen.findByRole("textbox", { name: "Connection name" });
-    expect((field as HTMLInputElement).placeholder).toBe("ada@example.com");
-    fireEvent.change(field, { target: { value: "  Work  " } });
-    fireEvent.submit(field.closest("form")!);
-    await waitFor(() =>
-      expect(state.request).toHaveBeenCalledWith("providers.setAccountName", { profileId: "anthropic:a", name: "Work" }),
-    );
-    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Connection name" })).toBeNull());
-    expect(titleOf("anthropic:a")).toBe("Work");
-  });
-
-  it("goes back to the email when the name is saved empty", async () => {
-    serve([oauth("anthropic:a", "anthropic", { customName: "Work", account: account("anthropic", { email: "ada@example.com" }) })]);
-    render(<ProvidersSection />);
-    await waitFor(() => expect(titleOf("anthropic:a")).toBe("Work"));
-    fireEvent.click(rowOf("anthropic:a").querySelector("[data-rename-account]")!);
-    const field = await screen.findByRole("textbox", { name: "Connection name" });
-    fireEvent.change(field, { target: { value: "" } });
-    fireEvent.submit(field.closest("form")!);
-    await waitFor(() =>
-      expect(state.request).toHaveBeenCalledWith("providers.setAccountName", { profileId: "anthropic:a", name: null }),
-    );
-    await waitFor(() => expect(titleOf("anthropic:a")).toBe("ada@example.com"));
-  });
-
-  it("leaves the name as it was on Escape, and saves nothing", async () => {
-    serve([oauth("anthropic:a", "anthropic", { customName: "Work" })]);
-    render(<ProvidersSection />);
-    await waitFor(() => expect(titleOf("anthropic:a")).toBe("Work"));
-    fireEvent.click(rowOf("anthropic:a").querySelector("[data-rename-account]")!);
-    const field = await screen.findByRole("textbox", { name: "Connection name" });
-    fireEvent.change(field, { target: { value: "Something else" } });
-    fireEvent.keyDown(field, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Connection name" })).toBeNull());
-    expect(titleOf("anthropic:a")).toBe("Work");
-    expect(state.request).not.toHaveBeenCalledWith("providers.setAccountName", expect.anything());
-  });
-});
-
-describe("the rename field on a row", () => {
-  const open = async (extra: Row = {}) => {
-    serve([oauth("anthropic:a", "anthropic", { customName: "Work", account: account("anthropic", { email: "ada@example.com" }), ...extra })]);
-    render(<ProvidersSection />);
-    await waitFor(() => expect(titleOf("anthropic:a")).toBe("Work"));
-    fireEvent.click(rowOf("anthropic:a").querySelector("[data-rename-account]")!);
-    return screen.findByRole("textbox", { name: "Connection name" });
-  };
-
-  it("is the title itself becoming editable: no box, the title's own type, two small icon buttons named for what they do", async () => {
-    const field = await open();
-    // The name's own type, not a large boxed input.
-    expect(field.className).toContain("text-sm");
-    expect(field.className).toContain("font-medium");
-    expect(field.className).toContain("border-b");
-    expect(field.className).not.toContain("border-input");
-    expect(field.className).not.toContain("h-10");
-    const save = screen.getByRole("button", { name: "Save name" });
-    const cancel = screen.getByRole("button", { name: "Cancel" });
-    // Icons, not words: no "Save" pill and no "Cancel" button text.
-    expect(save.textContent).toBe("");
-    expect(cancel.textContent).toBe("");
-    // At the row's control size, and 44px on a touch screen.
-    expect(save.className).toContain("size-8");
-    expect(save.className).toContain("[@media(pointer:coarse)]:size-11");
-  });
-
-  it("saves when the field is left, and not when it moves to its own Cancel", async () => {
-    const field = await open();
-    fireEvent.change(field, { target: { value: "Play" } });
-    fireEvent.blur(field);
-    await waitFor(() =>
-      expect(state.request).toHaveBeenCalledWith("providers.setAccountName", { profileId: "anthropic:a", name: "Play" }),
-    );
-  });
-
-  it("leaves nothing saved when it is cancelled, though the field loses focus", async () => {
-    const field = await open();
-    fireEvent.change(field, { target: { value: "Play" } });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.blur(field);
-    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Connection name" })).toBeNull());
-    expect(state.request).not.toHaveBeenCalledWith("providers.setAccountName", expect.anything());
+    expect(rowOf("anthropic:a").querySelector("[data-rename-account]")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Connection name" })).toBeNull();
   });
 });
 
@@ -321,6 +224,9 @@ describe("groups of accounts", () => {
     // Neither group's header sits on it, and the next group starts fresh below it.
     expect(rowOf("openai:g1").contains(headers()[1])).toBe(true);
     expect(rowOf("openai:g1").querySelector("[data-group-link]")).toBeNull();
+    // Each linked group sits in its own bounded card separate from standalone rows between them.
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-group-card]")];
+    expect(cards.map((c) => c.getAttribute("data-group-card"))).toEqual(["group", "standalone", "group"]);
   });
 
   it("keeps xAI's subscription and API key as two rows of their own, not xAI's group", async () => {
@@ -363,59 +269,21 @@ describe("groups of accounts", () => {
   });
 });
 
-describe("what a group is used for, said once", () => {
+describe("Used for lives in the account window, not inline on rows", () => {
   const claudeThree = () => [oauth("anthropic:a", "anthropic"), oauth("anthropic:b", "anthropic"), oauth("anthropic:c", "anthropic")];
-  const usedPanels = () => [...document.querySelectorAll<HTMLElement>("[data-used-for]")].map((el) => el.getAttribute("data-used-for"));
 
-  it("shows the shared line once for a group whose accounts are used the same, and not on each row", async () => {
+  it("keeps group and standalone rows slim with no inline Used for footer until opened", async () => {
     serve(claudeThree(), [], { "anthropic:a": PLAN_USES, "anthropic:b": PLAN_USES, "anthropic:c": PLAN_USES });
     render(<ProvidersSection />);
-    await waitFor(() => expect(document.querySelectorAll("[data-group-used-for]")).toHaveLength(1));
-    expect(document.querySelector("[data-group-used-for]")?.textContent).toContain(
-      "Used for Chat, Describing images and Reading PDFs. All in your plan.",
-    );
-    expect(usedPanels()).toEqual([]);
-    expect(document.body.textContent?.match(/Used for Chat, Describing images/g)).toHaveLength(1);
-  });
-
-  it("gives only the account that differs a line saying how, under the shared one", async () => {
-    serve(claudeThree(), [], {
-      "anthropic:a": PLAN_USES,
-      "anthropic:b": PLAN_USES,
-      "anthropic:c": [usedRow("chat", true), usedRow("image-description", true), usedRow("pdf-reading", false)],
-    });
-    render(<ProvidersSection />);
-    await waitFor(() => expect(usedPanels()).toEqual(["anthropic:c"]));
-    expect(document.querySelectorAll("[data-group-used-for]")).toHaveLength(1);
-    expect(document.querySelector("[data-group-used-for]")?.textContent).toContain("Reading PDFs");
-    expect(rowOf("anthropic:c").querySelector("[data-used-for]")?.textContent).toContain("Not used for Reading PDFs.");
-    expect(rowOf("anthropic:a").querySelector("[data-used-for]")).toBeNull();
-  });
-
-  it("opens each account's own panel under it when the group's line is opened, so a switch is on one account", async () => {
-    serve(claudeThree(), [], { "anthropic:a": PLAN_USES, "anthropic:b": PLAN_USES, "anthropic:c": PLAN_USES });
-    render(<ProvidersSection />);
-    await waitFor(() => expect(document.querySelectorAll("[data-group-used-for]")).toHaveLength(1));
-    fireEvent.click(document.querySelector("[data-group-used-for] button")!);
-    await waitFor(() => expect(usedPanels()).toEqual(["anthropic:a", "anthropic:b", "anthropic:c"]));
-    // The line stays the shared summary when opened (its chevron turns up); no second sentence replaces it.
-    expect(document.querySelector("[data-group-used-for]")?.textContent).toContain(
-      "Used for Chat, Describing images and Reading PDFs. All in your plan.",
-    );
-    expect(document.querySelector("[data-group-used-for]")?.textContent).not.toContain("switches are under it");
-    expect(document.querySelector("[data-group-used-for] button")?.getAttribute("aria-expanded")).toBe("true");
-    const switches = rowOf("anthropic:b").querySelectorAll("[role=switch]");
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(document.querySelector("[data-group-used-for]")).toBeNull();
+    expect(document.querySelector("[data-used-for]")).toBeNull();
+    // Clicking any member opens its own Used for switches inside the account window.
+    fireEvent.click(rowOf("anthropic:b").querySelector('[role="button"][aria-label$=": details"]')!);
+    await waitFor(() => expect(document.querySelector('[data-used-for="anthropic:b"]')).not.toBeNull());
+    const switches = document.querySelectorAll('[data-used-for="anthropic:b"] [role="switch"]');
     expect(switches.length).toBeGreaterThan(0);
     expect(switches[0].getAttribute("aria-label")).toContain("Claude");
-    // No link to the kinds' pages: the Order link is gone.
-    expect(rowOf("anthropic:b").textContent).not.toContain("Order");
-  });
-
-  it("keeps a lone account's own line", async () => {
-    serve([oauth("openai-codex:sent", "openai-codex", { customName: "SENT" })], [], { "openai-codex:sent": PLAN_USES });
-    render(<ProvidersSection />);
-    await waitFor(() => expect(usedPanels()).toEqual(["openai-codex:sent"]));
-    expect(document.querySelector("[data-group-used-for]")).toBeNull();
   });
 });
 
@@ -466,11 +334,11 @@ describe("moving a row past a group", () => {
   });
 });
 
-describe("Pay per use beside the kind", () => {
+describe("Billing chip on standalone rows and group headers", () => {
   const PER_USE = [usedRow("chat", false, "pay_per_use"), usedRow("embedding", true, "pay_per_use")];
   const kindTag = (id: string) => rowOf(id).querySelector("[data-account-kind]");
 
-  it("shows the shared chip right after API on a key whose uses all bill per use, and not on a subscription", async () => {
+  it("shows uniform billing chips (Pay per use / In your plan) from the runtime's Used for answer", async () => {
     serve(
       [key("xai:default", "xai"), oauth("anthropic:a", "anthropic", { customName: "Work" })],
       ["xai", "anthropic"],
@@ -479,28 +347,27 @@ describe("Pay per use beside the kind", () => {
     render(<ProvidersSection />);
     await waitFor(() => expect(rows()).toHaveLength(2));
     await waitFor(() => expect(rowOf("xai:default").querySelector("[data-billing]")).not.toBeNull());
-    const chip = rowOf("xai:default").querySelector("[data-billing]")!;
-    expect(chip.getAttribute("data-billing")).toBe("pay_per_use");
-    expect(chip.textContent).toBe("Pay per use");
-    // Straight after the API tag, in the same line.
+    const keyChip = rowOf("xai:default").querySelector("[data-billing]")!;
+    expect(keyChip.getAttribute("data-billing")).toBe("pay_per_use");
+    expect(keyChip.textContent).toBe("Pay per use");
     expect(kindTag("xai:default")?.textContent).toBe("API");
-    expect(kindTag("xai:default")?.nextElementSibling).toBe(chip);
-    // A subscription is called out for nothing here: "In your plan" stays in Used for.
+
+    const subChip = rowOf("anthropic:a").querySelector("[data-billing]")!;
+    expect(subChip.getAttribute("data-billing")).toBe("in_your_plan");
+    expect(subChip.textContent).toBe("In your plan");
     expect(kindTag("anthropic:a")?.textContent).toBe("Subscription");
-    expect(rowOf("anthropic:a").querySelector("p [data-billing]")).toBeNull();
   });
 
   it("takes the phrase from the runtime's answer, not from the kind tag", async () => {
-    // An API key whose uses are not all per use gets no chip.
     serve([key("xai:default", "xai")], [], { "xai:default": [usedRow("chat", true, "in_your_plan"), usedRow("embedding", true, "pay_per_use")] });
     render(<ProvidersSection />);
     await waitFor(() => expect(rows()).toHaveLength(1));
-    await waitFor(() => expect(document.querySelector("[data-used-for]")).not.toBeNull());
+    await waitFor(() => expect(rowOf("xai:default").querySelector("[data-billing]")).not.toBeNull());
     expect(kindTag("xai:default")?.textContent).toBe("API");
-    expect(rowOf("xai:default").querySelector("p [data-billing]")).toBeNull();
+    expect(rowOf("xai:default").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("pay_per_use");
   });
 
-  it("puts it on the group's header beside the kind when every key of the group bills per use, and not on its rows", async () => {
+  it("puts the shared billing chip once on the group's header and not on its rows", async () => {
     serve(
       [key("openai:a", "openai"), key("openai:b", "openai")],
       ["openai"],
@@ -511,9 +378,128 @@ describe("Pay per use beside the kind", () => {
     await waitFor(() => expect(headers()[0]?.querySelector("[data-billing]")).not.toBeNull());
     const header = headers()[0];
     expect(header.querySelector("[data-account-kind]")?.nextElementSibling?.getAttribute("data-billing")).toBe("pay_per_use");
+    expect(header.querySelector("[data-group-count]")?.textContent).toBe("2");
     for (const id of ["openai:a", "openai:b"]) {
       const own = [...rowOf(id).querySelectorAll("[data-billing]")].filter((chip) => !chip.closest("[data-group-header]"));
       expect(own).toHaveLength(0);
     }
+  });
+
+  it("shows Subscription and In your plan for a flat-rate router connection", async () => {
+    serve(
+      [
+        {
+          id: "cliproxy:default",
+          provider: "cliproxy",
+          source: "profile",
+          type: "api_key",
+          customName: "CLI Proxy Test",
+          accountKind: "subscription",
+          ownerBilling: {
+            configurable: true,
+            default: { mode: "flat_rate", by: "agent", at: "2026-12-01T12:00:00Z", session: "main", allowedBy: "operator" },
+            models: {},
+          },
+        },
+      ],
+      ["cliproxy"],
+      { "cliproxy:default": [usedRow("chat", true, "in_your_plan"), usedRow("image-generation", true, "in_your_plan")] },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await waitFor(() => expect(rowOf("cliproxy:default").querySelector("[data-billing]")).not.toBeNull());
+    expect(titleOf("cliproxy:default")).toBe("CLI Proxy Test");
+    expect(kindTag("cliproxy:default")?.textContent).toBe("Subscription");
+    expect(rowOf("cliproxy:default").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("in_your_plan");
+    expect(rowOf("cliproxy:default").querySelector("[data-billing]")?.textContent).toBe("In your plan");
+  });
+
+  it("shows API and Pay per use for an API key with no plan", async () => {
+    serve(
+      [
+        key("player-one-provider:default", "player-one-provider", {
+          account: { provider: "player-one-provider", profileSource: "api_key", planLabel: "No plan", fetchedAt: 1 },
+        }),
+      ],
+      ["player-one-provider"],
+      {
+        "player-one-provider:default": [
+          usedRow("chat", true, "pay_per_use"),
+          usedRow("image-description", false, "pay_per_use"),
+        ],
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await waitFor(() => expect(rowOf("player-one-provider:default").querySelector("[data-billing]")).not.toBeNull());
+    expect(kindTag("player-one-provider:default")?.textContent).toBe("API");
+    expect(rowOf("player-one-provider:default").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("pay_per_use");
+    expect(rowOf("player-one-provider:default").querySelector("[data-billing]")?.textContent).toBe("Pay per use");
+  });
+
+  it("prefers Pay per use over Plan, can cost extra and In your plan on a mixed-phrase account", async () => {
+    serve(
+      [oauth("mixed:a", "anthropic", { customName: "Mixed Extra" }), oauth("mixed:b", "openai", { customName: "Mixed PerUse" })],
+      ["anthropic", "openai"],
+      {
+        "mixed:a": [usedRow("chat", true, "in_your_plan"), usedRow("web-search", true, "plan_can_cost_extra")],
+        "mixed:b": [usedRow("chat", true, "plan_can_cost_extra"), usedRow("embedding", true, "pay_per_use")],
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await waitFor(() => expect(rowOf("mixed:a").querySelector("[data-billing]")).not.toBeNull());
+    expect(rowOf("mixed:a").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("plan_can_cost_extra");
+    expect(rowOf("mixed:b").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("pay_per_use");
+  });
+
+  it("never shows In your plan on a flat-rate account or its group header when a per-model Pay per use override exists", async () => {
+    const flatDefault = {
+      mode: "flat_rate",
+      by: "operator",
+      at: "2026-12-01T12:00:00Z",
+    };
+    serve(
+      [
+        {
+          id: "cliproxy:a",
+          provider: "cliproxy",
+          source: "profile",
+          type: "api_key",
+          customName: "Router Plain",
+          accountKind: "subscription",
+          ownerBilling: { configurable: true, default: flatDefault, models: {} },
+        },
+        {
+          id: "cliproxy:b",
+          provider: "cliproxy",
+          source: "profile",
+          type: "api_key",
+          customName: "Router With Override",
+          accountKind: "subscription",
+          ownerBilling: {
+            configurable: true,
+            default: flatDefault,
+            models: {
+              "claude-opus-4-5": { mode: "pay_per_use", by: "operator", at: "2026-12-01T12:05:00Z" },
+            },
+          },
+        },
+      ],
+      ["cliproxy"],
+      {
+        "cliproxy:a": [usedRow("chat", true, "in_your_plan")],
+        "cliproxy:b": [usedRow("chat", true, "in_your_plan")],
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await waitFor(() => expect(rowOf("cliproxy:b").querySelector("[data-billing]")).not.toBeNull());
+    // Group header must NOT claim In your plan because one member has a Pay per use model override.
+    expect(headers()[0]?.querySelector("[data-billing]")).toBeNull();
+    // Plain member shows In your plan; member with per-model override shows Pay per use.
+    expect(rowOf("cliproxy:a").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("in_your_plan");
+    expect(rowOf("cliproxy:b").querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("pay_per_use");
+    expect(rowOf("cliproxy:b").querySelector("[data-billing]")?.textContent).toBe("Pay per use");
   });
 });

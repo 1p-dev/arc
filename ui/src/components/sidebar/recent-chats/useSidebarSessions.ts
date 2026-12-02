@@ -5,8 +5,28 @@ import { isSidebarAgentVisible, sidebarRowVisibility, SIDEBAR_ALLOWED_HIDDEN_KEY
 import { GatewayContext } from "@/gateway/store";
 import { isUnreadOnlySidebarFilter, sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { chatFolderKey, type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
-import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarFolderSeedsReadInScope, markSidebarRowsRead, markSidebarRowsReadInScope, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarReadPatchFromIndexEvent, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
+import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarFolderSeedsReadInScope, markSidebarRowsRead, markSidebarRowsReadInScope, patchSidebarFolderSeedsTitle, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarReadPatchFromIndexEvent, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
+import { sidebarIndexEventVerdict } from "./sidebar-index-events";
+import { placeSidebarFolderRow, placeSidebarRow, raisePinnedRow } from "./sidebar-row-patch";
+import { createThrottledTask } from "@/lib/throttledTask";
+
+/** A burst of list-changing events (a bulk trash, a pin and its title) is
+ *  gathered into one list read this long after its last event. */
+const SIDEBAR_STRUCTURAL_COALESCE_MS = 250;
+/** Messages in chats the view does not hold yet read the list at most once
+ *  per this window (the first at once, the rest at its end). */
+const SIDEBAR_MAYBE_NEW_WINDOW_MS = 3_000;
+/** Messages in held chats are gathered this long, then each chat's row is
+ *  read once. */
+const SIDEBAR_ROW_PATCH_COALESCE_MS = 300;
+/** More changed chats than this in one gathering: one list read is cheaper. */
+const SIDEBAR_ROW_PATCH_MAX = 12;
+/** How long a chat a list read showed is not in this view stays ignored.
+ *  Short, because a chat whose message here was bookkeeping (which moves no
+ *  list) would otherwise be ignored when its real messages come. */
+const SIDEBAR_OUT_OF_SCOPE_TTL_MS = 60_000;
 export function useSidebarSessions(
   agents: { id: string }[],
   filterAgentId: string | null | undefined,
@@ -108,6 +128,14 @@ export function useSidebarSessions(
   const inFlightRef = useRef(false);
   const pendingRef = useRef(false);
   const loadMoreInFlightRef = useRef(false);
+  // Chats a list read since the last structural change showed are not in this
+  // scope, so their messages are ignored (sidebar-index-events.ts). Reset on a
+  // scope switch and on every structural change.
+  const outOfScopeRef = useRef<{ scope: string; keys: Map<string, number> }>({ scope: scopeKey, keys: new Map() });
+  if (outOfScopeRef.current.scope !== scopeKey) outOfScopeRef.current = { scope: scopeKey, keys: new Map() };
+  const awaitingListRef = useRef<Set<string>>(new Set());
+  const filterKindsRef = useRef(filterRequest.kinds);
+  filterKindsRef.current = filterRequest.kinds;
 
   const hasAgents = agents.length > 0;
   const requestPrefetchFolders = useMemo(
@@ -130,6 +158,9 @@ export function useSidebarSessions(
     }
     if (inFlightRef.current) { pendingRef.current = true; return; }
     inFlightRef.current = true;
+    // The chats whose messages asked for this read (sidebar-index-events.ts).
+    const askedFor = [...awaitingListRef.current];
+    awaitingListRef.current.clear();
     const id = ++fetchRef.current;
     setLoading(true);
     const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
@@ -282,6 +313,21 @@ export function useSidebarSessions(
           folderPages: nextFolderPages,
         };
         SIDEBAR_SCOPE_CACHE.set(scopeKey, cache);
+        // A chat whose message asked for this read and still is not listed is
+        // not in this view; its later messages are ignored until something
+        // structural changes. Not in an unread-only view, where a chat joins
+        // the list by becoming unread, which no structural event announces.
+        if (!unreadOnly && outOfScopeRef.current.scope === scopeKey) {
+          const listed = new Set([
+            ...nextSessions.map((row) => row.key),
+            ...nextPinned.map((row) => row.key),
+            ...Object.values(nextFolderPages).flatMap((page) => page.sessions.map((row) => row.key)),
+          ]);
+          const now = Date.now();
+          for (const key of askedFor) {
+            if (!listed.has(key)) outOfScopeRef.current.keys.set(key, now);
+          }
+        }
         everLoadedRef.current = true;
         setSessions(nextSessions);
         setPinned(nextPinned);
@@ -438,6 +484,9 @@ export function useSidebarSessions(
   const patchTitleLocal = useCallback((sessionKey: string, title: string | null) => {
     setSessions((rows) => patchSidebarRowsTitle(rows, sessionKey, title));
     setPinned((rows) => patchSidebarRowsTitle(rows, sessionKey, title));
+    // The folder pages held here too: a rename no longer re-reads the list,
+    // which used to refresh them from the patched cache.
+    setPrefetchedFolderPages((pages) => patchSidebarFolderSeedsTitle(pages, sessionKey, title));
     patchSidebarScopeCacheTitles(sessionKey, title);
   }, []);
 
@@ -469,17 +518,116 @@ export function useSidebarSessions(
     return unsub;
   }, [gw, doFetch]);
 
-  // Light polling so new chats appear without manual refresh
-  useEffect(() => {
-    const timer = setInterval(doFetch, SIDEBAR_POLL_INTERVAL);
-    return () => clearInterval(timer);
-  }, [doFetch]);
+  // Light polling so new chats appear without manual refresh, only while the
+  // tab is shown: a hidden tab catches up on its next visible tick.
+  useVisiblePolling(doFetch, true, SIDEBAR_POLL_INTERVAL);
 
-  // Refetch immediately when session_index changes (pin/unpin, title rename, etc.)
+  // The three ways an event reads again (sidebar-index-events.ts): the list
+  // soon, the list on a slower throttle, or one row. Each is one throttled
+  // task (lib/throttledTask.ts) that always calls the latest doFetch.
+  const structuralRead = useMemo(() => createThrottledTask(
+    () => latestDoFetchRef.current(),
+    { windowMs: SIDEBAR_STRUCTURAL_COALESCE_MS, leading: false },
+  ), []);
+  const maybeNewRead = useMemo(() => createThrottledTask(
+    () => latestDoFetchRef.current(),
+    { windowMs: SIDEBAR_MAYBE_NEW_WINDOW_MS, leading: true },
+  ), []);
+  const patchQueueRef = useRef<Set<string>>(new Set());
+  const latestFlushRef = useRef<() => void>(() => {});
+  const rowPatchRead = useMemo(() => createThrottledTask(
+    () => latestFlushRef.current(),
+    { windowMs: SIDEBAR_ROW_PATCH_COALESCE_MS, leading: false },
+  ), []);
+  useEffect(() => () => {
+    structuralRead.cancel();
+    maybeNewRead.cancel();
+    rowPatchRead.cancel();
+  }, [maybeNewRead, rowPatchRead, structuralRead]);
+
+  const scheduleStructural = useCallback(() => {
+    outOfScopeRef.current.keys.clear();
+    structuralRead.request();
+  }, [structuralRead]);
+
+  const scheduleMaybeNew = useCallback((sessionKey?: string) => {
+    if (sessionKey) awaitingListRef.current.add(sessionKey);
+    maybeNewRead.request();
+  }, [maybeNewRead]);
+
+  const applyFreshRow = useCallback((fresh: SidebarSession) => {
+    const drop = unreadOnly && !fresh.unread;
+    const heldInFolder = Object.values(prefetchedFolderPagesRef.current)
+      .flatMap((page) => page.sessions)
+      .find((row) => row.key === fresh.key);
+    const folderUnreadMoved = heldInFolder !== undefined && heldInFolder.unread !== fresh.unread;
+    setSessions((rows) => placeSidebarRow(rows, fresh, drop));
+    setPinned((rows) => raisePinnedRow(rows, fresh));
+    setPrefetchedFolderPages((pages) => placeSidebarFolderRow(pages, fresh).pages);
+    const cached = SIDEBAR_SCOPE_CACHE.get(scopeKey);
+    if (cached) {
+      SIDEBAR_SCOPE_CACHE.set(scopeKey, {
+        ...cached,
+        sessions: placeSidebarRow(cached.sessions, fresh, drop),
+        pinned: raisePinnedRow(cached.pinned, fresh),
+        folderPages: placeSidebarFolderRow(cached.folderPages, fresh).pages,
+      });
+    }
+    // A foldered chat turning unread or read moves its folder's count, which
+    // only the list read carries.
+    if (folderUnreadMoved) scheduleMaybeNew();
+  }, [scheduleMaybeNew, scopeKey, unreadOnly]);
+
+  const flushRowPatches = useCallback(() => {
+    const keys = [...patchQueueRef.current];
+    patchQueueRef.current.clear();
+    if (keys.length === 0 || gw.status !== "connected") return;
+    if (keys.length > SIDEBAR_ROW_PATCH_MAX) {
+      latestDoFetchRef.current();
+      return;
+    }
+    const requestScope = scopeKey;
+    for (const sessionKey of keys) {
+      void gw.request("session_index.get", { sessionKey }).then(
+        (response) => {
+          if (activeScopeKeyRef.current !== requestScope) return;
+          const row = response.ok
+            ? ((response.payload as { session?: (SessionIndexListRow & { isArchived?: boolean; trashed?: boolean }) | null })?.session ?? null)
+            : null;
+          // Gone, archived or trashed since: that changes the list itself.
+          if (!row || row.isArchived || row.trashed) {
+            scheduleStructural();
+            return;
+          }
+          applyFreshRow(rowToSidebarSession(row));
+        },
+        () => scheduleStructural(),
+      );
+    }
+  }, [applyFreshRow, gw, scheduleStructural, scopeKey]);
+  latestFlushRef.current = flushRowPatches;
+
+  const queueRowPatch = useCallback((sessionKey: string) => {
+    patchQueueRef.current.add(sessionKey);
+    rowPatchRead.request();
+  }, [rowPatchRead]);
+
+  const isLoaded = useCallback((sessionKey: string) => (
+    sessionsRef.current.some((row) => row.key === sessionKey)
+    || pinnedRef.current.some((row) => row.key === sessionKey)
+    || Object.values(prefetchedFolderPagesRef.current).some((page) => page.sessions.some((row) => row.key === sessionKey))
+  ), []);
+
+  // Title and read events patch in place; a message updates its own row; only
+  // a change to which chats are listed reads the list again.
   useOrchestrationEvents(useCallback((event) => {
+    let patchedLocally = false;
     if (event.type === "session_index.updated") {
       const titlePatch = sidebarTitlePatchFromIndexEvent(event);
-      if (titlePatch) patchTitleLocal(titlePatch.sessionKey, titlePatch.title);
+      if (titlePatch) {
+        patchTitleLocal(titlePatch.sessionKey, titlePatch.title);
+        patchedLocally = true;
+      }
     }
     // A chat read anywhere (another window, a Sidekick panel) is read here at
     // once, including the cached folder rows a refetch does not reload.
@@ -487,13 +635,39 @@ export function useSidebarSessions(
     if (readPatch) {
       if ("sessionKey" in readPatch) markReadLocal(readPatch.sessionKey);
       else markReadScopeLocal(readPatch.scope);
+      patchedLocally = true;
     }
-    if (
-      event.type === "session_index.updated"
-      || event.type === "session_index.read"
-      || event.type === "session_index.read_scope"
-    ) doFetch();
-  }, [doFetch, patchTitleLocal, markReadLocal, markReadScopeLocal]));
+    const verdict = sidebarIndexEventVerdict(event, {
+      filterAgentId,
+      kinds: filterKindsRef.current,
+      isLoaded,
+      isKnownOutOfScope: (sessionKey) => {
+        const at = outOfScopeRef.current.keys.get(sessionKey);
+        if (at === undefined) return false;
+        if (Date.now() - at < SIDEBAR_OUT_OF_SCOPE_TTL_MS) return true;
+        outOfScopeRef.current.keys.delete(sessionKey);
+        return false;
+      },
+      patchedLocally,
+    });
+    switch (verdict.kind) {
+      case "structural":
+        scheduleStructural();
+        return;
+      case "maybe-new":
+        scheduleMaybeNew(verdict.sessionKey);
+        return;
+      case "patch-row":
+        queueRowPatch(verdict.sessionKey);
+        return;
+      case "patched":
+        // A read moves the folders' unread counts, which only the list carries.
+        if (event.type !== "session_index.updated" && projectOrganisation) scheduleMaybeNew();
+        return;
+      default:
+        return;
+    }
+  }, [filterAgentId, isLoaded, markReadLocal, markReadScopeLocal, patchTitleLocal, projectOrganisation, queueRowPatch, scheduleMaybeNew, scheduleStructural]));
 
   // Engram deliberately bypasses generic plugin hooks and their index events.
   // Its terminal runtime lifecycle event follows the native catalogue write.

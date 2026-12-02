@@ -236,6 +236,15 @@ export type DiagnosticsConfig = {
    * to 200 KB and the feature exists for debugging, not for running.
    */
   promptCapture?: boolean;
+  /**
+   * Optional session key or unique session label that owns unsubscribed
+   * steady-block diagnostic reports (`infra/steady-block-profiler.ts`).
+   * When a report lands with no open `report:steady-block` wait, one visible
+   * `waiting` journal entry is written as this owner with the file name, size
+   * and block count only (never frames or paths), so its next run end catches
+   * it. Unset by default (log pointer only).
+   */
+  reportOwner?: string;
 };
 
 export type WebReconnectConfig = {

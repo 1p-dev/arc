@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useAgentList } from "@/monitors/hooks";
 import { useGateway } from "@/gateway/hooks";
 import { subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
+import { readRoutingTest } from "@/gateway/routingTestShared";
 
 /**
  * Provides model + effort selection for the chat composer.
@@ -91,6 +92,16 @@ export interface ModelFallbackNotice {
   reason: string | null;
 }
 
+/** How one of the chat's own accounts bills, for its provider: a wire billing phrase (chat.activity `accountBilling`). */
+export interface AccountBillingRow {
+  provider: string;
+  /** Set where the phrase is one model's (a router's per-model billing). */
+  model?: string;
+  billing: string;
+}
+
+const NO_ACCOUNT_BILLING_ROWS: readonly AccountBillingRow[] = [];
+
 interface ChatModelContextValue {
   /** The model currently active for this session, or null (use default). */
   activeModel: string | null;
@@ -167,6 +178,9 @@ interface ChatModelContextValue {
    *  silently displaying a model that is not answering. Null when selection
    *  and runtime agree. */
   modelFallback: ModelFallbackNotice | null;
+  /** How the chat's own accounts bill, per provider (chat.activity `accountBilling`): the account its next turn runs
+   *  on, then the one its last turn ran on. Empty when not known; the chip then reads the model's own phrase. */
+  accountBilling: readonly AccountBillingRow[];
   /** Select a model. Applies via sessions.patch on a live chat; on a not-yet-
    *  started chat it only records the choice (the first message carries it).
    *  `effort` makes it one change with the level (B53): a level to send with
@@ -226,6 +240,8 @@ interface ChatModelContextValue {
   }) => void;
   /** Restore the fallback notice from the server (chat.activity / lifecycle). */
   restoreFallback: (fallback: ModelFallbackNotice | null) => void;
+  /** Restore how the chat's own accounts bill, from the server (chat.activity). */
+  restoreAccountBilling: (rows: readonly AccountBillingRow[]) => void;
   /** Runtime-only: report run activity so pendingApply clears when the next
    *  turn starts with the new settings. */
   notifyRunState: (running: boolean) => void;
@@ -397,6 +413,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const revertQueuedModelRef = useRef<() => void>(() => {});
   const [applyError, setApplyError] = useState<string | null>(null);
   const [modelFallback, setModelFallback] = useState<ModelFallbackNotice | null>(null);
+  const [accountBilling, setAccountBilling] = useState<readonly AccountBillingRow[]>(NO_ACCOUNT_BILLING_ROWS);
   const sendRef = useRef<SendFn | null>(null);
   const sessionSettingsQueueRef = useRef<QueueSessionSettingsFn | null>(null);
   /** Set by the runtime layer, like the queue ref above: retracts a settings
@@ -459,7 +476,10 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     const fetchDefault = () => {
       if (gw.status !== "connected") return;
       const mySeq = ++defaultSeq;
-      gw.request("routing.test", { context: {} }).then((res) => {
+      // The installation default is the same for every provider in the tab,
+      // so it is read once per revision and shared (routingTestShared.ts).
+      // The chat's own route below stays a read of its own.
+      readRoutingTest(gw, {}).then((res) => {
         if (mySeq !== defaultSeq) return;
         if (res.ok) {
           setDefaultModel(routePrimary(res.payload));
@@ -1003,6 +1023,10 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     setModelFallback(fallback);
   }, []);
 
+  const restoreAccountBilling = useCallback((rows: readonly AccountBillingRow[]) => {
+    setAccountBilling(rows);
+  }, []);
+
   const notifyRunState = useCallback((running: boolean) => {
     const wasRunning = runActiveRef.current;
     runActiveRef.current = running;
@@ -1045,6 +1069,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 cancelQueuedModelChange,
                 applyError,
                 modelFallback,
+                accountBilling,
                 selectModel,
                 autoModel,
                 selectAuto,
@@ -1063,6 +1088,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 isModelPickPending,
                 restoreSettings,
                 restoreFallback,
+                restoreAccountBilling,
                 notifyRunState,
                 consumePendingSessionSettings,
                 applyPendingSessionSettings,

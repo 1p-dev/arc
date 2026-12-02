@@ -39,6 +39,7 @@ import type {
   ProviderConnectionAttachment,
   ProviderPlugin,
   ProviderRegistrationOptions,
+  PlayerOnePluginPreListenTask,
   PlayerOnePluginService,
   PlayerOnePluginToolContext,
   PlayerOnePluginToolFactory,
@@ -159,6 +160,16 @@ export type PluginServiceRegistration = {
   rootDir?: string;
 };
 
+export type PluginPreListenTaskRegistration = {
+  pluginId: string;
+  pluginName?: string;
+  task: PlayerOnePluginPreListenTask;
+  source: string;
+  rootDir?: string;
+  /** Set from the plugin record, never from the call. */
+  operatorExtension: true;
+};
+
 export type PluginCommandRegistration = {
   pluginId: string;
   pluginName?: string;
@@ -215,6 +226,7 @@ export type PluginRecord = {
   gatewayMethods: string[];
   cliCommands: string[];
   services: string[];
+  preListenTasks?: string[];
   commands: string[];
   httpRoutes: number;
   hookCount: number;
@@ -240,6 +252,7 @@ export type PluginRegistry = {
   httpRoutes: PluginHttpRouteRegistration[];
   cliRegistrars: PluginCliRegistration[];
   services: PluginServiceRegistration[];
+  preListenTasks?: PluginPreListenTaskRegistration[];
   commands: PluginCommandRegistration[];
   conversationBindingResolvedHandlers: PluginConversationBindingResolvedHandlerRegistration[];
   diagnostics: PluginDiagnostic[];
@@ -916,6 +929,58 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     });
   };
 
+  const registerPreListenTask = (record: PluginRecord, task: PlayerOnePluginPreListenTask) => {
+    const id = typeof task?.id === "string" ? task.id.trim() : "";
+    if (!record.operatorExtension) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `pre-listen task requires a trusted operator extension: ${id || "<unnamed>"}`,
+      });
+      return;
+    }
+    if (!id) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: "pre-listen task registration missing id",
+      });
+      return;
+    }
+    if (typeof task.run !== "function") {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `pre-listen task "${id}" missing run function`,
+      });
+      return;
+    }
+    const tasks = (registry.preListenTasks ??= []);
+    const existing = tasks.find((entry) => entry.task.id === id);
+    if (existing) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `pre-listen task already registered: ${id} (${existing.pluginId})`,
+      });
+      return;
+    }
+    record.preListenTasks ??= [];
+    record.preListenTasks.push(id);
+    tasks.push({
+      pluginId: record.id,
+      pluginName: record.name,
+      task: { ...task, id },
+      source: record.source,
+      rootDir: record.rootDir,
+      operatorExtension: true,
+    });
+  };
+
   const registerCommand = (record: PluginRecord, command: PlayerOnePluginCommandDefinition) => {
     const name = command.name.trim();
     if (!name) {
@@ -1140,6 +1205,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         registrationMode === "full" ? (method, handler) => registerGatewayMethod(record, method, handler) : () => {},
       registerCli: registrationMode === "full" ? (registrar, opts) => registerCli(record, registrar, opts) : () => {},
       registerService: registrationMode === "full" ? (service) => registerService(record, service) : () => {},
+      registerPreListenTask: registrationMode === "full" ? (task) => registerPreListenTask(record, task) : () => {},
       registerInteractiveHandler:
         registrationMode === "full"
           ? (registration) => {

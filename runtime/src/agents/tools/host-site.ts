@@ -58,17 +58,26 @@ import { writeFileAtomic } from "../../infra/atomic-write.js";
 import { openFileWithinRoot } from "../../infra/fs-safe.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { createPlayerOneAdminClientFromEnv } from "../../platform/player-one-admin/client.js";
+import type {
+  HostAppLaunchOptions,
+  HostAppMountSummary,
+  HostAppReconcileOptions,
+  HostAppRuntimeInfo,
+} from "../../plugins/host-apps-bridge.js";
 import { isCrossedContentPath } from "../../sharing/paths.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import { namesSecretBearingFile } from "../../workspaces/protected-names.js";
+import { listDiscoverableProviderSnapshots } from "../providers/discovery-cache.js";
 import {
   describePublicUrl,
   ensureStableBinding,
   liveBindingsFor,
   releasePublicAllocation,
 } from "./host-app/player-one-admin-binding.js";
-import { shouldAutostart } from "./host-app/reconciler.js";
+import { isHostAppProcessAlive } from "./host-app/process-alive.js";
+import { parseLoopbackRouterPort, shouldAutostart } from "./host-app/reconciler.js";
+import { resolveHostAppStatus } from "./host-app/status.js";
 import {
   appLogs,
   appRuntime,
@@ -126,10 +135,13 @@ interface SiteMount {
 // ── State (file-backed, lazy-loaded, cached on globalThis) ───────────────
 
 const STATE_FILENAME = "site-mounts.json";
+const HOST_APP_BOOT_RECONCILER_KEY = Symbol.for("player-one.host-app.boot-reconciler-started");
 
 interface GlobalState {
   __hostSiteStateDir?: string;
   __hostSiteMounts?: Map<string, SiteMount>;
+  /** Last observed on-disk stat of `site-mounts.json` for drift detection in management reads. */
+  __hostSiteMountsStat?: { mtimeMs: number; size: number } | null;
   /** In-flight registry read; see loadMounts. */
   __hostSiteMountsInflight?: Promise<Map<string, SiteMount>>;
   /** PlayerOnePluginApi captured at boot so the POST handler can wake agents. */
@@ -138,6 +150,10 @@ interface GlobalState {
   __hostSiteWriteChain?: Promise<void>;
   /** Last registry fault logged, so a persistent one cannot flood the log. */
   __hostSiteLastFault?: { signature: string; atMs: number; suppressed: number };
+  /** True once this boot's host-app autostart pass has completed. */
+  __hostAppAutostartDone?: boolean;
+  /** Legacy global flag shared with boot tests and in-process SIGUSR1 reloads. */
+  __hostAppReconcilerStarted?: boolean;
 }
 
 function g(): GlobalState {
@@ -203,14 +219,23 @@ function warnRegistryFault(action: string, err: unknown): void {
  * pressure, EIO, a document that will not parse -- means we do not know what is
  * registered, which is not the same fact and must not be reported as one.
  */
-async function readMountsFile(): Promise<Map<string, SiteMount>> {
+async function readMountsFile(): Promise<{
+  map: Map<string, SiteMount>;
+  stat: { mtimeMs: number; size: number } | null;
+}> {
   const map = new Map<string, SiteMount>();
+  const filePath = statePath();
   let raw: string;
+  let stat: { mtimeMs: number; size: number } | null = null;
   try {
-    raw = await fs.readFile(statePath(), "utf-8");
+    raw = await fs.readFile(filePath, "utf-8");
+    const s = await fs.stat(filePath).catch(() => undefined);
+    if (s) {
+      stat = { mtimeMs: s.mtimeMs, size: s.size };
+    }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      return map;
+      return { map, stat: null };
     }
     throw err;
   }
@@ -220,25 +245,9 @@ async function readMountsFile(): Promise<Map<string, SiteMount>> {
       map.set(id, entry as SiteMount);
     }
   }
-  return map;
+  return { map, stat };
 }
 
-/**
- * The registry, read once and cached for the life of the process.
- *
- * Only a successful read is cached. A failed one used to be swallowed and
- * cached as an empty registry, which told every later caller that the instance
- * hosts nothing: `/__files__/<id>` fell through to the ephemeral lookup and
- * answered 404 for every hosted site until someone restarted the runtime, and
- * the next `mount` wrote that empty registry back over the file. `initHostSite`
- * fires the first read during register(), so a boot-time blip was enough. It
- * cost issue #364 a customer's scheduled run, and left no log line behind.
- *
- * A fault now propagates to the caller: a hosted URL answers 500 rather than
- * claiming the site does not exist, a tool action reports the fault, and the
- * next call retries the read. Concurrent callers share one read rather than
- * racing each other's result into the cache.
- */
 async function loadMounts(): Promise<Map<string, SiteMount>> {
   const gs = g();
   const cached = gs.__hostSiteMounts;
@@ -250,8 +259,9 @@ async function loadMounts(): Promise<Map<string, SiteMount>> {
     return inflight;
   }
   const run = readMountsFile().then(
-    (map) => {
+    ({ map, stat }) => {
       gs.__hostSiteMounts = map;
+      gs.__hostSiteMountsStat = stat;
       gs.__hostSiteMountsInflight = undefined;
       return map;
     },
@@ -263,6 +273,40 @@ async function loadMounts(): Promise<Map<string, SiteMount>> {
   );
   gs.__hostSiteMountsInflight = run;
   return run;
+}
+
+/**
+ * Re-read `site-mounts.json` for management reads (`hosting list`,
+ * `listHostApps`) if another writer modified the file on disk since we last
+ * read or wrote it. Keeps hot-path static file serving (`loadMounts`) zero-stat.
+ */
+async function loadMountsFreshForManagement(): Promise<Map<string, SiteMount>> {
+  const gs = g();
+  const cached = gs.__hostSiteMounts;
+  if (!cached) {
+    return loadMounts();
+  }
+  try {
+    const s = await fs.stat(statePath());
+    const prev = gs.__hostSiteMountsStat;
+    if (!prev || prev.mtimeMs !== s.mtimeMs || prev.size !== s.size) {
+      // Mutate the existing cached Map in place so any in-flight holder
+      // (such as a concurrent boot reconcile) cannot later persist a stale Map
+      // over an outside writer's update.
+      const { map: fresh, stat } = await readMountsFile();
+      cached.clear();
+      for (const [k, v] of fresh) {
+        cached.set(k, v);
+      }
+      gs.__hostSiteMountsStat = stat;
+      return cached;
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      return cached;
+    }
+  }
+  return cached;
 }
 
 /**
@@ -282,8 +326,13 @@ async function persistMounts(map: Map<string, SiteMount>): Promise<void> {
     for (const [k, v] of map) {
       obj[k] = v;
     }
+    const filePath = statePath();
     try {
-      await writeFileAtomic(statePath(), JSON.stringify(obj, null, 2) + "\n");
+      await writeFileAtomic(filePath, JSON.stringify(obj, null, 2) + "\n");
+      const s = await fs.stat(filePath).catch(() => undefined);
+      if (s) {
+        gs.__hostSiteMountsStat = { mtimeMs: s.mtimeMs, size: s.size };
+      }
     } catch (err) {
       // Every writer funnels through here, so this is the one place a failed
       // persist can be reported. Callers still get the rejection; without this
@@ -397,8 +446,12 @@ export async function ackHostSiteMigration(): Promise<{ stamped: number }> {
 export function __resetHostSiteStateForTests(): void {
   const gs = g();
   gs.__hostSiteMounts = undefined;
+  gs.__hostSiteMountsStat = undefined;
   gs.__hostSiteMountsInflight = undefined;
   gs.__hostSiteLastFault = undefined;
+  gs.__hostAppAutostartDone = undefined;
+  gs.__hostAppReconcilerStarted = undefined;
+  delete (globalThis as Record<PropertyKey, unknown>)[HOST_APP_BOOT_RECONCILER_KEY];
   dropKeptAgentProtectedPathPolicy();
   gs.__hostSiteStateDir = undefined;
   gs.__hostSiteApi = undefined;
@@ -1051,14 +1104,31 @@ async function mountsForBestEffortWrite(context: string): Promise<Map<string, Si
   }
 }
 
+function applyAppStatePatch(mount: SiteMount, patch: Partial<AppState>): void {
+  const merged = { ...mount.appState, ...patch } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(merged)) {
+    if (v === undefined) {
+      delete merged[k];
+    }
+  }
+  mount.appState = merged as unknown as AppState;
+}
+
 /** Merge a patch onto a mount's durable appState. */
 async function setAppState(id: string, patch: AppState): Promise<void> {
+  // Never overwrite a live running process's registry entry with failed/crashed/stopped.
+  if (patch.status !== "running" && patch.status !== "starting" && appRuntime(id).running) {
+    warnHosting(
+      `[player-one] hosting: refused to persist status "${patch.status}" for ${id} while its supervised process is still running`,
+    );
+    return;
+  }
   const map = await mountsForBestEffortWrite(`app-state update for ${id}`);
   const m = map?.get(id);
   if (!map || !m) {
     return;
   }
-  m.appState = { ...m.appState, ...patch };
+  applyAppStatePatch(m, patch);
   await persistMounts(map);
 }
 
@@ -1109,6 +1179,7 @@ function supervisorDeps(): SupervisorDeps {
     spawn: defaultSpawn,
     resolveCwd: (m) => resolveAppCwd(m),
     resolveWorkspaceRoot: (m) => resolveAppWorkspaceRoot(m),
+    resolveMount: (id) => g().__hostSiteMounts?.get(id),
     persistAppState: setAppState,
     notifyOwner: async (m, msg) => {
       const full = (await loadMounts()).get(m.id);
@@ -1120,18 +1191,198 @@ function supervisorDeps(): SupervisorDeps {
   };
 }
 
+/** Read durable `kind === "app"` entries from `site-mounts.json`, reconciled against live supervisor truth. */
+export async function listHostApps(): Promise<HostAppMountSummary[]> {
+  const map = await loadMountsFreshForManagement();
+  const out: HostAppMountSummary[] = [];
+  let reconciled = false;
+  for (const m of map.values()) {
+    if (m.kind !== "app" || !m.app) {
+      continue;
+    }
+    const resolved = resolveHostAppStatus({
+      runtime: appRuntime(m.id),
+      appState: m.appState,
+      argv: m.app.argv,
+      isProcessAlive: isHostAppProcessAlive,
+      bootAutostartDone: g().__hostAppAutostartDone === true,
+    });
+    if (resolved.reconcilePatch) {
+      applyAppStatePatch(m, resolved.reconcilePatch);
+      reconciled = true;
+    }
+    out.push({
+      id: m.id,
+      ...(m.name ? { name: m.name } : {}),
+      workspaceId: m.workspaceId,
+      dirPath: m.dirPath,
+      permanent: m.permanent === true,
+      app: {
+        argv: [...m.app.argv],
+        ...(m.app.cwd ? { cwd: m.app.cwd } : {}),
+        ...(m.app.port !== undefined ? { port: m.app.port } : {}),
+        autostart: m.app.autostart === true,
+        ...(m.app.urlBinding
+          ? {
+              urlBinding: {
+                port: m.app.urlBinding.port,
+                domain: m.app.urlBinding.domain,
+                ...(m.app.urlBinding.bindingId ? { bindingId: m.app.urlBinding.bindingId } : {}),
+                kind: m.app.urlBinding.kind,
+              },
+            }
+          : {}),
+      },
+      ...(m.appState ? { appState: { ...m.appState } } : {}),
+    });
+  }
+  if (reconciled) {
+    await persistMounts(map);
+  }
+  return out;
+}
+
+/**
+ * Re-register a managed app's public URL binding on boot (moving it to the
+ * current port while keeping any dashboard turn-off/removal). Best-effort;
+ * records `notRouting` loudly if re-registration fails (#487).
+ */
+async function rebindAppUrlBestEffort(
+  m: SiteMount,
+  playerOneAdmin: ReturnType<typeof createPlayerOneAdminClientFromEnv>,
+): Promise<void> {
+  if (!playerOneAdmin || !m.app?.urlBinding || !m.app.port) {
+    return;
+  }
+  try {
+    const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, playerOneAdmin);
+    // Record the outcome either way. A binding that came back marked
+    // notRouting is a real state the operator has to be able to see; if
+    // this is not persisted, every surface goes on reporting a public URL
+    // that resolves to the platform default page (#487).
+    await setAppUrlBinding(m.id, binding);
+    if (binding.notRouting) {
+      g().__hostSiteApi?.logger?.error?.(
+        `[hosting] public URL for ${m.id} is not routing: ${binding.notRouting.reason}`,
+      );
+    } else if (binding.personChange) {
+      g().__hostSiteApi?.logger?.info?.(
+        `[hosting] public URL for ${m.id} was ${binding.personChange.kind === "off" ? "turned off" : "removed"} in the dashboard; left as it is`,
+      );
+    }
+  } catch (err) {
+    // Losing a working public URL is not a best-effort outcome, and the
+    // registry must not keep advertising one. Mark it and say so loudly.
+    const reason = err instanceof Error ? err.message : String(err);
+    g().__hostSiteApi?.logger?.error?.(`[hosting] URL re-register failed for ${m.id}: ${reason}`);
+    if (m.app?.urlBinding) {
+      await setAppUrlBinding(m.id, {
+        ...m.app.urlBinding,
+        notRouting: { since: Date.now(), reason },
+      }).catch(() => undefined);
+    }
+  }
+}
+
+/**
+ * Launch one durable managed app by id through the single supervisor.
+ *
+ * When `resetFailedOnBoot` is true and the app is currently neither running nor
+ * awaiting respawn, a stale capped-out `"failed"` state from a prior container
+ * run is cleared before spawning. An intentional operator `"stopped"` state is
+ * never overridden. If the app carries a public URL binding, its boot rebind
+ * runs asynchronously so external admin calls never block pre-listen readiness.
+ */
+export async function launchHostApp(
+  id: string,
+  opts?: HostAppLaunchOptions,
+): Promise<{ pid?: number } | { error: string; restoreHold?: boolean }> {
+  const map = await loadMounts();
+  const m = map.get(id);
+  if (!m || m.kind !== "app" || !m.app) {
+    return { error: "host app not found" };
+  }
+  if (m.appState?.status === "stopped") {
+    return { error: "host app is intentionally stopped" };
+  }
+  const deps = supervisorDeps();
+  if (isRestoreHoldActive()) {
+    const res = await launchApp(m, deps);
+    return "error" in res ? { error: res.error, restoreHold: true } : res;
+  }
+  const live = appRuntime(m.id);
+  if (opts?.resetFailedOnBoot && m.appState?.status === "failed" && !live.running && !live.awaitingRespawn) {
+    const resetState: AppState = {
+      status: "starting",
+      restartsInWindow: 0,
+      windowStartedAtMs: deps.now(),
+    };
+    m.appState = resetState;
+    await persistMounts(map);
+  }
+  const launched = await launchApp(m, deps);
+  if (!("error" in launched) && m.app.urlBinding && m.app.port) {
+    void rebindAppUrlBestEffort(m, createPlayerOneAdminClientFromEnv());
+  }
+  return launched;
+}
+
+/** Live in-memory runtime state for a managed app (sub-millisecond, no I/O). */
+export function getHostAppRuntime(id: string): HostAppRuntimeInfo {
+  return appRuntime(id);
+}
+
+function discoverLoopbackRouterPorts(): Set<number> {
+  const ports = new Set<number>();
+  try {
+    for (const provider of listDiscoverableProviderSnapshots()) {
+      const port = parseLoopbackRouterPort(provider);
+      if (port !== null) {
+        ports.add(port);
+      }
+    }
+  } catch {
+    // Best-effort: unit tests or minimal setups without a providers store fall
+    // back to CLIProxyAPI binary detection.
+  }
+  return ports;
+}
+
 /**
  * Boot autostart: relaunch every permanent managed app that should come back
  * (see shouldAutostart). Idempotent -- launchApp no-ops an already-running app,
  * so a second call (e.g. an in-process SIGUSR1 restart) won't double-spawn.
  * Best-effort per app: one bad app never blocks the others. Called from
- * registerHttpRoutes right after initHostSite -- because the container only
- * relaunches the runtime on boot, this reconciler IS the autostart.
+ * `server.impl.ts` after operator pre-listen tasks (or by an operator extension
+ * passing `skipIds` for mounts it already launched first).
  */
-export async function reconcileHostApps(): Promise<{ launched: number; total: number }> {
+export async function reconcileHostApps(opts?: HostAppReconcileOptions): Promise<{ launched: number; total: number }> {
+  return reconcileHostAppsInternal(opts, g().__hostSiteApi?.logger, false);
+}
+
+async function reconcileHostAppsInternal(
+  opts?: HostAppReconcileOptions,
+  logger?: { info?: (msg: string) => void; warn?: (msg: string) => void },
+  resetFailedRouter = false,
+): Promise<{ launched: number; total: number }> {
   const map = await loadMounts();
   const deps = supervisorDeps();
-  const candidates = [...map.values()].filter((m) => shouldAutostart(m));
+  const skip = opts?.skipIds ? new Set(opts.skipIds) : null;
+  const loopbackRouterPorts = resetFailedRouter ? discoverLoopbackRouterPorts() : undefined;
+  const autostartOpts = { resetFailedRouter, loopbackRouterPorts };
+  const candidates: SiteMount[] = [];
+  for (const m of map.values()) {
+    if (m.kind !== "app" || m.permanent !== true || m.app?.autostart !== true || skip?.has(m.id)) {
+      continue;
+    }
+    if (shouldAutostart(m, autostartOpts)) {
+      candidates.push(m);
+    } else {
+      const status = m.appState?.status ?? "unknown";
+      const reason = m.appState?.lastError ? `; lastError=${m.appState.lastError}` : "";
+      logger?.warn?.(`[host_site] autostart: skipped ${m.name ?? m.id} (${m.id}) because status=${status}${reason}`);
+    }
+  }
   // A full restore arrives paused: no app autostarts until Go live, which
   // calls this again (backup/restore-golive.ts).
   if (isRestoreHoldActive()) {
@@ -1141,49 +1392,64 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
   const playerOneAdmin = createPlayerOneAdminClientFromEnv();
   for (const m of candidates) {
     try {
+      // Re-check current status right before launching so an operator `stop`
+      // issued while the boot loop is walking the candidate list is honored.
+      if (m.appState?.status === "stopped") {
+        continue;
+      }
+      const live = appRuntime(m.id);
+      if (resetFailedRouter && m.appState?.status === "failed" && !live.running && !live.awaitingRespawn) {
+        logger?.info?.(`[host_site] autostart: resetting failed router ${m.name ?? m.id} (${m.id}) on fresh boot`);
+        m.appState = {
+          status: "starting",
+          restartsInWindow: 0,
+          windowStartedAtMs: deps.now(),
+        };
+        await persistMounts(map);
+      }
       const r = await launchApp(m, deps);
       if (!("error" in r)) {
         launched++;
       }
       // Find the app's binding by id and move it to the current port on boot,
       // keeping what a person changed in the dashboard. Best-effort.
-      if (playerOneAdmin && m.app?.urlBinding && m.app.port) {
-        try {
-          const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, playerOneAdmin);
-          // Record the outcome either way. A binding that came back marked
-          // notRouting is a real state the operator has to be able to see; if
-          // this is not persisted, every surface goes on reporting a public URL
-          // that resolves to the platform default page (#487).
-          await setAppUrlBinding(m.id, binding);
-          if (binding.notRouting) {
-            g().__hostSiteApi?.logger?.error?.(
-              `[hosting] public URL for ${m.id} is not routing: ${binding.notRouting.reason}`,
-            );
-          } else if (binding.personChange) {
-            g().__hostSiteApi?.logger?.info?.(
-              `[hosting] public URL for ${m.id} was ${binding.personChange.kind === "off" ? "turned off" : "removed"} in the dashboard; left as it is`,
-            );
-          }
-        } catch (err) {
-          // Losing a working public URL is not a best-effort outcome, and the
-          // registry must not keep advertising one. Mark it and say so loudly.
-          const reason = err instanceof Error ? err.message : String(err);
-          g().__hostSiteApi?.logger?.error?.(`[hosting] URL re-register failed for ${m.id}: ${reason}`);
-          if (m.app?.urlBinding) {
-            await setAppUrlBinding(m.id, {
-              ...m.app.urlBinding,
-              notRouting: { since: Date.now(), reason },
-            }).catch(() => undefined);
-          }
-        }
-      }
+      await rebindAppUrlBestEffort(m, playerOneAdmin);
     } catch (err) {
-      g().__hostSiteApi?.logger?.warn?.(
-        `[hosting] autostart failed for ${m.id}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      logger?.warn?.(`[hosting] autostart failed for ${m.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  g().__hostAppAutostartDone = true;
   return { launched, total: candidates.length };
+}
+
+/**
+ * Run default boot autostart at most once per gateway process boot (guarded by
+ * both `Symbol.for` across module graphs and the legacy `__hostAppReconcilerStarted`
+ * flag for in-process SIGUSR1 reloads and boot tests). Returns `true` if this
+ * call started the boot autostart pass, `false` if already started.
+ */
+export function startHostAppsAutostartOnce(logger?: {
+  info?: (msg: string) => void;
+  warn?: (msg: string) => void;
+}): boolean {
+  const gs = g();
+  const symGlobal = globalThis as Record<PropertyKey, unknown>;
+  if (symGlobal[HOST_APP_BOOT_RECONCILER_KEY] || gs.__hostAppReconcilerStarted) {
+    return false;
+  }
+  symGlobal[HOST_APP_BOOT_RECONCILER_KEY] = true;
+  gs.__hostAppReconcilerStarted = true;
+  const activeLogger = logger ?? g().__hostSiteApi?.logger;
+  void reconcileHostAppsInternal(undefined, activeLogger, true)
+    .then((r) => {
+      if (r.total > 0) {
+        activeLogger?.info?.(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
+      }
+    })
+    .catch((err) => {
+      activeLogger?.warn?.(`[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  return true;
 }
 
 // ── Tool ─────────────────────────────────────────────────────────────────
@@ -1307,7 +1573,6 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
     name: "hosting",
     label: "Hosting",
     description:
-      "(Formerly named host_site -- if earlier turns or memories mention host_site, this is the same tool.) " +
       "Publish a workspace directory at a GUID-routed URL: /__files__/<guid>/. " +
       "Use for a site a panels file tab cannot show: scripts that fetch or import files at run time, pages that link " +
       "to each other, storage, forms or pop-ups, or a link to share. An HTML file with its own CSS, JS and images opens " +
@@ -1436,17 +1701,17 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
           }
 
           case "list": {
-            const map = await loadMounts();
+            const map = await loadMountsFreshForManagement();
             const liveBindings = await liveBindingsFor(map.values());
             const contentOrigin = resolveContentOrigin();
             const now = Date.now();
             const items: unknown[] = [];
-            let pruned = false;
+            let dirty = false;
             for (const [id, mount] of map) {
               // Permanent entries are exempt from TTL pruning.
               if (mount.expiresAt && mount.expiresAt < now && !mount.permanent) {
                 map.delete(id);
-                pruned = true;
+                dirty = true;
                 continue;
               }
               try {
@@ -1455,7 +1720,19 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                 continue;
               }
               const isApp = mount.kind === "app";
-              const rt = isApp ? appRuntime(id) : undefined;
+              const resolved = isApp
+                ? resolveHostAppStatus({
+                    runtime: appRuntime(id),
+                    appState: mount.appState,
+                    argv: mount.app?.argv,
+                    isProcessAlive: isHostAppProcessAlive,
+                    bootAutostartDone: g().__hostAppAutostartDone === true,
+                  })
+                : undefined;
+              if (resolved?.reconcilePatch) {
+                applyAppStatePatch(mount, resolved.reconcilePatch);
+                dirty = true;
+              }
               items.push({
                 id: mount.id,
                 url: hostedMountUrl(mount.id, contentOrigin),
@@ -1466,15 +1743,12 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                 name: mount.name ?? null,
                 createdAt: new Date(mount.createdAt).toISOString(),
                 expiresAt: mount.expiresAt ? new Date(mount.expiresAt).toISOString() : null,
-                ...(isApp
+                ...(isApp && resolved
                   ? {
                       port: mount.app?.port ?? null,
-                      status: rt?.running
-                        ? "running"
-                        : rt?.awaitingRespawn
-                          ? "restarting"
-                          : (mount.appState?.status ?? "stopped"),
-                      pid: rt?.pid ?? null,
+                      status: resolved.status,
+                      pid: resolved.pid,
+                      ...(resolved.awaitingRespawn ? { awaitingRespawn: true } : {}),
                       // Say when the URL resolves but routes nowhere, or a person
                       // turned it off or removed it. The four-surface diagnosis
                       // depends on surfaces disagreeing out loud; a bare publicUrl
@@ -1484,7 +1758,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                   : {}),
               });
             }
-            if (pruned) {
+            if (dirty) {
               await persistMounts(map);
             }
             const migration = await hostSiteMigrationStatus();
@@ -1672,7 +1946,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             } catch (error) {
               return fail("workspace_access_denied", (error as Error).message);
             }
-            await stopApp(id, supervisorDeps());
+            const stopRes = await stopApp(id, supervisorDeps());
+            if (stopRes && "error" in stopRes && stopRes.error) {
+              return fail("stop_failed", stopRes.error);
+            }
             return ok({ id, stopped: true });
           }
 
@@ -1748,7 +2025,13 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             // Every address the stop removed, a person's own domain included (ADR-056 rule 12).
             const publicAddressesRemoved: string[] = [];
             if (existing?.kind === "app") {
-              await stopApp(id, supervisorDeps());
+              const stopRes = await stopApp(id, supervisorDeps());
+              if (stopRes && "error" in stopRes && stopRes.error) {
+                return fail(
+                  "stop_failed",
+                  `Could not stop managed app ${id} before unmount (${stopRes.error}); kept the registry entry and any public URL binding so the live process is not orphaned.`,
+                );
+              }
               if (existing.app?.urlBinding) {
                 const playerOneAdmin = createPlayerOneAdminClientFromEnv();
                 if (playerOneAdmin) {

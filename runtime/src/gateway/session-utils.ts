@@ -19,6 +19,7 @@ import {
 } from "../agents/model-selection.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
+import type { SubagentRunLookup, SubagentRunRelationshipIndex } from "../agents/subagent-registry-state.js";
 import {
   getSubagentRunByChildSessionKey,
   getSubagentRunRelationshipIndex,
@@ -27,7 +28,6 @@ import {
   listSubagentRunsForController,
   resolveSubagentSessionStatus,
 } from "../agents/subagent-registry.js";
-import type { SubagentRunRecord } from "../agents/subagent-registry.types.js";
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
 import { type AgentExecutionKind, DEFAULT_AGENT_EXECUTION_KIND } from "../canon/agent-execution-kind.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";
@@ -257,9 +257,7 @@ function resolveEstimatedSessionCostUsd(params: {
  * event-loop stall in issue #372. Built once per listing; single-row callers
  * keep the direct per-key lookups.
  */
-export type SessionRelationshipIndex = {
-  runsByController: Map<string, SubagentRunRecord[]>;
-  runByChildSessionKey: Map<string, SubagentRunRecord>;
+export type SessionRelationshipIndex = SubagentRunRelationshipIndex & {
   storeChildrenByParent: Map<string, string[]>;
 };
 
@@ -976,7 +974,8 @@ export function buildGatewaySessionRow(params: {
     lastChannel: deliveryFields.lastChannel ?? entry?.lastChannel,
     lastTo: deliveryFields.lastTo ?? entry?.lastTo,
     lastAccountId: deliveryFields.lastAccountId ?? entry?.lastAccountId,
-    // Whichever provider it was on: a harness session's row model is its harness's, not its pin's provider.
+    // Whichever provider it was on: a harness session's row model is its harness's, not its pin's provider. The
+    // account that served the last turn comes first, with the override beside it when a fallback or a limit moved it.
     providerAccount: resolveSessionAccount(entry),
     loadedTools: entry?.loadedTools,
     loadedSkills: entry?.loadedSkills,
@@ -1104,7 +1103,7 @@ export type SessionGroupOptions = {
 function resolveGroupParentKey(
   key: string,
   store: Record<string, SessionEntry>,
-  runByChildSessionKey?: ReadonlyMap<string, SubagentRunRecord>,
+  runByChildSessionKey?: SubagentRunLookup,
 ): string | undefined {
   const storedParent = leadKeyOf(store[key]);
   if (storedParent) {
@@ -1261,7 +1260,7 @@ export function buildSessionGroupMember(params: {
   childKeys: string[];
   store: Record<string, SessionEntry>;
   cfg: PlayerOneConfig;
-  runByChildSessionKey?: ReadonlyMap<string, SubagentRunRecord>;
+  runByChildSessionKey?: SubagentRunLookup;
 }): SessionGroupMember {
   const { key, depth, parentKey, childKeys, store, cfg, runByChildSessionKey } = params;
   const entry = store[key];

@@ -551,7 +551,17 @@ function imageGenerationAccess(
 /** What a use on the provider access seam runs on: an API-key account, whatever the provider's chat accounts are. */
 const API_KEY_ACCOUNT = { type: "api_key" } as const;
 
-export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps()): ModelPurposesPayload {
+/**
+ * Synchronous, and it asks the accounts store per purpose, provider and kind:
+ * open a read scope here so every caller (`models.purposes`, `kind-positions`,
+ * `provider-readd-notice`, `needs-ok-boot-check`) loads the accounts store once
+ * per payload (reentrant when a caller already holds an outer scope).
+ */
+export function modelPurposesPayload(deps?: ModelPurposesDeps): ModelPurposesPayload {
+  return withAuthProfileStoreReadScope(() => buildModelPurposesPayload(deps ?? productionDeps()));
+}
+
+function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayload {
   const { cfg } = deps;
   // The providers a call and Fast voice run on, so each voice list's row says what it is used for.
   const voiceCalls = { calls: deps.voiceProviders(), fastVoice: deps.voiceProviders("realtime-voice") };

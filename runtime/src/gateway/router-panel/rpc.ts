@@ -5,9 +5,12 @@
  * - `routers.panel.setManagementKey`
  * - `routers.panel.clearManagementKey`
  * - `routers.panel.signin`
+ * - `routers.panel.nameAccounts`: Arc names the router's unnamed accounts (A-1201-12); the operator's dialog on the
+ *   router window is the confirm.
  */
 
 import { emitCatalogChanged } from "../../agents/providers/events.js";
+import type { RouterNamingResult } from "../../agents/providers/router-account-naming.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
@@ -98,7 +101,13 @@ export interface RouterPanelRpcDeps {
   upsertProvider?: typeof upsertProvider;
   validateVaultItem?: (itemId: string, check?: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
   readAccounts?: (provider: string) => RouterAccountsView | undefined;
+  nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
   now?: () => number;
+}
+
+async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
+  const { nameRouterAccounts } = await import("../../agents/providers/router-account-naming.runtime.js");
+  return await nameRouterAccounts(provider, params);
 }
 
 function readInstanceIdParam(params: unknown): string | null {
@@ -372,6 +381,37 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       log.info(`evt=router_panel_key_cleared instanceId=${instanceId}`);
       const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
       respond(true, status, undefined);
+    },
+
+    "routers.panel.nameAccounts": async ({ params, respond, client }) => {
+      if (!isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const instanceId = readInstanceIdParam(params);
+      if (!instanceId) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "invalid routers.panel.nameAccounts params: valid instanceId required",
+          ),
+        );
+        return;
+      }
+      const record = resolvedDeps.getProvider(instanceId);
+      if (!record || !isCliProxyProviderRecord(record)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`),
+        );
+        return;
+      }
+      const naming = await (deps.nameAccounts ?? nameThroughRuntime)(instanceId, { by: "operator" });
+      const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      respond(true, { naming, status }, undefined);
     },
 
     "routers.panel.signin": async ({ params, respond, client }) => {

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LiveActivityRegistration } from "../infra/push-live-activities.js";
 import type { PushRegistration, RunPushTargets } from "../infra/push-registrations.js";
+import type { ChatViewer } from "../notifications/reply-alerts.js";
 import { type BuiltPushMessage, pushChatRef } from "./notification.js";
 import { createPushOutbox } from "./outbox.js";
 import type { PushProviders, PushSendOutcome, PushSendTarget, PushTransport } from "./providers.js";
-import type { ChatViewer } from "./reply-decision.js";
 import {
   createRunPushService,
   RUN_PUSH_MAX_STEPS_PER_RUN,

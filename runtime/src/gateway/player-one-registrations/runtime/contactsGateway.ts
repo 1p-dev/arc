@@ -11,7 +11,7 @@
 //                                     (`contacts.list` takes `ids`: a page's re-read of the
 //                                      contacts a `contacts.changed` event named)
 //   contacts.merge                    (one contact into another; `by: operator`)
-//   contacts.channels.{add,update,delete,reorder}
+//   contacts.channels.{add,update,delete,reorder,test}
 //   contacts.avatar.{set,remove}      (the operator's own picture of a contact)
 //   contacts.operator.get             (the operator's own card, in every project)
 //   contacts.operator.timezoneHint.set (the browser's zone, a hint, never the card's)
@@ -33,10 +33,12 @@ import {
   deleteContact,
   deleteContactList,
   findChannelByAddress,
+  getChannel,
   getContact,
   getContactList,
   getContactListByName,
   InvalidChannelReorderError,
+  isPrimaryOperatorContactId,
   listContactLists,
   listContacts,
   type ListContactsFilter,
@@ -77,12 +79,20 @@ import { checkSpeechLanguage } from "../../../infra/speech-language.js";
 import { checkTeamChatDisplayMode } from "../../../infra/team-chat-display.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
+import { isOperatorCaller } from "../../server-methods/agent-config-writer.js";
+import type { GatewayClient } from "../../server-methods/types.js";
+import { runContactChannelTest } from "./contactsChannelTest.js";
 
 // Player One's gateway-method `respond` is (success: boolean, data: object).
 // All other registered methods (operator.getConfig, backup.*, etc.) follow
 // that pattern; the UI's gw.request unwraps the data object directly.
 type Respond = (ok: boolean, data: Record<string, unknown>) => void;
-type GatewayMethodHandler = (ctx: { params: any; respond: Respond; connection?: any }) => Promise<void> | void;
+type GatewayMethodHandler = (ctx: {
+  params: any;
+  respond: Respond;
+  client?: GatewayClient | null;
+  connection?: any;
+}) => Promise<void> | void;
 
 const ok = (respond: Respond, data: Record<string, unknown> = {}) => respond(true, data);
 const fail = (respond: Respond, error: string, message: string, extra: Record<string, unknown> = {}) =>
@@ -493,7 +503,7 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
 
   // --------------------------- CHANNELS ------------------------------
 
-  register("contacts.channels.add", async ({ params, respond }) => {
+  register("contacts.channels.add", async ({ params, respond, client }) => {
     const contactId = stringField(params, "contactId");
     const channel = stringField(params, "channel");
     const address = stringField(params, "address");
@@ -502,6 +512,13 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     }
     if (!getContact(contactId)) {
       return fail(respond, "not_found", `Contact '${contactId}' not found`);
+    }
+    if (params?.verified === true && isPrimaryOperatorContactId(contactId) && !isOperatorCaller(client)) {
+      return fail(
+        respond,
+        "operator_only",
+        "Only the operator's own session can add a verified channel to the primary operator card",
+      );
     }
     try {
       const ch = addChannel({
@@ -528,7 +545,7 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     }
   });
 
-  register("contacts.channels.update", async ({ params, respond }) => {
+  register("contacts.channels.update", async ({ params, respond, client }) => {
     const id = stringField(params, "id");
     if (!id) {
       return fail(respond, "missing_field", "id is required");
@@ -555,8 +572,23 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
       patch.targetMetadata = stringRecord(params.targetMetadata);
     }
     if (typeof params?.verified === "boolean") {
+      const current = getChannel(id);
+      if (current && isPrimaryOperatorContactId(current.contactId)) {
+        if (!isOperatorCaller(client)) {
+          return fail(
+            respond,
+            "operator_only",
+            "Only the operator's own session can change verification on the primary operator card",
+          );
+        }
+        if (params.verified === true && current.verified === true && current.verifiedBy === null) {
+          patch.promoteLegacyOperatorVerification = true;
+        }
+      }
       patch.verified = params.verified;
-      // Recorded only when the bit actually changes (`updateChannel`).
+      // Recorded when the bit changes (`updateChannel`), or when the operator's
+      // own session explicitly promotes a legacy `verified: 1, verifiedBy: null`
+      // row on the primary operator card.
       patch.verifiedBy = OPERATOR_VERIFIER;
     }
     if (params?.notifyVia === null) {
@@ -621,6 +653,19 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
         return fail(respond, e.code, e.message);
       }
       fail(respond, "reorder_failed", (e as Error).message);
+    }
+  });
+
+  // Send a test notification to one saved contact channel row or self-registered channel.
+  register("contacts.channels.test", async ({ params, respond, client }) => {
+    try {
+      const outcome = await runContactChannelTest({ params, client });
+      if (outcome.kind === "rpc_error") {
+        return fail(respond, outcome.error, outcome.message);
+      }
+      ok(respond, outcome.response);
+    } catch (e) {
+      fail(respond, "test_failed", e instanceof Error ? e.message : String(e));
     }
   });
 

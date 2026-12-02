@@ -11,16 +11,35 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Notice, NoticeText } from "@/components/ui/notice";
-import type { VaultItem, VaultItemReference } from "@/gateway/vaultApi";
+import type { VaultGrant, VaultItem, VaultItemReference } from "@/gateway/vaultApi";
+import {
+  NO_VAULT_NAMES,
+  vaultParty,
+  type VaultNames,
+  type VaultPrincipalDirectory,
+} from "./vault-names";
+import { vaultGrantExpired, vaultRightsPhrase } from "./vault-rights";
+
+const EMPTY_DIRECTORY: VaultPrincipalDirectory = {
+  agents: [],
+  projects: [],
+  agentsReady: false,
+  projectsReady: false,
+};
 
 /**
  * Delete an item, after checking what still uses it. With nothing using it
  * the button reads Delete item; when something does, or the check failed, it
- * reads Force delete item and says what will break.
+ * reads Force delete item and says what will break. Active grants are shown as
+ * information (they are removed with the item) and never turn a plain delete
+ * into a force delete.
  */
 export function VaultDeleteDialog({
   target,
   references,
+  grants,
+  directory = EMPTY_DIRECTORY,
+  names = NO_VAULT_NAMES,
   checking,
   checkFailed,
   deleting,
@@ -29,6 +48,9 @@ export function VaultDeleteDialog({
 }: {
   target: VaultItem | null;
   references?: VaultItemReference[];
+  grants?: VaultGrant[];
+  directory?: VaultPrincipalDirectory;
+  names?: VaultNames;
   checking: boolean;
   checkFailed: boolean;
   deleting: boolean;
@@ -36,6 +58,8 @@ export function VaultDeleteDialog({
   onDelete: (force: boolean) => void;
 }) {
   const force = checkFailed || (references?.length ?? 0) > 0;
+  const now = Date.now();
+  const activeGrants = (grants ?? []).filter((grant) => !vaultGrantExpired(grant, now));
   return (
     <AlertDialog open={target !== null} onOpenChange={(open) => { if (!open && !deleting) onCancel(); }}>
       <AlertDialogContent data-assist-surface="Vault > Delete item">
@@ -46,6 +70,7 @@ export function VaultDeleteDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <VaultDeleteReferences references={references} loading={checking} failed={checkFailed} />
+        <VaultDeleteGrants grants={activeGrants} directory={directory} names={names} />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
           <AlertDialogAction
@@ -112,6 +137,47 @@ function VaultDeleteReferences({
             {reference.purpose ? <div className="mt-0.5 break-words text-muted-foreground">{reference.purpose}</div> : null}
           </div>
         ))}
+      </div>
+    </Notice>
+  );
+}
+
+function VaultDeleteGrants({
+  grants,
+  directory,
+  names,
+}: {
+  grants: VaultGrant[];
+  directory: VaultPrincipalDirectory;
+  names: VaultNames;
+}) {
+  if (grants.length === 0) return null;
+  return (
+    <Notice>
+      <NoticeText>
+        {grants.length === 1 ? "1 active grant" : `${grants.length} active grants`} will also be removed.
+      </NoticeText>
+      <div className="mt-3 max-h-36 divide-y divide-border overflow-y-auto rounded-lg bg-card pr-1 shadow-surface">
+        {grants.map((grant) => {
+          const party = vaultParty(
+            {
+              principalType: grant.principalType,
+              principalId: grant.principalId,
+              projectId: grant.projectId,
+            },
+            directory,
+            names,
+          );
+          return (
+            <div key={grant.id} className="px-3 py-2 text-xs">
+              <div className="font-medium text-foreground">{party.name}</div>
+              <div className="mt-0.5 break-words text-muted-foreground">
+                {party.scope ? `${party.scope} · ` : ""}
+                {vaultRightsPhrase(grant.actions, grant.effect)}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </Notice>
   );
