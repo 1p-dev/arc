@@ -39,6 +39,8 @@ export type ShellReading = {
   nested: string[];
   /** False when a quote, substitution or here-document was left open. */
   complete: boolean;
+  /** True only when the strict POSIX shell parser accepted the command line. */
+  parseOk?: boolean;
   /** The variables the line settles for its command at each index (the strict reading only). */
   variablesAt?: (index: number) => Map<string, string[]>;
 };

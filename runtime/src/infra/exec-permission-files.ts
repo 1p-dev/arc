@@ -26,6 +26,7 @@ import {
 } from "../instructions/locations.js";
 import { PROJECT_CONTENT_DIRNAME } from "../projects/content-dirname.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
+import { extractScriptStringLiterals, isReadOnlyNodeScript } from "./exec-permission-node-script.js";
 import {
   afterDirectoryCommand,
   braceExpansions,
@@ -148,7 +149,7 @@ function readShellCommand(source: string): ShellReading {
   );
   // The strict parser returns every command a substitution runs in `commands`,
   // so nothing is left to re-read.
-  return { commands, nested: [], complete: true, variablesAt };
+  return { commands, nested: [], complete: true, parseOk: true, variablesAt };
 }
 
 type PermissionFile = { label: string; forms: string[] };
@@ -798,6 +799,12 @@ const SCRIPT_WRITES: RegExp[] = [
   /\bIO\.(?:write|binwrite)\b/u,
   /\bfile_put_contents\b|(?<![.\w])(?:copy|unlink|rename)\s*\(/u,
   /\b(?:unlink|rename|truncate|chmod|chown|symlink|system)\s*[(\s]["'$]/u,
+  // Dynamic execution, reflection, and non-read open modes in interpreter scripts.
+  /\b(?:__import__|importlib|builtins|ctypes|cffi|pty|compile)\b/u,
+  /(?<![.\w])(?:exec|eval|getattr|setattr)\s*\(/u,
+  /\b(?:io|codecs)\.open\s*\(/u,
+  /(?<![.\w])open\s*\([^,)\n]+,\s*(?!(?:mode\s*=\s*)?["']r[btU]?["']\s*[,)]|(?:encoding|errors|newline|buffering)\s*=)/u,
+  /,\s*mode\s*=\s*(?!["']r[btU]?["']\s*[,)])/u,
 ];
 
 /** SQL that changes a database, and the sqlite3 shell's own writing commands. */
@@ -1318,15 +1325,367 @@ function inlineScript(program: string, args: ShellWord[]): string | null {
   return scripts.length > 0 ? scripts.join("\n") : null;
 }
 
-function interpreterWrite(call: Call, simple: ShellSimpleCommand, scan: Scan): string | null {
+const MAX_VERIFIED_SCRIPT_BYTES = 65_536;
+const NODE_SCRIPT_EXTENSIONS = new Set([".js", ".mjs", ".cjs"]);
+
+/** Benign `node` flags that cannot preload code, load env files, or write files. */
+const SAFE_NODE_BOOL_FLAGS = new Set([
+  "--no-warnings",
+  "--no-deprecation",
+  "--trace-warnings",
+  "--enable-source-maps",
+  "--experimental-strip-types",
+  "--no-experimental-strip-types",
+]);
+
+const SAFE_NODE_INPUT_TYPES = new Set(["commonjs", "module"]);
+
+/**
+ * Parse `node` CLI options up to the script operand (allow-list only).
+ * Any preload/loader/env/run/test/watch/inspect/unknown option sets `unsafeFlags`.
+ */
+function parseNodeInvocation(args: ShellWord[]): {
+  script: ShellWord | null;
+  scriptArgs: ShellWord[];
+  unsafeFlags: boolean;
+} {
+  let unsafeFlags = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (!arg) {
+      continue;
+    }
+    const text = arg.text;
+    if (text === "--") {
+      return { script: args[i + 1] ?? null, scriptArgs: args.slice(i + 2), unsafeFlags };
+    }
+    if (!isOption(arg)) {
+      return { script: arg, scriptArgs: args.slice(i + 1), unsafeFlags };
+    }
+    if (SAFE_NODE_BOOL_FLAGS.has(text)) {
+      continue;
+    }
+    if (text === "-e" || text === "--eval" || text === "-p" || text === "--print") {
+      i += 1;
+      continue;
+    }
+    if (text.startsWith("--eval=") || text.startsWith("--print=")) {
+      continue;
+    }
+    if (text === "--input-type") {
+      const next = args[i + 1]?.text ?? "";
+      if (!SAFE_NODE_INPUT_TYPES.has(next)) {
+        unsafeFlags = true;
+      }
+      i += 1;
+      continue;
+    }
+    if (text.startsWith("--input-type=")) {
+      if (!SAFE_NODE_INPUT_TYPES.has(text.slice("--input-type=".length))) {
+        unsafeFlags = true;
+      }
+      continue;
+    }
+    if (/^--max-old-space-size=\d+$/u.test(text)) {
+      continue;
+    }
+    unsafeFlags = true;
+  }
+  return { script: null, scriptArgs: [], unsafeFlags };
+}
+
+/** Whether a folder in `scan.cwds` is the immediate parent of any protected file. */
+function cwdProtectedParent(scan: Scan): string | null {
+  if (!scan.cwds) {
+    return null;
+  }
+  const holders: Array<[string, string]> = [
+    [resolveExecApprovalsPath(), APPROVALS_LABEL],
+    [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
+    [playerOneStatePath("plugin-state.json"), "the tool settings"],
+    [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
+    ...stateDirForms(scan.env).map((dir): [string, string] => [path.join(dir, ".env"), RUNTIME_ENV_FILE_LABEL]),
+    ...stateDirForms(scan.env).flatMap(
+      (dir): Array<[string, string]> => [
+        [path.join(dir, ALL_AGENTS_FILENAME), ALL_AGENTS_FILENAME],
+        [path.join(dir, HARNESS_AGENTS_FILENAME), HARNESS_AGENTS_FILENAME],
+      ],
+    ),
+  ];
+  for (const [file, label] of holders) {
+    const homes = protectedForms(path.dirname(file));
+    if (scan.cwds.some((cwd) => homes.some((home) => isSamePath(home, cwd, { realpath: false })))) {
+      return label;
+    }
+  }
+  const agents = protectedForms(resolvePlayerOneAgentsDir(scan.env));
+  if (scan.cwds.some((cwd) => agents.some((dir) => relativeWithin(dir, cwd, { realpath: false }) !== null))) {
+    return "an agent's record";
+  }
+  const projects = stateDirForms(scan.env).flatMap((dir) => protectedForms(path.join(dir, PROJECT_CONTENT_DIRNAME)));
+  return scan.cwds.some((cwd) => projects.some((dir) => relativeWithin(dir, cwd, { realpath: false }) !== null))
+    ? PROJECT_AGENTS_FILENAME
+    : null;
+}
+
+/** Protected file referenced by string literals inside an interpreter script (relative, symlinked, or suffix-matched). */
+function scriptCodeTarget(code: string, scan: Scan): string | null {
+  const config = resolvePlayerOneConfigPath(scan.env);
+  const configSuffix = `/${path.basename(path.dirname(config))}/${path.basename(config)}`;
+  const stateDirs = stateDirForms(scan.env);
+  const envSuffixes = stateDirs.map((dir) => `/${path.basename(dir)}/.env`);
+  for (const literal of extractScriptStringLiterals(code)) {
+    const trimmed = literal.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const direct = wordNames(word(trimmed), scan) ?? namedPermissionFile(trimmed, scan.env);
+    if (direct) {
+      return direct;
+    }
+    if (trimmed.endsWith(configSuffix)) {
+      return CONFIG_LABEL;
+    }
+    if (trimmed.endsWith("/jobs/orchestration.db") || trimmed.endsWith("jobs/orchestration.db")) {
+      return "the agents' tool groups";
+    }
+    if (envSuffixes.some((suffix) => trimmed.endsWith(suffix))) {
+      return RUNTIME_ENV_FILE_LABEL;
+    }
+  }
+  return null;
+}
+
+function interpreterTarget(call: Call, simple: ShellSimpleCommand, code: string, scan: Scan): string | null {
+  return (
+    scan.named ??
+    firstHit(operands(call.args), scan) ??
+    firstHit(
+      simple.redirects.map((redirect) => redirect.target),
+      scan,
+    ) ??
+    scriptCodeTarget(code, scan) ??
+    cwdProtectedParent(scan)
+  );
+}
+
+/** Whether `simple` is immediately preceded by a single pipe `|` in `whole`. */
+function precededByPipe(simple: ShellSimpleCommand, whole: string): boolean {
+  const offset = simple.offset;
+  if (offset === null || offset === undefined || offset <= 0) {
+    return false;
+  }
+  let i = offset - 1;
+  while (i >= 0 && (whole[i] === " " || whole[i] === "\t")) {
+    i -= 1;
+  }
+  return whole[i] === "|" && whole[i - 1] !== "|";
+}
+
+/**
+ * Safely read an already-resolved regular `.js`/`.mjs`/`.cjs` script file
+ * without following a symlink race or opening a FIFO/device (O_NOFOLLOW + O_NONBLOCK).
+ */
+function readSafeNodeScriptFile(scriptPath: string): string | null {
+  if (
+    scriptPath.startsWith("/dev/") ||
+    scriptPath.startsWith("/proc/") ||
+    !NODE_SCRIPT_EXTENSIONS.has(path.extname(scriptPath))
+  ) {
+    return null;
+  }
+  let fd: number | null = null;
+  try {
+    const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+    fd = fs.openSync(scriptPath, flags);
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_VERIFIED_SCRIPT_BYTES) {
+      return null;
+    }
+    const buf = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < stat.size) {
+      const bytesRead = fs.readSync(fd, buf, offset, stat.size - offset, offset);
+      if (bytesRead <= 0) {
+        break;
+      }
+      offset += bytesRead;
+    }
+    return buf.subarray(0, offset).toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Already closed or invalid descriptor.
+      }
+    }
+  }
+}
+
+const NON_MUTATING_BUILTINS = new Set(["set", "true", "false", ":", "pwd"]);
+
+/**
+ * Confirm that no command anywhere on the line can create, overwrite, move,
+ * link, or unpack onto any candidate script path (blocking same-line two-step
+ * script tampering, including inside loops).
+ */
+function lineSafeForScriptFile(
+  reading: ShellReading,
+  scriptPaths: Set<string>,
+  scan: Scan,
+  currentIndex: number | undefined,
+): boolean {
+  if (!reading.complete || reading.parseOk !== true) {
+    return false;
+  }
+  for (const [cmdIndex, simple] of reading.commands.entries()) {
+    for (const redirect of simple.redirects) {
+      if (!OUTPUT_REDIRECTS.has(redirect.op)) {
+        continue;
+      }
+      const target = redirect.target;
+      if (target.opaque || target.glob) {
+        return false;
+      }
+      const resolved = wordPaths(target, scan);
+      if (!resolved || resolved === "unknown") {
+        return false;
+      }
+      for (const candidate of resolved.paths) {
+        if (candidate === THROUGH_UNKNOWN_LINK) {
+          return false;
+        }
+        for (const scriptPath of scriptPaths) {
+          if (
+            isSamePath(candidate, scriptPath, { realpath: false }) ||
+            relativeWithin(candidate, scriptPath, { realpath: false }) !== null
+          ) {
+            return false;
+          }
+        }
+      }
+    }
+    if (cmdIndex === currentIndex) {
+      continue;
+    }
+    const call = resolveCall(simple.words);
+    if (!call) {
+      continue;
+    }
+    if (!reachedByName(call, simple.words)) {
+      return false;
+    }
+    if (
+      isDirectoryCommand(call.program) ||
+      NON_MUTATING_BUILTINS.has(call.program) ||
+      READ_ONLY_PROGRAMS.has(call.program)
+    ) {
+      continue;
+    }
+    if (call.program === "node") {
+      // Another inline/heredoc `node` on the line must itself be strictly read-only;
+      // another script-file `node` is refused so it cannot tamper with this script.
+      const inline = inlineScript("node", call.args);
+      const fed = simple.input.join("\n");
+      const info = parseNodeInvocation(call.args);
+      if (info.unsafeFlags || (inline === null && !fed)) {
+        return false;
+      }
+      if (!isReadOnlyNodeScript(`${inline ?? ""}\n${fed}`)) {
+        return false;
+      }
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Verify that a `node <script>` operand resolves to an existing regular
+ * `.js`/`.mjs`/`.cjs` file that is not modified by the command line and passes
+ * the strict read-only Node.js allow-list verifier.
+ */
+function verifiedReadOnlyNodeScriptFile(
+  scriptWord: ShellWord,
+  scan: Scan,
+  reading: ShellReading | undefined,
+  currentIndex: number | undefined,
+): boolean {
+  if (!reading || !reading.complete || reading.parseOk !== true) {
+    return false;
+  }
+  if (!scriptWord.text || scriptWord.opaque || scriptWord.glob || wordHits(scriptWord, scan) !== null) {
+    return false;
+  }
+  const expanded = expandHomeText(scriptWord.text);
+  if (/^~[^/]/u.test(expanded) || (!expanded.startsWith("/") && scan.cwds === null)) {
+    return false;
+  }
+  const folders = expanded.startsWith("/") ? ["/"] : (scan.cwds ?? []);
+  const resolved = new Set<string>();
+  for (const folder of folders) {
+    const joined = expanded.startsWith("/") ? expanded : `${folder}/${expanded}`;
+    const target = resolveAsKernel(joined, scan.links);
+    if (target === THROUGH_UNKNOWN_LINK || permissionFileAt(target, scan) !== null) {
+      return false;
+    }
+    resolved.add(target);
+  }
+  const existing: string[] = [];
+  for (const candidate of resolved) {
+    try {
+      fs.lstatSync(candidate);
+      existing.push(candidate);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        return false;
+      }
+    }
+  }
+  if (existing.length === 0) {
+    return false;
+  }
+  if (!lineSafeForScriptFile(reading, new Set(existing), scan, currentIndex)) {
+    return false;
+  }
+  for (const candidate of existing) {
+    const content = readSafeNodeScriptFile(candidate);
+    if (content === null || !isReadOnlyNodeScript(content)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function interpreterWrite(
+  call: Call,
+  simple: ShellSimpleCommand,
+  scan: Scan,
+  reading?: ShellReading,
+  currentIndex?: number,
+): string | null {
   const { program, args } = call;
   if ((program === "perl" || program === "ruby") && args.some((arg) => /^-[npalwsTtWXSu0-9]*i/u.test(arg.text))) {
     return firstHit(operands(args), scan) ?? scan.named;
   }
+  const nodeInfo = program === "node" ? parseNodeInvocation(args) : null;
   const inline = inlineScript(program, args);
   const fed = simple.input.join("\n");
   if (inline !== null || fed) {
-    return scriptWrites(`${inline ?? ""}\n${fed}`) ? scan.named : null;
+    const code = `${inline ?? ""}\n${fed}`;
+    const target = interpreterTarget(call, simple, code, scan);
+    if (program === "node") {
+      if (nodeInfo && !nodeInfo.unsafeFlags && isReadOnlyNodeScript(code)) {
+        return null;
+      }
+      return target;
+    }
+    return scriptWrites(code) ? target : null;
   }
   const moduleIndex = args.findIndex((arg) => arg.text === "-m");
   if (program.startsWith("python") && moduleIndex !== -1) {
@@ -1337,14 +1696,40 @@ function interpreterWrite(call: Call, simple: ShellSimpleCommand, scan: Scan): s
     }
     return firstHit(rest, scan);
   }
-  const positional = operands(args);
+  const positional = nodeInfo ? (nodeInfo.script ? [nodeInfo.script, ...nodeInfo.scriptArgs] : []) : operands(args);
   if (positional.length === 0 || positional[0]?.text === "-") {
     // The script comes in on standard input, from elsewhere in the command.
-    return scan.named && scriptWrites(scan.whole) ? scan.named : null;
+    const target = interpreterTarget(call, simple, scan.whole, scan);
+    if (nodeInfo?.unsafeFlags) {
+      return target;
+    }
+    return scriptWrites(scan.whole) ? target : null;
   }
   // A script file: what it does is not in the command, so it counts as a
-  // write when it is handed one of the files.
-  return firstHit(positional, scan);
+  // write when it is handed one of the files — unless it is a Node.js script
+  // on disk verified read-only by the allow-list checker (T-d6ce8cf5f99c).
+  const hit =
+    firstHit(positional, scan) ??
+    firstHit(
+      simple.redirects.map((redirect) => redirect.target),
+      scan,
+    ) ??
+    (program === "node" && scan.named && (nodeInfo?.unsafeFlags || precededByPipe(simple, scan.whole))
+      ? scan.named
+      : null);
+  if (!hit) {
+    return null;
+  }
+  if (
+    program === "node" &&
+    nodeInfo &&
+    !nodeInfo.unsafeFlags &&
+    nodeInfo.script &&
+    verifiedReadOnlyNodeScriptFile(nodeInfo.script, scan, reading, currentIndex)
+  ) {
+    return null;
+  }
+  return hit;
 }
 
 /** A write through the Player One CLI, which names no file: `1p config set`, `1p mcp set`, `1p approvals set`. */
@@ -1498,7 +1883,13 @@ function findWrite(args: ShellWord[], scan: Scan): string | null {
 }
 
 /** The permission file one simple command writes, or null. */
-function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): string | null {
+function callWrite(
+  words: ShellWord[],
+  simple: ShellSimpleCommand,
+  scan: Scan,
+  reading?: ShellReading,
+  currentIndex?: number,
+): string | null {
   const call = resolveCall(words);
   if (!call) {
     return null;
@@ -1624,7 +2015,7 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
     return extractWrite(program, args, scan);
   }
   if (INTERPRETERS.has(program) || /^python\d/u.test(program)) {
-    return interpreterWrite(call, simple, scan);
+    return interpreterWrite(call, simple, scan, reading, currentIndex);
   }
   return null;
 }
@@ -1666,7 +2057,7 @@ function writesIn(command: string, given: Scan): string | null {
           return hit;
         }
       }
-      const hit = callWrite(simple.words, simple, local) ?? unrecognisedCommandOnFile(simple, local);
+      const hit = callWrite(simple.words, simple, local, reading, index) ?? unrecognisedCommandOnFile(simple, local);
       if (hit) {
         return hit;
       }
@@ -1933,6 +2324,14 @@ const READ_ONLY_PROGRAMS = new Set([
   "dirname",
   "du",
   "nl",
+  "cut",
+  "tr",
+  "paste",
+  "comm",
+  "fold",
+  "rev",
+  "expand",
+  "unexpand",
 ]);
 
 /** A program reached by an explicit path is trusted by name only in a system directory. */
