@@ -37,6 +37,30 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
+vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth-profiles/onboard-status.js")>()),
+  checkOnboardStatus: () => ({
+    hasCredentials: true,
+    sources: [],
+    providers: [
+      {
+        id: "player-one-provider:plan-trial",
+        provider: "player-one-provider",
+        type: "api_key",
+        source: "profile",
+        customName: "Player One · Trial",
+        billing: "included",
+      },
+    ],
+    accountOrder: {},
+    lastGood: { "player-one-provider": "player-one-provider:plan-trial" },
+  }),
+}));
+vi.mock("../auth-profiles/account-identity.js", () => ({ backfillAccountProfiles: async () => undefined }));
+vi.mock("../tools/model-routing-status.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../tools/model-routing-status.js")>()),
+  readRoutingUnavailableModels: async () => [],
+}));
 useBundledProviderPlugins([playerOneProviderPlugin, anthropicPlugin]);
 
 /**
