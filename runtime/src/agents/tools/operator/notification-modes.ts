@@ -252,6 +252,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
           }
 
           let targetModeId: string | undefined;
+          let targetOverride: ModeOverrideInput | undefined;
           let targetLabel: string;
           let targetRouting: ModeRoutingTable;
           if (modeQuery) {
@@ -264,13 +265,16 @@ export function createNotificationModesTool(options: NotificationModesToolOption
             targetModeId = found.id;
             targetLabel = found.name;
             targetRouting = found.routing;
-          } else {
-            const validated = validateModeRoutingTable(overrideInput!.routing);
+          } else if (overrideInput) {
+            const validated = validateModeRoutingTable(overrideInput.routing);
             if (!validated.ok) {
               return refuse(validated.code, validated.message);
             }
-            targetLabel = overrideInput!.name?.trim() || "One-off override";
+            targetOverride = overrideInput;
+            targetLabel = overrideInput.name?.trim() || "One-off override";
             targetRouting = validated.routing;
+          } else {
+            return refuse("invalid_mode_switch", "Provide either mode (a mode id or name) or override, not both.");
           }
 
           const cardRows = listModeCardRowsForContact(contactId);
@@ -322,7 +326,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
 
           const result = switchContactMode({
             contactId,
-            ...(targetModeId ? { modeId: targetModeId } : { override: overrideInput! }),
+            ...(targetModeId ? { modeId: targetModeId } : { override: targetOverride }),
             ...(endsRes.endsAt ? { endsAt: endsRes.endsAt } : {}),
             setBy,
             cardRows,
@@ -503,7 +507,10 @@ export function createNotificationModesTool(options: NotificationModesToolOption
           return ok({ contactId, deleted: result.deleted });
         }
 
-        return refuse("invalid_action", `Unknown action "${String(action ?? "")}". Use get, switch, end, save, or delete.`);
+        return refuse(
+          "invalid_action",
+          `Unknown action "${typeof action === "string" ? action : ""}". Use get, switch, end, save, or delete.`,
+        );
       } catch (err) {
         if (err instanceof ContactModeError) {
           return refuse(err.code, err.message);

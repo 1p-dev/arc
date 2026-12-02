@@ -27,7 +27,7 @@
 import { DEFAULT_OPERATOR_NAME } from "../../canon/default-names.js";
 import type { OperatorCardFacts } from "../../infra/operator-card-facts.js";
 import { DEFAULT_TEAM_CHAT_DISPLAY, type TeamChatDisplayMode } from "../../infra/team-chat-display.js";
-import { getActiveContactMode, type ContactChannelCardRow } from "../../notifications/index.js";
+import { peekActiveContactMode, type ContactChannelCardRow } from "../../notifications/index.js";
 import {
   createContact,
   getPrimaryContact,
@@ -199,7 +199,7 @@ export function readOperatorCardFactsFromStore(): OperatorCardFacts | undefined 
   const agentNotes = readOperatorCardNotes(card.id)?.agentNotes;
   let activeMode: OperatorCardFacts["activeMode"];
   try {
-    const active = getActiveContactMode(card.id);
+    const active = peekActiveContactMode(card.id);
     if (active?.modeName?.trim()) {
       const setBy = active.setBy.label?.trim() || active.setBy.id?.trim() || active.setBy.kind;
       activeMode = {

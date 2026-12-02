@@ -22,6 +22,10 @@ function parseResult(result: { content: Array<{ type: string; text: string }> })
   return JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
 }
 
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 function extractConfirmToken(message: string): string {
   const match = /confirm:\s*"([^"]+)"/.exec(message);
   if (!match?.[1]) {
@@ -169,7 +173,7 @@ describe("notification_modes tool (N-09)", () => {
   });
 
   it("switches to Sleep in one call with zero confirm on an operator-started turn and includes the A4 non-replay note", async () => {
-    const release = holdRunTurnOrigin("run-op-sleep", { origin: "operator" }, "agent:main:aa:op-chat");
+    const release = holdRunTurnOrigin("run-op-sleep", { origin: "operator", passedOn: false }, "agent:main:aa:op-chat");
     try {
       const tool = createNotificationModesTool({
         agentId: "main",
@@ -183,8 +187,8 @@ describe("notification_modes tool (N-09)", () => {
       expect((res.active as { modeName: string }).modeName).toBe("Sleep");
       expect((res.active as { setBy: { kind: string } }).setBy.kind).toBe("agent");
       expect(typeof res.tellPerson).toBe("string");
-      expect(String(res.tellPerson)).toContain("Sleep");
-      expect(String(res.note ?? "")).toMatch(/escalat|re-?sent|replay/i);
+      expect(asText(res.tellPerson)).toContain("Sleep");
+      expect(asText(res.note)).toMatch(/escalat|re-?sent|replay/i);
       expect(getActiveContactMode()?.modeId).toBe("sleep");
     } finally {
       release();
@@ -192,7 +196,7 @@ describe("notification_modes tool (N-09)", () => {
   });
 
   it("supports timed one-off overrides without saving a mode and restores the previous mode on end", async () => {
-    const release = holdRunTurnOrigin("run-op-override", { origin: "operator" }, "agent:main:aa:op-chat");
+    const release = holdRunTurnOrigin("run-op-override", { origin: "operator", passedOn: false }, "agent:main:aa:op-chat");
     try {
       const tool = createNotificationModesTool({
         agentId: "main",
@@ -229,8 +233,8 @@ describe("notification_modes tool (N-09)", () => {
   });
 
   it("requires a bound confirm token + reason when a non-operator turn switches mode, and rejects replays or other runs", async () => {
-    const releaseContact = holdRunTurnOrigin("run-contact-1", { origin: "direct" }, "agent:main:telegram:direct:999");
-    const releaseOther = holdRunTurnOrigin("run-contact-2", { origin: "direct" }, "agent:main:telegram:direct:999");
+    const releaseContact = holdRunTurnOrigin("run-contact-1", { origin: "direct", passedOn: false }, "agent:main:telegram:direct:999");
+    const releaseOther = holdRunTurnOrigin("run-contact-2", { origin: "direct", passedOn: false }, "agent:main:telegram:direct:999");
     try {
       const tool = createNotificationModesTool({
         agentId: "main",
@@ -243,7 +247,7 @@ describe("notification_modes tool (N-09)", () => {
       expect(first.ok).toBe(false);
       expect(first.error).toBe("confirm_required");
       expect(getActiveContactMode()?.modeId).toBe("current");
-      const token = extractConfirmToken(String(first.message)); // secret-scan-ok: test confirm token
+      const token = extractConfirmToken(asText(first.message)); // secret-scan-ok: test confirm token
 
       // 2. Missing reason returns confirm_reason_required and does NOT spend the token.
       const noReason = parseResult(await tool.execute("c2", { action: "switch", mode: "Sleep", confirm: token }));
@@ -273,7 +277,7 @@ describe("notification_modes tool (N-09)", () => {
       const reissued = parseResult(await tool.execute("c3b", { action: "switch", mode: "Sleep" }));
       expect(reissued.ok).toBe(false);
       expect(reissued.error).toBe("confirm_required");
-      const freshToken = extractConfirmToken(String(reissued.message)); // secret-scan-ok: test confirm token
+      const freshToken = extractConfirmToken(asText(reissued.message)); // secret-scan-ok: test confirm token
       const confirmed = parseResult(
         await tool.execute("c4", {
           action: "switch",
@@ -303,7 +307,7 @@ describe("notification_modes tool (N-09)", () => {
   });
 
   it("requires confirm even on an operator turn when the switch would leave Urgent with nowhere to go", async () => {
-    const release = holdRunTurnOrigin("run-op-silent", { origin: "operator" }, "agent:main:aa:op-chat");
+    const release = holdRunTurnOrigin("run-op-silent", { origin: "operator", passedOn: false }, "agent:main:aa:op-chat");
     try {
       const tool = createNotificationModesTool({
         agentId: "main",
@@ -321,10 +325,10 @@ describe("notification_modes tool (N-09)", () => {
       const first = parseResult(await tool.execute("c1", { action: "switch", override: silentOverride }));
       expect(first.ok).toBe(false);
       expect(first.error).toBe("confirm_required");
-      expect(String(first.message)).toMatch(/urgent/i);
+      expect(asText(first.message)).toMatch(/urgent/i);
       expect(getActiveContactMode()?.modeId).toBe("current");
 
-      const token = extractConfirmToken(String(first.message)); // secret-scan-ok: test confirm token
+      const token = extractConfirmToken(asText(first.message)); // secret-scan-ok: test confirm token
       const confirmed = parseResult(
         await tool.execute("c2", {
           action: "switch",
@@ -342,7 +346,7 @@ describe("notification_modes tool (N-09)", () => {
   });
 
   it("saves a custom mode with an urgent_goes_nowhere warning (not a refusal, A8) on an operator turn, and deletes it", async () => {
-    const release = holdRunTurnOrigin("run-op-save", { origin: "operator" }, "agent:main:aa:op-chat");
+    const release = holdRunTurnOrigin("run-op-save", { origin: "operator", passedOn: false }, "agent:main:aa:op-chat");
     try {
       const tool = createNotificationModesTool({
         agentId: "main",
