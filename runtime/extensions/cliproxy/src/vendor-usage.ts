@@ -233,8 +233,7 @@ function buildForgivingRouterFallbackSnapshot(params: {
 }): ProviderUsageSnapshot {
   const settled = params.fallback ? settlePassedWindows(params.fallback.windows, params.now) : [];
   const { windows, blocked } = applyBlockingMarks(settled, undefined);
-  const status: RouterUsageAccount["status"] =
-    params.fallback?.status ?? (blocked ? "blocked" : "active");
+  const status: RouterUsageAccount["status"] = params.fallback?.status ?? (blocked ? "blocked" : "active");
   const effectiveStatus: RouterUsageAccount["status"] = status === "active" && blocked ? "blocked" : status;
   const plan = params.plan ?? params.fallback?.plan;
   return {
@@ -353,7 +352,13 @@ function kimiDurationLabel(duration: number | undefined, rawUnit: unknown): stri
   if (duration === undefined || duration <= 0) {
     return undefined;
   }
-  const unit = typeof rawUnit === "string" ? rawUnit.trim().toUpperCase().replace(/^TIME_UNIT_/u, "") : "";
+  const unit =
+    typeof rawUnit === "string"
+      ? rawUnit
+          .trim()
+          .toUpperCase()
+          .replace(/^TIME_UNIT_/u, "")
+      : "";
   if (unit === "SECOND" || unit === "SECONDS") {
     return `${duration}s`;
   }
@@ -518,11 +523,7 @@ function readXaiNumber(value: unknown): number | undefined {
   return finiteNumber(isRecord(value) ? value.val : value);
 }
 
-function xaiAllowanceLabel(
-  periodType: string | undefined,
-  start: number | undefined,
-  end: number | undefined,
-): string {
+function xaiAllowanceLabel(periodType: string | undefined, start: number | undefined, end: number | undefined): string {
   const lower = periodType?.toLowerCase() ?? "";
   if (lower.includes("weekly")) {
     return "Week";
@@ -609,14 +610,22 @@ function parseSingleXaiConfig(payload: unknown): ParsedXaiConfig | undefined {
   }
 
   const hasCredit =
-    creditUsagePercent !== undefined || detectedPeriodType === "weekly" || productWindows.length > 0 || period !== undefined;
-  const hasMonthly = monthlyLimit !== undefined || used !== undefined || onDemandCap !== undefined || periodEnd !== undefined;
+    creditUsagePercent !== undefined ||
+    detectedPeriodType === "weekly" ||
+    productWindows.length > 0 ||
+    period !== undefined;
+  const hasMonthly =
+    monthlyLimit !== undefined || used !== undefined || onDemandCap !== undefined || periodEnd !== undefined;
   if (!hasCredit && !hasMonthly && prepaidBalance === undefined) {
     return undefined;
   }
 
   const includedUsed =
-    used === undefined ? undefined : monthlyLimit !== undefined && monthlyLimit > 0 ? Math.min(used, monthlyLimit) : used;
+    used === undefined
+      ? undefined
+      : monthlyLimit !== undefined && monthlyLimit > 0
+        ? Math.min(used, monthlyLimit)
+        : used;
   const monthlyPercent =
     monthlyLimit !== undefined && monthlyLimit > 0 && includedUsed !== undefined
       ? (includedUsed / monthlyLimit) * 100
@@ -870,11 +879,7 @@ async function readKimiAccountUsage(params: {
 }): Promise<ProviderUsageSnapshot> {
   const hints = lookupTransientRouterAccountHints(params.root, params.routerAccount.ref);
   const targets: readonly CliProxyVendorUsageTarget[] =
-    hints?.kimiDomain === "ai"
-      ? ["kimiAi"]
-      : hints?.kimiDomain === "com"
-        ? ["kimiCom"]
-        : ["kimiCom", "kimiAi"];
+    hints?.kimiDomain === "ai" ? ["kimiAi"] : hints?.kimiDomain === "com" ? ["kimiCom"] : ["kimiCom", "kimiAi"];
 
   let succeededTarget: CliProxyVendorUsageTarget | undefined;
   let succeededResult: Extract<VendorCallResult, { kind: "ok" }> | undefined;
@@ -925,7 +930,9 @@ async function readKimiAccountUsage(params: {
   }
 
   if (!succeededResult || !succeededTarget) {
-    return lastFailure ?? buildForgivingRouterFallbackSnapshot({ fallback: hints?.routerAccountFallback, now: params.now });
+    return (
+      lastFailure ?? buildForgivingRouterFallbackSnapshot({ fallback: hints?.routerAccountFallback, now: params.now })
+    );
   }
 
   let plan = params.routerAccount.plan;
@@ -1210,7 +1217,13 @@ async function readVendorAccountUsage(params: {
     heldUntil: params.heldUntil,
     ...(codexAccountId ? { accountId: codexAccountId } : {}),
   });
-  if (res.kind === "outer-rejected" || res.kind === "outer-error" || res.kind === "inner-401" || res.kind === "inner-429" || res.kind === "inner-error") {
+  if (
+    res.kind === "outer-rejected" ||
+    res.kind === "outer-error" ||
+    res.kind === "inner-401" ||
+    res.kind === "inner-429" ||
+    res.kind === "inner-error"
+  ) {
     return res.snapshot;
   }
   if (res.kind === "bad-envelope" || !res.jsonValid) {

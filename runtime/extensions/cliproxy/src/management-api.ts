@@ -311,10 +311,7 @@ function assertAllowedVendorUsageApiCallBody(body: Record<string, unknown> | und
       }
       continue;
     }
-    if (
-      (matched.vendor === "xaiBillingCredits" || matched.vendor === "xaiBilling") &&
-      key === XAI_USER_ID_HEADER
-    ) {
+    if ((matched.vendor === "xaiBillingCredits" || matched.vendor === "xaiBilling") && key === XAI_USER_ID_HEADER) {
       if (!isValidHeaderToken(value)) {
         throw new CliProxyManagementError(`Vendor usage invalid ${XAI_USER_ID_HEADER} header`);
       }

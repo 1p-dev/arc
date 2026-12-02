@@ -427,7 +427,13 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
       if (url.pathname === "/v8/management/credentials") {
         return json({
           files: [
-            { auth_index: "idx-ag", provider: "antigravity", account_type: "oauth", status: "active", project_id: "proj-a2" },
+            {
+              auth_index: "idx-ag",
+              provider: "antigravity",
+              account_type: "oauth",
+              status: "active",
+              project_id: "proj-a2",
+            },
             { auth_index: "idx-kimi", provider: "kimi", account_type: "oauth", status: "active" },
             { auth_index: "idx-xai", provider: "xai", account_type: "oauth", status: "active" },
           ],

@@ -452,13 +452,7 @@ function detectKimiDomain(entry: Record<string, unknown>): "ai" | "com" | undefi
     if (!raw) {
       continue;
     }
-    if (
-      raw === "ai" ||
-      raw === "kimi-ai" ||
-      raw === "kimi.ai" ||
-      raw.includes("kimi-ai") ||
-      raw.includes("kimi.ai")
-    ) {
+    if (raw === "ai" || raw === "kimi-ai" || raw === "kimi.ai" || raw.includes("kimi-ai") || raw.includes("kimi.ai")) {
       return "ai";
     }
     if (raw === "com" || raw === "kimi-com" || raw === "kimi.com" || raw.includes("kimi.com")) {
