@@ -1570,6 +1570,7 @@ export function ProvidersSection({
   const accountStatusOf = (p: ProviderInfo) => {
     const operatorDisabled = standingOperatorDisable(p);
     const routerSwitchedOff = !operatorDisabled && p.routerAccount?.disabledInRouter === true;
+    const routerNotServing = !operatorDisabled && !routerSwitchedOff && p.routerAccount?.notServing === true;
     const providerSwitchedOff = p.providerSwitchedOff === true;
     const routerCooldown =
       p.routerAccount?.retryAt && p.routerAccount.retryAt > nowMs
@@ -1589,7 +1590,7 @@ export function ProvidersSection({
         : undefined;
     const rawAccountIssue = accountIssues[p.id] ?? routerUnavailableIssue;
     const accountIssue =
-      signedOutAccounts[p.id] || operatorDisabled || routerSwitchedOff || providerSwitchedOff
+      signedOutAccounts[p.id] || operatorDisabled || routerSwitchedOff || routerNotServing || providerSwitchedOff
         ? undefined
         : rawAccountIssue;
     const cooldownSaysIt =
@@ -1605,6 +1606,7 @@ export function ProvidersSection({
     return {
       operatorDisabled,
       routerSwitchedOff,
+      routerNotServing,
       providerSwitchedOff,
       effectiveCooldown,
       routerSignInFailed,
@@ -1626,6 +1628,7 @@ export function ProvidersSection({
     const {
       operatorDisabled,
       routerSwitchedOff,
+      routerNotServing,
       providerSwitchedOff,
       effectiveCooldown,
       routerSignInFailed,
@@ -1712,6 +1715,7 @@ export function ProvidersSection({
           profileId={p.id}
           operatorDisabled={operatorDisabled}
           routerSwitchedOff={routerSwitchedOff}
+          routerNotServing={routerNotServing}
           providerSwitchedOff={providerSwitchedOff}
           needsAddress={!p.routerAccount && p.needsAddress}
           signedOut={Boolean(signedOutAccounts[p.id])}
@@ -1801,6 +1805,7 @@ export function ProvidersSection({
     const {
       operatorDisabled,
       routerSwitchedOff,
+      routerNotServing,
       providerSwitchedOff,
       effectiveCooldown,
       routerSignInFailed,
@@ -1839,6 +1844,7 @@ export function ProvidersSection({
           profileId={p.id}
           operatorDisabled={operatorDisabled}
           routerSwitchedOff={routerSwitchedOff}
+          routerNotServing={routerNotServing}
           providerSwitchedOff={providerSwitchedOff}
           needsAddress={!p.routerAccount && p.needsAddress}
           signedOut={Boolean(signedOutAccounts[p.id])}

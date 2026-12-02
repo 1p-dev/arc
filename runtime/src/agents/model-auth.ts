@@ -311,7 +311,17 @@ export async function resolveApiKeyForProvider(params: {
     throw new Error(`Provider "${provider}" does not use an API-key credential.`);
   }
 
-  if (profileId) {
+  const explicitProfileNotServing =
+    profileId && params.modelId
+      ? derivedProfilesNotServingModel({
+          provider,
+          modelId: params.modelId,
+          profileIds: [profileId],
+          storedProfiles: store.profiles as Record<string, unknown>,
+        }).includes(profileId)
+      : false;
+
+  if (profileId && !explicitProfileNotServing) {
     if (params.apiKeyOnly && store.profiles[profileId]?.type !== "api_key") {
       throw new Error(`Profile "${profileId}" is not an API-key credential.`);
     }

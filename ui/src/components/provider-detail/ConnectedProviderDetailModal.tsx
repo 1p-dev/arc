@@ -52,6 +52,7 @@ interface StatusAccountRow {
     from?: string;
     name?: string;
     disabledInRouter?: boolean;
+    notServing?: boolean;
     signInFailed?: boolean;
     quotaBlocked?: boolean;
     unavailable?: boolean;
@@ -168,6 +169,7 @@ export function ConnectedProviderDetailModal({
               from?: string;
               name?: string;
               disabledInRouter?: boolean;
+              notServing?: boolean;
               signInFailed?: boolean;
               quotaBlocked?: boolean;
               unavailable?: boolean;
@@ -219,6 +221,7 @@ export function ConnectedProviderDetailModal({
   const operatorDisabled = activeDisable(row);
   const providerSwitchedOff = row?.providerSwitchedOff === true;
   const routerSwitchedOff = !operatorDisabled && row?.routerAccount?.disabledInRouter === true;
+  const routerNotServing = !operatorDisabled && !routerSwitchedOff && row?.routerAccount?.notServing === true;
   const signedOut = healthIssue?.reason === "auth_permanent";
   const isOAuth = row ? row.type === "oauth" : effectiveAccount?.profileSource === "oauth";
   const isProfile = row ? row.source === "profile" : Boolean(profileId);
@@ -539,6 +542,7 @@ export function ConnectedProviderDetailModal({
       profileId={profileId}
       operatorDisabled={operatorDisabled}
       routerSwitchedOff={routerSwitchedOff}
+      routerNotServing={routerNotServing}
       providerSwitchedOff={providerSwitchedOff}
       needsAddress={!isRouterDerived && row?.needsAddress}
       signedOut={signedOut}

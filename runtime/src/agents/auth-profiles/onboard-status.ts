@@ -486,6 +486,8 @@ export type ProviderInfo = {
     label?: string;
     plan?: string;
     disabledInRouter?: true;
+    /** The router still lists this account with zero models right now; nothing routes to it until models return. */
+    notServing?: true;
     /** The router reports the account's sign-in failed and needs re-auth in the router's own panel. */
     signInFailed?: true;
     /** The router reports the account is blocked on quota. */
@@ -1136,7 +1138,11 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
           type: account.type,
           ...(account.label ? { label: account.label } : {}),
           ...(account.plan ? { plan: account.plan } : {}),
-          ...(account.disabledInRouter ? { disabledInRouter: true as const } : {}),
+          ...(account.disabledInRouter
+            ? { disabledInRouter: true as const }
+            : account.notServing || account.models.length === 0
+              ? { notServing: true as const }
+              : {}),
           ...(account.requiresSignIn ? { signInFailed: true as const } : {}),
           ...(account.quotaBlocked ? { quotaBlocked: true as const } : {}),
           ...(account.unavailable ? { unavailable: true as const } : {}),

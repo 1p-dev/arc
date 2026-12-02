@@ -18,7 +18,11 @@ import {
 } from "../../canon/owner-billing.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
-import { getRouterManagementView, isRouterDerivedProfile } from "../providers/router-management-view.js";
+import {
+  deriveRouterAccounts,
+  getRouterManagementView,
+  isRouterDerivedProfile,
+} from "../providers/router-management-view.js";
 import type { RouterManagementAccount, RouterManagementView } from "../providers/router-provider.types.js";
 import { routerDerivedProfileId } from "../providers/router-upstreams.js";
 
@@ -127,7 +131,11 @@ function uniquePrefixAccountsOf(view: RouterManagementView): Map<string, RouterM
   return byPrefix;
 }
 
-function findDerivedRouterManagementAccount(provider: string, profileId: string): RouterManagementAccount | undefined {
+function findDerivedRouterManagementAccount(
+  provider: string,
+  profileId: string,
+  storedProfiles: Record<string, unknown> | undefined,
+): { account: RouterManagementAccount; prefix: string } | undefined {
   const view = getRouterManagementView(provider);
   if (!view) {
     return undefined;
@@ -140,7 +148,20 @@ function findDerivedRouterManagementAccount(provider: string, profileId: string)
   if (!prefix || routerDerivedProfileId(provider, prefix) !== profileId) {
     return undefined;
   }
-  return uniquePrefixAccountsOf(view).get(prefix);
+  const live = uniquePrefixAccountsOf(view).get(prefix);
+  if (live) {
+    return { account: live, prefix };
+  }
+  // A listed 0-model account has no live prefix yet (disabled in the router, or still loading after a restart);
+  // resolve it through deriveRouterAccounts so its carried routerRef keeps inherited billing intact (review-812 P2-2).
+  const derived = deriveRouterAccounts(provider, view, { storedProfiles }).find(
+    (candidate) => candidate.profileId === profileId,
+  );
+  if (!derived) {
+    return undefined;
+  }
+  const carried = view.accounts.find((account) => account.ref === derived.ref);
+  return carried ? { account: carried, prefix: derived.prefix } : undefined;
 }
 
 function inheritedRouterBillingSetting(
@@ -165,8 +186,8 @@ function inheritedRouterBillingSetting(
   if (!routerSetting?.default && !routerSetting?.models) {
     return undefined;
   }
-  const account = findDerivedRouterManagementAccount(profileProviderOf(entry, profileId), profileId);
-  if (!isRouterSubscriptionAccount(account)) {
+  const match = findDerivedRouterManagementAccount(profileProviderOf(entry, profileId), profileId, profiles);
+  if (!isRouterSubscriptionAccount(match?.account)) {
     return undefined;
   }
   return {
@@ -299,15 +320,15 @@ export function routerBillingInheritingAccounts(
     ) {
       continue;
     }
-    const account = findDerivedRouterManagementAccount(provider, profileId);
-    if (!account?.prefix || !isRouterSubscriptionAccount(account)) {
+    const match = findDerivedRouterManagementAccount(provider, profileId, profiles);
+    if (!match || !isRouterSubscriptionAccount(match.account)) {
       continue;
     }
-    const serviceKey = account.type.trim().toLowerCase();
+    const serviceKey = match.account.type.trim().toLowerCase();
     inheriting.push({
       profileId,
-      prefix: account.prefix,
-      service: ROUTER_SUBSCRIPTION_SERVICE_LABELS[serviceKey] ?? account.type.trim(),
+      prefix: match.prefix,
+      service: ROUTER_SUBSCRIPTION_SERVICE_LABELS[serviceKey] ?? match.account.type.trim(),
     });
   }
   return inheriting;
