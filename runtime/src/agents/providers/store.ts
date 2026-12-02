@@ -27,10 +27,13 @@ const log = createSubsystemLogger("providers-store");
  * provider connection data.
  */
 
-// 2 adds updated_at / updated_by for #507. Bumping this is what makes the
-// ALTER TABLEs below run on an existing store: a migration whose version does
-// not move never executes and ships as a fix that does nothing.
-const SCHEMA_VERSION = 2;
+// 2 adds updated_at / updated_by for #507.
+// 3 adds idx_providers_router_mgmt_key for indexed Vault deletion checks (#806).
+// Bumping this is what makes the migrations below run on an existing store (and
+// triggers the pre-migration copy under D-687ad6f74548): a migration whose
+// version does not move never executes and ships as a fix that does nothing.
+const SCHEMA_VERSION = 3;
+export const PROVIDERS_SCHEMA_VERSION = SCHEMA_VERSION;
 const readProvidersSchema = readSettingsSchema("providers_settings", "value_json");
 
 export interface ProviderRecord {
@@ -75,7 +78,10 @@ export interface ProviderRecord {
  * than optional: a default would silently attribute the seeder to whatever the
  * default said.
  */
-export type ProviderWriteSource = "operator" | "seed" | "connect" | "migration" | "import";
+export type ProviderWriteSource = "operator" | "seed" | "connect" | "migration" | "import" | "plan-check";
+// `plan-check`: the Player One AI plan check writing its marker (`agents/providers/player-one-plans.ts`) on a row no
+// operator wrote. Like `seed` and `migration` it is the platform's write, so the backup fresh check does not count it
+// as a connection the operator made.
 
 type StoreState = {
   db: DatabaseSync;
@@ -170,6 +176,17 @@ function migrate(db: DatabaseSync): void {
     // before we recorded this"; they are not backfilled.
     addColumnIfMissing(db, "providers", "updated_at", "INTEGER");
     addColumnIfMissing(db, "providers", "updated_by", "TEXT");
+  }
+  if (current < 3) {
+    // #806: targeted lookup for Vault deletion checks so deleting a linked router
+    // management key finds its provider without scanning every row.
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_providers_router_mgmt_key
+        ON providers(json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId'))
+        WHERE meta_json IS NOT NULL
+          AND json_valid(meta_json)
+          AND json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') IS NOT NULL;
+    `);
   }
   if (current < SCHEMA_VERSION) {
     // Forward-only migrations land here as `if (current < N) { ... }` blocks.
@@ -345,6 +362,28 @@ export function getProvider(id: string): ProviderRecord | undefined {
   return row ? rowToRecord(row) : undefined;
 }
 
+/** Exported so plan tests check the exact statement executed at runtime. */
+export const FIND_PROVIDERS_BY_ROUTER_MANAGEMENT_KEY_SQL = `SELECT id, type, base_url, api, enabled, discovery, meta_json, position, updated_at, updated_by
+   FROM providers
+  WHERE meta_json IS NOT NULL
+    AND json_valid(meta_json)
+    AND json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') = ?
+  ORDER BY position, id`;
+
+/**
+ * Targeted indexed lookup of providers whose server-owned router management key
+ * names `vaultItemId` (uses `idx_providers_router_mgmt_key`). Throws when the
+ * store cannot open so deletion checks fail closed instead of reading "unused".
+ */
+export function findProvidersByRouterManagementKey(vaultItemId: string): ProviderRecord[] {
+  const s = open();
+  if (!s) {
+    throw new Error("providers store unavailable");
+  }
+  const rows = stmt(s, FIND_PROVIDERS_BY_ROUTER_MANAGEMENT_KEY_SQL).all(vaultItemId) as ProviderRow[];
+  return rows.map(rowToRecord);
+}
+
 /**
  * Create or replace one provider. Throws on store failure -- writes must never
  * silently no-op. A new provider is appended last; an existing one keeps its place.
@@ -413,6 +452,80 @@ export function setProviderEnabled(id: string, enabled: boolean, source: Provide
     .prepare(`UPDATE providers SET enabled = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
     .run(enabled ? 1 : 0, Date.now(), source, id);
   bump(s);
+}
+
+/**
+ * A full restore's staged copy of providers.db takes THIS install's `meta[metaKey]` on row `providerId`, not the
+ * source's: the target's own value from `liveFile` replaces the staged one, or is dropped when the target has none.
+ * When the staged copy has no such row and the target's carries the key, the target's row is added as it is. Opens the
+ * staged copy (which nothing else has open) and the live file read-only; both are closed before it returns.
+ */
+export function keepTargetProviderMetaKey(
+  stagedFile: string,
+  liveFile: string,
+  providerId: string,
+  metaKey: string,
+): void {
+  const sqlite = requireNodeSqlite();
+  // Either file may come from another schema version: read whole rows, and write only columns the staged copy has.
+  const columnsOf = (db: DatabaseSync): Set<string> =>
+    new Set((db.prepare(`PRAGMA table_info(providers)`).all() as Array<{ name: string }>).map((c) => c.name));
+  let liveRow: Record<string, unknown> | undefined;
+  if (fs.existsSync(liveFile)) {
+    const live = new sqlite.DatabaseSync(liveFile, { readOnly: true });
+    try {
+      if (columnsOf(live).has("meta_json")) {
+        liveRow = live.prepare(`SELECT * FROM providers WHERE id = ?`).get(providerId) as
+          | Record<string, unknown>
+          | undefined;
+      }
+    } finally {
+      live.close();
+    }
+  }
+  const liveMeta = parseMeta(typeof liveRow?.meta_json === "string" ? liveRow.meta_json : null);
+  const liveValue = liveMeta && Object.hasOwn(liveMeta, metaKey) ? liveMeta[metaKey] : undefined;
+  const staged = new sqlite.DatabaseSync(stagedFile);
+  try {
+    const columns = columnsOf(staged);
+    if (!columns.has("meta_json")) {
+      return;
+    }
+    const stagedRow = staged.prepare(`SELECT meta_json FROM providers WHERE id = ?`).get(providerId) as
+      | { meta_json: string | null }
+      | undefined;
+    if (stagedRow) {
+      const meta = { ...parseMeta(stagedRow.meta_json) };
+      delete meta[metaKey];
+      if (liveValue !== undefined) {
+        meta[metaKey] = liveValue;
+      }
+      const metaJson = Object.keys(meta).length > 0 ? JSON.stringify(meta) : null;
+      if (metaJson !== stagedRow.meta_json) {
+        staged.prepare(`UPDATE providers SET meta_json = ? WHERE id = ?`).run(metaJson, providerId);
+      }
+      return;
+    }
+    if (!liveRow || liveValue === undefined) {
+      return;
+    }
+    const position = (
+      staged.prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM providers`).get() as { pos: number }
+    ).pos;
+    const row: Record<string, unknown> = { ...liveRow, position };
+    const names = Object.keys(row).filter((name) => columns.has(name));
+    const values = names.map((name) => {
+      const value = row[name];
+      return typeof value === "string" || typeof value === "number" || typeof value === "bigint" ? value : null;
+    });
+    staged
+      .prepare(
+        `INSERT INTO providers (${names.map((name) => `"${name}"`).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
+      )
+      .run(...values);
+  } finally {
+    staged.close();
+  }
 }
 
 export function countProviders(): number {

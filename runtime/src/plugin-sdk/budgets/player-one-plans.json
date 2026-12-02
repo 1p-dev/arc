@@ -1,0 +1,12 @@
+{
+  "subpath": "player-one-plans",
+  "modules": 2,
+  "note": [
+    "The seam and `shared/global-singleton.ts`: the plan source registry keeps its",
+    "state on globalThis so the Player One Cloud operator package and the gateway",
+    "meet in one registry. Types otherwise; no config, store or gateway import.",
+    "One consumer outside the runtime: 1p-dev/arc-platform's",
+    "`extensions/player-one-cloud/index.mjs` (A-1201-11, P1), which registers the",
+    "source. Delete the seam if that package stops registering one."
+  ]
+}

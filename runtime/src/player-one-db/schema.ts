@@ -188,8 +188,10 @@ const SEAT_KEYS_SCHEMA_VERSION = MACHINES_SCHEMA_VERSION + 1;
 /**
  * Memory accounts (private-repo/1p/plans/memory-space-providers/sections/
  * 03-accounts-billing-and-access.md): the `memory_accounts` table and its
- * index, owned by `ensureMemoryAccountsSchema` in `memory-accounts-schema.ts`.
- * A new table only. Chained after seat keys, never a literal.
+ * indexes (address uniqueness, plus the vault-item index added in
+ * `MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION`), owned by
+ * `ensureMemoryAccountsSchema` in `memory-accounts-schema.ts`. A new table
+ * only. Chained after seat keys, never a literal.
  */
 const MEMORY_ACCOUNTS_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION + 1;
 /**
@@ -247,7 +249,16 @@ const AGENT_HARNESS_SCHEMA_VERSION = MEMORY_SPACES_SCHEMA_VERSION + 1;
  * agents' table, never a literal.
  */
 const AGENT_MCP_SERVERS_SCHEMA_VERSION = AGENT_HARNESS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION;
+/**
+ * Vault deletion reference lookup for connected memory accounts (#806): adds
+ * the partial expression index `idx_memory_accounts_vault_item` on
+ * `memory_accounts(json_extract(credential_ref, '$.id'))` in
+ * `ensureMemoryAccountsSchema`. Additive index only; the version moves so
+ * `1p.db` is copied before the migration on first boot (D-687ad6f74548).
+ * Chained after agent MCP servers, never a literal.
+ */
+const MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
