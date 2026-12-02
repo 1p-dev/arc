@@ -466,11 +466,15 @@ describe("routers.panel.* RPCs & scopes", () => {
 
     // Customer's own `a1` prefix with no Arc-advanced counter (nextAccountNumber unset or 1) -> still true!
     const customerA1AndUnnamedView: RouterAccountsView = {
-      observedAt: 1,
+      usageDays: 30,
       upstreams: [
         {
-          service: "claude",
-          label: "Claude",
+          id: "claude-code",
+          company: "anthropic",
+          kind: "subscription",
+          label: "Claude Code",
+          source: "management",
+          modelCount: 2,
           accounts: [
             {
               ref: "acc-1",
