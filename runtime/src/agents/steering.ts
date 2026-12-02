@@ -356,6 +356,7 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     const baseMessages = buildMessages();
     const refs = steerEmbeddedPiMessages(sessionId, baseMessages, {
       ...steerOptions,
+      ...(steerId ? { steerId } : {}),
       // The runner's own refusal line, likewise once per steer: the armed
       // queue's re-offers are refused without one (steering-armed.ts logs
       // how the steer ended).
