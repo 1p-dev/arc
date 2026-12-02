@@ -2,8 +2,13 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Message, Model, Tool } from "@earendil-works/pi-ai";
 import { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
-import { afterEach, describe, expect, it } from "vitest";
-import { buildPlayerOneProvider, PLAYER_ONE_PROVIDER_BASE_URL } from "../../../extensions/player-one-provider/index.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import playerOneProviderPlugin, {
+  buildPlayerOneProvider,
+  PLAYER_ONE_PROVIDER_BASE_URL,
+} from "../../../extensions/player-one-provider/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { getCachedGatewayModelPricing } from "../../gateway/model-pricing-cache.js";
@@ -14,14 +19,25 @@ import {
   resolveEffectiveModelIdentity,
   setDiscoveredModelMetadata,
 } from "../providers/router-feature-carry.js";
-import { resolveTurnToolDispatch, resolveTurnToolPlan, type ToolVisibilityTurnInputs } from "../tools/policy/turn-allow-list.js";
+import {
+  resolveTurnToolDispatch,
+  resolveTurnToolPlan,
+  type ToolVisibilityTurnInputs,
+} from "../tools/policy/turn-allow-list.js";
 import { createWhoamiTool } from "../tools/whoami-tool.js";
 import { applyExtraParamsToAgent } from "./extra-params.js";
 import { resolvePromptCacheLifetime } from "./prompt-cache-lifetime.js";
 import { appliesAnthropicNativeCacheControl } from "./proxy-stream-wrappers.js";
 import { isRunToolPlanActive } from "./run-tool-plan.js";
 import { modelSupportsDeferredToolUniverse } from "./run/attempt.js";
-import { setFinalSystemContextForCache } from "./system-prompt-cache-context.js";
+import { withFinalSystemContextForCache } from "./system-prompt-cache-context.js";
+
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([playerOneProviderPlugin, anthropicPlugin]);
 
 /**
  * Regression test for T-1202 (the plan row's prompt grew when its model changed).
@@ -161,12 +177,14 @@ async function captureAnthropicWirePayload(params: {
     plan,
   );
 
-  const context: Context = {
-    systemPrompt: FULL_SYSTEM_PROMPT,
-    messages: FIRST_TURN_MESSAGES,
-    tools,
-  };
-  setFinalSystemContextForCache(context, TERMINAL_SYSTEM_PROMPT);
+  const context: Context = withFinalSystemContextForCache(
+    {
+      systemPrompt: FULL_SYSTEM_PROMPT,
+      messages: FIRST_TURN_MESSAGES,
+      tools,
+    },
+    TERMINAL_SYSTEM_PROMPT,
+  );
 
   const abortController = new AbortController();
   const stream = await agent.streamFn(model, context, {
