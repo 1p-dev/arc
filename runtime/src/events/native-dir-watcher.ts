@@ -133,7 +133,7 @@ function defaultChokidarFallback(
   onEvent: (event: DirWatchEvent) => void,
   onReady: () => void,
   onError: (err: unknown) => void,
-): { watcher: FSWatcher } {
+): { watcher: FSWatcher; budget?: ChokidarBudgetLike } {
   const resolvedRoot = nodePath.resolve(root);
   const watcher = chokidar.watch(root, {
     ignored: (p: string) => {

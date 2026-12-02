@@ -199,10 +199,10 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     const root = path.join(outer, "workspaces");
     fs.mkdirSync(root, { recursive: true });
 
-    let capturedCb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null = null;
+    const captured: { cb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null } = { cb: null };
     const fakeParcel: ParcelWatcherModule = {
       subscribe: async (_dir, fn) => {
-        capturedCb = fn;
+        captured.cb = fn;
         return { unsubscribe: async () => {} };
       },
     };
@@ -223,7 +223,7 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
       type: "delete",
       path: path.join(root, "ws", `f-${i}.txt`),
     }));
-    capturedCb?.(null, synthetic);
+    captured.cb?.(null, synthetic);
 
     // Wait for chunked setImmediate slices to finish:
     await vi.waitFor(() => {
@@ -233,12 +233,12 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     expect(sliceSizes).toEqual([250, 250, 250, 250, 100]);
 
     // Simulate IN_Q_OVERFLOW and ENOSPC:
-    capturedCb?.(new Error("inotify queue overflow (IN_Q_OVERFLOW)"), []);
+    captured.cb?.(new Error("inotify queue overflow (IN_Q_OVERFLOW)"), []);
     expect(handle.state().overflowCount).toBe(1);
     const enospcErr = Object.assign(new Error("ENOSPC: System limit for number of file watchers reached"), {
       code: "ENOSPC",
     });
-    capturedCb?.(enospcErr, []);
+    captured.cb?.(enospcErr, []);
     expect(handle.state().degraded).toBe(true);
     expect(errors).toEqual([
       { overflow: true, enospc: false },
