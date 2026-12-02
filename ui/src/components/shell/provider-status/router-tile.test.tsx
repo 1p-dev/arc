@@ -737,4 +737,56 @@ describe("unified per-profile header tiles for derived router accounts (Step 4b)
     renderDetail(a3Tab);
     expect(screen.getByText("Claude Max 20x")).toBeTruthy();
   });
+
+  it("surfaces each router account's own upstream Service status link in the header pop-up without cross-polluting sibling types or cliproxy", async () => {
+    const accounts = await accountsFromOnboard([
+      routerConnectionRow,
+      {
+        id: "cliproxy:a1",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        routerAccount: { prefix: "a1", ref: REF.a1, type: "claude", label: "claude-main", from: "cliproxy:default" },
+        catalogueLinks: { status: "https://status.claude.com/", terms: "https://www.anthropic.com/legal/commercial-terms" },
+        catalogueAccount: { termsNote: "Upstream terms." },
+      },
+      {
+        id: "cliproxy:a6",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        routerAccount: { prefix: "a6", ref: REF.a6, type: "codex", label: "codex-main", plan: "plus", from: "cliproxy:default" },
+        catalogueLinks: { status: "https://status.openai.com/" },
+      },
+      {
+        id: "cliproxy:a8",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        routerAccount: { prefix: "a8", ref: "ref-a8", type: "openai-compatibility", label: "custom-key", from: "cliproxy:default" },
+      },
+    ]);
+
+    // Derived accounts must never pollute provider-wide cliproxy catalogueLinks or catalogueAccounts.
+    expect(accounts.catalogueLinks?.cliproxy).toBeUndefined();
+    expect(accounts.catalogueAccounts?.cliproxy).toBeUndefined();
+    expect(accounts.catalogueLinksByProfile?.["cliproxy:a1"]?.status).toBe("https://status.claude.com/");
+    expect(accounts.catalogueLinksByProfile?.["cliproxy:a6"]?.status).toBe("https://status.openai.com/");
+
+    const tabs = buildHeaderStatusTabs(chipsFor(derivedSnapshots(), accounts));
+    const a1Tab = tabs.find((tab) => tab.chip.key === "cliproxy:a1")!;
+    const a6Tab = tabs.find((tab) => tab.chip.key === "cliproxy:a6")!;
+    const a8Tab = tabs.find((tab) => tab.chip.key === "cliproxy:a8")!;
+
+    const { unmount } = renderDetail(a1Tab);
+    expect(screen.getByRole("link", { name: /Service status/i })).toHaveAttribute("href", "https://status.claude.com/");
+    unmount();
+
+    const { unmount: unmountA6 } = renderDetail(a6Tab);
+    expect(screen.getByRole("link", { name: /Service status/i })).toHaveAttribute("href", "https://status.openai.com/");
+    unmountA6();
+
+    renderDetail(a8Tab);
+    expect(screen.queryByRole("link", { name: /Service status/i })).toBeNull();
+  });
 });

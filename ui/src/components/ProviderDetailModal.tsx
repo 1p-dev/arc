@@ -2,7 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import { routerAccountLogoId, routerAccountSubtitle, routerPlanName } from "@/lib/routerDerivedAccount";
+import {
+  routerAccountFamilyLabel,
+  routerAccountLogoId,
+  routerAccountSubtitle,
+  routerPlanName,
+} from "@/lib/routerDerivedAccount";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
@@ -325,11 +330,12 @@ export function ProviderDetailModal({
           ) : null}
         </div>
       ) : null;
+    const aboutProviderName = routerAccount ? (routerAccountFamilyLabel(routerAccount.type) ?? title) : title;
     const aboutRow =
       hasAbout || synced ? (
         <div className={cn(COLUMN, "col-span-full")} data-provider-detail-row="about">
           <ProviderAbout
-            providerName={title}
+            providerName={aboutProviderName}
             termsNote={catalogueAccount?.termsNote}
             statusUrl={statusUrl}
             links={pageLinks}
