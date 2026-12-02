@@ -93,7 +93,7 @@ Arc names them: connect_router does it inside its confirm, or run providers name
 
 ## 9. Billing
 
-Subscription accounts are flat-rate plans. Propose Flat rate with `providers set_billing`: it raises the operator's Allow card, and nothing changes before they answer. API-key accounts behind the router are Pay per use. *Why: Flat rate makes an account route as costing nothing, which is the operator's money to decide.*
+Subscription accounts behind the router (`claude`, `codex`, `antigravity`, `xai`/`grok`, `kimi`) inherit the router row's billing setting automatically unless given their own setting. Propose Flat rate on the router row (`cliproxy:default`) with `providers set_billing`: it raises the operator's Allow card, and nothing changes before they answer. API-key accounts behind the router never inherit and stay Pay per use unless explicitly set. *Why: Flat rate makes an account route as costing nothing, which is the operator's money to decide.*
 
 ## 10. Check it works
 
