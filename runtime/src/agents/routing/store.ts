@@ -589,9 +589,12 @@ export function readRoutingTable(): ModelRoutingConfig {
     return {};
   }
   const lists: Record<string, RoutingList> = {};
-  for (const row of s.db
-    .prepare(`SELECT id, label, models_json, on_limit FROM routing_lists ORDER BY position, id`)
-    .all() as Array<{ id: string; label: string | null; models_json: string; on_limit: string | null }>) {
+  for (const row of stmt(s, `SELECT id, label, models_json, on_limit FROM routing_lists ORDER BY position, id`).all() as Array<{
+    id: string;
+    label: string | null;
+    models_json: string;
+    on_limit: string | null;
+  }>) {
     const models = parseJson<string[]>(row.models_json);
     if (models) {
       lists[row.id] = {
@@ -602,9 +605,10 @@ export function readRoutingTable(): ModelRoutingConfig {
     }
   }
   const rules: RoutingRule[] = [];
-  for (const row of s.db
-    .prepare(`SELECT id, enabled, when_json, role, use_json, on_limit FROM routing_rules ORDER BY position, id`)
-    .all() as Array<{
+  for (const row of stmt(
+    s,
+    `SELECT id, enabled, when_json, role, use_json, on_limit FROM routing_rules ORDER BY position, id`,
+  ).all() as Array<{
     id: string;
     enabled: number;
     when_json: string;
@@ -637,7 +641,7 @@ export function readRoutingTable(): ModelRoutingConfig {
 }
 
 function readSetting<T>(s: StoreState, key: string): T | undefined {
-  const row = s.db.prepare(`SELECT value_json FROM routing_settings WHERE key = ?`).get(key) as
+  const row = stmt(s, `SELECT value_json FROM routing_settings WHERE key = ?`).get(key) as
     | { value_json: string }
     | undefined;
   return parseJson<T>(row?.value_json);
@@ -1241,11 +1245,10 @@ export function readSwitchesBeforeOff(kind: RoutingKind): Record<string, Exclude
   if (!s) {
     return {};
   }
-  const rows = s.db
-    .prepare(
-      `SELECT row_key, off_from FROM routing_model_switches WHERE kind = ? AND model_switch = 'off' AND off_from IS NOT NULL`,
-    )
-    .all(kind) as Array<{ row_key: string; off_from: string }>;
+  const rows = stmt(
+    s,
+    `SELECT row_key, off_from FROM routing_model_switches WHERE kind = ? AND model_switch = 'off' AND off_from IS NOT NULL`,
+  ).all(kind) as Array<{ row_key: string; off_from: string }>;
   const before: Record<string, Exclude<ModelSwitch, "off">> = {};
   for (const row of rows) {
     if (row.off_from === "always" || row.off_from === "never") {
@@ -1265,9 +1268,10 @@ export function readModelSwitches(kind: RoutingKind): { allowed: string[]; block
   if (!s) {
     return { allowed: [], blocked: [], off: [] };
   }
-  const rows = s.db
-    .prepare(`SELECT row_key, model_switch FROM routing_model_switches WHERE kind = ? ORDER BY created_at, rowid`)
-    .all(kind) as Array<{ row_key: string; model_switch: string }>;
+  const rows = stmt(
+    s,
+    `SELECT row_key, model_switch FROM routing_model_switches WHERE kind = ? ORDER BY created_at, rowid`,
+  ).all(kind) as Array<{ row_key: string; model_switch: string }>;
   return {
     allowed: rows.filter((row) => row.model_switch === "always").map((row) => row.row_key),
     blocked: rows.filter((row) => row.model_switch === "never").map((row) => row.row_key),
@@ -1663,7 +1667,7 @@ export function hasModelPinGrant(modelKey: string, now: number = Date.now()): bo
   if (!s) {
     return false;
   }
-  const row = s.db.prepare(`SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
+  const row = stmt(s, `SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
     | { expires_at: number }
     | undefined;
   return row !== undefined && row.expires_at > now;
@@ -1675,13 +1679,13 @@ export function redeemModelPinGrant(modelKey: string, now: number = Date.now()):
   if (!s) {
     return false;
   }
-  const row = s.db.prepare(`SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
+  const row = stmt(s, `SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
     | { expires_at: number }
     | undefined;
   if (!row) {
     return false;
   }
-  s.db.prepare(`DELETE FROM routing_pin_grants WHERE model_key = ?`).run(modelKey);
+  stmt(s, `DELETE FROM routing_pin_grants WHERE model_key = ?`).run(modelKey);
   return row.expires_at > now;
 }
 
@@ -1702,9 +1706,9 @@ export function readRetryableUnavailableModelKeys(): Set<string> {
   if (!s) {
     return new Set();
   }
-  const rows = s.db
-    .prepare(`SELECT model_key FROM routing_unavailable WHERE reason = 'model_not_found'`)
-    .all() as Array<{ model_key: string }>;
+  const rows = stmt(s, `SELECT model_key FROM routing_unavailable WHERE reason = 'model_not_found'`).all() as Array<{
+    model_key: string;
+  }>;
   return new Set(rows.map((r) => r.model_key));
 }
 
@@ -1720,9 +1724,9 @@ export function readOperatorIgnoredModelKeys(): Set<string> {
   if (!s) {
     return new Set();
   }
-  const rows = s.db
-    .prepare(`SELECT model_key FROM routing_unavailable WHERE reason = 'operator_ignored'`)
-    .all() as Array<{ model_key: string }>;
+  const rows = stmt(s, `SELECT model_key FROM routing_unavailable WHERE reason = 'operator_ignored'`).all() as Array<{
+    model_key: string;
+  }>;
   return new Set(rows.map((r) => r.model_key));
 }
 
@@ -1731,7 +1735,7 @@ export function readUnavailableModelKeys(): Set<string> {
   if (!s) {
     return new Set();
   }
-  const rows = s.db.prepare(`SELECT model_key FROM routing_unavailable`).all() as Array<{
+  const rows = stmt(s, `SELECT model_key FROM routing_unavailable`).all() as Array<{
     model_key: string;
   }>;
   return new Set(rows.map((r) => r.model_key));
@@ -1746,7 +1750,7 @@ export function readUnavailableModels(): Array<Pick<RoutingUnavailableRow, "mode
   if (!s) {
     return [];
   }
-  const rows = s.db.prepare(`SELECT model_key, reason FROM routing_unavailable`).all() as Array<{
+  const rows = stmt(s, `SELECT model_key, reason FROM routing_unavailable`).all() as Array<{
     model_key: string;
     reason: RoutingUnavailableRow["reason"];
   }>;
