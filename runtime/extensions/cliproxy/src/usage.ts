@@ -179,7 +179,7 @@ export function parseCliProxyQuotaFetch(payload: unknown): UsageWindow[] {
     }
     const groupName = several ? (text(group.displayName) ?? text(group.display_name)) : undefined;
     for (const bucket of group.buckets) {
-      if (!isRecord(bucket)) {
+      if (!isRecord(bucket) || bucket.disabled === true) {
         continue;
       }
       const remaining = finite(bucket.remainingFraction ?? bucket.remaining_fraction);
@@ -409,52 +409,181 @@ export function cliProxyPoolWindows(accounts: readonly RouterUsageAccount[]): Us
 export const CLIPROXY_QUOTA_FETCH_FLOOR_MS = 10 * 60 * 1000;
 const quotaFetched = new Map<string, { at: number; windows: UsageWindow[] }>();
 /**
- * Transient in-process `auth_index -> chatgpt_account_id` map populated from the latest `GET /v8/management/credentials`
- * response for each router root so Codex `wham/usage` reads send `ChatGPT-Account-Id` for multi-workspace sign-ins
- * without ever exposing `id_token` or `chatgpt_account_id` on snapshots, views, or disk.
+ * Transient in-process per-account metadata populated from the latest `GET /v8/management/credentials` response for
+ * each router root:
+ * - `codexAccountId`: Codex `ChatGPT-Account-Id` for multi-workspace `wham/usage` reads.
+ * - `antigravityProjectId`: Antigravity GCP `project_id` for `v1internal:retrieveUserQuotaSummary` POSTs.
+ * - `kimiDomain`: explicit Kimi host (`"ai"` or `"com"`) when the credential names one.
+ * - `xaiUserId`: Grok/xAI `x-userid` header for `cli-chat-proxy.grok.com/v1/billing` reads.
+ * - `routerAccountFallback`: router-reported status/signals from the same credentials read, used only for forgiving
+ *   fallback on vendors without live verified accounts when HTTP 200 returns an unknown shape.
+ *
+ * Bounded in memory and cleared on test reset; NEVER persisted or exposed on snapshots, views, or disk.
  */
-const MAX_TRANSIENT_CODEX_ACCOUNT_IDS = 256;
-const transientCodexAccountIds = new Map<string, Map<string, string>>();
+export type TransientRouterAccountHints = {
+  codexAccountId?: string;
+  antigravityProjectId?: string;
+  kimiDomain?: "ai" | "com";
+  xaiUserId?: string;
+  routerAccountFallback?: Pick<RouterUsageAccount, "status" | "retryAt" | "windows" | "plan">;
+};
+
+const MAX_TRANSIENT_ROUTER_HINTS = 256;
+const transientRouterAccountHints = new Map<string, Map<string, TransientRouterAccountHints>>();
 
 function transientRootKey(root: URL): string {
   return `${root.origin}${root.pathname}`;
 }
 
-function recordTransientCodexAccountIds(root: URL, payload: unknown): void {
+function validTransientHeaderToken(value: unknown): string | undefined {
+  const raw = text(value);
+  return raw && raw.length <= 256 && !/[\r\n]/u.test(raw) ? raw : undefined;
+}
+
+function validAntigravityProjectId(value: unknown): string | undefined {
+  const raw = text(value);
+  return raw && /^[A-Za-z0-9._:/-]{1,256}$/u.test(raw) ? raw : undefined;
+}
+
+function detectKimiDomain(entry: Record<string, unknown>): "ai" | "com" | undefined {
+  const candidates = [entry.domain, entry.provider, entry.type, entry.id, entry.name];
+  for (const candidate of candidates) {
+    const raw = text(candidate)?.toLowerCase();
+    if (!raw) {
+      continue;
+    }
+    if (
+      raw === "ai" ||
+      raw === "kimi-ai" ||
+      raw === "kimi.ai" ||
+      raw.includes("kimi-ai") ||
+      raw.includes("kimi.ai")
+    ) {
+      return "ai";
+    }
+    if (raw === "com" || raw === "kimi-com" || raw === "kimi.com" || raw.includes("kimi.com")) {
+      return "com";
+    }
+  }
+  return undefined;
+}
+
+function extractXaiUserId(entry: Record<string, unknown>): string | undefined {
+  const claims = isRecord(entry.id_token) ? entry.id_token : undefined;
+  const metadata = isRecord(entry.metadata) ? entry.metadata : undefined;
+  const oauth = isRecord(claims?.oauth) ? claims.oauth : isRecord(metadata?.oauth) ? metadata.oauth : undefined;
+  const user = isRecord(entry.user)
+    ? entry.user
+    : isRecord(claims?.user)
+      ? claims.user
+      : isRecord(metadata?.user)
+        ? metadata.user
+        : undefined;
+  for (const candidate of [
+    entry.sub,
+    entry.subject,
+    entry.user_id,
+    entry.userId,
+    claims?.sub,
+    claims?.subject,
+    claims?.user_id,
+    claims?.userId,
+    metadata?.sub,
+    metadata?.subject,
+    metadata?.user_id,
+    metadata?.userId,
+    oauth?.sub,
+    oauth?.subject,
+    user?.sub,
+    user?.id,
+  ]) {
+    const valid = validTransientHeaderToken(candidate);
+    if (valid) {
+      return valid;
+    }
+  }
+  return undefined;
+}
+
+/** Populate transient in-process vendor hints from a `GET /v8/management/credentials` payload (never persisted). */
+export function recordTransientRouterAccountHints(root: URL, payload: unknown, now = Date.now()): void {
   if (!isRecord(payload) || !Array.isArray(payload.files)) {
     return;
   }
-  const byRef = new Map<string, string>();
+  const parsedAccounts = parseCliProxyCredentials(payload, now) ?? [];
+  const parsedByRef = new Map(parsedAccounts.map((account) => [account.ref, account]));
+  const byRef = new Map<string, TransientRouterAccountHints>();
   for (const entry of payload.files) {
-    if (byRef.size >= MAX_TRANSIENT_CODEX_ACCOUNT_IDS) {
+    if (byRef.size >= MAX_TRANSIENT_ROUTER_HINTS) {
       break;
     }
     if (!isRecord(entry)) {
       continue;
     }
+    const ref = text(entry.auth_index);
     const type = (text(entry.provider) ?? text(entry.type))?.toLowerCase();
-    if (type !== "codex" || text(entry.account_type) !== "oauth") {
+    if (!ref || !type) {
       continue;
     }
-    const ref = text(entry.auth_index);
-    const claims = isRecord(entry.id_token) ? entry.id_token : undefined;
-    const accountId = text(claims?.chatgpt_account_id);
-    if (ref && accountId && accountId.length <= 256 && !/[\r\n]/u.test(accountId)) {
-      byRef.set(ref, accountId);
+    const signIn = text(entry.account_type) === "oauth";
+    const hints: TransientRouterAccountHints = {};
+    if (type === "codex" && signIn) {
+      const claims = isRecord(entry.id_token) ? entry.id_token : undefined;
+      const accountId = validTransientHeaderToken(claims?.chatgpt_account_id);
+      if (accountId) {
+        hints.codexAccountId = accountId;
+      }
+    } else if (type === "antigravity") {
+      const metadata = isRecord(entry.metadata) ? entry.metadata : undefined;
+      const projectId =
+        validAntigravityProjectId(entry.project_id) ??
+        validAntigravityProjectId(entry.projectId) ??
+        validAntigravityProjectId(metadata?.project_id) ??
+        validAntigravityProjectId(metadata?.projectId);
+      if (projectId) {
+        hints.antigravityProjectId = projectId;
+      }
+    } else if (type === "kimi" || type === "kimi-ai" || type === "kimi-code" || type === "kimi-coding") {
+      const domain = detectKimiDomain(entry);
+      if (domain) {
+        hints.kimiDomain = domain;
+      }
+    } else if (type === "xai" || type === "grok") {
+      const userId = extractXaiUserId(entry);
+      if (userId) {
+        hints.xaiUserId = userId;
+      }
+    }
+    const parsed = parsedByRef.get(ref);
+    if (parsed) {
+      hints.routerAccountFallback = {
+        status: parsed.status,
+        ...(parsed.retryAt !== undefined ? { retryAt: parsed.retryAt } : {}),
+        windows: parsed.windows,
+        plan: parsed.plan,
+      };
+    }
+    if (Object.keys(hints).length > 0) {
+      byRef.set(ref, hints);
     }
   }
-  transientCodexAccountIds.set(transientRootKey(root), byRef);
+  transientRouterAccountHints.set(transientRootKey(root), byRef);
+}
+
+/** Transient in-process lookup for per-account vendor hints from the latest credentials read on `root`. */
+export function lookupTransientRouterAccountHints(root: URL, ref: string): TransientRouterAccountHints | undefined {
+  return transientRouterAccountHints.get(transientRootKey(root))?.get(ref);
 }
 
 /** Transient in-process lookup for Codex `ChatGPT-Account-Id` from the latest credentials read on `root`. */
 export function lookupTransientCodexAccountId(root: URL, ref: string): string | undefined {
-  return transientCodexAccountIds.get(transientRootKey(root))?.get(ref);
+  return lookupTransientRouterAccountHints(root, ref)?.codexAccountId;
 }
 
 /** Test isolation only. */
 export function resetCliProxyQuotaCacheForTests(): void {
   quotaFetched.clear();
-  transientCodexAccountIds.clear();
+  transientRouterAccountHints.clear();
 }
 
 async function fetchQuotaWindowsAtFloor(params: {
@@ -541,7 +670,7 @@ async function readCliProxyUsage(params: {
     );
   }
   const rawPayload = (await res.json().catch(() => null)) as unknown;
-  recordTransientCodexAccountIds(root, rawPayload);
+  recordTransientRouterAccountHints(root, rawPayload, now);
   const parsed = parseCliProxyCredentials(rawPayload, now);
   if (!parsed) {
     return routerErrorSnapshot(buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Unsupported response shape"));

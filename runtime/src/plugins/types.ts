@@ -528,7 +528,7 @@ export type ProviderFetchUsageSnapshotContext = {
    */
   routerAccount?: {
     ref: string;
-    type: "claude" | "codex";
+    type: "claude" | "codex" | "antigravity" | "kimi" | "xai";
     prefix: string;
     plan?: string;
   };
