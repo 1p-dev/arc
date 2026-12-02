@@ -109,7 +109,8 @@ describe("workspace_write_file source_path", () => {
     const result = await copyIn(missing, "shots/01.png");
 
     expect(result).toMatchObject({ error: "workspace_write_file_failed" });
-    const message = String(result.message ?? "");
+    expect(typeof result.message).toBe("string");
+    const message = result.message as string;
     expect(message).toContain(`'${missing}'`);
     expect(message).toContain("ENOENT");
     expect(message).toContain(`the gateway (${os.hostname()})`);
