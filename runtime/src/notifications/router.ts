@@ -35,11 +35,13 @@ import {
   normalizeNotificationLevel,
   type NotificationChannel,
   type NotificationChannelDeclaration,
+  type NotificationDeliveryCheckContext,
   type NotificationDeliveryInput,
   type NotificationDeliveryRecord,
   type NotificationDeliveryResult,
   type NotificationLevel,
   type NotificationTarget,
+  type NotificationTargetFailure,
 } from "./contract.js";
 import {
   normalizeNotificationAddress,
@@ -200,12 +202,13 @@ type ChannelSnapshot = {
 function snapshotRegisteredChannels(): ChannelSnapshot {
   const byId = new Map<string, ChannelSnapshotEntry>();
   const declarations: NotificationChannelDeclaration[] = [];
+  const checkContext: NotificationDeliveryCheckContext = { snapshotCache: new Map<symbol, unknown>() };
   for (const channel of listNotificationChannels()) {
     const id = normalizeNotificationChannelId(channel.id);
     if (!id || byId.has(id)) {
       continue;
     }
-    const declaration = readChannelDeclaration(channel);
+    const declaration = readChannelDeclaration(channel, checkContext);
     if (!declaration) {
       continue;
     }
@@ -524,10 +527,76 @@ function withCanonicalChannelTag(tags: readonly string[], channelId: string): re
   return [...tags.slice(0, insertAt), channelTag, ...tags.slice(insertAt)];
 }
 
+async function dispatchStepSendTest(
+  step: NotificationRouteStep,
+  recipientContactId: string,
+): Promise<NotificationDeliveryResult> {
+  const sendTest = step.channel?.sendTest;
+  if (!sendTest) {
+    return { ok: false, error: step.unavailableReason ?? "channel_not_registered" };
+  }
+  if (step.targets.length === 0) {
+    return await sendTest({ recipientId: recipientContactId });
+  }
+  if (step.targets.length === 1) {
+    const target = step.targets[0];
+    const accountId = target.account?.trim() || target.accountId?.trim() || undefined;
+    return await sendTest({
+      recipientId: recipientContactId,
+      target,
+      ...(accountId ? { accountId } : {}),
+    });
+  }
+  const deliveries: NotificationDeliveryRecord[] = [];
+  const failedTargets: NotificationTargetFailure[] = [];
+  for (let i = 0; i < step.targets.length; i += 1) {
+    const target = step.targets[i];
+    const targetLabel = target.label?.trim() || `#${i}`;
+    const accountId = target.account?.trim() || target.accountId?.trim() || undefined;
+    try {
+      const outcome = await sendTest({
+        recipientId: recipientContactId,
+        target,
+        ...(accountId ? { accountId } : {}),
+      });
+      if (outcome.ok) {
+        if (outcome.deliveries?.length) {
+          deliveries.push(...outcome.deliveries);
+        }
+        if (outcome.failedTargets?.length) {
+          failedTargets.push(...outcome.failedTargets);
+        }
+      } else if (outcome.failedTargets?.length) {
+        failedTargets.push(...outcome.failedTargets);
+      } else {
+        failedTargets.push({ target: targetLabel, error: outcome.error || "send_failed" });
+      }
+    } catch (error) {
+      failedTargets.push({
+        target: targetLabel,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  if (deliveries.length > 0 || failedTargets.length < step.targets.length) {
+    return {
+      ok: true,
+      ...(deliveries.length > 0 ? { deliveries } : {}),
+      ...(failedTargets.length > 0 ? { failedTargets } : {}),
+    };
+  }
+  return {
+    ok: false,
+    error: failedTargets[0]?.error ?? "send_failed",
+    ...(failedTargets.length > 0 ? { failedTargets } : {}),
+  };
+}
+
 async function dispatchStep(
   step: NotificationRouteStep,
   item: NotificationRouteItem,
   level: NotificationLevel,
+  recipientContactId: string,
   options?: RouteNotificationOptions,
 ): Promise<StepDispatchOutcome> {
   const tags = withCanonicalChannelTag(item.tags, step.channelId);
@@ -545,7 +614,7 @@ async function dispatchStep(
     if (step.channel) {
       result =
         item.kind === "test" && step.channel.sendTest
-          ? await step.channel.sendTest(step.targets[0] ? { target: step.targets[0] } : undefined)
+          ? await dispatchStepSendTest(step, recipientContactId)
           : await step.channel.deliver(deliveryInput);
     } else if (options?.fallbackSender) {
       result = await options.fallbackSender({
@@ -813,7 +882,7 @@ export async function routeNotification(
     const outcomes = await Promise.all(
       stepsToDispatch.map(async (step) => {
         attemptedStepIndexes.push(step.index);
-        return await dispatchStep(step, item, plan.level, options);
+        return await dispatchStep(step, item, plan.level, plan.contactId, options);
       }),
     );
 
@@ -852,7 +921,7 @@ export async function routeNotification(
         continue;
       }
       attemptedStepIndexes.push(step.index);
-      const outcome = await dispatchStep(step, item, plan.level, options);
+      const outcome = await dispatchStep(step, item, plan.level, plan.contactId, options);
       if (outcome.ok) {
         notifiedChannels.push(outcome.channelId);
         deliveries.push(...outcome.deliveries);
@@ -883,7 +952,7 @@ export async function routeNotification(
       continue;
     }
     attemptedStepIndexes.push(step.index);
-    const outcome = await dispatchStep(step, item, plan.level, options);
+    const outcome = await dispatchStep(step, item, plan.level, plan.contactId, options);
     if (outcome.ok) {
       notifiedChannels.push(outcome.channelId);
       deliveries.push(...outcome.deliveries);
