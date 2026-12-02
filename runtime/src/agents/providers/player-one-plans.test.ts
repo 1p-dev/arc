@@ -22,6 +22,7 @@ import {
   keepPlayerOnePlanMarker,
   playerOnePlanModelInUseOf,
   readPlayerOnePlanMarker,
+  recordPlayerOnePlanUsageNotice,
   recordRemovedPlayerOnePlan,
   runClaimPlayerOnePlanCheck,
   runNudgedPlayerOnePlanCheck,
@@ -363,6 +364,37 @@ describe("Player One AI plan check", () => {
     });
     expect(Object.keys(authStore.profiles)).toEqual(["player-one-provider:plan-trial"]);
     expect(marker()).toMatchObject({ outcome: "ok" });
+  });
+
+  it("keeps the plan's warning share on the marker when it is a whole percent below 100, and drops any other (A3)", async () => {
+    answer = async () => ({
+      status: "ok",
+      plans: [
+        trial({ warnAtPercent: 75, buyUrl: "https://1p.dev/buy" }),
+        trial({ id: "pro", key: PRO_KEY, warnAtPercent: 100 }),
+        trial({ id: "odd", key: ROTATED_KEY, warnAtPercent: 12.5 }),
+      ],
+    });
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    const plans = marker()?.plans ?? [];
+    expect(plans.find((plan) => plan.id === "trial")).toMatchObject({
+      warnAtPercent: 75,
+      buyUrl: "https://1p.dev/buy",
+    });
+    expect(plans.find((plan) => plan.id === "pro")).not.toHaveProperty("warnAtPercent");
+    expect(plans.find((plan) => plan.id === "odd")).not.toHaveProperty("warnAtPercent");
+  });
+
+  it("records each told usage cycle once, keeps it across checks while the plan has its account, and drops it after (A3)", async () => {
+    expect(recordPlayerOnePlanUsageNotice("trial", "weekly@1", deps)).toBe(false); // no check has run: nothing to keep
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(recordPlayerOnePlanUsageNotice("trial", "weekly@1", deps)).toBe(true);
+    expect(recordPlayerOnePlanUsageNotice("trial", "weekly@1", deps)).toBe(false);
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(marker()?.usageNotices).toEqual({ trial: ["weekly@1"] });
+    answer = async () => ({ status: "none" });
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(marker()).not.toHaveProperty("usageNotices");
   });
 
   it("keeps the row's other meta when it writes the marker", async () => {
@@ -708,5 +740,24 @@ describe("Player One AI plan check", () => {
     expect(isRevision(Number.MAX_SAFE_INTEGER)).toBe(false);
     await expect(runNudgedPlayerOnePlanCheck({ id: "n-big", revision: 2 ** 41 }, deps)).rejects.toThrow(/revision/);
     expect(marker()?.okRevision).toBeUndefined();
+  });
+
+  // Trust review of #783, P2-1: a usage notice recorded while checkOnce is in flight must not be clobbered.
+  it("keeps a usage notice cycle recorded while a plan check is in flight", async () => {
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    let releaseCheck!: () => void;
+    answer = () =>
+      new Promise((resolve) => {
+        releaseCheck = () => resolve({ status: "ok", plans: [trial()] });
+      });
+
+    const inflight = runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    await vi.waitFor(() => expect(releaseCheck).toBeTypeOf("function"));
+
+    expect(recordPlayerOnePlanUsageNotice("trial", "weekly@999999999", deps)).toBe(true);
+    releaseCheck();
+    await inflight;
+
+    expect(marker()?.usageNotices).toEqual({ trial: ["weekly@999999999"] });
   });
 });
