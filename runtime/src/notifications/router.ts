@@ -531,17 +531,17 @@ async function dispatchStepSendTest(
   step: NotificationRouteStep,
   recipientContactId: string,
 ): Promise<NotificationDeliveryResult> {
-  const sendTest = step.channel?.sendTest;
-  if (!sendTest) {
+  const channel = step.channel;
+  if (!channel?.sendTest) {
     return { ok: false, error: step.unavailableReason ?? "channel_not_registered" };
   }
   if (step.targets.length === 0) {
-    return await sendTest({ recipientId: recipientContactId });
+    return await channel.sendTest({ recipientId: recipientContactId });
   }
   if (step.targets.length === 1) {
     const target = step.targets[0];
     const accountId = target.account?.trim() || target.accountId?.trim() || undefined;
-    return await sendTest({
+    return await channel.sendTest({
       recipientId: recipientContactId,
       target,
       ...(accountId ? { accountId } : {}),
@@ -554,7 +554,7 @@ async function dispatchStepSendTest(
     const targetLabel = target.label?.trim() || `#${i}`;
     const accountId = target.account?.trim() || target.accountId?.trim() || undefined;
     try {
-      const outcome = await sendTest({
+      const outcome = await channel.sendTest({
         recipientId: recipientContactId,
         target,
         ...(accountId ? { accountId } : {}),
