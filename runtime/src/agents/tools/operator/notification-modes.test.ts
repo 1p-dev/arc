@@ -14,7 +14,8 @@ import {
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import { clearConfirmTokensForTest } from "../../confirm/tokens.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../turn-origin.js";
-import { SANDBOX_BUILTINS, SUPPORT_TOOLS, TOOLS_ANY_ACTIVE } from "../policy/agent-tool-groups.js";
+import { SANDBOX_BUILTINS, SUPPORT_TOOLS } from "../policy/agent-groups-access.js";
+import { TOOLS_ANY_ACTIVE } from "../policy/agent-tool-groups.js";
 import { createNotificationModesTool } from "./notification-modes.js";
 
 function parseResult(result: { content: Array<{ type: string; text: string }> }): Record<string, unknown> {
@@ -159,8 +160,12 @@ describe("notification_modes tool (N-09)", () => {
     expect((res.active as { modeName: string }).modeName).toBe("Current");
     const modeNames = (res.modes as Array<{ name: string }>).map((m) => m.name);
     expect(modeNames).toEqual(expect.arrayContaining(["Current", "Work", "Home", "Travelling", "Sleep"]));
-    const channelIds = (res.channels as Array<{ channel: string }>).map((c) => c.channel);
-    expect(channelIds).toEqual(expect.arrayContaining(["in-app", "push", "telegram", "email", "whatsapp"]));
+    const channels = res.channels as Array<{ channel: string; address: string }>;
+    const channelIds = channels.map((c) => c.channel);
+    expect(channelIds).toEqual(expect.arrayContaining(["in-app", "telegram", "email", "whatsapp"]));
+    // Unvouched secondary email (verifiedBy: null) and unavailable push (0 phones on mai) stay excluded from deliverable rows.
+    expect(channels.some((c) => c.address === "secondary@example.test")).toBe(false); // pii-ok: synthetic test address
+    expect(channelIds).not.toContain("push");
   });
 
   it("switches to Sleep in one call with zero confirm on an operator-started turn and includes the A4 non-replay note", async () => {
