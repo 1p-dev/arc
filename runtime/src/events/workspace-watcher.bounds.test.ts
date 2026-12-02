@@ -296,7 +296,7 @@ describe("workspace watch options against real trees", () => {
 
     expect(onExhausted).not.toHaveBeenCalled();
     expect(ignored.budget?.refused).toBe(0);
-    expect(watched.some((p) => p.includes(`${path.sep}tmp`))).toBe(false);
+    expect(watched.some((p) => path.relative(root, p).split(path.sep).includes("tmp"))).toBe(false);
     expect(watched).toContain(path.join(root, "memory-systems", "memories", "shared", "f0.txt"));
   });
 });
