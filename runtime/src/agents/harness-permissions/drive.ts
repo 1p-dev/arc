@@ -142,11 +142,7 @@ const defaultHarnessTargetDeps: HarnessTargetDeps = {
 
 const NOTHING_SENT = " Nothing was sent.";
 
-function logHarnessSendRefused(
-  reason: string,
-  sender: HarnessTargetSender,
-  targetSessionKey: string,
-): void {
+function logHarnessSendRefused(reason: string, sender: HarnessTargetSender, targetSessionKey: string): void {
   const { origin } = sender;
   log.info(
     `evt=harness-send-refused reason=${reason} origin=${origin.origin ?? "none"} passedOn=${origin.passedOn}${origin.unverifiedReason ? ` unverified=${origin.unverifiedReason}` : ""}${origin.unreadable ? " unreadable=true" : ""}${origin.doorDefault ? " doorDefault=true" : ""} session=${sender.sessionKey} target=${targetSessionKey}`,

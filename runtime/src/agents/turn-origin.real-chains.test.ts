@@ -15,7 +15,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import type { CronJob } from "../cron/types.js";
 import type { MessageOrigin, TurnOrigin } from "../sessions/message-origin.js";
+import type { RunEmbeddedPiAgentParams } from "./pi-embedded-runner/run/params.js";
 
 const store = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 const callGatewayMock = vi.hoisted(() => vi.fn(async () => ({ ok: true, key: "", effective: {} })));
@@ -83,9 +86,6 @@ const { scheduledJobsOfRun } = await import("../cron/scheduled-lineage.js");
 const { mintRunNoticeUrl, sessionNoticeProvenance } = await import("../run-notice/mint.js");
 const { runNoticeExpiredDelivery, runResultDelivery } = await import("../run-notice/notice.js");
 const { buildWaitEndedDelivery } = await import("./wait-wakes.js");
-import type { SessionEntry } from "../config/sessions/types.js";
-import type { CronJob } from "../cron/types.js";
-import type { RunEmbeddedPiAgentParams } from "./pi-embedded-runner/run/params.js";
 
 const MAI = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
 const OPS_LEAD = "agent:ops-manager:subagent:a2a-f4b40d95-8b98-4e10-b26d-cc39f65dc59f";
@@ -800,7 +800,10 @@ describe("outside-origin chains and notices stay refused at every hop", () => {
 });
 
 describe("roll 42 T-4d8f2b6e1a93 regression and post-#839 restart/timer deciding tests", () => {
-  function mutateStore(params: { sessionKey: string; mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined }) {
+  function mutateStore(params: {
+    sessionKey: string;
+    mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined;
+  }) {
     const existing = store.get(params.sessionKey) as SessionEntry | undefined;
     const next = params.mutate(existing);
     if (next) {
@@ -810,10 +813,7 @@ describe("roll 42 T-4d8f2b6e1a93 regression and post-#839 restart/timer deciding
   }
 
   function stampedUserLine(text: string, turnStartId: string): string {
-    const stamped = stampTurnStartOnUserMessage(
-      { role: "user", content: [{ type: "text", text }] },
-      turnStartId,
-    );
+    const stamped = stampTurnStartOnUserMessage({ role: "user", content: [{ type: "text", text }] }, turnStartId);
     return JSON.stringify({ type: "message", id: `u-${turnStartId}`, message: stamped });
   }
 
@@ -1038,7 +1038,9 @@ describe("roll 42 T-4d8f2b6e1a93 regression and post-#839 restart/timer deciding
 
     expect(capturedCronAdd).toBeDefined();
     expect(capturedCronAdd?.makerSessionKey).toBe(ARC_LEAD);
-    const payload = capturedCronAdd?.payload as { origin?: MessageOrigin; systemMessage?: string } | undefined;
+    const payload = capturedCronAdd?.payload as
+      | { origin?: MessageOrigin; systemMessage?: string; uiMessage?: string; maxRuns?: number }
+      | undefined;
     expect(payload?.origin).toBe("operator");
 
     // Even if an unrelated stampless turn runs on ARC_LEAD before the timer fires, the fired callback keeps operator.
@@ -1053,7 +1055,13 @@ describe("roll 42 T-4d8f2b6e1a93 regression and post-#839 restart/timer deciding
     const job: Pick<CronJob, "id" | "parentJobs" | "parentJobMakers" | "writtenBy" | "makerSessionKey" | "payload"> = {
       id: "timer-post839",
       makerSessionKey: capturedCronAdd?.makerSessionKey as string,
-      payload: { kind: "sessionInput", systemMessage: payload?.systemMessage ?? "Check coder progress" },
+      payload: {
+        kind: "sessionInput",
+        systemMessage: payload?.systemMessage ?? "Check coder progress",
+        uiMessage: payload?.uiMessage ?? "Checking coder",
+        maxRuns: payload?.maxRuns ?? 1,
+        ...(payload?.origin ? { origin: payload.origin } : {}),
+      },
     };
     const lineage = scheduledJobsOfRun(job);
     const callbackInput = {
