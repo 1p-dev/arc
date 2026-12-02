@@ -55,6 +55,12 @@ export function applyProvidersOverlay(cfg: PlayerOneConfig): PlayerOneConfig {
   try {
     const providers = readProviders();
     const revision = providersStoreRevision();
+    // revision === 0 means the store is not open yet (re-entrant call while
+    // open() is migrating, or open failed): never cache a no-providers result
+    // in overlayMemo.
+    if (revision === 0) {
+      return cfg;
+    }
     const memo = overlayMemo.get(cfg);
     if (memo && memo.revision === revision) {
       return memo.merged;
