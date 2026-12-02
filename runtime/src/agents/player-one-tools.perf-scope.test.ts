@@ -16,9 +16,7 @@ import {
   isAuthProfileStoreReadScopeOpen,
   saveAuthProfileStore,
 } from "./auth-profiles/store.js";
-import "./test-helpers/fast-core-tools.js";
 import { createPlayerOneTools } from "./player-one-tools.js";
-import { resolveImageModelConfigForTool } from "./tools/image-tool.js";
 import { pdfReadingKindOrder } from "./tools/pdf-kind.js";
 
 async function withTempAgentDir<T>(prefix: string, run: (agentDir: string) => Promise<T>): Promise<T> {
@@ -148,10 +146,7 @@ describe("Step 1 tool-build read scope and provider memoization", () => {
         });
         expect(isAuthProfileStoreReadScopeOpen()).toBe(false);
         expect(toolsB.some((tool) => tool.name === "oc_pdf")).toBe(false);
-        expect(
-          toolsB.some((tool) => tool.name === "oc_image"),
-          `unexpected oc_image for agentB: ${JSON.stringify(resolveImageModelConfigForTool({ cfg: CFG, agentDir: agentBDir }))}`,
-        ).toBe(false);
+        expect(toolsB.some((tool) => tool.name === "oc_image")).toBe(false);
 
         // Clearing Agent A's store between calls must take effect immediately on the next call.
         saveAuthProfileStore({ version: 1, profiles: {} }, agentADir);
