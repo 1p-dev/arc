@@ -29,11 +29,14 @@
   },
   "models": [
     // Claude (native Anthropic Messages wire at https://providers.1p.dev -> /v1/messages).
+    // Declared deferred tool universe (`compat.supportsDeferredToolUniverse`) is omitted on every
+    // Player One Provider row until `defer_loading` billing through providers.1p.dev is proven (T-1202).
     {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
       "recommended": true,
       "inheritsFrom": "anthropic/claude-opus-5-5",
+      "compat": { "anthropicAdaptiveThinking": true },
       "minRuntimeVersion": "4.0.45",
       "tagline": "Claude Opus 5.5 through Player One Provider (Billed through Player One)",
       "description": "Claude Opus 5.5 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One.",
@@ -42,6 +45,7 @@
       "id": "claude-sonnet-5-5",
       "name": "Claude Sonnet 5.5",
       "inheritsFrom": "anthropic/claude-sonnet-5-5",
+      "compat": { "anthropicAdaptiveThinking": true },
       "minRuntimeVersion": "4.0.45",
       "tagline": "Claude Sonnet 5.5 through Player One Provider (Billed through Player One)",
       "description": "Claude Sonnet 5.5 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One.",
@@ -58,6 +62,7 @@
       "id": "claude-fable-5-2",
       "name": "Claude Fable 5.2",
       "inheritsFrom": "anthropic/claude-fable-5-2",
+      "compat": { "anthropicAdaptiveThinking": true },
       "minRuntimeVersion": "4.0.45",
       "tagline": "Claude Fable 5.2 through Player One Provider (Billed through Player One)",
       "description": "Claude Fable 5.2 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One.",
@@ -66,6 +71,7 @@
       "id": "claude-fable-5-1",
       "name": "Claude Fable 5.1",
       "inheritsFrom": "anthropic/claude-fable-5-1",
+      "compat": { "anthropicAdaptiveThinking": true },
       "minRuntimeVersion": "4.0.45",
       "tagline": "Claude Fable 5.1 through Player One Provider (Billed through Player One)",
       "description": "Claude Fable 5.1 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One.",

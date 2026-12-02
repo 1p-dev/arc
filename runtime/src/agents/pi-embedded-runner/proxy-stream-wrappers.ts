@@ -1,5 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
@@ -938,6 +939,39 @@ export function appliesAnthropicNativeCacheControl(provider: string, modelId: st
     return true;
   }
   return isInterimAnthropicMessagesCuratedModel(provider, api, modelId);
+}
+
+/**
+ * Single shared gate deciding whether a route actually runs `applyRunToolPlanToAnthropicTools`
+ * to stamp `defer_loading: true` on the outgoing Anthropic Messages wire (T-1202).
+ *
+ * Both `attempt.ts` (`modelSupportsDeferredToolUniverse`, which appends deferred tool schemas to
+ * `context.tools`) and `extra-params.ts` (which passes `toolPlan` into
+ * `createAnthropicNativeCacheControlWrapper`) read this one gate, so no plan, Vertex, Bedrock,
+ * router or self-hosted route can ever emit deferred tool definitions without `defer_loading: true`.
+ */
+export function appliesAnthropicRunToolPlan(provider: string, modelId: string, api?: string): boolean {
+  if (api !== undefined && api !== "anthropic-messages") {
+    return false;
+  }
+  const normalizedProvider = provider.trim().toLowerCase();
+  // Deferred tool loading is unproven on Vertex, Bedrock, Player One Provider (providers.1p.dev,
+  // until defer_loading billing is proven upstream — T-1202), the loopback test harness, and
+  // interim custom anthropic-messages endpoints (PR #614).
+  if (
+    normalizedProvider === "anthropic-vertex" ||
+    normalizedProvider === "amazon-bedrock" ||
+    normalizedProvider === PLAYER_ONE_PLAN_PROVIDER_ID
+  ) {
+    return false;
+  }
+  if (
+    isTestHarnessAnthropicModel(provider, modelId) ||
+    isInterimAnthropicMessagesCuratedModel(provider, api, modelId)
+  ) {
+    return false;
+  }
+  return appliesAnthropicNativeCacheControl(provider, modelId, api) && isDirectAnthropicFamily(provider, modelId, api);
 }
 
 /**

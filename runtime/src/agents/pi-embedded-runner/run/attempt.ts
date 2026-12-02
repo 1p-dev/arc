@@ -188,6 +188,7 @@ import { runContextEngineMaintenance } from "../context-engine-maintenance.js";
 import { assertEngramSessionIsolation, createEmbeddedResourceLoader } from "../engram-resource-loader.js";
 import { buildEmbeddedExtensionFactories } from "../extensions.js";
 import { applyExtraParamsToAgent, resolveExtraParams } from "../extra-params.js";
+import { appliesAnthropicRunToolPlan } from "../proxy-stream-wrappers.js";
 import { logToolSchemasForGoogle, sanitizeSessionHistory, sanitizeToolsForGoogle } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";
@@ -1786,13 +1787,30 @@ function summarizeSessionContext(messages: AgentMessage[]): {
 }
 
 /**
- * Deferred tool search (`defer_loading`) on Amazon Bedrock requires
- * InvokeModel, not the Converse API (`bedrock-converse-stream`). Guard the
- * catalogue flag against Bedrock Converse routes even if a custom model row
- * sets `compat.supportsDeferredToolUniverse: true`.
+ * Whether a turn may declare a deferred tool universe (`RunToolPlan`).
+ *
+ * Requires `api === "anthropic-messages"`, the row's `compat.supportsDeferredToolUniverse: true`,
+ * and the shared wire-wrapper gate (`appliesAnthropicRunToolPlan`) so no plan, Vertex, Bedrock,
+ * router or self-hosted route can append deferred schemas unless `applyRunToolPlanToAnthropicTools`
+ * will actually mark them `defer_loading: true` on the wire (T-1202, A-1125-72).
  */
-export function modelSupportsDeferredToolUniverse(model: { api?: string; compat?: ModelCompatConfig }): boolean {
-  return !isBedrockConverseApi(model.api) && model.compat?.supportsDeferredToolUniverse === true;
+export function modelSupportsDeferredToolUniverse(model: {
+  provider?: string;
+  id?: string;
+  api?: string;
+  compat?: ModelCompatConfig;
+}): boolean {
+  if (
+    isBedrockConverseApi(model.api) ||
+    model.api !== "anthropic-messages" ||
+    model.compat?.supportsDeferredToolUniverse !== true
+  ) {
+    return false;
+  }
+  if (!model.provider || !model.id) {
+    return false;
+  }
+  return appliesAnthropicRunToolPlan(model.provider, model.id, model.api);
 }
 
 export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Promise<EmbeddedRunAttemptResult> {
@@ -2114,6 +2132,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // would put a loaded tool in the kernel and in the deferred block at once.
     const turnToolUniverseOptions: TurnToolUniverseOptions = {
       supportsDeferredToolUniverse: modelSupportsDeferredToolUniverse({
+        provider: params.provider,
+        id: params.modelId,
         api: params.model.api,
         compat: params.model.compat as ModelCompatConfig | undefined,
       }),

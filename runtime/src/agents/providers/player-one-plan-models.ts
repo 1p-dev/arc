@@ -266,9 +266,14 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     tagline: _tagline,
     description: _description,
     capabilities,
+    compat,
     refusedToolTypes,
     ...facts
   } = real ?? ({} as Partial<CuratedModel>);
+  // Drop supportsDeferredToolUniverse on the plan row until defer_loading billing through providers.1p.dev is proven
+  // (T-1202): keeps a fresh chat bounded to the kernel tools instead of risking ~200k cache writes.
+  const { supportsDeferredToolUniverse: _droppedDeferred, ...keptCompat } = compat ?? {};
+  const planCompat = Object.keys(keptCompat).length > 0 ? keptCompat : undefined;
   // The real row's wire only when Player One Provider serves it (trust review of #782, P2-2): any other would be
   // refused at dispatch (`buildPlayerOneWireBaseUrls`) and fail every turn on the plan.
   const realWire = PLAYER_ONE_PLAN_WIRES.find((wire) => wire === real?.api);
@@ -304,12 +309,18 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     effort: fixedEffort(real, model, reasoning),
     tagline: ROW_TAGLINE,
     description: ROW_DESCRIPTION,
+    ...(planCompat ? { compat: planCompat } : {}),
     ...(chatCapabilities && Object.keys(chatCapabilities).length > 0 ? { capabilities: chatCapabilities } : {}),
     ...(refusedTools.length > 0 ? { refusedToolTypes: refusedTools } : {}),
   };
 }
 
-type Built = { snapshot: CatalogueSnapshot; wireModelId: string; known: boolean };
+type Built = {
+  snapshot: CatalogueSnapshot;
+  wireModelId: string;
+  canonicalRef: string | undefined;
+  known: boolean;
+};
 
 type State = {
   inUse: PlayerOnePlanModelInUse | undefined;
@@ -360,7 +371,11 @@ function build(base: CatalogueSnapshot, inUse: PlayerOnePlanModelInUse): Built {
             at === index ? { ...entry, models: [row], disabled: [], superseded: {} } : entry,
           ),
         };
-  const built: Built = { snapshot, wireModelId, known: Boolean(real) };
+  const canonicalRef = real
+    ? (real.inheritsFrom ??
+      (real.provider !== PLAYER_ONE_PLAN_PROVIDER_ID ? `${real.provider}/${real.id}` : undefined))
+    : undefined;
+  const built: Built = { snapshot, wireModelId, canonicalRef, known: Boolean(real) };
   state.built.set(base, built);
   return built;
 }
@@ -415,6 +430,20 @@ export function playerOnePlanWireModelId(model: { provider: string; id: string }
     return undefined;
   }
   return build(heldCatalogue(), inUse).wireModelId;
+}
+
+/**
+ * Gateway-only canonical `<maker>/<id>` ref behind the plan row while a plan holds a curated model (T-1202).
+ * Keeps `row.inheritsFrom` undefined on the public row so no client, RPC, whoami, usage record or customer-visible
+ * log ever sees the real model name, while internal wire/cache wrappers still resolve native prompt caching and
+ * cache lifetime.
+ */
+export function playerOnePlanCanonicalRef(model: { provider: string; id: string }): string | undefined {
+  const inUse = state.inUse;
+  if (!inUse || !isPlayerOneAiModel(model.provider, model.id)) {
+    return undefined;
+  }
+  return build(heldCatalogue(), inUse).canonicalRef;
 }
 
 function escapeRegExp(value: string): string {
