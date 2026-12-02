@@ -47,6 +47,7 @@ import {
 import type { QueuedRunState } from "../pi-embedded-runner/queued-runs.js";
 import { findActiveEmbeddedRunForChat } from "../pi-embedded-runner/runs.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
+import { tryReadSessionInputQueueSummary } from "../session-input/queue-view.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
@@ -83,6 +84,7 @@ import {
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
+import { canSeeTargetQueueSummary } from "./teammate-queue.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
 const log = createSubsystemLogger("agents/team-chat");
@@ -831,11 +833,27 @@ export function createAgentChatRuntime(
             readEntry: readTargetEntry,
           })
         : undefined;
+    // Show the target's waiting queue (count, oldest age, origins) to the sender whenever other rows are already
+    // waiting or this send itself is queued behind a running turn, gated on the same reach check as action=queue
+    // (T-7e2c9a14b5f3 item 5). Aggregate metadata only; sends themselves are never refused here.
+    const rawTargetQueue =
+      action === "send" &&
+      exchange.incoming.toSessionKey &&
+      !stopped &&
+      canSeeTargetQueueSummary(context.requesterSessionKey, options)
+        ? tryReadSessionInputQueueSummary(exchange.incoming.toSessionKey)
+        : undefined;
+    const harnessQueued = Boolean(outlook && typeof outlook === "object" && "queued" in outlook);
+    const targetQueue =
+      rawTargetQueue && (rawTargetQueue.count > 1 || Boolean(embeddedQueued) || harnessQueued)
+        ? rawTargetQueue
+        : undefined;
     return publicResult(
       {
         status: "accepted",
         ...(outlook ? harnessDeliveryFields(outlook) : {}),
         ...(embeddedQueued ? embeddedDeliveryFields(embeddedQueued) : {}),
+        ...(targetQueue ? { targetQueue } : {}),
         ...(reuseAdvice ? { harnessReuseAdvice: reuseAdvice } : {}),
         ...stopped,
         runId: exchange.runId,
