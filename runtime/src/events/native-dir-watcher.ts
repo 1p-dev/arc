@@ -929,8 +929,12 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           // stale inotify watch, or already unlinked before delivery).
           continue;
         }
-        // If an old moved prefix is re-created on disk, clear it from the moved set.
-        movedDirPrefixes.delete(ev.path);
+        // Keep `ev.path` in `movedDirPrefixes` even when recreated at the same
+        // path: recreating `n/` creates a new inode while Linux's stale inotify
+        // watch descriptor stays attached to the moved inode (`n2/s`) and still
+        // emits ghost deletes under `n/s/...`. Keeping the prefix armed lets
+        // `stillExists` drop ghost deletes while real deletes (`!stillExists &&
+        // isTracked`) still pass through.
         const isRealDir = st.isDirectory() && !st.isSymbolicLink();
         trackEntry(ev.path, isRealDir);
         const parentDir = nodePath.dirname(ev.path);
