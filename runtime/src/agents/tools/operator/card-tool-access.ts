@@ -14,9 +14,7 @@ import { resolveA2aHostedTurn } from "../../../a2a/conversation/hosted-turn.js";
 import { isContactOrigin, type MessageOrigin } from "../../../sessions/message-origin.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
 
-export type OperatorCardToolAccessResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly message: string };
+export type OperatorCardToolAccessResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
 export function checkOperatorCardToolAccess(params: {
   readonly agentId: string;

@@ -236,11 +236,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
     description:
       "Read and switch notification modes on the operator's contact card: read channels, modes, and active mode with action=get; switch to a named mode or timed one-off override with action=switch; end a timed mode with action=end; create, update, or delete custom modes with action=save/delete.",
     parameters: NotificationModesInput,
-    async execute(
-      _id: string,
-      params: Record<string, unknown>,
-      ctx?: { agentId?: unknown; sessionKey?: unknown },
-    ) {
+    async execute(_id: string, params: Record<string, unknown>, ctx?: { agentId?: unknown; sessionKey?: unknown }) {
       const action = params.action as "get" | "switch" | "end" | "save" | "delete" | undefined;
       const nowMs = nowFn();
       const agentId = (typeof ctx?.agentId === "string" && ctx.agentId.trim()) || defaultAgentId;
@@ -263,10 +259,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
       try {
         const contactId = resolveModeContactId(rawContactId);
         if (!isPrimaryOperatorContactId(contactId)) {
-          return refuse(
-            "access_denied",
-            "Notification modes are only managed on the primary operator contact card.",
-          );
+          return refuse("access_denied", "Notification modes are only managed on the primary operator contact card.");
         }
 
         if (action === "get") {

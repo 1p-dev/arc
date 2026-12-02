@@ -343,8 +343,16 @@ describe("notification_modes tool (N-09)", () => {
   });
 
   it("requires a bound confirm token + reason when a cron turn switches mode, and rejects replays or other runs", async () => {
-    const releaseCron1 = holdRunTurnOrigin("run-cron-1", { origin: "cron", passedOn: false }, "agent:main:cron:nightly");
-    const releaseCron2 = holdRunTurnOrigin("run-cron-2", { origin: "cron", passedOn: false }, "agent:main:cron:nightly");
+    const releaseCron1 = holdRunTurnOrigin(
+      "run-cron-1",
+      { origin: "cron", passedOn: false },
+      "agent:main:cron:nightly",
+    );
+    const releaseCron2 = holdRunTurnOrigin(
+      "run-cron-2",
+      { origin: "cron", passedOn: false },
+      "agent:main:cron:nightly",
+    );
     try {
       const tool = createNotificationModesTool({
         agentId: "main",
