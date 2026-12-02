@@ -143,7 +143,6 @@ import { isOperatorRun } from "./operator-run.js";
 import { clearRunQueued, noteRunQueued } from "./queued-runs.js";
 import { refreshedSignInAuth } from "./refreshed-sign-in.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
-import { runPostCompactionCheckPreTurns } from "./run/post-compaction-check.js";
 import { storeCompactOnlyCheckpoint } from "./run/compact-only-store.js";
 import { decideCompactOnlyRoute, type CompactOnlyOutcome } from "./run/compact-only.js";
 import { closeCompactionCallSignalIfOpen, readCompactionCallSignalEpisodeId } from "./run/compaction-call-signal.js";
@@ -152,6 +151,7 @@ import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
+import { runPostCompactionCheckPreTurns } from "./run/post-compaction-check.js";
 import {
   persistSessionAccountMove,
   persistSessionLastTurn,

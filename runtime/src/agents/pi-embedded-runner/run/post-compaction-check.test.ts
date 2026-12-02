@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import { SessionStore } from "../../../config/sessions.js";
 import type { SessionEntry } from "../../../config/sessions/types.js";
-import { resolveGatewaySessionStoreTarget } from "../../../gateway/session-utils.js";
 import { resolveSystemEntryToolDisable } from "../../../engram/runtime-policy.js";
+import { resolveGatewaySessionStoreTarget } from "../../../gateway/session-utils.js";
 import { RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES, SYSTEM_ENTRY_MEMORY_POLICY } from "../../../sessions/system-entry.js";
 import { armPostCompactionHold, confirmPostCompactionHold } from "../../pins/post-compaction-hold.js";
 import { runPostCompactionCheckPreTurns } from "./post-compaction-check.js";
@@ -106,7 +106,7 @@ describe("runPostCompactionCheckPreTurns", () => {
     expect(row(MAIN)?.postCompactionHold).toBeUndefined();
   });
 
-  it("runs a second sharper check turn if attempt 1 does not confirm, then succeeds when attempt 2 confirms", async () => {
+  it("runs a sharper second check turn if attempt 1 skips confirm, then succeeds on attempt 2", async () => {
     await seedWithPostCompactionPin();
     await armPostCompactionHold({ cfg, sessionKey: MAIN, operationId: "op-2" });
 
@@ -173,7 +173,7 @@ describe("runPostCompactionCheckPreTurns", () => {
     expect(row(MAIN)?.postCompactionHold?.operationId).toBe("op-abort");
   });
 
-  it("classifies post-compaction-check as runtime-written, memory-omitted, and tool-capable for ordinary agents", () => {
+  it("marks post-compaction-check runtime-written, memory-omitted, and tool-capable", () => {
     expect(RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES).toContain("post-compaction-check");
     expect(SYSTEM_ENTRY_MEMORY_POLICY["post-compaction-check"]).toBe("omit");
     expect(
