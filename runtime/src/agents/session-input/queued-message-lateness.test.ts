@@ -156,9 +156,20 @@ describe("applyQueuedMessageLateness", () => {
       kind: "user",
       text: "Continue after tools_load.",
       inputProvenance: {
-        kind: "inter_session",
+        kind: "internal_system",
         sourceSessionKey: MOSS,
-        sourceTool: "tools_load_continuation",
+        sourceTool: "tools_load",
+      },
+      teamChat: {
+        record: {
+          threadId: "b471b6eb-b7b3-49c7-a0ed-ce147a99db36",
+          fromAgentId: "ops-manager",
+          fromSessionKey: MOSS,
+          toAgentId: "daedalus",
+          toSessionKey: ROLLER,
+          deliveryMode: "wake",
+          direction: "incoming",
+        },
       },
     };
     expect(
@@ -169,6 +180,16 @@ describe("applyQueuedMessageLateness", () => {
         processStartedAtMs: BOOT_1403,
       }),
     ).toEqual({ input: toolsContinuation });
+
+    const unsetTimestamp = teammateInput("operator");
+    expect(
+      applyQueuedMessageLateness({
+        input: unsetTimestamp,
+        queuedAtMs: 0,
+        nowMs: DELIVERED_1404,
+        processStartedAtMs: BOOT_1403,
+      }),
+    ).toEqual({ input: unsetTimestamp });
 
     const sys: SessionInput = { kind: "system", type: "timer-callback", text: "Timer." };
     expect(

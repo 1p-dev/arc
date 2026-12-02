@@ -54,11 +54,13 @@ const cfg = {
 } as PlayerOneConfig;
 
 const fixture = vi.hoisted(() => {
+  const state = { dir: "" };
   const sessions = new Map<string, Record<string, unknown>>();
   const steerCalls: Array<{ sessionId: string; text: string; displayText?: string; opts?: Record<string, unknown> }> = [];
   let steerHandler: ((sessionId: string, text: string, opts?: { onDrained?: () => void; displayText?: string }) => boolean) =
     () => false;
   return {
+    state,
     sessions,
     steerCalls,
     setSteerHandler(
@@ -77,7 +79,7 @@ const fixture = vi.hoisted(() => {
         cfg,
         entry,
         canonicalKey: sessionKey,
-        storePath: "/tmp/test-sessions.json",
+        storePath: `${state.dir}/sessions.json`,
       };
     },
     steerIntoActiveRun(
@@ -229,6 +231,7 @@ function startGatewayInstance(options: {
 beforeEach(() => {
   envRestore = captureEnv(["PLAYER_ONE_STATE_DIR"]);
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-queued-lateness-"));
+  fixture.state.dir = tmpDir;
   process.env.PLAYER_ONE_STATE_DIR = tmpDir;
   setPlayerOneDbPathForTests(path.join(tmpDir, "1p.db"));
   fixture.reset();
@@ -365,7 +368,7 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
         consumeOnClaim: true,
         input: {
           kind: "system",
-          type: "gateway-restart-continuation",
+          type: "gateway-restart",
           text: "Continue prior turn.",
         },
       },

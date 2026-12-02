@@ -97,7 +97,7 @@ export function applyQueuedMessageLateness<T extends SessionInput>(params: {
   }
   const sentAtMs = finite(params.queuedAtMs);
   const nowMs = finite(params.nowMs);
-  if (sentAtMs === undefined || nowMs === undefined) {
+  if (sentAtMs === undefined || sentAtMs <= 0 || nowMs === undefined || nowMs <= 0) {
     return { input };
   }
   const ageMs = Math.max(0, nowMs - sentAtMs);
