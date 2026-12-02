@@ -26,18 +26,44 @@ import {
 } from "../../canon/availability.js";
 import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import { evaluateStoredCredentialEligibility, resolveTokenExpiryState } from "../auth-profiles/credential-state.js";
 import { profileRoutabilityOfKind, servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { isRouterDerivedProfile } from "./router-management-view.js";
-import { readProviders } from "./store.js";
+import { getProvider, type ProviderRecord, readProviders } from "./store.js";
 
 /** What the operator switched off outside the auth store, and when it is asked. */
 export type OwnChatContext = {
   /** Providers the operator switched off (`readSwitchedOffProviderIds`). */
   switchedOffProviders: ReadonlySet<string>;
+  /** Optional providers.db reader; defaults to `getProvider` so custom decisions-only endpoints are excluded. */
+  getProvider?: (id: string) => Pick<ProviderRecord, "type" | "meta"> | undefined;
   now: number;
 };
+
+/** Whether a providers.db row represents a custom decisions-only endpoint (never serves chat). */
+export function isNonChatProviderRecord(record: Pick<ProviderRecord, "type" | "meta"> | undefined): boolean {
+  if (!record) {
+    return false;
+  }
+  const type = record.type?.trim().toLowerCase();
+  if (type === "openai_decisions" || type === "decisions") {
+    return true;
+  }
+  const decisionModels = record.meta?.decisionModels;
+  return Array.isArray(decisionModels) && decisionModels.length > 0;
+}
+
+function isNonChatProvider(provider: string, context: OwnChatContext): boolean {
+  const read = context.getProvider ?? getProvider;
+  try {
+    const row = read(provider) ?? read(normalizeProviderId(provider));
+    return isNonChatProviderRecord(row);
+  } catch {
+    return false;
+  }
+}
 
 /** The providers the operator switched off, from providers.db; none when it cannot be read. */
 export function readSwitchedOffProviderIds(): ReadonlySet<string> {
@@ -74,12 +100,27 @@ export function isOwnChatAccount(store: AuthProfileStore, profileId: string): bo
   return servedKindsOfStoredProfile(store, profileId).includes("chat");
 }
 
-/** Whether `profileId` is an own chat account, switched on, that Arc uses for chat by itself. */
+/** Whether `profileId` is an own chat account, switched on, eligible, and that Arc uses for chat by itself. */
 export function isRoutableOwnChatAccount(store: AuthProfileStore, profileId: string, context: OwnChatContext): boolean {
   if (!isOwnChatAccount(store, profileId)) {
     return false;
   }
-  if (isSwitchedOff(store, profileId, store.profiles[profileId].provider, context)) {
+  const credential = store.profiles[profileId]; // secret-scan-ok: stored shape read for provider and eligibility
+  if (isNonChatProvider(credential.provider, context)) {
+    return false;
+  }
+  if (!evaluateStoredCredentialEligibility({ credential, now: context.now }).eligible) {
+    return false;
+  }
+  if (
+    credential.type === "oauth" &&
+    !credential.refresh?.trim() &&
+    !credential.oauthRef &&
+    resolveTokenExpiryState(credential.expires, context.now) === "expired"
+  ) {
+    return false;
+  }
+  if (isSwitchedOff(store, profileId, credential.provider, context)) {
     return false;
   }
   return profileRoutabilityOfKind({ store, profileId, kind: "chat" })?.routable === true;

@@ -350,4 +350,127 @@ describe("own account connected: Player One AI removed", () => {
     expect(await planItems()).toHaveLength(0);
     expect(marker()?.removedPlanIds).toEqual(["pro", "trial"]);
   });
+
+  it("excludes custom decisions-only endpoints and expired or malformed credentials from routable own chat accounts", async () => {
+    await withPlans();
+    rows.set("acme-decide", {
+      id: "acme-decide",
+      type: "openai_decisions",
+      baseUrl: "https://decide.acme.example/v1",
+      enabled: true,
+      discovery: false,
+      position: 1,
+      meta: { decisionModels: ["decider-1"], judgementApi: "openai-decisions" },
+    } as ProviderRecord);
+    rows.set("custom-dec", {
+      id: "custom-dec",
+      type: "decisions",
+      baseUrl: "https://decide2.acme.example/v1",
+      enabled: true,
+      discovery: false,
+      position: 2,
+    } as ProviderRecord);
+    const nonChatCases: Array<[string, AuthProfileCredential]> = [
+      ["acme-decide:default", keyAccount("acme-decide")],
+      ["custom-dec:default", keyAccount("custom-dec")],
+      ["openai:expired-token", { type: "token", provider: "openai", token: "tok", expires: NOW - 1 } as never],
+      ["anthropic:expired-oauth", { type: "oauth", provider: "anthropic", access: "a", expires: NOW - 1 } as never],
+      ["anthropic:malformed-oauth", { type: "oauth", provider: "anthropic" } as never],
+    ];
+    for (const [profileId, credential] of nonChatCases) {
+      expect(await connect(profileId, credential)).toEqual({ status: "not-routable-own-chat-account" });
+    }
+    expect(planProfiles()).toHaveLength(2);
+    expect(await planItems()).toHaveLength(2);
+    expect(notify).not.toHaveBeenCalled();
+
+    // And a fresh plan check with only those non-chat/ineligible accounts still adds plans.
+    authStore.profiles = Object.fromEntries(nonChatCases);
+    const checked = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(checked).toMatchObject({
+      status: "ok",
+      added: ["trial", "pro"],
+      plans: [
+        { id: "trial", account: "connected" },
+        { id: "pro", account: "connected" },
+      ],
+    });
+  });
+
+  it("preserves concurrent marker updates during notify, does not block checks on slow notify, and lets usePlanId bring back a removed plan while ownChat is routable", async () => {
+    await withPlans();
+    let releaseNotify: () => void = () => {};
+    notify.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseNotify = resolve;
+        }),
+    );
+    deps.notifyTimeoutMs = 5_000;
+    const removal = connect("openai:default", keyAccount("openai"));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+
+    // While notify is in flight, the lane is NOT held: Use this plan runs immediately and overrides BOTH removedPlanIds AND ownChat!
+    const used = await runPlayerOnePlanCheck({ trigger: "request", usePlanId: "trial" }, deps);
+    expect(used).toMatchObject({
+      status: "ok",
+      added: ["trial"],
+      plans: [
+        { id: "trial", account: "connected" },
+        { id: "pro", account: "removed" },
+      ],
+    });
+    expect(marker()?.removedPlanIds).toEqual(["pro"]);
+
+    // Now notify resolves: trimming pendingEvents MUST NOT clobber removedPlanIds back to ["pro", "trial"]!
+    releaseNotify();
+    expect(await removal).toEqual({ status: "removed", planIds: ["pro", "trial"], notified: true });
+    expect(marker()?.removedPlanIds).toEqual(["pro"]);
+    expect(marker()?.pendingEvents).toBeUndefined();
+  });
+
+  it("queues usePlanId ahead of nudges on the single lane so it never starves", async () => {
+    authStore.profiles["openai:default"] = keyAccount("openai");
+    const order: string[] = [];
+    let releaseFirst: () => void = () => {};
+    answer = () =>
+      new Promise<PlayerOnePlanCheck>((resolve) => {
+        order.push("first");
+        releaseFirst = () =>
+          resolve({
+            status: "ok",
+            plans: [
+              { id: "trial", name: "Free trial", key: TRIAL_KEY },
+              { id: "pro", name: "Pro", key: PRO_KEY },
+            ],
+          });
+      });
+    deps.timeoutMs = 5_000;
+    const first = runPlayerOnePlanCheck({ trigger: "nudge", revision: 1, nudgeId: "n1" }, deps);
+    await vi.waitFor(() => expect(order).toEqual(["first"]));
+
+    const nudge2 = runPlayerOnePlanCheck({ trigger: "nudge", revision: 2, nudgeId: "n2" }, deps);
+    const used = runPlayerOnePlanCheck({ trigger: "request", usePlanId: "pro" }, deps);
+
+    let step = 0;
+    answer = async () => {
+      step += 1;
+      order.push(`step-${step}`);
+      return {
+        status: "ok",
+        plans: [
+          { id: "trial", name: "Free trial", key: TRIAL_KEY },
+          { id: "pro", name: "Pro", key: PRO_KEY },
+        ],
+      };
+    };
+    releaseFirst();
+
+    await first;
+    // usePlanId runs as step-1 (ahead of nudge2) and adds "pro"; nudge2 runs as step-2 and keeps "pro".
+    expect(await used).toMatchObject({ status: "ok", added: ["pro"] });
+    expect(await nudge2).toMatchObject({ status: "ok", added: [] });
+    expect(order).toEqual(["first", "step-1", "step-2"]);
+    expect(planProfiles()).toEqual(["player-one-provider:plan-pro"]);
+  });
 });

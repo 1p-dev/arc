@@ -86,7 +86,11 @@ describe("providers.connect removes Player One AI for a new own account", () => 
   });
 
   it("does not for a reconnect of an account already there", async () => {
-    state.profiles["openai:default"] = { type: "api_key", provider: "openai" };
+    state.profiles["openai:default"] = {
+      type: "api_key",
+      provider: "openai",
+      keyRef: { source: "vault", provider: "player-one", id: "item-openai" },
+    };
     expect((await connect())[0]).toBe(true);
     await settle();
     expect(state.remove).not.toHaveBeenCalled();
@@ -102,7 +106,11 @@ describe("providers.connect removes Player One AI for a new own account", () => 
   });
 
   it("hands an own account to the hook when the operator switches it back on", async () => {
-    state.profiles["openai:default"] = { type: "api_key", provider: "openai" };
+    state.profiles["openai:default"] = {
+      type: "api_key",
+      provider: "openai",
+      keyRef: { source: "vault", provider: "player-one", id: "item-openai" },
+    };
     state.operatorDisabled = { "openai:default": { setAt: 1 } };
     const respond = vi.fn();
     await providersHandlers["providers.clearAccountDisabled"]({
@@ -119,7 +127,11 @@ describe("providers.connect removes Player One AI for a new own account", () => 
   });
 
   it("hands a switched-off provider's own accounts to the hook when the operator switches it back on", async () => {
-    state.profiles["openai:default"] = { type: "api_key", provider: "openai" };
+    state.profiles["openai:default"] = {
+      type: "api_key",
+      provider: "openai",
+      keyRef: { source: "vault", provider: "player-one", id: "item-openai" },
+    };
     upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false }, "connect");
     const setEnabled = async (enabled: boolean) => {
       const respond = vi.fn();
@@ -141,6 +153,36 @@ describe("providers.connect removes Player One AI for a new own account", () => 
     state.remove.mockClear();
     expect(await setEnabled(true)).toBe(true);
     expect(await setEnabled(false)).toBe(true);
+    await settle();
+    expect(state.remove).not.toHaveBeenCalled();
+  });
+
+  it("hands a disabled provider's own accounts to the hook when providers.set re-enables it", async () => {
+    state.profiles["openai:default"] = {
+      type: "api_key",
+      provider: "openai",
+      keyRef: { source: "vault", provider: "player-one", id: "item-openai" },
+    };
+    upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false }, "connect");
+    const setProvider = async (enabled: boolean) => {
+      const respond = vi.fn();
+      await providersHandlers["providers.set"]({
+        params: { provider: { id: "openai", type: "openai", enabled, discovery: false } },
+        respond: respond as never,
+        context: {} as never,
+        client: null,
+        req: { type: "req", id: "1", method: "providers.set" },
+        isWebchatConnect: () => false,
+      });
+      return respond.mock.calls[0]?.[0];
+    };
+    expect(await setProvider(true)).toBe(true);
+    await settle();
+    expect(state.remove).toHaveBeenCalledExactlyOnceWith("openai:default");
+
+    // Already enabled: saving via providers.set does not fire the hook again.
+    state.remove.mockClear();
+    expect(await setProvider(true)).toBe(true);
     await settle();
     expect(state.remove).not.toHaveBeenCalled();
   });

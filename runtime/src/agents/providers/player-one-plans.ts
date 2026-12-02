@@ -546,6 +546,7 @@ type Queued = {
 };
 let current: Run | undefined;
 let queued: Queued | undefined;
+const queuedUses: Queued[] = [];
 
 function startRun(input: PlayerOnePlanCheckInput, overrides?: Partial<PlayerOnePlanDeps>): Run {
   const run: Run = { input, promise: Promise.resolve() as unknown as Promise<PlayerOnePlanCheckResult> };
@@ -554,10 +555,14 @@ function startRun(input: PlayerOnePlanCheckInput, overrides?: Partial<PlayerOneP
     if (current !== run) {
       return;
     }
-    // Hand over to the waiting nudge here, in the same step as the run ends: `current` is never empty while one
-    // waits, so a caller arriving now joins it rather than starting a check of its own beside it.
-    const next = queued;
-    queued = undefined;
+    // Hand over to the waiting caller here, in the same step as the run ends: `current` is never empty while one
+    // waits, so a caller arriving now joins it rather than starting a check of its own beside it. Queued "Use this
+    // plan" runs go ahead of folded nudges so they never starve under repeated nudges.
+    const nextUse = queuedUses.shift();
+    const next = nextUse ?? queued;
+    if (!nextUse) {
+      queued = undefined;
+    }
     current = undefined;
     if (next) {
       next.begin(startRun(next.input, next.overrides).promise);
@@ -571,8 +576,9 @@ function startRun(input: PlayerOnePlanCheckInput, overrides?: Partial<PlayerOneP
  * throws for the source's sake: a source that fails or times out is `unreachable`. With no source, does nothing.
  *
  * One check at a time. A caller that arrives while one runs shares its answer, rather than writing the same accounts
- * twice; a platform nudge with a newer revision than the running check's waits for it and then runs once more, and
- * every newer nudge that arrives meanwhile folds into that one rerun, at the highest revision.
+ * twice; a "Use this plan" request queues on the same lane ahead of nudges so it runs cleanly after the current check
+ * without starving; a platform nudge with a newer revision than the running check's waits for it and then runs once
+ * more, and every newer nudge that arrives meanwhile folds into that one rerun, at the highest revision.
  */
 export async function runPlayerOnePlanCheck(
   input: PlayerOnePlanCheckInput,
@@ -583,9 +589,17 @@ export async function runPlayerOnePlanCheck(
     return await startRun(input, overrides).promise;
   }
   if (input.usePlanId !== undefined) {
-    // "Use this plan" needs a check that saw its plan named: never one already under way without it.
-    await running.promise.catch(() => undefined);
-    return await runPlayerOnePlanCheck(input, overrides);
+    // "Use this plan" needs a check that saw its plan named: queue it ahead of nudges without starving.
+    const existing = queuedUses.find((slot) => slot.input.usePlanId === input.usePlanId);
+    if (existing) {
+      return await existing.promise;
+    }
+    let begin: (run: Promise<PlayerOnePlanCheckResult>) => void = () => {};
+    const promise = new Promise<PlayerOnePlanCheckResult>((resolve) => {
+      begin = resolve;
+    });
+    queuedUses.push({ input, overrides, promise, begin });
+    return await promise;
   }
   const revision = input.revision;
   if (revision === undefined || revision <= (running.input.revision ?? -1)) {
@@ -623,6 +637,14 @@ async function checkOnce(
     return { status: "no-source" };
   }
   const answer = await askSource(source, d.timeoutMs);
+  if (answer.status === "ok" && input.usePlanId) {
+    const currentMarker = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+    if (currentMarker?.removedPlanIds?.includes(input.usePlanId)) {
+      const { removedPlanIds: _removed, ...rest } = currentMarker;
+      const left = currentMarker.removedPlanIds.filter((id) => id !== input.usePlanId);
+      writePlayerOnePlanMarker({ ...rest, ...(left.length > 0 ? { removedPlanIds: left } : {}) }, d);
+    }
+  }
   const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
   const removedAtStart = new Set(previous?.removedPlanIds ?? []);
   const removedPlanIds = new Set(removedAtStart);
@@ -646,7 +668,11 @@ async function checkOnce(
 
   if (answer.status === "ok") {
     // The operator's own AI for chat keeps new plan accounts out; "Use this plan" names the one it lets in.
-    const ownChat = hasRoutableOwnChatAccount(store, { switchedOffProviders: d.switchedOffProviders(), now: d.now() });
+    const ownChat = hasRoutableOwnChatAccount(store, {
+      switchedOffProviders: d.switchedOffProviders(),
+      getProvider: d.getProvider,
+      now: d.now(),
+    });
     summaries = answer.plans.flatMap((plan) => summaryOf(plan as unknown as Record<string, unknown>));
     const listed = new Set(answer.plans.map((plan) => plan.id));
     for (const plan of answer.plans) {

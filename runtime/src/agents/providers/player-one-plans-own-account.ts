@@ -38,6 +38,33 @@ function sortedUnion(...lists: ReadonlyArray<readonly string[]>): string[] {
   return [...new Set(lists.flat())].toSorted();
 }
 
+function samePlanEvent(a: PlayerOnePlanEvent, b: PlayerOnePlanEvent): boolean {
+  return (
+    a.type === b.type &&
+    a.at === b.at &&
+    a.planIds.length === b.planIds.length &&
+    a.planIds.every((id, index) => id === b.planIds[index])
+  );
+}
+
+/** Drop delivered events from the live pending list without touching newer events queued during the network call. */
+function dropSentEvents(
+  livePending: readonly PlayerOnePlanEvent[],
+  sent: readonly PlayerOnePlanEvent[],
+): PlayerOnePlanEvent[] {
+  const toDrop = [...sent];
+  const remaining: PlayerOnePlanEvent[] = [];
+  for (const event of livePending) {
+    const match = toDrop.findIndex((delivered) => samePlanEvent(event, delivered));
+    if (match >= 0) {
+      toDrop.splice(match, 1);
+      continue;
+    }
+    remaining.push(event);
+  }
+  return remaining;
+}
+
 /**
  * Remove every plan account because `profileId` is the operator's own AI and now routable for chat. Does nothing,
  * cheaply, on an install with no plan account (every self-hosted install), and nothing for an account that is not an
@@ -52,15 +79,23 @@ export async function removePlayerOnePlansForOwnAccount(
   if (heldPlayerOnePlanProfileIds(readStore().profiles).length === 0) {
     return { status: "no-plans" };
   }
-  return await withPlayerOnePlanLock(async () => {
+  // Perform the local removal and marker write inside the shared lane; run network notify outside it so a slow or
+  // hanging platform never blocks operator checks or "Use this plan".
+  const local = await withPlayerOnePlanLock(async () => {
     // Read again inside the lock: a check that ran meanwhile may have changed the plan accounts.
     const store = readStore();
     const heldPlanIds = heldPlayerOnePlanProfileIds(store.profiles).flatMap((id) => playerOnePlanIdOfProfile(id) ?? []);
     if (heldPlanIds.length === 0) {
-      return { status: "no-plans" };
+      return { status: "no-plans" as const };
     }
-    if (!isRoutableOwnChatAccount(store, profileId, { switchedOffProviders: d.switchedOffProviders(), now: d.now() })) {
-      return { status: "not-routable-own-chat-account" };
+    if (
+      !isRoutableOwnChatAccount(store, profileId, {
+        switchedOffProviders: d.switchedOffProviders(),
+        getProvider: d.getProvider,
+        now: d.now(),
+      })
+    ) {
+      return { status: "not-routable-own-chat-account" as const };
     }
     await removePlanAccounts(await d.getVaultService(), heldPlanIds, d);
     const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
@@ -78,14 +113,28 @@ export async function removePlayerOnePlansForOwnAccount(
     const kept = queuePlanEvent(previous?.pendingEvents ?? [], event);
     writePlayerOnePlanMarker({ ...base, pendingEvents: kept }, d);
     d.emitCatalogChanged("player-one-plans.own-account");
-    const left = await sendPendingPlanEvents(d.getSource(), kept, d.notifyTimeoutMs);
-    if (left.length !== kept.length) {
-      const { pendingEvents: _sent, ...rest } = base;
-      writePlayerOnePlanMarker(left.length > 0 ? { ...rest, pendingEvents: left } : rest, d);
-    }
-    log.info(
-      `evt=plan_removed_own_account profile=${profileId} plans=${planIds.length} notified=${left.length === 0} kept=${left.length}`,
-    );
-    return { status: "removed", planIds, notified: left.length === 0 };
+    return { status: "removed" as const, planIds, kept };
   });
+  if (local.status !== "removed") {
+    return local;
+  }
+  const left = await sendPendingPlanEvents(d.getSource(), local.kept, d.notifyTimeoutMs);
+  if (left.length !== local.kept.length) {
+    // Re-read the live marker synchronously so concurrent updates during notify (e.g. removedPlanIds, plans, models)
+    // are preserved while delivered pendingEvents are trimmed.
+    const sent = local.kept.slice(0, local.kept.length - left.length);
+    const latest = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+    if (latest) {
+      const livePending = latest.pendingEvents ?? [];
+      const remaining = dropSentEvents(livePending, sent);
+      if (remaining.length !== livePending.length) {
+        const { pendingEvents: _sent, ...rest } = latest;
+        writePlayerOnePlanMarker(remaining.length > 0 ? { ...rest, pendingEvents: remaining } : rest, d);
+      }
+    }
+  }
+  log.info(
+    `evt=plan_removed_own_account profile=${profileId} plans=${local.planIds.length} notified=${left.length === 0} kept=${left.length}`,
+  );
+  return { status: "removed", planIds: local.planIds, notified: left.length === 0 };
 }

@@ -785,6 +785,9 @@ export const providersHandlers: GatewayRequestHandlers = {
         }
       }
       const discovery = parsed.value.discovery ?? false;
+      // Re-enabling a disabled provider via providers.set can make its accounts the operator's AI for chat again.
+      const reenabledAccounts =
+        existing?.enabled === false && nextEnabled === true ? ownChatAccountsOfProvider(parsed.value.id) : [];
       upsertProvider(
         {
           id: parsed.value.id,
@@ -840,6 +843,9 @@ export const providersHandlers: GatewayRequestHandlers = {
       // own). For a discovery provider the refresh above lands the live list a
       // beat later and emits again, so the new models appear without a reload.
       emitCatalogChanged("providers.set");
+      for (const account of reenabledAccounts) {
+        afterChatUseMayHaveStarted(account);
+      }
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
