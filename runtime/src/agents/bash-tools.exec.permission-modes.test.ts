@@ -18,6 +18,7 @@ import {
   type RuntimeDirSnapshot,
 } from "../../test/helpers/runtime-dir-guard.js";
 import { clearConfigCache } from "../config/config.js";
+import { dropKeptAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 
 // Not about the exec memory guard: commands are admitted as on a host with
 // memory to spare, so a loaded runner cannot refuse them (test/helpers/exec-admission.ts).
@@ -154,6 +155,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   beforeEach(async () => {
     previousHome = process.env.HOME;
     process.env.HOME = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-permission-modes-"));
+    dropKeptAgentProtectedPathPolicy();
     sessionInputMocks.deliver.mockClear();
     obfuscation.detected = false;
     vi.resetModules();
@@ -165,6 +167,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   afterEach(() => {
     vi.resetAllMocks();
     clearConfigCache();
+    dropKeptAgentProtectedPathPolicy();
     process.env.HOME = previousHome;
   });
 
@@ -425,10 +428,6 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   it("satisfies a line that is both a permission-file write and a recursive forced delete after a single confirm", async () => {
     await writeApprovals({ defaults: { mode: "everything" } });
     const home = process.env.HOME ?? "";
-    const agentRecord = path.join(home, ".1p", "agents", "main", "agent.json");
-    await fs.mkdir(path.dirname(agentRecord), { recursive: true });
-    await fs.writeFile(agentRecord, '{"id":"main"}\n', "utf8");
-
     const tool = createExecTool({
       attended: true,
       approvalRunningNoticeMs: 0,
@@ -437,24 +436,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       cwd: home,
     });
 
-    // (b) `rm -rf ~/.1p/agents/main/agent.json` completes after one confirm.
-    const rmAgentCmd = `rm -rf ${agentRecord}`;
-    const firstRm = await tool.execute("call-pm-rm-1", { command: rmAgentCmd, workdir: home });
-    expect(firstRm.details.status).toBe("confirm-required");
-    expect(firstRm.details).toMatchObject({ class: "recursive-force-delete" });
-    const issuedRm = (firstRm.details as { status: "confirm-required"; confirm?: { token?: string } }).confirm?.token;
-    expect(typeof issuedRm).toBe("string");
-
-    const secondRm = await tool.execute("call-pm-rm-2", {
-      command: rmAgentCmd,
-      workdir: home,
-      confirm: issuedRm,
-      reason: "test single confirm for rm -rf on agent record",
-    });
-    expect(secondRm.details.status).toBe("completed");
-    await expect(fs.access(agentRecord)).rejects.toThrow();
-
-    // (a) `rm -rf ~/workspace/build && echo '{}' > ~/.1p/1p.json` also completes after one confirm.
+    // (a) `rm -rf ~/workspace/build && echo '{"after":true}' > ~/.1p/1p.json` completes after one confirm.
     const buildDir = path.join(home, "workspace", "build");
     await fs.mkdir(buildDir, { recursive: true });
     await fs.writeFile(path.join(buildDir, "out.txt"), "artifact\n", "utf8");
@@ -479,9 +461,61 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     await expect(fs.access(buildDir)).rejects.toThrow();
     expect(await fs.readFile(targetConfig, "utf8")).toContain('"after":true');
 
-    // Hard stops (`rm -rf` on 1p.json) still refuse immediately.
-    const hardStopRm = await run(`rm -rf ${targetConfig}`);
-    expect(hardStopRm.status).toBe("refused");
+    // Compound recursive delete + direct rm of agent.json also completes after one confirm.
+    const cacheDir = path.join(home, "workspace", "cache");
+    await fs.mkdir(cacheDir, { recursive: true });
+    const agentRecord = path.join(home, ".1p", "agents", "main", "agent.json");
+    await fs.mkdir(path.dirname(agentRecord), { recursive: true });
+    await fs.writeFile(agentRecord, '{"id":"main"}\n', "utf8");
+
+    const rmAgentCompoundCmd = `rm -rf ${cacheDir} && rm ${agentRecord}`;
+    const firstRmAgent = await tool.execute("call-pm-rm-1", { command: rmAgentCompoundCmd, workdir: home });
+    expect(firstRmAgent.details.status).toBe("confirm-required");
+    expect(firstRmAgent.details).toMatchObject({ class: "recursive-force-delete" });
+    const issuedRmAgent = (firstRmAgent.details as { status: "confirm-required"; confirm?: { token?: string } }).confirm
+      ?.token;
+    expect(typeof issuedRmAgent).toBe("string");
+
+    const secondRmAgent = await tool.execute("call-pm-rm-2", {
+      command: rmAgentCompoundCmd,
+      workdir: home,
+      confirm: issuedRmAgent,
+      reason: "test single confirm for compound rm -rf and rm agent record",
+    });
+    expect(secondRmAgent.details.status).toBe("completed");
+    await expect(fs.access(cacheDir)).rejects.toThrow();
+    await expect(fs.access(agentRecord)).rejects.toThrow();
+
+    // Hard stops (`rm -rf` directly on protected paths like 1p.json or agent.json) still refuse immediately.
+    await fs.writeFile(agentRecord, '{"id":"main"}\n', "utf8");
+    expect((await run(`rm -rf ${targetConfig}`)).status).toBe("refused");
+    expect((await run(`rm -rf ${agentRecord}`)).status).toBe("refused");
+  });
+
+  it("does not crash exec on jq bracket syntax in a config read under Conservative or Most things", async () => {
+    const home = process.env.HOME ?? "";
+    const configPath = path.join(home, ".1p", "1p.json");
+    await fs.mkdir(path.dirname(configPath), { recursive: true });
+    await fs.writeFile(configPath, '{"agents":{"defaults":{},"list":[]}}\n', "utf8");
+
+    const command = `echo '--- man dockerd: reload list'; (man -P cat dockerd 2>/dev/null || zcat /usr/share/man/man8/dockerd.8.gz 2>/dev/null) | col -b 2>/dev/null | grep -n -i -A22 'reload behavior\\|can be reloaded\\|can be reconfigured' | cut -c1-200 | head -45; echo '--- man present?'; ls -la /usr/share/man/man8/dockerd* 2>&1 | head -3; echo '--- mai sandbox extraHosts in config (key only)'; jq -c '{defaults: (.agents.defaults.sandbox.docker.extraHosts // null), agents: [(.agents.list // [])[]? | select(.sandbox.docker.extraHosts != null) | .id]}' ${home}/.1p/1p.json 2>&1 | head -3`;
+
+    for (const mode of ["conservative", "most-things"]) {
+      await writeApprovals({ defaults: { mode } });
+      const tool = createExecTool({
+        attended: true,
+        approvalRunningNoticeMs: 0,
+        sessionKey: "agent:main:main",
+        cwd: home,
+      });
+      try {
+        const result = await tool.execute(`call-pm-jq-${mode}`, { command, workdir: home });
+        expect(["completed", "approval-pending"]).toContain(result.details.status);
+      } catch (error) {
+        expect(error, `${mode}: must not throw SyntaxError`).not.toBeInstanceOf(SyntaxError);
+        expect((error as Error).name, mode).toBe("PlatformRefusalError");
+      }
+    }
   });
 
   // mai, 2026-09-28 (0.3.268 candidate): `cd dir && python3 - <<'EOF' ... EOF`
