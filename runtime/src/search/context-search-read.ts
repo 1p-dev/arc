@@ -23,6 +23,7 @@
  * paths are relative to (v0.3.282 shakedown).
  */
 
+import fs from "node:fs/promises";
 import path from "node:path";
 import { isAgentWriteOnlyWorkspaceFile } from "../canon/agent-write-only-workspace-files.js";
 import { formatMemorySpaceRef, parseMemorySpaceRef } from "../canon/memory-space-ref.js";
@@ -33,9 +34,9 @@ import {
   dropKeptAgentProtectedPathPolicy,
   keptAgentProtectedPathPolicy,
 } from "../infra/agent-protected-path.js";
-import { readFileWithinRoot, SafeOpenError } from "../infra/fs-safe.js";
-import { isNotFoundPathError } from "../infra/path-guards.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
+import { readOpenedAsync } from "../knowledge/memory-space-bounded-read.js";
+import { withSafeExistingFileAsync } from "../knowledge/memory-space-safe-read.js";
 import { providerFor } from "../memory-providers/registry.js";
 import { hasControlOrInvisibleCharacter, quoteWithoutControlCharacters } from "../shared/text/control-characters.js";
 import {
@@ -189,61 +190,92 @@ type LocalReadOutcome =
   | { kind: "too-large"; message: string }
   | { kind: "refused" };
 
+const LOCAL_READ_UNSAFE_CODE = "CONTEXT_SEARCH_LOCAL_READ_UNSAFE";
+const LOCAL_READ_UNREADABLE_CODE = "CONTEXT_SEARCH_LOCAL_READ_UNREADABLE";
+
+function errorCauseCode(error: unknown): string | undefined {
+  const cause = (error as { cause?: NodeJS.ErrnoException } | undefined)?.cause;
+  return cause?.code;
+}
+
 /**
- * Read one relative path under a local root on this host, enforcing the same
- * confinement and protected-path rules as `memory_systems.read_file` and span
- * hydration: regular file only, realpath containment, no symlinks or hardlinks,
- * size ceiling, write-only workspace file refusal, and the gateway protected
- * path policy. Returns `missing` only when the root or file is absent on disk;
- * any refusal fails closed and never falls back to Fold.
+ * Read one relative path under a local root on this host through the
+ * descriptor-walk opener (`withSafeExistingFileAsync`, which closes
+ * directory-swap races on Linux) and bounded reader (`readOpenedAsync`, which
+ * bounds bytes during reading as well as on `fstat`). Enforces `nlink === 1`
+ * on the opened descriptor, write-only workspace file refusal, the gateway
+ * protected path policy, and NUL-byte (binary) refusal. Returns `missing` only
+ * when the root or file is absent on disk; any refusal fails closed and never
+ * falls back to Fold.
  */
 async function readLocalFileUnderRoot(rootDir: string, relativePath: string): Promise<LocalReadOutcome> {
   if (relativePath === "~" || relativePath.startsWith("~/")) {
     return { kind: "refused" };
   }
-  let read;
+  const candidatePath = path.resolve(rootDir, relativePath);
   try {
-    read = await readFileWithinRoot({
+    const result = await withSafeExistingFileAsync<LocalReadOutcome>(
       rootDir,
-      relativePath,
-      maxBytes: LOCAL_READ_MAX_BYTES,
-    });
+      candidatePath,
+      LOCAL_READ_UNSAFE_CODE,
+      LOCAL_READ_UNREADABLE_CODE,
+      async (opened) => {
+        if (opened.stats.nlink > 1) {
+          return { kind: "refused" };
+        }
+        let canonicalPath: string;
+        try {
+          canonicalPath = path.join(await fs.realpath(rootDir), relativePath);
+        } catch {
+          return { kind: "refused" };
+        }
+        if (isAgentWriteOnlyWorkspaceFile(canonicalPath)) {
+          return { kind: "refused" };
+        }
+        try {
+          await keptAgentProtectedPathPolicy().assertPath({ path: canonicalPath, operation: "read" });
+        } catch (error) {
+          if (!(error instanceof AgentProtectedPathError)) {
+            dropKeptAgentProtectedPathPolicy();
+          }
+          return { kind: "refused" };
+        }
+        const bytes = await readOpenedAsync(opened, LOCAL_READ_UNREADABLE_CODE, LOCAL_READ_MAX_BYTES);
+        if (bytes.includes(0)) {
+          return { kind: "refused" };
+        }
+        return { kind: "ok", text: bytes.toString("utf8") };
+      },
+    );
+    return result ?? { kind: "missing" };
   } catch (error) {
-    if (error instanceof SafeOpenError) {
-      if (error.code === "not-found") {
-        return { kind: "missing" };
-      }
-      if (error.code === "too-large") {
-        return { kind: "too-large", message: error.message };
-      }
-      return { kind: "refused" };
+    if (error instanceof Error && error.message === LOCAL_READ_UNREADABLE_CODE && errorCauseCode(error) === "EFBIG") {
+      return {
+        kind: "too-large",
+        message: `file exceeds limit of ${LOCAL_READ_MAX_BYTES} bytes`,
+      };
     }
-    return isNotFoundPathError(error) ? { kind: "missing" } : { kind: "refused" };
-  }
-  if (isAgentWriteOnlyWorkspaceFile(read.realPath)) {
     return { kind: "refused" };
   }
-  try {
-    await keptAgentProtectedPathPolicy().assertPath({ path: read.realPath, operation: "read" });
-  } catch (error) {
-    if (!(error instanceof AgentProtectedPathError)) {
-      dropKeptAgentProtectedPathPolicy();
-    }
-    return { kind: "refused" };
-  }
-  return { kind: "ok", text: read.buffer.toString("utf8") };
 }
 
+type ReachableCopyOutcome =
+  | { kind: "ok"; sourceId: string; path: string; text: string }
+  | { kind: "too-large"; sourceId: string; path: string; message: string }
+  | { kind: "refused"; sourceId: string; path: string }
+  | null;
+
 /**
- * The first of `relativePaths` that names a readable file under one of this
- * chat's own local roots, and its text, or null. Only sources a search from
- * this chat reaches, only local roots (the host's own paths, never Fold's),
- * through `readLocalFileUnderRoot`. Access is never wider than the search's.
+ * The first of `relativePaths` that names a file under one of this chat's own
+ * local roots, through `readLocalFileUnderRoot`. Only sources a search from
+ * this chat reaches, only local roots (the host's own paths, never Fold's).
+ * Access is never wider than the search's.
  */
 async function findReachableCopy(
   roots: ReadonlyMap<string, FoldRootLocation>,
   relativePaths: (root: string) => readonly string[],
-): Promise<{ sourceId: string; path: string; text: string } | null> {
+): Promise<ReachableCopyOutcome> {
+  let refused: { sourceId: string; path: string } | null = null;
   for (const [sourceId, location] of roots) {
     if (location.kind !== "local") {
       continue;
@@ -251,11 +283,17 @@ async function findReachableCopy(
     for (const relativePath of relativePaths(location.path)) {
       const local = await readLocalFileUnderRoot(location.path, relativePath);
       if (local.kind === "ok") {
-        return { sourceId, path: relativePath, text: local.text };
+        return { kind: "ok", sourceId, path: relativePath, text: local.text };
+      }
+      if (local.kind === "too-large") {
+        return { kind: "too-large", sourceId, path: relativePath, message: local.message };
+      }
+      if (local.kind === "refused" && !refused) {
+        refused = { sourceId, path: relativePath };
       }
     }
   }
-  return null;
+  return refused ? { kind: "refused", ...refused } : null;
 }
 
 /**
@@ -319,8 +357,14 @@ async function readWithoutSource(
       const relative = relativeToRoot(root, absolutePath);
       return relative ? [relative] : [];
     });
-    if (local) {
+    if (local?.kind === "ok") {
       return renderFoldRead({ source: local.sourceId, path: local.path, text: local.text, range });
+    }
+    if (local?.kind === "too-large") {
+      return formatError(`${local.sourceId} ${local.path} could not be read: ${local.message}`);
+    }
+    if (local?.kind === "refused") {
+      return formatError(`${absolutePath} can't be opened from this chat.`);
     }
     // Under one of those roots with nothing readable on this host (gone since
     // the search, or a link out): Fold may still hold it, under that source.
@@ -401,7 +445,7 @@ export async function handleFoldRead(
       }
       return underSlug ? [filePath!, underSlug] : [filePath!];
     });
-    if (local) {
+    if (local?.kind === "ok") {
       return [
         `${ref} isn't searchable from this chat; ${local.path} is read from ${local.sourceId}, which holds it. A row with a local path opens with the read tool.`,
         renderFoldRead({ source: local.sourceId, path: local.path, text: local.text, range }),
@@ -459,7 +503,7 @@ async function readFromSource(
         return formatError(`${ref} ${candidate} could not be read: ${local.message}`);
       }
       if (local.kind === "refused") {
-        return formatError(`${ref} has no file ${candidates[0]}. ${pathBase(ref, root)}`);
+        return formatError(`${ref} ${candidates[0]} can't be opened from this chat.`);
       }
     }
   }

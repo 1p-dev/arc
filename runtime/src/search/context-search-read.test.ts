@@ -315,20 +315,22 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     expect(stubs.reads).toEqual([]);
   });
 
-  it("names the source that holds a path it cannot read on this host, and never follows a link out", async () => {
+  it("names the source for a missing local path, and refuses a link out without suggesting a source read", async () => {
     const fs = await import("node:fs");
     const os = await import("node:os");
     const nodePath = await import("node:path");
     const outside = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-outside-"));
     fs.writeFileSync(nodePath.join(outside, "secret.md"), "secret\n");
     fs.symlinkSync(nodePath.join(outside, "secret.md"), nodePath.join(root, "linked.md"));
-    for (const path of [`${root}/linked.md`, `${root}/concepts/people/gone.md`]) {
-      const out = await read({ path });
-      expect(out).toBe(
-        `context_search: error | ${path} is in fold:mai, and no readable file is there on this host. To read Fold's copy, call again with source: "fold:mai".`,
-      );
-      expect(out).not.toContain("secret\n");
-    }
+    const linked = await read({ path: `${root}/linked.md` });
+    expect(linked).toBe(`context_search: error | ${root}/linked.md can't be opened from this chat.`);
+    expect(linked).not.toContain("secret\n");
+    expect(linked).not.toContain("call again with source");
+
+    const gone = await read({ path: `${root}/concepts/people/gone.md` });
+    expect(gone).toBe(
+      `context_search: error | ${root}/concepts/people/gone.md is in fold:mai, and no readable file is there on this host. To read Fold's copy, call again with source: "fold:mai".`,
+    );
     expect(stubs.reads).toEqual([]);
   });
 
@@ -671,11 +673,73 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
 
     for (const escape of ["escape-file.md", "escape-dir/secret.md", "hardlink.md"]) {
       const out = await read({ source: "fold:zz-mem", path: escape });
-      expect(out, escape).toMatch(/^context_search: error \| fold:zz-mem has no file /);
+      expect(out, escape).toBe(`context_search: error | fold:zz-mem ${escape} can't be opened from this chat.`);
       expect(out).not.toContain("outside-secret-payload");
       expect(out).not.toContain("should-not-read");
     }
     expect(stubs.reads).toEqual([]);
+  });
+
+  it("refuses binary files containing a NUL byte without falling back to Fold", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    fs.writeFileSync(nodePath.join(root, "gateway", "binary.bin"), Buffer.from("A\0\x1b[2JB"));
+    stubs.files.set("project-zz-mem/gateway/binary.bin", "should-not-read-from-fold\n");
+    const out = await read({ source: "fold:zz-mem", path: "gateway/binary.bin" });
+    expect(out).toBe("context_search: error | fold:zz-mem gateway/binary.bin can't be opened from this chat.");
+    expect(out).not.toContain("should-not-read-from-fold");
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("leaks zero outside bytes under a concurrent directory-swap rename race", async () => {
+    if (process.platform !== "linux") {
+      return;
+    }
+    const { spawn } = await import("node:child_process");
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+
+    const realSub = nodePath.join(root, "real-sub");
+    const linkSub = nodePath.join(root, "link-sub");
+    const swap = nodePath.join(root, "swap");
+    const tmpSlot = nodePath.join(root, "tmp-slot");
+    fs.mkdirSync(realSub, { recursive: true });
+    fs.writeFileSync(nodePath.join(realSub, "a.md"), "inside-ok\n");
+    fs.writeFileSync(nodePath.join(outsideDir, "a.md"), "OUTSIDE-RACE-LEAK\n");
+    fs.symlinkSync(outsideDir, linkSub);
+    fs.renameSync(realSub, swap);
+
+    // Tight OS-level rename loop swapping `swap` between a real folder and a symlink out.
+    const script = [
+      'const fs = require("node:fs");',
+      "const [swap, alt, tmp] = process.argv.slice(1);",
+      "const end = Date.now() + 2000;",
+      "while (Date.now() < end) {",
+      "  try { fs.renameSync(swap, tmp); fs.renameSync(alt, swap); fs.renameSync(tmp, alt); } catch {}",
+      "}",
+    ].join(" ");
+    const racer = spawn(process.execPath, ["-e", script, swap, linkSub, tmpSlot], { stdio: "ignore" });
+    let leaks = 0;
+    let attempts = 0;
+    try {
+      const deadline = Date.now() + 1500;
+      while (Date.now() < deadline) {
+        attempts += 1;
+        const out = await read({ source: "fold:zz-mem", path: "swap/a.md" });
+        if (out.includes("OUTSIDE-RACE-LEAK")) {
+          leaks += 1;
+        }
+      }
+    } finally {
+      if (racer.exitCode === null && racer.signalCode === null) {
+        racer.kill("SIGKILL");
+        await new Promise<void>((resolveExit) => {
+          racer.once("exit", () => resolveExit());
+        });
+      }
+    }
+    expect(attempts).toBeGreaterThan(50);
+    expect(leaks).toBe(0);
   });
 
   it("refuses protected gateway config, approvals, and write-only workspace files without falling back to Fold", async () => {
@@ -708,7 +772,9 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
 
     for (const protectedFile of ["1p.json", "exec-approvals.json", "SUGGESTIONS.md"]) {
       const out = await read({ source: "fold:zz-mem", path: protectedFile });
-      expect(out, protectedFile).toMatch(/^context_search: error \| fold:zz-mem has no file /);
+      expect(out, protectedFile).toBe(
+        `context_search: error | fold:zz-mem ${protectedFile} can't be opened from this chat.`,
+      );
       expect(out).not.toContain("top-secret-config");
       expect(out).not.toContain("top-secret-approvals");
       expect(out).not.toContain("visitor-private-suggestion");
