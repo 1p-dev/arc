@@ -1229,6 +1229,9 @@ export function createProvidersTool(ctx?: {
                 ),
             );
           case "use_plan":
+            if (ctx?.sandboxed === true) {
+              return err("sandboxed", "providers action=use_plan is not available to a sandboxed session.");
+            }
             return await withLoopbackGateway(
               async (client) =>
                 await executeUsePlan(
@@ -1236,6 +1239,7 @@ export function createProvidersTool(ctx?: {
                   {
                     sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
                     runId: (typeof ctx?.runId === "string" && ctx.runId) || ctx?.operatorDeviceTurn?.runId || "",
+                    sandboxed: ctx?.sandboxed === true,
                   },
                   client,
                 ),

@@ -78,8 +78,13 @@ const managementContext: VaultAuthorizationContext = {
 export type PlayerOnePlanOutcome = "ok" | "none" | "unreachable";
 export type PlayerOnePlanTrigger = "nudge" | "claim" | "request" | "provider-refusal";
 
-/** What a check was asked with: why, and for a platform nudge its id and revision. */
-export type PlayerOnePlanCheckInput = { trigger: PlayerOnePlanTrigger; revision?: number; nudgeId?: string };
+/** What a check was asked with: why, for a platform nudge its id and revision, and for "Use this plan" its plan id. */
+export type PlayerOnePlanCheckInput = {
+  trigger: PlayerOnePlanTrigger;
+  revision?: number;
+  nudgeId?: string;
+  usePlanId?: string;
+};
 
 /** The marker on the `player-one-provider` row: present means a start never checks again. */
 export type PlayerOnePlanCheckMarker = {
@@ -500,6 +505,7 @@ type Queued = {
 };
 let current: Run | undefined;
 let queued: Queued | undefined;
+const queuedUses: Queued[] = [];
 
 function startRun(input: PlayerOnePlanCheckInput, overrides?: Partial<PlayerOnePlanDeps>): Run {
   const run: Run = { input, promise: Promise.resolve() as unknown as Promise<PlayerOnePlanCheckResult> };
@@ -508,10 +514,14 @@ function startRun(input: PlayerOnePlanCheckInput, overrides?: Partial<PlayerOneP
     if (current !== run) {
       return;
     }
-    // Hand over to the waiting nudge here, in the same step as the run ends: `current` is never empty while one
-    // waits, so a caller arriving now joins it rather than starting a check of its own beside it.
-    const next = queued;
-    queued = undefined;
+    // Hand over to the waiting caller here, in the same step as the run ends: `current` is never empty while one
+    // waits, so a caller arriving now joins it rather than starting a check of its own beside it. Queued "Use this
+    // plan" runs go ahead of folded nudges so they never starve under repeated nudges.
+    const nextUse = queuedUses.shift();
+    const next = nextUse ?? queued;
+    if (!nextUse) {
+      queued = undefined;
+    }
     current = undefined;
     if (next) {
       next.begin(startRun(next.input, next.overrides).promise);
@@ -525,8 +535,9 @@ function startRun(input: PlayerOnePlanCheckInput, overrides?: Partial<PlayerOneP
  * throws for the source's sake: a source that fails or times out is `unreachable`. With no source, does nothing.
  *
  * One check at a time. A caller that arrives while one runs shares its answer, rather than writing the same accounts
- * twice; a platform nudge with a newer revision than the running check's waits for it and then runs once more, and
- * every newer nudge that arrives meanwhile folds into that one rerun, at the highest revision.
+ * twice; a "Use this plan" request queues on the same lane ahead of nudges so it runs cleanly after the current check
+ * without starving; a platform nudge with a newer revision than the running check's waits for it and then runs once
+ * more, and every newer nudge that arrives meanwhile folds into that one rerun, at the highest revision.
  */
 export async function runPlayerOnePlanCheck(
   input: PlayerOnePlanCheckInput,
@@ -535,6 +546,18 @@ export async function runPlayerOnePlanCheck(
   const running = current;
   if (!running) {
     return await startRun(input, overrides).promise;
+  }
+  if (input.usePlanId !== undefined) {
+    const existing = queuedUses.find((slot) => slot.input.usePlanId === input.usePlanId);
+    if (existing) {
+      return await existing.promise;
+    }
+    let begin: (run: Promise<PlayerOnePlanCheckResult>) => void = () => {};
+    const promise = new Promise<PlayerOnePlanCheckResult>((resolve) => {
+      begin = resolve;
+    });
+    queuedUses.push({ input, overrides, promise, begin });
+    return await promise;
   }
   const revision = input.revision;
   if (revision === undefined || revision <= (running.input.revision ?? -1)) {
@@ -572,6 +595,9 @@ async function checkOnce(
     return { status: "no-source" };
   }
   const answer = await askSource(source, d.timeoutMs);
+  if (answer.status === "ok" && input.usePlanId) {
+    clearRemovedPlayerOnePlan(input.usePlanId, overrides);
+  }
   const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
   const removedAtStart = new Set(previous?.removedPlanIds ?? []);
   const removedPlanIds = new Set(removedAtStart);
@@ -828,28 +854,15 @@ export function clearRemovedPlayerOnePlan(planId: string, overrides?: Partial<Pl
 }
 
 /**
- * The card's "Use this plan" (`providers.plans.use`): bring back a plan the operator removed and run one check, which
- * writes its account again while the platform still lists it. A check already running read the removal before it was
- * cleared and would write it back, so this waits for it (and any rerun waiting behind it) before clearing.
+ * The card's "Use this plan" (`providers.plans.use`): bring back a plan the operator removed (or one waiting while an
+ * own AI is in use) and run one check on the shared lane, clearing the removal inside that check once the platform
+ * answers `ok` so no running check can write the removal back.
  */
 export async function usePlayerOnePlan(
   planId: string,
   overrides?: Partial<PlayerOnePlanDeps>,
 ): Promise<PlayerOnePlanCheckResult> {
-  for (;;) {
-    const running = current?.promise ?? queued?.promise;
-    if (running) {
-      await running.catch(() => undefined);
-      continue;
-    }
-    const pendingLane = lane;
-    await pendingLane.catch(() => undefined);
-    if (!current && !queued && lane === pendingLane) {
-      break;
-    }
-  }
-  clearRemovedPlayerOnePlan(planId, overrides);
-  return await runPlayerOnePlanCheck({ trigger: "request" }, overrides);
+  return await runPlayerOnePlanCheck({ trigger: "request", usePlanId: planId }, overrides);
 }
 
 /** The plan accounts in the store, for the removal confirm. */

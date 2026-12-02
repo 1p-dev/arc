@@ -26,11 +26,13 @@ export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; o
   const gw = useGateway();
   const gwRef = useRef(gw);
   gwRef.current = gw;
+  const requestSeqRef = useRef(0);
   const [state, setState] = useState<PlansState>({ kind: "checking" });
   const [using, setUsing] = useState<string | null>(null);
   const { data: usage } = useProviderUsage();
 
-  const ask = useCallback(async (method: string, params: Record<string, unknown>): Promise<void> => {
+  const ask = useCallback(async (method: string, params: Record<string, unknown>): Promise<boolean> => {
+    const seq = ++requestSeqRef.current;
     let next: PlansState;
     try {
       const res = await gwRef.current.request(method, params);
@@ -38,10 +40,15 @@ export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; o
     } catch {
       next = { kind: "unreachable" };
     }
+    if (requestSeqRef.current !== seq) {
+      return false;
+    }
     setState(next);
+    return true;
   }, []);
 
   const check = useCallback(() => {
+    setUsing(null);
     setState({ kind: "checking" });
     void ask("providers.plans.check", {});
   }, [ask]);
@@ -49,13 +56,20 @@ export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; o
   const usePlan = useCallback(
     async (planId: string) => {
       setUsing(planId);
-      await ask("providers.plans.use", { planId });
-      setUsing(null);
+      const applied = await ask("providers.plans.use", { planId });
+      if (applied) {
+        setUsing(null);
+      }
     },
     [ask],
   );
 
-  useEffect(() => check(), [check]);
+  useEffect(() => {
+    check();
+    return () => {
+      requestSeqRef.current += 1;
+    };
+  }, [check]);
 
   const snapshotOf = (profileId: string): ProviderUsageSnapshot | undefined =>
     usage?.providers.find((snapshot) => snapshot.profileId === profileId);
@@ -91,7 +105,7 @@ export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; o
               <div className="flex gap-2">
                 {state.plansUrl ? (
                   <Button type="button" variant="outline" size="sm" asChild>
-                    <a href={state.plansUrl} target="_blank" rel="noreferrer">
+                    <a href={state.plansUrl} target="_blank" rel="noopener noreferrer">
                       See plans
                     </a>
                   </Button>
@@ -169,7 +183,7 @@ function PlanItem({
         <Button type="button" variant="outline" size="sm" disabled>
           In use <Check aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
         </Button>
-      ) : plan.account === "removed" ? (
+      ) : (plan.account === "removed" || plan.account === "available") && plan.pill !== "used-up" ? (
         <Button type="button" variant="outline" size="sm" disabled={using !== null} onClick={() => onUse(plan.id)}>
           {using === plan.id ? <Loader2 aria-hidden="true" className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
           Use this plan

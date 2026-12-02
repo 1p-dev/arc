@@ -306,6 +306,45 @@ describe("Player One AI plan check", () => {
     expect(deps.upsertProvider).not.toHaveBeenCalled();
   });
 
+  it("Use this plan runs ahead of queued nudges on the single lane and keeps removedPlanIds if unreachable", async () => {
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    delete authStore.profiles["player-one-provider:plan-trial"];
+    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+
+    const calls: string[] = [];
+    let releaseFirst: () => void = () => {};
+    answer = () =>
+      new Promise<PlayerOnePlanCheck>((resolve) => {
+        calls.push("first");
+        releaseFirst = () => resolve({ status: "ok", plans: [trial()] });
+      });
+    const first = runPlayerOnePlanCheck({ trigger: "nudge", revision: 1, nudgeId: "n1" }, deps);
+    await vi.waitFor(() => expect(calls).toEqual(["first"]));
+
+    // Queue a newer nudge AND Use this plan while the first check runs: Use this plan must not starve behind the nudge.
+    const nudge2 = runPlayerOnePlanCheck({ trigger: "nudge", revision: 2, nudgeId: "n2" }, deps);
+    const used = usePlayerOnePlan("trial", deps);
+
+    let seq = 0;
+    answer = async () => {
+      seq += 1;
+      calls.push(`next-${seq}`);
+      if (seq === 1) {
+        return { status: "unreachable" };
+      }
+      return { status: "ok", plans: [trial()] };
+    };
+    releaseFirst();
+
+    expect(await first).toMatchObject({ status: "ok", plans: [{ id: "trial", account: "removed" }] });
+    // First rerun after `first` is `usePlayerOnePlan("trial")`, which sees unreachable -> keeps "trial" removed.
+    expect(await used).toMatchObject({ status: "unreachable", plans: [{ id: "trial", account: "removed" }] });
+    // Nudge 2 runs after it and still respects that "trial" stayed removed!
+    expect(await nudge2).toMatchObject({ status: "ok", plans: [{ id: "trial", account: "removed" }] });
+    expect(marker()?.removedPlanIds).toEqual(["trial"]);
+    expect(calls).toEqual(["first", "next-1", "next-2"]);
+  });
+
   it("drops plans with an id it cannot use, and plans without a key get no account", async () => {
     answer = async () => ({
       status: "ok",

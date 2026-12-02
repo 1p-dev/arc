@@ -9,6 +9,7 @@ const record = vi.hoisted(() => ({ recordConfirmedCall: vi.fn(async () => {}) })
 vi.mock("../confirm/record.js", () => record);
 
 const { executeUsePlan } = await import("./providers-use-plan.js");
+const { createProvidersTool } = await import("./providers.js");
 
 const CTX = { sessionKey: "agent:main:main", runId: "run-1" };
 
@@ -90,5 +91,34 @@ describe("providers action=use_plan", () => {
       expect(answer.error).toBe("invalid_params");
     }
     expect(gw.uses()).toHaveLength(0);
+  });
+
+  it("refuses a sandboxed session without issuing a confirm token or calling the gateway", async () => {
+    const gw = gateway();
+    const answer = (await executeUsePlan(
+      { action: "use_plan", planId: "trial" },
+      { ...CTX, sandboxed: true } as Parameters<typeof executeUsePlan>[1],
+      gw.client,
+    )) as Answer;
+    expect(answer).toEqual({
+      status: "error",
+      error: "sandboxed",
+      message: "providers action=use_plan is not available to a sandboxed session.",
+    });
+    expect(tokenOf(answer)).toBeUndefined();
+    expect(gw.uses()).toHaveLength(0);
+  });
+
+  it("the providers tool passes a sandboxed session through, so use_plan is refused there too", async () => {
+    const answer = (await createProvidersTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      sandboxed: true,
+    }).execute("call", { action: "use_plan", planId: "trial" })) as Answer;
+    expect(answer).toEqual({
+      status: "error",
+      error: "sandboxed",
+      message: "providers action=use_plan is not available to a sandboxed session.",
+    });
   });
 });

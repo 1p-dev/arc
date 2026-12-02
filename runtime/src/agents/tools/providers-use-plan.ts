@@ -12,7 +12,9 @@ import { factsConfirm } from "../confirm/facts-confirm.js";
 
 export const PROVIDERS_USE_PLAN_CONFIRM_KIND = "providers:use-plan";
 
-export type UsePlanToolContext = { sessionKey: string; runId: string };
+const SANDBOXED = "providers action=use_plan is not available to a sandboxed session.";
+
+export type UsePlanToolContext = { sessionKey: string; runId: string; sandboxed?: boolean };
 
 type Client = Pick<LoopbackGatewayClient, "request">;
 
@@ -22,6 +24,9 @@ export async function executeUsePlan(
   client: Client,
   now: () => number = Date.now,
 ) {
+  if (ctx.sandboxed) {
+    return { status: "error", error: "sandboxed", message: SANDBOXED };
+  }
   const planId = typeof params.planId === "string" ? params.planId.trim() : "";
   if (!isValidPlayerOnePlanId(planId)) {
     return {

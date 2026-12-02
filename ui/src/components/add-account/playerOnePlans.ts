@@ -18,8 +18,8 @@ export interface PlanRow {
   displayName: string;
   profileId: string;
   pill: PlanPill;
-  /** `connected`: its account is in use. `removed`: the operator removed it ("Use this plan"). `no-key`: neither. */
-  account: "connected" | "removed" | "no-key";
+  /** `connected`: its account is in use. `removed` / `available`: can be enabled with "Use this plan". `no-key`: neither. */
+  account: "connected" | "removed" | "available" | "no-key";
 }
 
 export type PlansState =
@@ -39,7 +39,10 @@ function planRow(raw: unknown): PlanRow[] {
   const id = text(plan.id);
   const profileId = text(plan.profileId);
   if (!id || !profileId) return [];
-  const account = plan.account === "connected" || plan.account === "removed" ? plan.account : "no-key";
+  const account: PlanRow["account"] =
+    plan.account === "connected" || plan.account === "removed" || plan.account === "available"
+      ? plan.account
+      : "no-key";
   // A plan that cannot serve (used up, or suspended by the platform) reads Used up; otherwise its account says.
   const pill: PlanPill =
     plan.status === "exhausted" || plan.status === "suspended"
@@ -89,9 +92,17 @@ function windowWords(label: string): string {
  * The plan account's usage line from its usage snapshot, its tightest account-wide window: "37% of this week used ·
  * resets Mon 09:00". Undefined when the snapshot has no window to read.
  */
-export function planUsageLine(snapshot: ProviderUsageSnapshot | undefined, locale?: string): string | undefined {
+export function planUsageLine(
+  snapshot: ProviderUsageSnapshot | undefined,
+  locale?: string,
+  now: number = Date.now(),
+): string | undefined {
   const windows = (snapshot?.windows ?? []).filter(
-    (window) => window.accountWide !== false && Number.isFinite(window.usedPercent) && text(window.label),
+    (window) =>
+      window.accountWide !== false &&
+      Number.isFinite(window.usedPercent) &&
+      text(window.label) &&
+      !(typeof window.resetAt === "number" && Number.isFinite(window.resetAt) && window.resetAt <= now),
   );
   if (windows.length === 0) return undefined;
   const tightest = windows.reduce((a, b) => (b.usedPercent > a.usedPercent ? b : a));

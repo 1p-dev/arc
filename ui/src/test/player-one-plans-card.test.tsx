@@ -1,8 +1,10 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardOf, hasCard, renderAddAccount } from "@/test/helpers/add-account";
+import { PlayerOnePlansCard } from "@/components/add-account/PlayerOnePlansCard";
 import { planUsageLine, plansStateOf } from "@/components/add-account/playerOnePlans";
 
 /**
@@ -209,6 +211,7 @@ describe("the Player One Provider card", () => {
     const seePlans = screen.getByRole("link", { name: "See plans" });
     expect(seePlans).toHaveAttribute("href", "https://1p.dev/plans");
     expect(seePlans).toHaveAttribute("target", "_blank");
+    expect(seePlans).toHaveAttribute("rel", "noopener noreferrer");
     expect(within(footer()).queryByRole("button", { name: "Check again" })).toBeNull();
     expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
 
@@ -300,6 +303,75 @@ describe("the Player One Provider card", () => {
     expect(cardState()).toBeUndefined();
     expect(checks()).toBe(0);
   });
+
+  it("offers Use this plan for an available plan, and hides it for exhausted or suspended plans", async () => {
+    checkAnswers = [
+      () => ({
+        ok: true,
+        payload: {
+          status: "ok",
+          plans: [
+            plan("avail", "Starter", "available", "active"),
+            plan("gone", "Trial", "removed", "exhausted"),
+            plan("held", "Pro", "available", "suspended"),
+          ],
+          added: [],
+          removed: [],
+          rotated: [],
+        },
+      }),
+    ];
+    useAnswer = () => ({
+      ok: true,
+      payload: {
+        status: "ok",
+        plans: [
+          plan("avail", "Starter", "connected", "active"),
+          plan("gone", "Trial", "removed", "exhausted"),
+          plan("held", "Pro", "available", "suspended"),
+        ],
+        added: ["avail"],
+        removed: [],
+        rotated: [],
+      },
+    });
+    await openCard();
+    await waitFor(() => expect(cardState()).toBe("found"));
+    const row = (id: string) => document.querySelector(`[data-plan-row="${id}"]`) as HTMLElement;
+
+    expect(row("avail").querySelector("[data-plan-pill]")).toHaveTextContent("Available");
+    expect(within(row("avail")).getByRole("button", { name: "Use this plan" })).toBeEnabled();
+
+    expect(row("gone").querySelector("[data-plan-pill]")).toHaveTextContent("Used up");
+    expect(within(row("gone")).queryByRole("button", { name: "Use this plan" })).toBeNull();
+
+    expect(row("held").querySelector("[data-plan-pill]")).toHaveTextContent("Used up");
+    expect(within(row("held")).queryByRole("button", { name: "Use this plan" })).toBeNull();
+
+    fireEvent.click(within(row("avail")).getByRole("button", { name: "Use this plan" }));
+    expect(mocks.request).toHaveBeenCalledWith("providers.plans.use", { planId: "avail" });
+    await waitFor(() => expect(row("avail").querySelector("[data-plan-pill]")).toHaveTextContent("In use"));
+  });
+
+  it("ignores a stale response that settles after a newer request", async () => {
+    let settleStale: (value: Answer) => void = () => {};
+    checkAnswers = [
+      () => new Promise<never>((resolve) => (settleStale = resolve as (value: Answer) => void)),
+      () => ({ ok: true, payload: FOUND }),
+    ];
+    render(
+      <StrictMode>
+        <PlayerOnePlansCard onDone={() => {}} onUseKey={() => {}} />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(cardState()).toBe("found"));
+    expect(checks()).toBe(2);
+
+    // Stale first response settles late with unreachable: must NOT overwrite the newer "found" state.
+    settleStale({ ok: false, error: { message: "late" } });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(cardState()).toBe("found");
+  });
 });
 
 describe("reading the answers", () => {
@@ -333,5 +405,32 @@ describe("reading the answers", () => {
     );
     expect(planUsageLine({ provider: "p", displayName: "p", windows: [] })).toBeUndefined();
     expect(planUsageLine(undefined)).toBeUndefined();
+    // P3-1: skips windows whose resetAt is in the past.
+    const now = Date.UTC(2026, 11, 2, 12, 0);
+    expect(
+      planUsageLine(
+        {
+          provider: "player-one-provider",
+          displayName: "Player One",
+          windows: [
+            { label: "Daily", usedPercent: 95, resetAt: now - 60_000 },
+            { label: "Weekly", usedPercent: 20, resetAt: now + 3_600_000 },
+          ],
+        },
+        "en-GB",
+        now,
+      ),
+    ).toMatch(/^20% of this week used · resets /);
+    expect(
+      planUsageLine(
+        {
+          provider: "player-one-provider",
+          displayName: "Player One",
+          windows: [{ label: "Daily", usedPercent: 95, resetAt: now }],
+        },
+        "en-GB",
+        now,
+      ),
+    ).toBeUndefined();
   });
 });
