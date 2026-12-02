@@ -26,6 +26,7 @@ import {
   resolveGenericPluginHookRunner,
   shouldAppendMidTurnPrompt,
 } from "../../../engram/runtime-policy.js";
+import { FALLBACK_AGENT_ID } from "../../../gateway/http-utils.js";
 import { promptSuppressSections } from "../../../infra/boot-state.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
@@ -1992,7 +1993,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let agentCompactionCleanup: (() => void) | undefined;
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
-    const toolsRaw = params.disableTools
+    // Passthrough is a bare LLM relay with no built-in coding or host bundle tools
+    // (OpenAI proxy clientTools still pass through below).
+    const isPassthroughAgent = sessionAgentId === FALLBACK_AGENT_ID;
+    const skipCodingTools = params.disableTools || isPassthroughAgent;
+    const toolsRaw = skipCodingTools
       ? []
       : createPlayerOneCodingTools({
           agentId: sessionAgentId,
@@ -2073,7 +2078,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // neither; an operator who wants such a tool for a jailed agent has the
     // owner-authored `sandbox_` path.
     const bundleMcpRuntime =
-      toolsEnabled && !engramPromptBuild && !sandbox?.enabled
+      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled
         ? await createBundleMcpToolRuntime({
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,
@@ -2086,7 +2091,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           })
         : undefined;
     const bundleLspRuntime =
-      toolsEnabled && !engramPromptBuild && !sandbox?.enabled
+      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled
         ? await createBundleLspToolRuntime({
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,
