@@ -71,6 +71,7 @@ import { useRefreshShares, useShareJoinRequests } from "@/components/sharing/use
 import { chatPathForSessionKey } from "@/lib/chat-routes";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { BellSheet, type BellStatus } from "@/mobile/BellSheet";
+import { formatModeUntil, useActiveContactMode } from "@/gateway/notificationsApi";
 
 /**
  * A notice (operator_notify): closed as soon as it is sent, because nothing
@@ -322,6 +323,8 @@ const runPriority: Record<Run["status"], number> = {
 export default function OperatorInbox({ status }: { status?: BellStatus } = {}) {
   const phone = useIsMobile();
   const gateway = useGateway();
+  const { active: activeNotificationMode } = useActiveContactMode(gateway);
+  const activeModeUntil = formatModeUntil(activeNotificationMode?.endsAt);
   const location = useLocation();
   const navigate = useNavigate();
   const navigateInProject = useProjectAwareNavigate();
@@ -1123,8 +1126,28 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
   );
   const head = (
     <>
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-        <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
+      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-border">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-sm font-semibold text-foreground shrink-0">Operator Alerts</span>
+          {activeNotificationMode ? (
+            <button
+              type="button"
+              data-testid="inbox-active-mode-pill"
+              onClick={() => {
+                setOpen(false);
+                navigate("/admin/alerts");
+              }}
+              title="Open alert modes in Admin > Alerts"
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground transition-colors max-w-[11rem] truncate"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--status-done))] shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                {activeNotificationMode.modeName}
+                {activeModeUntil ? ` · ${activeModeUntil.short}` : ""}
+              </span>
+            </button>
+          ) : null}
+        </div>
         {activeMessages.length + pendingRequests.length + replyAlerts.length > 0 && (
           <button
             onClick={() => {
