@@ -99,7 +99,7 @@ export function AccountUsageSection({ snapshot, refresh }: { snapshot: ProviderU
       <div className={DETAIL_CARD} data-provider-usage>
         {windows.map((w, i) => (
           <div key={`${w.label}-${i}`} className="px-4 pb-2 pt-3">
-            <UsageBar label={w.label} percent={w.usedPercent} resetAt={w.resetAt} />
+            <UsageBar label={w.label} percent={w.usedPercent} resetAt={w.resetAt} blocked={w.blocked} retryAt={w.retryAt} />
           </div>
         ))}
         {describeExtraUsage(snapshot) ? (
