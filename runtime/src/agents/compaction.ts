@@ -379,6 +379,7 @@ async function runV2CompactorPass(params: {
   enforceSourcePreflight?: boolean;
   sessionKey?: string;
   routerAccount?: RouterAccountRoute;
+  authProfileId?: string;
 }) {
   const userEnvelope = renderPlayerOneCompactionRequestEnvelope({
     previousSummary: params.previousSummary,
@@ -406,6 +407,7 @@ async function runV2CompactorPass(params: {
     request,
     model: params.model,
     ...(params.routerAccount ? { routerAccount: params.routerAccount } : {}),
+    ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
     apiKey: params.apiKey, // secret-scan-ok: runtime credential reference
     headers: params.headers,
     signal: params.signal,
@@ -492,6 +494,8 @@ export async function summarizeInStagesV2(params: {
   sessionKey?: string;
   /** The compacted session's derived router account: every compactor call sends its prefix (full-integration S5). */
   routerAccount?: RouterAccountRoute;
+  /** Resolved auth profile id for the compacted session's binding, forwarded to the transport seam. */
+  authProfileId?: string;
 }): Promise<PlayerOneCompactionArtifacts> {
   const variant = params.variant ?? (params.previousSummary ? "update" : "initial");
   const instructionBlocks =
@@ -641,6 +645,7 @@ export async function summarizeInStagesV2(params: {
           reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok -- token budget
           enforceSourcePreflight: untrusted,
           ...(params.routerAccount ? { routerAccount: params.routerAccount } : {}),
+          ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
           ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
         });
         if (!decoded.ok) {
