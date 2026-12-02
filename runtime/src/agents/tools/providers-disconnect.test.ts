@@ -175,7 +175,7 @@ describe("providers action=disconnect on Player One Provider's plan accounts", (
     const asked = (await executeDisconnect(params, CTX, gw.client)) as Record<string, unknown>;
     expect(asked.error).toBe("confirm_required");
     expect(String(asked.message)).toContain(
-      "Player One AI is your only AI; removing it leaves no AI until you connect one, or use Check again on the Player One Provider card.",
+      "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.",
     );
     expect(gw.deletes).toEqual([{ id: "player-one-provider" }]);
 

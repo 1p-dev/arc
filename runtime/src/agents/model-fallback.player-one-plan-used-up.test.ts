@@ -107,8 +107,168 @@ describe("a turn while a Player One AI plan rests on its used-up window", () => 
     });
   });
 
-  it("keeps the usual card when the plan rests for any other reason", async () => {
-    const { error } = await walk(restingStore("weekly-limit"));
+  it("ends with the used-up card after meter sync at 100% (window-limit or meter reason), sending nothing", async () => {
+    const { usageMeterStrategy } = await import("./cooldown/strategies/usage-meter.js");
+    const meterDecision = usageMeterStrategy.evaluate({
+      providerId: "player-one-provider",
+      providerType: "player-one-provider",
+      now: NOW,
+      usage: {
+        provider: "player-one-provider",
+        displayName: "Player One",
+        usageKind: "cpa-key-billing",
+        windows: [{ label: "Trial allowance", usedPercent: 100, resetAt: NOW + 3 * 24 * 3_600_000 }],
+      },
+    });
+    expect(meterDecision).not.toBeNull();
+
+    for (const reason of [meterDecision!.reason, "meter", "weekly-limit"]) {
+      const { error, run } = await walk(restingStore(reason));
+      expect(run, `reason=${reason}`).not.toHaveBeenCalled();
+      const presentation = (error as { presentation?: Record<string, unknown> }).presentation;
+      expect(presentation, `reason=${reason}`).toMatchObject({
+        title: "Your free Player One AI is used up",
+        message: "Connect your own AI to carry on now, or buy a plan.",
+        action: { label: "Connect your own AI", path: "/admin/accounts" },
+        links: [{ label: "Buy a plan", href: "https://1p.dev/buy" }],
+      });
+    }
+  });
+
+  it("shows the used-up card without a year-2312 reset date across the real one-off meter-at-100% then 429 sequence", async () => {
+    const { parseCpaKeyBillingSubscription } = await import("../../extensions/player-one-provider/usage.js");
+    const { readPlayerOneProviderAccountLimit } = await import("../../extensions/player-one-provider/refusal.js");
+    const { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } =
+      await import("./cooldown/strategies/usage-meter.js");
+
+    // 1. Meter read at 100% on a one-off ~285-year trial window omits the fake 2312 resetAt.
+    const parsedMaxed = parseCpaKeyBillingSubscription({
+      subscription: {
+        name: "Player One AI trial",
+        unlimited: false,
+        blocked: true,
+        retry_at: "2312-02-14T06:01:37Z",
+        windows: [
+          {
+            id: "w-trial",
+            name: "Trial allowance",
+            period_seconds: 9_000_000_000,
+            started: true,
+            blocked: true,
+            start_at: "2026-12-02T06:01:37Z",
+            end_at: "2312-02-14T06:01:37Z",
+            dimensions: [
+              {
+                metric: "amount",
+                currency: "USD",
+                limit: 0.05,
+                used: 0.05,
+                remaining: 0,
+                used_percent: 100,
+                blocked: true,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(parsedMaxed?.windows[0]?.resetAt).toBeUndefined();
+    expect(
+      usageMeterStrategy.evaluate({
+        providerId: "player-one-provider",
+        providerType: "player-one-provider",
+        now: NOW,
+        usage: {
+          provider: "player-one-provider",
+          displayName: "Player One",
+          usageKind: "cpa-key-billing",
+          windows: parsedMaxed!.windows,
+        },
+      }),
+    ).toBeNull();
+
+    // 2. Next turn hits a 429 with "Quota resets at 2312-02-14T06:01:37Z" -> capped at 31 days with plan-limit.
+    const limit = readPlayerOneProviderAccountLimit({
+      status: 429,
+      headers: new Headers(),
+      body: JSON.stringify({
+        error: {
+          type: "rate_limit_error",
+          code: "rate_limit_exceeded",
+          message: "Quota exceeded. Quota resets at 2312-02-14T06:01:37Z.",
+        },
+      }),
+      now: NOW,
+    });
+    expect(limit?.kind).toBe("account");
+    if (limit?.kind !== "account") {
+      throw new Error("expected account limit");
+    }
+    expect(limit.until).toBe(NOW + 31 * 24 * 3_600_000);
+
+    // 3. Subsequent turn while resting shows Frank's card and never leaks year 2312 anywhere.
+    const store = restingStore(limit.reason);
+    const planStats = store.usageStats?.[PLAN];
+    if (!planStats) {
+      throw new Error("expected plan usage stats");
+    }
+    planStats.usageCooldownUntil = limit.until;
+    const { error, run } = await walk(store);
+    expect(run).not.toHaveBeenCalled();
+    const presentation = (error as { presentation?: Record<string, unknown> }).presentation;
+    expect(presentation).toMatchObject({
+      title: "Your free Player One AI is used up",
+      action: { label: "Connect your own AI", path: "/admin/accounts" },
+      links: [{ label: "Buy a plan", href: "https://1p.dev/buy" }],
+    });
+    expect(JSON.stringify(presentation)).not.toContain("2312");
+    expect(JSON.stringify(presentation)).not.toContain("104166");
+
+    // 4. When the one-off allowance is later topped up (< 100%), meter reports capacity available so cooldown clears.
+    const parsedToppedUp = parseCpaKeyBillingSubscription({
+      subscription: {
+        name: "Player One AI trial",
+        unlimited: false,
+        blocked: false,
+        windows: [
+          {
+            id: "w-trial",
+            name: "Trial allowance",
+            period_seconds: 9_000_000_000,
+            started: true,
+            blocked: false,
+            start_at: "2026-12-02T06:01:37Z",
+            end_at: "2312-02-14T06:01:37Z",
+            dimensions: [
+              {
+                metric: "amount",
+                currency: "USD",
+                limit: 3,
+                used: 0.05,
+                remaining: 2.95,
+                used_percent: 1.67,
+                blocked: false,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(
+      usageSnapshotShowsAvailableCapacity(
+        {
+          provider: "player-one-provider",
+          displayName: "Player One",
+          usageKind: "cpa-key-billing",
+          windows: parsedToppedUp!.windows,
+        },
+        NOW,
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the usual card when the plan rests for a transient rate-limit burst", async () => {
+    const { error } = await walk(restingStore("rate-limit-burst"));
     const presentation = (error as { presentation?: Record<string, unknown> }).presentation;
     expect(presentation?.title).not.toBe("Your free Player One AI is used up");
     expect(presentation).not.toHaveProperty("links");

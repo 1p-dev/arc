@@ -396,13 +396,7 @@ export function parseCodexUsagePayload(payload: unknown, now = Date.now()): Pars
     }
     const name = typeof additional.limit_name === "string" ? additional.limit_name.trim() : "";
     if (name && !isUnsupportedAdditionalRateLimit(name)) {
-      appendCodexRateLimitWindows(
-        windows,
-        limitsReached,
-        additional.rate_limit as CodexRateLimit | null | undefined,
-        now,
-        name,
-      );
+      appendCodexRateLimitWindows(windows, limitsReached, additional.rate_limit, now, name);
     }
   }
 
