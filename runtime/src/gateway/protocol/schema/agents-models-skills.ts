@@ -536,6 +536,11 @@ export const ProvidersDeleteParamsSchema = Type.Object(
      * or settings still name the connection. Taken only while that exact list stands.
      */
     acknowledgeReferences: Type.Optional(NonEmptyString),
+    /**
+     * Remove Player One AI's plan accounts with it (A-1201-11). Without it, a provider holding a plan account answers
+     * `player_one_plan_remove_confirm` and removes nothing: Player One AI may be the only AI.
+     */
+    confirmPlayerOnePlanRemove: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

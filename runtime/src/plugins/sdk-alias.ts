@@ -220,23 +220,36 @@ export function listPluginSdkExportedSubpaths(params: { modulePath?: string } = 
   return subpaths;
 }
 
-export function resolvePluginSdkScopedAliasMap(params: { modulePath?: string } = {}): Record<string, string> {
+/**
+ * Plugin-SDK subpaths omitted from ordinary plugin Jiti aliases as defence in
+ * depth (intended for trusted operator extensions; in-process plugins already
+ * share the process, so this is hygiene rather than a security boundary).
+ */
+export const OPERATOR_ONLY_PLUGIN_SDK_SUBPATHS: ReadonlySet<string> = new Set(["host-apps"]);
+
+export function resolvePluginSdkScopedAliasMap(
+  params: { modulePath?: string; includeOperatorOnly?: boolean } = {},
+): Record<string, string> {
   const modulePath = params.modulePath ?? fileURLToPath(import.meta.url);
   const packageRoot = resolveLoaderPluginSdkPackageRoot({ modulePath });
   if (!packageRoot) {
     return {};
   }
+  const includeOperatorOnly = params.includeOperatorOnly === true;
   const orderedKinds = resolvePluginSdkAliasCandidateOrder({
     modulePath,
     isProduction: process.env.NODE_ENV === "production",
   });
-  const cacheKey = `${packageRoot}::${orderedKinds.join(",")}`;
+  const cacheKey = `${packageRoot}::${orderedKinds.join(",")}::op=${includeOperatorOnly ? "1" : "0"}`;
   const cached = cachedPluginSdkScopedAliasMaps.get(cacheKey);
   if (cached) {
     return cached;
   }
   const aliasMap: Record<string, string> = {};
   for (const subpath of listPluginSdkExportedSubpaths({ modulePath })) {
+    if (!includeOperatorOnly && OPERATOR_ONLY_PLUGIN_SDK_SUBPATHS.has(subpath)) {
+      continue;
+    }
     const candidateMap = {
       src: path.join(packageRoot, "src", "plugin-sdk", `${subpath}.ts`),
       dist: path.join(packageRoot, "dist", "plugin-sdk", `${subpath}.js`),
@@ -281,7 +294,10 @@ export function resolveExtensionApiAlias(params: LoaderModuleResolveParams = {})
   return null;
 }
 
-export function buildPluginLoaderAliasMap(modulePath: string): Record<string, string> {
+export function buildPluginLoaderAliasMap(
+  modulePath: string,
+  opts?: { includeOperatorOnly?: boolean },
+): Record<string, string> {
   const pluginSdkAlias = resolvePluginSdkAliasFile({
     srcFile: "root-alias.cjs",
     distFile: "root-alias.cjs",
@@ -291,7 +307,7 @@ export function buildPluginLoaderAliasMap(modulePath: string): Record<string, st
   return {
     ...(extensionApiAlias ? aliasEntriesForGatewayPackage("extension-api", extensionApiAlias) : {}),
     ...(pluginSdkAlias ? aliasEntriesForGatewayPackage("plugin-sdk", pluginSdkAlias) : {}),
-    ...resolvePluginSdkScopedAliasMap({ modulePath }),
+    ...resolvePluginSdkScopedAliasMap({ modulePath, includeOperatorOnly: opts?.includeOperatorOnly }),
   };
 }
 

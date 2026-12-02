@@ -81,6 +81,7 @@ const LOG_BUFFER_MAX = 300;
 
 interface SupervisorGlobal {
   __hostAppRunning?: Map<string, RunningApp>;
+  __hostAppLaunching?: Map<string, Promise<{ pid?: number } | { error: string }>>;
 }
 
 function running(): Map<string, RunningApp> {
@@ -89,6 +90,14 @@ function running(): Map<string, RunningApp> {
     g.__hostAppRunning = new Map();
   }
   return g.__hostAppRunning;
+}
+
+function launching(): Map<string, Promise<{ pid?: number } | { error: string }>> {
+  const g = globalThis as unknown as SupervisorGlobal;
+  if (!g.__hostAppLaunching) {
+    g.__hostAppLaunching = new Map();
+  }
+  return g.__hostAppLaunching;
 }
 
 /** Default spawner: a real child process with the shutdown-signal bridge attached. */
@@ -150,7 +159,33 @@ export async function launchApp(
   } // mid-backoff; let it respawn
   const seedRestarts = mount.appState?.restartsInWindow ?? 0;
   const seedWindow = mount.appState?.windowStartedAtMs ?? deps.now();
-  return spawnAndWire(mount, deps, seedRestarts, seedWindow);
+  return spawnSingleFlight(mount, deps, seedRestarts, seedWindow);
+}
+
+/**
+ * Single-flight wrapper around `spawnAndWire` keyed by `mount.id`. Set
+ * synchronously before the first await so concurrent callers (boot reconcile,
+ * operator extension, `restartApp`, or a `hosting` call arriving mid-boot)
+ * never double-spawn the same app.
+ */
+function spawnSingleFlight(
+  mount: AppMountView,
+  deps: SupervisorDeps,
+  seedRestarts: number,
+  seedWindow: number,
+): Promise<{ pid?: number } | { error: string }> {
+  const inFlight = launching();
+  const existing = inFlight.get(mount.id);
+  if (existing) {
+    return existing;
+  }
+  const promise = spawnAndWire(mount, deps, seedRestarts, seedWindow).finally(() => {
+    if (inFlight.get(mount.id) === promise) {
+      inFlight.delete(mount.id);
+    }
+  });
+  inFlight.set(mount.id, promise);
+  return promise;
 }
 
 async function spawnAndWire(
@@ -287,7 +322,7 @@ async function handleExit(
   entry.respawnTimer = setTimeout(() => {
     entry.respawnTimer = undefined;
     running().delete(entry.id);
-    void spawnAndWire(mount, deps, decision.restartsInWindow, decision.windowStartedAtMs);
+    void spawnSingleFlight(mount, deps, decision.restartsInWindow, decision.windowStartedAtMs);
   }, decision.delayMs);
 }
 
@@ -359,7 +394,7 @@ export function appLogs(id: string, lines = 100): string[] {
   return entry.logBuffer.slice(-lines);
 }
 
-/** Test-only: clear the in-memory running map. */
+/** Test-only: clear the in-memory running and in-flight launch maps. */
 export function __resetSupervisorForTests(): void {
   const g = globalThis as unknown as SupervisorGlobal;
   for (const entry of g.__hostAppRunning?.values() ?? []) {
@@ -368,4 +403,5 @@ export function __resetSupervisorForTests(): void {
     }
   }
   g.__hostAppRunning = new Map();
+  g.__hostAppLaunching = new Map();
 }

@@ -160,7 +160,7 @@ describe("the router's window: its Address and Change", () => {
   });
 
   it("hands Change the linked management key even when the router has no other account", async () => {
-    // Once its key is linked: one account, so only the key moves with a new address.
+    // Once its key is linked: one account, so changing the address unlinks the management key.
     await renderPage({ ...ROUTER, baseUrl: "https://providers.1p.dev/v1", routerKeyLinked: true });
     const dialog = await openWindow();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change the router's address" }));

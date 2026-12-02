@@ -434,6 +434,7 @@ const ADVERTISED = [
   "providers.clearAccountDisabled",
   "providers.connect",
   "providers.delete",
+  "providers.plans.check",
   "providers.discover",
   "providers.get",
   "providers.health",

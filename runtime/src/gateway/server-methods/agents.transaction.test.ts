@@ -318,7 +318,7 @@ describe("gateway agent delete transaction", () => {
       try {
         const { promise, respond } = callDelete({ agentId: "work" });
 
-        await Promise.resolve(promise).catch(() => undefined);
+        await expect(promise).resolves.toBeUndefined();
 
         expect(fired).toBe(true);
         const agentAfter = JSON.parse(await fs.readFile(agentFilePath("work"), "utf8")) as {
