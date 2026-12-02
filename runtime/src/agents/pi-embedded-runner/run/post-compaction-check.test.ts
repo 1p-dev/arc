@@ -179,9 +179,11 @@ describe("runPostCompactionCheckPreTurns", () => {
     expect(
       resolveSystemEntryToolDisable({
         agentId: "main",
-        inputSystemEntryType: "post-compaction-check",
-        disableTools: false,
+        lane: undefined,
+        inputType: "post-compaction-check",
+        inputDataKind: undefined,
+        admission: undefined,
       }),
-    ).toBe(false);
+    ).toBeUndefined();
   });
 });
