@@ -47,7 +47,7 @@ import {
 const SessionsHistoryToolSchema = Type.Object({
   sessionKey: Type.String({
     description:
-      "Canonical agent:... key or a context_search chat reference such as chat:main/aa/<uuid>@entryId (the legacy session:agent:...@entryId form is still accepted). A reference entry marker becomes aroundEntry when no other locator mode is supplied.",
+      "Canonical agent:... key or a context_search chat reference such as chat:main/aa/<uuid>@entryId. A reference entry marker becomes aroundEntry when no other locator mode is supplied.",
   }),
   limit: Type.Optional(Type.Number({ minimum: 1 })),
   maxBytes: Type.Optional(

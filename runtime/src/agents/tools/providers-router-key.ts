@@ -150,7 +150,7 @@ export async function executeLinkRouterKey(
     status: "ok",
     provider: record.id,
     item: validated.item,
-    note: `Linked: ${validated.item.name} is now ${record.id}'s management key. Its usage shows in the header within two minutes, and its panel opens from Accounts. The key itself never passes through this chat.`,
+    note: `Linked: ${validated.item.name} is now ${record.id}'s management key. Its usage shows in the header within two minutes, and its panel opens from Accounts. The key itself never passes through this chat. Accounts behind the router that have no name yet stay read-only here until providers name_router_accounts names them (it asks first).`,
   };
 }
 

@@ -94,7 +94,9 @@ describe("a harness agent's hand-over", () => {
   it("tells the session whose chat it is and how it reaches Arc's agents and chats, leaving its harness's own messaging to it", async () => {
     const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
     expect(prompt).toContain("This session is one of your chats in Arc, as agent `robin`.");
-    expect(prompt).toContain("You reach Arc's other agents and chats with `teammate` on the Player One MCP");
+    expect(prompt).toContain(
+      "You reach Arc's existing agents and chats with `teammate_send` on the Player One MCP (load `teammate` with `tools_load` only when you need to start a new chat)",
+    );
     expect(prompt).toContain("your harness's own messaging, where it has one, reaches only its own sessions");
   });
 

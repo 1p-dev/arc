@@ -15,14 +15,12 @@ import { providersHandlers } from "./providers.js";
 
 const plans = vi.hoisted(() => ({
   runPlayerOnePlanCheck: vi.fn(async () => ({ status: "ok", plans: [], added: [], removed: [], rotated: [] })),
-  recordRemovedPlayerOnePlan: vi.fn(),
   usePlayerOnePlan: vi.fn(async () => ({ status: "ok", plans: [], added: ["trial"], removed: [], rotated: [] })),
   profiles: {} as Record<string, unknown>,
 }));
 vi.mock("../../agents/providers/player-one-plans.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/providers/player-one-plans.js")>()),
   runPlayerOnePlanCheck: plans.runPlayerOnePlanCheck,
-  recordRemovedPlayerOnePlan: plans.recordRemovedPlayerOnePlan,
   usePlayerOnePlan: plans.usePlayerOnePlan,
 }));
 vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
@@ -34,10 +32,12 @@ const gate = vi.hoisted(() => ({
 }));
 vi.mock("./disconnect-references.js", () => gate);
 const authProfiles = vi.hoisted(() => ({
-  deleteForProvider: vi.fn(async () => ({
-    status: "updated" as const,
-    removedProfiles: ["player-one-provider:plan-trial"],
-  })),
+  deleteForProvider: vi.fn(async () => {
+    // As the real removal does: the accounts leave the store.
+    const removedProfiles = Object.keys(plans.profiles);
+    plans.profiles = {};
+    return { status: "updated" as const, removedProfiles };
+  }),
 }));
 vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
@@ -76,7 +76,6 @@ describe("providers.* and Player One AI plans", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "providers-plans-rpc-"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
     plans.profiles = { "player-one-provider:plan-trial": { type: "api_key", provider: "player-one-provider" } };
-    plans.recordRemovedPlayerOnePlan.mockClear();
     plans.runPlayerOnePlanCheck.mockClear();
     plans.usePlayerOnePlan.mockClear();
     authProfiles.deleteForProvider.mockClear();
@@ -88,7 +87,7 @@ describe("providers.* and Player One AI plans", () => {
         baseUrl: "https://providers.1p.dev",
         enabled: true,
         discovery: false,
-        meta: { planCheck: { at: 1, outcome: "ok", trigger: "claim" } },
+        meta: { planCheck: { at: 1, outcome: "ok", trigger: "claim", okRevision: 10, removedPlanIds: ["pro"] } },
       },
       "connect",
     );
@@ -148,18 +147,43 @@ describe("providers.* and Player One AI plans", () => {
     });
   });
 
-  it("on the confirmed call removes it and records the removal so no check adds it back", async () => {
+  // Trust review of #774, P2-1: the row's deletion took the marker's handled revision with it, so old nudges ran again.
+  it("on the confirmed call removes it and keeps the marker, with the removal added, on the row it leaves", async () => {
     const answer = await call("providers.delete", { id: "player-one-provider", confirmPlayerOnePlanRemove: true });
     expect(answer?.[0]).toBe(true);
     expect(authProfiles.deleteForProvider).toHaveBeenCalledOnce();
-    expect(plans.recordRemovedPlayerOnePlan).toHaveBeenCalledWith("player-one-provider:plan-trial");
+    const row = getProvider("player-one-provider");
+    expect(row?.updatedBy).toBe("plan-check");
+    expect(row?.meta?.planCheck).toEqual({
+      at: 1,
+      outcome: "ok",
+      trigger: "claim",
+      okRevision: 10,
+      removedPlanIds: ["pro", "trial"],
+    });
   });
 
-  it("asks nothing extra for a provider with no plan account", async () => {
+  it("asks nothing extra for a provider with no plan account, and keeps the marker as it was", async () => {
     plans.profiles = { "player-one-provider:default": { type: "api_key", provider: "player-one-provider" } };
     const answer = await call("providers.delete", { id: "player-one-provider" });
     expect(answer?.[0]).toBe(true);
-    expect(plans.recordRemovedPlayerOnePlan).not.toHaveBeenCalled();
+    expect(getProvider("player-one-provider")?.meta?.planCheck).toEqual({
+      at: 1,
+      outcome: "ok",
+      trigger: "claim",
+      okRevision: 10,
+      removedPlanIds: ["pro"],
+    });
+  });
+
+  it("leaves no row behind for a Player One Provider that never had a marker", async () => {
+    upsertProvider(
+      { id: "player-one-provider", type: "player-one-provider", enabled: true, discovery: false },
+      "connect",
+    );
+    plans.profiles = { "player-one-provider:default": { type: "api_key", provider: "player-one-provider" } };
+    expect((await call("providers.delete", { id: "player-one-provider" }))?.[0]).toBe(true);
+    expect(getProvider("player-one-provider")).toBeUndefined();
   });
 
   it("keeps the plan check marker server-owned: providers.set refuses it and keeps the stored one", async () => {

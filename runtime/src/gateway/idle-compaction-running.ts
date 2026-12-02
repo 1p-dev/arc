@@ -1,7 +1,7 @@
 import { setIdleCompactionTurnObserver } from "../agents/compaction-idle-turns.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type { IdleCompactionChecks, IdleCompactionTimer } from "./idle-compaction.js";
+import type { IdleCompactionChecks, IdleCompactionFailure, IdleCompactionTimer } from "./idle-compaction.js";
 
 // The gateway's own idle timer (gateway/idle-compaction.ts), once it has
 // started one: what reaches it from outside the turns. The read shows its
@@ -43,6 +43,11 @@ export function readIdleCompactionChecks(sessionKeys: readonly string[]): IdleCo
     found = { ...checks, ...found };
   }
   return found;
+}
+
+/** Sessions whose last idle compaction check failed and are held from retrying until their next turn. */
+export function readIdleCompactionFailures(): IdleCompactionFailure[] {
+  return running.timer?.failures() ?? [];
 }
 
 /**

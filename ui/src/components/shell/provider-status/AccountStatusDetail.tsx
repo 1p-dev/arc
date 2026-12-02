@@ -149,7 +149,10 @@ function AccountHeader({
   const hasDetails = accountHasDetails(account);
   const named = Boolean(account?.customName?.trim());
   const subtitle = chip.routerFamily
-    ? [`via ${chip.routerFamily.routerLabel}`]
+    ? [
+        chip.routerAccountRef && !label.startsWith(chip.routerFamily.label) ? chip.routerFamily.label : undefined,
+        `via ${chip.routerFamily.routerLabel}`,
+      ].filter((part): part is string => Boolean(part))
     : chip.routerAccount
       ? [
           chip.routerAccount.familyLabel && !label.startsWith(chip.routerAccount.familyLabel)
@@ -308,6 +311,18 @@ export function AccountStatusDetail({
         const router = isRouterUsage(chip.provider);
         const hasRouterAccounts = (chip.provider.routerAccounts?.length ?? 0) > 0;
         const hasFailure = Boolean(chip.provider.error || chip.provider.issue || chip.provider.refreshIssue);
+        // One account's tile behind a router: its own row (state, windows, requests) and, when the router's read
+        // failed, only the reason; its windows are in its row already.
+        if (chip.routerAccountRef && hasRouterAccounts) {
+          return (
+            <div className="border-t border-border">
+              {hasFailure ? <ProviderUsagePanel provider={{ ...chip.provider, windows: [] }} /> : null}
+              <div className={hasFailure ? "border-t border-border" : undefined}>
+                <RouterAccountsPanel accounts={chip.provider.routerAccounts ?? []} single now={now} />
+              </div>
+            </div>
+          );
+        }
         const restingOnly = !router && Boolean(chip.provider.resting) && chip.provider.windows.length === 0 && !chip.provider.balance && !hasFailure;
         if (restingOnly) return null;
         const showUsagePanel = !router || chip.provider.windows.length > 0 || hasFailure || !hasRouterAccounts;
@@ -328,6 +343,12 @@ export function AccountStatusDetail({
           </div>
         );
       })()}
+
+      {chip.routerAccountRef && chip.routerFamily ? (
+        <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground" data-router-managed>
+          Managed in {chip.routerFamily.routerLabel}: order, on/off and pin for this account are set there.
+        </p>
+      ) : null}
 
       {statusUrl && (
         <a

@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { JOURNAL_RUNTIME_ROWS } from "../journal/runtime-notes.js";
 
 /** The journal database's schema version, kept in `PRAGMA user_version`. */
-export const JOURNAL_DB_SCHEMA_VERSION = 7;
+export const JOURNAL_DB_SCHEMA_VERSION = 8;
 
 /**
  * The schema of the arc journal's own database, journal.db
@@ -78,6 +78,14 @@ export const JOURNAL_DB_SCHEMA_VERSION = 7;
  * index so the runtime finds the waits naming one thing (a session, a task, a
  * report) without walking the rest. Additive: a build before it opens the
  * file, reads it and writes to it as it did, leaving both null.
+ *
+ * Version 8 (open-wait checks): `journal_wait_checks` holds, per waiting or
+ * blocked entry, when the runtime turned it back to its writer as naming
+ * nothing that will wake it (`told_at`) and when it then told the writer's
+ * manager (`escalated_at`) (`gateway/open-wait-check.ts`). On disk, so a
+ * restart neither repeats a turn nor forgets one was given; its rows go with
+ * their entry when the prune deletes it. Additive: a build before it never
+ * reads the table.
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
@@ -152,6 +160,13 @@ function ensureEntriesIndexesAndTriggers(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_journal_entries_runtime
       ON journal_entries(session_key, id) WHERE runtime = 1;
+
+    CREATE TABLE IF NOT EXISTS journal_wait_checks (
+      entry_id     INTEGER PRIMARY KEY REFERENCES journal_entries(id) ON DELETE CASCADE,
+      session_key  TEXT NOT NULL,
+      told_at      INTEGER NOT NULL,
+      escalated_at INTEGER
+    );
 
     CREATE INDEX IF NOT EXISTS idx_journal_entries_wait
       ON journal_entries(wait_kind, wait_ref, id) WHERE wait_kind IS NOT NULL;

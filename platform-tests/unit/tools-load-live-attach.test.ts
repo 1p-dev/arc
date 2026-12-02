@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { loadTools } from "../../runtime/src/agents/tools/policy/session-loaded-tools.js";
 import {
   clearAutoContinuationPending,
   markAutoContinuationPending,
   peekAutoContinuationPending,
 } from "../../runtime/src/agents/announce-suppression/auto-bump.js";
+import { loadTools } from "../../runtime/src/agents/tools/policy/session-loaded-tools.js";
 import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools-load.js";
 
 vi.mock("../../runtime/src/agents/tools/policy/session-loaded-tools.js", () => ({
@@ -71,8 +70,7 @@ describe("tools_load live attach", () => {
     expect(result).toMatchObject({
       status: "error",
       error: "invalid_argument",
-      message:
-        '`toolset` is not valid for tools_load. Use `tools: ["<name>"]` or `toolsets: ["<id>"]`.',
+      message: '`toolset` is not valid for tools_load. Use `tools: ["<name>"]` or `toolsets: ["<id>"]`.',
     });
     expect(mockedLoadTools).not.toHaveBeenCalled();
   });
@@ -83,8 +81,9 @@ describe("tools_load live attach", () => {
     // Naming the tool is the default; a toolset is for work that needs most
     // of a group; and no tool or toolset is named as an example, so nothing
     // primes the agent towards one bundle (operator ruling 2026-09-16).
-    expect(tool.description).toContain("Name what you need");
+    expect(tool.description).toContain("Name every tool you already know you need in one call");
     expect(tool.description).toContain("tools: ['<name>', ...]");
+    expect(tool.description).toContain("stay attached for the session");
     expect(tool.description).toContain("to reach one tool, name that tool");
     expect(tool.description).not.toMatch(/job[-_]|workspace-use|site_admin|oc_browser/);
   });
@@ -92,17 +91,19 @@ describe("tools_load live attach", () => {
   it("teaches several tools per load, with `call` as a shortcut for exactly one", () => {
     // An agent read "To load one tool and call it" beside a refusal as "a load
     // takes one tool" and loaded each tool on its own (2026-10-17).
+    // F4 (1 Dec 2026): the `call` shortcut lives once on parameters.call rather than repeated in description.
     const tool = createToolsLoadTool(undefined, "main", true);
     const properties = tool.parameters.properties as Record<string, { description: string }>;
 
-    expect(tool.description).toContain(
-      "`call` is an optional shortcut for exactly one tool: `tools_load({ tools: ['<name>'], call: { ... } })` loads it, runs it with those arguments and returns that tool's result.",
-    );
-    expect(tool.description).toContain("Beside several names or a toolset, everything still loads and `call` does not run.");
     expect(tool.description).not.toContain("To load one tool");
     expect(properties.tools.description).toBe("Exact tool names to attach, every one you need in this one call.");
     expect(properties.call.description).toContain("Optional shortcut");
-    expect(properties.call.description).toContain("runs only when `tools` names exactly one tool and no `toolsets` are given");
+    expect(properties.call.description).toContain(
+      "runs only when `tools` names exactly one tool and no `toolsets` are given",
+    );
+    expect(properties.call.description).toContain(
+      "beside several names everything still loads and the call does not run",
+    );
     expect(properties.call.description).not.toContain("the one tool named in `tools`");
   });
 
@@ -159,9 +160,7 @@ describe("tools_load live attach", () => {
       status: "error",
       error: "owner_only",
     });
-    expect(result.message).toContain(
-      "Owner authority was not present when this cron-event run registered its tools",
-    );
+    expect(result.message).toContain("Owner authority was not present when this cron-event run registered its tools");
     expect(result.message).toContain("Do NOT retry");
     expect(mockedLoadTools).not.toHaveBeenCalled();
   });

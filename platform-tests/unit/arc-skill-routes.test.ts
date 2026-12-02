@@ -21,7 +21,9 @@ function pins(skill: string, ...sentences: string[]) {
 // sessions reach it, and the lines code relies on, not the wording.
 const ROUTER = "skill-data/arc-router";
 const ROLES = ["arc-operator-chat", "arc-lead", "arc-worker"] as const;
-const SET = ["arc-router", "arc-setup", ...ROLES, "arc-team-room", "arc-coding", "arc-coding-setup"] as const;
+// Frank, 1 Dec 2026: a medium or big piece of work starts with a plan, one skill for any work and one that adds code.
+const PLANS = ["arc-plan", "arc-coding-plan"] as const;
+const SET = ["arc-router", "arc-setup", ...ROLES, ...PLANS, "arc-team-room", "arc-coding", "arc-coding-setup"] as const;
 // Parked, left as it was by the redesign: it ships, and is neither named by the set nor checked here.
 const PARKED = "arc-review";
 const RETIRED: Record<string, string> = {

@@ -63,6 +63,8 @@ const LIVE_ROW_OWNS = [
   "arcTeamsLed",
   // The keys a harness was started with are written in the spawn, before its first turn.
   "harnessKeys",
+  // One-job peer pairing written at `teammate(action="start", pairWith=...)` (`sessions/paired-session.ts`).
+  "pairedWith",
   // The account the harness pool serves the session's key on, written while the harness runs (`harness-pool/session-pin.ts`).
   "harnessAccounts",
   // The operator's go-ahead for an arc, set or withdrawn by `arc.approve` while its top chat may be mid-run.

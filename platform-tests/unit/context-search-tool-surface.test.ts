@@ -17,10 +17,11 @@
  * safe to run before the tool moves and identical after.
  */
 import { describe, expect, it } from "vitest";
-
+import { REGISTRY_PROBE_AGENT_ID } from "../../runtime/src/agents/tools/registry/probe-context.js";
 import { createContextSearchTool, MAX_SEARCH_SOURCES } from "../../runtime/src/search/context-search.js";
 
 const tool = createContextSearchTool("main", undefined, "agent:main:aa:surface");
+const fullTool = createContextSearchTool(REGISTRY_PROBE_AGENT_ID, undefined, "agent:probe:aa:surface");
 
 describe("the context_search tool surface", () => {
   it("pins the identity and the total prompt-visible byte counts", () => {
@@ -42,7 +43,14 @@ describe("the context_search tool surface", () => {
     // how to write the brief, load a named skill rather than search, and
     // the three switches. 1258 from 2026-11-08 (Frank): rewritten to say
     // what the call does and how to ask, the opening rules kept word for word.
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(1258);
+    // 833 full / 627 for NANO_BASELINE profiles from 2026-12-01 (D-1201 F3 + B4):
+    // factual trim drops repeated parameter instructions from the description;
+    // profiles with force-loaded `nano-loop` drop the repeated boundary/exemption
+    // opening while profiles without it (`coding`, probe) keep all 833 bytes.
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(627);
+    expect(Buffer.byteLength(fullTool.description, "utf8")).toBe(833);
+    expect(fullTool.description).toContain("Your first call at every boundary:");
+    expect(tool.description).not.toContain("Your first call at every boundary:");
     // 4892 until 2026-09-16, when the skills cap (at most five, ordered by
     // relevance) went into the wording: 33 bytes more, on purpose. 5019 from
     // the same day: forge_templates is opt-in (default 0, floor 0.60), and the
@@ -71,7 +79,8 @@ describe("the context_search tool surface", () => {
     // 4361 from 2026-11-30 (T-7167e40c142b): read-only `named_sources` action
     // added to `action` enum (+16 B) and description (+57 B) so callers without
     // `context_connections` can list their reachable named-only refs on demand.
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4361);
+    // 4244 from 2026-12-01 (D-1201 F3): tightened raw-only parameter suffixes (-117 B).
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4244);
   });
 
   it("pins the parameter names and their order", () => {
@@ -124,11 +133,10 @@ describe("the context_search tool surface", () => {
     // on. `brief` is the longest at 320 bytes because it is the one the ranker
     // reads: what to find, what kind of thing, what is known, exact names.
     const bytes = Object.fromEntries(
-      Object.entries(tool.parameters.properties as Record<string, { description?: string }>)
-        .map(([name, schema]) => [
-          name,
-          schema.description ? Buffer.byteLength(schema.description, "utf8") : 0,
-        ]),
+      Object.entries(tool.parameters.properties as Record<string, { description?: string }>).map(([name, schema]) => [
+        name,
+        schema.description ? Buffer.byteLength(schema.description, "utf8") : 0,
+      ]),
     );
     expect(bytes).toEqual({
       brief: 349,
@@ -145,11 +153,11 @@ describe("the context_search tool surface", () => {
       attach: 142,
       budget: 101,
       refresh: 91,
-      timeout: 62,
-      types: 154,
-      verbose: 105,
-      detail: 77,
-      relaxed: 95,
+      timeout: 36,
+      types: 135,
+      verbose: 73,
+      detail: 66,
+      relaxed: 66,
       action: 261,
       sourceIds: 91,
       source: 18,
@@ -207,7 +215,15 @@ describe("the context_search tool surface", () => {
     // another project, because that would move the boundary from the caller's
     // identity into the caller's arguments.
     const names = Object.keys(tool.parameters.properties);
-    for (const forbidden of ["agentId", "agent_id", "workspaceId", "workspace_id", "projectId", "project_id", "sessionKey"]) {
+    for (const forbidden of [
+      "agentId",
+      "agent_id",
+      "workspaceId",
+      "workspace_id",
+      "projectId",
+      "project_id",
+      "sessionKey",
+    ]) {
       expect(names, `${forbidden} must not be a caller-supplied parameter`).not.toContain(forbidden);
     }
   });
