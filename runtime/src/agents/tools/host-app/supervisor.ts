@@ -65,11 +65,11 @@ export interface SupervisorDeps {
   /** Test seam for the child launch preparation. */
   prepareLaunch?(input: PrepareAgentChildLaunchInput): Promise<PreparedAgentChildLaunch>;
   /** Test seam for OS liveness verification of a persisted PID. */
-  isProcessAlive?(pid: number, argv: readonly string[], expectedStartTime?: string): boolean;
+  isProcessAlive?: (pid: number, argv: readonly string[], expectedStartTime?: string) => boolean;
   /** Optional lookup for durable mount state (used by stopApp to detect adopted unsupervised PIDs). */
-  resolveMount?(id: string): AppMountView | undefined;
+  resolveMount?: (id: string) => AppMountView | undefined;
   /** Test seam for checking whether a local port is already occupied. */
-  isPortOccupied?(port: number): Promise<boolean>;
+  isPortOccupied?: (port: number) => Promise<boolean>;
   /** Bounded wait after SIGTERM before escalating to SIGKILL (default DEFAULT_STOP_GRACE_MS). */
   stopGraceMs?: number;
   /** Bounded wait after SIGKILL escalation (default DEFAULT_KILL_GRACE_MS). */
@@ -204,7 +204,8 @@ export async function launchApp(
   // (e.g. survived an unclean shutdown or another caller already started it),
   // do not double-spawn it or let a duplicate exit clobber the registry.
   const priorPid = mount.appState?.pid;
-  const checkAlive = deps.isProcessAlive ?? isHostAppProcessAlive;
+  const checkAlive = (pid: number, argv: readonly string[], startTime?: string): boolean =>
+    deps.isProcessAlive ? deps.isProcessAlive(pid, argv, startTime) : isHostAppProcessAlive(pid, argv, startTime);
   if (typeof priorPid === "number" && checkAlive(priorPid, mount.app.argv, mount.appState?.pidStartTime)) {
     if (mount.appState?.status !== "running" || mount.appState?.lastError !== undefined) {
       await deps.persistAppState(mount.id, {
@@ -375,7 +376,8 @@ async function detectDuplicateExit(
   }
   const priorPid =
     typeof mount.appState?.pid === "number" && mount.appState.pid !== entry.pid ? mount.appState.pid : undefined;
-  const checkAlive = deps.isProcessAlive ?? isHostAppProcessAlive;
+  const checkAlive = (pid: number, argv: readonly string[], startTime?: string): boolean =>
+    deps.isProcessAlive ? deps.isProcessAlive(pid, argv, startTime) : isHostAppProcessAlive(pid, argv, startTime);
   if (priorPid !== undefined && mount.app && checkAlive(priorPid, mount.app.argv, mount.appState?.pidStartTime)) {
     return { duplicate: true, liveOriginalPid: priorPid };
   }
@@ -383,8 +385,10 @@ async function detectDuplicateExit(
     return { duplicate: true };
   }
   if (ranMs < FAST_EXIT_RESET_MS && mount.app?.port !== undefined) {
-    const checkPort = deps.isPortOccupied ?? isLoopbackPortOccupied;
-    if (await checkPort(mount.app.port)) {
+    const portOccupied = deps.isPortOccupied
+      ? await deps.isPortOccupied(mount.app.port)
+      : await isLoopbackPortOccupied(mount.app.port);
+    if (portOccupied) {
       return { duplicate: true };
     }
   }
@@ -528,7 +532,8 @@ export async function stopApp(id: string, deps: SupervisorDeps): Promise<{ error
     // fail closed truthfully instead of claiming `stopped` or spawning a duplicate.
     const mount = deps.resolveMount?.(id);
     const priorPid = mount?.appState?.pid;
-    const checkAlive = deps.isProcessAlive ?? isHostAppProcessAlive;
+    const checkAlive = (pid: number, argv: readonly string[], startTime?: string): boolean =>
+      deps.isProcessAlive ? deps.isProcessAlive(pid, argv, startTime) : isHostAppProcessAlive(pid, argv, startTime);
     if (
       mount?.app &&
       typeof priorPid === "number" &&
