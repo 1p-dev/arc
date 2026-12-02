@@ -2594,14 +2594,34 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       if (!refreshed.model) {
                         log.warn(`evt=plan_refusal_retry_skipped runId=${params.runId} reason=model_unavailable`);
                       } else {
-                        model = refreshed.model;
-                        authStorage = refreshed.authStorage;
-                        modelRegistry = refreshed.modelRegistry;
-                        runtimeModel = model;
-                        ctxInfo = resolveModelContextWindow(runtimeModel);
-                        effectiveModel = toEffectiveModel(runtimeModel, ctxInfo);
-                        await applyApiKeyInfo(attemptProfileId);
-                        return "continue";
+                        const refreshedCtxInfo = resolveModelContextWindow(refreshed.model);
+                        const refreshedCtxGuard = evaluateContextWindowGuard({
+                          info: refreshedCtxInfo,
+                          warnBelowTokens: CONTEXT_WINDOW_WARN_BELOW_TOKENS, // secret-scan-ok: token count constant
+                          hardMinTokens: CONTEXT_WINDOW_HARD_MIN_TOKENS, // secret-scan-ok: token count constant
+                        });
+                        if (refreshedCtxGuard.shouldWarn) {
+                          log.warn(
+                            `low context window: ${provider}/${modelId} ctx=${refreshedCtxGuard.tokens} (warn<${CONTEXT_WINDOW_WARN_BELOW_TOKENS}) source=${refreshedCtxGuard.source}`,
+                          );
+                        }
+                        if (refreshedCtxGuard.shouldBlock) {
+                          log.error(
+                            `blocked model (context window too small): ${provider}/${modelId} ctx=${refreshedCtxGuard.tokens} (min=${CONTEXT_WINDOW_HARD_MIN_TOKENS}) source=${refreshedCtxGuard.source}`,
+                          );
+                          log.warn(
+                            `evt=plan_refusal_retry_skipped runId=${params.runId} reason=context_window_too_small`,
+                          );
+                        } else {
+                          model = refreshed.model;
+                          authStorage = refreshed.authStorage;
+                          modelRegistry = refreshed.modelRegistry;
+                          runtimeModel = model;
+                          ctxInfo = refreshedCtxInfo;
+                          effectiveModel = toEffectiveModel(runtimeModel, ctxInfo);
+                          await applyApiKeyInfo(attemptProfileId);
+                          return "continue";
+                        }
                       }
                     } catch (err) {
                       log.warn(

@@ -38,6 +38,7 @@ let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
 let mockedResolveModelAsync: ReturnType<typeof vi.fn>;
 let mockedEnsurePlayerOneModelsJson: ReturnType<typeof vi.fn>;
 let mockedResolveContextWindowInfo: ReturnType<typeof vi.fn>;
+let mockedEvaluateContextWindowGuard: ReturnType<typeof vi.fn>;
 let mockedResolveAuthProfileOrder: ReturnType<typeof vi.fn>;
 let mockedGetApiKeyForModel: ReturnType<typeof vi.fn>;
 let mockedSelectAuthProfile: ReturnType<typeof vi.fn>;
@@ -84,6 +85,7 @@ describe("runEmbeddedPiAgent with a Player One AI plan account's refusal", () =>
     mockedResolveModelAsync = vi.mocked(modelMod.resolveModelAsync);
     mockedEnsurePlayerOneModelsJson = vi.mocked(modelsConfigMod.ensurePlayerOneModelsJson);
     mockedResolveContextWindowInfo = vi.mocked(ctxWindowMod.resolveContextWindowInfo);
+    mockedEvaluateContextWindowGuard = vi.mocked(ctxWindowMod.evaluateContextWindowGuard);
     mockedResolveAuthProfileOrder = vi.mocked(modelAuthMod.resolveAuthProfileOrder);
     mockedGetApiKeyForModel = vi.mocked(modelAuthMod.getApiKeyForModel);
     mockedSelectAuthProfile = vi.mocked(authProfilesMod.selectAuthProfile);
@@ -117,6 +119,15 @@ describe("runEmbeddedPiAgent with a Player One AI plan account's refusal", () =>
       tokens: input?.modelContextWindow ?? 200000, // secret-scan-ok: context window token count
       source: "model",
     }));
+    mockedEvaluateContextWindowGuard.mockReset();
+    mockedEvaluateContextWindowGuard.mockImplementation(
+      (input: { info: { tokens: number; source: string }; warnBelowTokens: number; hardMinTokens: number }) => ({
+        tokens: input.info.tokens, // secret-scan-ok: context window token count
+        source: input.info.source,
+        shouldWarn: input.info.tokens < input.warnBelowTokens,
+        shouldBlock: input.info.tokens < input.hardMinTokens,
+      }),
+    );
     mockedResolveAuthProfileOrder.mockReset();
     mockedResolveAuthProfileOrder.mockReturnValue([]);
     mockedGetApiKeyForModel.mockReset();
@@ -318,5 +329,55 @@ describe("runEmbeddedPiAgent with a Player One AI plan account's refusal", () =>
     expect(plan.onRefusal).toHaveBeenCalledTimes(1);
     expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
     expect(result.meta.error).toBeUndefined();
+  });
+
+  // Second look of #783, P3: re-run evaluateContextWindowGuard on the refreshed model and skip the retry
+  // if the model change drops the context window below CONTEXT_WINDOW_HARD_MIN_TOKENS.
+  it("skips the retry when the refreshed model drops below the context window hard minimum", async () => {
+    const authStorage1 = { setRuntimeApiKey: vi.fn() };
+    const authStorage2 = { setRuntimeApiKey: vi.fn() };
+    mockedResolveModelAsync
+      .mockResolvedValueOnce({
+        model: {
+          id: "player-one-ai",
+          provider: "player-one-provider",
+          api: "anthropic-messages",
+          baseUrl: "https://providers.1p.dev/api/provider/anthropic",
+          contextWindow: 200_000,
+        },
+        error: null,
+        authStorage: authStorage1,
+        modelRegistry: { version: 1 },
+      })
+      .mockResolvedValueOnce({
+        model: {
+          id: "player-one-ai",
+          provider: "player-one-provider",
+          api: "openai-completions",
+          baseUrl: "https://providers.1p.dev/v1",
+          contextWindow: 512,
+        },
+        error: null,
+        authStorage: authStorage2,
+        modelRegistry: { version: 2 },
+      });
+    plan.read.mockReturnValueOnce({ kind: "recheck", cause: "model-refused" });
+    plan.onRefusal.mockResolvedValueOnce({ action: "retry-after-check" });
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(refusedAttempt());
+
+    await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      provider: "player-one-provider",
+      model: "player-one-ai",
+    });
+
+    expect(mockedEvaluateContextWindowGuard).toHaveBeenCalledTimes(2);
+    expect(mockedEvaluateContextWindowGuard).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        info: expect.objectContaining({ tokens: 512 }),
+      }),
+    );
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(1);
+    expect(authStorage2.setRuntimeApiKey).not.toHaveBeenCalled();
   });
 });
