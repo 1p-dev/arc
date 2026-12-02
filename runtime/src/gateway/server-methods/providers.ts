@@ -14,7 +14,7 @@ import {
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { clearProviderOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
-import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
+import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { clearModelPicksPlanCache } from "../../agents/model-picks.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
@@ -40,6 +40,12 @@ import {
   type KnownProviderCard,
   knownProvidersWithoutPlugin,
 } from "../../agents/providers/known-providers.js";
+import {
+  heldPlayerOnePlanProfileIds,
+  keepPlayerOnePlanMarker,
+  readPlayerOnePlanMarker,
+  runPlayerOnePlanCheck,
+} from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
@@ -55,6 +61,15 @@ import { resetKeptOutProviderCache } from "../../agents/routing/kept-out-provide
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import {
+  hasProtectedPlanCheckMetaKey,
+  isReservedPlayerOnePlanProfileId,
+  mergePreservingPlanCheckMeta,
+  PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
+  PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+} from "../../canon/player-one-plans.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
 import {
@@ -116,6 +131,8 @@ import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
 import { mintedKeyMoveProblem } from "./providers-minted-binding.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
+const PLAN_CHECK_META_PROTECTED_MESSAGE =
+  "meta.planCheck is server-owned: only the Player One plan check writes it (providers.plans.check).";
 const ROUTER_PANEL_META_PROTECTED_MESSAGE =
   "meta.routerPanel is server-owned and can only be managed via operator router panel RPCs.";
 const LINKED_ROUTER_OPERATOR_ONLY_MESSAGE =
@@ -728,6 +745,10 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ROUTER_PANEL_META_PROTECTED_MESSAGE));
       return;
     }
+    if (hasProtectedPlanCheckMetaKey(parsed.value.meta)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAN_CHECK_META_PROTECTED_MESSAGE));
+      return;
+    }
     const connectionProblem = providerConnectionProblem(parsed.value);
     if (connectionProblem) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, connectionProblem));
@@ -774,9 +795,12 @@ export const providersHandlers: GatewayRequestHandlers = {
           api: parsed.value.api,
           enabled: nextEnabled,
           discovery,
-          meta: mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
-            rootOrTypeChanged: change.rootOrTypeChanged,
-          }),
+          meta: mergePreservingPlanCheckMeta(
+            mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
+              rootOrTypeChanged: change.rootOrTypeChanged,
+            }),
+            existing?.meta,
+          ),
         },
         "operator",
       );
@@ -838,18 +862,41 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { id, acknowledgeReferences } = params as { id: string; acknowledgeReferences?: string };
+    const { id, acknowledgeReferences, confirmPlayerOnePlanRemove } = params as {
+      id: string;
+      acknowledgeReferences?: string;
+      confirmPlayerOnePlanRemove?: boolean;
+    };
     const existing = getProvider(id);
     if (isLinkedRouterProvider(existing) && !isAuthoritativeRouterOperator(client)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
       return;
     }
+    // Player One AI's plan accounts go only on a confirm (Frank: confirm, never refuse), since they may be the only AI.
+    const isPlanProvider = normalizeProviderId(id) === PLAYER_ONE_PLAN_PROVIDER_ID;
+    const planProfiles = isPlanProvider ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles) : [];
+    const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
     try {
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
-      // is removed and the answer lists it (`disconnect-references.ts`).
+      // is removed and the answer lists it (`disconnect-references.ts`). A pending plan confirm rides on the same
+      // answer, so one confirm covers both.
       const gate = await disconnectGate(id, acknowledgeReferences);
       if (!gate.go) {
-        respond(false, gate.payload, undefined);
+        respond(
+          false,
+          planPending
+            ? { ...gate.payload, playerOnePlan: { planProfiles, message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT } }
+            : gate.payload,
+          undefined,
+        );
+        return;
+      }
+      if (planPending) {
+        respond(false, undefined, {
+          code: PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
+          message: PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+          details: { planProfiles },
+        });
         return;
       }
       // "Remove a provider" removes every runtime credential binding, not just
@@ -867,7 +914,14 @@ export const providersHandlers: GatewayRequestHandlers = {
       // Do not hide the provider row until durable credential removal has
       // succeeded. Otherwise the UI reports a disconnect while the credential
       // remains live and can reappear after a restart.
+      // The plan check's marker outlives the connection, so the removal holds: no start checks again, no check adds a
+      // removed plan back by itself, and a nudge revision already handled stays handled (`player-one-plans.ts`). It
+      // is read right before the row goes, so a check that ended during the awaits above is kept.
+      const planMarker = isPlanProvider ? readPlayerOnePlanMarker(getProvider(id)) : undefined;
       deleteProvider(id);
+      if (isPlanProvider) {
+        keepPlayerOnePlanMarker(planMarker, planProfiles);
+      }
       forgetProviderDiscovery(id);
       forgetRouterPanelSessions(id);
       const removedProfiles = authRemoval.removedProfiles;
@@ -905,6 +959,18 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(true, { ok: true, removedProfiles, removedVaultItems, vaultCleanupPending }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // Player One AI (A-1201-11): ask the platform once for this install's AI plans and bring the plan accounts in line
+  // (`agents/providers/player-one-plans.ts`). The Add an account card and `providers(action="discover",
+  // provider="player-one-provider")` call it; nothing else asks after the claim (the first platform sign-in). The answer carries no key.
+  "providers.plans.check": async ({ respond }) => {
+    try {
+      const result = await runPlayerOnePlanCheck({ trigger: "request" });
+      respond(true, result, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, err instanceof Error ? err.message : String(err)));
     }
   },
 
@@ -1215,6 +1281,10 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ROUTER_PANEL_META_PROTECTED_MESSAGE));
       return;
     }
+    if (hasProtectedPlanCheckMetaKey(parsed.value.meta)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAN_CHECK_META_PROTECTED_MESSAGE));
+      return;
+    }
     // Whether the account is on a plan is asked only where the provider's
     // catalogue file offers the question (`account.accountPlan`, or
     // `planUnlessDeclined`, where the answer starts on), and is checked before
@@ -1295,6 +1365,10 @@ export const providersHandlers: GatewayRequestHandlers = {
               .replace(/[^a-z0-9._-]+/g, "-")
           : "") || "default";
       const profileId = `${providerId}:${label}`;
+      if (isReservedPlayerOnePlanProfileId(profileId)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE));
+        return;
+      }
       // Changing base_url on a provider row redirects EVERY profile on that
       // provider to the new host (pi-model-discovery reads rec.baseUrl per
       // provider, not per profile). Refuse non-operator base_url changes when
@@ -1444,9 +1518,12 @@ export const providersHandlers: GatewayRequestHandlers = {
           // Reconnecting never silently re-enables a switched-off provider.
           enabled: nextEnabled,
           discovery,
-          meta: mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
-            rootOrTypeChanged: change.rootOrTypeChanged,
-          }),
+          meta: mergePreservingPlanCheckMeta(
+            mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
+              rootOrTypeChanged: change.rootOrTypeChanged,
+            }),
+            existing?.meta,
+          ),
         },
         "connect",
       );
