@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { rememberInternalServedModel } from "../../agents/providers/served-model-capture.js";
+import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import { harnessTurnUsageField, NO_HARNESS_ROW_USAGE } from "../../sessions/harness-turn-usage.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
 import { recordSessionTurn } from "./session-turns.js";
@@ -283,5 +285,85 @@ describe("recordSessionTurn with a router trace", () => {
       router_auth_index: trace.authIndex,
       router_request_id: trace.requestId,
     });
+  });
+});
+
+// Player One AI (plan §8, PR A4): record served_model (`responseModel ?? model`)
+// on the turn record, keeping it internal to usage_events so listUsageEvents
+// (usage.log) and rollups never expose a plan account's underlying model.
+describe("recordSessionTurn with servedModel", () => {
+  function servedColumns(): Array<{ event_key: string; model: string; served_model: string | null }> {
+    return getUsageDb().prepare("SELECT event_key, model, served_model FROM usage_events ORDER BY id").all() as Array<{
+      event_key: string;
+      model: string;
+      served_model: string | null;
+    }>;
+  }
+
+  it("records responseModel when present and falls back to model when absent", () => {
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:main:main",
+        messageId: "msg-resp-model",
+        message: assistantMessage({
+          provider: "cliproxy",
+          model: "claude-sonnet-5-5",
+          responseModel: "claude-sonnet-5-5-20260501",
+        }),
+      }),
+    ).toBe(true);
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:main:main",
+        messageId: "msg-fallback-model",
+        message: assistantMessage({
+          provider: "anthropic",
+          model: "claude-opus-5",
+        }),
+      }),
+    ).toBe(true);
+
+    expect(servedColumns()).toEqual([
+      {
+        event_key: "turn:msg-resp-model",
+        model: "claude-sonnet-5-5",
+        served_model: "claude-sonnet-5-5-20260501",
+      },
+      {
+        event_key: "turn:msg-fallback-model",
+        model: "claude-opus-5",
+        served_model: "claude-opus-5",
+      },
+    ]);
+  });
+
+  it("records the internal served model for a plan turn while keeping listUsageEvents and rollups on player-one-ai", () => {
+    const planMessage = assistantMessage({
+      provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+      model: PLAYER_ONE_AI_MODEL_ID,
+    });
+    rememberInternalServedModel(planMessage, "claude-haiku-5-5-served");
+
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:main:main",
+        messageId: "msg-plan-served",
+        message: planMessage,
+      }),
+    ).toBe(true);
+
+    expect(servedColumns()).toEqual([
+      {
+        event_key: "turn:msg-plan-served",
+        model: PLAYER_ONE_AI_MODEL_ID,
+        served_model: "claude-haiku-5-5-served",
+      },
+    ]);
+    // Visible log and rollup rows never carry served_model or the real model name.
+    const events = listUsageEvents({ source: "session-turn" }).events;
+    expect(events).toHaveLength(1);
+    expect(events[0]?.model).toBe(PLAYER_ONE_AI_MODEL_ID);
+    expect(JSON.stringify(events)).not.toContain("claude-haiku-5-5-served");
+    expect(JSON.stringify(turnRollups())).not.toContain("claude-haiku-5-5-served");
   });
 });

@@ -200,4 +200,34 @@ describe("providers.* and Player One AI plans", () => {
     expect(edited?.[0]).toBe(true);
     expect(getProvider("player-one-provider")?.meta).toMatchObject({ label: "mine", planCheck: { at: 1 } });
   });
+
+  it("never sends a plan's real model to a client: providers.list and providers.get leave the marker's models out", async () => {
+    upsertProvider(
+      {
+        id: "player-one-provider",
+        type: "player-one-provider",
+        baseUrl: "https://providers.1p.dev",
+        enabled: true,
+        discovery: false,
+        meta: {
+          label: "kept",
+          planCheck: {
+            at: 1,
+            outcome: "ok",
+            trigger: "claim",
+            models: { trial: { ref: "anthropic/claude-haiku-5-5", tools: [] } },
+          },
+        },
+      },
+      "connect",
+    );
+    const listed = await call("providers.list", {});
+    const got = await call("providers.get", { id: "player-one-provider" });
+    for (const answer of [listed, got]) {
+      expect(answer?.[0]).toBe(true);
+      expect(JSON.stringify(answer?.[1])).not.toContain("haiku");
+      expect(JSON.stringify(answer?.[1])).toContain('"outcome":"ok"');
+    }
+    expect(getProvider("player-one-provider")?.meta).toMatchObject({ planCheck: { models: { trial: {} } } });
+  });
 });

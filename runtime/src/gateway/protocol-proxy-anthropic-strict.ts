@@ -3,6 +3,7 @@ import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
 import { normalizeProviderId } from "../agents/provider-id.js";
 import { providerNeedsDispatchSeam } from "../agents/providers/provider-dispatch.js";
+import { isPlayerOneAiModel } from "../canon/player-one-plans.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http-body.js";
@@ -197,7 +198,12 @@ function harnessOf(
  * to a harness session's key; this holds whatever that list holds.
  */
 function isForwardableAnthropicWire(entry: ProtocolProxyModel): boolean {
-  return entry.model.api === "anthropic-messages" && !providerNeedsDispatchSeam(entry.model.provider);
+  return (
+    entry.model.api === "anthropic-messages" &&
+    !providerNeedsDispatchSeam(entry.model.provider) &&
+    // The Player One AI row's real id is put on the wire at that seam too, and its name is never forwarded.
+    !isPlayerOneAiModel(entry.model.provider, entry.model.id)
+  );
 }
 
 /**

@@ -78,8 +78,9 @@ export async function removePlayerOnePlansForOwnAccount(
       (previous?.plans ?? []).map((plan) => plan.id),
     );
     const event: PlayerOnePlanEvent = { type: "own-account-connected", planIds, at: d.now() };
+    const { models: _models, ...previousWithoutModels } = previous ?? { at: d.now(), outcome: "ok", trigger: "request" };
     const base: PlayerOnePlanCheckMarker = {
-      ...(previous ?? { at: d.now(), outcome: "ok", trigger: "request" }),
+      ...previousWithoutModels,
       removedPlanIds: sortedUnion(previous?.removedPlanIds ?? [], planIds),
     };
     // Recorded with the event kept before the source is asked, so a crash or a hung source loses neither.

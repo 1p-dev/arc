@@ -21,6 +21,7 @@ import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } fro
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { endpointServesProvider, prepareProviderDispatch } from "../agents/providers/provider-dispatch-prepare.js";
 import { onConnectionWire } from "../agents/providers/row-wire.js";
+import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { withRequestContract } from "../agents/request-contract.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
@@ -399,7 +400,11 @@ export function runProtocolProxyModel(params: {
     delete options.headers;
   }
   const transport: ProtocolProxyModel["stream"] = (model, context, streamOptions) =>
-    params.resolved.stream(model, context, withRequestContract(model, streamOptions));
+    params.resolved.stream(
+      model,
+      context,
+      withStreamAuthProfileId(withRequestContract(model, streamOptions), params.resolved.profileId),
+    );
   const effort = options.thinkingEnabled === true ? options.effort : undefined;
   // Amazon Bedrock (a vault or environment Bedrock API key; host AWS
   // credentials are never forwardable): pinned to the region of the key's
