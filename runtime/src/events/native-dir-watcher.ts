@@ -210,7 +210,9 @@ const MAX_DIR_EXPAND_DEPTH = 24;
 const DIR_EXPAND_YIELD_EVERY = 100;
 const SEED_PARSE_YIELD_EVERY = 500;
 const DIFF_FILTER_YIELD_EVERY = 1_000;
-const RECONCILE_SETTLE_MS = 200;
+// Strictly above @parcel/watcher's 500 ms C++ debounce so post-burst readdir
+// runs after an active copy/delete burst finishes rather than mid-flight.
+const RECONCILE_SETTLE_MS = 600;
 const MAX_MOVED_DIR_PREFIXES = 500;
 const OVERFLOW_RE = /overflow|IN_Q_OVERFLOW/i;
 
@@ -951,8 +953,19 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         }
       }
       const isDir = knownDirs.has(ev.path);
+      const updateParent = nodePath.dirname(ev.path);
+      const wasTracked = isDir || (dirChildren.get(updateParent)?.has(ev.path) ?? false);
       trackEntry(ev.path, isDir);
-      queue.push({ type: "update", path: ev.path, isDirectory: isDir });
+      if (treeSeeded && !wasTracked && !isDir) {
+        // When IN_Q_OVERFLOW drops IN_CREATE but IN_MODIFY survives for a brand-new
+        // file, promote the first sighting to `create` and reconcile its folder.
+        if (updateParent === resolvedRoot || knownDirs.has(updateParent)) {
+          burstTouchedParents.add(updateParent);
+        }
+        queue.push({ type: "create", path: ev.path, isDirectory: false });
+      } else {
+        queue.push({ type: "update", path: ev.path, isDirectory: isDir });
+      }
     }
 
     for (const dir of dirsToExpand) {
@@ -1043,6 +1056,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       return;
     }
     reconcileInFlight = true;
+    const startEpoch = activityEpoch;
     const parents = Array.from(burstTouchedParents);
     burstTouchedParents.clear();
     burstEmittedDeletes.clear();
@@ -1163,6 +1177,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           }
         }
 
+        const hadLiveDuringReconcile = activityEpoch !== startEpoch;
         if (!closed && recovered.length > 0) {
           activityEpoch += 1;
           dirtySinceSnapshot = true;
@@ -1171,6 +1186,13 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         if (!closed && dirsToExpand.length > 0) {
           for (const d of dirsToExpand) {
             void expandCreatedDirectory(d.callerPath, d.subscribePath);
+          }
+        }
+        // If new live events arrived while we were reading disk, re-check the
+        // touched parents once the new activity settles.
+        if (!closed && hadLiveDuringReconcile) {
+          for (const dir of parents) {
+            burstTouchedParents.add(dir);
           }
         }
       }
