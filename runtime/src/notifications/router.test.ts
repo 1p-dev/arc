@@ -1134,7 +1134,7 @@ describe("N-07 required proofs", () => {
 
     const phoneInput = phoneInputs[0];
     const pushNotification: PushNotification = {
-      kind: "request",
+      kind: "question",
       level: "urgent",
       requestId: asked.requestId,
       itemId: asked.requestId,
@@ -1154,6 +1154,10 @@ describe("N-07 required proofs", () => {
     );
 
     const noPreviewAlert = (withoutPreview.payload.aps as { alert: { body: string } }).alert;
+    expect(withoutPreview.payload.aps).toMatchObject({
+      "interruption-level": "time-sensitive",
+      category: "question",
+    });
     expect(withoutPreview.payload.reason).toBeUndefined();
     expect(noPreviewAlert.body).not.toContain("Error rate jumped to 25%");
     expect(noPreviewAlert.body).not.toContain("Roll back deploy?");
