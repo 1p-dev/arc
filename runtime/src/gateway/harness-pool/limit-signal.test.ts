@@ -44,6 +44,23 @@ describe("reading a limit off a provider's refusal", () => {
     expect(await read(refusal(429))).toEqual({ kind: "model" });
   });
 
+  it("reads the provider's passing throttle as a throttle, and a key to ask about again as no limit", async () => {
+    provider.read.mockReturnValue({ kind: "throttle" });
+    expect(await read(refusal(429, "{}", { "retry-after": "1" }))).toEqual({ kind: "throttle" });
+    provider.read.mockReturnValue({ kind: "recheck", cause: "model-refused" });
+    expect(await read(refusal(403))).toEqual({ kind: "none" });
+    provider.read.mockReturnValue({ kind: "recheck", cause: "key-refused" });
+    expect(await read(refusal(401))).toEqual({ kind: "none" });
+  });
+
+  it("does not count a key to ask about again as the provider reading a limit", async () => {
+    const { providerReadsLimit } = await import("./limit-signal.js");
+    provider.read.mockReturnValue({ kind: "recheck", cause: "model-refused" });
+    expect(providerReadsLimit({ provider: "demo", refusal: refusal(403), now: NOW })).toBe(false);
+    provider.read.mockReturnValue({ kind: "throttle" });
+    expect(providerReadsLimit({ provider: "demo", refusal: refusal(429), now: NOW })).toBe(true);
+  });
+
   it("reads a limit the provider states with no reset, or with a reset it cannot believe, as a burst", async () => {
     provider.read.mockReturnValue({ kind: "unstated" });
     expect(await read(refusal(429))).toEqual({ kind: "burst" });

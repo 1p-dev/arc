@@ -32,7 +32,7 @@ The lead turns the steps into items, each linking to `plan.md` and its section. 
 
 ## The cover page
 
-One to two pages, about 100 lines, in plain words the asker could read. Names, figures and technical detail go in the sections; when the page grows, move detail down. In this order:
+At most 800 words, in plain words the asker could read. Names, figures and technical detail (SHAs, file paths, ids) go in the sections, not here; when the page grows, move detail down. In this order:
 
 1. **The ask,** in the asker's words, with its date and a link to its item.
 2. **What they will have when it is done:** the whole result as the asker will see or use it, every part of it, as a short list. Every step is checked against this.
@@ -40,8 +40,8 @@ One to two pages, about 100 lines, in plain words the asker could read. Names, f
 4. **Left out:** anything in the ask that this plan does not deliver, each beside the asker's words it falls short of, with why. If nothing is, say so.
 5. **What it is checked on:** the real thing the finished work will be used on (the real data, the real place, the real people), and whether it is ready. If it is not, getting it ready is step 1.
 6. **The steps,** numbered, a line each, for what is not already done: what it makes, its size, and the sections its worker reads, by label and link. The first is the smallest version that works end to end on the real thing, and each later one adds to a working whole, so a wrong reading shows at the first step and not the last.
-7. **Needs a yes:** what the asker confirms before work starts: everything left out, a choice between options that changes what they will have, and anything costly or one-way. Each with your recommendation. The rest is yours to decide.
-8. **Open:** what is not yet known, and who finds out.
+7. **Needs a yes:** what the asker confirms before work starts: everything left out, a choice between options that changes what they will have, and anything costly or one-way. Each with your recommendation. The rest is yours to decide. Always keep this heading, writing "None" when empty, so a reader knows it was checked.
+8. **Open:** what is not yet known, and who finds out. Always keep this heading, writing "None" when empty.
 
 ## Sections
 
@@ -51,15 +51,15 @@ One topic each, under a label that stays the same once work has started: its num
 
 - **The lead checks the cover page against the ask.** If anything needs a yes, the asker gets the page and is asked once; if nothing does, they get the link and work starts.
 - **A decision or a finding that changes the plan changes its text first,** then those it touches are told. If it means something already made or promised will not work or show, the asker is told that in a line ("this means X will not show until Y"): a change that quietly switches off earlier work is how an ask gets lost.
-- **The owner closes the plan** by using the whole result on the real thing the cover page names, and writing what it saw. Until then the plan is open, and says what is unseen.
+- **The owner keeps the cover page current and closes the plan.** At each merge, roll or review, it updates the cover page's status and date, and any line those made untrue, so nobody acts on stale facts. It closes the plan by using the whole result on the real thing the cover page names, and writing what it saw; until then the plan is open, and says what is unseen.
 
 ## Checklist
 
 Before work starts
 - [ ] Memory and the record searched before writing, and what they showed is on the cover page: what exists, what is done, what was decided, what to remember, and the memory spaces by name
-- [ ] The cover page is one to two pages and reads without the conversation behind it
+- [ ] The cover page is at most 800 words, keeps detail in the sections, and reads without the conversation behind it
 - [ ] "What they will have" is the whole result, not only the parts being made
-- [ ] "Left out" is written against the asker's own words
+- [ ] "Left out" is written against the asker's own words; "Needs a yes" and "Open" are present ("None" when empty)
 - [ ] What it is checked on is ready, or is step 1
 - [ ] The first step works end to end
 - [ ] Every section has its label, and each step names the sections its worker reads

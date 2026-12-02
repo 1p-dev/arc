@@ -85,6 +85,7 @@ import { noModelToRunOnFailure } from "./no-model-failure.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
+import { playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import { derivedProfilesNotServingModel } from "./providers/router-derived-models.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
@@ -1521,11 +1522,22 @@ export async function runWithModelFallback<T>(params: {
 
         if (decision.type === "skip") {
           const soonest = getSoonestCooldownExpiry(authStore, profileIds);
+          // A Player One AI plan resting on its used-up window: the walk ends with the used-up card (A3).
+          const planUsedUp = playerOnePlanUsedUpWhileResting({
+            store: authStore,
+            profileIds,
+            model: candidate.model,
+            now,
+          });
+          if (planUsedUp) {
+            lastError = planUsedUp;
+          }
           attempts.push({
             provider: candidate.provider,
             model: candidate.model,
             error: decision.error,
             reason: decision.reason,
+            ...(planUsedUp?.code ? { code: planUsedUp.code } : {}),
             ...(soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {}),
           });
           logModelFallbackDecision({
