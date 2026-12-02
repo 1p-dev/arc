@@ -67,7 +67,7 @@ async function call(method: string, params: Record<string, unknown>): Promise<Re
 }
 
 const CONFIRM_TEXT =
-  "Player One AI is your only AI; removing it leaves no AI until you connect one, or use Check again on the Player One Provider card.";
+  "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.";
 
 describe("providers.* and Player One AI plans", () => {
   let root: string;
