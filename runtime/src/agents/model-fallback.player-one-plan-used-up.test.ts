@@ -23,7 +23,17 @@ vi.mock("./providers/store.js", async (importOriginal) => {
             enabled: true,
             discovery: false,
             position: 0,
-            meta: { planCheck: { at: 1, outcome: "ok", plans: [{ id: "trial", buyUrl: "https://1p.dev/buy" }] } },
+            meta: {
+              planCheck: {
+                at: 1,
+                outcome: "ok",
+                plans: [
+                  { id: "trial", buyUrl: "https://1p.dev/buy" },
+                  { id: "pro", tier: "paid", buyUrl: "https://1p.dev/upgrade" },
+                  { id: "plus", tier: "paid" },
+                ],
+              },
+            },
           }
         : undefined,
     ),
@@ -42,14 +52,14 @@ let makeCfg: FixtureModule["makeModelFallbackCfg"];
 let resetFixture: FixtureModule["resetModelFallbackFixture"];
 let ensureStore: ReturnType<typeof vi.fn>;
 
-function restingStore(reason: string): AuthProfileStore {
+function restingStore(reason: string, profileId = PLAN): AuthProfileStore {
   return {
     version: 1,
     profiles: {
-      [PLAN]: { provider: "player-one-provider", type: "api_key", key: "test-plan-key", label: "trial" }, // secret-scan-ok: fake key for a test store
+      [profileId]: { provider: "player-one-provider", type: "api_key", key: "test-plan-key", label: profileId }, // secret-scan-ok: fake key for a test store
     },
     usageStats: {
-      [PLAN]: { errorCount: 0, usageCooldownUntil: NOW + 3 * 24 * 3_600_000, usageCooldownReason: reason },
+      [profileId]: { errorCount: 0, usageCooldownUntil: NOW + 3 * 24 * 3_600_000, usageCooldownReason: reason },
     },
   } as AuthProfileStore;
 }
@@ -112,5 +122,29 @@ describe("a turn while a Player One AI plan rests on its used-up window", () => 
     const presentation = (error as { presentation?: Record<string, unknown> }).presentation;
     expect(presentation?.title).not.toBe("Your free Player One AI is used up");
     expect(presentation).not.toHaveProperty("links");
+  });
+
+  it("shows paid wording with Upgrade your plan when a paid resting plan has a buyUrl", async () => {
+    const { error, run } = await walk(restingStore("plan-limit", "player-one-provider:plan-pro"));
+    expect(run).not.toHaveBeenCalled();
+    const presentation = (error as { presentation?: Record<string, unknown> }).presentation;
+    expect(presentation).toMatchObject({
+      title: "Your Player One AI allowance is used up",
+      message: "Connect your own AI to carry on now, or upgrade your plan.",
+      action: { label: "Connect your own AI", path: "/admin/accounts" },
+      links: [{ label: "Upgrade your plan", href: "https://1p.dev/upgrade" }],
+    });
+  });
+
+  it("shows paid wording with Buy a plan when a paid resting plan has no buyUrl", async () => {
+    const { error, run } = await walk(restingStore("plan-limit", "player-one-provider:plan-plus"));
+    expect(run).not.toHaveBeenCalled();
+    const presentation = (error as { presentation?: Record<string, unknown> }).presentation;
+    expect(presentation).toMatchObject({
+      title: "Your Player One AI allowance is used up",
+      message: "Connect your own AI to carry on now, or buy a plan.",
+      action: { label: "Connect your own AI", path: "/admin/accounts" },
+      links: [{ label: "Buy a plan", href: "/admin/accounts" }],
+    });
   });
 });

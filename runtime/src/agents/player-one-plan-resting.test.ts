@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
-import { playerOnePlanBuyUrl, playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
+import { playerOnePlanBuyUrl, playerOnePlanTier, playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
 import { isPlayerOnePlanUsedUpError } from "./player-one-plan-used-up.js";
 import type { ProviderRecord } from "./providers/store.js";
 
@@ -53,5 +53,31 @@ describe("a plan resting on its used-up window", () => {
     expect(playerOnePlanBuyUrl(PLAN, () => row(marker("not a url")))).toBeUndefined();
     expect(playerOnePlanBuyUrl(PLAN, () => row(undefined))).toBeUndefined();
     expect(playerOnePlanBuyUrl("player-one-provider:default", () => row(marker("https://1p.dev/buy")))).toBeUndefined();
+  });
+
+  it("reads only free-trial or paid tier off the marker and forwards tier on resting used-up errors", () => {
+    const marker = (tier: unknown) => ({ planCheck: { at: 1, outcome: "ok", plans: [{ id: "trial", tier }] } });
+    expect(playerOnePlanTier(PLAN, () => row(marker("free-trial")))).toBe("free-trial");
+    expect(playerOnePlanTier(PLAN, () => row(marker("paid")))).toBe("paid");
+    expect(playerOnePlanTier(PLAN, () => row(marker("enterprise")))).toBeUndefined();
+    expect(playerOnePlanTier(PLAN, () => row(marker(123)))).toBeUndefined();
+    expect(playerOnePlanTier(PLAN, () => row(undefined))).toBeUndefined();
+    expect(playerOnePlanTier("player-one-provider:default", () => row(marker("paid")))).toBeUndefined();
+
+    const paidError = playerOnePlanUsedUpWhileResting({
+      store: store({ [PLAN]: { usageCooldownUntil: UNTIL, usageCooldownReason: "plan-limit" } }),
+      profileIds: [PLAN],
+      model: "claude-haiku-5-5",
+      now: NOW,
+      buyUrl: () => "https://1p.dev/upgrade",
+      tier: () => "paid",
+    });
+    expect(isPlayerOnePlanUsedUpError(paidError)).toBe(true);
+    expect(paidError).toMatchObject({
+      profileId: PLAN,
+      buyUrl: "https://1p.dev/upgrade",
+      tier: "paid",
+      message: "Your Player One AI allowance is used up.",
+    });
   });
 });
