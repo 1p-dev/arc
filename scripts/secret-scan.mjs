@@ -163,10 +163,17 @@ function looksLikePlaceholder(v) {
 // whereas real unquoted secrets in .env/config files do not end in code
 // delimiters or match bare SCREAMING_CASE / PascalCase identifiers.
 function looksLikeBareCodeToken(v) {
-  if (/[),;}:]$/.test(v)) {
-    return true;
+  // Only identifier-shaped values, never ones carrying digits or base64/hex
+  // characters: a real unquoted key in an object literal or shell export
+  // also ends in a delimiter, so the delimiter alone proves nothing.
+  const core = v.replace(/[),;}:?]+$/, "");
+  if (!/^[A-Za-z_$][A-Za-z_$.<>|()[\]]*$/.test(core)) {
+    return false;
   }
-  if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(v)) {
+  if (core !== v) {
+    return true; // identifier or type followed by a code delimiter
+  }
+  if (/^[A-Z]+(?:_[A-Z]+)+$/.test(v)) {
     return true; // SCREAMING_CASE
   }
   if (/^(?:[A-Z]+(?=[A-Z][a-z])|[A-Z][a-z]+)+(?:[A-Z]{2,})?(?:\[\])?$/.test(v)) {

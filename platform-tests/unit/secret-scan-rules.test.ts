@@ -119,4 +119,27 @@ describe("secret-scan generic-secret and allowedEmailDomains", () => {
     expect(r2.status).toBe(1);
     expect(r2.out).toContain("hardcoded secret assignment");
   });
+
+  it("still blocks unquoted secrets followed by code delimiters or with uppercase-digit segments", () => {
+    const alnum = ["aB3dE6gH9j", "K2mN5pQ8sT"].join("");
+    const base64 = ["c2VjcmV0X2", "tleV92YWx1ZQ=="].join("");
+    const hex = ["9f8e7d6c5b4a", "3210fedcba98"].join("");
+    const capsDigits = ["ABCD1234", "EFGH5678", "IJKL9012"].join("_");
+
+    const cases: Array<{ label: string; ext: string; line: string }> = [
+      { label: "object alnum comma", ext: "ts", line: ["const o = { apiKey: ", alnum, ", };\n"].join("") },
+      { label: "object alnum semi", ext: "ts", line: ["const o = { secret: ", alnum, "; };\n"].join("") },
+      { label: "object base64 comma", ext: "ts", line: ["const o = { privateKey: ", base64, ", };\n"].join("") },
+      { label: "object hex comma", ext: "ts", line: ["const o = { secret: ", hex, ", };\n"].join("") },
+      { label: "call arg alnum paren", ext: "ts", line: ["login(password=", alnum, ")\n"].join("") },
+      { label: "shell export alnum semi", ext: "sh", line: ["export SECRET_TOKEN=", alnum, ";\n"].join("") },
+      { label: "caps+digits underscores", ext: "env", line: ["CLIENT_SECRET=", capsDigits, "\n"].join("") },
+    ];
+
+    for (const c of cases) {
+      const res = scanStaged(c.line, c.ext);
+      expect(res.status, `${c.label}: ${res.out}`).toBe(1);
+      expect(res.out, c.label).toContain("hardcoded secret assignment");
+    }
+  });
 });
