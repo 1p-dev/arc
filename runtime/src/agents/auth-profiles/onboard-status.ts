@@ -41,6 +41,7 @@ import {
   resolvePlayerOneConfigPath as getConfigPath,
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
+import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
@@ -1059,7 +1060,11 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     // it runs without a key (a local server, Ollama, the host's AWS chain). A
     // remote endpoint whose inline key was removed has no connection: it does
     // not suppress the onboarding gate, and the re-add notice names it.
-    if (curatedProviderIds.has(id)) {
+    // Player One Provider keeps a providers.db row solely to hold `meta.planCheck`
+    // (`removedPlanIds`, `plans`, `okRevision`) even after every plan account is
+    // removed, and never runs keyless. Skip it here so an unkeyed marker row does
+    // not appear as a ghost account or suppress onboarding.
+    if (curatedProviderIds.has(id) || normalizeProviderIdForAuth(id) === PLAYER_ONE_PLAN_PROVIDER_ID) {
       continue;
     }
     if (!storeOnlyProviderIds.has(id) && !runsWithoutKey(id, entry as Record<string, unknown>)) {

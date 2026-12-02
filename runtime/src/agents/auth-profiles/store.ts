@@ -168,6 +168,7 @@ function resolveRuntimeAuthProfileStore(agentDir?: string): AuthProfileStore | n
 export function replaceRuntimeAuthProfileStoreSnapshots(
   entries: Array<{ agentDir?: string; store: AuthProfileStore }>,
 ): void {
+  authProfileStoreGeneration.generation += 1;
   runtimeAuthStoreSnapshots.clear();
   for (const entry of entries) {
     runtimeAuthStoreSnapshots.set(resolveRuntimeStoreKey(entry.agentDir), cloneAuthProfileStore(entry.store));
@@ -187,6 +188,15 @@ const authProfileStoreGeneration = resolveGlobalSingleton<{ generation: number }
  */
 export function getAuthProfileStoreGeneration(): number {
   return authProfileStoreGeneration.generation;
+}
+
+/**
+ * Stable file-change stamp for the on-disk auth-profiles file (inode, size,
+ * mtime, ctime, `"absent"` on ENOENT, or `undefined` when within the settle
+ * window or unreadable). Take before reading; skip caching when `undefined`.
+ */
+export function getAuthProfileStoreFileStamp(agentDir?: string, now?: number): string | undefined {
+  return fileChangeStamp(resolveAuthStorePath(agentDir), now);
 }
 
 export function clearRuntimeAuthProfileStoreSnapshots(): void {

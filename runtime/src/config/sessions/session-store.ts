@@ -7,6 +7,7 @@ import {
   deleteSessionStoreEntryIfSessionId,
   deleteSessionStoreEntries,
   findSessionEntriesByParent,
+  findSessionEntriesByParents,
   forEachSessionEntry,
   getManySessionEntries,
   getSessionEntry,
@@ -67,6 +68,11 @@ export const SessionStore = {
   /** Indexed reverse lookup of persisted child sessions across agent stores. */
   findChildren(targets: readonly { agentId: string; storePath: string }[], parentSessionKey: string) {
     return findSessionEntriesByParent(targets, parentSessionKey);
+  },
+
+  /** Batched indexed reverse lookup of persisted child sessions for many parents across agent stores. */
+  findChildrenBatch(targets: readonly { agentId: string; storePath: string }[], parentSessionKeys: readonly string[]) {
+    return findSessionEntriesByParents(targets, parentSessionKeys);
   },
 
   /**

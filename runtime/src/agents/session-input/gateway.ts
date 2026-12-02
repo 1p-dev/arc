@@ -611,9 +611,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       "latestDeliveredFromSender",
       "countQueued",
     ]);
-  const readSupersededByAt = (sessionKey: string, item: QueuedSessionInput): number | undefined => {
+  const readSupersededByAt = (item: QueuedSessionInput): number | undefined => {
     const senderKey = queuedMessageSenderKey(item.payload.input);
-    return senderKey ? store.latestDeliveredFromSender?.(sessionKey, senderKey) : undefined;
+    return senderKey ? store.latestDeliveredFromSender?.(item.sessionKey, senderKey) : undefined;
   };
   const engramAdmissions = new Map<string, object>();
   // Last refusal reason logged per delivery, so the retry's every-two-seconds
@@ -670,7 +670,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       if (!sessionId) {
         return false;
       }
-      const supersededByAtMs = readSupersededByAt(loaded.canonicalKey, item);
+      const supersededByAtMs = readSupersededByAt(item);
       const nowMs = now();
       // A coding harness has no embedded run to steer: its running turn takes the message over ACP instead
       // (`acp/harness-steer.ts`), never cut. Held as an armed steer while the harness answers, so it stays cancellable
@@ -787,7 +787,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         logTimerCallbackLate(item.sessionKey, timed.late);
       }
       // A delayed or overtaken queued inter-session message says so (T-7e2c9a14b5f3).
-      const supersededByAtMs = readSupersededByAt(loaded.canonicalKey, item);
+      const supersededByAtMs = readSupersededByAt(item);
       const queued = applyQueuedMessageLateness({
         input: timed.input,
         queuedAtMs: item.createdAt,

@@ -22,10 +22,10 @@ function freshDb(): DatabaseSync {
 }
 
 describe("session_input_sender_watermarks schema migration", () => {
-  it("chains its schema version after MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION", () => {
+  it("chains its schema version after COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION", () => {
     const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
     expect(source).toMatch(
-      /const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION \+ 1;/,
+      /const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION \+ 1;/,
     );
     expect(source).toMatch(
       /export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION;/,
