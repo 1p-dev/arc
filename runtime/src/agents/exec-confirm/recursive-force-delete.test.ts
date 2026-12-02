@@ -116,6 +116,15 @@ const MUST_NOT_FLAG = [
   "bash -c 'rm -f /tmp/x'",
   "find . -name '*.o' -exec rm -f {} +",
   "find \"$d\" -name '*.tmp' -exec rm -f {} +",
+  // Plain non-recursive `rm -f` with a glob that cannot start with `-` (T-5e1f0c7a9b24).
+  "rm -f /tmp/.sk-*.md",
+  'for f in runtime/assets/skills/*/SKILL.md; do grep -nE "^## [A-Za-z]{2,20}" "$f" > /tmp/.sk-a.md; done; diff <(sort /tmp/.sk-a.md) <(sort /tmp/.sk-b.md); rm -f /tmp/.sk-*.md',
+  "rm -f ./tmp-*.log",
+  "rm -f cpa-src-*.go",
+  'W=/tmp/work; rm -f "$W"/cpa-src-*.go',
+  "rm -f -- *",
+  "rm -f -- *.log",
+  "rm -f -- -r *",
 ];
 
 /** Every hidden form of a recursive forced rm the permission modes have caught. */
@@ -181,6 +190,26 @@ const MUST_FLAG = [
   "rm -f * zz",
   "f=-r; rm -f $f zz",
   "f=old.log; f=-r; rm -f $f zz",
+  // Real recursive deletes and flag-capable globs stay held alongside safe globs (T-5e1f0c7a9b24).
+  "rm -rf /tmp/.sk-*.md",
+  "rm -f /tmp/.sk-*.md -r",
+  "rm -f /tmp/.sk-*.md --recursive",
+  "rm -rf -- *",
+  "rm -f * --",
+  "rm -f -* zz",
+  "rm -f -r* zz",
+  "rm -f ?r zz",
+  "rm -f [r-]* zz",
+  "rm -f !(foo) zz",
+  "rm -f !(foo)* zz",
+  "rm -f @(a|-r)* zz",
+  "rm -f +(-|r)* zz",
+  'W=-; rm -f "$W"*.md zz',
+  'W=; rm -f "$W"*.md zz',
+  'rm -f "$W"/cpa-src-*.go',
+  "rm -f /tmp/.sk-*.md $X",
+  "rm -f -- $X",
+  "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f /tmp/.sk-*.md",
 ];
 
 /**
