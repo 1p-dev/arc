@@ -203,7 +203,7 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
 
     // The platform takes the plan away: the next nudge removes the account, and the running gateway stops serving it.
     answer = { status: "ok", plans: [] };
-    expect(await nudge(2)).toMatchObject({ status: "checked", outcome: "ok" });
+    expect(await nudge(2)).toMatchObject({ status: "checked", outcome: "none" });
     expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toBeUndefined();
     expect((await usedFor(PROFILE_ID))[2]?.message).toBe(`unknown provider account: ${PROFILE_ID}`);
     expect((await listedPlanModels()).map((model) => [model.id, model.connected])).toEqual([["player-one-ai", false]]);
