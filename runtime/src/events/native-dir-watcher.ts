@@ -82,8 +82,8 @@ export type WatchDirectoryOptions = {
   onBatch: (events: readonly DirWatchEvent[]) => void;
   /** Relative-path filter evaluated strictly below `root` (defaults to shared `isWorkspaceIgnoredRelativePath`). */
   isIgnoredRelative?: (relativePath: string) => boolean;
-  /** Override native ignore patterns (defaults to root-anchored `buildParcelWatcherIgnorePatterns`). */
-  ignorePatterns?: RegExp[];
+  /** Override native ignore patterns (defaults to `buildParcelWatcherIgnorePatterns()`). */
+  ignorePatterns?: Array<string | RegExp>;
   /** Maximum events processed per event-loop turn before yielding via `setImmediate`. */
   batchSliceSize?: number;
   /** Backend selection (`PLAYER_ONE_WATCHER_BACKEND=chokidar` overrides `"auto"`). */

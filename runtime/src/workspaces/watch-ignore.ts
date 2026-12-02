@@ -82,29 +82,22 @@ export function isWorkspaceIgnoredRelativePath(relativePath: string): boolean {
   return false;
 }
 
-function escapeRegExpLiteral(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /**
- * Build flagless relative `RegExp` ignore patterns for `@parcel/watcher`.
+ * Build relative ignore globs for `@parcel/watcher`.
  *
  * `@parcel/watcher`'s C++ `Watcher::isIgnored` strips `mDir + sep` before
  * testing `ignoreGlobs` (so the watched root itself and any dot-dir or `/tmp`
- * ancestors above it are never matched), wraps each regex source in
- * `^[\s\S]*(?:<source>)[\s\S]*$`, and rejects regex flags. Evaluating these
- * relative patterns in C++ prunes ignored subtrees (`tmp/`, `.git/`,
- * `node_modules/`, `__pycache__/`, `venv/`) before `readdir` and before
- * allocating Linux kernel `inotify` watches.
+ * ancestors above it are never matched). Using picomatch glob strings (rather
+ * than raw `RegExp`s, which `@parcel/watcher` wraps in `^[\s\S]*(?:...)$` and
+ * triggers a `libstdc++` inner-`$` matching quirk on Linux prebuilds) prunes
+ * ignored subtrees (`tmp/`, `.git/`, `node_modules/`, `__pycache__/`, `venv/`)
+ * in C++ before `readdir` and before allocating kernel `inotify` watches, while
+ * keeping sibling files like `tmp.txt` watched.
  */
-export function buildParcelWatcherIgnorePatterns(): RegExp[] {
-  const ignoredDirs = [...WORKSPACE_IGNORED_DIR_NAMES].map(escapeRegExpLiteral).join("|");
-  return [
-    // Any dot-entry at any depth below the watched root.
-    /(?:^|[/\\])\./,
-    // Any ignored directory segment at any depth below the watched root.
-    new RegExp(`(?:^|[/\\\\])(?:${ignoredDirs})(?:[/\\\\]|$)`),
-    // Legacy prompt captures (`captures/<32-hex>.json`), flagless case-insensitive.
-    /(?:^|[/\\])captures[/\\][a-fA-F0-9]{32}\.[jJ][sS][oO][nN]$/,
-  ];
+export function buildParcelWatcherIgnorePatterns(): string[] {
+  const patterns: string[] = [".*", "**/.*", "**/.*/**"];
+  for (const dirName of WORKSPACE_IGNORED_DIR_NAMES) {
+    patterns.push(dirName, `**/${dirName}`, `**/${dirName}/**`);
+  }
+  return patterns;
 }

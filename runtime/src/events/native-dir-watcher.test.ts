@@ -65,7 +65,9 @@ async function waitForEvent(
     }
     await new Promise((r) => setTimeout(r, 25));
   }
-  throw new Error(`Timed out waiting for matching watcher event (received ${events.length} events)`);
+  throw new Error(
+    `Timed out waiting for matching watcher event (received ${events.length} events: ${events.map((e) => `${e.type}:${e.path}`).join(", ")})`,
+  );
 }
 
 describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
