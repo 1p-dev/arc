@@ -327,7 +327,7 @@ describe("session input queue view", () => {
           steerMode: "defer",
           input: {
             kind: "system",
-            type: "cron",
+            type: "timer-callback",
             text: "Cron fired",
             origin: "cron",
           },
