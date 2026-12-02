@@ -2,11 +2,13 @@
 import { describe, expect, it } from "vitest";
 import {
   hasProtectedPlanCheckMetaKey,
+  isPlayerOneAiModel,
   isPlayerOnePlanAccount,
   mergePreservingPlanCheckMeta,
   playerOnePlanAccountName,
   playerOnePlanIdOfProfile,
   playerOnePlanProfileId,
+  withoutPlanModelsMeta,
 } from "./player-one-plans.js";
 
 describe("Player One AI plan accounts", () => {
@@ -44,5 +46,21 @@ describe("Player One AI plan accounts", () => {
       planCheck: { at: 1 },
     });
     expect(mergePreservingPlanCheckMeta({ label: "new" }, { label: "old" })).toEqual({ label: "new" });
+  });
+
+  it("name the plan row by the provider and the stable id alone", () => {
+    expect(isPlayerOneAiModel("player-one-provider", "player-one-ai")).toBe(true);
+    expect(isPlayerOneAiModel("cliproxy", "player-one-ai")).toBe(false);
+    expect(isPlayerOneAiModel("player-one-provider", "claude-haiku-5-5")).toBe(false);
+    expect(isPlayerOneAiModel(undefined, "player-one-ai")).toBe(false);
+  });
+
+  it("leave the plans' real models out of what a client or the config sees, and nothing else", () => {
+    const meta = { label: "x", planCheck: { at: 1, outcome: "ok", models: { trial: { ref: "a/b" } } } };
+    expect(withoutPlanModelsMeta(meta)).toEqual({ label: "x", planCheck: { at: 1, outcome: "ok" } });
+    expect(meta.planCheck.models).toBeDefined();
+    const plain = { label: "x", planCheck: { at: 1 } };
+    expect(withoutPlanModelsMeta(plain)).toBe(plain);
+    expect(withoutPlanModelsMeta(undefined)).toBeUndefined();
   });
 });
