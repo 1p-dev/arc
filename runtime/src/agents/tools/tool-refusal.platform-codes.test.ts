@@ -261,7 +261,7 @@ describe("guard B: the producers are found by reading the tree", () => {
     // `ContactModeError` (`ContactModeErrorCode` in `notifications/modes-store.ts`), and `factsConfirm`
     // (`confirm_required` / `confirm_reason_required` in `agents/confirm/facts-confirm.ts`), all registered.
     "endsRes.error": "agents/tools/operator/notification-modes.ts",
-    "validated.code": "notifications/modes-contract.ts",
+    "validated.error": "notifications/modes-contract.ts",
     "verdict.error": "agents/confirm/facts-confirm.ts",
     "err.code": "notifications/modes-store.ts",
   };

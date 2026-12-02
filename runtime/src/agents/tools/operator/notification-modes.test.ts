@@ -46,7 +46,7 @@ function registerMaiTestChannels(options?: { readonly phoneAvailable?: boolean }
     declare: () => ({
       id: "push",
       label: "Phone",
-      addressing: { kind: "self-registered", deviceKind: "phone" },
+      addressing: { kind: "self-registered", unit: "device" },
       payload: { content: "pointer-or-preview", markdown: false },
       answering: { modes: ["open-item", "buttons"], maxOptionButtons: 3, buttonDispatch: "gateway-rpc" },
       canUpdate: false,
@@ -55,7 +55,7 @@ function registerMaiTestChannels(options?: { readonly phoneAvailable?: boolean }
     }),
     canDeliverNow: () =>
       options?.phoneAvailable ? { ok: true } : { ok: false, reason: "no_phone_registered" },
-    deliver: async () => ({ ok: Boolean(options?.phoneAvailable) }),
+    deliver: async () => (options?.phoneAvailable ? { ok: true } : { ok: false, error: "no_phone_registered" }),
   });
   for (const [id, label] of [
     ["telegram", "Telegram"],
@@ -67,9 +67,9 @@ function registerMaiTestChannels(options?: { readonly phoneAvailable?: boolean }
       declare: () => ({
         id,
         label,
-        addressing: { kind: "configured", fields: [{ key: "address", label: "Address" }] },
+        addressing: { kind: "configured", fields: [{ key: "address", label: "Address" }], multiple: true },
         payload: { content: "full", markdown: true },
-        answering: { modes: ["reply"], buttonDispatch: "none" },
+        answering: { modes: ["text-reply"] },
         canUpdate: id === "telegram",
         navigation: { openItem: false, openChat: false, openFreshChat: false },
         testable: true,

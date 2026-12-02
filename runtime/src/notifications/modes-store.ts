@@ -644,7 +644,6 @@ export function peekActiveContactMode(contactId: string, now: number = Date.now(
             contactId,
             modeId: previous.id,
             modeName: previous.name,
-            routing: previous.routing,
             setBy: active.setBy,
             setAt: active.setAt,
             ...(active.previousEndsAt ? { endsAt: active.previousEndsAt } : {}),

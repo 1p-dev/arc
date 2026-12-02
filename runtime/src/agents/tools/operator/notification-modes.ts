@@ -268,7 +268,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
           } else if (overrideInput) {
             const validated = validateModeRoutingTable(overrideInput.routing);
             if (!validated.ok) {
-              return refuse(validated.code, validated.message);
+              return refuse(validated.error, validated.message);
             }
             targetOverride = overrideInput;
             targetLabel = overrideInput.name?.trim() || "One-off override";
@@ -400,7 +400,7 @@ export function createNotificationModesTool(options: NotificationModesToolOption
           if (params.routing !== undefined) {
             const validated = validateModeRoutingTable(params.routing);
             if (!validated.ok) {
-              return refuse(validated.code, validated.message);
+              return refuse(validated.error, validated.message);
             }
             urgentGoesNowhere = evaluateModeWarnings(validated.routing, cardRows).some(
               (w) => w.code === "urgent_goes_nowhere",

@@ -20,7 +20,6 @@ import {
   type ChatViewer,
   type NotificationDeliveryInput,
   type ReplyAlertFacts,
-  type ReplyAlertLogger,
   type ReplyChatFacts,
   type RouteNotificationResult,
   type WebUiAlertPayload,
@@ -506,7 +505,7 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
     const service = createReplyAlertService({
       outbox: {
         submit: (_key, task) => {
-          pending.push(task());
+          pending.push(task(new AbortController().signal));
           return true;
         },
       },
