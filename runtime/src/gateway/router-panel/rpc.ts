@@ -126,7 +126,9 @@ function readInstanceIdParam(params: unknown): string | null {
 
 async function computeRouterPanelStatus(
   instanceId: string,
-  deps: Required<Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts">>,
+  deps: Required<
+    Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts">
+  >,
 ): Promise<RouterPanelStatusResponse> {
   const routerOrigin = deps.resolveRouterOrigin();
   const base: RouterPanelStatusResponse = {
