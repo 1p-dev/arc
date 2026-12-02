@@ -204,6 +204,19 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
         },
       },
       {
+        id: "cliproxy:idle",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        routerAccount: {
+          prefix: "idle",
+          ref: "ca70a1b2c3d4e5f6",
+          type: "antigravity",
+          notServing: true,
+          from: "cliproxy:default",
+        },
+      },
+      {
         id: "cliproxy:bad",
         provider: "cliproxy",
         source: "profile",
@@ -230,6 +243,8 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
     });
     expect(data!.profiles?.["cliproxy:off"]?.routerAccount?.disabledInRouter).toBe(true);
     expect(data!.byProfile["cliproxy:off"]?.routerAccount?.disabledInRouter).toBe(true);
+    expect(data!.profiles?.["cliproxy:idle"]?.routerAccount?.notServing).toBe(true);
+    expect(data!.byProfile["cliproxy:idle"]?.routerAccount?.notServing).toBe(true);
     // Malformed routerAccount (no prefix) is ignored and stays out of byProfile.
     expect(data!.profiles?.["cliproxy:bad"]?.routerAccount).toBeUndefined();
     expect(data!.byProfile["cliproxy:bad"]).toBeUndefined();

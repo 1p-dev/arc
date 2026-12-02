@@ -61,7 +61,6 @@ import {
   chatRoutabilityOfProfile,
   isPlaceStepOpen,
 } from "./routability.js";
-import { routerAccountBillingDigest } from "./router-billing-digest.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 import type {
@@ -445,8 +444,9 @@ export type ProviderInfo = {
   /** The router address of such a provider, as scheme, host and path only (`displayableRouterAddress`). */
   baseUrl?: string;
   /**
-   * Such a router has its management key linked (`meta.routerPanel`), so changing its address also sends that key to
-   * the new host: the address card says so before it saves. Present only then; never the key or its Vault id.
+   * Such a router has its management key linked (`meta.routerPanel`), so changing its address unlinks that key instead
+   * of sending it to the new host: the address card says so before it saves. Present only then; never the key or its
+   * Vault id.
    */
   routerKeyLinked?: true;
   /**
@@ -485,10 +485,18 @@ export type ProviderInfo = {
     label?: string;
     plan?: string;
     disabledInRouter?: true;
+    /** The router still lists this account with zero models right now; nothing routes to it until models return. */
+    notServing?: true;
+    /** The router reports the account's sign-in failed and needs re-auth in the router's own panel. */
+    signInFailed?: true;
+    /** The router reports the account is blocked on quota. */
+    quotaBlocked?: true;
+    /** The router reports the account is unavailable. */
+    unavailable?: true;
+    /** When the router will try the account again (epoch ms). */
+    retryAt?: number;
     /** The router connection's own account it comes from (`metadata.routerDerivedFrom`). */
     from: string;
-    /** Its billing as this row shows it (`routerAccountBillingDigest`): the router's In your plan confirm sends it back. */
-    billingDigest: string;
   };
 };
 
@@ -1077,10 +1085,12 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   }
 
   // A router saved without its address reads "Needs address" on Accounts rather than looking connected, and one
-  // with an address shows it (host and path) in its window.
+  // with an address shows it (host and path) in its window. Derived accounts behind the router are ordinary accounts
+  // and never carry the router's own address, management-key state, or router panel controls.
   const addressFacts = readRouterAddressFacts(storeRows);
   for (const row of providers) {
-    const facts = row.source === "env" ? undefined : addressFacts.get(row.provider.trim().toLowerCase());
+    const isDerived = row.source === "profile" && Object.hasOwn(derivedProfiles, row.id);
+    const facts = row.source === "env" || isDerived ? undefined : addressFacts.get(row.provider.trim().toLowerCase());
     if (facts?.needsAddress) {
       row.needsAddress = true;
     }
@@ -1096,7 +1106,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   }
 
   // Each account derived from one behind a router names itself as the router does, says when the router has switched
-  // it off, and that it is removed in the router (full-integration S6).
+  // it off or reported a sign-in/quota/availability state, and that it is removed in the router (full-integration S6).
   const derivedByProvider = new Map<string, RouterDerivedAccount[]>();
   for (const row of providers) {
     if (row.source !== "profile" || !Object.hasOwn(derivedProfiles, row.id)) {
@@ -1115,7 +1125,6 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     const account = listed.find((candidate) => candidate.profileId === row.id);
     const link = {
       from: readRouterDerivedFrom(derivedProfiles[row.id]),
-      billingDigest: routerAccountBillingDigest(row.id, row.ownerBilling),
     };
     row.routerAccount = account
       ? {
@@ -1124,7 +1133,15 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
           type: account.type,
           ...(account.label ? { label: account.label } : {}),
           ...(account.plan ? { plan: account.plan } : {}),
-          ...(account.disabledInRouter ? { disabledInRouter: true as const } : {}),
+          ...(account.disabledInRouter
+            ? { disabledInRouter: true as const }
+            : account.notServing || account.models.length === 0
+              ? { notServing: true as const }
+              : {}),
+          ...(account.requiresSignIn ? { signInFailed: true as const } : {}),
+          ...(account.quotaBlocked ? { quotaBlocked: true as const } : {}),
+          ...(account.unavailable ? { unavailable: true as const } : {}),
+          ...(account.nextRetryAt !== undefined ? { retryAt: account.nextRetryAt } : {}),
           ...link,
         }
       : { prefix: readRouterPrefix(derivedProfiles[row.id]), ...link };
