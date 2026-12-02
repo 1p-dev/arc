@@ -78,7 +78,7 @@ export type ProviderAuth = {
     routerRoot: string;
     account?: {
       ref: string;
-      type: "claude" | "codex";
+      type: "claude" | "codex" | "antigravity" | "kimi" | "xai";
       prefix: string;
       plan?: string;
     };
@@ -399,13 +399,34 @@ async function resolveProviderUsageAuthViaPlugin(params: {
   };
 }
 
-const ROUTER_VENDOR_USAGE_LABELS: Readonly<Record<"claude" | "codex", string>> = {
+type RouterVendorUsageType = "claude" | "codex" | "antigravity" | "kimi" | "xai";
+
+const ROUTER_VENDOR_USAGE_LABELS: Readonly<Record<RouterVendorUsageType, string>> = {
   claude: "Claude Code",
   codex: "Codex",
+  antigravity: "Antigravity",
+  kimi: "Kimi Code",
+  xai: "Grok",
 };
 
-function isRouterVendorUsageType(type: string): type is "claude" | "codex" {
-  return type === "claude" || type === "codex";
+function resolveRouterVendorUsageType(type: string): RouterVendorUsageType | undefined {
+  const normalized = type.trim().toLowerCase();
+  if (normalized === "grok") {
+    return "xai";
+  }
+  if (normalized === "kimi-ai" || normalized === "kimi-code" || normalized === "kimi-coding") {
+    return "kimi";
+  }
+  if (
+    normalized === "claude" ||
+    normalized === "codex" ||
+    normalized === "antigravity" ||
+    normalized === "kimi" ||
+    normalized === "xai"
+  ) {
+    return normalized;
+  }
+  return undefined;
 }
 
 /**
@@ -414,9 +435,9 @@ function isRouterVendorUsageType(type: string): type is "claude" | "codex" {
  * the router has no linked key, so it shows no usage tile; an account that explains itself when the key can't be read.
  * The key goes only to the bundled owner's usage fetch (`resolveRouterManagementUsageOwner`).
  *
- * Beside the router's unscoped credentials read, each derived Claude or Codex sign-in account (`cliproxy:aN`) joins
- * the orchestrator as its own per-profile account so its windows, 10-minute cadence, 429 backoff, Signed out, Blocked
- * and stale marking flow through the exact same usage path as a direct account.
+ * Beside the router's unscoped credentials read, each derived Claude, Codex, Antigravity, Kimi, or Grok/xAI sign-in
+ * account (`cliproxy:aN`) joins the orchestrator as its own per-profile account so its windows, 10-minute cadence,
+ * 429 backoff, Signed out, Blocked and stale marking flow through the exact same usage path as a direct account.
  */
 async function resolveRouterManagementUsageAuths(params: {
   state: UsageAuthState;
@@ -451,12 +472,13 @@ async function resolveRouterManagementUsageAuths(params: {
           continue;
         }
         const meta = viewByRef.get(account.ref);
-        if (!meta?.signIn || account.disabledInRouter || meta.disabled || !isRouterVendorUsageType(account.type)) {
+        const vendorType = resolveRouterVendorUsageType(account.type);
+        if (!meta?.signIn || account.disabledInRouter || meta.disabled || !vendorType) {
           continue;
         }
         const storedCred = params.state.store.profiles[account.profileId];
         const displayName = storedCred ? authProfileDisplayName(storedCred) : undefined;
-        const planLabel = ROUTER_VENDOR_USAGE_LABELS[account.type];
+        const planLabel = ROUTER_VENDOR_USAGE_LABELS[vendorType];
         auths.push({
           provider: params.provider,
           token: key.secret,
@@ -472,7 +494,7 @@ async function resolveRouterManagementUsageAuths(params: {
             routerRoot: key.routerRoot,
             account: {
               ref: account.ref,
-              type: account.type,
+              type: vendorType,
               prefix: account.prefix,
               ...(account.plan ? { plan: account.plan } : {}),
             },

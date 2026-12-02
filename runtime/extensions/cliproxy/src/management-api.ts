@@ -14,9 +14,10 @@
  *   refetches the catalogue and is never called.
  * - `POST /v0/management/quota/fetch {auth_index}`: one account's windows from the router's quota plugin. A POST only
  *   because the route takes a body; it changes nothing (CLIProxyAPI v8.0.52, `plugin_quota.go` FetchCredentialQuota).
- * - `POST /v8/management/requests/api-call {auth_index, method: "GET", url, header}`: one account's usage read from
- *   the vendor's own OAuth usage endpoint, with the router substituting `$TOKEN$`. Because `api-call` can forward the
- *   token to any URL, no caller passes a URL: only the two fixed URLs in `CLIPROXY_VENDOR_USAGE_TARGETS` are allowed.
+ * - `POST /v8/management/requests/api-call {auth_index, method, url, header, data?}`: one account's usage read from
+ *   the vendor's own quota/usage endpoint, with the router substituting `$TOKEN$`. Because `api-call` can forward the
+ *   token to any URL, no caller passes a URL: only the fixed endpoints in `CLIPROXY_VENDOR_USAGE_TARGETS` (matching
+ *   CLIProxyAPI v8.0.52's `#/quota` panel, excluding paid inference pings like `POST /v1/chat/completions`) are allowed.
  * - `PATCH /v8/management/credentials/fields {name, prefix}`: the one write (A-1201-12). It gives one account the
  *   model prefix Arc names it by (`a1`), once, after the owner's confirm; `management-write.ts` sends only `name` and
  *   `prefix`, never another field (CLIProxyAPI v8.0.52, `auth_files_fields.go` PatchAuthFileFields).
@@ -39,17 +40,50 @@ export const CLIPROXY_MANAGEMENT_ROUTES = Object.freeze({
 
 export type CliProxyManagementRoute = keyof typeof CLIPROXY_MANAGEMENT_ROUTES;
 
+export const ANTIGRAVITY_LOAD_CODE_ASSIST_BODY = '{"metadata":{"ideType":"ANTIGRAVITY"}}';
+
+const ANTIGRAVITY_HEADERS = Object.freeze({
+  Authorization: "Bearer $TOKEN$",
+  "Content-Type": "application/json",
+  "User-Agent": "antigravity/hub/2.23.0 darwin/arm64",
+});
+
+const KIMI_HEADERS = Object.freeze({
+  Authorization: "Bearer $TOKEN$",
+});
+
+const KIMI_ME_HEADERS = Object.freeze({
+  Authorization: "Bearer $TOKEN$",
+  Accept: "application/json",
+});
+
+const XAI_GROK_HEADERS = Object.freeze({
+  Authorization: "Bearer $TOKEN$",
+  "x-xai-token-auth": "xai-grok-cli",
+  "x-grok-client-version": "1.0.46",
+  accept: "*/*",
+  "user-agent": "grok-pager/1.0.46 grok-shell/1.0.46 (macos; aarch64)",
+});
+
+const XAI_API_HEADERS = Object.freeze({
+  Authorization: "Bearer $TOKEN$",
+  accept: "application/json",
+});
+
 /**
  * The ONLY vendor usage endpoints Arc ever asks CLIProxyAPI's `requests/api-call` to read.
  *
- * `requests/api-call` substitutes `$TOKEN$` with the account's real vendor OAuth token and sends it to whatever URL
- * the body names. No caller passes a URL: callers pick `"claude"` or `"codex"` from this frozen table, and
- * `requestCliProxyManagement` also refuses any `vendorUsageApiCall` body whose URL is outside this exact set.
+ * `requests/api-call` substitutes `$TOKEN$` with the account's real vendor token and sends it to whatever URL the
+ * body names. No caller passes a URL: callers pick a target id from this frozen table (copied verbatim from
+ * CLIProxyAPI v8.0.52 `/management.html`'s `#/quota` page, deliberately excluding `POST api.x.ai/v1/chat/completions`
+ * so usage polling stays strictly read-only with zero inference spend), and `requestCliProxyManagement` refuses any
+ * `vendorUsageApiCall` body whose URL, method, headers, or `data` fall outside this exact table.
  */
 export const CLIPROXY_VENDOR_USAGE_TARGETS = Object.freeze({
   claude: Object.freeze({
     method: "GET",
     url: "https://api.anthropic.com/api/oauth/usage",
+    bodyKind: "none",
     headers: Object.freeze({
       Authorization: "Bearer $TOKEN$",
       "User-Agent": "player-one",
@@ -61,27 +95,112 @@ export const CLIPROXY_VENDOR_USAGE_TARGETS = Object.freeze({
   codex: Object.freeze({
     method: "GET",
     url: "https://chatgpt.com/backend-api/wham/usage",
+    bodyKind: "none",
     headers: Object.freeze({
       Authorization: "Bearer $TOKEN$",
       "User-Agent": "CodexBar",
       Accept: "application/json",
     }),
   }),
+  antigravityDaily: Object.freeze({
+    method: "POST",
+    url: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+    bodyKind: "antigravity-project",
+    headers: ANTIGRAVITY_HEADERS,
+  }),
+  antigravitySandbox: Object.freeze({
+    method: "POST",
+    url: "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:retrieveUserQuotaSummary",
+    bodyKind: "antigravity-project",
+    headers: ANTIGRAVITY_HEADERS,
+  }),
+  antigravityProd: Object.freeze({
+    method: "POST",
+    url: "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+    bodyKind: "antigravity-project",
+    headers: ANTIGRAVITY_HEADERS,
+  }),
+  antigravityLoadCodeAssist: Object.freeze({
+    method: "POST",
+    url: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+    bodyKind: "antigravity-load-code-assist",
+    headers: ANTIGRAVITY_HEADERS,
+  }),
+  kimiCom: Object.freeze({
+    method: "GET",
+    url: "https://api.kimi.com/coding/v1/usages",
+    bodyKind: "none",
+    headers: KIMI_HEADERS,
+  }),
+  kimiAi: Object.freeze({
+    method: "GET",
+    url: "https://api.kimi.ai/coding/v1/usages",
+    bodyKind: "none",
+    headers: KIMI_HEADERS,
+  }),
+  kimiComMe: Object.freeze({
+    method: "GET",
+    url: "https://api.kimi.com/coding/v1/me",
+    bodyKind: "none",
+    headers: KIMI_ME_HEADERS,
+  }),
+  kimiAiMe: Object.freeze({
+    method: "GET",
+    url: "https://api.kimi.ai/coding/v1/me",
+    bodyKind: "none",
+    headers: KIMI_ME_HEADERS,
+  }),
+  xaiBillingCredits: Object.freeze({
+    method: "GET",
+    url: "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
+    bodyKind: "none",
+    headers: XAI_GROK_HEADERS,
+  }),
+  xaiBilling: Object.freeze({
+    method: "GET",
+    url: "https://cli-chat-proxy.grok.com/v1/billing",
+    bodyKind: "none",
+    headers: XAI_GROK_HEADERS,
+  }),
+  xaiUser: Object.freeze({
+    method: "GET",
+    url: "https://cli-chat-proxy.grok.com/v1/user?include=subscription",
+    bodyKind: "none",
+    headers: XAI_GROK_HEADERS,
+  }),
+  xaiSettings: Object.freeze({
+    method: "GET",
+    url: "https://cli-chat-proxy.grok.com/v1/settings",
+    bodyKind: "none",
+    headers: XAI_GROK_HEADERS,
+  }),
+  xaiMe: Object.freeze({
+    method: "GET",
+    url: "https://api.x.ai/v1/me",
+    bodyKind: "none",
+    headers: XAI_API_HEADERS,
+  }),
 } as const);
 
 export type CliProxyVendorUsageTarget = keyof typeof CLIPROXY_VENDOR_USAGE_TARGETS;
 
 const CODEX_ACCOUNT_ID_HEADER = "ChatGPT-Account-Id";
-const MAX_CODEX_ACCOUNT_ID_LENGTH = 256;
+const XAI_USER_ID_HEADER = "x-userid";
+const MAX_TRANSIENT_HEADER_TOKEN_LENGTH = 256;
+const ANTIGRAVITY_PROJECT_ID_RE = /^[A-Za-z0-9._:/-]{1,256}$/u;
 
-function isValidCodexAccountId(value: unknown): value is string {
+function isValidHeaderToken(value: unknown): value is string {
   return (
     typeof value === "string" &&
     value.length > 0 &&
-    value.length <= MAX_CODEX_ACCOUNT_ID_LENGTH &&
+    value.length <= MAX_TRANSIENT_HEADER_TOKEN_LENGTH &&
     value.trim() === value &&
-    !/[\r\n]/u.test(value)
+    !/[\r\n$]/u.test(value)
   );
+}
+
+export function isValidAntigravityProjectId(value: unknown): value is string {
+  return typeof value === "string" && ANTIGRAVITY_PROJECT_ID_RE.test(value);
 }
 
 const VENDOR_USAGE_TARGET_BY_URL: ReadonlyMap<
@@ -98,6 +217,46 @@ const VENDOR_USAGE_TARGET_BY_URL: ReadonlyMap<
   ).map(([vendor, target]) => [target.url, { vendor, target }]),
 );
 
+const ALLOWED_VENDOR_BODY_KEYS_NO_DATA = new Set(["auth_index", "method", "url", "header"]);
+const ALLOWED_VENDOR_BODY_KEYS_WITH_DATA = new Set(["auth_index", "method", "url", "header", "data"]);
+
+function assertAllowedVendorUsageData(
+  bodyKind: (typeof CLIPROXY_VENDOR_USAGE_TARGETS)[CliProxyVendorUsageTarget]["bodyKind"],
+  data: unknown,
+): void {
+  if (bodyKind === "none") {
+    if (data !== undefined) {
+      throw new CliProxyManagementError("Vendor usage GET request forbids data");
+    }
+    return;
+  }
+  if (typeof data !== "string") {
+    throw new CliProxyManagementError("Vendor usage POST request requires string data");
+  }
+  if (bodyKind === "antigravity-load-code-assist") {
+    if (data !== ANTIGRAVITY_LOAD_CODE_ASSIST_BODY) {
+      throw new CliProxyManagementError("Vendor usage loadCodeAssist body mismatch");
+    }
+    return;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    throw new CliProxyManagementError("Vendor usage Antigravity body must be valid JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new CliProxyManagementError("Vendor usage Antigravity body must be a JSON object");
+  }
+  const keys = Object.keys(parsed as Record<string, unknown>);
+  if (keys.length !== 1 || keys[0] !== "project") {
+    throw new CliProxyManagementError("Vendor usage Antigravity body may contain only project");
+  }
+  if (!isValidAntigravityProjectId((parsed as Record<string, unknown>).project)) {
+    throw new CliProxyManagementError("Vendor usage Antigravity project id is invalid");
+  }
+}
+
 function assertAllowedVendorUsageApiCallBody(body: Record<string, unknown> | undefined): void {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new CliProxyManagementError("Vendor usage request body is required");
@@ -112,9 +271,17 @@ function assertAllowedVendorUsageApiCallBody(body: Record<string, unknown> | und
   if (body.method !== matched.target.method) {
     throw new CliProxyManagementError(`Vendor usage method not allowed: ${String(body.method)}`);
   }
-  if (body.proxy_url !== undefined || body.data !== undefined) {
-    throw new CliProxyManagementError("Vendor usage request forbids proxy_url and data");
+  if (body.proxy_url !== undefined) {
+    throw new CliProxyManagementError("Vendor usage request forbids proxy_url");
   }
+  const allowedKeys =
+    matched.target.bodyKind === "none" ? ALLOWED_VENDOR_BODY_KEYS_NO_DATA : ALLOWED_VENDOR_BODY_KEYS_WITH_DATA;
+  for (const key of Object.keys(body)) {
+    if (!allowedKeys.has(key)) {
+      throw new CliProxyManagementError(`Vendor usage request field not allowed: ${key}`);
+    }
+  }
+  assertAllowedVendorUsageData(matched.target.bodyKind, body.data);
   if (typeof body.header !== "object" || body.header === null || Array.isArray(body.header)) {
     throw new CliProxyManagementError("Vendor usage request header must be an object");
   }
@@ -139,8 +306,14 @@ function assertAllowedVendorUsageApiCallBody(body: Record<string, unknown> | und
       continue;
     }
     if (matched.vendor === "codex" && key === CODEX_ACCOUNT_ID_HEADER) {
-      if (!isValidCodexAccountId(value)) {
+      if (!isValidHeaderToken(value)) {
         throw new CliProxyManagementError(`Vendor usage invalid ${CODEX_ACCOUNT_ID_HEADER} header`);
+      }
+      continue;
+    }
+    if ((matched.vendor === "xaiBillingCredits" || matched.vendor === "xaiBilling") && key === XAI_USER_ID_HEADER) {
+      if (!isValidHeaderToken(value)) {
+        throw new CliProxyManagementError(`Vendor usage invalid ${XAI_USER_ID_HEADER} header`);
       }
       continue;
     }
@@ -256,7 +429,7 @@ export async function requestCliProxyManagement(params: {
 
 /**
  * One vendor usage read through CLIProxyAPI's `POST /v8/management/requests/api-call`, strictly restricted to the
- * two fixed endpoints in `CLIPROXY_VENDOR_USAGE_TARGETS`. Callers pass `"claude"` or `"codex"`, never a URL.
+ * fixed endpoints in `CLIPROXY_VENDOR_USAGE_TARGETS`. Callers pass a target id from that table, never a URL.
  */
 export async function requestCliProxyVendorUsage(params: {
   root: URL;
@@ -267,6 +440,10 @@ export async function requestCliProxyVendorUsage(params: {
   signal: AbortSignal;
   /** Optional transient Codex workspace id (`ChatGPT-Account-Id`), forwarded only on `codex` reads. */
   accountId?: string;
+  /** Optional transient Antigravity GCP project id, forwarded only on Antigravity quota summary POSTs. */
+  projectId?: string;
+  /** Optional transient Grok/xAI user id (`x-userid`), forwarded only on `xaiBilling*` reads. */
+  userId?: string;
 }): Promise<Response> {
   const target = Object.hasOwn(CLIPROXY_VENDOR_USAGE_TARGETS, params.vendor)
     ? CLIPROXY_VENDOR_USAGE_TARGETS[params.vendor]
@@ -280,7 +457,22 @@ export async function requestCliProxyVendorUsage(params: {
   }
   const trimmedAccountId = typeof params.accountId === "string" ? params.accountId.trim() : "";
   const codexAccountId =
-    params.vendor === "codex" && isValidCodexAccountId(trimmedAccountId) ? trimmedAccountId : undefined;
+    params.vendor === "codex" && isValidHeaderToken(trimmedAccountId) ? trimmedAccountId : undefined;
+  const trimmedUserId = typeof params.userId === "string" ? params.userId.trim() : "";
+  const xaiUserId =
+    (params.vendor === "xaiBillingCredits" || params.vendor === "xaiBilling") && isValidHeaderToken(trimmedUserId)
+      ? trimmedUserId
+      : undefined;
+  let data: string | undefined;
+  if (target.bodyKind === "antigravity-load-code-assist") {
+    data = ANTIGRAVITY_LOAD_CODE_ASSIST_BODY;
+  } else if (target.bodyKind === "antigravity-project") {
+    const trimmedProjectId = typeof params.projectId === "string" ? params.projectId.trim() : "";
+    if (!isValidAntigravityProjectId(trimmedProjectId)) {
+      throw new CliProxyManagementError("Vendor usage Antigravity request requires a valid project id");
+    }
+    data = JSON.stringify({ project: trimmedProjectId });
+  }
   return await requestCliProxyManagement({
     root: params.root,
     route: "vendorUsageApiCall",
@@ -294,7 +486,9 @@ export async function requestCliProxyVendorUsage(params: {
       header: {
         ...target.headers,
         ...(codexAccountId ? { [CODEX_ACCOUNT_ID_HEADER]: codexAccountId } : {}),
+        ...(xaiUserId ? { [XAI_USER_ID_HEADER]: xaiUserId } : {}),
       },
+      ...(data !== undefined ? { data } : {}),
     },
   });
 }

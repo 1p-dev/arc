@@ -42,7 +42,16 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function routerAuths(accounts: Array<{ ref: string; type: "claude" | "codex"; prefix: string }>): ProviderAuth[] {
+function routerAuths(
+  accounts: Array<{ ref: string; type: "claude" | "codex" | "antigravity" | "kimi" | "xai"; prefix: string }>,
+): ProviderAuth[] {
+  const labels = {
+    claude: "Claude Code",
+    codex: "Codex",
+    antigravity: "Antigravity",
+    kimi: "Kimi Code",
+    xai: "Grok",
+  } as const;
   return [
     {
       provider: "cliproxy",
@@ -54,8 +63,8 @@ function routerAuths(accounts: Array<{ ref: string; type: "claude" | "codex"; pr
       token: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
       profileId: `cliproxy:${account.prefix}`,
       account: {
-        name: `${account.type === "claude" ? "Claude Code" : "Codex"} ${account.prefix}`,
-        planLabel: account.type === "claude" ? "Claude Code" : "Codex",
+        name: `${labels[account.type]} ${account.prefix}`,
+        planLabel: labels[account.type],
       },
       routerManagement: {
         pluginId: "cliproxy",
@@ -365,5 +374,153 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
         usage: a1 ?? null,
       }),
     ).toEqual({ until: resetAt, reason: "5h-limit" });
+  });
+
+  it("orchestrates Antigravity (omitting disabled 3p-5h while staying active), Kimi, and Grok/xAI on the same 10-minute schedule with zero reads on page load", async () => {
+    const t0 = Date.parse("2026-12-02T09:44:00Z");
+    setDerivedStore(["a2", "a7", "a8"]);
+    setRouterManagementView("cliproxy", {
+      observedAt: t0,
+      accounts: [
+        {
+          ref: "idx-ag",
+          type: "antigravity",
+          signIn: true,
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [],
+          prefix: "a2",
+        },
+        {
+          ref: "idx-kimi",
+          type: "kimi",
+          signIn: true,
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [],
+          prefix: "a7",
+        },
+        {
+          ref: "idx-xai",
+          type: "xai",
+          signIn: true,
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [],
+          prefix: "a8",
+        },
+      ],
+    });
+
+    const apiCalls: string[] = [];
+    const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v8/management/credentials") {
+        return json({
+          files: [
+            {
+              auth_index: "idx-ag",
+              provider: "antigravity",
+              account_type: "oauth",
+              status: "active",
+              project_id: "proj-a2",
+            },
+            { auth_index: "idx-kimi", provider: "kimi", account_type: "oauth", status: "active" },
+            { auth_index: "idx-xai", provider: "xai", account_type: "oauth", status: "active" },
+          ],
+        });
+      }
+      const body = JSON.parse(String(init?.body)) as { url: string };
+      apiCalls.push(body.url);
+      if (body.url.includes("retrieveUserQuotaSummary")) {
+        return json({
+          status_code: 200,
+          body: JSON.stringify({
+            groups: [
+              {
+                displayName: "Gemini Models",
+                buckets: [{ window: "5h", remainingFraction: 0.75, resetTime: "2026-12-02T12:42:24Z" }],
+              },
+              {
+                displayName: "Claude and GPT models",
+                buckets: [
+                  { window: "weekly", remainingFraction: 0, resetTime: "2026-12-03T23:31:07Z" },
+                  { window: "5h", disabled: true, remainingFraction: 1 },
+                ],
+              },
+            ],
+          }),
+        });
+      }
+      if (body.url.includes("loadCodeAssist")) {
+        return json({
+          status_code: 200,
+          body: JSON.stringify({ paidTier: { id: "g1-ultra-tier", name: "Google AI Ultra" } }),
+        });
+      }
+      if (body.url.includes("api.kimi.com/coding/v1/usages")) {
+        return json({
+          status_code: 200,
+          body: JSON.stringify({ usage: { used: 20, limit: 100, reset_time: "2026-12-08T00:00:00Z" } }),
+        });
+      }
+      if (body.url.includes("api.kimi.com/coding/v1/me")) {
+        return json({ status_code: 200, body: JSON.stringify({ user_id: "u1", user_level_name: "Pro" }) });
+      }
+      if (body.url.includes("cli-chat-proxy.grok.com/v1/billing")) {
+        return json({
+          status_code: 200,
+          body: JSON.stringify({
+            config: {
+              creditUsagePercent: 12,
+              currentPeriod: { type: "weekly", start: "2026-11-30T00:00:00Z", end: "2026-12-07T00:00:00Z" },
+            },
+          }),
+        });
+      }
+      return json({ status_code: 200, body: JSON.stringify({}) });
+    }) as unknown as typeof fetch;
+
+    const auth = routerAuths([
+      { ref: "idx-ag", type: "antigravity", prefix: "a2" },
+      { ref: "idx-kimi", type: "kimi", prefix: "a7" },
+      { ref: "idx-xai", type: "xai", prefix: "a8" },
+    ]);
+
+    const first = await loadProviderUsageSummary({ config: {}, now: t0, auth, fetch: fetchFn });
+    const a2 = first.providers.find((p) => p.profileId === "cliproxy:a2");
+    const a7 = first.providers.find((p) => p.profileId === "cliproxy:a7");
+    const a8 = first.providers.find((p) => p.profileId === "cliproxy:a8");
+    expect(a2).toMatchObject({
+      plan: "Google AI Ultra",
+      routerAccountStatus: "active",
+      windows: [
+        { label: "Gemini Models · 5h", usedPercent: 25, accountWide: false },
+        { label: "Claude and GPT models · Week", usedPercent: 100, blocked: true, accountWide: false },
+      ],
+    });
+    expect(a7).toMatchObject({
+      plan: "Pro",
+      routerAccountStatus: "active",
+      windows: [{ label: "Week", usedPercent: 20 }],
+    });
+    expect(a8).toMatchObject({
+      routerAccountStatus: "active",
+      windows: [{ label: "Week", usedPercent: 12 }],
+    });
+
+    const callsAfterFirst = apiCalls.length;
+    // Page reload 30 seconds later must trigger zero vendor api-call reads.
+    await loadProviderUsageSummary({ config: {}, now: t0 + 30_000, force: false, auth, fetch: fetchFn });
+    expect(apiCalls).toHaveLength(callsAfterFirst);
   });
 });
