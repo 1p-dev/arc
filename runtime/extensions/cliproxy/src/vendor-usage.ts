@@ -29,7 +29,9 @@ import {
 } from "./management-api.js";
 import {
   cacheTransientAntigravityProjectId,
+  cacheTransientClaudePlan,
   CLIPROXY_USAGE_LABEL,
+  lookupTransientClaudePlan,
   lookupTransientRouterAccountHints,
   managementKeyRejectedFields,
   parseCliProxyQuotaFetch,
@@ -325,6 +327,50 @@ async function callVendorTarget(params: {
   } catch {
     return { kind: "ok", status: envelope.status_code, rawBody, json: undefined, jsonValid: false };
   }
+}
+
+/**
+ * Extract ONLY the branded Claude subscription tier from Anthropic's `GET /api/oauth/profile` payload.
+ *
+ * Returns a value from a closed set ("Claude Pro", "Claude Max", "Claude Max 5x", "Claude Max 20x",
+ * "Claude Team", "Claude Enterprise", "Claude Free") or `undefined`. Never reads, retains, or reflects
+ * emails, names, UUIDs, organisation names, or arbitrary strings from the profile response.
+ */
+export function parseClaudeProfilePlan(payload: unknown): string | undefined {
+  if (!isRecord(payload)) {
+    return undefined;
+  }
+  const account = isRecord(payload.account) ? payload.account : undefined;
+  if (!account) {
+    return undefined;
+  }
+  const org = isRecord(payload.organization) ? payload.organization : {};
+  if (account.has_claude_max === true) {
+    const tierSources = [org.rate_limit_tier, org.organization_type, org.seat_tier]
+      .filter((value): value is string => typeof value === "string")
+      .join(" ");
+    if (/20\s*x/iu.test(tierSources)) {
+      return "Claude Max 20x";
+    }
+    if (/5\s*x/iu.test(tierSources)) {
+      return "Claude Max 5x";
+    }
+    return "Claude Max";
+  }
+  if (account.has_claude_pro === true) {
+    return "Claude Pro";
+  }
+  if (typeof account.has_claude_max === "boolean" || typeof account.has_claude_pro === "boolean") {
+    const orgType = typeof org.organization_type === "string" ? org.organization_type : "";
+    if (/enterprise/iu.test(orgType)) {
+      return "Claude Enterprise";
+    }
+    if (/team/iu.test(orgType)) {
+      return "Claude Team";
+    }
+    return "Claude Free";
+  }
+  return undefined;
 }
 
 /** Parse Antigravity's `loadCodeAssist` response for plan label and optional `cloudaicompanionProject`. */
@@ -1234,6 +1280,39 @@ async function readVendorAccountUsage(params: {
     const parsed = parseClaudeUsagePayload(res.json);
     windows = parsed.windows;
     extraUsage = parsed.extraUsage;
+    const cachedPlan = lookupTransientClaudePlan(root, params.routerAccount.ref, now);
+    if (cachedPlan) {
+      plan = cachedPlan;
+    } else {
+      try {
+        const profileRes = await callVendorTarget({
+          root,
+          vendor: "claudeProfile",
+          authIndex: params.routerAccount.ref,
+          managementKey: params.managementKey,
+          fetchFn: params.fetchFn,
+          signal: params.signal,
+          now,
+          heldUntil: params.heldUntil,
+        });
+        if (profileRes.kind === "outer-rejected") {
+          return profileRes.snapshot;
+        }
+        if (profileRes.kind === "ok" && profileRes.jsonValid) {
+          const parsedPlan = parseClaudeProfilePlan(profileRes.json);
+          if (parsedPlan) {
+            cacheTransientClaudePlan(root, params.routerAccount.ref, parsedPlan, now);
+            plan = parsedPlan;
+          }
+        }
+      } catch (error) {
+        if (params.signal.aborted) {
+          throw error;
+        }
+        // Best-effort tier enrichment: never discard valid usage windows if /api/oauth/profile fails.
+      }
+      plan = plan ?? params.routerAccount.plan;
+    }
   } else {
     const parsed = parseCodexUsagePayload(res.json, now);
     windows = parsed.windows;

@@ -430,6 +430,9 @@ export type TransientRouterAccountHints = {
 
 const MAX_TRANSIENT_ROUTER_HINTS = 256;
 const transientRouterAccountHints = new Map<string, Map<string, TransientRouterAccountHints>>();
+/** How long a parsed Claude subscription tier (e.g. "Claude Max 20x") is cached in memory per router account. */
+export const CLIPROXY_CLAUDE_PLAN_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const transientClaudePlans = new Map<string, { at: number; plan: string }>();
 
 function transientRootKey(root: URL): string {
   return `${root.origin}${root.pathname}`;
@@ -596,10 +599,46 @@ export function lookupTransientCodexAccountId(root: URL, ref: string): string | 
   return lookupTransientRouterAccountHints(root, ref)?.codexAccountId;
 }
 
+/** Transient in-process lookup for a cached branded Claude tier ("Claude Pro", "Claude Max 5x", "Claude Max 20x"). */
+export function lookupTransientClaudePlan(root: URL, ref: string, now: number): string | undefined {
+  const trimmedRef = text(ref);
+  if (!trimmedRef) {
+    return undefined;
+  }
+  const key = `${transientRootKey(root)}\u0000${trimmedRef}`;
+  const entry = transientClaudePlans.get(key);
+  if (!entry) {
+    return undefined;
+  }
+  if (now - entry.at >= CLIPROXY_CLAUDE_PLAN_CACHE_TTL_MS) {
+    transientClaudePlans.delete(key);
+    return undefined;
+  }
+  return entry.plan;
+}
+
+/** Cache only the parsed branded Claude tier string (never email, org, or raw profile data) in bounded process memory. */
+export function cacheTransientClaudePlan(root: URL, ref: string, plan: string, now: number): void {
+  const trimmedRef = text(ref);
+  const trimmedPlan = text(plan);
+  if (!trimmedRef || !trimmedPlan) {
+    return;
+  }
+  const key = `${transientRootKey(root)}\u0000${trimmedRef}`;
+  if (!transientClaudePlans.has(key) && transientClaudePlans.size >= MAX_TRANSIENT_ROUTER_HINTS) {
+    const oldestKey = transientClaudePlans.keys().next().value;
+    if (oldestKey !== undefined) {
+      transientClaudePlans.delete(oldestKey);
+    }
+  }
+  transientClaudePlans.set(key, { at: now, plan: trimmedPlan });
+}
+
 /** Test isolation only. */
 export function resetCliProxyQuotaCacheForTests(): void {
   quotaFetched.clear();
   transientRouterAccountHints.clear();
+  transientClaudePlans.clear();
 }
 
 async function fetchQuotaWindowsAtFloor(params: {
