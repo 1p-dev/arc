@@ -107,7 +107,11 @@ export type ParcelWatcherModule = {
     fn: (err: Error | null, events: ParcelWatcherEvent[]) => unknown,
     opts?: { ignore?: Array<string | RegExp> },
   ): Promise<ParcelWatcherSubscription>;
-  writeSnapshot?(dir: string, snapshot: string, opts?: { ignore?: Array<string | RegExp> }): Promise<string>;
+  writeSnapshot?(
+    dir: string,
+    snapshot: string,
+    opts?: { ignore?: Array<string | RegExp>; backend?: "brute-force" },
+  ): Promise<string>;
   getEventsSince?(
     dir: string,
     snapshot: string,
@@ -1066,6 +1070,28 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           if (gone && knownDirs.has(dir)) {
             teardownSubSubscriptionsUnder(dir);
             untrackTreeInto(dir, recovered);
+          } else if (!gone && knownDirs.has(dir)) {
+            const trackedKids = dirChildren.get(dir);
+            if (trackedKids && trackedKids.size > 0) {
+              try {
+                const liveNames = new Set(await fs.promises.readdir(toSubscribePath(dir)));
+                if (closed) {
+                  return;
+                }
+                for (const child of Array.from(trackedKids)) {
+                  if (!liveNames.has(nodePath.basename(child))) {
+                    teardownSubSubscriptionsUnder(child);
+                    untrackTreeInto(child, recovered);
+                  }
+                }
+              } catch (err) {
+                const code = (err as NodeJS.ErrnoException)?.code;
+                if ((code === "ENOENT" || code === "ENOTDIR") && knownDirs.has(dir)) {
+                  teardownSubSubscriptionsUnder(dir);
+                  untrackTreeInto(dir, recovered);
+                }
+              }
+            }
           }
           checked += 1;
           if (checked % 100 === 0) {
@@ -1094,7 +1120,13 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         );
         try {
           await fs.promises.mkdir(seedDir, { recursive: true });
-          await parcelModule.writeSnapshot(subscribeRoot, tmpSnap, { ignore: activeIgnorePatterns });
+          // Use `brute-force` so C++ walks the live filesystem rather than
+          // dumping InotifyBackend's own cached DirTree (which can also miss
+          // entries when the kernel inotify queue overflows).
+          await parcelModule.writeSnapshot(subscribeRoot, tmpSnap, {
+            ignore: activeIgnorePatterns,
+            backend: "brute-force",
+          });
           if (closed) {
             return;
           }
