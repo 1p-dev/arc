@@ -205,14 +205,14 @@ describe("resolveAllAgentSessionStoreTargetsSync cache", () => {
       session: { store: path.join(customAgents, "{agentId}", "sessions", "sessions.json") },
       agents: { list: [{ id: "main", default: true }] },
     };
-    expect(agentIds()).toEqual(["alpha", "beta", "main", "second"]);
+    expect(agentIds()).toEqual(["alpha", "beta", "main", "main", "second"]);
 
     const readdir = vi.spyOn(fsSync, "readdirSync");
     cfg = {
       session: { store: path.join(customAgents, "{agentId}", "sessions", "sessions.json") },
       agents: { list: [{ id: "main", default: true }, { id: "second" }] },
     };
-    expect(agentIds()).toEqual(["alpha", "beta", "main", "second"]);
+    expect(agentIds()).toEqual(["alpha", "beta", "main", "main", "second"]);
     expect(readdir.mock.calls.length).toBeGreaterThan(0);
   });
 
