@@ -13,6 +13,7 @@ import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
 import { machineSignInHarnessOfProvider } from "../../canon/machine-sign-in.js";
 import { providerFromProfileId } from "../../canon/provider-account-subject.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { afterChatUseMayHaveStarted, isRoutableOwnChatAccountNow } from "../player-one-plans-own-account.js";
 import {
   ErrorCodes,
   errorShape,
@@ -130,6 +131,7 @@ export async function switchOnAccountUses(
   shown?: { phrase?: string },
 ): Promise<"ok" | "gone" | "billing" | "uses"> {
   const agentDir = resolvePlayerOneCodingAgentDir();
+  const wasRoutableForChat = isRoutableOwnChatAccountNow(profileId);
   // Asked again at Allow: the card was raised a while ago, and the account under its id may have changed since.
   const rows = accountUsedFor({ store: store(), profileId });
   if (!rows) {
@@ -156,6 +158,7 @@ export async function switchOnAccountUses(
   }
   forgetProviderOrders();
   emitCatalogChanged("permission.account-place");
+  afterChatUseMayHaveStarted({ profileId, wasRoutableForChat });
   placeLog.info(
     `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=${kinds.join(",")} place=routable via=card`,
   );
@@ -189,6 +192,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
     }
     try {
       const agentDir = resolvePlayerOneCodingAgentDir();
+      const wasRoutableForChat = isRoutableOwnChatAccountNow(profileId);
       let clearedAllowed: string[] = [];
       if (place === null) {
         await clearAccountPlace({ profileId, kind, agentDir });
@@ -209,6 +213,9 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       }
       forgetProviderOrders();
       emitCatalogChanged("providers.setAccountPlace");
+      if (kind === "chat") {
+        afterChatUseMayHaveStarted({ profileId, wasRoutableForChat });
+      }
       placeLog.info(
         `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=${kind} place=${place ?? "default"} cleared_allowed=${clearedAllowed.length}`,
       );
@@ -289,6 +296,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
         return;
       }
+      const wasRoutableForChat = isRoutableOwnChatAccountNow(profileId);
       const places: Partial<Record<RoutableKind, AccountPlace>> = {};
       for (const entry of params.places) {
         places[entry.kind] = entry.place;
@@ -305,6 +313,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       }
       forgetProviderOrders();
       emitCatalogChanged("providers.confirmPlaces");
+      afterChatUseMayHaveStarted({ profileId, wasRoutableForChat });
       placeLog.info(
         `evt=account_places_confirmed provider=${providerFromProfileId(profileId) ?? "unknown"} closed=${result.closed} on=${
           Object.values(result.places).filter((place) => place === "routable").length
@@ -349,6 +358,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
         );
         return;
       }
+      const wasRoutableForChat = isRoutableOwnChatAccountNow(profileId);
       const written = await placeAccountForKind({
         profileId,
         kind: "chat",
@@ -363,6 +373,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       await redeemRoutableGrant({ token: grant, profileId });
       forgetProviderOrders();
       emitCatalogChanged("providers.redeemPlaceGrant");
+      afterChatUseMayHaveStarted({ profileId, wasRoutableForChat });
       placeLog.info(
         `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=chat place=routable via=grant`,
       );
