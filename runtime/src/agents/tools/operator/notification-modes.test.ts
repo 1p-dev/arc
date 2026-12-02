@@ -9,7 +9,7 @@ import {
   registerNotificationChannel,
 } from "../../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
-import { resetConfirmTokensForTests } from "../../confirm/tokens.js";
+import { clearConfirmTokensForTest } from "../../confirm/tokens.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../turn-origin.js";
 import { SANDBOX_BUILTINS, SUPPORT_TOOLS, TOOLS_ANY_ACTIVE } from "../policy/agent-tool-groups.js";
 import { createNotificationModesTool } from "./notification-modes.js";
@@ -104,7 +104,7 @@ describe("notification_modes tool (N-09)", () => {
     closeOrchestrationDb();
     setOrchestrationDbPathForTests(":memory:");
     clearNotificationChannelsForTests();
-    resetConfirmTokensForTests();
+    clearConfirmTokensForTest();
     resetRunTurnOriginsForTest();
     registerMaiTestChannels({ phoneAvailable: false });
     await seedMaiOperatorCard();
@@ -112,7 +112,7 @@ describe("notification_modes tool (N-09)", () => {
 
   afterEach(() => {
     resetRunTurnOriginsForTest();
-    resetConfirmTokensForTests();
+    clearConfirmTokensForTest();
     clearNotificationChannelsForTests();
     closeOrchestrationDb();
   });
