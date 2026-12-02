@@ -253,7 +253,7 @@ export async function wakeWaiters(
           summary: params.text,
           data: params.data,
           ...(params.eventKey ? { eventKey: params.eventKey } : {}),
-          ...(noticeStamp ?? {}),
+          ...noticeStamp,
         }),
       );
       woken += 1;
