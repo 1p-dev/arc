@@ -111,6 +111,28 @@ describe("buildOperatorPromptBlock", () => {
     );
     expect(buildOperatorPromptBlock("name-only")).toBe("");
   });
+
+  it("includes one static Notification mode line in notes scope and withholds it from name-only scope (A7, N-09)", () => {
+    registerOperatorCardFacts(() => ({
+      name: "Frank",
+      timezone: "Europe/Malta",
+      language: "en",
+      activeMode: {
+        name: "Sleep",
+        setBy: "Mai",
+        endsAt: "2026-12-02T07:00:00.000Z",
+      },
+    }));
+    const notes = buildOperatorPromptBlock("notes");
+    expect(notes).toContain("Notification mode: Sleep (set by Mai, until 08:00).");
+    expect(buildOperatorPromptBlock("name-only")).toBe("## Operator\n\nThe operator of this instance is Frank.");
+
+    registerOperatorCardFacts(() => ({
+      name: "Frank",
+      activeMode: { name: "Current", setBy: "Existing routing" },
+    }));
+    expect(buildOperatorPromptBlock("notes")).toContain("Notification mode: Current (set by Existing routing).");
+  });
 });
 
 describe("buildOperatorTimeZoneLine", () => {
