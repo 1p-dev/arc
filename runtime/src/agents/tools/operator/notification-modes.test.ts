@@ -1,6 +1,9 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writeOperatorChannelConfig } from "../../../channels/operator/store.js";
-import { addChannel, ensureMainList, MAIN_LIST_ID } from "../../../flowdown/runtime/contacts.js";
+import { addChannel } from "../../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../../flowdown/runtime/operator-card.js";
 import {
   clearNotificationChannelsForTests,
@@ -73,7 +76,6 @@ function registerMaiTestChannels(options?: { readonly phoneAvailable?: boolean }
 }
 
 async function seedMaiOperatorCard(): Promise<string> {
-  ensureMainList();
   const op = ensureOperatorCard();
   await writeOperatorChannelConfig({
     channels: {
@@ -90,9 +92,10 @@ async function seedMaiOperatorCard(): Promise<string> {
   // Secondary email row: verified=1, verifiedBy=null (matches mai's real unvouched row).
   addChannel({
     contactId: op.id,
-    listId: MAIN_LIST_ID,
     channel: "email",
     address: "secondary@example.test", // pii-ok: synthetic test address
+    urgencies: [],
+    priority: 0,
     verified: true,
     verifiedBy: null,
   });
@@ -100,9 +103,18 @@ async function seedMaiOperatorCard(): Promise<string> {
 }
 
 describe("notification_modes tool (N-09)", () => {
+  let tmpDir: string;
+  let prevStateDir: string | undefined;
+  let prevHome: string | undefined;
+
   beforeEach(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "arc-notification-modes-"));
+    prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    prevHome = process.env.PLAYER_ONE_HOME;
+    process.env.PLAYER_ONE_STATE_DIR = tmpDir;
+    process.env.PLAYER_ONE_HOME = tmpDir;
     closeOrchestrationDb();
-    setOrchestrationDbPathForTests(":memory:");
+    setOrchestrationDbPathForTests(path.join(tmpDir, "orchestration.db"));
     clearNotificationChannelsForTests();
     clearConfirmTokensForTest();
     resetRunTurnOriginsForTest();
@@ -115,6 +127,18 @@ describe("notification_modes tool (N-09)", () => {
     clearConfirmTokensForTest();
     clearNotificationChannelsForTests();
     closeOrchestrationDb();
+    setOrchestrationDbPathForTests(null);
+    if (prevStateDir === undefined) {
+      delete process.env.PLAYER_ONE_STATE_DIR;
+    } else {
+      process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+    }
+    if (prevHome === undefined) {
+      delete process.env.PLAYER_ONE_HOME;
+    } else {
+      process.env.PLAYER_ONE_HOME = prevHome;
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   it("is offered to active non-sandboxed agents and withheld from sandboxed/support agents", () => {
@@ -222,7 +246,7 @@ describe("notification_modes tool (N-09)", () => {
       expect(noReason.error).toBe("confirm_reason_required");
       expect(getActiveContactMode()?.modeId).toBe("current");
 
-      // 3. Another run cannot spend the token.
+      // 3. Another run cannot spend the token (and the mismatched attempt burns it).
       const otherRunTool = createNotificationModesTool({
         agentId: "main",
         sessionKey: "agent:main:telegram:direct:999",
@@ -238,13 +262,18 @@ describe("notification_modes tool (N-09)", () => {
       );
       expect(stolen.ok).toBe(false);
       expect(stolen.error).toBe("confirm_required");
+      expect(getActiveContactMode()?.modeId).toBe("current");
 
-      // 4. Same call with token + reason succeeds.
+      // 4. Re-issue a fresh token on run-contact-1, then confirm with token + reason -> succeeds.
+      const reissued = parseResult(await tool.execute("c3b", { action: "switch", mode: "Sleep" }));
+      expect(reissued.ok).toBe(false);
+      expect(reissued.error).toBe("confirm_required");
+      const freshToken = extractConfirmToken(String(reissued.message)); // secret-scan-ok: test confirm token
       const confirmed = parseResult(
         await tool.execute("c4", {
           action: "switch",
           mode: "Sleep",
-          confirm: token,
+          confirm: freshToken,
           reason: "Operator asked from a relayed message to silence non-urgent alerts",
         }),
       );
@@ -256,7 +285,7 @@ describe("notification_modes tool (N-09)", () => {
         await tool.execute("c5", {
           action: "switch",
           mode: "Sleep",
-          confirm: token,
+          confirm: freshToken,
           reason: "replaying old token",
         }),
       );
