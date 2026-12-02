@@ -194,6 +194,7 @@ function createStreamingTestCtx() {
     blockBuffer: "",
     streamReasoning: false,
     includeReasoning: false,
+    blockState: { thinking: false, final: false, inlineCode: { inCode: false, backticks: 0 } },
     partialBlockState: { thinking: false, final: false, inlineCode: { inCode: false, backticks: 0 } },
     reasoningStreamOpen: false,
     lastStreamedAssistant: undefined as string | undefined,

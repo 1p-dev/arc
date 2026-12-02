@@ -776,6 +776,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
     const chatUiClient = isChatUiClient(client?.connect?.client);
+    const initiatorConnId = chatUiClient ? client?.connId?.trim() || undefined : undefined;
     const operatorWriteClient =
       client?.connect?.role === "operator" && client.connect.scopes?.includes("operator.write") === true;
     // A card press is matched back to its card by its key, which is the
@@ -1610,6 +1611,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
       registerAgentRunContext(idem, {
         sessionKey: canonicalSessionKey,
+        ...(initiatorConnId ? { initiatorConnId } : {}),
         ...(inputProvenance ? { inputProvenance } : {}),
         ...(inputSystemEntry ? { inputSystemEntry } : {}),
         ...(teamChat
@@ -1748,6 +1750,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     if (resolvedSessionKey) {
       registerAgentRunContext(idem, {
         sessionKey: resolvedSessionKey,
+        ...(initiatorConnId ? { initiatorConnId } : {}),
         ...(inputSystemEntry ? { inputSystemEntry } : {}),
         delivery: {
           deliver,
