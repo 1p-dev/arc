@@ -152,9 +152,7 @@ async function readVendorAccountUsage(params: {
     return buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Router address refused for the management key");
   }
   const codexAccountId =
-    params.routerAccount.type === "codex"
-      ? lookupTransientCodexAccountId(root, params.routerAccount.ref)
-      : undefined;
+    params.routerAccount.type === "codex" ? lookupTransientCodexAccountId(root, params.routerAccount.ref) : undefined;
   const res = await requestCliProxyVendorUsage({
     root,
     vendor: params.routerAccount.type,
