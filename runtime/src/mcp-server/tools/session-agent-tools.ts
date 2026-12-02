@@ -75,17 +75,6 @@ const STANDING_REFUSAL =
 const HALTED_REFUSAL =
   "This session is halted: its manager's message, or the operator's, resumes it. Nothing was done.";
 
-/**
- * One messaging tool: `teammate`, which sends as `teammate_send` does and starts work besides. `teammate_send` is
- * served only to an agent whose policy holds it in teammate's place (`harnessTeammateTool`, which names the same one
- * in a message's reply route). Two left a harness trying the one whose reach it did not have first (host.example.com, 21 Nov).
- */
-function oneMessagingTool(tools: readonly AnyAgentTool[]): AnyAgentTool[] {
-  return tools.some((tool) => tool.name === TEAMMATE_TOOL_NAME)
-    ? tools.filter((tool) => tool.name !== TEAMMATE_SEND_TOOL_NAME)
-    : [...tools];
-}
-
 export type SessionAgentToolDeps = {
   loadConfig: () => PlayerOneConfig;
   openDoor: typeof openAgentToolDoor;
@@ -225,8 +214,10 @@ export function buildSessionAgentTools(
   // its messaging tool alone comes through a door opened for that turn.
   const sendDoor = turn.runId ? undefined : sendDoorFor(actor, openFor);
   // The policy decides whether the Vault is served; what is served is the harness's own form of it. A read-only
-  // agent is served only reads (`harness-permissions/tools.ts`, review M4).
-  const tools = oneMessagingTool(withSendTools(door.tools, sendDoor))
+  // agent is served only reads (`harness-permissions/tools.ts`, review M4). Both `teammate_send` and `teammate`
+  // stay in the served universe when policy permits both: `HARNESS_TOOL_KERNEL` lists `teammate_send` up front and
+  // `teammate` loads on demand via `tools_load` when starting a chat (B2 option b).
+  const tools = withSendTools(door.tools, sendDoor)
     .filter((tool) => harnessToolServed(tool.name, row))
     .flatMap((tool) =>
       tool.name === VAULT_TOOL_NAME

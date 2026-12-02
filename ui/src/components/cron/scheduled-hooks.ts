@@ -1,6 +1,7 @@
 // The Scheduled pages' clock and refresh timers.
 
 import { useEffect, useState } from "react";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 
 /**
  * The page's clock for relative times: each second while something runs (the
@@ -42,14 +43,12 @@ export function useScheduledAutoRefresh(jobs: Array<{ enabled: boolean; state: {
   }, null);
   const runningLong = runningSince !== null && nowAtRender - runningSince > 120_000;
 
+  useVisiblePolling(refresh, runningSince !== null, runningLong ? 30_000 : 5_000);
+
   useEffect(() => {
-    if (runningSince !== null) {
-      const id = setInterval(refresh, runningLong ? 30_000 : 5_000);
-      return () => clearInterval(id);
-    }
-    if (nextDue === null) return;
+    if (runningSince !== null || nextDue === null) return;
     const delay = Math.min(Math.max(nextDue - Date.now() + AFTER_DUE_MS, AFTER_DUE_MS), MAX_TIMEOUT_MS);
     const id = setTimeout(refresh, delay);
     return () => clearTimeout(id);
-  }, [runningSince, runningLong, nextDue, refresh]);
+  }, [runningSince, nextDue, refresh]);
 }

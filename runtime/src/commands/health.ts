@@ -9,6 +9,8 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig, readBestEffortConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { buildGatewayConnectionDetails, callGateway } from "../gateway/call.js";
+import { readIdleCompactionFailures } from "../gateway/idle-compaction-running.js";
+import type { IdleCompactionFailure } from "../gateway/idle-compaction.js";
 import { info } from "../globals.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { formatErrorMessage } from "../infra/errors.js";
@@ -78,6 +80,12 @@ export type HealthSummary = {
     active: boolean;
     entries: Array<{ code: string; message: string; detail?: string[] }>;
   };
+  /**
+   * Sessions whose last idle compaction check failed and are held from retrying
+   * until their next turn (O(1) read from the in-memory idle compaction timer;
+   * omitted when empty).
+   */
+  idleCompactionFailures?: IdleCompactionFailure[];
 };
 
 /**
@@ -658,6 +666,7 @@ export async function getHealthSnapshot(params?: { timeoutMs?: number; probe?: b
     }
   }
 
+  const idleCompactionFailures = readIdleCompactionFailures();
   const summary: HealthSummary = {
     ok: true,
     ts: Date.now(),
@@ -674,6 +683,7 @@ export async function getHealthSnapshot(params?: { timeoutMs?: number; probe?: b
       recent: sessions.recent,
     },
     degraded: getStartupDegradedState(),
+    ...(idleCompactionFailures.length > 0 ? { idleCompactionFailures } : {}),
   };
 
   return summary;
@@ -909,6 +919,12 @@ export async function healthCommand(
             );
           }
         }
+      }
+    }
+    if (summary.idleCompactionFailures && summary.idleCompactionFailures.length > 0) {
+      runtime.log(info(`Idle compaction failures (${summary.idleCompactionFailures.length}):`));
+      for (const failure of summary.idleCompactionFailures) {
+        runtime.log(`- ${failure.sessionKey} [${failure.step}]: ${failure.error}`);
       }
     }
   }

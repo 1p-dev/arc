@@ -198,7 +198,7 @@ async function buildHarnessAgentBrief(
       // Its harness's own messaging between its sessions stays its own (Frank, 21 Nov), so the line names both.
       `This session is one of your chats in Arc, as agent \`${target.agentId}\`.${
         connected
-          ? " You reach Arc's other agents and chats with `teammate` on the Player One MCP; your harness's own messaging, where it has one, reaches only its own sessions."
+          ? " You reach Arc's existing agents and chats with `teammate_send` on the Player One MCP (load `teammate` with `tools_load` only when you need to start a new chat); your harness's own messaging, where it has one, reaches only its own sessions."
           : ""
       }`,
       ...home,

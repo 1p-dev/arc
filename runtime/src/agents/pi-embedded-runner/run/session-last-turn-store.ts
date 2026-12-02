@@ -290,8 +290,9 @@ export async function persistSessionLastTurn(
           chatType: existing.chatType,
           lastTurn,
         });
+        const { idleCompactionFailure: _clearedFailure, ...withoutFailure } = existing;
         return {
-          ...existing,
+          ...withoutFailure,
           lastTurn,
           ...(operatorsOwn ? { operatorTurnAt: Date.now() } : {}),
           ...movedAccountFields(existing, params.accountMovedFrom, params.authProfileId, {

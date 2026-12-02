@@ -3,7 +3,7 @@
 // the new instance; then the move from this side, part by part, with Revoke.
 // Mounted by lane 5's `move-mount.tsx`, which draws the section's heading.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Copy, Loader2, RefreshCw, Send, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import {
   type MovePartStatus,
   type MoveStatusResponse,
 } from "@/gateway/backupApi";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { formatDecimalBytes } from "@/lib/bytes";
 import type { MoveMountProps } from "../move-mount";
 import { PreparingLine } from "../PreparingLine";
@@ -104,25 +105,30 @@ export default function MovePanel({
   }, [api]);
 
   const live = issued !== null && moveIsLive(status);
+  const pollGenRef = useRef(0);
+  const pollMoveStatus = useCallback(() => {
+    if (!issued) return;
+    const gen = pollGenRef.current;
+    void api.moveStatus({ exportId: issued.exportId }).then(
+      (next) => {
+        if (pollGenRef.current === gen) setStatus(next);
+      },
+      (err: unknown) => {
+        if (pollGenRef.current === gen) setError(describeBackupError(err));
+      },
+    );
+  }, [api, issued]);
+
   useEffect(() => {
+    pollGenRef.current += 1;
     if (!issued || !live) return;
-    let alive = true;
-    const tick = () =>
-      api.moveStatus({ exportId: issued.exportId }).then(
-        (next) => {
-          if (alive) setStatus(next);
-        },
-        (err: unknown) => {
-          if (alive) setError(describeBackupError(err));
-        },
-      );
-    void tick();
-    const timer = window.setInterval(() => void tick(), STATUS_POLL_MS);
+    pollMoveStatus();
     return () => {
-      alive = false;
-      window.clearInterval(timer);
+      pollGenRef.current += 1;
     };
-  }, [api, issued, live]);
+  }, [issued, live, pollMoveStatus]);
+
+  useVisiblePolling(pollMoveStatus, Boolean(issued) && live, STATUS_POLL_MS);
 
   const getCode = useCallback(async () => {
     if (passphraseProblem) {

@@ -9,7 +9,6 @@ import { MANIFEST_KEY, readPackageManifestBlock } from "../compat/legacy-names.j
 import { DEV_FAKE_PROVIDER_ID } from "../dev-fake/catalog.js";
 import { GATEWAY_CLIENT_IDS } from "../gateway/protocol/client-info.js";
 import {
-  SIDEKICK_CDP_EVENT,
   SIDEKICK_FILES_ALL_CAP_PREFIX,
   SIDEKICK_FILES_CAP_PREFIX,
   SIDEKICK_MODE_CAP_PREFIX,
@@ -34,7 +33,6 @@ import {
   LEGACY_MIGRATION_MARKER_PREFIX,
   LEGACY_MODEL_IDS,
   LEGACY_NODE_CAP_PREFIXES,
-  LEGACY_NODE_EVENTS,
   LEGACY_PACKAGE_MANIFEST_KEYS,
   LEGACY_PLUGIN_IDS,
   LEGACY_PLUGIN_MANIFEST_FILENAMES,
@@ -62,7 +60,6 @@ import {
   normalizeLegacyModelRef,
   normalizeLegacyNodeCap,
   normalizeLegacyNodeCaps,
-  normalizeLegacyNodeEvent,
   normalizeLegacyPluginId,
   normalizeLegacyProviderId,
   normalizeLegacyRefsDeep,
@@ -123,7 +120,7 @@ describe("every new spelling is the one its owner writes", () => {
     expect(values(LEGACY_PLUGIN_IDS)).toEqual([manifest.id]);
   });
 
-  it("Sidekick capabilities, events and keys", () => {
+  it("Sidekick capabilities and keys", () => {
     for (const prefix of [
       SIDEKICK_MODE_CAP_PREFIX,
       SIDEKICK_TOOL_CAP_PREFIX,
@@ -135,10 +132,6 @@ describe("every new spelling is the one its owner writes", () => {
       expect(prefix.startsWith(LEGACY_NODE_CAP_PREFIXES["rider."])).toBe(true);
       expect(normalizeLegacyNodeCap(prefix.replace(/^sidekick\./, "rider."))).toBe(prefix);
     }
-    expect(LEGACY_NODE_EVENTS["rider.cdp.event"]).toBe(SIDEKICK_CDP_EVENT);
-    expect(source("src/gateway/server-node-events.ts")).toContain(
-      `case "${LEGACY_NODE_EVENTS["rider.mode.changed"]}":`,
-    );
     expect(source("src/infra/sidekick-session-lines.ts")).toContain(
       `SIDEKICK_ENTRY_TYPE = "${LEGACY_SYSTEM_ENTRY_TYPES["rider-mode-changed"]}"`,
     );
@@ -271,7 +264,6 @@ describe("the old spellings are exactly the ones older builds wrote", () => {
       LEGACY_GATEWAY_CLIENT_IDS,
       LEGACY_TOOL_GROUPS,
       LEGACY_VAULT_CUTOVER_MARKERS,
-      LEGACY_NODE_EVENTS,
     ];
     for (const map of maps) {
       for (const [old, next] of Object.entries(map)) {
@@ -377,7 +369,7 @@ describe("skills, plugins, tool groups", () => {
 });
 
 describe("Sidekick and clients (D7)", () => {
-  it("maps surfaces, entry types, keys, caps, events and client ids", () => {
+  it("maps stored surfaces, entry types, keys, caps and client ids", () => {
     expect(normalizeLegacySidekickSurface("rider-browser")).toBe("sidekick-browser");
     expect(normalizeLegacySystemEntryType("rider-mode-changed")).toBe("sidekick-mode-changed");
     expect(normalizeLegacySidekickKey("rider-mode:node-1")).toBe("sidekick-mode:node-1");
@@ -386,7 +378,6 @@ describe("Sidekick and clients (D7)", () => {
       "sidekick.mode:observe",
       "vault.substitute",
     ]);
-    expect(normalizeLegacyNodeEvent("rider.mode.changed")).toBe("sidekick.mode.changed");
     expect(normalizeLegacyGatewayClientId("easy-control-ui")).toBe("player-one-control-ui");
     expect(normalizeLegacyGatewayClientId("openclaw-control-ui")).toBe("player-one-control-ui");
   });

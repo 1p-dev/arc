@@ -32,12 +32,12 @@ export const PINS_TOOL_NAME = "pins";
 const log = createSubsystemLogger("agents/pins");
 
 const DESCRIPTION =
-  "Pin files, texts, skills and tools to your own session, so they stay with it through every compaction. " +
-  "action=add with kind and value: file (a path in your workspace or your project's workspace) and text (the text itself) are given in full at the start of your next run and again after every compaction; skill (a skill name) is kept in the prompt, as skills_load with persistent keeps it, and is not sent again while this chat already holds its text; tool (a tool name or toolset id) is loaded, as tools_load loads it. " +
-  'Optional triggers on file, text or skill (e.g. ["pre-compaction"]) make the runtime remind you before compaction and require confirmedPins on oc_subagents compact; action=update changes triggers on an existing pin by id. ' +
-  "action=list shows every pin with its id, triggers, who pinned it and when, and the size of each file, text and skill. action=remove takes an id from list. add, update and remove answer with the pins as they stand after. " +
-  `Up to ${MAX_PINS} files, texts and skills, at most 150 KB together; past 64 KB you are warned, because every pin is given again after each compaction. Tools count towards neither. To change a pinned file, edit it. ` +
-  "To pin for a session you start, hand it the pins in teammate start.";
+  "Pin files, texts, skills and tools to your own session so they survive every compaction. " +
+  "Pinned files and texts are given in full at the start of your next run and after compaction; pinned skills stay in the prompt (as skills_load with persistent, not repeated while held); pinned tools load as tools_load loads them. " +
+  'Triggers such as ["pre-compaction"] remind you before compaction and require confirmedPins on oc_subagents compact. ' +
+  "action=list shows every pin with its id, triggers, who pinned it and when, and each pin's size; add, update and remove return the resulting pin list. " +
+  `Up to ${MAX_PINS} files, texts and skills (150 KB total; warned past 64 KB because every pin is given again after each compaction); tools do not count toward either limit. ` +
+  "To change a pinned file, edit it; to pin for a session you start, pass pins in teammate start.";
 
 const PinsInput = Type.Object(
   {

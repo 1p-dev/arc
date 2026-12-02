@@ -102,8 +102,12 @@ export function resolvePluginProviders(
 export type AvailableProviderEntry = {
   id: string;
   label: string;
+  /** Optional short description supplied by a provider plugin (for example an operator extension). */
+  description?: string;
   /** The provider's auth method kinds, in the order its manifest lists them. */
   authKinds: string[];
+  /** True when supplied by a non-bundled extension (for example an operator pack replacing a provider). */
+  fromExtension?: true;
 };
 
 /**
@@ -198,11 +202,20 @@ export function resolveAvailableProviders(params: {
     loaded = composeEffectiveProviders({
       providers: loadedRegistry.providers,
       providerAttachments: loadedRegistry.providerAttachments,
-    }).map((provider) => ({
-      id: provider.id,
-      label: provider.label ?? provider.id,
-      authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
-    }));
+    }).map((provider) => {
+      const label = typeof provider.label === "string" && provider.label.trim() ? provider.label.trim() : provider.id;
+      const description =
+        typeof provider.description === "string" && provider.description.trim()
+          ? provider.description.trim()
+          : undefined;
+      return {
+        id: provider.id,
+        label,
+        ...(description ? { description } : {}),
+        authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
+        fromExtension: true as const,
+      };
+    });
   }
   // Only skip a bundled entry for an explicit operator `providerReplaces` or a
   // same-id `config` override; a tenant plugin (workspace/global or distinct id)

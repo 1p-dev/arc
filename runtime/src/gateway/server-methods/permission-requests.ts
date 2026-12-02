@@ -8,7 +8,11 @@
 
 import { appResolverName } from "../../apps/permissions/index.js";
 import type { PermissionRequestStatus } from "../../canon/permission-requests.js";
-import { listPermissionRequests, resolvePermissionRequest } from "../../permission-requests/registry.js";
+import {
+  listPermissionRequests,
+  PERMISSION_REQUEST_STALE,
+  resolvePermissionRequest,
+} from "../../permission-requests/registry.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -42,7 +46,15 @@ export function createPermissionRequestHandlers(): GatewayRequestHandlers {
         appResolverName(client) ?? client?.connect?.client?.displayName ?? client?.connect?.client?.id ?? "operator";
       const result = await resolvePermissionRequest({ id, decision: p.decision, resolvedBy });
       if (!result.ok) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, result.reason));
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            result.reason,
+            result.stale ? { details: { reason: PERMISSION_REQUEST_STALE, what: result.stale } } : undefined,
+          ),
+        );
         return;
       }
       respond(true, { request: result.record });

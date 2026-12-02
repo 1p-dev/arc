@@ -290,7 +290,11 @@ export function createMessagingNotificationChannel(
         return { ok: false, error: "no_target_configured" };
       }
 
-      const rawBaseText = input.context?.trim() ? `${input.text}\n\n${input.context}` : input.text;
+      const rawBodyText =
+        input.kind === "reply" && input.senderName.trim()
+          ? `**${input.senderName.trim()}** replied:\n\n${input.text}`
+          : input.text;
+      const rawBaseText = input.context?.trim() ? `${rawBodyText}\n\n${input.context}` : rawBodyText;
       const hasChoices = operatorChoiceAnswers(input.options, input.recommendation).length > 0;
       const explain = input.expectReply && input.explainable === true;
       const numbered = hasChoices ? numberedOperatorOptions(input.options, input.recommendation) : "";

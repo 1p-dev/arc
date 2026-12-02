@@ -183,13 +183,13 @@ describe("a harness session's credential on /mcp", () => {
       "reason",
       "server",
     ]);
-    // The search's arguments are the agent tool's own, without the defaults actions, public chats or attach.
+    // The search's arguments are the agent tool's own, without the defaults actions, public chats, hydration-only or Forge-only knobs.
     const searchProperties = (tools[3]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;
     expect(Object.keys(searchProperties)).toEqual(
       expect.arrayContaining(["brief", "query", "keywords", "sources", "raw", "source", "path", "lines"]),
     );
     expect(searchProperties.action?.enum).toEqual(["read", "named_sources"]);
-    for (const leftOut of ["attach", "sourceIds", "publicChats"]) {
+    for (const leftOut of ["attach", "sourceIds", "publicChats", "budget", "refresh", "verbose", "relaxed"]) {
       expect(Object.keys(searchProperties)).not.toContain(leftOut);
     }
     expect(Object.keys(tools[0]?.inputSchema.properties ?? {}).toSorted()).toEqual(["id", "message"]);

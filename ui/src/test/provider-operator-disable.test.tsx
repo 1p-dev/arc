@@ -75,7 +75,13 @@ vi.mock("@/components/setup/ProviderSetupScreen", () => ({
 vi.mock("@/components/ProviderLogo", () => ({
   ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span>,
 }));
-vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { AccountActionBar } = await import("@/components/provider-detail/AccountActionBar");
+  return {
+    ProviderDetailModal: ({ actions }: { actions?: Parameters<typeof AccountActionBar>[0]["actions"] }) =>
+      actions ? <div data-test-modal><AccountActionBar actions={actions} /></div> : null,
+  };
+});
 vi.mock("@/components/ModelPickerModal", () => ({
   isModelFresh: () => true,
   modelVersion: () => 1,
@@ -137,7 +143,7 @@ describe("providers: the operator disable on an account row", () => {
     render(<ProvidersSection />);
 
     expect(await screen.findByText(/^Off until \d/)).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
     expect(
       screen.getByRole("button", { name: "Turn back on" }),
     ).toBeInTheDocument();
@@ -164,7 +170,7 @@ describe("providers: the operator disable on an account row", () => {
     render(<ProvidersSection />);
 
     expect(screen.queryByText(/^Off/)).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
     expect(await screen.findByRole("button", { name: "Test" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Turn off" }),
@@ -174,7 +180,7 @@ describe("providers: the operator disable on an account row", () => {
   it("sends the chosen duration in milliseconds", async () => {
     render(<ProvidersSection />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
     fireEvent.click(await screen.findByRole("button", { name: "For 2 hours" }));
 
@@ -192,7 +198,7 @@ describe("providers: the operator disable on an account row", () => {
   it("omits the duration entirely for a permanent disable", async () => {
     render(<ProvidersSection />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
     fireEvent.click(await screen.findByRole("button", { name: "Until I turn it back on" }));
 
@@ -208,7 +214,7 @@ describe("providers: the operator disable on an account row", () => {
 
     render(<ProvidersSection />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Turn back on" }),
     );
@@ -512,7 +518,7 @@ describe("providers: the busy tag carries weight (operator ruling)", () => {
       render(<ProvidersSection />);
 
       const tag = (await screen.findByText(/^Cooling/)).parentElement as HTMLElement;
-      fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+      fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
       const clear = await screen.findByRole("button", { name: "Clear cooldown" });
       const sentence = clear.getAttribute("title") ?? "";
       expect(sentence).toMatch(said);

@@ -1234,11 +1234,10 @@ export function curatedAutoModelRows(provider: string): AutoModelRow[] {
 }
 
 /**
- * FIRST-CLASS FALLBACK CHAIN for the media tools (image / pdf): the first
- * dispatchable row per provider group that accepts `kind` input (rows are
- * flagship-first, so that is the provider's current flagship), excluding
- * chat-unsupported specialists (image generators) and disabled rows, in
- * catalogue provider order (Anthropic first).
+ * FIRST-CLASS FALLBACK CHAIN for the media tools (image / pdf): each provider
+ * group's recommended dispatchable row that accepts `kind` input (else its
+ * first such row), excluding chat-unsupported specialists (image generators)
+ * and disabled rows, in catalogue provider order (Anthropic first).
  *
  * FUTURE AGENTS — the catalogue is the ONLY source of model truth. Fallback
  * chains and model choices are derived HERE from the rows' input tags and
@@ -1258,19 +1257,26 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
     const out: string[] = [];
     const seen = new Set<string>();
     for (const rows of rowGroups) {
-      for (const m of rows) {
-        if (!m.api || m.manualOnly === true || seen.has(m.provider) || !accepts(m)) {
-          continue;
+      const eligible = rows.filter((m) => {
+        if (!m.api || m.manualOnly === true || !accepts(m)) {
+          return false;
         }
         if (effectiveCapabilities(m).chat === "unsupported") {
-          continue;
+          return false;
         }
-        const ref = `${m.provider}/${m.id}`;
-        if (isDisabledModel(ref)) {
+        return !isDisabledModel(`${m.provider}/${m.id}`);
+      });
+      // Flagship-first within the provider block: hoist the provider's
+      // `recommended` row (when eligible) ahead of its siblings, matching
+      // curatedModelsForRole and curatedJudgementChain so presentation order
+      // never puts a non-recommended tier ahead of the default.
+      eligible.sort((a, b) => Number(b.recommended === true) - Number(a.recommended === true));
+      for (const m of eligible) {
+        if (seen.has(m.provider)) {
           continue;
         }
         seen.add(m.provider);
-        out.push(ref);
+        out.push(`${m.provider}/${m.id}`);
       }
     }
     return out;

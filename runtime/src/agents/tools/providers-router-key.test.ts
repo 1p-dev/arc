@@ -189,7 +189,7 @@ describe("providers link_router_key", () => {
 
 // Against the real validator and a mock Vault: what the token is bound to, and the project rule (review of #683).
 describe("providers link_router_key, bound to the session, the call, the item and the router", () => {
-  type World = { item: VaultStoredItem; record: ProviderRecord; project: string; links: string[] };
+  type World = { item: VaultStoredItem; record: ProviderRecord; project: string; links: string[]; material: string };
 
   function item(over: Partial<VaultStoredItem> = {}): VaultStoredItem {
     return {
@@ -216,8 +216,17 @@ describe("providers link_router_key, bound to the session, the call, the item an
   }
 
   function world(): { state: World; deps: Parameters<typeof executeLinkRouterKey>[2] } {
-    const state: World = { item: item(), record: { ...ROUTER }, project: "project-a", links: [] };
-    const service = { getManagedItem: async () => state.item } as unknown as VaultService;
+    const state: World = {
+      item: item(),
+      record: { ...ROUTER },
+      project: "project-a",
+      links: [],
+      material: "dummy-management-key-value", // secret-scan-ok: inert fixture
+    };
+    const service = {
+      getManagedItem: async () => state.item,
+      readManagedMaterialForValidation: async () => Buffer.from(state.material, "utf8"),
+    } as unknown as VaultService;
     return {
       state,
       deps: {
@@ -299,6 +308,16 @@ describe("providers link_router_key, bound to the session, the call, the item an
     expect(answer).toMatchObject({ status: "error", error: "refused" });
     state.project = "00000000-0000-0000-0000-000000000000";
     expect(((await executeLinkRouterKey(CALL, CTX, deps)) as Record<string, unknown>).error).toBe("confirm_required");
+  });
+
+  it("refuses a blank or placeholder Vault item up front at link time", async () => {
+    for (const bad of ["", "   ", "undefined", "vault:item-1", "${MANAGEMENT_KEY}"]) {
+      const { state, deps } = world();
+      state.material = bad;
+      const answer = (await executeLinkRouterKey(CALL, CTX, deps)) as Record<string, unknown>;
+      expect(answer, JSON.stringify(bad)).toMatchObject({ status: "error", error: "refused" });
+      expect(state.links).toEqual([]);
+    }
   });
 
   it("the providers tool passes a sandboxed session through, so it is refused there too", async () => {

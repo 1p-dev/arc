@@ -593,10 +593,7 @@ export function createSkillsLoadTool(
     description: sandbox
       ? "Load one or more of YOUR OWN workspace skills by exact name. Only skills in your workspace are available to you. Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
         "Pass `preview: true` for a cheap scan (frontmatter + first ~10 body lines). Pass `persistent: true` to keep a skill loaded for the rest of this session. Misses fall back to your workspace skills that came closest."
-      : "Load one or more skills by exact name. Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
-        "Pass `preview: true` to get only the frontmatter + first ~10 body lines of each skill — cheap scan to decide whether to load the full skill. Use this when you're not sure a skill is the right one.\n\n" +
-        "Pass `persistent: true` to pin each loaded skill into the session's force-loaded set (rebuilt into the system prompt every turn, except while this chat already holds its full text; survives compaction).\n\n" +
-        "Active-project skills take precedence over workspace, role, shared and bundled skills. Misses fall back to fuzzy-match suggestions.",
+      : "Load one or more skills by exact name, returning each skill's SKILL.md and NOTES.md merged. Active-project skills take precedence over workspace, role, shared and bundled skills; misses return fuzzy-match suggestions.",
     parameters: {
       type: "object",
       properties: {
@@ -617,7 +614,7 @@ export function createSkillsLoadTool(
         persistent: {
           type: "boolean",
           description:
-            "When true, pins every loaded skill into the system prompt for the rest of this session. Ignored when preview:true.",
+            "When true, pins every loaded skill into the system prompt for the rest of this session (survives compaction; not repeated while this chat already holds its full text; ignored when preview is true).",
         },
       },
     },

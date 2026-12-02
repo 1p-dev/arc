@@ -212,44 +212,29 @@ describe("isCompactPresentationRequest", () => {
       search: "?presentation=sidebar",
       expected: true,
     },
-    // An Easy Rider build, still installed, loads the panel and the viewer
-    // under their old base, and is framed the same way (ruling 45).
+    // Easy Rider's former /rider base is no longer framed or recognised.
     {
-      name: "an old extension's panel",
+      name: "the former Easy Rider extension panel route",
       pathname: "/rider",
-      search: "?presentation=sidebar&surface=rider-browser&app=Easy%20Rider%20extension",
-      expected: true,
-    },
-    {
-      name: "an old desktop app's panel on a chat",
-      pathname: "/rider/main/1f2e",
-      search: "?presentation=sidebar&surface=rider-desktop",
-      expected: true,
-    },
-    { name: "an old app's viewer", pathname: "/rider/view", search: "?presentation=viewer&kind=image", expected: true },
-    { name: "the old panel route without the flag", pathname: "/rider/main", search: "", expected: false },
-    {
-      name: "the compact flag on the old panel route",
-      pathname: "/rider/main",
-      search: "?presentation=compact",
+      search: "?presentation=sidebar&surface=rider-browser",
       expected: false,
     },
     {
-      name: "the viewer flag on the old panel route",
-      pathname: "/rider/main",
-      search: "?presentation=viewer",
+      name: "the former Easy Rider desktop panel route",
+      pathname: "/rider/main/1f2e",
+      search: "?presentation=sidebar&surface=rider-desktop",
+      expected: false,
+    },
+    {
+      name: "the former Easy Rider viewer route",
+      pathname: "/rider/view",
+      search: "?presentation=viewer&kind=image",
       expected: false,
     },
     {
       name: "a path that merely starts with rider",
       pathname: "/riderless",
       search: "?presentation=sidebar",
-      expected: false,
-    },
-    {
-      name: "the viewer flag beside the old viewer",
-      pathname: "/rider/viewer",
-      search: "?presentation=viewer",
       expected: false,
     },
   ])("$name", ({ pathname, search, expected }) => {
@@ -285,7 +270,7 @@ describe("isKnownUiRoutePath", () => {
     "/chat/agent/main/aa/0f2c",
     "/admin/models/routing",
     "/project",
-    "/rider/main",
+    "/sidekick/main",
     "/settings/models",
     "//chat/main",
     "/CHAT/main",
@@ -302,6 +287,9 @@ describe("isKnownUiRoutePath", () => {
     "/chatter",
     "/admins",
     "/v1/models",
+    "/rider",
+    "/rider/main",
+    "/rider/view",
     "/user/jane.doe",
     "/x/chat",
     "/%E0%A4%A",
@@ -367,7 +355,6 @@ describe("classifyUiMiss", () => {
     "/chat/agent/main/email/default/direct/jane%40files.zip",
     "/chat/agent/main/email/default/direct/jane%40studio.mov",
     "/sidekick/main/key/agent/main/email/default/direct/jane%40clinic.md",
-    "/rider/main/key/agent/main/email/default/direct/jane%40clinic.md",
     "/admin%2Fx",
   ])("answers %s as a page", (uiPath) => {
     expect(classifyUiMiss(uiPath)).toBe("page");
