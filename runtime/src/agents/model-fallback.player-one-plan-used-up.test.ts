@@ -138,9 +138,8 @@ describe("a turn while a Player One AI plan rests on its used-up window", () => 
   it("shows the used-up card without a year-2312 reset date across the real one-off meter-at-100% then 429 sequence", async () => {
     const { parseCpaKeyBillingSubscription } = await import("../../extensions/player-one-provider/usage.js");
     const { readPlayerOneProviderAccountLimit } = await import("../../extensions/player-one-provider/refusal.js");
-    const { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } = await import(
-      "./cooldown/strategies/usage-meter.js"
-    );
+    const { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } =
+      await import("./cooldown/strategies/usage-meter.js");
 
     // 1. Meter read at 100% on a one-off ~285-year trial window omits the fake 2312 resetAt.
     const parsedMaxed = parseCpaKeyBillingSubscription({
@@ -158,7 +157,17 @@ describe("a turn while a Player One AI plan rests on its used-up window", () => 
             blocked: true,
             start_at: "2026-12-02T06:01:37Z",
             end_at: "2312-02-14T06:01:37Z",
-            dimensions: [{ metric: "amount", currency: "USD", limit: 0.05, used: 0.05, remaining: 0, used_percent: 100, blocked: true }],
+            dimensions: [
+              {
+                metric: "amount",
+                currency: "USD",
+                limit: 0.05,
+                used: 0.05,
+                remaining: 0,
+                used_percent: 100,
+                blocked: true,
+              },
+            ],
           },
         ],
       },
@@ -199,7 +208,11 @@ describe("a turn while a Player One AI plan rests on its used-up window", () => 
 
     // 3. Subsequent turn while resting shows Frank's card and never leaks year 2312 anywhere.
     const store = restingStore(limit.reason);
-    store.usageStats![PLAN]!.usageCooldownUntil = limit.until;
+    const planStats = store.usageStats?.[PLAN];
+    if (!planStats) {
+      throw new Error("expected plan usage stats");
+    }
+    planStats.usageCooldownUntil = limit.until;
     const { error, run } = await walk(store);
     expect(run).not.toHaveBeenCalled();
     const presentation = (error as { presentation?: Record<string, unknown> }).presentation;
@@ -226,7 +239,17 @@ describe("a turn while a Player One AI plan rests on its used-up window", () => 
             blocked: false,
             start_at: "2026-12-02T06:01:37Z",
             end_at: "2312-02-14T06:01:37Z",
-            dimensions: [{ metric: "amount", currency: "USD", limit: 3, used: 0.05, remaining: 2.95, used_percent: 1.67, blocked: false }],
+            dimensions: [
+              {
+                metric: "amount",
+                currency: "USD",
+                limit: 3,
+                used: 0.05,
+                remaining: 2.95,
+                used_percent: 1.67,
+                blocked: false,
+              },
+            ],
           },
         ],
       },

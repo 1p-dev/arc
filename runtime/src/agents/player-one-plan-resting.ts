@@ -8,17 +8,28 @@
  *
  * Kept light (no Vault, no plan runner): the model walk imports it.
  */
+import { isProviderStatedUsageWindowReason } from "../canon/availability.js";
 import {
   isPlayerOnePlanAccount,
   PLAYER_ONE_PLAN_META_KEY,
   PLAYER_ONE_PLAN_PROVIDER_ID,
-  PLAYER_ONE_PLAN_REST_REASON,
   playerOnePlanIdOfProfile,
 } from "../canon/player-one-plans.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInUsageCooldown } from "./auth-profiles/usage.js";
 import { PlayerOnePlanUsedUpError } from "./player-one-plan-used-up.js";
 import { getProvider } from "./providers/store.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Cap any stale far-future cooldown timestamp (e.g. a 285-year one-off window) to 31 days. */
+const PLAYER_ONE_PLAN_MAX_REST_MS = 31 * DAY_MS;
+
+function isPlayerOnePlanUsedUpRestReason(reason: string | undefined): boolean {
+  if (isProviderStatedUsageWindowReason(reason)) {
+    return true;
+  }
+  return typeof reason === "string" && reason.trim().toLowerCase() === "meter";
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -59,15 +70,20 @@ export function playerOnePlanUsedUpWhileResting(params: {
   const resting = (id: string) =>
     isPlayerOnePlanAccount(id) &&
     isProfileInUsageCooldown(params.store, id, params.now) &&
-    params.store.usageStats?.[id]?.usageCooldownReason === PLAYER_ONE_PLAN_REST_REASON;
+    isPlayerOnePlanUsedUpRestReason(params.store.usageStats?.[id]?.usageCooldownReason);
   const [first] = ids;
   if (!first || !ids.every(resting)) {
     return undefined;
   }
+  const rawUntil = params.store.usageStats?.[first]?.usageCooldownUntil;
+  const until =
+    typeof rawUntil === "number" && Number.isFinite(rawUntil)
+      ? Math.min(rawUntil, params.now + PLAYER_ONE_PLAN_MAX_REST_MS)
+      : undefined;
   return new PlayerOnePlanUsedUpError({
     ...(params.model ? { model: params.model } : {}),
     profileId: first,
-    until: params.store.usageStats?.[first]?.usageCooldownUntil,
+    until,
     now: params.now,
     buyUrl: (params.buyUrl ?? playerOnePlanBuyUrl)(first),
   });

@@ -1518,13 +1518,19 @@ export async function runWithModelFallback<T>(params: {
           if (planUsedUp) {
             lastError = planUsedUp;
           }
+          const attemptUntil =
+            planUsedUp && planUsedUp.retryAfterMs !== undefined
+              ? now + planUsedUp.retryAfterMs
+              : soonest !== null && Number.isFinite(soonest)
+                ? soonest
+                : undefined;
           attempts.push({
             provider: candidate.provider,
             model: candidate.model,
-            error: decision.error,
+            error: planUsedUp ? planUsedUp.message : decision.error,
             reason: decision.reason,
             ...(planUsedUp?.code ? { code: planUsedUp.code } : {}),
-            ...(soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {}),
+            ...(attemptUntil !== undefined ? { until: attemptUntil } : {}),
           });
           logModelFallbackDecision({
             decision: "skip_candidate",
