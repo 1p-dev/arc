@@ -65,6 +65,15 @@ const COMPOUND_KEYWORD =
   /(?:^|[\s;])(?:if|then|else|elif|fi|do|done|while|until|for|select|case|esac|function|coproc)(?=[\s;]|$)/u;
 /** A redirection or separator inside a word, which bash cuts at and the lexer keeps. */
 const CUT_IN_WORD = /[<>&|;()]/u;
+/**
+ * A glob pattern whose expansion can never start with `-` (and therefore can
+ * never supply a flag to `rm`): its first character is a fixed literal `/`,
+ * `.`, ASCII letter, digit or `_`. Patterns starting with `-`, a glob
+ * character (`*`, `?`, `[`), an extglob prefix (`!`, `+`, `@`), or anything
+ * else stay uncertified so `rm -f *`, `rm -f -*`, `rm -f -[r]f` and
+ * `rm -f !(foo)*` stay held.
+ */
+const NON_FLAG_GLOB_START = /^[/.A-Za-z0-9_]/u;
 
 function bare(word: string): string {
   return word.replace(/['"\\]/gu, "");
@@ -163,6 +172,7 @@ export function linePinsNames(
  */
 export function plainDelete(command: string, rmStart: number, args: readonly string[], pins: boolean): boolean {
   const argv = ["rm"];
+  let afterDoubleDash = false;
   for (let index = 0; index < args.length; index += 1) {
     const word = args[index] ?? "";
     if (BARE_REDIRECT.test(word)) {
@@ -180,6 +190,12 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
     });
     if (resolved.kind === "literal") {
       argv.push(resolved.value);
+      if (resolved.value === "--") {
+        afterDoubleDash = true;
+      }
+    } else if (resolved.kind === "glob" && (afterDoubleDash || NON_FLAG_GLOB_START.test(resolved.pattern))) {
+      // Every match of this pattern (or any glob after `--`) is a filename, never a flag.
+      continue;
     } else if (resolved.kind !== "none") {
       return false;
     }
