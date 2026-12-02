@@ -195,7 +195,7 @@ function isValidHeaderToken(value: unknown): value is string {
     value.length > 0 &&
     value.length <= MAX_TRANSIENT_HEADER_TOKEN_LENGTH &&
     value.trim() === value &&
-    !/[\r\n]/u.test(value)
+    !/[\r\n$]/u.test(value)
   );
 }
 

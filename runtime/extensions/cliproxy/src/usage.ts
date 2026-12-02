@@ -437,7 +437,7 @@ function transientRootKey(root: URL): string {
 
 function validTransientHeaderToken(value: unknown): string | undefined {
   const raw = text(value);
-  return raw && raw.length <= 256 && !/[\r\n]/u.test(raw) ? raw : undefined;
+  return raw && raw.length <= 256 && !/[\r\n$]/u.test(raw) ? raw : undefined;
 }
 
 function validAntigravityProjectId(value: unknown): string | undefined {
@@ -446,16 +446,16 @@ function validAntigravityProjectId(value: unknown): string | undefined {
 }
 
 function detectKimiDomain(entry: Record<string, unknown>): "ai" | "com" | undefined {
-  const candidates = [entry.domain, entry.provider, entry.type, entry.id, entry.name];
-  for (const candidate of candidates) {
-    const raw = text(candidate)?.toLowerCase();
-    if (!raw) {
-      continue;
-    }
+  const candidates = [entry.domain, entry.provider, entry.type, entry.id, entry.name]
+    .map((candidate) => text(candidate)?.toLowerCase())
+    .filter((value): value is string => Boolean(value));
+  for (const raw of candidates) {
     if (raw === "ai" || raw === "kimi-ai" || raw === "kimi.ai" || raw.includes("kimi-ai") || raw.includes("kimi.ai")) {
       return "ai";
     }
-    if (raw === "com" || raw === "kimi-com" || raw === "kimi.com" || raw.includes("kimi.com")) {
+  }
+  for (const raw of candidates) {
+    if (raw === "com" || raw === "kimi" || raw === "kimi-com" || raw === "kimi.com" || raw.includes("kimi.com")) {
       return "com";
     }
   }
@@ -506,6 +506,7 @@ export function recordTransientRouterAccountHints(root: URL, payload: unknown, n
   }
   const parsedAccounts = parseCliProxyCredentials(payload, now) ?? [];
   const parsedByRef = new Map(parsedAccounts.map((account) => [account.ref, account]));
+  const existingByRef = transientRouterAccountHints.get(transientRootKey(root));
   const byRef = new Map<string, TransientRouterAccountHints>();
   for (const entry of payload.files) {
     if (byRef.size >= MAX_TRANSIENT_ROUTER_HINTS) {
@@ -533,7 +534,8 @@ export function recordTransientRouterAccountHints(root: URL, payload: unknown, n
         validAntigravityProjectId(entry.project_id) ??
         validAntigravityProjectId(entry.projectId) ??
         validAntigravityProjectId(metadata?.project_id) ??
-        validAntigravityProjectId(metadata?.projectId);
+        validAntigravityProjectId(metadata?.projectId) ??
+        existingByRef?.get(ref)?.antigravityProjectId;
       if (projectId) {
         hints.antigravityProjectId = projectId;
       }
@@ -567,6 +569,26 @@ export function recordTransientRouterAccountHints(root: URL, payload: unknown, n
 /** Transient in-process lookup for per-account vendor hints from the latest credentials read on `root`. */
 export function lookupTransientRouterAccountHints(root: URL, ref: string): TransientRouterAccountHints | undefined {
   return transientRouterAccountHints.get(transientRootKey(root))?.get(ref);
+}
+
+/** Cache an Antigravity `project_id` learned from `loadCodeAssist` in the bounded transient hint map. */
+export function cacheTransientAntigravityProjectId(root: URL, ref: string, projectId: string): void {
+  const valid = validAntigravityProjectId(projectId);
+  const trimmedRef = text(ref);
+  if (!valid || !trimmedRef) {
+    return;
+  }
+  const key = transientRootKey(root);
+  let byRef = transientRouterAccountHints.get(key);
+  if (!byRef) {
+    byRef = new Map();
+    transientRouterAccountHints.set(key, byRef);
+  }
+  const existing = byRef.get(trimmedRef);
+  if (!existing && byRef.size >= MAX_TRANSIENT_ROUTER_HINTS) {
+    return;
+  }
+  byRef.set(trimmedRef, { ...existing, antigravityProjectId: valid });
 }
 
 /** Transient in-process lookup for Codex `ChatGPT-Account-Id` from the latest credentials read on `root`. */

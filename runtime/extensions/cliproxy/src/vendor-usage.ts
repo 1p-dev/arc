@@ -28,6 +28,7 @@ import {
   type CliProxyVendorUsageTarget,
 } from "./management-api.js";
 import {
+  cacheTransientAntigravityProjectId,
   CLIPROXY_USAGE_LABEL,
   lookupTransientRouterAccountHints,
   managementKeyRejectedFields,
@@ -797,6 +798,7 @@ async function readAntigravityAccountUsage(params: {
       tierPlan = parsed.plan;
       if (!projectId && parsed.projectId) {
         projectId = parsed.projectId;
+        cacheTransientAntigravityProjectId(params.root, params.routerAccount.ref, parsed.projectId);
       }
     }
     return {};
@@ -898,14 +900,7 @@ async function readKimiAccountUsage(params: {
       now: params.now,
       heldUntil: params.heldUntil,
     });
-    if (res.kind === "outer-rejected" || res.kind === "inner-429") {
-      return res.snapshot;
-    }
-    if (res.kind === "inner-401") {
-      if (hasNext) {
-        lastFailure = res.snapshot;
-        continue;
-      }
+    if (res.kind === "outer-rejected" || res.kind === "inner-429" || res.kind === "inner-401") {
       return res.snapshot;
     }
     if (res.kind === "ok") {
