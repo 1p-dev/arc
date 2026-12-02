@@ -52,6 +52,8 @@ export type OwnerBillingApplyDeps = {
   invalidate?: (reason: string) => void;
   /** The account's billing as it stands, for the agent guard. */
   readView?: (profileId: string) => OwnerBillingView | undefined;
+  /** The account's own stored billing without router inheritance, for the agent guard (review-813 P2-1). */
+  readOwnView?: (profileId: string) => OwnerBillingView | undefined;
 };
 
 const OPERATOR_ALLOW_NEEDED =
@@ -59,16 +61,25 @@ const OPERATOR_ALLOW_NEEDED =
 
 /**
  * An agent's change that would make something stop counting as able to bill is written only with the operator's
- * Allow (`allowedBy`), whatever path brought it here.
+ * Allow (`allowedBy`), whatever path brought it here. For a router-derived account that inherits billing, both the
+ * effective view and the account's own-only view are checked so inheriting Flat rate never lets an agent write an
+ * explicit Free or Flat rate setting onto the account without the operator's card (review-813 P2-1).
  */
 function agentNeedsAllow(setBy: OwnerBillingSetBy, change: OwnerBillingChange, deps: OwnerBillingApplyDeps): boolean {
   if (setBy.by !== "agent" || setBy.allowedBy === "operator") {
     return false;
   }
-  const view = (deps.readView ?? ((id: string) => accountOwnerBillingView(loadAuthProfileStore(), id)))(
-    change.profileId,
-  );
-  return view ? ownerBillingChangeNeedsOperator(view, change) : false;
+  let cachedStore: ReturnType<typeof loadAuthProfileStore> | undefined;
+  const store = () => (cachedStore ??= loadAuthProfileStore());
+  const effective = (deps.readView ?? ((id: string) => accountOwnerBillingView(store(), id)))(change.profileId);
+  if (effective && ownerBillingChangeNeedsOperator(effective, change)) {
+    return true;
+  }
+  const ownOnly = (
+    deps.readOwnView ??
+    (deps.readView ? undefined : (id: string) => accountOwnerBillingView(store(), id, { inherit: false }))
+  )?.(change.profileId);
+  return ownOnly ? ownerBillingChangeNeedsOperator(ownOnly, change) : false;
 }
 
 /** One owner-billing change, as the RPCs and the tool take it: a connection's default and/or its overrides, or a model's. */
