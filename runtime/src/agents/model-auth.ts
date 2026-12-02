@@ -294,11 +294,6 @@ export async function resolveApiKeyForProvider(params: {
    * a kept-out account must still find its key there.
    */
   use?: AccountUse;
-  /**
-   * Model being authenticated for: derived router accounts that do not serve this model are skipped so callers
-   * advance to the next serving account in `accountOrder` instead of falling through to the router pool.
-   */
-  modelId?: string;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
@@ -610,7 +605,6 @@ export async function getApiKeyForModel(params: {
     apiKeyOnly: params.apiKeyOnly,
     routableFor: params.routableFor,
     ...(params.use ? { use: params.use } : {}),
-    ...(params.model.id ? { modelId: params.model.id } : {}),
   });
   assertBedrockKeyDestination(params.model, auth);
   // A sign-in goes only to its provider's own service, over its own API; an API key follows a configured address.
