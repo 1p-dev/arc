@@ -25,8 +25,11 @@ const fakes = vi.hoisted(() => ({
     root: string;
     options: { ignored: (p: string) => boolean } & Record<string, unknown>;
     handlers: Map<string, (...args: unknown[]) => void>;
+    add: ReturnType<typeof vi.fn>;
   }>,
   workspaceList: vi.fn(),
+  emitWorkspaceFilesUpdated: vi.fn(),
+  existingPaths: new Set<string>(),
   /** Called as the fake watch is created, to read state at that instant. */
   onWatch: null as null | (() => void),
   // Not under /tmp: the watcher skips temp paths, so the tree is faked to exist.
@@ -37,7 +40,19 @@ vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   const existsSync = (file: import("node:fs").PathLike) =>
     (typeof file === "string" && file.startsWith(fakes.base)) || actual.existsSync(file);
-  return { ...actual, existsSync, default: { ...actual, existsSync } };
+  const lstat = async (file: import("node:fs").PathLike, ...rest: unknown[]) => {
+    if (typeof file === "string" && file.startsWith(fakes.base)) {
+      if (fakes.existingPaths.has(file)) {
+        return {} as import("node:fs").Stats;
+      }
+      const err = new Error(`ENOENT: ${file}`) as NodeJS.ErrnoException;
+      err.code = "ENOENT";
+      throw err;
+    }
+    return (actual.promises.lstat as (...args: unknown[]) => Promise<import("node:fs").Stats>)(file, ...rest);
+  };
+  const promises = { ...actual.promises, lstat };
+  return { ...actual, existsSync, promises, default: { ...actual, existsSync, promises } };
 });
 
 // Real chokidar unless a wiring case asks for the recording fake.
@@ -51,9 +66,11 @@ vi.mock("chokidar", async (importOriginal) => {
         }
         fakes.onWatch?.();
         const handlers = new Map<string, (...args: unknown[]) => void>();
-        fakes.watchCalls.push({ root, options, handlers });
+        const add = vi.fn();
+        fakes.watchCalls.push({ root, options, handlers, add });
         return {
           on: (event: string, callback: (...args: unknown[]) => void) => handlers.set(event, callback),
+          add,
           close: async () => undefined,
         };
       },
@@ -70,7 +87,9 @@ vi.mock("../workspaces/files.js", () => ({
 vi.mock("../infra/domain-events/bus.js", () => ({
   subscribeDomainEvents: () => () => {},
 }));
-vi.mock("../infra/domain-events/publishers.js", () => ({ emitWorkspaceFilesUpdated: vi.fn() }));
+vi.mock("../infra/domain-events/publishers.js", () => ({
+  emitWorkspaceFilesUpdated: fakes.emitWorkspaceFilesUpdated,
+}));
 vi.mock("./fold-change-notifier.js", () => ({
   createFoldChangeNotifier: () => ({
     stop: vi.fn(),
@@ -108,6 +127,8 @@ beforeEach(() => {
   fakes.onWatch = null;
   fakes.watchCalls.length = 0;
   fakes.workspaceList.mockReset();
+  fakes.emitWorkspaceFilesUpdated.mockReset();
+  fakes.existingPaths.clear();
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ws-watch-bounds-")));
 });
 
@@ -210,6 +231,46 @@ describe("makeWatchIgnoreFilter", () => {
     expect(ignored(`${root}/b.md`)).toBe(false);
   });
 
+  it("queues refused paths up to maxRefusedQueue, notifies on release, and drains within available slots", () => {
+    const onExhausted = vi.fn();
+    const onRoomAvailable = vi.fn();
+    const ignored = makeWatchIgnoreFilter(root, {
+      maxEntries: 2,
+      maxRefusedQueue: 2,
+      onExhausted,
+      onRoomAvailable,
+    });
+    expect(ignored(`${root}/a.md`)).toBe(false);
+    expect(ignored(`${root}/b.md`)).toBe(false);
+    expect(ignored.budget?.exhausted).toBe(true);
+    expect(ignored(`${root}/c.md`)).toBe(true);
+    expect(ignored(`${root}/d.md`)).toBe(true);
+    expect(ignored(`${root}/e.md`)).toBe(true);
+    expect(ignored.budget?.refused).toBe(3);
+    // Queue is bounded to maxRefusedQueue.
+    expect(ignored.budget?.pendingReadmit).toBe(2);
+    expect(onRoomAvailable).not.toHaveBeenCalled();
+
+    // Release one slot -> notifies room available, drains at most 1 path.
+    ignored.budget?.release(`${root}/a.md`);
+    expect(onRoomAvailable).toHaveBeenCalledTimes(1);
+    expect(ignored.budget?.drainRefused(10)).toEqual([path.join(path.resolve(root), "c.md")]);
+    expect(ignored.budget?.pendingReadmit).toBe(1);
+    // Still exhausted because 1 refused path remains queued.
+    expect(ignored.budget?.exhausted).toBe(true);
+
+    // Release second slot -> drain remaining path -> exhausted clears & future exhaustion warns again.
+    ignored.budget?.release(`${root}/b.md`);
+    expect(ignored.budget?.drainRefused(10)).toEqual([path.join(path.resolve(root), "d.md")]);
+    expect(ignored.budget?.pendingReadmit).toBe(0);
+    expect(ignored.budget?.exhausted).toBe(false);
+
+    expect(ignored(`${root}/x.md`)).toBe(false);
+    expect(ignored(`${root}/y.md`)).toBe(false);
+    expect(ignored(`${root}/z.md`)).toBe(true);
+    expect(onExhausted).toHaveBeenCalledTimes(2);
+  });
+
   it("spends no budget on ignored paths, the root, or paths outside the root", () => {
     const ignored = makeWatchIgnoreFilter(root, { maxEntries: 1 });
     expect(ignored(`${root}/.git/HEAD`)).toBe(true);
@@ -299,15 +360,51 @@ describe("workspace watch options against real trees", () => {
     expect(watched.some((p) => path.relative(root, p).split(path.sep).includes("tmp"))).toBe(false);
     expect(watched).toContain(path.join(root, "memory-systems", "memories", "shared", "f0.txt"));
   });
+
+  it("re-admits a previously refused file on real chokidar via watcher.add once room frees", async () => {
+    const root = path.join(tmp, "workspaces");
+    const ws = path.join(root, "alpha");
+    writeFiles(ws, 3);
+    // alpha dir + 3 files = 4 entries; budget of 4 fills at boot.
+    const ignored = makeWatchIgnoreFilter(root, { maxEntries: 4 });
+    const watcher = await watchTree(root, ignored);
+    expect(ignored.budget?.size).toBe(4);
+
+    // Create a 4th file while budget is full -> refused and queued.
+    const lateFile = path.join(ws, "late.txt");
+    fs.writeFileSync(lateFile, "v1");
+    await vi.waitFor(() => expect(ignored.budget?.pendingReadmit).toBeGreaterThanOrEqual(1));
+
+    const seen: Array<[string, string]> = [];
+    watcher.on("all", (evt, p) => {
+      if (evt === "unlink") {
+        ignored.budget?.release(p);
+      }
+      seen.push([evt, p]);
+    });
+
+    // Deleting an existing file frees a slot; draining & calling watcher.add watches late.txt.
+    fs.unlinkSync(path.join(ws, "f0.txt"));
+    await vi.waitFor(() => expect(ignored.budget?.size).toBeLessThan(4));
+
+    const candidates = ignored.budget?.drainRefused(10) ?? [];
+    expect(candidates).toContain(lateFile);
+    watcher.add(candidates);
+    await vi.waitFor(() => expect(seen.some(([evt, p]) => evt === "add" && p === lateFile)).toBe(true));
+
+    // Subsequent edits to the re-admitted file are now observed.
+    fs.writeFileSync(lateFile, "v2");
+    await vi.waitFor(() => expect(seen.some(([evt, p]) => evt === "change" && p === lateFile)).toBe(true));
+  });
 });
 
 describe("startWorkspaceWatcher bounds its watch", () => {
   const logger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() });
 
-  async function startFake(log: ReturnType<typeof logger>) {
+  async function startFake(log: ReturnType<typeof logger>, deps?: Parameters<typeof startWorkspaceWatcher>[1]) {
     fakes.fakeChokidar = true;
     fakes.workspaceList.mockResolvedValue([{ id: "alpha", localPath: `${fakes.base}/alpha`, kind: "agent" }]);
-    const handle = startWorkspaceWatcher(log as never);
+    const handle = startWorkspaceWatcher(log as never, deps);
     await vi.waitFor(() => expect(fakes.watchCalls).toHaveLength(1));
     return { handle, call: fakes.watchCalls[0] };
   }
@@ -358,6 +455,79 @@ describe("startWorkspaceWatcher bounds its watch", () => {
 
       expect(handle.stats().roots[0]?.entries).toBe(WATCH_MAX_ENTRIES - 2);
       expect(call.options.ignored(`${fakes.base}/alpha/new.md`)).toBe(false);
+    } finally {
+      handle.stop();
+    }
+  });
+
+  it("re-admits refused paths in bounded slices when deletions free room and reports budget state in stats", async () => {
+    const log = logger();
+    const { handle, call } = await startFake(log, { maxEntries: 3, readmitDebounceMs: 15 });
+    try {
+      expect(call.options.ignored(`${fakes.base}/alpha/f0.md`)).toBe(false);
+      expect(call.options.ignored(`${fakes.base}/alpha/f1.md`)).toBe(false);
+      expect(call.options.ignored(`${fakes.base}/alpha/f2.md`)).toBe(false);
+      // Budget full: live.md still exists on disk; gone.md is deleted before recovery.
+      expect(call.options.ignored(`${fakes.base}/alpha/live.md`)).toBe(true);
+      expect(call.options.ignored(`${fakes.base}/alpha/gone.md`)).toBe(true);
+      fakes.existingPaths.add(`${fakes.base}/alpha/live.md`);
+
+      expect(handle.stats()).toMatchObject({
+        budgetExhausted: true,
+        entries: 3,
+        maxEntries: 3,
+        refused: 2,
+        pendingReadmit: 2,
+      });
+
+      // Delete 2 watched files -> room opens -> bounded re-admission adds only live.md.
+      call.handlers.get("all")?.("unlink", `${fakes.base}/alpha/f0.md`);
+      call.handlers.get("all")?.("unlink", `${fakes.base}/alpha/f1.md`);
+
+      await vi.waitFor(() => expect(call.add).toHaveBeenCalledTimes(1));
+      expect(call.add).toHaveBeenCalledWith([`${fakes.base}/alpha/live.md`]);
+      expect(handle.stats()).toMatchObject({
+        budgetExhausted: false,
+        entries: 1,
+        maxEntries: 3,
+        refused: 2,
+        pendingReadmit: 0,
+      });
+    } finally {
+      handle.stop();
+    }
+  });
+
+  it("caps debounce starvation under continuous writes so unrelated edits still flush", async () => {
+    const { handle, call } = await startFake(logger(), {
+      debounceMs: 80,
+      debounceMaxWaitMs: 120,
+    });
+    try {
+      // Simulate a continuous streaming write (like a multi-minute backup copy)
+      // that keeps resetting the idle debounce every 30ms, plus an unrelated
+      // folder+file created mid-stream (the roll-43 13:13:30 probe pattern).
+      call.handlers.get("all")?.("change", `${fakes.base}/alpha/backups/stream.db`);
+      call.handlers.get("all")?.("addDir", `${fakes.base}/alpha/watch-probe`);
+      call.handlers.get("all")?.("add", `${fakes.base}/alpha/watch-probe/probe.txt`);
+
+      const ticker = setInterval(() => {
+        call.handlers.get("all")?.("change", `${fakes.base}/alpha/backups/stream.db`);
+      }, 30);
+      try {
+        await vi.waitFor(() => expect(fakes.emitWorkspaceFilesUpdated).toHaveBeenCalledTimes(1), { timeout: 1000 });
+      } finally {
+        clearInterval(ticker);
+      }
+
+      const [wsId, payload] = fakes.emitWorkspaceFilesUpdated.mock.calls[0] as [
+        string,
+        { paths?: string[]; path?: string },
+      ];
+      expect(wsId).toBe("alpha");
+      expect(payload.paths).toEqual(
+        expect.arrayContaining(["backups/stream.db", "watch-probe", "watch-probe/probe.txt"]),
+      );
     } finally {
       handle.stop();
     }
