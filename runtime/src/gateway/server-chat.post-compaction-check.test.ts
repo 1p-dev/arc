@@ -180,6 +180,7 @@ describe("post-compaction-check lifecycle isolation (P2-1)", () => {
       state: {
         blockState: { thinking: false, final: false, inlineCode: { inCode: false, fence: null } },
         pendingCompactionRetry: 0,
+        pendingToolMediaUrls: [],
       },
       log: { debug: vi.fn(), warn: vi.fn() },
       flushBlockReplyBuffer: vi.fn(),
