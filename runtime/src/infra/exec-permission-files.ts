@@ -782,7 +782,7 @@ const AWKS = new Set(["awk", "gawk", "mawk", "nawk"]);
 const SCRIPT_WRITES: RegExp[] = [
   // A file opened for writing: open(p, "w"), fs.openSync(p, "a+"), mode="wb".
   /,\s*(?:mode\s*=\s*)?(["'])[rbtU]*[wax+][rwaxbtU+]*\1/u,
-  /\bflags?\s*:(?!\s*["']r[bt]?["']\s*[,}])/u,
+  /\bflags?["']?\s*:(?!\s*["']r[bt]?["']\s*[,}])/u,
   // Perl: open(my $f, '>', $p), open(F, ">$p").
   /\bopen\b[^;\n]*["']\s*(?:\+?>|\+<|\|)/u,
   /\.write_(?:text|bytes)\s*\(/u,
