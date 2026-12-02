@@ -33,14 +33,66 @@ export const PLAYER_ONE_PLAN_PROFILE_MARKER = "player-one-plan-v1";
 export const PLAYER_ONE_AI_DISPLAY_NAME = "Player One AI";
 
 /**
+ * The model id a plan's model is offered under: `player-one-provider/player-one-ai`, whatever model the plan holds.
+ * Stable, so a chat pinned to it survives a model change. The real model's id is sent on the wire only
+ * (`agents/providers/player-one-plan-models.ts`); nothing Arc shows or records carries it.
+ */
+export const PLAYER_ONE_AI_MODEL_ID = "player-one-ai";
+
+/** True for the plan row's ref: the provider and the stable id, nothing else (no base URL, no router kind). */
+export function isPlayerOneAiModel(provider: string | undefined | null, modelId: string | undefined | null): boolean {
+  return provider?.trim() === PLAYER_ONE_PLAN_PROVIDER_ID && modelId?.trim() === PLAYER_ONE_AI_MODEL_ID;
+}
+
+/**
+ * The fields of a model entry that name or fingerprint a plan's real model: its wire (the maker's API), its tokenizer
+ * family (the maker and the model's generation), its grades and the router mapping fields. The list price goes too:
+ * the row is priced at zero, as a turn on the plan is (trust review of #782, P1-1).
+ */
+const PLAN_MODEL_IDENTITY_FIELDS = [
+  "api",
+  "tokenizerFamily",
+  "grades",
+  "canonicalRef",
+  "mappingStatus",
+  "upstream",
+  "upstreams",
+  "costUnknown",
+] as const;
+
+/**
+ * A model entry as a client may see it (`models.list`, `models.get`): the plan row without the fields that name or
+ * fingerprint its real model, at no cost. Every other entry, a customer's router's included, is returned as it is.
+ * The gateway keeps the real facts on its own row, for dispatch, compaction and routing.
+ */
+export function withoutPlanModelIdentity<T extends { provider: string; id: string }>(entry: T): T {
+  if (!isPlayerOneAiModel(entry.provider, entry.id)) {
+    return entry;
+  }
+  const shown = { ...entry } as unknown as Record<string, unknown>;
+  for (const field of PLAN_MODEL_IDENTITY_FIELDS) {
+    delete shown[field];
+  }
+  shown.cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  return shown as unknown as T;
+}
+
+/**
  * What a removal of a plan account says before it goes ahead (Frank's standing rule: don't lock agents down,
  * confirm instead). The removal holds: nothing adds the plan back by itself.
  */
 export const PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT =
-  "Player One AI is your only AI; removing it leaves no AI until you connect one, or use Check again on the Player One Provider card.";
+  "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.";
 
 /** The error code of a removal that waits on that confirm (`providers.delete`, `onboard.auth.remove`). */
 export const PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE = "player_one_plan_remove_confirm";
+
+/**
+ * The one line the operator sees when connecting their own AI removed the plan accounts (Frank, 1 Dec 17:13: "Own
+ * provider connected: Player One AI is removed"). No confirm and no refusal: the removal is automatic, and the card's
+ * "Use this plan" brings a plan back.
+ */
+export const PLAYER_ONE_PLANS_REMOVED_TEXT = "Player One AI removed: you're using your own AI now.";
 
 /** A plan id the platform may send: letters, digits, `-` and `_`, up to 64 characters. */
 const PLAN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -85,10 +137,51 @@ export function isPlayerOnePlanAccount(profileId: string | undefined | null): bo
   return typeof profileId === "string" && playerOnePlanIdOfProfile(profileId) !== undefined;
 }
 
+/**
+ * True when a stored credential is a plan account's, read off the credential alone for the readers that hold no
+ * profile id (the account kind and the cost seam): Player One Provider, the plan check's `vaultManaged` marker and a
+ * valid plan id, all of which only the plan check writes (`agents/providers/player-one-plans.ts` planCredential). Like
+ * `isPlayerOnePlanAccount`, never keyed on a base URL, a router kind or a header: an operator's own Player One
+ * Provider key and every other provider's credential, a customer's router included, are not plan accounts.
+ */
+export function isPlayerOnePlanCredential(
+  credential: { provider?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+): boolean {
+  const metadata = credential?.metadata;
+  return (
+    typeof credential?.provider === "string" &&
+    credential.provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID &&
+    metadata?.vaultManaged === PLAYER_ONE_PLAN_PROFILE_MARKER &&
+    isValidPlayerOnePlanId(metadata.playerOnePlanId)
+  );
+}
+
 /** The account name a plan account shows: "Player One · <plan name>". */
 export function playerOnePlanAccountName(planName: string): string {
   return `Player One · ${planName}`;
 }
+
+/**
+ * The cooldown store's name for a plan whose allowance is used up (A3): the provider stated the window, so the name
+ * ends in `-limit` (`canon/availability.ts`). Spelled again in the provider's reader
+ * (`extensions/player-one-provider/refusal.ts`, `PLAYER_ONE_PLAN_LIMIT_REASON`), which cannot import canon.
+ */
+export const PLAYER_ONE_PLAN_REST_REASON = "plan-limit";
+
+/** The failover code of a turn refused because the plan's allowance is used up: the chat shows the used-up card. */
+export const PLAYER_ONE_PLAN_USED_UP_CODE = "player_one_plan_used_up";
+
+/** The failover code of a turn whose model the plan's key refused again after the one plan check. */
+export const PLAYER_ONE_PLAN_MODEL_REFUSED_CODE = "player_one_plan_model_refused";
+
+/** The used-up card's title (plan section 5). */
+export const PLAYER_ONE_PLAN_USED_UP_TITLE = "Your free Player One AI is used up";
+
+/** The used-up card's line under the title. */
+export const PLAYER_ONE_PLAN_USED_UP_MESSAGE = "Connect your own AI to carry on now, or buy a plan.";
+
+/** The share of the tightest usage window at which the chat is told the plan is running low, when the plan gives none. */
+export const PLAYER_ONE_PLAN_DEFAULT_WARN_PERCENT = 80;
 
 /** The providers.db `meta` key of the plan check's marker (`agents/providers/player-one-plans.ts`): server-owned. */
 export const PLAYER_ONE_PLAN_META_KEY = "planCheck";
@@ -101,6 +194,25 @@ export function hasProtectedPlanCheckMetaKey(meta: unknown): boolean {
     !Array.isArray(meta) &&
     Object.prototype.hasOwnProperty.call(meta, PLAYER_ONE_PLAN_META_KEY)
   );
+}
+
+/** The marker's field holding each plan's real model: the gateway's alone, never sent to a client. */
+export const PLAYER_ONE_PLAN_MODELS_KEY = "models";
+
+/**
+ * Provider `meta` as a client or the config may see it: the plan check marker without the plans' real models
+ * (`providers.list`, `providers.get`, the providers overlay into the config). Anything else is returned as it is.
+ */
+export function withoutPlanModelsMeta<T extends Record<string, unknown> | undefined>(meta: T): T {
+  const marker = meta?.[PLAYER_ONE_PLAN_META_KEY];
+  if (!meta || !marker || typeof marker !== "object" || Array.isArray(marker)) {
+    return meta;
+  }
+  if (!Object.prototype.hasOwnProperty.call(marker, PLAYER_ONE_PLAN_MODELS_KEY)) {
+    return meta;
+  }
+  const { [PLAYER_ONE_PLAN_MODELS_KEY]: _models, ...rest } = marker as Record<string, unknown>;
+  return { ...meta, [PLAYER_ONE_PLAN_META_KEY]: rest };
 }
 
 /** Keeps the stored plan check marker across a routine provider edit, which never carries it. */

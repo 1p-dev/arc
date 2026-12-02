@@ -12,14 +12,23 @@ import {
   readHttpApiSourceChannel,
 } from "../sessions/input-provenance.js";
 import {
+  isSelfOriginatingSystemEntry,
   type MessageOrigin,
   moreOutsideOrigin,
   resolveTurnOrigin,
   type TurnOrigin,
+  type TurnOriginUnverifiedReason,
   turnProvenanceStamp,
 } from "../sessions/message-origin.js";
 import { FLOW_SOURCE_CHANNEL } from "../sessions/remote-author.js";
-import { deriveSessionChatType, isAcpSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
+import {
+  deriveSessionChatType,
+  isA2aSessionKeyShape,
+  isAcpSessionKey,
+  isSubagentSessionKey,
+  isVoiceSessionKey,
+  parseAgentSessionKey,
+} from "../sessions/session-key-utils.js";
 import {
   readSessionAgentCreated,
   readSessionCreatorOrigin,
@@ -40,7 +49,8 @@ import {
   scheduledJobsStamp,
   timerCallbackScheduledJobs,
 } from "../sessions/turn-scheduled-jobs.js";
-import { readSessionPredatesTurnStarts, readSessionTurnStartIsLatest } from "../sessions/turn-start-transcript.js";
+import * as turnStartTranscript from "../sessions/turn-start-transcript.js";
+import type { TurnStartTranscriptCheck } from "../sessions/turn-start-transcript.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
@@ -187,11 +197,16 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   const receivedOnly = (scheduledJobs.scheduledJobs ?? []).filter((id) => !ownIds.has(id.toLowerCase()));
   // A store that would not read: the inside rule refuses the turn outright (`agents/tools/policy/operator-devices.ts`).
   const unreadableMark = unreadable === true ? { unreadable: true as const } : {};
+  const unverifiedMark =
+    turn.origin === undefined && !unreadable && lastTurn?.unverifiedReason
+      ? { unverifiedReason: lastTurn.unverifiedReason }
+      : {};
   return {
     ...turn,
     ...scheduledJobs,
     ...(receivedOnly.length > 0 ? { receivedScheduledJobs: receivedOnly } : {}),
     ...unreadableMark,
+    ...unverifiedMark,
     ...(messageOrigin ? { messageOrigin } : {}),
   };
 }
@@ -291,9 +306,40 @@ function isScheduledEntry(run: TurnOriginRun): boolean {
     return true;
   }
   const entries = [run.inputSystemEntry, ...(run.inputSystemEntries ?? [])];
-  return entries.some(
-    (entry) => typeof entry === "object" && entry !== null && (entry as { type?: unknown }).type === "timer-callback",
-  );
+  return entries.some(isSelfOriginatingSystemEntry);
+}
+
+function checkTurnStartLatest(sessionKey: string): TurnStartTranscriptCheck {
+  let readCheck: typeof turnStartTranscript.readSessionTurnStartCheck | undefined;
+  try {
+    readCheck =
+      typeof turnStartTranscript.readSessionTurnStartCheck === "function"
+        ? turnStartTranscript.readSessionTurnStartCheck
+        : undefined;
+  } catch {
+    readCheck = undefined;
+  }
+  if (readCheck) {
+    return readCheck(sessionKey);
+  }
+  return turnStartTranscript.readSessionTurnStartIsLatest(sessionKey)
+    ? { status: "matched" }
+    : { status: "mismatched" };
+}
+
+function unverifiedReasonForCheck(
+  status: Exclude<TurnStartTranscriptCheck["status"], "matched">,
+): TurnOriginUnverifiedReason {
+  switch (status) {
+    case "scan-cap-exceeded":
+      return "turn-start-scan-cap";
+    case "unreadable":
+      return "unreadable-transcript";
+    case "mismatched":
+      return "turn-start-mismatch";
+    case "missing":
+      return "no-turn-start";
+  }
 }
 
 /**
@@ -302,7 +348,9 @@ function isScheduledEntry(run: TurnOriginRun): boolean {
  * all, with an origin or without one. A row that will not read counts as a
  * turn on record with no origin, so the entry after it is outside.
  */
-function readLastTurnStamp(sessionKey: string): { origin?: MessageOrigin; recorded: boolean } & ScheduledJobsStamp {
+function readLastTurnStamp(
+  sessionKey: string,
+): { origin?: MessageOrigin; recorded: boolean; unverifiedReason?: TurnOriginUnverifiedReason } & ScheduledJobsStamp {
   const last = readSessionLastTurn([sessionKey]);
   // The turn this process last ran is the session's latest, and its origin is final: none when it had none. The row
   // is never read then, since it may still hold an earlier turn (PR #205 round 2).
@@ -324,22 +372,29 @@ function readLastTurnStamp(sessionKey: string): { origin?: MessageOrigin; record
     // And only when the transcript's latest turn is that start's: the same turn-start id on both
     // (`sessions/turn-start-transcript.ts`). A start write that failed leaves an earlier turn's id on the row, so the
     // entry is outside.
-    if (recorded && !readSessionTurnStartIsLatest(sessionKey)) {
-      // A session no build that writes turn starts has run a turn in (the rows a roll onto #208 finds): its latest turn
-      // is the one its row's `lastTurn` records, as before turn starts existed. Never when a turn start is on the row or
-      // stamped in the transcript: then a turn ran that the row may not show, and the entry is outside.
-      if (readSessionPredatesTurnStarts(sessionKey)) {
-        const ended = readSessionPreTurnStartLastTurn(sessionKey);
-        return { ...turnProvenanceStamp({ ...ended, passedOn: false }), recorded: true };
+    if (recorded) {
+      const check = checkTurnStartLatest(sessionKey);
+      if (check.status !== "matched") {
+        // A session no build that writes turn starts has run a turn in (the rows a roll onto #208 finds): its latest
+        // turn is the one its row's `lastTurn` records, as before turn starts existed. Never when a turn start is on
+        // the row or stamped in the transcript, or when the scan cap was exceeded: then the entry is outside.
+        if (
+          check.status !== "scan-cap-exceeded" &&
+          typeof turnStartTranscript.readSessionPredatesTurnStarts === "function" &&
+          turnStartTranscript.readSessionPredatesTurnStarts(sessionKey)
+        ) {
+          const ended = readSessionPreTurnStartLastTurn(sessionKey);
+          return { ...turnProvenanceStamp({ ...ended, passedOn: false }), recorded: true };
+        }
+        return { recorded: true, unverifiedReason: unverifiedReasonForCheck(check.status) };
       }
-      return { recorded: true };
     }
     return {
       ...turnProvenanceStamp({ origin, passedOn: false, ...readSessionLastTurnScheduledJobs(sessionKey) }),
       recorded,
     };
   } catch {
-    return { recorded: true };
+    return { recorded: true, unverifiedReason: "unreadable-transcript" };
   }
 }
 
@@ -587,6 +642,136 @@ export function readSourceSessionOrigin(sessionKey: string): MessageOrigin | und
   } catch {
     return undefined;
   }
+}
+
+type ReceiverSessionCeiling =
+  | { kind: "unreadable"; jobs: ScheduledJobsStamp }
+  | { kind: "outside"; jobs: ScheduledJobsStamp }
+  | { kind: "origin"; origin: MessageOrigin | undefined; jobs: ScheduledJobsStamp };
+
+/** True only for the operator's own dashboard webchat key shapes (`main`, `aa:*`, `webchat:*`). */
+function isOperatorDashboardWebchatKey(sessionKey: string): boolean {
+  const rest = parseAgentSessionKey(sessionKey)?.rest?.toLowerCase();
+  if (!rest) {
+    return false;
+  }
+  return rest === "main" || rest.startsWith("aa:") || rest.startsWith("webchat:");
+}
+
+/**
+ * The widest origin a runtime notice delivered to `sessionKey` may carry based on that session's own immutable record
+ * (row origin, job origin, hosted/group/voice/cron/external-channel key, and whether an agent created it without
+ * recording an origin), without reading its mutable `lastTurn`. Throws are caught and fail closed (`unreadable`).
+ */
+function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
+  const key = sessionKey.trim();
+  if (!key) {
+    return { kind: "outside", jobs: {} };
+  }
+  try {
+    let rowOrigin = readSessionNoticeOrigin(key);
+    if (isA2aSessionKeyShape(key)) {
+      rowOrigin = rowOrigin === undefined ? "remote" : moreOutsideOrigin(rowOrigin, "remote");
+    }
+    const chatType = deriveSessionChatType(key);
+    if (chatType === "group" || chatType === "channel") {
+      rowOrigin = rowOrigin === undefined ? "group" : moreOutsideOrigin(rowOrigin, "group");
+    }
+    if (isVoiceSessionKey(key)) {
+      rowOrigin = rowOrigin === undefined ? "phone" : moreOutsideOrigin(rowOrigin, "phone");
+    }
+    const jobOrigin = isSubagentSessionKey(key) ? readJobOriginForSession(key) : undefined;
+    const jobs = mergeScheduledJobsCarriers(
+      readSessionScheduledJobs(key),
+      isSubagentSessionKey(key) ? readJobScheduledJobsForSession(key) : undefined,
+    );
+    const agentCreated = readAgentCreated(key);
+    if (rowOrigin === undefined && jobOrigin === undefined) {
+      // Only a non-agent operator dashboard webchat (`main`, `aa:*`, `webchat:*`) may have no row `messageOrigin`.
+      // Any agent-created session or unrecorded external-channel chat fails closed as outside.
+      if (agentCreated || !isOperatorDashboardWebchatKey(key)) {
+        return { kind: "outside", jobs };
+      }
+    }
+    const origin =
+      rowOrigin === undefined || jobOrigin === undefined
+        ? (rowOrigin ?? jobOrigin)
+        : moreOutsideOrigin(rowOrigin, jobOrigin);
+    return { kind: "origin", origin, jobs };
+  } catch {
+    return { kind: "unreadable", jobs: {} };
+  }
+}
+
+function narrowOriginWithReceiver(
+  sourceOrigin: MessageOrigin | undefined,
+  receiver: ReceiverSessionCeiling,
+): MessageOrigin | undefined {
+  if (sourceOrigin === undefined || receiver.kind !== "origin") {
+    return undefined;
+  }
+  return receiver.origin === undefined ? sourceOrigin : moreOutsideOrigin(sourceOrigin, receiver.origin);
+}
+
+/**
+ * What a session-end notice (worker died/ended/stopped) to `leadSessionKey` carries: the more-outside origin and
+ * merged scheduled jobs of the ended child session (`reportTurnFor`) and the receiving lead's own immutable session
+ * record (`receiverSessionCeiling`). Never more inside than either, and never inherits an unrelated prior turn on the
+ * lead. Fails closed when either side is unreadable or unstamped.
+ */
+export function sessionEndNoticeTurn(params: {
+  childSessionKey: string;
+  leadSessionKey: string;
+  runId?: string;
+}): TurnOrigin {
+  const child = reportTurnFor({
+    sessionKey: params.childSessionKey,
+    ...(params.runId ? { runId: params.runId } : {}),
+  });
+  const receiver = receiverSessionCeiling(params.leadSessionKey);
+  const unreadable = child.unreadable === true || receiver.kind === "unreadable";
+  const origin = unreadable ? undefined : narrowOriginWithReceiver(child.origin, receiver);
+  const jobs = mergeScheduledJobsCarriers(scheduledJobsStamp(child), receiver.jobs);
+  return {
+    ...turnProvenanceStamp({
+      ...(unreadable ? { unreadable: true as const } : {}),
+      origin,
+      passedOn: true,
+      ...jobs,
+    }),
+    passedOn: true,
+    ...(unreadable ? { unreadable: true as const } : {}),
+  };
+}
+
+/**
+ * Narrows a notice's recorded creator origin and scheduled jobs against the receiving session's own immutable ceiling
+ * (`receiverSessionCeiling`), so a delivered notice (such as a run-notice result or expiry) is never more inside than
+ * either its creator turn or the receiver session. Fails closed when the creator had no origin or the receiver cannot
+ * be verified.
+ */
+export function narrowNoticeOriginForSession(params: {
+  sessionKey: string;
+  origin?: MessageOrigin;
+  scheduledJobs?: readonly string[];
+  scheduledJobMakers?: ScheduledJobMakers;
+}): { origin?: MessageOrigin } & ScheduledJobsStamp {
+  const receiver = receiverSessionCeiling(params.sessionKey);
+  const unreadable = receiver.kind === "unreadable";
+  const origin = unreadable ? undefined : narrowOriginWithReceiver(params.origin, receiver);
+  const jobs = mergeScheduledJobsCarriers(
+    {
+      ...(params.scheduledJobs?.length ? { scheduledJobs: params.scheduledJobs } : {}),
+      ...(params.scheduledJobMakers ? { scheduledJobMakers: params.scheduledJobMakers } : {}),
+    },
+    receiver.jobs,
+  );
+  return turnProvenanceStamp({
+    ...(unreadable ? { unreadable: true as const } : {}),
+    origin,
+    passedOn: true,
+    ...jobs,
+  });
 }
 
 export function resetRunTurnOriginsForTest(): void {

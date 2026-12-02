@@ -74,7 +74,7 @@ function resolveConsoleSettings(): ConsoleSettings {
   let cfg: PlayerOneConfig["logging"] | undefined =
     (loggingState.overrideSettings as LoggerSettings | null) ?? readLoggingConfig();
   if (!cfg) {
-    if (loggingState.resolvingConsoleSettings) {
+    if (loggingState.resolvingConsoleSettings || loggingState.resolvingLoggerSettings) {
       cfg = undefined;
     } else {
       loggingState.resolvingConsoleSettings = true;
@@ -98,7 +98,11 @@ function consoleSettingsChanged(a: ConsoleSettings | null, b: ConsoleSettings) {
 }
 
 export function getConsoleSettings(): ConsoleLoggerSettings {
+  const resolvingConfig = loggingState.resolvingConsoleSettings || loggingState.resolvingLoggerSettings;
   const settings = resolveConsoleSettings();
+  if (resolvingConfig) {
+    return settings;
+  }
   const cached = loggingState.cachedConsoleSettings as ConsoleSettings | null;
   if (!cached || consoleSettingsChanged(cached, settings)) {
     loggingState.cachedConsoleSettings = settings;

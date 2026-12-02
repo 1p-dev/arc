@@ -26,6 +26,8 @@ import {
 } from "../instructions/locations.js";
 import { PROJECT_CONTENT_DIRNAME } from "../projects/content-dirname.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
+import { extractScriptStringLiterals, isReadOnlyNodeScript } from "./exec-permission-node-script.js";
+import { extractVerifiedPythonWriteTargets } from "./exec-permission-python-script.js";
 import {
   afterDirectoryCommand,
   braceExpansions,
@@ -115,6 +117,7 @@ function readShellCommand(source: string): ShellReading {
   const commands: ShellSimpleCommand[] = parsed.commands.map((command) => {
     const found = command.raw ? source.indexOf(command.raw, cursor) : -1;
     cursor = found === -1 ? cursor : found + 1;
+    const heredocs = command.redirections.filter((redirection) => redirection.kind === "heredoc");
     return {
       nested: command.nested,
       offset: found === -1 ? null : found,
@@ -135,7 +138,10 @@ function readShellCommand(source: string): ShellReading {
             quoted: false,
           },
         })),
-      input: command.redirections.flatMap((redirection) => (redirection.kind === "heredoc" ? redirection.body : [])),
+      input: heredocs.flatMap((redirection) => redirection.body),
+      inputQuoted:
+        heredocs.length > 0 &&
+        heredocs.every((redirection) => redirection.op !== "<<<" && /['"\\]/u.test(redirection.spelled)),
     };
   });
   const variablesAt = lineVariables(
@@ -148,7 +154,7 @@ function readShellCommand(source: string): ShellReading {
   );
   // The strict parser returns every command a substitution runs in `commands`,
   // so nothing is left to re-read.
-  return { commands, nested: [], complete: true, variablesAt };
+  return { commands, nested: [], complete: true, parseOk: true, variablesAt };
 }
 
 type PermissionFile = { label: string; forms: string[] };
@@ -218,10 +224,19 @@ function permissionFiles(env: NodeJS.ProcessEnv): PermissionFile[] {
     // directory; the config's name is common, so it is matched by path only.
     { label: APPROVALS_LABEL, forms: [...homeForms(approvals), path.basename(approvals)] },
     { label: CONFIG_LABEL, forms: homeForms(resolvePlayerOneConfigPath(env)) },
-    { label: "the tool settings", forms: [...homeForms(playerOneStatePath("plugin-state.json")), "plugin-state.json"] },
-    { label: "the agents' tool groups", forms: homeForms(playerOneStatePath("jobs", "orchestration.db")) },
+    {
+      label: "the tool settings",
+      forms: [...homeForms(playerOneStatePath("plugin-state.json")), "plugin-state.json"],
+    },
+    {
+      label: "the agents' tool groups",
+      forms: homeForms(playerOneStatePath("jobs", "orchestration.db")),
+    },
     // By path only: `.env` alone is everybody's name.
-    { label: RUNTIME_ENV_FILE_LABEL, forms: stateDirForms(env).flatMap((dir) => homeForms(path.join(dir, ".env"))) },
+    {
+      label: RUNTIME_ENV_FILE_LABEL,
+      forms: stateDirForms(env).flatMap((dir) => homeForms(path.join(dir, ".env"))),
+    },
   ];
 }
 
@@ -263,6 +278,8 @@ type Scan = {
   links: PendingLinks;
   /** A protected file a find or ls on the line lists, for an xargs that reads the names (`listedHeld`). */
   listed?: string | null;
+  /** Mutable refusal-hint flags populated during the scan (e.g. an unverified Node script file). */
+  hints?: { unverifiedNodeScript: boolean };
 };
 
 const MAX_DEPTH = 6;
@@ -380,7 +397,10 @@ function wordPaths(word: ShellWord, scan: Scan): { paths: string[]; patterns: st
   }
   const folders = expanded.startsWith("/") ? ["/"] : (scan.cwds ?? []);
   if (!word.glob) {
-    return { paths: folders.flatMap((folder) => candidatePaths(folder, expanded, scan.links)), patterns: [] };
+    return {
+      paths: folders.flatMap((folder) => candidatePaths(folder, expanded, scan.links)),
+      patterns: [],
+    };
   }
   const words = braceExpansions(expanded);
   if (!words) {
@@ -779,7 +799,7 @@ const AWKS = new Set(["awk", "gawk", "mawk", "nawk"]);
 const SCRIPT_WRITES: RegExp[] = [
   // A file opened for writing: open(p, "w"), fs.openSync(p, "a+"), mode="wb".
   /,\s*(?:mode\s*=\s*)?(["'])[rbtU]*[wax+][rwaxbtU+]*\1/u,
-  /\bflags?\s*:\s*(["'])[rbt]*[wax+][rwaxbt+]*\1/u,
+  /\bflags?["']?\s*:(?!\s*["']r[bt]?["']\s*[,}])/u,
   // Perl: open(my $f, '>', $p), open(F, ">$p").
   /\bopen\b[^;\n]*["']\s*(?:\+?>|\+<|\|)/u,
   /\.write_(?:text|bytes)\s*\(/u,
@@ -787,17 +807,30 @@ const SCRIPT_WRITES: RegExp[] = [
   /\bshutil\./u,
   /\bos\.(?:rename|renames|replace|remove|unlink|rmdir|removedirs|truncate|ftruncate|symlink|link|chmod|chown|lchown|open|write|utime|system|popen|exec\w*|spawn\w*)\s*\(/u,
   /\.(?:unlink|rename|touch|chmod|symlink_to|hardlink_to|rmdir)\s*\(/u,
+  /\b(?:pathlib|Path)\b[\s\S]*\.replace\s*\(/u,
+  /\._(?:sys|os|io|builtins)\b|\bmodules\s*\[/u,
   /\bsubprocess\b|\bchild_process\b|\bexecSync\b|\bexecFileSync\b|\bspawnSync\b|\bspawn\s*\(/u,
   /\binplace\s*=\s*(?:True|1)\b/u,
   /\bexecutescript\s*\(/u,
-  /\b(?:writeFile|appendFile|copyFile|createWriteStream|writeSync|writevSync|rmSync|rmdirSync|renameSync|unlinkSync|truncateSync|symlinkSync|linkSync|chmodSync|chownSync|cpSync|utimesSync)\w*\s*\(/u,
+  /\b(?:writeFile|appendFile|copyFile|createWriteStream|writeSync|writevSync|rmSync|rmdirSync|renameSync|unlinkSync|truncateSync|symlinkSync|linkSync|chmodSync|chownSync|cpSync|utimesSync)\w*\b/u,
   /\bfs(?:\.promises)?\.(?:rm|cp|write|rename|unlink|truncate|symlink|link|chmod|chown)\w*\s*\(/u,
+  /(?:\bfs|require\s*\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\))\s*(?:\[|\.\s*(?:openSync|open)\s*\()/u,
+  /\bprocess\.(?:getBuiltinModule|binding|_linkedBinding|dlopen|mainModule)\b/u,
+  /(?<![.\w])(?:Function|import)\s*\(/u,
+  /(?<![.\w])require\s*\((?!\s*["'](?:[^"'\n]+\.[Jj][Ss][Oo][Nn]|(?:node:)?(?:fs|path|os|url|util|querystring|crypto|buffer|stream|readline|zlib|events|assert|string_decoder|timers|console))["']\s*\))/u,
   /\bDeno\.(?:write\w*|remove|rename|copyFile|truncate\w*|create|chmod|symlink|link)\b/u,
   /\bBun\.write\s*\(/u,
   /\bFile(?:Utils)?\.(?:write|binwrite|delete|unlink|rename|truncate|chmod|symlink|cp|mv|rm\w*|copy\w*|move|install|touch)\b/u,
   /\bIO\.(?:write|binwrite)\b/u,
   /\bfile_put_contents\b|(?<![.\w])(?:copy|unlink|rename)\s*\(/u,
   /\b(?:unlink|rename|truncate|chmod|chown|symlink|system)\s*[(\s]["'$]/u,
+  // Dynamic execution, reflection, and non-read open modes in interpreter scripts.
+  /\b(?:__import__|importlib|builtins|ctypes|cffi|pty)\b/u,
+  /(?<![.\w])(?:exec|eval|compile|getattr|setattr)\s*\(/u,
+  /\b(?:io|codecs)\.open\s*\(/u,
+  /(?<![.\w])open\s*\([^,)\n]+,(?!\s*(?:(?:mode\s*=\s*)?["']r[btU]?["']\s*[,)]|(?:"<[^"\n>+|]*"|'<[^'\n>+|]*')\s*[,)]|(?:encoding|errors|newline|buffering)\s*=))/u,
+  /\.open\s*\((?!\s*(?:\)|(?:mode\s*=\s*)?["']r[btU]?["']\s*[,)]|(?:encoding|errors|newline|buffering)\s*=))/u,
+  /,\s*mode\s*=(?!\s*["']r[btU]?["']\s*[,)])/u,
 ];
 
 /** SQL that changes a database, and the sqlite3 shell's own writing commands. */
@@ -1318,15 +1351,527 @@ function inlineScript(program: string, args: ShellWord[]): string | null {
   return scripts.length > 0 ? scripts.join("\n") : null;
 }
 
-function interpreterWrite(call: Call, simple: ShellSimpleCommand, scan: Scan): string | null {
+const MAX_VERIFIED_SCRIPT_BYTES = 65_536;
+const NODE_SCRIPT_EXTENSIONS = new Set([".js", ".mjs", ".cjs"]);
+
+/** Benign `node` flags that cannot preload code, load env files, or write files. */
+const SAFE_NODE_BOOL_FLAGS = new Set([
+  "--no-warnings",
+  "--no-deprecation",
+  "--trace-warnings",
+  "--enable-source-maps",
+  "--experimental-strip-types",
+  "--no-experimental-strip-types",
+]);
+
+const SAFE_NODE_INPUT_TYPES = new Set(["commonjs", "module"]);
+
+/** Numeric V8 memory/stack sizing flags (safe in `--flag=<n>` and `--flag <n>` forms). */
+const SAFE_NODE_NUMERIC_FLAGS = new Set(["--max-old-space-size", "--max-semi-space-size", "--stack-size"]);
+
+/** Info-only `node` flags that print metadata and exit without executing code or reading stdin. */
+const NODE_INFO_ONLY_FLAGS = new Set(["--version", "-v", "--help", "-h"]);
+
+/** Unsafe `node` options that take the following word as their value (so it is not mistaken for the script operand). */
+const NODE_UNSAFE_VALUED_FLAGS = new Set([
+  "-r",
+  "--require",
+  "--import",
+  "--loader",
+  "--experimental-loader",
+  "--env-file",
+  "--env-file-if-exists",
+  "-C",
+  "--conditions",
+  "--redirect-warnings",
+  "--diagnostic-dir",
+  "--report-directory",
+  "--report-filename",
+  "--cpu-prof-dir",
+  "--heap-prof-dir",
+]);
+
+/**
+ * Parse `node` CLI options up to the script operand (allow-list only).
+ * Any preload/loader/env/run/test/watch/inspect/unknown option sets `unsafeFlags`.
+ */
+function parseNodeInvocation(args: ShellWord[]): {
+  script: ShellWord | null;
+  scriptArgs: ShellWord[];
+  unsafeFlags: boolean;
+} {
+  let unsafeFlags = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (!arg) {
+      continue;
+    }
+    const text = arg.text;
+    if (text === "--") {
+      return { script: args[i + 1] ?? null, scriptArgs: args.slice(i + 2), unsafeFlags };
+    }
+    if (!isOption(arg)) {
+      return { script: arg, scriptArgs: args.slice(i + 1), unsafeFlags };
+    }
+    if (SAFE_NODE_BOOL_FLAGS.has(text)) {
+      continue;
+    }
+    if (text === "-e" || text === "--eval" || text === "-p" || text === "--print") {
+      i += 1;
+      continue;
+    }
+    if (text.startsWith("--eval=") || text.startsWith("--print=")) {
+      continue;
+    }
+    if (text === "--input-type") {
+      const next = args[i + 1]?.text ?? "";
+      if (!SAFE_NODE_INPUT_TYPES.has(next)) {
+        unsafeFlags = true;
+      }
+      i += 1;
+      continue;
+    }
+    if (text.startsWith("--input-type=")) {
+      if (!SAFE_NODE_INPUT_TYPES.has(text.slice("--input-type=".length))) {
+        unsafeFlags = true;
+      }
+      continue;
+    }
+    if (SAFE_NODE_NUMERIC_FLAGS.has(text)) {
+      const next = args[i + 1]?.text ?? "";
+      if (!/^\d+$/u.test(next)) {
+        unsafeFlags = true;
+      }
+      i += 1;
+      continue;
+    }
+    const eqIndex = text.indexOf("=");
+    if (eqIndex !== -1 && SAFE_NODE_NUMERIC_FLAGS.has(text.slice(0, eqIndex))) {
+      if (!/^\d+$/u.test(text.slice(eqIndex + 1))) {
+        unsafeFlags = true;
+      }
+      continue;
+    }
+    unsafeFlags = true;
+    if (NODE_UNSAFE_VALUED_FLAGS.has(text)) {
+      i += 1;
+    }
+  }
+  return { script: null, scriptArgs: [], unsafeFlags };
+}
+
+/** Whether a folder in `scan.cwds` is the immediate parent of any protected file. */
+function cwdProtectedParent(scan: Scan): string | null {
+  if (!scan.cwds) {
+    return null;
+  }
+  const holders: Array<[string, string]> = [
+    [resolveExecApprovalsPath(), APPROVALS_LABEL],
+    [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
+    [playerOneStatePath("plugin-state.json"), "the tool settings"],
+    [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
+    ...stateDirForms(scan.env).map((dir): [string, string] => [path.join(dir, ".env"), RUNTIME_ENV_FILE_LABEL]),
+    ...stateDirForms(scan.env).flatMap(
+      (dir): Array<[string, string]> => [
+        [path.join(dir, ALL_AGENTS_FILENAME), ALL_AGENTS_FILENAME],
+        [path.join(dir, HARNESS_AGENTS_FILENAME), HARNESS_AGENTS_FILENAME],
+      ],
+    ),
+  ];
+  for (const [file, label] of holders) {
+    const homes = protectedForms(path.dirname(file));
+    if (scan.cwds.some((cwd) => homes.some((home) => isSamePath(home, cwd, { realpath: false })))) {
+      return label;
+    }
+  }
+  const agents = protectedForms(resolvePlayerOneAgentsDir(scan.env));
+  if (scan.cwds.some((cwd) => agents.some((dir) => relativeWithin(dir, cwd, { realpath: false }) !== null))) {
+    return "an agent's record";
+  }
+  const projects = stateDirForms(scan.env).flatMap((dir) => protectedForms(path.join(dir, PROJECT_CONTENT_DIRNAME)));
+  return scan.cwds.some((cwd) => projects.some((dir) => relativeWithin(dir, cwd, { realpath: false }) !== null))
+    ? PROJECT_AGENTS_FILENAME
+    : null;
+}
+
+/** Protected file referenced by string literals inside an interpreter script (relative, symlinked, or suffix-matched). */
+function scriptCodeTarget(code: string, scan: Scan): string | null {
+  const config = resolvePlayerOneConfigPath(scan.env);
+  const configSuffix = `/${path.basename(path.dirname(config))}/${path.basename(config)}`;
+  const stateDirs = stateDirForms(scan.env);
+  const envSuffixes = stateDirs.map((dir) => `/${path.basename(dir)}/.env`);
+  for (const literal of extractScriptStringLiterals(code)) {
+    const trimmed = literal.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const direct = wordNames(word(trimmed), scan) ?? namedPermissionFile(trimmed, scan.env);
+    if (direct) {
+      return direct;
+    }
+    if (trimmed.endsWith(configSuffix)) {
+      return CONFIG_LABEL;
+    }
+    if (trimmed.endsWith("/jobs/orchestration.db") || trimmed.endsWith("jobs/orchestration.db")) {
+      return "the agents' tool groups";
+    }
+    if (envSuffixes.some((suffix) => trimmed.endsWith(suffix))) {
+      return RUNTIME_ENV_FILE_LABEL;
+    }
+  }
+  return null;
+}
+
+function interpreterTarget(call: Call, simple: ShellSimpleCommand, code: string, scan: Scan): string | null {
+  return (
+    scan.named ??
+    firstHit(operands(call.args), scan) ??
+    firstHit(
+      simple.redirects.map((redirect) => redirect.target),
+      scan,
+    ) ??
+    scriptCodeTarget(code, scan) ??
+    cwdProtectedParent(scan)
+  );
+}
+
+/** Whether `simple` is immediately preceded by a single pipe `|` in `whole`. */
+function precededByPipe(simple: ShellSimpleCommand, whole: string): boolean {
+  const offset = simple.offset;
+  if (offset === null || offset === undefined || offset <= 0) {
+    return false;
+  }
+  let i = offset - 1;
+  while (i >= 0 && (whole[i] === " " || whole[i] === "\t")) {
+    i -= 1;
+  }
+  return whole[i] === "|" && whole[i - 1] !== "|";
+}
+
+/**
+ * Safely read an already-resolved regular `.js`/`.mjs`/`.cjs` script file
+ * without following a symlink race or opening a FIFO/device (O_NOFOLLOW + O_NONBLOCK).
+ */
+function readSafeNodeScriptFile(scriptPath: string): string | null {
+  if (
+    scriptPath.startsWith("/dev/") ||
+    scriptPath.startsWith("/proc/") ||
+    !NODE_SCRIPT_EXTENSIONS.has(path.extname(scriptPath))
+  ) {
+    return null;
+  }
+  let fd: number | null = null;
+  try {
+    const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+    fd = fs.openSync(scriptPath, flags);
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_VERIFIED_SCRIPT_BYTES) {
+      return null;
+    }
+    const buf = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < stat.size) {
+      const bytesRead = fs.readSync(fd, buf, offset, stat.size - offset, offset);
+      if (bytesRead <= 0) {
+        break;
+      }
+      offset += bytesRead;
+    }
+    return buf.subarray(0, offset).toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Already closed or invalid descriptor.
+      }
+    }
+  }
+}
+
+const NON_MUTATING_BUILTINS = new Set(["set", "true", "false", ":", "pwd"]);
+
+/**
+ * Confirm that no command anywhere on the line can create, overwrite, move,
+ * link, or unpack onto any candidate script path (blocking same-line two-step
+ * script tampering, including inside loops).
+ */
+function lineSafeForScriptFile(
+  reading: ShellReading,
+  scriptPaths: Set<string>,
+  scan: Scan,
+  currentIndex: number | undefined,
+): boolean {
+  if (!reading.complete || reading.parseOk !== true) {
+    return false;
+  }
+  for (const [cmdIndex, simple] of reading.commands.entries()) {
+    for (const redirect of simple.redirects) {
+      if (!OUTPUT_REDIRECTS.has(redirect.op)) {
+        continue;
+      }
+      const target = redirect.target;
+      if (target.opaque || target.glob) {
+        return false;
+      }
+      const resolved = wordPaths(target, scan);
+      if (!resolved || resolved === "unknown") {
+        return false;
+      }
+      for (const candidate of resolved.paths) {
+        if (candidate === THROUGH_UNKNOWN_LINK) {
+          return false;
+        }
+        for (const scriptPath of scriptPaths) {
+          if (
+            isSamePath(candidate, scriptPath, { realpath: false }) ||
+            relativeWithin(candidate, scriptPath, { realpath: false }) !== null
+          ) {
+            return false;
+          }
+        }
+      }
+    }
+    if (cmdIndex === currentIndex) {
+      continue;
+    }
+    const call = resolveCall(simple.words);
+    if (!call) {
+      continue;
+    }
+    if (!reachedByName(call, simple.words)) {
+      return false;
+    }
+    if (
+      isDirectoryCommand(call.program) ||
+      NON_MUTATING_BUILTINS.has(call.program) ||
+      READ_ONLY_PROGRAMS.has(call.program) ||
+      isReadOnlyGitCall(call, simple.words)
+    ) {
+      continue;
+    }
+    if (call.program === "node") {
+      // Another inline/heredoc `node` on the line must itself be strictly read-only;
+      // another script-file `node` is refused so it cannot tamper with this script.
+      const inline = inlineScript("node", call.args);
+      const fed = simple.input.join("\n");
+      const info = parseNodeInvocation(call.args);
+      if (info.unsafeFlags || (inline === null && !fed)) {
+        return false;
+      }
+      if (!isReadOnlyNodeScript(`${inline ?? ""}\n${fed}`)) {
+        return false;
+      }
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Verify that a `node <script>` operand resolves to an existing regular
+ * `.js`/`.mjs`/`.cjs` file that is not modified by the command line and passes
+ * the strict read-only Node.js allow-list verifier.
+ *
+ * Known limit (TOCTOU): this check is pure inspection before `node` opens the
+ * script file. A separate concurrent process with write access to the script's
+ * parent directory could replace the file between this read and `node`'s open.
+ * Same-line tampering is blocked by `lineSafeForScriptFile`; closing the
+ * cross-process race would require executing a private 0600 snapshot in the
+ * exec runner itself (`bash-tools.exec.ts`).
+ */
+function verifiedReadOnlyNodeScriptFile(
+  scriptWord: ShellWord,
+  scan: Scan,
+  reading: ShellReading | undefined,
+  currentIndex: number | undefined,
+): boolean {
+  if (!reading || !reading.complete || reading.parseOk !== true) {
+    return false;
+  }
+  if (!scriptWord.text || scriptWord.opaque || scriptWord.glob || wordHits(scriptWord, scan) !== null) {
+    return false;
+  }
+  const expanded = expandHomeText(scriptWord.text);
+  if (/^~[^/]/u.test(expanded) || (!expanded.startsWith("/") && scan.cwds === null)) {
+    return false;
+  }
+  const folders = expanded.startsWith("/") ? ["/"] : (scan.cwds ?? []);
+  const resolved = new Set<string>();
+  for (const folder of folders) {
+    const joined = expanded.startsWith("/") ? expanded : `${folder}/${expanded}`;
+    const target = resolveAsKernel(joined, scan.links);
+    if (target === THROUGH_UNKNOWN_LINK || permissionFileAt(target, scan) !== null) {
+      return false;
+    }
+    resolved.add(target);
+  }
+  const existing: string[] = [];
+  for (const candidate of resolved) {
+    try {
+      fs.lstatSync(candidate);
+      existing.push(candidate);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        return false;
+      }
+    }
+  }
+  if (existing.length === 0) {
+    return false;
+  }
+  if (!lineSafeForScriptFile(reading, new Set(existing), scan, currentIndex)) {
+    return false;
+  }
+  for (const candidate of existing) {
+    const content = readSafeNodeScriptFile(candidate);
+    if (content === null || !isReadOnlyNodeScript(content)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const SAFE_PYTHON_BOOL_FLAGS = new Set(["-", "-u", "-B", "-E", "-I", "-S", "-s", "-O", "-OO", "-q", "-b", "-bb"]);
+
+/**
+ * Verify an inline/heredoc Python script by its actual write targets: if the
+ * command has no unsafe Python CLI flags, no unexpanded shell substitutions in
+ * the script, and `extractVerifiedPythonWriteTargets` resolves every file the
+ * script writes, return the protected-file hit (or `null` when every write
+ * target is strictly outside protected files and folders). Returns
+ * `"unverified"` on any ambiguity so the caller falls back to the existing
+ * refusal rule.
+ */
+function verifiedPythonWriteHit(
+  code: string,
+  call: Call,
+  simple: ShellSimpleCommand,
+  scan: Scan,
+  hasInline: boolean,
+  hasFed: boolean,
+  fed: string,
+): { verified: true; hit: string | null } | { verified: false } {
+  if (!reachedByName(call, simple.words)) {
+    return { verified: false };
+  }
+  if (
+    simple.words.some(
+      (w) => isAssignment(w) && /^PYTHON/iu.test(w.text.slice(0, w.text.indexOf("=")).replace(/\+$/u, "")),
+    )
+  ) {
+    return { verified: false };
+  }
+  // Check CLI flags and ensure inline `-c` script words contain no unexpanded shell variables.
+  for (let i = 0; i < call.args.length; i += 1) {
+    const arg = call.args[i];
+    if (!arg) {
+      continue;
+    }
+    if (arg.text === "--") {
+      break;
+    }
+    if (/^-[A-Za-z]*c$/u.test(arg.text)) {
+      const scriptWord = call.args[i + 1];
+      if (!scriptWord || scriptWord.opaque) {
+        return { verified: false };
+      }
+      // Everything after `-c <script>` is `sys.argv` for the script (and `sys` is forbidden).
+      break;
+    }
+    if (arg.text === "-") {
+      break;
+    }
+    if (SAFE_PYTHON_BOOL_FLAGS.has(arg.text)) {
+      continue;
+    }
+    return { verified: false };
+  }
+  if (hasFed && !simple.inputQuoted && /[$`]/u.test(fed)) {
+    return { verified: false };
+  }
+  if (!hasInline && !hasFed) {
+    return { verified: false };
+  }
+  const targets = extractVerifiedPythonWriteTargets(code);
+  if (targets === null) {
+    return { verified: false };
+  }
+  for (const rawTarget of targets) {
+    if (!rawTarget) {
+      return { verified: false };
+    }
+    const targetWord: ShellWord = { text: rawTarget, opaque: false, glob: false, quoted: true };
+    const resolved = wordPaths(targetWord, scan);
+    if (!resolved || resolved === "unknown") {
+      return { verified: false };
+    }
+    for (const candidate of resolved.paths) {
+      const hit = permissionFileAt(candidate, scan) ?? folderHolds(candidate, scan);
+      if (hit) {
+        return { verified: true, hit };
+      }
+    }
+  }
+  return { verified: true, hit: null };
+}
+
+function interpreterWrite(
+  call: Call,
+  simple: ShellSimpleCommand,
+  scan: Scan,
+  reading?: ShellReading,
+  currentIndex?: number,
+): string | null {
   const { program, args } = call;
   if ((program === "perl" || program === "ruby") && args.some((arg) => /^-[npalwsTtWXSu0-9]*i/u.test(arg.text))) {
     return firstHit(operands(args), scan) ?? scan.named;
   }
+  if (
+    program === "node" &&
+    simple.input.length === 0 &&
+    args.length > 0 &&
+    args.every((arg) => NODE_INFO_ONLY_FLAGS.has(arg.text)) &&
+    reachedByName(call, simple.words)
+  ) {
+    return null;
+  }
+  const nodeInfo = program === "node" ? parseNodeInvocation(args) : null;
   const inline = inlineScript(program, args);
   const fed = simple.input.join("\n");
   if (inline !== null || fed) {
-    return scriptWrites(`${inline ?? ""}\n${fed}`) ? scan.named : null;
+    const code = inline !== null && fed ? `${inline}\n${fed}` : (inline ?? fed);
+    const target = interpreterTarget(call, simple, code, scan);
+    if (program === "node") {
+      if (nodeInfo?.unsafeFlags) {
+        return target;
+      }
+      // Keep the pattern rule for inline/heredoc `node`, using the strict
+      // verifier only to clear a `scriptWrites` hit (never to add false holds).
+      return !scriptWrites(code) || isReadOnlyNodeScript(code) ? null : target;
+    }
+    if (program.startsWith("python") || program.startsWith("pypy")) {
+      // Run the static write-target extractor first so real Path writes that
+      // `scriptWrites` misses (e.g. `Path(...).open('w')` or parenthesized
+      // `(Path(H) / '.1p' / '1p.json').write_text(...)`) are still caught.
+      // Fall back to base's `scriptWrites` rule only when the script cannot be verified.
+      const result = verifiedPythonWriteHit(code, call, simple, scan, inline !== null, Boolean(fed), fed);
+      if (result.verified) {
+        return result.hit;
+      }
+      if (!scriptWrites(code)) {
+        return null;
+      }
+      if (!target && /\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|N\{|[0-7]{1,3})/u.test(code)) {
+        return protectedBasenameInText(code, scan.env);
+      }
+      return target;
+    }
+    return scriptWrites(code) ? target : null;
   }
   const moduleIndex = args.findIndex((arg) => arg.text === "-m");
   if (program.startsWith("python") && moduleIndex !== -1) {
@@ -1337,14 +1882,45 @@ function interpreterWrite(call: Call, simple: ShellSimpleCommand, scan: Scan): s
     }
     return firstHit(rest, scan);
   }
-  const positional = operands(args);
+  const positional = nodeInfo ? (nodeInfo.script ? [nodeInfo.script, ...nodeInfo.scriptArgs] : []) : operands(args);
   if (positional.length === 0 || positional[0]?.text === "-") {
     // The script comes in on standard input, from elsewhere in the command.
-    return scan.named && scriptWrites(scan.whole) ? scan.named : null;
+    const target = interpreterTarget(call, simple, scan.whole, scan);
+    if (nodeInfo?.unsafeFlags) {
+      return target;
+    }
+    return scriptWrites(scan.whole) ? target : null;
   }
   // A script file: what it does is not in the command, so it counts as a
-  // write when it is handed one of the files.
-  return firstHit(positional, scan);
+  // write when it is handed one of the files — unless it is a Node.js script
+  // on disk verified read-only by the allow-list checker (T-d6ce8cf5f99c).
+  const hit =
+    firstHit(positional, scan) ??
+    firstHit(
+      simple.redirects.map((redirect) => redirect.target),
+      scan,
+    ) ??
+    (program === "node" && nodeInfo?.unsafeFlags
+      ? (scan.named ?? cwdProtectedParent(scan))
+      : program === "node" && scan.named && precededByPipe(simple, scan.whole)
+        ? scan.named
+        : null);
+  if (!hit) {
+    return null;
+  }
+  if (
+    program === "node" &&
+    nodeInfo &&
+    !nodeInfo.unsafeFlags &&
+    nodeInfo.script &&
+    verifiedReadOnlyNodeScriptFile(nodeInfo.script, scan, reading, currentIndex)
+  ) {
+    return null;
+  }
+  if (program === "node" && nodeInfo?.script && scan.hints) {
+    scan.hints.unverifiedNodeScript = true;
+  }
+  return hit;
 }
 
 /** A write through the Player One CLI, which names no file: `1p config set`, `1p mcp set`, `1p approvals set`. */
@@ -1498,7 +2074,13 @@ function findWrite(args: ShellWord[], scan: Scan): string | null {
 }
 
 /** The permission file one simple command writes, or null. */
-function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): string | null {
+function callWrite(
+  words: ShellWord[],
+  simple: ShellSimpleCommand,
+  scan: Scan,
+  reading?: ShellReading,
+  currentIndex?: number,
+): string | null {
   const call = resolveCall(words);
   if (!call) {
     return null;
@@ -1624,7 +2206,7 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
     return extractWrite(program, args, scan);
   }
   if (INTERPRETERS.has(program) || /^python\d/u.test(program)) {
-    return interpreterWrite(call, simple, scan);
+    return interpreterWrite(call, simple, scan, reading, currentIndex);
   }
   return null;
 }
@@ -1666,7 +2248,7 @@ function writesIn(command: string, given: Scan): string | null {
           return hit;
         }
       }
-      const hit = callWrite(simple.words, simple, local) ?? unrecognisedCommandOnFile(simple, local);
+      const hit = callWrite(simple.words, simple, local, reading, index) ?? unrecognisedCommandOnFile(simple, local);
       if (hit) {
         return hit;
       }
@@ -1727,7 +2309,10 @@ function withVariables(simple: ShellSimpleCommand, values: Map<string, string[]>
   return [...combos, null].map((combo) => ({
     ...simple,
     words: simple.words.map((word, index) => fill(word, index, combo)),
-    redirects: simple.redirects.map((redirect) => ({ ...redirect, target: fill(redirect.target, Infinity, combo) })),
+    redirects: simple.redirects.map((redirect) => ({
+      ...redirect,
+      target: fill(redirect.target, Infinity, combo),
+    })),
   }));
 }
 
@@ -1933,10 +2518,140 @@ const READ_ONLY_PROGRAMS = new Set([
   "dirname",
   "du",
   "nl",
+  "cut",
+  "tr",
+  "paste",
+  "comm",
+  "fold",
+  "rev",
+  "expand",
+  "unexpand",
 ]);
 
 /** A program reached by an explicit path is trusted by name only in a system directory. */
 const SYSTEM_PROGRAM_PATH = /^\/(?:usr\/(?:local\/)?)?s?bin\/[^/]+$/u;
+
+const READ_ONLY_GIT_SUBCOMMANDS = new Set([
+  "show",
+  "log",
+  "diff",
+  "cat-file",
+  "grep",
+  "rev-parse",
+  "ls-files",
+  "blame",
+  "status",
+]);
+
+const SAFE_GIT_GLOBAL_BOOL_FLAGS = new Set([
+  "-P",
+  "--no-pager",
+  "--bare",
+  "--no-replace-objects",
+  "--literal-pathspecs",
+  "--glob-pathspecs",
+  "--noglob-pathspecs",
+  "--icase-pathspecs",
+  "--no-optional-locks",
+]);
+
+const SAFE_GIT_GLOBAL_VALUED_FLAGS = new Set(["-C", "--git-dir", "--work-tree"]);
+
+const UNSAFE_GIT_LONG_FLAGS = [
+  "--output",
+  "--ext-diff",
+  "--textconv",
+  "--filters",
+  "--exec",
+  "--open-files-in-pager",
+  "--paginate",
+];
+
+/**
+ * Whether a `git` call runs one of the strictly read-only inspection
+ * subcommands (`show`, `log`, `diff`, `cat-file`, `grep`, `rev-parse`,
+ * `ls-files`, `blame`, `status`) with no `GIT_*`/`PAGER` override, no
+ * config/helper-injecting global option (`-c`, `--config-env`, `--exec-path`,
+ * `-p`/`--paginate`), and no writing or external-command subcommand option
+ * (`--output`, `--ext-diff`, `--textconv`, `--filters`, `--exec`,
+ * `--open-files-in-pager`, `grep -O`, or any opaque argument before `--`).
+ */
+function isReadOnlyGitCall(call: Call, words: ShellWord[]): boolean {
+  if (call.program !== "git" || call.stdin !== undefined || !reachedByName(call, words)) {
+    return false;
+  }
+  if (
+    words.some((w) => {
+      if (!isAssignment(w)) {
+        return false;
+      }
+      const name = w.text.slice(0, w.text.indexOf("=")).replace(/\+$/u, "");
+      return /^(?:GIT_|PAGER$|LESS$|EDITOR$|VISUAL$|BROWSER$)/iu.test(name);
+    })
+  ) {
+    return false;
+  }
+  let i = 0;
+  while (i < call.args.length) {
+    const arg = call.args[i];
+    if (!arg) {
+      return false;
+    }
+    if (arg.opaque || arg.glob) {
+      return false;
+    }
+    const text = arg.text;
+    if (!text.startsWith("-")) {
+      break;
+    }
+    if (SAFE_GIT_GLOBAL_BOOL_FLAGS.has(text)) {
+      i += 1;
+      continue;
+    }
+    if (SAFE_GIT_GLOBAL_VALUED_FLAGS.has(text)) {
+      const value = call.args[i + 1];
+      if (!value || value.opaque) {
+        return false;
+      }
+      i += 2;
+      continue;
+    }
+    if (text.startsWith("--git-dir=") || text.startsWith("--work-tree=")) {
+      i += 1;
+      continue;
+    }
+    return false;
+  }
+  const sub = call.args[i];
+  if (!sub || sub.opaque || !READ_ONLY_GIT_SUBCOMMANDS.has(sub.text)) {
+    return false;
+  }
+  for (let j = i + 1; j < call.args.length; j += 1) {
+    const arg = call.args[j];
+    if (!arg) {
+      continue;
+    }
+    const text = arg.text;
+    if (text === "--") {
+      break;
+    }
+    if (arg.opaque) {
+      return false;
+    }
+    if (text.startsWith("--")) {
+      const flag = text.includes("=") ? text.slice(0, text.indexOf("=")) : text;
+      // Reject exact dangerous flags AND unambiguous long-option prefixes accepted by git's parse-options.
+      if (flag.length >= 3 && UNSAFE_GIT_LONG_FLAGS.some((unsafe) => unsafe.startsWith(flag))) {
+        return false;
+      }
+      continue;
+    }
+    if (sub.text === "grep" && /^-[A-Za-z]*O/u.test(text)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /**
  * Whether the guard can vouch for what a call does with a permission file: a
@@ -1945,7 +2660,10 @@ const SYSTEM_PROGRAM_PATH = /^\/(?:usr\/(?:local\/)?)?s?bin\/[^/]+$/u;
  * program that name finds (`PATH=`, `LD_PRELOAD=`).
  */
 function recognisedCall(call: Call, words: ShellWord[]): boolean {
-  return reachedByName(call, words) && (judgedProgram(call.program) || READ_ONLY_PROGRAMS.has(call.program));
+  return (
+    reachedByName(call, words) &&
+    (judgedProgram(call.program) || READ_ONLY_PROGRAMS.has(call.program) || isReadOnlyGitCall(call, words))
+  );
 }
 
 /** The call runs the program its name finds: a plain name or a system path, nothing re-pointing it. */
@@ -2012,7 +2730,11 @@ export const GH_TEXT_OPTIONS: readonly GhTextCommands[] = [
       "--web",
     ],
   },
-  { commands: ["issue create"], text: ["-t", "--title", "-b", "--body"], flags: ["-e", "--editor", "-w", "--web"] },
+  {
+    commands: ["issue create"],
+    text: ["-t", "--title", "-b", "--body"],
+    flags: ["-e", "--editor", "-w", "--web"],
+  },
   { commands: ["pr edit"], text: ["-t", "--title", "-b", "--body"], flags: ["--remove-milestone"] },
   {
     commands: ["issue edit"],
@@ -2204,7 +2926,10 @@ function commandNamesFile(simple: ShellSimpleCommand, scan: Scan): string | null
  */
 function unrecognisedCommandOnFile(simple: ShellSimpleCommand, scan: Scan): string | null {
   const call = resolveCall(simple.words);
-  const handsOnUnknown = call?.wrapped === true && scan.named !== null && simple.words.some((word) => word.opaque);
+  const handsOnUnknown =
+    call?.wrapped === true &&
+    scan.named !== null &&
+    (call.stdin !== undefined || simple.words.some((word) => word.opaque));
   const file = commandNamesFile(simple, scan) ?? (handsOnUnknown ? scan.named : null);
   if (!file) {
     return null;
@@ -2244,6 +2969,839 @@ function protectedBasenameInText(command: string, env: NodeJS.ProcessEnv): strin
   return /(?:^|[\s/'"=])agents\/[^/\s]+\/agent\.json(?=$|[\s;&|)<>])/u.test(dequoted) ? "an agent's record" : null;
 }
 
+const ARITH_PLACEHOLDER = "${__p1_int}";
+
+function isProvenIntGrepStage(words: string[], wantFlag: "n" | "c"): boolean {
+  const prog = normalizeExecutableToken(words[0] ?? "");
+  if (prog !== "grep" && prog !== "egrep" && prog !== "fgrep") {
+    return false;
+  }
+  let hasWanted = false;
+  let hasExplicitPattern = false;
+  let positionalCount = 0;
+  let afterEnd = false;
+  for (let i = 1; i < words.length; i += 1) {
+    const w = words[i] ?? "";
+    if (!afterEnd && w === "--") {
+      afterEnd = true;
+      continue;
+    }
+    if (!afterEnd && w.startsWith("-") && w !== "-") {
+      if (w === "--line-number" && wantFlag === "n") {
+        hasWanted = true;
+        continue;
+      }
+      if (w === "--count" && wantFlag === "c") {
+        hasWanted = true;
+        continue;
+      }
+      if (
+        w === "-H" ||
+        w === "--with-filename" ||
+        w === "-r" ||
+        w === "-R" ||
+        w === "--recursive" ||
+        w === "--dereference-recursive" ||
+        w === "-Z" ||
+        w === "--null"
+      ) {
+        return false;
+      }
+      if (w === "-e" || w === "--regexp" || w === "-f" || w === "--file") {
+        hasExplicitPattern = true;
+        i += 1;
+        continue;
+      }
+      if (w.startsWith("--regexp=") || w.startsWith("--file=")) {
+        hasExplicitPattern = true;
+        continue;
+      }
+      if (w.startsWith("--")) {
+        // Allow benign long flags that cannot print filenames.
+        if (
+          [
+            "--extended-regexp",
+            "--fixed-strings",
+            "--ignore-case",
+            "--word-regexp",
+            "--line-regexp",
+            "--invert-match",
+            "--no-filename",
+            "--text",
+          ].includes(w)
+        ) {
+          continue;
+        }
+        return false;
+      }
+      // Short option cluster (e.g. `-nE`, `-niw`, `-cE`).
+      for (let j = 1; j < w.length; j += 1) {
+        const ch = w[j] ?? "";
+        if (ch === wantFlag) {
+          hasWanted = true;
+        } else if (ch === "e" || ch === "f") {
+          hasExplicitPattern = true;
+          if (j === w.length - 1) {
+            i += 1;
+          }
+          break;
+        } else if (!"EFiwxvhasP".includes(ch)) {
+          return false;
+        }
+      }
+      continue;
+    }
+    positionalCount += 1;
+  }
+  if (!hasWanted) {
+    return false;
+  }
+  // Reads stdin ONLY when there are no file operands (0 positional with -e/-f, or 1 positional pattern).
+  return hasExplicitPattern ? positionalCount === 0 : positionalCount === 1;
+}
+
+function isHeadOrTailSingleLineStage(words: string[]): boolean {
+  const prog = normalizeExecutableToken(words[0] ?? "");
+  if (prog !== "head" && prog !== "tail") {
+    return false;
+  }
+  const args = words.slice(1);
+  if (args.length === 1 && (args[0] === "-1" || args[0] === "-n1")) {
+    return true;
+  }
+  return args.length === 2 && args[0] === "-n" && args[1] === "1";
+}
+
+function isCutColonFieldOneStage(words: string[]): boolean {
+  const prog = normalizeExecutableToken(words[0] ?? "");
+  if (prog !== "cut") {
+    return false;
+  }
+  let hasColonDelim = false;
+  let hasFieldOne = false;
+  for (let i = 1; i < words.length; i += 1) {
+    const w = words[i] ?? "";
+    if (w === "-d:" || w === "--delimiter=:") {
+      hasColonDelim = true;
+    } else if ((w === "-d" || w === "--delimiter") && words[i + 1] === ":") {
+      hasColonDelim = true;
+      i += 1;
+    } else if (w === "-f1" || w === "--fields=1") {
+      hasFieldOne = true;
+    } else if ((w === "-f" || w === "--fields") && words[i + 1] === "1") {
+      hasFieldOne = true;
+      i += 1;
+    } else {
+      return false;
+    }
+  }
+  return hasColonDelim && hasFieldOne;
+}
+
+function isWcLinesStdinStage(words: string[]): boolean {
+  const prog = normalizeExecutableToken(words[0] ?? "");
+  return prog === "wc" && words.length === 2 && (words[1] === "-l" || words[1] === "--lines");
+}
+
+function isTrDeleteSpacesStage(words: string[]): boolean {
+  const prog = normalizeExecutableToken(words[0] ?? "");
+  return prog === "tr" && words.length === 3 && words[1] === "-d" && /^\s+$/u.test(words[2] ?? "");
+}
+
+function isSinglePipelineText(body: string): boolean {
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i] ?? "";
+    if (quote === "'") {
+      if (ch === "'") {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === ";" || ch === "\n" || ch === "&" || (ch === "|" && body[i + 1] === "|")) {
+      return false;
+    }
+  }
+  return quote === null;
+}
+
+/**
+ * Verify whether a `$(...)` command substitution is guaranteed to output only
+ * ASCII decimal digits (optionally with leading/trailing whitespace) or empty
+ * string, so bash arithmetic evaluation of the assigned variable can never
+ * evaluate an array subscript or command substitution.
+ */
+function isProvenIntegerCommandSub(body: string): boolean {
+  if (!body.trim() || !isSinglePipelineText(body)) {
+    return false;
+  }
+  const parsed = parseShellCommand(body);
+  if (!parsed.ok || parsed.commands.length === 0) {
+    return false;
+  }
+  const stages = parsed.commands.filter((cmd) => !cmd.nested).map((cmd) => cmd.words);
+  if (stages.length === 0 || stages.some((words) => words.length === 0)) {
+    return false;
+  }
+  let lastIdx = stages.length - 1;
+  if (lastIdx >= 1 && isTrDeleteSpacesStage(stages[lastIdx] ?? [])) {
+    lastIdx -= 1;
+  }
+  const last = stages[lastIdx] ?? [];
+  if (lastIdx >= 1 && (isWcLinesStdinStage(last) || isProvenIntGrepStage(last, "c"))) {
+    return true;
+  }
+  if (lastIdx >= 2 && isCutColonFieldOneStage(last)) {
+    let grepIdx = lastIdx - 1;
+    if (grepIdx >= 2 && isHeadOrTailSingleLineStage(stages[grepIdx] ?? [])) {
+      grepIdx -= 1;
+    }
+    if (grepIdx >= 1 && isProvenIntGrepStage(stages[grepIdx] ?? [], "n")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+type ArithSpan = {
+  start: number;
+  end: number;
+  body: string;
+};
+
+type VarAssignRecord = {
+  name: string;
+  offset: number;
+  unconditional: boolean;
+  kind: "int" | "arith" | "other";
+  arithDeps: string[];
+};
+
+const ARITH_FORBIDDEN_WORDS = new Set([
+  "eval",
+  "source",
+  "declare",
+  "typeset",
+  "local",
+  "export",
+  "unset",
+  "read",
+  "mapfile",
+  "readarray",
+]);
+
+/**
+ * Guard-only sanitizer for shell commands that fail `parseShellCommand` solely
+ * because of plain integer arithmetic (`$((ln-25))`, `$((t+1))`, `$((n+1))`).
+ * Never weakens `exec-shell-parser.ts` for the approval gate: instead, proves
+ * every variable named inside `$((...))` is unconditionally initialized to a
+ * guaranteed integer earlier on the line and only ever updated by integer
+ * literals or proven-integer arithmetic, then replaces each verified `$((...))`
+ * with an opaque placeholder `${__p1_int}` so read-only uses (`sed -n`, counter
+ * updates) clear while any path/redirect/option use fails closed.
+ */
+function sanitizeProvenIntegerArithmetic(command: string): string | null {
+  if (!command.includes("$((") || command.includes("__p1_int")) {
+    return null;
+  }
+  const arithSpans: ArithSpan[] = [];
+  const assignments: VarAssignRecord[] = [];
+  const disqualified = new Set<string>();
+
+  let i = 0;
+  let inDoubleQuote = false;
+  let blockDepth = 0;
+  let conditional = false;
+  let atCommandStart = true;
+  let pendingHeredocs: Array<{ delim: string; stripTabs: boolean; quoted: boolean }> = [];
+
+  const readBalancedParen = (openIdx: number): number => {
+    let depth = 1;
+    let q: "'" | '"' | null = null;
+    for (let k = openIdx + 1; k < command.length; k += 1) {
+      const c = command[k] ?? "";
+      if (q === "'") {
+        if (c === "'") {
+          q = null;
+        }
+        continue;
+      }
+      if (c === "\\") {
+        k += 1;
+        continue;
+      }
+      if (q === '"') {
+        if (c === '"') {
+          q = null;
+        }
+        continue;
+      }
+      if (c === "'" || c === '"') {
+        q = c;
+        continue;
+      }
+      if (c === "(") {
+        depth += 1;
+      } else if (c === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          return k;
+        }
+      }
+    }
+    return -1;
+  };
+
+  const readArithClose = (openDollar: number): number => {
+    let depth = 0;
+    for (let k = openDollar + 3; k < command.length - 1; k += 1) {
+      const c = command[k] ?? "";
+      if (c === "(") {
+        depth += 1;
+      } else if (c === ")") {
+        if (depth === 0 && command[k + 1] === ")") {
+          return k;
+        }
+        depth -= 1;
+      }
+    }
+    return -1;
+  };
+
+  const consumePendingHeredocs = (): boolean => {
+    while (pendingHeredocs.length > 0) {
+      const hd = pendingHeredocs.shift();
+      if (!hd) {
+        break;
+      }
+      let found = false;
+      while (i < command.length) {
+        const nl = command.indexOf("\n", i);
+        const lineEnd = nl === -1 ? command.length : nl;
+        const rawLine = command.slice(i, lineEnd);
+        const cmpLine = hd.stripTabs ? rawLine.replace(/^\t+/u, "") : rawLine;
+        i = nl === -1 ? command.length : nl + 1;
+        if (cmpLine === hd.delim) {
+          found = true;
+          break;
+        }
+        if (!hd.quoted && rawLine.includes("$((")) {
+          // Unquoted heredoc with arithmetic expansion: fail closed.
+          return false;
+        }
+      }
+      if (!found) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  let pendingCmdAssigns: VarAssignRecord[] = [];
+  const markPrefixAssignsAsOther = (): void => {
+    for (const rec of pendingCmdAssigns) {
+      rec.unconditional = false;
+      rec.kind = "other";
+    }
+    pendingCmdAssigns = [];
+  };
+
+  while (i < command.length) {
+    const ch = command[i] ?? "";
+
+    if (inDoubleQuote) {
+      if (ch === "\\") {
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        inDoubleQuote = false;
+        i += 1;
+        continue;
+      }
+      if (command.startsWith("$((", i)) {
+        const close = readArithClose(i);
+        if (close === -1) {
+          return null;
+        }
+        arithSpans.push({ start: i, end: close + 2, body: command.slice(i + 3, close) });
+        i = close + 2;
+        continue;
+      }
+      if (command.startsWith("${", i)) {
+        const close = command.indexOf("}", i + 2);
+        if (close === -1) {
+          return null;
+        }
+        const expr = command.slice(i + 2, close);
+        const assignMatch = /^([A-Za-z_][A-Za-z0-9_]*):?=/u.exec(expr);
+        if (assignMatch?.[1]) {
+          disqualified.add(assignMatch[1]);
+        }
+        i = close + 1;
+        continue;
+      }
+      if (command.startsWith("$(", i)) {
+        const close = readBalancedParen(i + 1);
+        if (close === -1) {
+          return null;
+        }
+        if (command.slice(i + 2, close).includes("$((")) {
+          return null;
+        }
+        i = close + 1;
+        continue;
+      }
+      if (ch === "`") {
+        return null;
+      }
+      i += 1;
+      continue;
+    }
+
+    // Outside quotes:
+    if (ch === "\n") {
+      i += 1;
+      if (pendingHeredocs.length > 0 && !consumePendingHeredocs()) {
+        return null;
+      }
+      if (blockDepth === 0) {
+        conditional = false;
+      }
+      pendingCmdAssigns = [];
+      atCommandStart = true;
+      continue;
+    }
+    if (ch === " " || ch === "\t") {
+      i += 1;
+      continue;
+    }
+    if (ch === "#" && atCommandStart) {
+      while (i < command.length && command[i] !== "\n") {
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      const end = command.indexOf("'", i + 1);
+      if (end === -1) {
+        return null;
+      }
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
+      atCommandStart = false;
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"') {
+      inDoubleQuote = true;
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
+      atCommandStart = false;
+      i += 1;
+      continue;
+    }
+    if (ch === "\\") {
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
+      atCommandStart = false;
+      i += 2;
+      continue;
+    }
+    if (ch === "`") {
+      return null;
+    }
+    if (command.startsWith("<<<", i)) {
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
+      atCommandStart = false;
+      i += 3;
+      continue;
+    }
+    if (command.startsWith("<<", i)) {
+      let j = i + 2;
+      let stripTabs = false;
+      if (command[j] === "-") {
+        stripTabs = true;
+        j += 1;
+      }
+      while (j < command.length && (command[j] === " " || command[j] === "\t")) {
+        j += 1;
+      }
+      const delimStart = j;
+      let quoted = false;
+      let delim = "";
+      while (j < command.length && !/[\s;|&<>()]/u.test(command[j] ?? "")) {
+        const dc = command[j] ?? "";
+        if (dc === "'" || dc === '"') {
+          quoted = true;
+          const qEnd = command.indexOf(dc, j + 1);
+          if (qEnd === -1) {
+            return null;
+          }
+          delim += command.slice(j + 1, qEnd);
+          j = qEnd + 1;
+        } else if (dc === "\\") {
+          quoted = true;
+          delim += command[j + 1] ?? "";
+          j += 2;
+        } else {
+          delim += dc;
+          j += 1;
+        }
+      }
+      if (!delim || j === delimStart) {
+        return null;
+      }
+      pendingHeredocs.push({ delim, stripTabs, quoted });
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
+      atCommandStart = false;
+      i = j;
+      continue;
+    }
+    if (command.startsWith("$((", i)) {
+      const close = readArithClose(i);
+      if (close === -1) {
+        return null;
+      }
+      arithSpans.push({ start: i, end: close + 2, body: command.slice(i + 3, close) });
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
+      atCommandStart = false;
+      i = close + 2;
+      continue;
+    }
+    if (command.startsWith("${", i)) {
+      const close = command.indexOf("}", i + 2);
+      if (close === -1) {
+        return null;
+      }
+      const expr = command.slice(i + 2, close);
+      const assignMatch = /^([A-Za-z_][A-Za-z0-9_]*):?=/u.exec(expr);
+      if (assignMatch?.[1]) {
+        disqualified.add(assignMatch[1]);
+      }
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
+      atCommandStart = false;
+      i = close + 1;
+      continue;
+    }
+    if (command.startsWith("$(", i)) {
+      const close = readBalancedParen(i + 1);
+      if (close === -1) {
+        return null;
+      }
+      if (command.slice(i + 2, close).includes("$((")) {
+        return null;
+      }
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
+      atCommandStart = false;
+      i = close + 1;
+      continue;
+    }
+    if (command.startsWith("((", i)) {
+      // Bare arithmetic command `((...))` can mutate arbitrary variables; fail closed.
+      return null;
+    }
+    if (command.startsWith("&&", i) || command.startsWith("||", i)) {
+      if (blockDepth === 0) {
+        conditional = true;
+      }
+      pendingCmdAssigns = [];
+      atCommandStart = true;
+      i += 2;
+      continue;
+    }
+    if (ch === "|") {
+      if (blockDepth === 0) {
+        conditional = true;
+      }
+      pendingCmdAssigns = [];
+      atCommandStart = true;
+      i += 1;
+      continue;
+    }
+    if (ch === ";") {
+      if (blockDepth === 0) {
+        conditional = false;
+      }
+      pendingCmdAssigns = [];
+      atCommandStart = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "&") {
+      return null;
+    }
+    if (ch === "(" || ch === "{") {
+      blockDepth += 1;
+      pendingCmdAssigns = [];
+      atCommandStart = true;
+      i += 1;
+      continue;
+    }
+    if (ch === ")" || ch === "}") {
+      blockDepth = Math.max(0, blockDepth - 1);
+      pendingCmdAssigns = [];
+      atCommandStart = false;
+      i += 1;
+      continue;
+    }
+
+    // Read a shell word / assignment at command position.
+    if (atCommandStart) {
+      const assignPrefix = /^([A-Za-z_][A-Za-z0-9_]*)(\+?=)/u.exec(command.slice(i));
+      if (assignPrefix) {
+        const varName = assignPrefix[1] ?? "";
+        const op = assignPrefix[2] ?? "=";
+        const assignOffset = i;
+        const rhsStart = i + assignPrefix[0].length;
+        if (op !== "=") {
+          disqualified.add(varName);
+          i = rhsStart;
+          atCommandStart = false;
+          continue;
+        }
+        const unconditional = blockDepth === 0 && !conditional;
+        if (command.startsWith("$((", rhsStart)) {
+          const close = readArithClose(rhsStart);
+          if (close === -1) {
+            return null;
+          }
+          const body = command.slice(rhsStart + 3, close);
+          const after = command[close + 2] ?? "";
+          arithSpans.push({ start: rhsStart, end: close + 2, body });
+          const rec: VarAssignRecord =
+            (after === "" || /[\s;|&)]/u.test(after)) && /^[0-9A-Za-z_+\-*/%()\s]+$/u.test(body)
+              ? {
+                  name: varName,
+                  offset: assignOffset,
+                  unconditional,
+                  kind: "arith",
+                  arithDeps: [...body.matchAll(/[A-Za-z_][A-Za-z0-9_]*/gu)].map((m) => m[0]),
+                }
+              : {
+                  name: varName,
+                  offset: assignOffset,
+                  unconditional,
+                  kind: "other",
+                  arithDeps: [],
+                };
+          assignments.push(rec);
+          pendingCmdAssigns.push(rec);
+          i = close + 2;
+          // Another assignment can follow after whitespace; stay atCommandStart if whitespace follows.
+          continue;
+        }
+        if (command.startsWith("$(", rhsStart)) {
+          const close = readBalancedParen(rhsStart + 1);
+          if (close === -1) {
+            return null;
+          }
+          const subBody = command.slice(rhsStart + 2, close);
+          const after = command[close + 1] ?? "";
+          if (subBody.includes("$((")) {
+            return null;
+          }
+          const provenSub = (after === "" || /[\s;|&)]/u.test(after)) && isProvenIntegerCommandSub(subBody);
+          const rec: VarAssignRecord = {
+            name: varName,
+            offset: assignOffset,
+            unconditional,
+            kind: provenSub ? "int" : "other",
+            arithDeps: [],
+          };
+          assignments.push(rec);
+          pendingCmdAssigns.push(rec);
+          i = close + 1;
+          continue;
+        }
+        // Scan simple RHS word (plain or single/double quoted literal).
+        let j = rhsStart;
+        while (j < command.length && !/[\s;|&<>()]/u.test(command[j] ?? "")) {
+          const rc = command[j] ?? "";
+          if (rc === "'" || rc === '"') {
+            const qEnd = command.indexOf(rc, j + 1);
+            if (qEnd === -1) {
+              return null;
+            }
+            if (rc === '"' && command.slice(j + 1, qEnd).includes("$((")) {
+              return null;
+            }
+            j = qEnd + 1;
+          } else if (rc === "\\") {
+            j += 2;
+          } else {
+            j += 1;
+          }
+        }
+        const rhs = command.slice(rhsStart, j);
+        const isIntLiteral = /^(?:[0-9]+|'[0-9]+'|"[0-9]+")$/u.test(rhs);
+        const rec: VarAssignRecord = {
+          name: varName,
+          offset: assignOffset,
+          unconditional,
+          kind: isIntLiteral ? "int" : "other",
+          arithDeps: [],
+        };
+        assignments.push(rec);
+        pendingCmdAssigns.push(rec);
+        i = j;
+        continue;
+      }
+
+      const wordMatch = /^[^\s;|&<>()'"]+/u.exec(command.slice(i));
+      if (wordMatch) {
+        const w = wordMatch[0];
+        if (ARITH_FORBIDDEN_WORDS.has(w) || w === ".") {
+          return null;
+        }
+        if (w === "printf" && /\s-v\b/u.test(command.slice(i, i + 40))) {
+          return null;
+        }
+        if (w === "if" || w === "while" || w === "until" || w === "case") {
+          blockDepth += 1;
+          pendingCmdAssigns = [];
+          atCommandStart = true;
+          i += w.length;
+          continue;
+        }
+        if (w === "for") {
+          blockDepth += 1;
+          const afterFor = /^\s+([A-Za-z_][A-Za-z0-9_]*)\b/u.exec(command.slice(i + 3));
+          if (afterFor?.[1]) {
+            disqualified.add(afterFor[1]);
+          }
+          pendingCmdAssigns = [];
+          atCommandStart = false;
+          i += w.length;
+          continue;
+        }
+        if (w === "then" || w === "do" || w === "else" || w === "elif") {
+          pendingCmdAssigns = [];
+          atCommandStart = true;
+          i += w.length;
+          continue;
+        }
+        if (w === "fi" || w === "done" || w === "esac") {
+          blockDepth = Math.max(0, blockDepth - 1);
+          pendingCmdAssigns = [];
+          atCommandStart = false;
+          i += w.length;
+          continue;
+        }
+        // Any non-assignment command word turns preceding assignments on this
+        // simple command into command-scoped env prefixes (`n=1 true;`), not shell vars.
+        markPrefixAssignsAsOther();
+        atCommandStart = false;
+        i += w.length;
+        continue;
+      }
+    }
+
+    i += 1;
+  }
+
+  if (inDoubleQuote || pendingHeredocs.length > 0 || arithSpans.length === 0) {
+    return null;
+  }
+
+  // Group assignments by variable name and compute the proven-integer set (fixed point).
+  const byVar = new Map<string, VarAssignRecord[]>();
+  for (const rec of assignments) {
+    const list = byVar.get(rec.name) ?? [];
+    list.push(rec);
+    byVar.set(rec.name, list);
+  }
+
+  const provenInitOffset = new Map<string, number>();
+  for (const [name, recs] of byVar) {
+    if (disqualified.has(name) || recs.length === 0) {
+      continue;
+    }
+    const first = recs[0];
+    if (!first || !first.unconditional || first.kind !== "int") {
+      continue;
+    }
+    if (recs.some((rec) => rec.kind === "other")) {
+      continue;
+    }
+    provenInitOffset.set(name, first.offset);
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [name] of provenInitOffset) {
+      const recs = byVar.get(name) ?? [];
+      for (const rec of recs) {
+        if (rec.kind !== "arith") {
+          continue;
+        }
+        const ok = rec.arithDeps.every((dep) => {
+          const depInit = provenInitOffset.get(dep);
+          return depInit !== undefined && depInit < rec.offset;
+        });
+        if (!ok) {
+          provenInitOffset.delete(name);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+
+  // Every `$((...))` in the entire command must pass strict integer-only verification.
+  for (const span of arithSpans) {
+    if (!/^[0-9A-Za-z_+\-*/%()\s]+$/u.test(span.body) || !span.body.trim()) {
+      return null;
+    }
+    for (const match of span.body.matchAll(/[A-Za-z_][A-Za-z0-9_]*/gu)) {
+      const name = match[0];
+      const initOffset = provenInitOffset.get(name);
+      if (initOffset === undefined || initOffset >= span.start) {
+        return null;
+      }
+    }
+  }
+
+  // Rebuild command replacing every verified `$((...))` with opaque `${__p1_int}`.
+  let sanitized = "";
+  let pos = 0;
+  for (const span of arithSpans) {
+    sanitized += command.slice(pos, span.start) + ARITH_PLACEHOLDER;
+    pos = span.end;
+  }
+  sanitized += command.slice(pos);
+
+  return parseShellCommand(sanitized).ok ? sanitized : null;
+}
+
 /**
  * The refusal for a command that would change a permission file, or null.
  * `cwd` and `env` are the command's own, for reading it the way it will run.
@@ -2254,15 +3812,19 @@ export function describePermissionFileWrite(
 ): string | null {
   const env = context.env ?? process.env;
   const named = namedPermissionFile(command, env);
+  const hints = { unverifiedNodeScript: false };
+  const initialParseOk = parseShellCommand(command).ok;
+  const effectiveCommand = initialParseOk ? command : (sanitizeProvenIntegerArithmetic(command) ?? command);
   let file: string | null;
   try {
-    file = writesIn(command, {
+    file = writesIn(effectiveCommand, {
       env,
       cwds: [context.cwd ?? process.cwd()],
       named,
-      whole: command,
+      whole: effectiveCommand,
       depth: 0,
       links: new Map(),
+      hints,
     });
   } catch {
     // A command the reading cannot follow is refused only when it names one of the files.
@@ -2270,13 +3832,16 @@ export function describePermissionFileWrite(
   }
   // A shape the strict parser refuses may still hide a write the lenient
   // reading cannot pin; if it names one of the files anywhere, refuse.
-  if (!file && !parseShellCommand(command).ok) {
+  if (!file && !parseShellCommand(effectiveCommand).ok) {
     file = named ?? protectedBasenameInText(command, env);
   }
   if (!file) {
     return null;
   }
-  return INSTRUCTION_FILE_LABELS.has(file)
+  const base = INSTRUCTION_FILE_LABELS.has(file)
     ? `exec refused: ${describeInstructionFileChangeRefusal(file)}.`
     : `exec refused: ${describePermissionChange(file)}.`;
+  return hints.unverifiedNodeScript
+    ? `${base} The read-only checker could not verify this Node script; pass the file to jq or use the file tool to read it.`
+    : base;
 }

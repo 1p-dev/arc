@@ -85,6 +85,7 @@ import { noModelToRunOnFailure } from "./no-model-failure.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
+import { playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
@@ -1507,12 +1508,29 @@ export async function runWithModelFallback<T>(params: {
 
         if (decision.type === "skip") {
           const soonest = getSoonestCooldownExpiry(authStore, profileIds);
+          // A Player One AI plan resting on its used-up window: the walk ends with the used-up card (A3).
+          const planUsedUp = playerOnePlanUsedUpWhileResting({
+            store: authStore,
+            profileIds,
+            model: candidate.model,
+            now,
+          });
+          if (planUsedUp) {
+            lastError = planUsedUp;
+          }
+          const attemptUntil =
+            planUsedUp && planUsedUp.retryAfterMs !== undefined
+              ? now + planUsedUp.retryAfterMs
+              : soonest !== null && Number.isFinite(soonest)
+                ? soonest
+                : undefined;
           attempts.push({
             provider: candidate.provider,
             model: candidate.model,
-            error: decision.error,
+            error: planUsedUp ? planUsedUp.message : decision.error,
             reason: decision.reason,
-            ...(soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {}),
+            ...(planUsedUp?.code ? { code: planUsedUp.code } : {}),
+            ...(attemptUntil !== undefined ? { until: attemptUntil } : {}),
           });
           logModelFallbackDecision({
             decision: "skip_candidate",

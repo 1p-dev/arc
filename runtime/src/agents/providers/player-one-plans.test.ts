@@ -17,12 +17,18 @@ import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
 import type { AuthProfileStore } from "../auth-profiles.js";
 import {
+  clearRemovedPlayerOnePlan,
+  installPlayerOnePlanModels,
   isRevision,
+  keepPlayerOnePlanMarker,
+  playerOnePlanModelInUseOf,
   readPlayerOnePlanMarker,
+  recordPlayerOnePlanUsageNotice,
   recordRemovedPlayerOnePlan,
   runClaimPlayerOnePlanCheck,
   runNudgedPlayerOnePlanCheck,
   runPlayerOnePlanCheck,
+  usePlayerOnePlan,
   type PlayerOnePlanCheckResult,
   type PlayerOnePlanDeps,
 } from "./player-one-plans.js";
@@ -97,8 +103,10 @@ describe("Player One AI plan check", () => {
         rows.set(record.id, { ...record, updatedBy, position: rows.get(record.id)?.position ?? rows.size });
       }),
       emitCatalogChanged: vi.fn(),
+      applyPlanModel: vi.fn(() => true),
       now: () => 1_765_000_000_000,
       timeoutMs: 200,
+      switchedOffProviders: () => new Set(),
     };
   });
 
@@ -232,6 +240,117 @@ describe("Player One AI plan check", () => {
     expect(marker()?.removedPlanIds).toBeUndefined();
   });
 
+  it("Use this plan brings back a plan the operator removed: one check writes its account and key again", async () => {
+    answer = async () => ({ status: "ok", plans: [trial(), { id: "pro", name: "Pro", key: PRO_KEY }] });
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    delete authStore.profiles["player-one-provider:plan-trial"];
+    delete authStore.profiles["player-one-provider:plan-pro"];
+    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+    recordRemovedPlayerOnePlan("player-one-provider:plan-pro", deps);
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(await planItems()).toHaveLength(0);
+    const checks = vi.mocked(source!.check).mock.calls.length;
+
+    const result = await usePlayerOnePlan("trial", deps);
+    expect(source!.check).toHaveBeenCalledTimes(checks + 1);
+    expect(result).toMatchObject({
+      status: "ok",
+      added: ["trial"],
+      plans: [
+        { id: "trial", account: "connected" },
+        { id: "pro", account: "removed" },
+      ],
+    });
+    expect(authStore.profiles["player-one-provider:plan-trial"]).toBeDefined();
+    expect(authStore.profiles["player-one-provider:plan-pro"]).toBeUndefined();
+    expect(await planItems()).toHaveLength(1);
+    expect(marker()).toMatchObject({ trigger: "request", removedPlanIds: ["pro"] });
+  });
+
+  it("Use this plan waits for a check already running, so that check cannot write the removal back", async () => {
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    delete authStore.profiles["player-one-provider:plan-trial"];
+    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+    let release: () => void = () => {};
+    answer = () =>
+      new Promise<PlayerOnePlanCheck>((resolve) => {
+        release = () => resolve({ status: "ok", plans: [trial()] });
+      });
+    const running = runPlayerOnePlanCheck({ trigger: "claim" }, deps);
+    await vi.waitFor(() => expect(source!.check).toHaveBeenCalledTimes(2));
+    const used = usePlayerOnePlan("trial", deps);
+    expect(marker()?.removedPlanIds).toEqual(["trial"]);
+    answer = async () => ({ status: "ok", plans: [trial()] });
+    release();
+    expect(await running).toMatchObject({ plans: [{ id: "trial", account: "removed" }] });
+    expect(await used).toMatchObject({
+      status: "ok",
+      added: ["trial"],
+      plans: [{ id: "trial", account: "connected" }],
+    });
+    expect(source!.check).toHaveBeenCalledTimes(3);
+    expect(marker()?.removedPlanIds).toBeUndefined();
+    expect(authStore.profiles["player-one-provider:plan-trial"]).toBeDefined();
+  });
+
+  it("clearing a removal that was never made writes nothing", () => {
+    rows.set(PLAYER_ONE_PLAN_PROVIDER_ID, {
+      id: PLAYER_ONE_PLAN_PROVIDER_ID,
+      type: PLAYER_ONE_PLAN_PROVIDER_ID,
+      enabled: true,
+      discovery: false,
+      position: 0,
+      meta: { planCheck: { at: 1, outcome: "ok", trigger: "claim" } },
+    } as ProviderRecord);
+    clearRemovedPlayerOnePlan("trial", deps);
+    expect(deps.upsertProvider).not.toHaveBeenCalled();
+  });
+
+  it("Use this plan with no plan source asks nothing and answers no-source", async () => {
+    source = undefined;
+    expect(await usePlayerOnePlan("trial", deps)).toEqual({ status: "no-source" });
+    expect(deps.upsertProvider).not.toHaveBeenCalled();
+  });
+
+  it("Use this plan runs ahead of queued nudges on the single lane and keeps removedPlanIds if unreachable", async () => {
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    delete authStore.profiles["player-one-provider:plan-trial"];
+    recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+
+    const calls: string[] = [];
+    let releaseFirst: () => void = () => {};
+    answer = () =>
+      new Promise<PlayerOnePlanCheck>((resolve) => {
+        calls.push("first");
+        releaseFirst = () => resolve({ status: "ok", plans: [trial()] });
+      });
+    const first = runPlayerOnePlanCheck({ trigger: "nudge", revision: 1, nudgeId: "n1" }, deps);
+    await vi.waitFor(() => expect(calls).toEqual(["first"]));
+
+    // Queue a newer nudge AND Use this plan while the first check runs: Use this plan must not starve behind the nudge.
+    const nudge2 = runPlayerOnePlanCheck({ trigger: "nudge", revision: 2, nudgeId: "n2" }, deps);
+    const used = usePlayerOnePlan("trial", deps);
+
+    let seq = 0;
+    answer = async () => {
+      seq += 1;
+      calls.push(`next-${seq}`);
+      if (seq === 1) {
+        return { status: "unreachable" };
+      }
+      return { status: "ok", plans: [trial()] };
+    };
+    releaseFirst();
+
+    expect(await first).toMatchObject({ status: "ok", plans: [{ id: "trial", account: "removed" }] });
+    // First rerun after `first` is `usePlayerOnePlan("trial")`, which sees unreachable -> keeps "trial" removed.
+    expect(await used).toMatchObject({ status: "unreachable", plans: [{ id: "trial", account: "removed" }] });
+    // Nudge 2 runs after it and still respects that "trial" stayed removed!
+    expect(await nudge2).toMatchObject({ status: "ok", plans: [{ id: "trial", account: "removed" }] });
+    expect(marker()?.removedPlanIds).toEqual(["trial"]);
+    expect(calls).toEqual(["first", "next-1", "next-2"]);
+  });
+
   it("drops plans with an id it cannot use, and plans without a key get no account", async () => {
     answer = async () => ({
       status: "ok",
@@ -361,6 +480,37 @@ describe("Player One AI plan check", () => {
     expect(marker()).toMatchObject({ outcome: "ok" });
   });
 
+  it("keeps the plan's warning share on the marker when it is a whole percent below 100, and drops any other (A3)", async () => {
+    answer = async () => ({
+      status: "ok",
+      plans: [
+        trial({ warnAtPercent: 75, buyUrl: "https://1p.dev/buy" }),
+        trial({ id: "pro", key: PRO_KEY, warnAtPercent: 100 }),
+        trial({ id: "odd", key: ROTATED_KEY, warnAtPercent: 12.5 }),
+      ],
+    });
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    const plans = marker()?.plans ?? [];
+    expect(plans.find((plan) => plan.id === "trial")).toMatchObject({
+      warnAtPercent: 75,
+      buyUrl: "https://1p.dev/buy",
+    });
+    expect(plans.find((plan) => plan.id === "pro")).not.toHaveProperty("warnAtPercent");
+    expect(plans.find((plan) => plan.id === "odd")).not.toHaveProperty("warnAtPercent");
+  });
+
+  it("records each told usage cycle once, keeps it across checks while the plan has its account, and drops it after (A3)", async () => {
+    expect(recordPlayerOnePlanUsageNotice("trial", "weekly@1", deps)).toBe(false); // no check has run: nothing to keep
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(recordPlayerOnePlanUsageNotice("trial", "weekly@1", deps)).toBe(true);
+    expect(recordPlayerOnePlanUsageNotice("trial", "weekly@1", deps)).toBe(false);
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(marker()?.usageNotices).toEqual({ trial: ["weekly@1"] });
+    answer = async () => ({ status: "none" });
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    expect(marker()).not.toHaveProperty("usageNotices");
+  });
+
   it("keeps the row's other meta when it writes the marker", async () => {
     rows.set(PLAYER_ONE_PLAN_PROVIDER_ID, {
       id: PLAYER_ONE_PLAN_PROVIDER_ID,
@@ -375,6 +525,171 @@ describe("Player One AI plan check", () => {
     expect(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID)).toMatchObject({
       enabled: false,
       meta: { label: "kept", planCheck: { outcome: "ok" } },
+    });
+  });
+
+  describe("the plans' models (A2)", () => {
+    const HAIKU = { ref: "anthropic/claude-haiku-5-5", wire: "anthropic-messages" as const, effort: "low" };
+
+    it("keeps each held plan's model and tools on the marker, never in the check's result, and offers the plan's", async () => {
+      answer = async () => ({ status: "ok", plans: [trial({ model: HAIKU, tools: ["web_search"] })] });
+      const result = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      expect(JSON.stringify(result)).not.toContain("haiku");
+      expect(marker()?.models).toEqual({
+        trial: { ref: HAIKU.ref, wire: HAIKU.wire, effort: "low", tools: ["web_search"] },
+      });
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: HAIKU.ref, wire: HAIKU.wire, effort: "low", tools: ["web_search"] },
+      });
+    });
+
+    it("refuses a malformed model and keeps the plan's account", async () => {
+      answer = async () => ({ status: "ok", plans: [trial({ model: { ref: "not a ref" } })] });
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      expect(Object.keys(authStore.profiles)).toEqual(["player-one-provider:plan-trial"]);
+      expect(marker()?.models).toBeUndefined();
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it("keeps the model through an unreachable check and drops it with none, or a plan without a key", async () => {
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      answer = async () => ({ status: "unreachable" });
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      expect(Object.keys(marker()?.models ?? {})).toEqual(["trial"]);
+      answer = async () => ({ status: "ok", plans: [trial({ key: undefined })] });
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      expect(marker()?.models).toBeUndefined();
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      answer = async () => ({ status: "none" });
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      expect(marker()?.models).toBeUndefined();
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it("changes the model with a later check, under the plan's display name", async () => {
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      answer = async () => ({
+        status: "ok",
+        plans: [
+          trial({ displayName: "Player One AI Pro", model: { ref: "google/gemini-4-neon", contextWindow: 200_000 } }),
+        ],
+      });
+      await runPlayerOnePlanCheck({ trigger: "nudge", revision: 2 }, deps);
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith({
+        planId: "trial",
+        displayName: "Player One AI Pro",
+        model: { ref: "google/gemini-4-neon", contextWindow: 200_000, tools: [] },
+      });
+    });
+
+    it("drops a removed plan's model, so its row goes with its account", async () => {
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+      expect(marker()?.models).toBeUndefined();
+      expect(marker()?.removedPlanIds).toEqual(["trial"]);
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it("offers the first active plan holding a model, in the platform's order", () => {
+      const models = { a: { ref: "x-1", tools: [] }, b: { ref: "x-2", tools: [] } };
+      const plans = [
+        { id: "a", name: "A", displayName: "Player One AI", status: "exhausted" as const },
+        { id: "b", name: "B", displayName: "Player One AI", status: "active" as const },
+      ];
+      expect(playerOnePlanModelInUseOf({ plans, models })?.planId).toBe("b");
+      expect(playerOnePlanModelInUseOf({ plans: [plans[0]], models })?.planId).toBe("a");
+      expect(playerOnePlanModelInUseOf({ plans, models, removedPlanIds: ["b"] })?.planId).toBe("a");
+      expect(playerOnePlanModelInUseOf({ plans })).toBeUndefined();
+    });
+
+    it("re-checks a stored model as it reads the marker", () => {
+      const read = readPlayerOnePlanMarker({
+        meta: {
+          planCheck: {
+            at: 1,
+            outcome: "ok",
+            models: {
+              trial: { ref: "ok-1", contextWindow: -5, tools: ["web_search"] },
+              bad: { ref: "a b" },
+              "../x": { ref: "y" },
+            },
+          },
+        },
+      });
+      expect(read?.models).toEqual({ trial: { ref: "ok-1", tools: ["web_search"] } });
+    });
+
+    // Trust review of #782, P2-3: the stored marker, the held accounts and the offered model drift apart.
+    it("at gateway start offers no model when the marker's plan holds no account", async () => {
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      delete authStore.profiles["player-one-provider:plan-trial"];
+      const apply = vi.fn(() => true);
+      installPlayerOnePlanModels(vi.fn(), { ...deps, applyPlanModel: apply });
+      expect(apply).toHaveBeenCalledWith(undefined);
+    });
+
+    it("offers no model after a removal that finds no marker and no plan account", () => {
+      keepPlayerOnePlanMarker(undefined, ["player-one-provider:default"], deps);
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it("drops the model of a plan removed in the check's last steps, so the marker never offers it", async () => {
+      answer = async () => ({
+        status: "ok",
+        plans: [trial(), trial({ id: "pro", name: "Pro", key: PRO_KEY, model: { ref: "anthropic/claude-opus-5-5" } })],
+      });
+      let blocked = false;
+      let proceed: () => void = () => {};
+      let entered: () => void = () => {};
+      const upsertEntered = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const writeProfile = deps.upsertAuthProfileWithLock!;
+      deps.upsertAuthProfileWithLock = vi.fn(async (params) => {
+        if (!blocked) {
+          blocked = true;
+          entered();
+          await new Promise<void>((resolve) => {
+            proceed = resolve;
+          });
+        }
+        return await writeProfile(params);
+      });
+      // The check removes the trial account the first removal raced; while it does, the operator removes Pro.
+      const removeProfiles = deps.removeAuthProfilesWithLock!;
+      let proRemoved = false;
+      deps.removeAuthProfilesWithLock = vi.fn(async (profileIds: readonly string[]) => {
+        const done = await removeProfiles(profileIds);
+        if (!proRemoved) {
+          proRemoved = true;
+          recordRemovedPlayerOnePlan("player-one-provider:plan-pro", deps);
+        }
+        return done;
+      });
+      const check = runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      await upsertEntered;
+      delete authStore.profiles["player-one-provider:plan-trial"];
+      recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+      proceed();
+      await check;
+      expect(proRemoved).toBe(true);
+      expect(marker()?.removedPlanIds).toEqual(["pro", "trial"]);
+      expect(marker()?.models).toBeUndefined();
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
+      // The removal's own clean-up runs on the plan lane after the check: let it finish before the Vault closes.
+      await vi.waitFor(() => expect(authStore.profiles["player-one-provider:plan-pro"]).toBeUndefined());
+      await vi.waitFor(async () => expect(await planItems()).toHaveLength(0));
+    });
+
+    it("at gateway start offers the stored model before any listener is set", async () => {
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      const apply = vi.fn(() => true);
+      const listener = vi.fn();
+      installPlayerOnePlanModels(listener, { ...deps, applyPlanModel: apply });
+      expect(apply).toHaveBeenCalledWith(expect.objectContaining({ planId: "trial" }));
+      expect(listener).not.toHaveBeenCalled();
     });
   });
 
@@ -539,5 +854,24 @@ describe("Player One AI plan check", () => {
     expect(isRevision(Number.MAX_SAFE_INTEGER)).toBe(false);
     await expect(runNudgedPlayerOnePlanCheck({ id: "n-big", revision: 2 ** 41 }, deps)).rejects.toThrow(/revision/);
     expect(marker()?.okRevision).toBeUndefined();
+  });
+
+  // Trust review of #783, P2-1: a usage notice recorded while checkOnce is in flight must not be clobbered.
+  it("keeps a usage notice cycle recorded while a plan check is in flight", async () => {
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    let releaseCheck!: () => void;
+    answer = () =>
+      new Promise((resolve) => {
+        releaseCheck = () => resolve({ status: "ok", plans: [trial()] });
+      });
+
+    const inflight = runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    await vi.waitFor(() => expect(releaseCheck).toBeTypeOf("function"));
+
+    expect(recordPlayerOnePlanUsageNotice("trial", "weekly@999999999", deps)).toBe(true);
+    releaseCheck();
+    await inflight;
+
+    expect(marker()?.usageNotices).toEqual({ trial: ["weekly@999999999"] });
   });
 });

@@ -23,6 +23,7 @@ import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   isPlayerOnePlanAccount,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
 } from "../../canon/player-one-plans.js";
@@ -35,6 +36,7 @@ import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
+import { afterChatUseMayHaveStarted } from "../player-one-plans-own-account.js";
 import { isCliProxyProviderRecord, isLinkedRouterProvider } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
@@ -79,6 +81,12 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       if (!account && !links && !facts && kinds.length === 0) {
         return row;
       }
+      // A Player One AI plan account comes with the plan: its row says Included, as the runtime's own kind for it
+      // does (`account-plan-predicate.ts`), while an operator's own key of the provider keeps the file's answer.
+      const isPlanAccountRow =
+        row.source === "profile" &&
+        provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID &&
+        isPlayerOnePlanAccount(row.id);
       // On a provider whose accounts are on a plan unless declined, an account
       // never answered is on it, so the panel says so as it does for an "on".
       const onPlanUnlessDeclined =
@@ -89,7 +97,7 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
         ...(links ? { catalogueLinks: links } : {}),
         ...(kinds.length > 0 ? { catalogueKinds: kinds } : {}),
         ...(facts ? { catalogueBilling: facts.billing ?? impliedBilling(facts.account) } : {}),
-        ...(facts?.included === true ? { catalogueIncluded: true as const } : {}),
+        ...(facts?.included === true || isPlanAccountRow ? { catalogueIncluded: true as const } : {}),
         ...(onPlanUnlessDeclined ? { accountPlan: true as const } : {}),
       };
     }),
@@ -360,6 +368,9 @@ export const onboardHandlers: GatewayRequestHandlers = {
         broadcastProviderAuthChanged(context);
       }
       if (result.ok) {
+        // A new sign-in to an own AI removes Player One AI, in the background (never fails this sign-in). A sign-in has
+        // no stored place, so a new one is routable for chat; one signed in again was already.
+        afterChatUseMayHaveStarted({ profileId: result.profileId, wasRoutableForChat: !result.created });
         respond(true, { profileId: result.profileId, outcome: result.outcome });
       } else {
         respond(false, undefined, {

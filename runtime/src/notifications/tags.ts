@@ -14,14 +14,30 @@
 
 import { NOTIFICATION_KINDS, type NotificationKind } from "./contract.js";
 
-export const RESERVED_NOTIFICATION_TAG_PREFIXES = ["source:", "kind:", "recipient:", "channel:", "project:"] as const;
+export const RESERVED_NOTIFICATION_TAG_PREFIXES = [
+  "source:",
+  "kind:",
+  "recipient:",
+  "channel:",
+  "flow:",
+  "project:",
+] as const;
 
 export type ReservedNotificationTagPrefix = (typeof RESERVED_NOTIFICATION_TAG_PREFIXES)[number];
 
-export const NOTIFICATION_SOURCE_KINDS = ["agent", "flow", "job", "cron", "webhook", "harness", "system"] as const;
+export const NOTIFICATION_SOURCE_KINDS = [
+  "agent",
+  "flow",
+  "job",
+  "cron",
+  "webhook",
+  "harness",
+  "contact",
+  "system",
+] as const;
 export type NotificationSourceKind = (typeof NOTIFICATION_SOURCE_KINDS)[number];
 
-export const NOTIFICATION_RECIPIENT_ROLES = ["operator", "teammate", "external"] as const;
+export const NOTIFICATION_RECIPIENT_ROLES = ["operator", "other", "teammate", "external"] as const;
 export type NotificationRecipientRole = (typeof NOTIFICATION_RECIPIENT_ROLES)[number];
 
 export const MAX_FREE_FORM_NOTIFICATION_TAGS = 16;
@@ -140,7 +156,11 @@ export type BuildNotificationTagsParams = {
   sourceKind: string;
   kind: NotificationKind;
   recipientRole?: NotificationRecipientRole;
+  /** When targeting a non-operator contact, also emits `recipient:contact:<id>`. */
+  recipientContactId?: string;
   channels?: readonly string[];
+  /** Flow name for flow-sourced items; emits `flow:<name>` when valid. */
+  flowName?: string;
   projectId?: string;
   customTags?: readonly string[];
 };
@@ -165,12 +185,21 @@ export function buildNotificationTags(params: BuildNotificationTagsParams): stri
     push(`source:${sourceKind}`);
   }
   push(`kind:${params.kind}`);
-  push(`recipient:${params.recipientRole ?? "operator"}`);
+  const recipientRole = params.recipientRole ?? "operator";
+  push(`recipient:${recipientRole}`);
+  const recipientContactId = params.recipientContactId?.trim();
+  if (recipientContactId && recipientRole !== "operator") {
+    push(`recipient:contact:${recipientContactId}`);
+  }
   for (const channel of params.channels ?? []) {
     const id = normalizeTagToken(channel);
     if (id && CHANNEL_ID_TAG_PATTERN.test(id)) {
       push(`channel:${id}`);
     }
+  }
+  const flowName = normalizeTagToken(params.flowName);
+  if (flowName && FREE_FORM_TAG_PATTERN.test(flowName)) {
+    push(`flow:${flowName}`);
   }
   const projectId = params.projectId?.trim();
   if (projectId) {
@@ -208,8 +237,20 @@ function parseFilterTagList(raw: unknown): { ok: true; tags: string[] } | { ok: 
       return { ok: false, error: "invalid_tag_filter" };
     }
     const trimmed = item.trim();
-    const normalized = trimmed.startsWith("project:") ? trimmed : trimmed.toLowerCase();
-    if (!normalized || (!normalized.startsWith("project:") && !FILTER_TAG_PATTERN.test(normalized))) {
+    const isProject = trimmed.startsWith("project:");
+    const isRecipientContact = trimmed.startsWith("recipient:contact:");
+    const preserveCase = isProject || isRecipientContact;
+    const normalized = preserveCase ? trimmed : trimmed.toLowerCase();
+    const casePreservedSuffix = isProject
+      ? normalized.slice("project:".length)
+      : isRecipientContact
+        ? normalized.slice("recipient:contact:".length)
+        : "";
+    if (
+      !normalized ||
+      (preserveCase && (!casePreservedSuffix || /\s/.test(casePreservedSuffix))) ||
+      (!preserveCase && !FILTER_TAG_PATTERN.test(normalized))
+    ) {
       return { ok: false, error: "invalid_tag_filter" };
     }
     if (!seen.has(normalized)) {

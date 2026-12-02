@@ -4,6 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
+import { isPlayerOneAiModel, PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
 import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/player-one-voice.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
@@ -1166,7 +1167,14 @@ export type RunPrimaryRefusal =
   /** Outside this agent's allowlist (catalogue member, not allowed). */
   | "not_allowed"
   /** Not a catalogue member at all. */
-  | "not_in_catalog";
+  | "not_in_catalog"
+  /**
+   * Player One AI (`player-one-provider/player-one-ai`) while no plan holds a model: the pin is kept and passed over,
+   * and serves again when a plan brings it back (A-1201-11). Never a refusal of the turn.
+   */
+  | "plan_model_gone"
+  /** One of Player One Provider's own rows while a plan's Player One AI stands in for them: kept, passed over. */
+  | "plan_hides_model";
 
 /**
  * May this model become the RUN PRIMARY? The ONE admission question, asked
@@ -1201,6 +1209,18 @@ export function resolveRunPrimaryRefusal(params: {
   const key = modelKey(params.provider, params.model);
   if (params.ignoredModelKeys?.has(key)) {
     return "model_ignored";
+  }
+  // Asked of the catalogue in hand, where the plan row lives while a plan holds a model: a caller's catalogue may be
+  // one it did not load (no allowlist), and this pin must never be dispatched to a provider that has no such model.
+  if (isPlayerOneAiModel(params.provider, params.model) && !isCuratedModel(params.provider, params.model)) {
+    return "plan_model_gone";
+  }
+  if (
+    normalizeProviderId(params.provider) === PLAYER_ONE_PLAN_PROVIDER_ID &&
+    !isCuratedModel(PLAYER_ONE_PLAN_PROVIDER_ID, params.model) &&
+    isCuratedModel(PLAYER_ONE_PLAN_PROVIDER_ID, PLAYER_ONE_AI_MODEL_ID)
+  ) {
+    return "plan_hides_model";
   }
   if (isCliProvider(params.provider, params.cfg)) {
     return null;
