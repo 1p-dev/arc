@@ -444,6 +444,16 @@ export type GatewayApiKeysConfig = {
   seatKeys?: boolean;
 };
 
+export type GatewayNotificationsConfig = {
+  replyAlerts?: {
+    /**
+     * Route unread chat reply alerts through the operator's active notification mode.
+     * Set false to silence reply alerts immediately without rolling back (default: true).
+     */
+    enabled?: boolean;
+  };
+};
+
 export type GatewayConfig = {
   /** Single multiplexed port for Runtime WS + HTTP (default: 18789). */
   port?: number;
@@ -479,6 +489,7 @@ export type GatewayConfig = {
   http?: GatewayHttpConfig;
   apiKeys?: GatewayApiKeysConfig;
   push?: GatewayPushConfig;
+  notifications?: GatewayNotificationsConfig;
   nodes?: GatewayNodesConfig;
   /**
    * IPs of trusted reverse proxies (e.g. Traefik, nginx). When a connection

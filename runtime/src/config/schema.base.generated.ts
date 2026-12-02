@@ -10051,6 +10051,21 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          notifications: {
+            type: "object",
+            properties: {
+              replyAlerts: {
+                type: "object",
+                properties: {
+                  enabled: {
+                    type: "boolean",
+                  },
+                },
+                additionalProperties: false,
+              },
+            },
+            additionalProperties: false,
+          },
           nodes: {
             type: "object",
             properties: {
@@ -12273,6 +12288,21 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Allow Message Previews in Phone Notifications",
       help: "Lets a phone notification carry the first line of a reply or a request, for phones that asked for previews. Off by default, because the text then passes through Apple's and Google's servers; when off, a notification says only who it is from and that there is a new message or a request.",
       tags: ["access", "network"],
+    },
+    "gateway.notifications": {
+      label: "Gateway Notifications",
+      help: "Notification subsystem toggles for the gateway.",
+      tags: ["network"],
+    },
+    "gateway.notifications.replyAlerts": {
+      label: "Unread Chat Reply Alerts",
+      help: "Controls routed alerts when an agent replies in an operator chat nobody is reading.",
+      tags: ["network"],
+    },
+    "gateway.notifications.replyAlerts.enabled": {
+      label: "Enable Unread Chat Reply Alerts",
+      help: "Route unread chat reply alerts through the active notification mode (default: true). Set false to silence reply alerts immediately without rolling back.",
+      tags: ["network"],
     },
     "gateway.http.endpoints.chatCompletions.enabled": {
       label: "OpenAI Chat Completions Endpoint",
