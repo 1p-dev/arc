@@ -426,9 +426,13 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     setDiscoveredModelMetadata("cliproxy", "claude-sonnet-5-5", {
       canonicalRef: "anthropic/claude-sonnet-5-5",
       routerCapabilities: {
+        checkedAt: 1,
+        wires: {},
         nativeAnthropicWire: "dropped",
         promptCache: "verified",
         thinking: "verified",
+        sessionAffinity: "unverified",
+        notices: [],
       },
     });
     expect(
