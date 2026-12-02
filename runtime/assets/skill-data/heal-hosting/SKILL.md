@@ -38,7 +38,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
    this in-process reconcile IS the autostart) and **respawns on crash** with
    backoff. It **caps** at 5 rapid crashes (each lasting < 60s) within 10 minutes:
    on the cap it sets `status: "failed"`, stops trying, and posts a notice to the
-   owner. A `failed` app is **not** autostarted on the next boot.
+   owner. A `failed` customer app is **not** autostarted on the next boot; a loopback router mount marked `failed` is reset and relaunched automatically on a fresh boot (never overriding `stopped`), and gateway stops do not count toward the crash cap.
 3. **The local port** -- the app binds `app.port` on the runtime host. The URL
    only works if the process is actually listening there.
 4. **The runtime URL binding** -- the public URL is `https://<app.urlBinding.domain>/`, on an install that provides public URL bindings. Where it provides none, `hosting` says so when the app is registered, and the app is reachable on its port only. A person can manage the app's addresses in the dashboard: rename one, add their own domain, turn one off or remove it. On boot the reconcile finds the binding by its id, records the name it has now, and if its port differs from `app.port` moves the site there, keeping its id, a person's own domains and its history; nothing is deleted and made again. What a person did stands: a binding they turned off stays off, and one they removed is not made again, so the app is left with no public address. If the move fails, the binding stays where it was and the entry is marked as not routing, so it never claims a URL that routes nothing.
@@ -59,9 +59,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 
 ## Recover -- restore agreement (with `hosting`, not by hand)
 
-- **Down but should be up** -> `hosting restart { id }`. This clears a `failed`
-  state, resets the crash window, relaunches, and (on boot/reconcile) re-points
-  the URL. Use this once the cause is fixed.
+- **Down but should be up** -> `hosting restart { id }`. This waits for the old process to exit (escalating to `SIGKILL` if it stalls, failing closed rather than double-spawning), clears a `failed` state, resets the crash window, relaunches, and (on boot/reconcile) re-points the URL. Use this once the cause is fixed.
 - **Capped-out (`failed`)** -> read `hosting logs`, fix the root cause, then
   `hosting restart`. Don't loop restart on an unfixed crash; the cap exists to
   stop exactly that.
@@ -78,7 +76,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 - `status: "running"` means the supervisor has a live pid AND the process is
   listening on `app.port`.
 - The public binding (`app.urlBinding.bindingId`) is active and points at `app.port`, unless a person turned it off or removed it.
-- `failed` = the cap was hit; it stays down until an explicit restart clears it.
+- `failed` = the cap was hit; customer apps stay down until an explicit restart clears it, while a loopback router resets and comes back on a fresh boot.
 - `stopped` = operator intent; treat relaunch as needing the operator's say-so.
 
 ## Guardrails
