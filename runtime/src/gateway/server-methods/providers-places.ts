@@ -100,19 +100,44 @@ async function usedForRows(profileId: string): Promise<UsedForRowWithList[]> {
  * (the step then closes, and a held use the card did not name stays off), or as its Used for switches do once it is
  * closed. Returns false when the account is gone.
  */
+/**
+ * Whether the terms a use_for card showed still hold at Allow, for every kind it switches on. A kind holds when its
+ * account still bills it as the card said, or when it cannot add to a bill now: the operator's yes on paying terms
+ * covers a use that no longer costs anything (use_for switches such a use on with no card at all). So an Allow after
+ * the account was set to Flat rate or Free goes through, and a kind on the card that never billed (the card names one
+ * phrase, its billing kinds') does not refuse it. A change towards billing, or to another way of billing, is
+ * `billing`; a kind the account no longer serves is `uses`. Either way the card asks again (A-1201, Frank on mai
+ * 1 Dec 23:02).
+ */
+export function cardTermsVerdict(
+  rows: readonly Pick<AccountUsedForRow, "kind" | "phrase" | "canBill">[],
+  kinds: readonly string[],
+  shownPhrase: string | undefined,
+): "holds" | "billing" | "uses" {
+  if (!kinds.every((kind) => rows.some((row) => row.kind === kind))) {
+    return "uses";
+  }
+  return kinds.every((kind) =>
+    rows.some((row) => row.kind === kind && (!shownPhrase || row.phrase === shownPhrase || row.canBill === false)),
+  )
+    ? "holds"
+    : "billing";
+}
+
 export async function switchOnAccountUses(
   profileId: string,
   kinds: readonly RoutableKind[],
   shown?: { phrase?: string },
-): Promise<"ok" | "gone" | "changed"> {
+): Promise<"ok" | "gone" | "billing" | "uses"> {
   const agentDir = resolvePlayerOneCodingAgentDir();
   // Asked again at Allow: the card was raised a while ago, and the account under its id may have changed since.
   const rows = accountUsedFor({ store: store(), profileId });
   if (!rows) {
     return "gone";
   }
-  if (kinds.some((kind) => !rows.some((row) => row.kind === kind && (!shown?.phrase || row.phrase === shown.phrase)))) {
-    return "changed";
+  const verdict = cardTermsVerdict(rows, kinds, shown?.phrase);
+  if (verdict !== "holds") {
+    return verdict;
   }
   if (store().accountKindPlaces?.[profileId]?.stepOpenAt !== undefined) {
     const places = Object.fromEntries(kinds.map((kind) => [kind, "routable" as const]));
