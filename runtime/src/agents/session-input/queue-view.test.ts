@@ -155,13 +155,69 @@ describe("session input queue view", () => {
     }
   });
 
-  it("uses the session_key index with no table scan for both single-session and batch reads", () => {
+  it("filters fromSessionKey before windowing so a sender's row past 50 other rows is still returned", () => {
+    const db = freshDb();
+    try {
+      const store = createSessionInputQueueStore(db);
+      for (let i = 0; i < 55; i += 1) {
+        store.enqueue(
+          {
+            sessionKey: ROLLER,
+            idempotencyKey: `teammate:ops-${i}`,
+            steerMode: "interrupt",
+            input: {
+              kind: "user",
+              text: `OPS BODY ${i}`,
+              inputProvenance: { kind: "inter_session", sourceSessionKey: OPS_LEAD, sourceTool: "teammate" },
+            },
+          },
+          { now: SENT_1134 + i * 1_000, deliveryId: `del-ops-${i}` },
+        );
+      }
+      store.enqueue(
+        {
+          sessionKey: ROLLER,
+          idempotencyKey: "teammate:arc-56",
+          steerMode: "interrupt",
+          input: {
+            kind: "user",
+            text: "ARC BODY 56",
+            inputProvenance: {
+              kind: "inter_session",
+              sourceSessionKey: ARC_LEAD,
+              sourceTool: "teammate",
+              origin: "operator",
+            },
+          },
+        },
+        { now: SENT_1400, deliveryId: "del-arc-56" },
+      );
+
+      const senderDetail = readSessionInputQueue(db, ROLLER, { now: NOW_1404, fromSessionKey: ARC_LEAD });
+      expect(senderDetail.count).toBe(56);
+      expect(senderDetail.otherCount).toBe(55);
+      expect(senderDetail.truncated).toBe(false);
+      expect(senderDetail.items).toHaveLength(1);
+      expect(senderDetail.items[0]).toMatchObject({
+        deliveryId: "del-arc-56",
+        origin: "operator",
+        fromSessionKey: ARC_LEAD,
+      });
+      expect(JSON.stringify(senderDetail)).not.toContain(OPS_LEAD);
+      expect(JSON.stringify(senderDetail)).not.toContain("BODY");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("uses the session_key index with json_extract and no table scan for both single-session and batch reads", () => {
     const db = freshDb();
     try {
       const singlePlan = db
         .prepare(
           `EXPLAIN QUERY PLAN
-           SELECT delivery_id, input_kind, payload_json, created_at, lease_owner, lease_expires_at
+           SELECT delivery_id, input_kind, created_at, lease_owner, lease_expires_at,
+                  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.origin') END AS user_origin
              FROM session_input_queue
             WHERE session_key = ?
             ORDER BY created_at ASC, delivery_id ASC`,
@@ -174,7 +230,8 @@ describe("session input queue view", () => {
       const batchPlan = db
         .prepare(
           `EXPLAIN QUERY PLAN
-           SELECT session_key, input_kind, payload_json, created_at, lease_owner, lease_expires_at
+           SELECT session_key, delivery_id, input_kind, created_at, lease_owner, lease_expires_at,
+                  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.origin') END AS user_origin
              FROM session_input_queue
             WHERE session_key IN (?, ?)
             ORDER BY session_key ASC, created_at ASC, delivery_id ASC`,

@@ -84,6 +84,7 @@ import {
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
+import { canSeeTargetQueueSummary } from "./teammate-queue.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
 const log = createSubsystemLogger("agents/team-chat");
@@ -833,9 +834,13 @@ export function createAgentChatRuntime(
           })
         : undefined;
     // Show the target's waiting queue (count, oldest age, origins) to the sender whenever other rows are already
-    // waiting or this send itself is queued behind a running turn (T-7e2c9a14b5f3 item 5). Aggregate metadata only.
+    // waiting or this send itself is queued behind a running turn, gated on the same reach check as action=queue
+    // (T-7e2c9a14b5f3 item 5). Aggregate metadata only; sends themselves are never refused here.
     const rawTargetQueue =
-      action === "send" && exchange.incoming.toSessionKey && !stopped
+      action === "send" &&
+      exchange.incoming.toSessionKey &&
+      !stopped &&
+      canSeeTargetQueueSummary(context.requesterSessionKey, options)
         ? tryReadSessionInputQueueSummary(exchange.incoming.toSessionKey)
         : undefined;
     const harnessQueued = Boolean(outlook && typeof outlook === "object" && "queued" in outlook);

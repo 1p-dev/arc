@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
-import type { MessageOrigin } from "../../sessions/message-origin.js";
-import type { StoredSessionInputPayload } from "./types.js";
+import { isMessageOrigin, type MessageOrigin } from "../../sessions/message-origin.js";
 
 /**
  * Read-only view of a session's waiting `session_input_queue` rows (count,
@@ -9,7 +8,9 @@ import type { StoredSessionInputPayload } from "./types.js";
  * for the session's lead and senders (T-7e2c9a14b5f3 item 5).
  *
  * Every query is bounded by `session_key` on `idx_session_input_queue_session_order`
- * (`session_key, created_at, delivery_id`) — zero full table scans.
+ * (`session_key, created_at, delivery_id`) — zero full table scans — and reads
+ * only the few metadata fields via SQL `json_extract` so message bodies never
+ * enter JS memory.
  */
 
 export const SESSION_INPUT_QUEUE_VIEW_MAX_ITEMS = 50;
@@ -41,6 +42,7 @@ export type SessionInputQueueDetail = {
   sessionKey: string;
   count: number;
   waitingCount: number;
+  otherCount?: number;
   oldestAgeMs?: number;
   oldestAge?: string;
   oldestSentAt?: string;
@@ -49,15 +51,32 @@ export type SessionInputQueueDetail = {
   truncated: boolean;
 };
 
-type QueueViewRow = {
+type QueueMetaRow = {
   delivery_id: string;
   session_key?: string;
   input_kind: "user" | "system";
-  payload_json: string;
   created_at: number;
   lease_owner: string | null;
   lease_expires_at: number | null;
+  user_origin: unknown;
+  system_origin: unknown;
+  prov_sender: unknown;
+  chat_sender: unknown;
+  system_type: unknown;
 };
+
+const SELECT_META_COLUMNS = `
+  delivery_id,
+  input_kind,
+  created_at,
+  lease_owner,
+  lease_expires_at,
+  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.origin') END AS user_origin,
+  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.origin') END AS system_origin,
+  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.sourceSessionKey') END AS prov_sender,
+  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.teamChat.record.fromSessionKey') END AS chat_sender,
+  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.type') END AS system_type
+`;
 
 /** Compact human-readable age: `"<1 s"`, `"30 s"`, `"2 min"`, `"2 h 30 min"`, `"2 h"`. */
 export function formatQueueAge(ageMs: number): string {
@@ -87,37 +106,30 @@ export function formatQueueSummaryPhrase(summary: SessionInputQueueSummary): str
   return `${summary.count} queued (${parts.join(", ")})`;
 }
 
-function parseRowMetadata(row: QueueViewRow): {
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function rowMetadata(row: QueueMetaRow): {
   origin: SessionInputQueueOrigin;
   fromSessionKey?: string;
   systemType?: string;
 } {
-  let payload: StoredSessionInputPayload | undefined;
-  try {
-    payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
-  } catch {
-    return { origin: "none" };
-  }
-  const input = payload?.input;
-  if (!input) {
-    return { origin: "none" };
-  }
-  if (input.kind === "user") {
-    const origin: SessionInputQueueOrigin = input.inputProvenance?.origin ?? "none";
-    const fromSessionKey =
-      input.inputProvenance?.sourceSessionKey?.trim() || input.teamChat?.record.fromSessionKey?.trim() || undefined;
+  if (row.input_kind === "user") {
+    const origin: SessionInputQueueOrigin = isMessageOrigin(row.user_origin) ? row.user_origin : "none";
+    const fromSessionKey = nonEmptyString(row.prov_sender) ?? nonEmptyString(row.chat_sender);
     return { origin, ...(fromSessionKey ? { fromSessionKey } : {}) };
   }
-  const origin: SessionInputQueueOrigin = input.origin ?? "none";
-  const systemType = typeof input.type === "string" && input.type.trim() ? input.type.trim() : undefined;
+  const origin: SessionInputQueueOrigin = isMessageOrigin(row.system_origin) ? row.system_origin : "none";
+  const systemType = nonEmptyString(row.system_type);
   return { origin, ...(systemType ? { systemType } : {}) };
 }
 
-function isRowProcessing(row: QueueViewRow, nowMs: number): boolean {
+function isRowProcessing(row: QueueMetaRow, nowMs: number): boolean {
   return row.lease_owner !== null && row.lease_expires_at !== null && row.lease_expires_at > nowMs;
 }
 
-function buildSummaryFromRows(rows: readonly QueueViewRow[], nowMs: number): SessionInputQueueSummary | undefined {
+function buildSummaryFromRows(rows: readonly QueueMetaRow[], nowMs: number): SessionInputQueueSummary | undefined {
   if (rows.length === 0) {
     return undefined;
   }
@@ -131,7 +143,7 @@ function buildSummaryFromRows(rows: readonly QueueViewRow[], nowMs: number): Ses
     if (!isRowProcessing(row, nowMs)) {
       waitingCount += 1;
     }
-    const { origin } = parseRowMetadata(row);
+    const { origin } = rowMetadata(row);
     origins[origin] = (origins[origin] ?? 0) + 1;
   }
   const oldestAgeMs = Math.max(0, nowMs - oldestCreatedAt);
@@ -145,11 +157,32 @@ function buildSummaryFromRows(rows: readonly QueueViewRow[], nowMs: number): Ses
   };
 }
 
-/** Read one session's waiting queue metadata (indexed on `session_key, created_at, delivery_id`). Never reads text. */
+function toItemView(row: QueueMetaRow, nowMs: number): SessionInputQueueItemView {
+  const meta = rowMetadata(row);
+  const ageMs = Math.max(0, nowMs - row.created_at);
+  return {
+    deliveryId: row.delivery_id,
+    kind: row.input_kind,
+    sentAt: new Date(row.created_at).toISOString(),
+    ageMs,
+    age: formatQueueAge(ageMs),
+    origin: meta.origin,
+    state: isRowProcessing(row, nowMs) ? "processing" : "waiting",
+    ...(meta.fromSessionKey ? { fromSessionKey: meta.fromSessionKey } : {}),
+    ...(meta.systemType ? { systemType: meta.systemType } : {}),
+  };
+}
+
+/**
+ * Read one session's waiting queue metadata (indexed on `session_key, created_at, delivery_id`).
+ * Never loads message text. When `fromSessionKey` is provided, aggregate counts/age/origins cover
+ * the full queue while `items` is filtered to that sender BEFORE applying `limit` and `otherCount`
+ * counts every row from other senders across the full queue.
+ */
 export function readSessionInputQueue(
   db: DatabaseSync,
   sessionKey: string,
-  options: { now?: number; limit?: number } = {},
+  options: { now?: number; limit?: number; fromSessionKey?: string } = {},
 ): SessionInputQueueDetail {
   const key = sessionKey.trim();
   const nowMs = options.now ?? Date.now();
@@ -157,46 +190,51 @@ export function readSessionInputQueue(
     1,
     Math.min(SESSION_INPUT_QUEUE_VIEW_MAX_ITEMS, Math.floor(options.limit ?? SESSION_INPUT_QUEUE_VIEW_MAX_ITEMS)),
   );
+  const senderFilter = options.fromSessionKey?.trim();
   if (!key) {
-    return { sessionKey: key, count: 0, waitingCount: 0, origins: {}, items: [], truncated: false };
+    return {
+      sessionKey: key,
+      count: 0,
+      waitingCount: 0,
+      ...(senderFilter ? { otherCount: 0 } : {}),
+      origins: {},
+      items: [],
+      truncated: false,
+    };
   }
   const rows = db
     .prepare(
-      `SELECT delivery_id, input_kind, payload_json, created_at, lease_owner, lease_expires_at
+      `SELECT ${SELECT_META_COLUMNS}
          FROM session_input_queue
         WHERE session_key = ?
         ORDER BY created_at ASC, delivery_id ASC`,
     )
-    .all(key) as QueueViewRow[];
+    .all(key) as QueueMetaRow[];
   const summary = buildSummaryFromRows(rows, nowMs);
   if (!summary) {
-    return { sessionKey: key, count: 0, waitingCount: 0, origins: {}, items: [], truncated: false };
-  }
-  const items: SessionInputQueueItemView[] = rows.slice(0, limit).map((row) => {
-    const meta = parseRowMetadata(row);
-    const ageMs = Math.max(0, nowMs - row.created_at);
     return {
-      deliveryId: row.delivery_id,
-      kind: row.input_kind,
-      sentAt: new Date(row.created_at).toISOString(),
-      ageMs,
-      age: formatQueueAge(ageMs),
-      origin: meta.origin,
-      state: isRowProcessing(row, nowMs) ? "processing" : "waiting",
-      ...(meta.fromSessionKey ? { fromSessionKey: meta.fromSessionKey } : {}),
-      ...(meta.systemType ? { systemType: meta.systemType } : {}),
+      sessionKey: key,
+      count: 0,
+      waitingCount: 0,
+      ...(senderFilter ? { otherCount: 0 } : {}),
+      origins: {},
+      items: [],
+      truncated: false,
     };
-  });
+  }
+  const scopedRows = senderFilter ? rows.filter((row) => rowMetadata(row).fromSessionKey === senderFilter) : rows;
+  const items = scopedRows.slice(0, limit).map((row) => toItemView(row, nowMs));
   return {
     sessionKey: key,
     count: summary.count,
     waitingCount: summary.waitingCount,
+    ...(senderFilter ? { otherCount: Math.max(0, rows.length - scopedRows.length) } : {}),
     oldestAgeMs: summary.oldestAgeMs,
     oldestAge: summary.oldestAge,
     oldestSentAt: summary.oldestSentAt,
     origins: summary.origins,
     items,
-    truncated: rows.length > limit,
+    truncated: scopedRows.length > limit,
   };
 }
 
@@ -209,13 +247,13 @@ export function hasQueuedInputFromSender(db: DatabaseSync, targetSessionKey: str
   }
   const rows = db
     .prepare(
-      `SELECT delivery_id, input_kind, payload_json, created_at, lease_owner, lease_expires_at
+      `SELECT ${SELECT_META_COLUMNS}
          FROM session_input_queue
         WHERE session_key = ?
         ORDER BY created_at ASC, delivery_id ASC`,
     )
-    .all(target) as QueueViewRow[];
-  return rows.some((row) => parseRowMetadata(row).fromSessionKey === sender);
+    .all(target) as QueueMetaRow[];
+  return rows.some((row) => rowMetadata(row).fromSessionKey === sender);
 }
 
 /** Summary for one session, or `undefined` when its queue is empty. */
@@ -230,12 +268,12 @@ export function readSessionInputQueueSummary(
   }
   const rows = db
     .prepare(
-      `SELECT delivery_id, input_kind, payload_json, created_at, lease_owner, lease_expires_at
+      `SELECT ${SELECT_META_COLUMNS}
          FROM session_input_queue
         WHERE session_key = ?
         ORDER BY created_at ASC, delivery_id ASC`,
     )
-    .all(key) as QueueViewRow[];
+    .all(key) as QueueMetaRow[];
   return buildSummaryFromRows(rows, options.now ?? Date.now());
 }
 
@@ -254,13 +292,13 @@ export function readSessionInputQueueSummaries(
   const placeholders = unique.map(() => "?").join(", ");
   const rows = db
     .prepare(
-      `SELECT delivery_id, session_key, input_kind, payload_json, created_at, lease_owner, lease_expires_at
+      `SELECT session_key, ${SELECT_META_COLUMNS}
          FROM session_input_queue
         WHERE session_key IN (${placeholders})
         ORDER BY session_key ASC, created_at ASC, delivery_id ASC`,
     )
-    .all(...unique) as QueueViewRow[];
-  const grouped = new Map<string, QueueViewRow[]>();
+    .all(...unique) as QueueMetaRow[];
+  const grouped = new Map<string, QueueMetaRow[]>();
   for (const row of rows) {
     const key = row.session_key;
     if (!key) {
