@@ -8,7 +8,7 @@ import { withProgress } from "../cli/progress.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig, readBestEffortConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
-import { readWorkspaceWatcherIgnoreHealth, type WatcherIgnoreHealthSummary } from "../events/watcher-ignore-health.js";
+import { readWorkspaceWatcherHealth, type WatcherHealthSummary } from "../events/watcher-health.js";
 import { buildGatewayConnectionDetails, callGateway } from "../gateway/call.js";
 import { readIdleCompactionFailures } from "../gateway/idle-compaction-running.js";
 import type { IdleCompactionFailure } from "../gateway/idle-compaction.js";
@@ -88,10 +88,11 @@ export type HealthSummary = {
    */
   idleCompactionFailures?: IdleCompactionFailure[];
   /**
-   * Active `workspaces.watchIgnore` patterns and any workspace/Fold/Memory Space
-   * roots covered by them (O(1) read; omitted when no custom rules are configured).
+   * Active workspace watcher health (O(1) read from the in-memory watcher
+   * handle: backend, degraded flag, overflow counter, fallback reasons, and
+   * startup catch-up outcome; omitted when the watcher has not started).
    */
-  watcherIgnore?: WatcherIgnoreHealthSummary;
+  watcher?: WatcherHealthSummary;
 };
 
 /**
@@ -673,7 +674,7 @@ export async function getHealthSnapshot(params?: { timeoutMs?: number; probe?: b
   }
 
   const idleCompactionFailures = readIdleCompactionFailures();
-  const watcherIgnore = readWorkspaceWatcherIgnoreHealth();
+  const watcher = readWorkspaceWatcherHealth();
   const summary: HealthSummary = {
     ok: true,
     ts: Date.now(),
@@ -691,7 +692,7 @@ export async function getHealthSnapshot(params?: { timeoutMs?: number; probe?: b
     },
     degraded: getStartupDegradedState(),
     ...(idleCompactionFailures.length > 0 ? { idleCompactionFailures } : {}),
-    ...(watcherIgnore ? { watcherIgnore } : {}),
+    ...(watcher ? { watcher } : {}),
   };
 
   return summary;
@@ -933,12 +934,6 @@ export async function healthCommand(
       runtime.log(info(`Idle compaction failures (${summary.idleCompactionFailures.length}):`));
       for (const failure of summary.idleCompactionFailures) {
         runtime.log(`- ${failure.sessionKey} [${failure.step}]: ${failure.error}`);
-      }
-    }
-    if (summary.watcherIgnore && summary.watcherIgnore.overlaps.length > 0) {
-      runtime.log(info(`Workspace watchIgnore overlaps (${summary.watcherIgnore.overlaps.length}):`));
-      for (const overlap of summary.watcherIgnore.overlaps) {
-        runtime.log(`- rule "${overlap.rule}" covers ${overlap.kind} "${overlap.label}" (${overlap.path})`);
       }
     }
   }

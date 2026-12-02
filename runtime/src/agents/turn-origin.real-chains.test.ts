@@ -15,7 +15,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import type { CronJob } from "../cron/types.js";
 import type { MessageOrigin, TurnOrigin } from "../sessions/message-origin.js";
+import type { RunEmbeddedPiAgentParams } from "./pi-embedded-runner/run/params.js";
 
 const store = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 const callGatewayMock = vi.hoisted(() => vi.fn(async () => ({ ok: true, key: "", effective: {} })));
@@ -67,13 +70,19 @@ const {
   sessionEndNoticeTurn,
 } = await import("./turn-origin.js");
 const { resetSessionLastTurnsForTests } = await import("./pi-embedded-runner/run/session-last-turn.js");
+const { persistSessionTurnStart } = await import("./pi-embedded-runner/run/session-last-turn-store.js");
 const { systemInputProvenance } = await import("./session-input/system-input-provenance.js");
+const { stampInputProvenanceOrigin } = await import("../sessions/input-provenance.js");
 const { originToRecord, turnIsInside, turnProvenanceStamp } = await import("../sessions/message-origin.js");
 const { TRANSCRIPT_TURN_START_SCAN_MAX_BYTES } = await import("../sessions/transcript-tail-text.js");
+const { mergeScheduledJobsCarriers } = await import("../sessions/turn-scheduled-jobs.js");
+const { stampTurnStartOnUserMessage } = await import("../sessions/turn-start-stamp.js");
 const { harnessTargetRefusal, harnessTurnOutsideRefusal } = await import("./harness-permissions/index.js");
 const { resolveOperatorDeviceRefusal, UNVERIFIED_TURN_ORIGIN_NEXT_STEP } =
   await import("./tools/policy/operator-devices.js");
 const { createCompactionTool } = await import("./tools/compaction-tool.js");
+const { createTimerTool } = await import("./tools/timer-tool.js");
+const { scheduledJobsOfRun } = await import("../cron/scheduled-lineage.js");
 const { mintRunNoticeUrl, sessionNoticeProvenance } = await import("../run-notice/mint.js");
 const { runNoticeExpiredDelivery, runResultDelivery } = await import("../run-notice/notice.js");
 const { buildWaitEndedDelivery } = await import("./wait-wakes.js");
@@ -787,5 +796,314 @@ describe("outside-origin chains and notices stay refused at every hop", () => {
       expect(narrowed.origin).toBe(expected);
       expect(turnIsInside({ ...(narrowed.origin ? { origin: narrowed.origin } : {}), passedOn: true })).toBe(false);
     }
+  });
+});
+
+describe("roll 42 T-4d8f2b6e1a93 regression and post-#839 restart/timer deciding tests", () => {
+  function mutateStore(params: {
+    sessionKey: string;
+    mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined;
+  }) {
+    const existing = store.get(params.sessionKey) as SessionEntry | undefined;
+    const next = params.mutate(existing);
+    if (next) {
+      store.set(params.sessionKey, next as unknown as Record<string, unknown>);
+    }
+    return Promise.resolve(next);
+  }
+
+  function stampedUserLine(text: string, turnStartId: string): string {
+    const stamped = stampTurnStartOnUserMessage({ role: "user", content: [{ type: "text", text }] }, turnStartId);
+    return JSON.stringify({ type: "message", id: `u-${turnStartId}`, message: stamped });
+  }
+
+  /** Mirrors `run.ts:468-490`: read turn origin, stamp run params, persist `lastTurnStart`, and write the stamped transcript line. */
+  async function startAndPersistTurn(params: {
+    sessionKey: string;
+    sessionId: string;
+    transcriptFile: string;
+    turnStartId: string;
+    text: string;
+    inputSystemEntry?: unknown;
+    inputProvenance?: RunEmbeddedPiAgentParams["inputProvenance"];
+    messageOrigin?: MessageOrigin;
+  }) {
+    const turnOrigin = readTurnOrigin({
+      sessionKey: params.sessionKey,
+      ...(params.inputSystemEntry !== undefined ? { inputSystemEntry: params.inputSystemEntry } : {}),
+      ...(params.inputProvenance ? { inputProvenance: params.inputProvenance } : {}),
+      ...(params.messageOrigin ? { messageOrigin: params.messageOrigin } : {}),
+    });
+    const runParams = {
+      config: cfg,
+      sessionKey: params.sessionKey,
+      sessionId: params.sessionId,
+      turnStartId: params.turnStartId,
+      ...(params.inputProvenance
+        ? {
+            inputProvenance: {
+              ...stampInputProvenanceOrigin(params.inputProvenance, turnOrigin.messageOrigin),
+              ...mergeScheduledJobsCarriers(params.inputProvenance, turnOrigin),
+            },
+          }
+        : turnOrigin.messageOrigin && !params.messageOrigin
+          ? { messageOrigin: turnOrigin.messageOrigin }
+          : params.messageOrigin
+            ? { messageOrigin: params.messageOrigin }
+            : {}),
+    } as RunEmbeddedPiAgentParams;
+    await persistSessionTurnStart(runParams, {
+      mutateSessionStoreEntry: mutateStore as unknown as Parameters<typeof persistSessionTurnStart>[1] extends infer D
+        ? D extends { mutateSessionStoreEntry: infer M }
+          ? M
+          : never
+        : never,
+    });
+    fs.appendFileSync(params.transcriptFile, `${stampedUserLine(params.text, params.turnStartId)}\n`, "utf8");
+    return turnOrigin;
+  }
+
+  it("worker -> Ops lead -> Arc lead -> coder stays operator across all hops, while pre-#839 stampless restart stays refused", async () => {
+    const workerTurn: TurnOrigin = { origin: "operator", passedOn: true };
+    const opsTurn = teammateHop(DAEDALUS_D49, workerTurn, OPS_LEAD);
+    expect(opsTurn).toMatchObject({ origin: "operator", passedOn: true });
+    const arcTurn = teammateHop(OPS_LEAD, opsTurn, ARC_LEAD);
+    expect(arcTurn).toMatchObject({ origin: "operator", passedOn: true });
+    expect(turnIsInside(arcTurn)).toBe(true);
+    expect(
+      await harnessTargetRefusal({
+        cfg,
+        targetSessionKey: CODER_696,
+        sender: { sessionKey: ARC_LEAD, sandboxed: false, origin: arcTurn },
+      }),
+    ).toBeUndefined();
+
+    // Contrast: exact roll-42 failure chain when d49d3ed0's pre-#839 lastTurnStart has no origin.
+    const preRollFile = writeTranscript("s-d49-preroll", [stampedUserLine("pre-roll run-result", "805f7620")]);
+    store.set(DAEDALUS_D49, {
+      sessionId: "s-d49-preroll",
+      sessionFile: preRollFile,
+      messageOrigin: "operator",
+      spawnedBy: OPS_LEAD,
+      lastTurnStart: { sessionId: "s-d49-preroll", turnStartId: "805f7620" },
+    });
+    const staleRestartTurn = readTurnOrigin({
+      sessionKey: DAEDALUS_D49,
+      inputSystemEntry: { type: "gateway-restart", text: "The gateway restarted." },
+    });
+    expect(staleRestartTurn.origin).toBeUndefined();
+    const staleOpsTurn = teammateHop(DAEDALUS_D49, staleRestartTurn, OPS_LEAD);
+    const staleArcTurn = teammateHop(OPS_LEAD, staleOpsTurn, ARC_LEAD);
+    const refusal = await harnessTargetRefusal({
+      cfg,
+      targetSessionKey: CODER_696,
+      sender: { sessionKey: ARC_LEAD, sandboxed: false, origin: staleArcTurn },
+    });
+    expect(refusal).toContain("passed on from a turn that may not use them");
+  });
+
+  it("deciding test 1: a turn stamped after #839 keeps origin operator across consecutive gateway-restart resumes", async () => {
+    const file = writeTranscript("s-d49-post839", []);
+    store.set(DAEDALUS_D49, {
+      sessionId: "s-d49-post839",
+      sessionFile: file,
+      messageOrigin: "operator",
+      spawnedBy: OPS_LEAD,
+      reportsTo: OPS_LEAD,
+    });
+
+    // Turn 1: post-#839 operator run-result wakes d49d3ed0 and persists lastTurnStart with origin "operator".
+    const opNarrowed = narrowNoticeOriginForSession({ sessionKey: DAEDALUS_D49, origin: "operator" });
+    const runResult = runResultDelivery({
+      endpointId: "whk_post839",
+      sessionKey: DAEDALUS_D49,
+      result: { status: "pass", check: "pool green" },
+      originRecorded: true,
+      ...opNarrowed,
+    });
+    const turn1 = await startAndPersistTurn({
+      sessionKey: DAEDALUS_D49,
+      sessionId: "s-d49-post839",
+      transcriptFile: file,
+      turnStartId: "t1-post839",
+      text: "pool green",
+      inputSystemEntry: runResult.input,
+      ...systemInputProvenance(runResult.input),
+    });
+    expect(turn1).toMatchObject({ origin: "operator", messageOrigin: "operator" });
+    expect(store.get(DAEDALUS_D49)?.lastTurnStart).toMatchObject({
+      sessionId: "s-d49-post839",
+      turnStartId: "t1-post839",
+      origin: "operator",
+    });
+    // Heavy tool output before restart (1.4 MiB, matching live d49d3ed0 / 770d24dd turns).
+    for (let i = 0; i < 14; i++) {
+      fs.appendFileSync(file, `${toolResultLine(100 * 1024)}\n`, "utf8");
+    }
+
+    // Restart 1 cuts Turn 1 and resumes it as Turn 2.
+    resetSessionLastTurnsForTests();
+    const restart1Input = { kind: "system" as const, type: "gateway-restart" as const, text: "The gateway restarted." };
+    const turn2 = await startAndPersistTurn({
+      sessionKey: DAEDALUS_D49,
+      sessionId: "s-d49-post839",
+      transcriptFile: file,
+      turnStartId: "t2-restart1",
+      text: "The gateway restarted.",
+      inputSystemEntry: restart1Input,
+      ...systemInputProvenance(restart1Input),
+    });
+    expect(turn2).toMatchObject({ origin: "operator", messageOrigin: "operator" });
+    expect(turnIsInside(turn2)).toBe(true);
+    expect(store.get(DAEDALUS_D49)?.lastTurnStart).toMatchObject({
+      sessionId: "s-d49-post839",
+      turnStartId: "t2-restart1",
+      origin: "operator",
+    });
+
+    // Restart 2 cuts Turn 2 and resumes it as Turn 3 (proving persistence carries across multiple rolls).
+    resetSessionLastTurnsForTests();
+    const turn3 = await startAndPersistTurn({
+      sessionKey: DAEDALUS_D49,
+      sessionId: "s-d49-post839",
+      transcriptFile: file,
+      turnStartId: "t3-restart2",
+      text: "The gateway restarted again.",
+      inputSystemEntry: restart1Input,
+      ...systemInputProvenance(restart1Input),
+    });
+    expect(turn3).toMatchObject({ origin: "operator", messageOrigin: "operator" });
+    expect(turnIsInside(turn3)).toBe(true);
+
+    // And the resumed worker's report flows Worker -> Ops lead -> Arc lead -> coder cleanly.
+    const opsTurn = teammateHop(DAEDALUS_D49, turn3, OPS_LEAD);
+    const arcTurn = teammateHop(OPS_LEAD, opsTurn, ARC_LEAD);
+    expect(arcTurn).toMatchObject({ origin: "operator", passedOn: true });
+    expect(
+      await harnessTargetRefusal({
+        cfg,
+        targetSessionKey: CODER_696,
+        sender: { sessionKey: ARC_LEAD, sandboxed: false, origin: arcTurn },
+      }),
+    ).toBeUndefined();
+  });
+
+  it("deciding test 2: a timer created inside a stamped (and restart-resumed) turn keeps origin operator when it fires", async () => {
+    const arcFile = writeTranscript("s-arc-timer", [stampedUserLine("operator turn", "t-arc-op")]);
+    store.set(ARC_LEAD, {
+      sessionId: "s-arc-timer",
+      sessionFile: arcFile,
+      messageOrigin: "operator",
+      spawnedBy: MAI,
+      lastTurnStart: { sessionId: "s-arc-timer", turnStartId: "t-arc-op", origin: "operator" },
+    });
+
+    // Resume Arc lead after a gateway-restart, then create a one-shot timer via the real timer tool.
+    resetSessionLastTurnsForTests();
+    const resumedArcTurn = readTurnOrigin({
+      sessionKey: ARC_LEAD,
+      inputSystemEntry: { type: "gateway-restart", text: "The gateway restarted." },
+    });
+    expect(resumedArcTurn).toMatchObject({ origin: "operator", messageOrigin: "operator" });
+
+    let capturedCronAdd: Record<string, unknown> | undefined;
+    const release = holdRunTurnOrigin("run-arc-timer", resumedArcTurn, ARC_LEAD);
+    try {
+      const timerTool = createTimerTool(
+        {
+          agentSessionKey: ARC_LEAD,
+          config: cfg,
+          operatorDeviceTurn: { runId: "run-arc-timer" },
+        },
+        {
+          nowMs: () => 1_700_000_000_000,
+          callGatewayTool: (async (method: string, _opts: unknown, params?: unknown) => {
+            if (method === "cron.add") {
+              capturedCronAdd = params as Record<string, unknown>;
+              return { id: "timer-post839", state: { nextRunAtMs: 1_700_000_005_000 } };
+            }
+            return {};
+          }) as NonNullable<Parameters<typeof createTimerTool>[1]>["callGatewayTool"],
+        },
+      );
+      await timerTool.execute("tc-timer", {
+        action: "set",
+        delay_seconds: 5,
+        system_message: "Check coder progress",
+        ui_message: "Checking coder",
+      });
+    } finally {
+      release();
+    }
+
+    expect(capturedCronAdd).toBeDefined();
+    expect(capturedCronAdd?.makerSessionKey).toBe(ARC_LEAD);
+    const payload = capturedCronAdd?.payload as
+      | { origin?: MessageOrigin; systemMessage?: string; uiMessage?: string; maxRuns?: number }
+      | undefined;
+    expect(payload?.origin).toBe("operator");
+
+    // Even if an unrelated stampless turn runs on ARC_LEAD before the timer fires, the fired callback keeps operator.
+    store.set(ARC_LEAD, {
+      sessionId: "s-arc-timer",
+      sessionFile: arcFile,
+      messageOrigin: "operator",
+      spawnedBy: MAI,
+      lastTurnStart: { sessionId: "s-arc-timer", turnStartId: "t-unrelated-stampless" },
+    });
+
+    const job: Pick<CronJob, "id" | "parentJobs" | "parentJobMakers" | "writtenBy" | "makerSessionKey" | "payload"> = {
+      id: "timer-post839",
+      makerSessionKey: capturedCronAdd?.makerSessionKey as string,
+      payload: {
+        kind: "sessionInput",
+        systemMessage: payload?.systemMessage ?? "Check coder progress",
+        uiMessage: payload?.uiMessage ?? "Checking coder",
+        maxRuns: payload?.maxRuns ?? 1,
+        ...(payload?.origin ? { origin: payload.origin } : {}),
+      },
+    };
+    const lineage = scheduledJobsOfRun(job);
+    const callbackInput = {
+      kind: "system" as const,
+      type: "timer-callback" as const,
+      text: "[system] timer fired",
+      origin: payload?.origin,
+      data: {
+        source: "timer",
+        timerId: job.id,
+        makerSessionKey: job.makerSessionKey,
+        scheduledJobMakers: lineage.scheduledJobMakers,
+      },
+    };
+    const callbackTurn = readTurnOrigin({
+      sessionKey: ARC_LEAD,
+      inputSystemEntry: callbackInput,
+      ...systemInputProvenance(callbackInput),
+    });
+    expect(callbackTurn).toMatchObject({
+      origin: "operator",
+      scheduledJobs: ["timer-post839"],
+    });
+    expect(turnIsInside(callbackTurn)).toBe(true);
+
+    // One-shot timer is already deleted from the cron store (readJob returns undefined); maker stamp lets the send pass.
+    expect(
+      await harnessTargetRefusal(
+        {
+          cfg,
+          targetSessionKey: CODER_696,
+          sender: { sessionKey: ARC_LEAD, sandboxed: false, origin: callbackTurn },
+        },
+        {
+          readTarget: () => ({ origin: "operator" }),
+          scheduled: {
+            readJob: async () => undefined,
+            makerIsOwnAgent: () => true,
+            isSessionSandboxed: async () => false,
+          },
+        },
+      ),
+    ).toBeUndefined();
   });
 });

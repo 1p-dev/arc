@@ -116,6 +116,15 @@ const MUST_NOT_FLAG = [
   "bash -c 'rm -f /tmp/x'",
   "find . -name '*.o' -exec rm -f {} +",
   "find \"$d\" -name '*.tmp' -exec rm -f {} +",
+  // Plain non-recursive `rm -f` with a glob that cannot start with `-` (T-5e1f0c7a9b24).
+  "rm -f /tmp/.sk-*.md",
+  'for f in runtime/assets/skills/*/SKILL.md; do grep -nE "^## [A-Za-z]{2,20}" "$f" > /tmp/.sk-a.md; done; diff <(sort /tmp/.sk-a.md) <(sort /tmp/.sk-b.md); rm -f /tmp/.sk-*.md',
+  "rm -f ./tmp-*.log",
+  "rm -f cpa-src-*.go",
+  'W=/tmp/work; rm -f "$W"/cpa-src-*.go',
+  "rm -f -- *",
+  "rm -f -- *.log",
+  "rm -f -- -r *",
 ];
 
 /** Every hidden form of a recursive forced rm the permission modes have caught. */
@@ -181,6 +190,26 @@ const MUST_FLAG = [
   "rm -f * zz",
   "f=-r; rm -f $f zz",
   "f=old.log; f=-r; rm -f $f zz",
+  // Real recursive deletes and flag-capable globs stay held alongside safe globs (T-5e1f0c7a9b24).
+  "rm -rf /tmp/.sk-*.md",
+  "rm -f /tmp/.sk-*.md -r",
+  "rm -f /tmp/.sk-*.md --recursive",
+  "rm -rf -- *",
+  "rm -f * --",
+  "rm -f -* zz",
+  "rm -f -r* zz",
+  "rm -f ?r zz",
+  "rm -f [r-]* zz",
+  "rm -f !(foo) zz",
+  "rm -f !(foo)* zz",
+  "rm -f @(a|-r)* zz",
+  "rm -f +(-|r)* zz",
+  'W=-; rm -f "$W"*.md zz',
+  'W=; rm -f "$W"*.md zz',
+  'rm -f "$W"/cpa-src-*.go',
+  "rm -f /tmp/.sk-*.md $X",
+  "rm -f -- $X",
+  "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f /tmp/.sk-*.md",
 ];
 
 /**
@@ -343,6 +372,27 @@ const DATA_ONLY = [
   ["python3 <<'PY'", "with open('notes.md', 'a') as fh: fh.write('rm -rf build is done by make clean\\n')", "PY"].join(
     "\n",
   ),
+  // T-5e1f0c7a9b24 (2), 1 Dec 2026: cat > file <<'EOF' quoting rm -f / rm -rf as prose, alone or with git add/commit/push.
+  ["cat > notes.md <<'EOF'", "Quotes rm -f /tmp/.sk-*.md and rm -rf as prose.", "EOF"].join("\n"),
+  [
+    "cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
+    "# Arc bug: exec holds rm -f or a quoted mention of rm -rf",
+    "Expected: rm -rf in any spelling stays held; rm -f /tmp/.sk-*.md passes.",
+    "EOF",
+    'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "File exec rm-f bug" && git push',
+  ].join("\n"),
+  [
+    "cd /home/operator/repos/arc-arc && cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
+    "Doc mentions shopt -s expand_aliases; alias rm='rm -r'; rm -f old.log and rm -rf build",
+    "EOF",
+    'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "Update task" && git push',
+  ].join("\n"),
+  [
+    "tee notes.md <<'EOF'",
+    "Prose naming rm -rf build",
+    "EOF",
+    'git -C /home/operator/repos/arc-arc add notes.md && git -C /home/operator/repos/arc-arc commit -m "Add note" && git -C /home/operator/repos/arc-arc push',
+  ].join("\n"),
 ];
 
 /**
@@ -423,6 +473,44 @@ const DATA_THAT_RUNS = [
   // bash joins `P\` and `Y` into the delimiter of an unquoted body, so the
   // last two lines run (checked in bash with rm swapped for a printer).
   "python3 - <<PY\nprint('x')\nP\\\nY\nrm -rf build\nPY",
+  // T-5e1f0c7a9b24 (2) adversarial holds: heredoc body containing rm -rf followed
+  // by bash, sh, eval, a pipe, unquoted expansion, non-data targets, glued delimiters,
+  // or git hooks/config/transport overrides (including all P1 cases from review #836).
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\nbash notes.md",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\nsh notes.md",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\neval \"$(cat notes.md)\"",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\neval 'rm -rf build'",
+  "cat <<'EOF' | sh\nrm -rf build\nEOF",
+  "cat <<'EOF' | bash\nrm -rf build\nEOF",
+  "cat > notes.md <<EOF\n$(rm -rf build)\nEOF",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit add notes.md && bash notes.md",
+  // P1-1: non-data targets and file-writing commands alongside git.
+  'cat > scripts/secret-scan.mjs <<\'EOF\'\nimport { execSync } from "node:child_process";\nexecSync("rm -rf victim");\nEOF\ngit add -A && git commit -m x',
+  "cat > scripts/pre-commit/run-node-tool.sh <<'EOF'\nrm -rf victim\nEOF\ngit commit -am x",
+  "cd /home/u/repo && cat > scripts/secret-scan.mjs <<'EOF'\nexecSync(\"rm -rf victim\");\nEOF\ngit commit -am x && git push",
+  "cat > notes.md <<'EOF'\nrm -rf victim\nEOF\nsort -o scripts/secret-scan.mjs notes.md && git commit -am x",
+  "cat > notes.md <<'EOF'\nrm -rf victim\nEOF\nuniq notes.md scripts/secret-scan.mjs && git commit -am x",
+  "cat > .githooks/reference-transaction <<'EOF'\nrm -rf victim\nEOF\ngit commit -m x",
+  "cat > /srv/r.git/hooks/post-receive <<'EOF'\nrm -rf victim\nEOF\ngit push /srv/r.git HEAD",
+  "cat > scripts/git-hooks/pre-commit <<'EOF'\n#!/bin/sh\nrm -rf victim\nEOF",
+  "cat >> ~/.bashrc <<'EOF'\nrm -rf victim\nEOF",
+  // P1-2: redirect glued to heredoc delimiter (`<<'EOF'>n.md`).
+  "cat <<'EOF'>n.md\nx\nEOF\nrm -rf build\nEOF>n.md",
+  "cat <<'EOF'>n.md &\nx\nEOF\nrm -rf build\nEOF>n.md",
+  "(\ncat <<'EOF'>n.md\nx\nEOF\nrm -rf build\nEOF>n.md\n)",
+  "f=-r; cat <<'EOF'>n.md &\nx\nEOF\nrm -f $f build\nEOF>n.md",
+  "(\ncat <<'EOF'>n.md\nx\nEOF\nrm -r -f build\nEOF>n.md\n)",
+  // Git config/hook/transport overrides even when writing an allowed .md file.
+  "cat > .git/hooks/notes.md <<'EOF'\nrm -rf build\nEOF\ngit commit -m x",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit -c core.hooksPath=. commit -m x",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit commit",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit push --receive-pack='sh notes.md'",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit push \"ext::sh -c 'sh notes.md'\"",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit push ext::./notes.md",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\necho '#!/bin/sh; sh notes.md' > .git/hooks/pre-commit && git commit -m x",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\nprintf -v GIT_EDITOR %s 'sh notes.md' && git commit -m x",
+  "cat > notes.md <<'EOF'\nprose\nEOF\ngit add notes.md && rm -rf build",
+  "cat > notes.md <<'EOF'\nrm -rf build",
 ];
 
 /**

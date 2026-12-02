@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { buildWatcherIgnoreHealthSummary, readWorkspaceWatcherIgnoreHealth } from "./watcher-ignore-health.js";
+import { buildWatcherHealthSummary, readWorkspaceWatcherHealth } from "./watcher-health.js";
 import type { WorkspaceWatcherStats } from "./workspace-watcher.js";
 
 const EVENTS_BOOT_STATE_KEY = Symbol.for("player-one.events.plugin-boot");
@@ -8,7 +8,10 @@ function makeStats(overrides: Partial<WorkspaceWatcherStats> = {}): WorkspaceWat
   return {
     watcherCount: 1,
     workspaceCount: 1,
-    roots: [{ root: "/srv/workspaces", workspaces: 1, entries: 10, refused: 0 }],
+    backend: "parcel-watcher",
+    degraded: false,
+    overflowCount: 0,
+    roots: [{ root: "/srv/workspaces", workspaces: 1, entries: 0, refused: 0 }],
     foldNotifier: {
       pendingWorkspaces: 0,
       totalPendingFiles: 0,
@@ -18,7 +21,7 @@ function makeStats(overrides: Partial<WorkspaceWatcherStats> = {}): WorkspaceWat
   };
 }
 
-describe("watcher-ignore-health", () => {
+describe("watcher-ignore-health (unified HealthSummary.watcher)", () => {
   const g = globalThis as Record<symbol, unknown>;
   let savedBootState: unknown;
 
@@ -31,29 +34,29 @@ describe("watcher-ignore-health", () => {
     savedBootState = undefined;
   });
 
-  it("returns undefined when watcher stats or custom watchIgnore patterns are absent", () => {
-    expect(buildWatcherIgnoreHealthSummary(null)).toBeUndefined();
-    expect(buildWatcherIgnoreHealthSummary(makeStats())).toBeUndefined();
-    expect(buildWatcherIgnoreHealthSummary(makeStats({ watchIgnore: { patterns: [], overlaps: [] } }))).toBeUndefined();
+  it("omits ignore summary when watcher stats or custom watchIgnore patterns are absent", () => {
+    expect(buildWatcherHealthSummary(null)).toBeUndefined();
+    expect(buildWatcherHealthSummary(makeStats())?.ignore).toBeUndefined();
+    expect(buildWatcherHealthSummary(makeStats({ watchIgnore: { patterns: [], overlaps: [] } }))?.ignore).toBeUndefined();
   });
 
-  it("projects configured watchIgnore patterns and covered root overlaps", () => {
+  it("projects configured watchIgnore patterns and covered root overlaps onto HealthSummary.watcher", () => {
     const stats = makeStats({
       watchIgnore: {
         patterns: ["notes", "**/arc/arc-repos"],
         overlaps: [{ rule: "notes", kind: "workspace", label: "notes", path: "notes" }],
       },
     });
-    expect(buildWatcherIgnoreHealthSummary(stats)).toEqual({
+    expect(buildWatcherHealthSummary(stats)?.ignore).toEqual({
       patterns: ["notes", "**/arc/arc-repos"],
       overlaps: [{ rule: "notes", kind: "workspace", label: "notes", path: "notes" }],
     });
   });
 
-  it("reads O(1) watchIgnore health from the events boot singleton", () => {
+  it("reads O(1) watchIgnore health from the events boot singleton via readWorkspaceWatcherHealth", () => {
     savedBootState = g[EVENTS_BOOT_STATE_KEY];
     delete g[EVENTS_BOOT_STATE_KEY];
-    expect(readWorkspaceWatcherIgnoreHealth()).toBeUndefined();
+    expect(readWorkspaceWatcherHealth()).toBeUndefined();
 
     g[EVENTS_BOOT_STATE_KEY] = {
       watcherInstance: {
@@ -73,7 +76,7 @@ describe("watcher-ignore-health", () => {
           }),
       },
     };
-    expect(readWorkspaceWatcherIgnoreHealth()).toEqual({
+    expect(readWorkspaceWatcherHealth()?.ignore).toEqual({
       patterns: ["memory"],
       overlaps: [
         {

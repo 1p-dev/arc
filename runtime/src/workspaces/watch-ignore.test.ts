@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { countFilesUnder } from "../knowledge/fold-manager.js";
 import {
+  buildParcelWatcherIgnorePatterns,
   compileCustomWatchIgnore,
   formatCustomWatchIgnoreGlobs,
   isWorkspaceIgnoredCaptureRelativePath,
@@ -185,5 +186,22 @@ describe("watch-ignore shared workspace ignore rules", () => {
 
       expect(countFilesUnder(dir)).toBe(4);
     });
+  });
+
+  it("appends custom watchIgnore patterns to buildParcelWatcherIgnorePatterns", () => {
+    const patterns = buildParcelWatcherIgnorePatterns(["arc-repos", "**/arc/arc-repos", "site/cache"]);
+    expect(patterns).toEqual(
+      expect.arrayContaining([
+        "arc-repos",
+        "**/arc-repos",
+        "**/arc-repos/**",
+        "arc/arc-repos",
+        "arc/arc-repos/**",
+        "**/arc/arc-repos",
+        "**/arc/arc-repos/**",
+        "site/cache",
+        "site/cache/**",
+      ]),
+    );
   });
 });

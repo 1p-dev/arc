@@ -3,6 +3,8 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import { refuseTranscriptLink } from "./transcript-file.js";
 import { readTranscriptLinesOffLoop } from "./transcript-line-stream.js";
+import { isTranscriptSeqEntry } from "./transcript-records.js";
+import { seedSessionTranscriptSeqFromOffLoopScan } from "./transcript-seq.js";
 
 /**
  * Open a session transcript without holding the event loop for the length of it.
@@ -114,11 +116,20 @@ type PiSessionManagerConstructor = new (
  */
 async function loadTranscriptEntriesOffLoop(
   transcriptPath: string,
-): Promise<{ entries: PiFileEntry[] } | { failed: SessionManagerOpenFallbackReason }> {
+): Promise<
+  | { entries: PiFileEntry[]; rawSeq: number; scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>> }
+  | { failed: SessionManagerOpenFallbackReason }
+> {
   const entries: PiFileEntry[] = [];
+  let rawSeq = 0;
   let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
   try {
-    scan = await readTranscriptLinesOffLoop(transcriptPath, (line) => pushParsedEntry(entries, line));
+    scan = await readTranscriptLinesOffLoop(transcriptPath, (line) => {
+      const parsed = pushParsedEntry(entries, line);
+      if (parsed && isTranscriptSeqEntry(parsed)) {
+        rawSeq += 1;
+      }
+    });
   } catch (err) {
     return {
       failed: (err as NodeJS.ErrnoException)?.code === "ENOENT" ? "no_transcript_file" : "transcript_unreadable",
@@ -141,17 +152,20 @@ async function loadTranscriptEntriesOffLoop(
     // Both are the synchronous path's to report, with its own message.
     return { failed: "not_a_pi_session" };
   }
-  return { entries };
+  return { entries, rawSeq, scan };
 }
 
-function pushParsedEntry(entries: PiFileEntry[], line: string): void {
+function pushParsedEntry(entries: PiFileEntry[], line: string): PiFileEntry | undefined {
   if (!line.trim()) {
-    return;
+    return undefined;
   }
   try {
-    entries.push(JSON.parse(line) as PiFileEntry);
+    const parsed = JSON.parse(line) as PiFileEntry;
+    entries.push(parsed);
+    return parsed;
   } catch {
     // Skip malformed lines, exactly as `parseSessionEntryLine` does.
+    return undefined;
   }
 }
 
@@ -180,6 +194,12 @@ export async function openSessionManagerOffLoop(
   const header = loaded.entries[0];
   const cwd = typeof header?.cwd === "string" ? header.cwd : process.cwd();
   const resolved = resolvePath(transcriptPath);
+  seedSessionTranscriptSeqFromOffLoopScan({
+    transcriptPath: resolved,
+    rawSeq: loaded.rawSeq,
+    snapshotBefore: loaded.scan.snapshotBefore,
+    snapshotAfter: loaded.scan.snapshotAfter,
+  });
   // pi keeps the path and appends to it; a link put there since the read is refused too (#169).
   refuseTranscriptLink(resolved);
   const startedAt = Date.now();

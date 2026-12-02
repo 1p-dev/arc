@@ -1849,4 +1849,42 @@ describe("1p.db schema", () => {
     expect(() => insertLink.run("two", "job", "job-1", "2026-04-01")).toThrow(/UNIQUE constraint failed/);
     db.close();
   });
+
+  it("adds nullable startedBy to an existing pre-v74 compaction_reports table idempotently without backfilling old rows", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      CREATE TABLE compaction_reports (
+        sessionKey        TEXT NOT NULL,
+        operationId       TEXT NOT NULL,
+        reportEntryId     TEXT,
+        compactionEntryId TEXT,
+        firstEntryId      TEXT,
+        lastEntryId       TEXT,
+        firstTurnNo       INTEGER,
+        lastTurnNo        INTEGER,
+        fromTs            INTEGER,
+        toTs              INTEGER,
+        report            TEXT,
+        createdAt         TEXT,
+        PRIMARY KEY (sessionKey, operationId)
+      );
+    `);
+    db.prepare(
+      `INSERT INTO compaction_reports (sessionKey, operationId, compactionEntryId, report, createdAt)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run("agent:main:old", "op-old", "entry-old", "Old summary", "2026-12-01T23:48:00.000Z");
+
+    migratePlayerOneDb(db);
+    migratePlayerOneDb(db);
+
+    const columns = db.prepare("PRAGMA table_info(compaction_reports)").all() as Array<{ name: string; type: string }>;
+    expect(columns).toEqual(expect.arrayContaining([expect.objectContaining({ name: "startedBy", type: "TEXT" })]));
+    expect(
+      db
+        .prepare("SELECT startedBy FROM compaction_reports WHERE sessionKey = ? AND operationId = ?")
+        .get("agent:main:old", "op-old"),
+    ).toEqual({ startedBy: null });
+    db.close();
+  });
 });

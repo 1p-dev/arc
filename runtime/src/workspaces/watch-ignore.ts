@@ -263,3 +263,38 @@ export function isWorkspaceIgnoredRelativePath(
   }
   return false;
 }
+
+/**
+ * Build relative ignore globs for `@parcel/watcher`.
+ *
+ * `@parcel/watcher`'s C++ `Watcher::isIgnored` strips `mDir + sep` before
+ * testing `ignoreGlobs` (so the watched root itself and any dot-dir or `/tmp`
+ * ancestors above it are never matched). Using picomatch glob strings (rather
+ * than raw `RegExp`s, which `@parcel/watcher` wraps in `^[\s\S]*(?:...)$` and
+ * triggers a `libstdc++` inner-`$` matching quirk on Linux prebuilds) prunes
+ * ignored subtrees (`tmp/`, `.git/`, `node_modules/`, `__pycache__/`, `venv/`)
+ * in C++ before `readdir` and before allocating kernel `inotify` watches, while
+ * keeping sibling files like `tmp.txt` watched.
+ */
+export function buildParcelWatcherIgnorePatterns(
+  customIgnore?: readonly string[] | CustomWatchIgnoreMatcher,
+): string[] {
+  const patterns: string[] = [".*", "**/.*", "**/.*/**"];
+  for (const dirName of WORKSPACE_IGNORED_DIR_NAMES) {
+    patterns.push(dirName, `**/${dirName}`, `**/${dirName}/**`);
+  }
+  if (customIgnore) {
+    const matcher = "matchesSegments" in customIgnore ? customIgnore : compileCustomWatchIgnore(customIgnore);
+    for (const rule of matcher.patterns) {
+      if (rule.startsWith("**/")) {
+        const sub = rule.slice(3);
+        patterns.push(sub, `${sub}/**`, rule, `${rule}/**`);
+      } else if (rule.includes("/")) {
+        patterns.push(rule, `${rule}/**`);
+      } else {
+        patterns.push(rule, `**/${rule}`, `**/${rule}/**`);
+      }
+    }
+  }
+  return patterns;
+}

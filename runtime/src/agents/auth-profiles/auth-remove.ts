@@ -22,8 +22,18 @@ import {
 } from "../../canon/paths.js";
 import { writeLegacyConfigCopySync } from "../../config/legacy-config-copy.js";
 import { SKIP_WRITE, mutateConfigFile } from "../../config/mutate.js";
+import {
+  removeRouterMintedClientKeysOnDisconnect,
+  type RouterClientKeyLeftover,
+} from "../../gateway/router-panel/client-key.js";
+import {
+  isCliProxyProviderRecord,
+  normalizeRouterUpstreamRootUrl,
+  readRouterPanelMeta,
+} from "../../gateway/router-panel/config.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { deleteProviderVaultCredentials } from "../../vault/provider-credentials.js";
+import { getProvider } from "../providers/store.js";
 import { accountBackfillAttempts } from "./account-identity.js";
 import type { Logger } from "./account-identity.js";
 import { findLegacyConfigFiles, flushAuthCaches } from "./auth-config-patch.js";
@@ -89,7 +99,10 @@ export async function handleOnboardAuthRemove(params: {
   removeDerivedCount?: unknown;
   stateDir: string;
   log: Logger;
-}): Promise<{ ok: true } | { ok: false; error: string; confirm?: RouterDerivedRemoveConfirm }> {
+}): Promise<
+  | { ok: true; routerClientKeyLeftovers?: RouterClientKeyLeftover[] }
+  | { ok: false; error: string; confirm?: RouterDerivedRemoveConfirm }
+> {
   const { stateDir, log } = params;
 
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
@@ -219,9 +232,34 @@ export async function handleOnboardAuthRemove(params: {
       };
     }
   }
+  let routerClientKeyLeftovers: RouterClientKeyLeftover[] = [];
   if (removed > 0 && removedProvider) {
     const separator = profileId.indexOf(":");
     const label = separator >= 0 ? profileId.slice(separator + 1) : "default";
+    // Remove any Arc-minted client key from CLIProxyAPI before the Vault item is deleted (T-ca59d142d96f).
+    // Never blocks local removal: leftovers are returned and logged without any secret value.
+    try {
+      const providerRecord = getProvider(removedProvider);
+      if (providerRecord && isCliProxyProviderRecord(providerRecord)) {
+        const managementKeyItemId = readRouterPanelMeta(providerRecord.meta)?.managementKeyVaultItemId;
+        const routerRoot = normalizeRouterUpstreamRootUrl(providerRecord.baseUrl);
+        if (managementKeyItemId && routerRoot) {
+          routerClientKeyLeftovers = await removeRouterMintedClientKeysOnDisconnect({
+            provider: removedProvider,
+            labels: [label],
+            routerRoot,
+            managementKeyItemId,
+          });
+          if (routerClientKeyLeftovers.length > 0) {
+            log.warn(
+              `Auth profile ${profileId} removed locally; router client key could not be removed from CLIProxyAPI: ${routerClientKeyLeftovers.map((entry) => entry.message).join("; ")}`,
+            );
+          }
+        }
+      }
+    } catch (err) {
+      log.warn(`Auth profile ${profileId} router client key cleanup skipped: ${textFromUnknown(err)}`);
+    }
     try {
       await deleteProviderVaultCredentials({
         provider: removedProvider,
@@ -275,5 +313,8 @@ export async function handleOnboardAuthRemove(params: {
   // Flush caches so the removed profile drops out of the runtime snapshot.
   flushAuthCaches(log);
 
-  return { ok: true };
+  return {
+    ok: true,
+    ...(routerClientKeyLeftovers.length > 0 ? { routerClientKeyLeftovers } : {}),
+  };
 }
