@@ -638,8 +638,8 @@ export function startWorkspaceWatcher(
           ? {
               snapshot: {
                 dir: snapshotDir,
-                isQuiescent: () => foldNotifier.isQuiescent(),
-                getFailureSeq: () => foldNotifier.failureSeq(),
+                isQuiescent: () => foldNotifier.isQuiescent?.() ?? true,
+                getFailureSeq: () => foldNotifier.failureSeq?.() ?? 0,
                 onReplayCapExceeded: () => queueCatchupIncrementalReindex(root),
               },
             }

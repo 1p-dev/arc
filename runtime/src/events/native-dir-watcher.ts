@@ -1150,6 +1150,11 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       .catch((err) => {
         bufferingLive = false;
         bufferedLive.length = 0;
+        const leakedSub = subscription;
+        subscription = null;
+        if (leakedSub) {
+          void leakedSub.unsubscribe().catch(() => {});
+        }
         if (closed) {
           markReady();
           return;
