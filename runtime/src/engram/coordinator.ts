@@ -35,6 +35,7 @@ import {
   unclassifiedEngramFailureReason,
   engramRunErroredFailure,
 } from "./failure-classification.js";
+import { flushEngramFoldNotifications } from "./fold-notify.js";
 import { inspectPendingWithinDeadline, PendingScanDeferrals, type PendingScanResult } from "./pending-scan.js";
 import {
   ENGRAM_RUN_IDLE_LIMIT_MS,
@@ -2862,6 +2863,7 @@ export class EngramCoordinator {
         ...outcome,
         ...(cleanupCompleted !== undefined ? { cleanupCompleted } : {}),
       };
+      void flushEngramFoldNotifications(active.slug);
       return {
         slug: active.slug,
         status: outcome.status,

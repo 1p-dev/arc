@@ -112,7 +112,7 @@ describe("workspace watcher registration", () => {
   });
 
   it("registers each workspace once no matter how often workspace.updated fires", async () => {
-    const watcher = startWorkspaceWatcher();
+    const watcher = startWorkspaceWatcher(undefined, { backend: "chokidar" });
     await settle();
     expect(watcher.stats().workspaceCount).toBe(1);
 
@@ -129,7 +129,7 @@ describe("workspace watcher registration", () => {
   });
 
   it("still registers a workspace it has not seen before", async () => {
-    const watcher = startWorkspaceWatcher();
+    const watcher = startWorkspaceWatcher(undefined, { backend: "chokidar" });
     await settle();
 
     workspaces.set("ws-b", { id: "ws-b", localPath: "/base/workspaces/beta" });
@@ -142,7 +142,7 @@ describe("workspace watcher registration", () => {
   });
 
   it("moves a workspace between roots when its localPath changes", async () => {
-    const watcher = startWorkspaceWatcher();
+    const watcher = startWorkspaceWatcher(undefined, { backend: "chokidar" });
     await settle();
 
     workspaces.set("ws-a", { id: "ws-a", localPath: "/elsewhere/alpha" });
@@ -160,7 +160,7 @@ describe("workspace watcher registration", () => {
   });
 
   it("drops the registration when a workspace moves onto a skipped path", async () => {
-    const watcher = startWorkspaceWatcher();
+    const watcher = startWorkspaceWatcher(undefined, { backend: "chokidar" });
     await settle();
 
     // /tmp is in SKIP_PREFIXES: the old entry must go rather than linger
