@@ -42,7 +42,7 @@ async function shortestChain(fromEntry: string, toTarget: string): Promise<strin
       continue;
     }
     for (const imp of inputs[cur]?.imports ?? []) {
-      if (!inputs[imp.path] || parent.has(imp.path)) {
+      if (imp.kind === "dynamic-import" || !inputs[imp.path] || parent.has(imp.path)) {
         continue;
       }
       parent.set(imp.path, cur);
@@ -53,7 +53,7 @@ async function shortestChain(fromEntry: string, toTarget: string): Promise<strin
           chain.push(node);
           node = parent.get(node) ?? null;
         }
-        return chain.reverse();
+        return chain.toReversed();
       }
       queue.push(imp.path);
     }
