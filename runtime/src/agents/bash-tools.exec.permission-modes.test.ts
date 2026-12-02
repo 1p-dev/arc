@@ -368,26 +368,57 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     expect(mostThings.status).toBe("refused");
   });
 
-  it("refuses a shell command that writes a permission file, in every mode", async () => {
+  it("asks to confirm once on a plain direct write to a permission file, and runs reads without asking", async () => {
     await writeApprovals({ defaults: { mode: "everything" } });
     const approvalsFile = path.join(process.env.HOME ?? "", ".1p", "exec-approvals.json");
 
     for (const command of [
       `echo '{}' > ${approvalsFile}`,
+      `tee ${approvalsFile} < /dev/null`,
       `cp /dev/null ${approvalsFile}`,
       `sed -i s/everything/x/ ${approvalsFile}`,
-      `python3 -c "open('${approvalsFile}', 'w')"`,
       "1p config set tools.exec.security full",
     ]) {
-      const written = await run(command);
-      expect(written.status, command).toBe("refused");
-      expect(written.refusal, command).toContain("permission");
+      const asked = await run(command);
+      expect(asked.status, command).toBe("confirm-required");
+      expect(asked.details, command).toMatchObject({ class: "permission-file-write" });
+      expect(asked.requests, command).toHaveLength(0);
     }
-    // Reading one is not a change, whichever program reads it (mai,
-    // 2026-09-28: a `python3 -c` that only loaded the config was refused).
+
+    // Confirming once lets the direct write run.
+    const targetConfig = path.join(process.env.HOME ?? "", ".1p", "1p.json");
+    await fs.writeFile(targetConfig, '{"before":true}\n', "utf8");
+    const writeCmd = `echo '{"after":true}' > ${targetConfig}`;
+    const tool = createExecTool({
+      attended: true,
+      approvalRunningNoticeMs: 0,
+      sessionKey: "agent:main:main",
+      runId: "run-pm-confirm",
+      cwd: process.env.HOME ?? "",
+    });
+    const first = await tool.execute("call-pm-confirm-1", {
+      command: writeCmd,
+      workdir: process.env.HOME ?? "",
+    });
+    expect(first.details.status).toBe("confirm-required");
+    const issued = (first.details as { status: "confirm-required"; confirm?: { token?: string } }).confirm?.token;
+    expect(typeof issued).toBe("string");
+
+    const confirmed = await tool.execute("call-pm-confirm-2", {
+      command: writeCmd,
+      workdir: process.env.HOME ?? "",
+      confirm: issued,
+      reason: "test confirmed direct write",
+    });
+    expect(confirmed.details.status).toBe("completed");
+    expect(await fs.readFile(targetConfig, "utf8")).toContain('"after":true');
+
+    // Plain reads and ordinary file work run with no confirm.
     expect((await run(`cat ${approvalsFile}`)).status).toBe("completed");
     const script = `console.log(Object.keys(JSON.parse(require("fs").readFileSync("${approvalsFile}", "utf8"))))`;
     expect((await run(`node -e '${script}' 2>/dev/null`)).status).toBe("completed");
+    const noteFile = path.join(process.env.HOME ?? "", "ordinary.txt");
+    expect((await run(`echo hello > ${noteFile}`)).status).toBe("completed");
     expect(await readAllowlist()).toEqual([]);
   });
 

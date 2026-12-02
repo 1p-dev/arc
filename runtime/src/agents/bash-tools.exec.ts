@@ -27,7 +27,7 @@ import {
   resolveExecMemoryClass,
   resolveExplicitExecMemoryMiB,
 } from "../infra/exec-memory-class.js";
-import { describePermissionFileWrite } from "../infra/exec-permission-files.js";
+import { findDirectPermissionFileWrite } from "../infra/exec-permission-files.js";
 import { prepareAgentExecRuntime, renderExecArgv } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
@@ -105,6 +105,9 @@ import {
   resolveWorkdir,
   truncateMiddle,
 } from "./bash-tools.shared.js";
+import { confirmRequiredMessage } from "./confirm/call.js";
+import { recordConfirmedCall } from "./confirm/record.js";
+import { consumeConfirmToken, issueConfirmToken } from "./confirm/tokens.js";
 import { resolveExecApprovalLeadChat } from "./exec-approval-lead.js";
 import { execHardStopRefusal } from "./exec-confirm/gate.js";
 import { cleanConfirmReason } from "./exec-confirm/reason.js";
@@ -905,14 +908,13 @@ export function createExecTool(
       // unrefused on mai at 0.3.205 while the gate was believed to be live.
       // `bypassApprovals` keeps its existing reach: an `elevated: "full"` run
       // already skips every gateway gate by design.
-      // Agents never change permissions (decision 5): a shell command that
-      // would write a permission file is refused under every mode.
+      // A plain direct write to an approval or permission file asks the agent
+      // to confirm once before running (Frank, 2 Dec 2026: stop idle messes,
+      // not a security boundary). Hard stops (such as `rm -rf ~`) still refuse.
+      let permissionFileConfirmed = false;
       if (permission && !sandbox) {
-        const permissionFileRefusal = describePermissionFileWrite(params.command, { cwd: workdir, env });
-        if (permissionFileRefusal) {
-          // A hard stop answers in its own words (`rm -rf ~` removes a home, which
-          // also holds a permission file): either way nothing, a confirm token
-          // included, unlocks the command, and it is refused here before any token is read.
+        const permissionFileHit = findDirectPermissionFileWrite(params.command, { cwd: workdir, env });
+        if (permissionFileHit) {
           const hardStop = await execHardStopRefusal({
             line: {
               command: params.command,
@@ -928,7 +930,58 @@ export function createExecTool(
               (root): root is string => typeof root === "string" && root.trim() !== "",
             ),
           });
-          throw new PlatformRefusalError(hardStop ?? permissionFileRefusal);
+          if (hardStop) {
+            throw new PlatformRefusalError(hardStop);
+          }
+          const confirmBinding = {
+            kind: "exec:permission-file-write",
+            sessionKey: defaults?.sessionKey ?? "",
+            runId: confirmRunId,
+            parts: { command: params.command, cwd: workdir },
+            fingerprint: JSON.stringify([permissionFileHit.label, permissionFileHit.target]),
+          };
+          const spent = confirmArg ? consumeConfirmToken(confirmArg, confirmBinding, Date.now()) : undefined;
+          if (spent?.ok) {
+            permissionFileConfirmed = true;
+            void recordConfirmedCall({
+              kind: confirmBinding.kind,
+              tool: "exec",
+              summary: `writing directly to ${permissionFileHit.label} (${permissionFileHit.target})`,
+              reason: confirmReason,
+              sessionKey: confirmBinding.sessionKey,
+              runId: confirmRunId,
+              data: { label: permissionFileHit.label, target: permissionFileHit.target },
+            });
+          } else {
+            const now = Date.now();
+            const { token, expiresAtMs } = issueConfirmToken(confirmBinding, now);
+            const text = confirmRequiredMessage({
+              facts: `this exec command writes directly to ${permissionFileHit.label} (${permissionFileHit.target})`,
+              tool: "exec",
+              token,
+              intent: "write it",
+              factsChanged: "the target permission file changed since that token was issued",
+              ...(spent && !spent.ok ? { refused: spent } : {}),
+            });
+            return {
+              content: [{ type: "text", text }],
+              details: {
+                status: "confirm-required",
+                class: "permission-file-write",
+                classLabel: `direct write to ${permissionFileHit.label}`,
+                command: params.command,
+                cwd: workdir,
+                label: permissionFileHit.label,
+                target: permissionFileHit.target,
+                confirm: {
+                  token,
+                  expiresAtMs,
+                  expiresInSeconds: Math.max(0, Math.round((expiresAtMs - now) / 1000)),
+                  how: "Run exec again with exactly the same command and workdir, confirm set to this token and reason set to why it is needed. It works once, in this run only.",
+                },
+              },
+            };
+          }
         }
       }
 
@@ -1037,7 +1090,9 @@ export function createExecTool(
             (root): root is string => typeof root === "string" && root.trim() !== "",
           ),
           runId: confirmRunId,
-          ...(confirmArg && confirmReason ? { confirm: { token: confirmArg, reason: confirmReason } } : {}),
+          ...(!permissionFileConfirmed && confirmArg && confirmReason
+            ? { confirm: { token: confirmArg, reason: confirmReason } }
+            : {}),
         });
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;
