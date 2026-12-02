@@ -398,11 +398,15 @@ export async function removePushRegistrationsOfOtherUsers(params: {
 }): Promise<number> {
   const deviceId = params.deviceId.trim();
   return await withLock(async () => {
-    const all = await loadState(params.baseDir);
-    const kept = all.filter((row) => row.deviceId !== deviceId || row.userId === params.userId);
-    const removed = all.length - kept.length;
-    if (removed > 0) {
-      await persistState(kept, params.baseDir);
+    const store = await loadPushStore(params.baseDir);
+    const kept = store.registrations.filter((row) => row.deviceId !== deviceId || row.userId === params.userId);
+    const liveActivities = store.liveActivities.filter((row) => {
+      const record = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+      return record.deviceId !== deviceId || record.userId === params.userId;
+    });
+    const removed = store.registrations.length - kept.length;
+    if (removed > 0 || liveActivities.length !== store.liveActivities.length) {
+      await persistPushStore({ registrations: kept, liveActivities }, params.baseDir);
     }
     return removed;
   });

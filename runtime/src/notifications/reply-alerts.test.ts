@@ -7,7 +7,7 @@ import type { PushRegistration } from "../infra/push-registrations.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { type BuiltPushMessage, pushChatRef } from "../push/notification.js";
 import { createPushOutbox } from "../push/outbox.js";
-import type { PushProviders } from "../push/providers.js";
+import type { PushProviders, PushSendTarget } from "../push/providers.js";
 import { createPushService } from "../push/service.js";
 import {
   clearNotificationChannelsForTests,
@@ -80,7 +80,7 @@ function createRoutedWorld() {
   };
 
   const webAlerts: WebUiAlertPayload[] = [];
-  const pushSent: Array<{ registration: PushRegistration; message: BuiltPushMessage }> = [];
+  const pushSent: Array<{ registration: PushSendTarget; message: BuiltPushMessage }> = [];
   const telegramSent: NotificationDeliveryInput[] = [];
   const warn = vi.fn<(message: string, meta?: Record<string, unknown>) => void>();
   const info = vi.fn<(message: string, meta?: Record<string, unknown>) => void>();

@@ -15,6 +15,7 @@ import {
   peekRunPushTargets,
   prunePushToken,
   registerPushToken,
+  removePushRegistrationsOfOtherUsers,
   resolvePushRegistrationsPath,
 } from "./push-registrations.js";
 
@@ -181,6 +182,30 @@ describe("the Live Activity tokens", () => {
     expect(peekLiveActivityCount(baseDir)).toBe(2);
     await removeLiveActivityTokens({ match: () => true, now: T0, baseDir });
     expect(peekRunPushTargets(baseDir)).toMatchObject({ liveActivities: 0, pushToStart: 0, chats: new Set() });
+  });
+
+  it("a phone that changes person keeps only the new person's activities", async () => {
+    await activity("agent:main:aa:1", 1);
+    await registerLiveActivityToken({
+      deviceId: "sams-phone",
+      userId: "alex",
+      token: token(2),
+      kind: "apns",
+      appId: "playerone.sidekick",
+      chatId: "agent:main:aa:2",
+      now: T0,
+      baseDir,
+    });
+    await activity("agent:main:aa:3", 3, T0, "other-phone");
+    await removePushRegistrationsOfOtherUsers({ deviceId: "sams-phone", userId: "alex", baseDir });
+    const left = await listLiveActivityRegistrations({ now: T0, baseDir });
+    expect(left.map((row) => [row.deviceId, row.userId])).toHaveLength(2);
+    expect(left.map((row) => [row.deviceId, row.userId])).toEqual(
+      expect.arrayContaining([
+        ["other-phone", "sam"],
+        ["sams-phone", "alex"],
+      ]),
+    );
   });
 
   it("refuses a blank device", async () => {
