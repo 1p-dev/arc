@@ -44,6 +44,7 @@ export type MessagingNotificationSendParams = {
   readonly channel: string;
   readonly to: string;
   readonly text: string;
+  readonly subject?: string;
   readonly accountId?: string;
   readonly interactive?: InteractiveReply;
   readonly idempotencyKey?: string;
@@ -387,6 +388,7 @@ export function createMessagingNotificationChannel(
             channel: plugin.id,
             to,
             text: channelText,
+            ...(input.subject?.trim() ? { subject: input.subject.trim() } : {}),
             ...(accountId ? { accountId } : {}),
             ...(drawsButtons && interactive ? { interactive } : {}),
             ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
