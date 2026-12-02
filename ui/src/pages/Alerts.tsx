@@ -7,13 +7,11 @@ import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-t
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import PageHeader from "@/components/PageHeader";
-import EmptyState from "@/components/EmptyState";
+import { AlertsHistoryPanel } from "@/components/notifications/AlertsHistoryPanel";
+import { AlertsWaitingSection } from "@/components/notifications/AlertsWaitingSection";
 import { useGateway } from "@/gateway/hooks";
-import { useOperatorRequests, type OperatorRequest } from "@/gateway/jobsApi";
-import { isUrgentNotificationLevel } from "@/lib/notification-level";
-import { QuestionContext, QuestionTitle } from "@/components/operator/QuestionText";
-import { questionPlain } from "@/lib/question-text";
-import { operatorAnswerSource } from "@/lib/operator-answer";
+import { useOperatorRequests } from "@/gateway/jobsApi";
+import type { InboxListPresetId } from "@/lib/inbox-classification";
 import {
   Bell,
   Check,
@@ -22,11 +20,8 @@ import {
   Send,
   AlertTriangle,
   Power,
-  Inbox,
-  History,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { Notice, NoticeText, NoticeTitle, noticeClassName } from "@/components/ui/notice";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 // ---------------------------------------------------------------------------
 // Official brand marks. Paths are the single-path simple-icons SVGs (mirror
@@ -217,8 +212,27 @@ export default function Alerts() {
     defaultTab: "routing",
   });
 
-  const { requests: pendingRequests, respond: respondToRequest, cancel: cancelRequest } = useOperatorRequests({ status: "pending", limit: 50 });
-  const [history, setHistory] = useState<OperatorRequest[]>([]);
+  const [waitingPreset, setWaitingPreset] = useState<InboxListPresetId>("all");
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+  const {
+    requests: pendingRequests,
+    counts: waitingCounts,
+    serverFiltered: waitingServerFiltered,
+    hasMore: waitingHasMore,
+    loadingMore: waitingLoadingMore,
+    loadMore: loadMoreWaiting,
+    error: waitingError,
+    retry: retryWaiting,
+    respond: respondToRequest,
+    cancel: cancelRequest,
+    explain: explainRequest,
+  } = useOperatorRequests({
+    view: "alerts-waiting",
+    preset: waitingPreset,
+    status: "pending",
+    limit: 50,
+    includeCounts: true,
+  });
 
   const refreshConfig = useCallback(async () => {
     const res = await gw.request("operator.getConfig");
@@ -235,14 +249,11 @@ export default function Alerts() {
     setLoading(false);
   }, [gw]);
 
-  const refreshHistory = useCallback(async () => {
-    const res = await gw.request("operator.listRequests", { limit: 50 });
-    if (res.ok && res.payload) {
-      setHistory(((res.payload as { requests?: OperatorRequest[] }).requests ?? []).filter((r) => r.status !== "pending"));
-    }
-  }, [gw]);
+  const refreshHistory = useCallback(() => {
+    setHistoryRefreshKey((k) => k + 1);
+  }, []);
 
-  useEffect(() => { void refreshConfig(); void refreshHistory(); }, [refreshConfig, refreshHistory]);
+  useEffect(() => { void refreshConfig(); }, [refreshConfig]);
 
   const saveConfig = useCallback(async (patch: { channels?: ChannelTargets | Record<string, null>; routing?: Routing }) => {
     setSaveError(null);
@@ -472,26 +483,28 @@ export default function Alerts() {
         </Notice>
       )}
 
-      {/* Waiting for you -- only renders when non-empty */}
-      {pendingRequests.length > 0 && (
-        <Notice tone="warning" accent>
-          <div className="flex items-center gap-2 mb-4">
-            <Inbox className="w-4 h-4 text-[hsl(var(--notice-icon))]" />
-            <h2 className="text-sm font-bold text-foreground">Waiting for you</h2>
-            <span className="text-xs text-muted-foreground">{pendingRequests.length} pending</span>
-          </div>
-          <div className="space-y-4">
-            {pendingRequests.map((req) => (
-              <PendingRow
-                key={req.id}
-                request={req}
-                onRespond={async (answer) => { await respondToRequest(req.id, answer); await refreshHistory(); }}
-                onCancel={async () => { await cancelRequest(req.id); await refreshHistory(); }}
-              />
-            ))}
-          </div>
-        </Notice>
-      )}
+      {/* Waiting for you -- powered by unified alerts-waiting view */}
+      <AlertsWaitingSection
+        requests={pendingRequests}
+        preset={waitingPreset}
+        onPresetChange={setWaitingPreset}
+        counts={waitingCounts}
+        serverFiltered={waitingServerFiltered}
+        hasMore={waitingHasMore}
+        loadingMore={waitingLoadingMore}
+        onLoadMore={() => void loadMoreWaiting?.()}
+        error={waitingError}
+        onRetry={retryWaiting}
+        onRespond={async (id, answer) => {
+          await respondToRequest(id, answer);
+          refreshHistory();
+        }}
+        onCancel={async (id) => {
+          await cancelRequest(id);
+          refreshHistory();
+        }}
+        onExplain={explainRequest}
+      />
 
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
@@ -766,137 +779,10 @@ export default function Alerts() {
           )}
 
           {/* Tab 3: history */}
-          {activeTab === "history" && (
-            <section className="!mt-6">
-              <div className="flex items-center justify-between mb-6">
-                <p className="text-sm text-muted-foreground max-w-2xl">Last 50 asks the operator has received.</p>
-                <button onClick={() => void refreshHistory()} className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer">Refresh</button>
-              </div>
-              {history.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-border bg-card">
-                  <EmptyState
-                    icon={History}
-                    title="No alerts yet"
-                    description="Operator asks will show up here once your agents or flows need something from you."
-                  />
-                </div>
-              ) : (
-                <div className="rounded-lg bg-card shadow-surface overflow-hidden">
-                  <table className="w-full text-xs">
-                    <thead className="bg-[color-mix(in_srgb,hsl(var(--muted))_50%,hsl(var(--card)))]">
-                      <tr>
-                        <th className="text-left px-4 py-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground">When</th>
-                        <th className="text-left px-4 py-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground">Question</th>
-                        <th className="text-left px-4 py-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground">Result</th>
-                        <th className="text-left px-4 py-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground">Via</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {history.slice(0, 50).map((r) => (
-                        <tr key={r.id} className="border-t border-border hover:bg-muted/30 transition-colors">
-                          <td className="px-4 py-3 text-muted-foreground whitespace-nowrap text-xs">{new Date(r.createdAt).toLocaleString()}</td>
-                          <td className="px-4 py-3 text-foreground max-w-[24rem] text-xs">
-                            <div className="truncate" title={questionPlain(r.question)}>{questionPlain(r.question)}</div>
-                            {isUrgentNotificationLevel(r.urgency) && r.reason?.trim() ? (
-                              <div data-testid="alert-history-reason" className="truncate text-[11px] font-medium text-destructive mt-0.5" title={r.reason.trim()}>
-                                Urgent: {r.reason.trim()}
-                              </div>
-                            ) : null}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                              r.status === "answered" ? "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]" :
-                              r.status === "timed_out" ? "bg-[hsl(var(--status-warn))/0.12] text-[hsl(var(--status-warn))]" :
-                              "bg-muted text-muted-foreground"
-                            }`}>
-                              {r.status === "answered" ? "replied" : r.status === "timed_out" ? "timed out" : r.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground text-xs">{operatorAnswerSource(r)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          )}
+          {activeTab === "history" && <AlertsHistoryPanel refreshKey={historyRefreshKey} />}
         </>
       )}
       </div>
     </PageShell>
-  );
-}
-
-function PendingRow({
-  request,
-  onRespond,
-  onCancel,
-}: {
-  request: OperatorRequest;
-  onRespond: (answer: string) => Promise<void>;
-  onCancel: () => Promise<void>;
-}) {
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
-
-  const submit = async () => {
-    const text = draft.trim();
-    if (!text || sending) return;
-    setSending(true);
-    try {
-      await onRespond(text);
-      setDraft("");
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <div className={cn(noticeClassName({}, false), "px-[14px] py-3")}>
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <div className="min-w-0">
-          {isUrgentNotificationLevel(request.urgency) && request.reason?.trim() ? (
-            <p data-testid="alert-request-reason" className="text-xs font-medium text-destructive mb-1 break-words">
-              Urgent: {request.reason.trim()}
-            </p>
-          ) : null}
-          <p className="text-sm text-foreground whitespace-pre-wrap break-words leading-relaxed">
-            <QuestionTitle text={request.question} />
-          </p>
-          {request.context?.trim() ? (
-            <QuestionContext testId="alert-request-context" text={request.context} className="mt-1 text-sm leading-relaxed text-foreground/80" />
-          ) : null}
-          <p className="text-[11px] text-muted-foreground mt-1.5">
-            from {request.source.kind} · {new Date(request.createdAt).toLocaleString()}
-          </p>
-        </div>
-        <button
-          onClick={() => void onCancel()}
-          className="shrink-0 text-xs font-semibold text-muted-foreground hover:text-destructive cursor-pointer"
-        >
-          Dismiss
-        </button>
-      </div>
-      <div className="flex items-center gap-2">
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); } }}
-          placeholder="Type your reply…"
-          className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20 transition-colors"
-          disabled={sending}
-        />
-        <button
-          onClick={() => void submit()}
-          disabled={sending || !draft.trim()}
-          className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold disabled:opacity-50 hover:bg-primary/90 cursor-pointer transition-colors"
-        >
-          <Send className="w-3.5 h-3.5" />
-          Reply
-        </button>
-      </div>
-    </div>
   );
 }
