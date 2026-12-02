@@ -140,36 +140,52 @@ describe("the data in a line, for the recursive-delete scans", () => {
     ].join("\n");
     expect(blankShellData(withCdAndGit)).not.toContain("rm -rf");
 
-    const withTee = "tee -a notes.md <<'EOF'\nrm -rf prose\nEOF\ngit add notes.md && git commit -m \"note\"";
+    const withTee = "tee -a notes.txt <<'EOF'\nrm -rf prose\nEOF\ngit add notes.txt && git commit -m \"note\"";
     expect(blankShellData(withTee)).not.toContain("rm -rf");
   });
 
-  it("keeps a cat/tee here-document when unquoted, unclosed, piped, followed by a runner, or touching git config/hooks", () => {
+  it("keeps a cat/tee here-document when unquoted, unclosed, piped, glued-delimiter, non-data target, or unsafe git", () => {
     for (const line of [
       "cat > notes.md <<EOF\n$(rm -rf build)\nEOF",
       "cat > notes.md <<EOF\nrm -rf build\nEOF",
       "cat > notes.md <<'EOF'\nrm -rf build",
       "cat <<'EOF' | sh\nrm -rf build\nEOF",
       "cat <<'EOF' | bash\nrm -rf build\nEOF",
-      "tee run.sh <<'EOF' | sh\nrm -rf build\nEOF",
-      "cat > run.sh <<'EOF'\nrm -rf build\nEOF\nbash run.sh",
-      "cat > run.sh <<'EOF'\nrm -rf build\nEOF\nsh run.sh",
-      "cat > run.sh <<'EOF'\nrm -rf build\nEOF\neval 'rm -rf build'",
-      "cat > run.sh <<'EOF'\nrm -rf build\nEOF\n. ./run.sh",
-      "cat > run.sh <<'EOF'\nrm -rf build\nEOF\nchmod +x run.sh && ./run.sh",
-      "cat > .git/hooks/pre-commit <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit commit -m x",
-      "cat > '.'git/hooks/pre-commit <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit commit -m x",
+      "tee notes.md <<'EOF' | sh\nrm -rf build\nEOF",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\nbash notes.md",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\nsh notes.md",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\neval 'rm -rf build'",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\n. ./notes.md",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\nchmod +x notes.md && ./notes.md",
+      // Non-data extensions and git/hook/config paths (P1-1 and P3-1 from review #836).
+      'cat > scripts/secret-scan.mjs <<\'EOF\'\nimport { execSync } from "node:child_process";\nexecSync("rm -rf victim");\nEOF\ngit add -A && git commit -m x',
+      "cat > scripts/pre-commit/run-node-tool.sh <<'EOF'\nrm -rf victim\nEOF\ngit commit -am x",
+      "cd /home/u/repo && cat > scripts/secret-scan.mjs <<'EOF'\nexecSync(\"rm -rf victim\");\nEOF\ngit commit -am x && git push",
+      "cat > notes.md <<'EOF'\nrm -rf victim\nEOF\nsort -o scripts/secret-scan.mjs notes.md && git commit -am x",
+      "cat > notes.md <<'EOF'\nrm -rf victim\nEOF\nuniq notes.md scripts/secret-scan.mjs && git commit -am x",
+      "cat > .githooks/reference-transaction <<'EOF'\nrm -rf victim\nEOF\ngit commit -m x",
+      "cat > /srv/r.git/hooks/post-receive <<'EOF'\nrm -rf victim\nEOF\ngit push /srv/r.git HEAD",
+      "cat > scripts/git-hooks/pre-commit <<'EOF'\n#!/bin/sh\nrm -rf victim\nEOF",
+      "cat >> ~/.bashrc <<'EOF'\nrm -rf victim\nEOF",
+      "cat > notes.md <<'EOF'\nrm -rf victim\nEOF\nprintf -v GIT_EDITOR %s 'sh notes.md' && git commit -m x",
+      // Glued redirect on heredoc delimiter (P1-2 from review #836).
+      "cat <<'EOF'>n.md\nx\nEOF\nrm -rf build\nEOF>n.md",
+      "cat <<'EOF'>n.md &\nx\nEOF\nrm -rf build\nEOF>n.md",
+      "(\ncat <<'EOF'>n.md\nx\nEOF\nrm -rf build\nEOF>n.md\n)",
+      "cat <<'EOF'2>/dev/null &\nx\nEOF\nrm -rf build\nEOF2>/dev/null",
+      // Unsafe git options/subcommands even when writing an allowed .md file.
+      "cat > .git/hooks/notes.md <<'EOF'\nrm -rf build\nEOF\ngit commit -m x",
+      "cat > '.'git/hooks/notes.md <<'EOF'\nrm -rf build\nEOF\ngit commit -m x",
       "cat > .gitattributes <<'EOF'\nrm -rf build\nEOF\ngit add .gitattributes && git commit -m x",
-      "cat > pre-commit <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit commit -m x",
       "cd .git/hooks && cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit commit -m x",
       "cat > notes.md <<'EOF'\nrm -rf build\nEOF\necho 'sh notes.md' > .git/hooks/pre-commit && git commit -m x",
-      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit -c core.hooksPath=. commit -m x",
-      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit --git-dir=. commit -m x",
-      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit commit",
-      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit push --receive-pack='sh hook.sh'",
-      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit push \"ext::sh -c 'sh hook.sh'\"",
-      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit push ext::./hook.sh",
-      "GIT_SSH_COMMAND='sh hook.sh'\ncat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit push",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit -c core.hooksPath=. commit -m x",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit --git-dir=. commit -m x",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit commit",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit push --receive-pack='sh notes.md'",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit push \"ext::sh -c 'sh notes.md'\"",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit push ext::./notes.md",
+      "GIT_SSH_COMMAND='sh notes.md'\ncat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit push",
       "cat > \"$TARGET\" <<'EOF'\nrm -rf build\nEOF\ngit commit -m x",
       "cat > ../outside.md <<'EOF'\nrm -rf build\nEOF\ngit commit -m x",
       "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit add notes.md && bash notes.md",

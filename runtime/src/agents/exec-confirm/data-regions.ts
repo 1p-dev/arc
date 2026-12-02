@@ -23,12 +23,14 @@ import { isPythonDataBody } from "./python-data-body.js";
  *   backquote or backslash-newline. No other language: node, perl, ruby, php
  *   and lua bodies are read as code, as before.
  * - The body of a quoted, closed here-document (`<<'EOF'`, `<<"EOF"`,
- *   `<<-'EOF'`) fed to unpiped `cat` or `tee` with allow-listed flags, either
- *   on a line whose other commands are all `INERT_PROGRAMS`, or alongside
+ *   `<<-'EOF'`) fed to unpiped `cat` or `tee` with allow-listed flags, writing
+ *   only to stdout or static prose/data files (`.md`, `.txt`, `.rst`, `.adoc`
+ *   outside `.git`, `*.git`, `..`, `/etc`, `~`), either on a line whose other
+ *   commands are all `INERT_PROGRAMS`, or alongside only `cd` (to a safe
+ *   static directory), other allow-listed `cat`/`tee` prose writers, and
  *   strictly allow-listed `git` record-keeping commands (`add`, `commit` with
- *   `-m`/`--no-edit`, `push`, `status`, `log`, `rev-parse`) when every write
- *   target and `cd` target is statically outside `.git/` and git hook/config
- *   names, no bare assignments appear, and no other inert command writes a file.
+ *   `-m`/`--no-edit`, `push` without `::`/remote-helpers, `status`, `log`,
+ *   `rev-parse`; only `-C <safe-dir>` and `--no-pager`).
  *
  * Any `$(...)`, backquote or process substitution outside the regions, or any
  * `alias`/`function`/`enable`/`hash`/`PATH` redefinition outside bodies, leaves
@@ -314,8 +316,43 @@ function extractWriterTargets(piece: Piece, programName: string): string[] | nul
   return targets;
 }
 
-/** Quoted, properly closed here-document bodies of an unpiped `cat` or `tee` writer. */
-function writerHeredocData(piece: Piece): { ranges: [number, number][]; targets: string[] } | null {
+/** Prose/data file extensions that no git hook or shell interpreter executes. */
+const DATA_FILE_EXTENSION = /\.(?:md|txt|rst|adoc)$/iu;
+
+/**
+ * A static path outside `.git`, `*.git` bare repos, `.gitattributes`,
+ * `.gitmodules`, `.gitconfig`, `git/config`, `git/hooks`, `/etc`, `~`, `..`,
+ * and free of expansions, globs or control characters.
+ */
+function isSafeStaticPath(raw: string): boolean {
+  if (raw.includes("\0") || /[$`*?[\r\n]/u.test(raw)) {
+    return false;
+  }
+  const plain = bare(raw);
+  if (plain === "" || plain.startsWith("-") || plain.startsWith("~") || plain === "/etc" || plain.startsWith("/etc/")) {
+    return false;
+  }
+  const segments = plain.split("/").filter((segment) => segment !== "");
+  for (let index = 0; index < segments.length; index += 1) {
+    const seg = segments[index] ?? "";
+    if (seg === ".." || /\.git$/iu.test(seg) || /^\.git(?:attributes|modules|ignore|config)$/iu.test(seg)) {
+      return false;
+    }
+    const prev = segments[index - 1] ?? "";
+    if (prev.toLowerCase() === "git" && /^(?:config|hooks|attributes|ignore)$/iu.test(seg)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Strict allow-list for `cat`/`tee` write targets: a safe static path ending in a prose/data extension. */
+function isAllowedDataWritePath(raw: string): boolean {
+  return isSafeStaticPath(raw) && DATA_FILE_EXTENSION.test(bare(raw));
+}
+
+/** Quoted, properly closed here-document bodies of an unpiped `cat` or `tee` prose writer. */
+function writerHeredocData(piece: Piece): [number, number][] {
   const programs = programsOf(piece);
   const program = programs[0];
   if (
@@ -328,92 +365,22 @@ function writerHeredocData(piece: Piece): { ranges: [number, number][]; targets:
     piece.pipedFrom ||
     piece.heredocs.length === 0
   ) {
-    return null;
+    return [];
   }
   const targets = extractWriterTargets(piece, program.name);
-  if (targets === null || !piece.heredocs.every(({ heredoc, closed }) => heredoc.quoted && closed)) {
-    return null;
+  if (
+    targets === null ||
+    !targets.every(isAllowedDataWritePath) ||
+    !piece.heredocs.every(({ heredoc, closed }) => heredoc.quoted && closed)
+  ) {
+    return [];
   }
-  return { ranges: piece.heredocs.map(({ body }) => body), targets };
-}
-
-/** Git hook and config basenames that must never be written on a line that also invokes `git`. */
-const GIT_EXEC_BASENAMES = new Set([
-  "config",
-  "pre-commit",
-  "prepare-commit-msg",
-  "commit-msg",
-  "post-commit",
-  "pre-push",
-  "pre-merge-commit",
-  "post-merge",
-  "post-checkout",
-  "post-rewrite",
-  "pre-rebase",
-  "applypatch-msg",
-  "pre-applypatch",
-  "post-applypatch",
-  "fsmonitor-watchman",
-]);
-
-/**
- * A static path that cannot point into `.git/` (hooks, config), `.gitattributes`,
- * `.gitmodules`, `.gitconfig`, `git/config`, `git/hooks`, `/etc`, `~`, git hook
- * basenames, or climb via `..` or shell expansions/globs. Used when `git` runs
- * on the same line.
- */
-function isSafeNonGitPath(raw: string): boolean {
-  if (raw.includes("\0") || /[$`*?[\r\n]/u.test(raw)) {
-    return false;
-  }
-  const plain = bare(raw);
-  if (plain === "" || plain.startsWith("-") || plain.startsWith("~") || plain === "/etc" || plain.startsWith("/etc/")) {
-    return false;
-  }
-  const segments = plain.split("/").filter((segment) => segment !== "");
-  const last = segments.at(-1)?.toLowerCase() ?? "";
-  if (GIT_EXEC_BASENAMES.has(last)) {
-    return false;
-  }
-  for (let index = 0; index < segments.length; index += 1) {
-    const seg = segments[index] ?? "";
-    if (seg === ".." || /^\.git(?:$|attributes$|modules$|ignore$|config$)/iu.test(seg)) {
-      return false;
-    }
-    const prev = segments[index - 1] ?? "";
-    if (prev.toLowerCase() === "git" && /^(?:config|hooks|attributes|ignore)$/iu.test(seg)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** True when a piece has no file-writing redirects other than `/dev/null` or `2>&1`. */
-function hasNoFileWriteRedirect(piece: Piece): boolean {
-  const words = piece.words.map((word) => word.text);
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index] ?? "";
-    if (HARMLESS_FD_REDIRECT.test(word) || DEV_NULL_REDIRECT.test(word)) {
-      continue;
-    }
-    if (BARE_OUTPUT_REDIRECT.test(word)) {
-      const target = words[index + 1] ?? "";
-      if (bare(target) === "/dev/null") {
-        index += 1;
-        continue;
-      }
-      return false;
-    }
-    if (ATTACHED_OUTPUT_REDIRECT.test(word)) {
-      return false;
-    }
-  }
-  return true;
+  return piece.heredocs.map(({ body }) => body);
 }
 
 /** True when `cd` moves to a single static non-git directory (never `cd -`, bare `cd`, or `cd .git/...`). */
 function isSafeCdPiece(piece: Piece): boolean {
-  if (piece.heredocs.length > 0 || !hasNoFileWriteRedirect(piece)) {
+  if (piece.heredocs.length > 0) {
     return false;
   }
   const words = piece.words.slice(1).map((word) => word.text);
@@ -439,7 +406,7 @@ function isSafeCdPiece(piece: Piece): boolean {
     }
     target = word;
   }
-  return target !== null && isSafeNonGitPath(target);
+  return target !== null && isSafeStaticPath(target);
 }
 
 /**
@@ -484,7 +451,7 @@ function isSafeGitPiece(piece: Piece): boolean {
     const plain = bare(words[at] ?? "");
     if (plain === "-C") {
       const dir = words[at + 1];
-      if (!dir || !isSafeNonGitPath(dir)) {
+      if (!dir || !isSafeStaticPath(dir)) {
         return false;
       }
       at += 2;
@@ -572,16 +539,12 @@ function isSafeGitPiece(piece: Piece): boolean {
 }
 
 /**
- * True when a quoted `cat`/`tee` here-document shares a line only with
- * allow-listed `git` record-keeping commands and safe inert commands: every
- * write target and `cd` target is verified outside `.git/`, no bare variable
- * assignments can override `GIT_*` or `EDITOR`, and no other inert command
- * writes a file.
+ * True when a quoted `cat`/`tee` prose here-document shares a line only with
+ * allow-listed `git` record-keeping commands, safe `cd`, or other allow-listed
+ * `cat`/`tee` prose writers (no general inert commands such as `sort -o`,
+ * `uniq`, `printf -v`, and no bare variable assignments).
  */
-function canBlankWriterAlongsideGit(targets: readonly string[], others: readonly Piece[]): boolean {
-  if (!targets.every(isSafeNonGitPath)) {
-    return false;
-  }
+function canBlankWriterAlongsideGit(others: readonly Piece[]): boolean {
   let sawGit = false;
   for (const other of others) {
     if (isSafeGitPiece(other)) {
@@ -590,7 +553,7 @@ function canBlankWriterAlongsideGit(targets: readonly string[], others: readonly
     }
     const programs = programsOf(other);
     const program = programs[0];
-    if (programs.length !== 1 || !program || runsOtherCode(other)) {
+    if (programs.length !== 1 || !program || program.dynamic || program.index !== 0) {
       return false;
     }
     if (program.name === "cd") {
@@ -599,16 +562,14 @@ function canBlankWriterAlongsideGit(targets: readonly string[], others: readonly
       }
       continue;
     }
-    if (DATA_WRITER_PROGRAMS.has(program.name)) {
+    if (DATA_WRITER_PROGRAMS.has(program.name) && !other.pipedTo && !other.pipedFrom) {
       const otherTargets = extractWriterTargets(other, program.name);
-      if (otherTargets === null || !otherTargets.every(isSafeNonGitPath)) {
+      if (otherTargets === null || !otherTargets.every(isAllowedDataWritePath)) {
         return false;
       }
       continue;
     }
-    if (!hasNoFileWriteRedirect(other)) {
-      return false;
-    }
+    return false;
   }
   return sawGit;
 }
@@ -640,11 +601,11 @@ export function blankShellData(command: string): string {
   const ranges: [number, number][] = [];
   for (const [index, piece] of pieces.entries()) {
     const others = pieces.filter((_, at) => at !== index);
-    const writer = writerHeredocData(piece);
+    const writerRanges = writerHeredocData(piece);
     if (!others.some(runsOtherCode)) {
-      ranges.push(...grepDataRanges(piece), ...pythonHeredocDataRanges(command, piece), ...(writer?.ranges ?? []));
-    } else if (writer && canBlankWriterAlongsideGit(writer.targets, others)) {
-      ranges.push(...writer.ranges);
+      ranges.push(...grepDataRanges(piece), ...pythonHeredocDataRanges(command, piece), ...writerRanges);
+    } else if (writerRanges.length > 0 && canBlankWriterAlongsideGit(others)) {
+      ranges.push(...writerRanges);
     }
   }
   if (ranges.length === 0) {
