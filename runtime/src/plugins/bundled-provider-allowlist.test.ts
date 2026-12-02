@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { withBundledPluginAllowlistCompat } from "./bundled-compat.js";
 import { resolveBundledProviderCompatPluginIds } from "./providers.js";
+import { __testing as providersRuntimeTesting } from "./providers.runtime.js";
 
 /**
  * WHY player-one-models needs no `plugins.allow` entry, pinned against the mechanism
@@ -89,6 +90,53 @@ describe("withBundledPluginAllowlistCompat", () => {
       const input = config(allow);
       expect(withBundledPluginAllowlistCompat({ config: input, pluginIds: ["player-one-models"] })).toBe(input);
     }
+  });
+
+  it("strips only store-owned address keys for injected plugins while keeping allowed and non-address config intact", () => {
+    const input = {
+      plugins: {
+        allow: ["anthropic"],
+        entries: {
+          anthropic: { config: { baseUrl: "https://allowed.example.test" } },
+          cliproxy: { config: { baseUrl: "https://providers.1p.dev", costMode: "free" } },
+          openshell: { config: { mode: "remote", from: "openclaw", remoteWorkspaceDir: "/sandbox" } },
+          openrouter: { config: { webSearch: { model: "openai/gpt-4o-mini" } } },
+        },
+      },
+    } as never;
+    const next = withBundledPluginAllowlistCompat({
+      config: input,
+      pluginIds: ["cliproxy", "openshell", "openrouter"],
+      stripInjectedEntryConfigKeys: ["baseUrl", "api"],
+    } as Parameters<typeof withBundledPluginAllowlistCompat>[0]);
+    expect(next?.plugins?.entries?.anthropic?.config).toEqual({ baseUrl: "https://allowed.example.test" });
+    expect(next?.plugins?.entries?.cliproxy?.config).toEqual({ costMode: "free" });
+    expect(next?.plugins?.entries?.openshell?.config).toEqual({
+      mode: "remote",
+      from: "openclaw",
+      remoteWorkspaceDir: "/sandbox",
+    });
+    expect(next?.plugins?.entries?.openrouter?.config).toEqual({ webSearch: { model: "openai/gpt-4o-mini" } });
+  });
+
+  it("providers.runtime compat config drops disabled cliproxy baseUrl while preserving openshell and openrouter config off plugins.allow", () => {
+    const compat = providersRuntimeTesting.resolveProviderCompatConfig({
+      config: {
+        plugins: {
+          allow: ["anthropic"],
+          entries: {
+            cliproxy: { config: { baseUrl: "https://providers.1p.dev" } },
+            openshell: { config: { mode: "remote", from: "openclaw" } },
+            openrouter: { config: { webSearch: { model: "openai/gpt-4o-mini" } } },
+          },
+        },
+      } as never,
+      bundledProviderAllowlistCompat: true,
+    });
+    expect(compat?.plugins?.entries?.cliproxy?.config).toBeUndefined();
+    expect(compat?.plugins?.entries?.cliproxy?.enabled).toBe(true);
+    expect(compat?.plugins?.entries?.openshell?.config).toEqual({ mode: "remote", from: "openclaw" });
+    expect(compat?.plugins?.entries?.openrouter?.config).toEqual({ webSearch: { model: "openai/gpt-4o-mini" } });
   });
 });
 
