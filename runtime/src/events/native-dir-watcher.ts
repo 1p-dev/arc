@@ -210,6 +210,9 @@ const MAX_DIR_EXPAND_DEPTH = 24;
 const DIR_EXPAND_YIELD_EVERY = 100;
 const SEED_PARSE_YIELD_EVERY = 500;
 const DIFF_FILTER_YIELD_EVERY = 1_000;
+const LARGE_BURST_RECONCILE_THRESHOLD = 4_000;
+const RECONCILE_SETTLE_MS = 200;
+const MAX_MOVED_DIR_PREFIXES = 500;
 const OVERFLOW_RE = /overflow|IN_Q_OVERFLOW/i;
 
 let defaultParcelPromise: Promise<ParcelWatcherModule> | null = null;
@@ -520,8 +523,18 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
   const dirChildren = new Map<string, Set<string>>();
   const subSubscriptions = new Map<string, ParcelWatcherSubscription>();
   const subscribingDirs = new Set<string>();
-  /** Directories with subfolders that were deleted/renamed away (guards against stale Linux inotify watches). */
+  /** Directories with subfolders that were renamed/moved away (guards against stale Linux inotify watches). */
   const movedDirPrefixes = new Set<string>();
+  /** Paths whose delete was already emitted by `untrackTreeInto` in the current burst (dedup only). */
+  const burstEmittedDeletes = new Set<string>();
+  /** Tracked parent directories of deleted entries in the current burst (for missing-rmdir recovery). */
+  const burstDeletedParents = new Set<string>();
+  /** True when the active burst included at least one native `create` event (distinguishes move from `rm -rf`). */
+  let burstSawCreate = false;
+  /** Count of raw native events received since the last post-burst reconciliation. */
+  let burstRawCount = 0;
+  let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconcileInFlight = false;
   /** Specific Fold binding keys (`ws:<id>` / `ms:<slug>`) awaiting scoped reindex on delivery failure. */
   const pendingFailedBindings = new Set<string>();
 
@@ -579,7 +592,22 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
   }
 
-  function untrackTreeInto(callerPath: string, out: DirWatchEvent[]): void {
+  function recordMovedDirPrefix(callerPath: string): void {
+    movedDirPrefixes.delete(callerPath);
+    movedDirPrefixes.add(callerPath);
+    if (movedDirPrefixes.size > MAX_MOVED_DIR_PREFIXES) {
+      const oldest = movedDirPrefixes.values().next().value;
+      if (oldest !== undefined) {
+        movedDirPrefixes.delete(oldest);
+      }
+    }
+  }
+
+  function untrackTreeInto(
+    callerPath: string,
+    out: DirWatchEvent[],
+    opts?: { recordMove?: boolean; recordEmitted?: boolean },
+  ): void {
     const parent = nodePath.dirname(callerPath);
     const siblings = dirChildren.get(parent);
     if (siblings) {
@@ -605,14 +633,20 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           if (knownDirs.has(child)) {
             stack.push(child);
           } else {
+            if (opts?.recordEmitted) {
+              burstEmittedDeletes.add(child);
+            }
             out.push({ type: "delete", path: child, isDirectory: false });
           }
         }
       }
+      if (opts?.recordEmitted && dir !== callerPath) {
+        burstEmittedDeletes.add(dir);
+      }
       dirDeletes.push({ type: "delete", path: dir, isDirectory: true });
     }
-    if (dirDeletes.length > 1) {
-      movedDirPrefixes.add(callerPath);
+    if (opts?.recordMove && dirDeletes.length > 1) {
+      recordMovedDirPrefix(callerPath);
     }
     // Emit directory deletes bottom-up (children before parent).
     for (let i = dirDeletes.length - 1; i >= 0; i--) {
@@ -837,9 +871,14 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
 
     for (const ev of filtered) {
       if (ev.type === "delete") {
+        // Deduplicate native deletes for descendants already expanded by
+        // `untrackTreeInto` during this burst — never drops an un-emitted path.
+        if (burstEmittedDeletes.delete(ev.path)) {
+          continue;
+        }
         // Guard against ghost deletes fired by stale Linux inotify watches on
-        // moved subfolders: if the old path still exists on disk, or was never
-        // re-created after moving away, drop the ghost event.
+        // moved subfolders (only populated when a real move occurred, never on
+        // plain `rm -rf`).
         if (isUnderMovedDirPrefix(ev.path)) {
           const subPath = toSubscribePath(ev.path);
           let stillExists = false;
@@ -858,8 +897,17 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
             continue;
           }
         }
+        // Record tracked ancestor directories so post-burst reconciliation can
+        // recover any parent `rmdir` silently dropped by Linux `IN_Q_OVERFLOW`.
+        let ancestor = nodePath.dirname(ev.path);
+        while (ancestor !== resolvedRoot && ancestor !== nodePath.dirname(ancestor)) {
+          if (knownDirs.has(ancestor)) {
+            burstDeletedParents.add(ancestor);
+          }
+          ancestor = nodePath.dirname(ancestor);
+        }
         teardownSubSubscriptionsUnder(ev.path);
-        untrackTreeInto(ev.path, queue);
+        untrackTreeInto(ev.path, queue, { recordMove: burstSawCreate, recordEmitted: true });
         continue;
       }
 
@@ -873,6 +921,8 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           // stale inotify watch, or already unlinked before delivery).
           continue;
         }
+        // If an old moved prefix is re-created on disk, clear it from the moved set.
+        movedDirPrefixes.delete(ev.path);
         const isRealDir = st.isDirectory() && !st.isSymbolicLink();
         trackEntry(ev.path, isRealDir);
         queue.push({ type: "create", path: ev.path, isDirectory: isRealDir });
@@ -937,6 +987,248 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     if (!closed && (queueHead < queue.length || rawQueueHead < rawQueue.length)) {
       draining = true;
       setImmediate(drainSlice);
+    } else if (!closed && expandLinuxFolders) {
+      if (burstDeletedParents.size > 0 || burstRawCount >= LARGE_BURST_RECONCILE_THRESHOLD) {
+        schedulePostBurstReconcile();
+      } else {
+        burstEmittedDeletes.clear();
+        burstSawCreate = false;
+      }
+    }
+  }
+
+  function schedulePostBurstReconcile(): void {
+    if (closed || !expandLinuxFolders) {
+      return;
+    }
+    if (reconcileTimer) {
+      clearTimeout(reconcileTimer);
+    }
+    reconcileTimer = setTimeout(() => {
+      reconcileTimer = null;
+      void runPostBurstReconcile();
+    }, RECONCILE_SETTLE_MS);
+    reconcileTimer.unref?.();
+  }
+
+  /**
+   * Post-burst Linux reconciliation:
+   * 1. Checks tracked parent directories of deleted entries (shallowest-first)
+   *    via async `lstat` — recovers any parent `rmdir` silently dropped when a
+   *    large `rm -rf` overflows `fs.inotify.max_queued_events` (parcel's C++
+   *    `InotifyBackend` does not surface `IN_Q_OVERFLOW` as an error callback).
+   * 2. After large bursts (`>= LARGE_BURST_RECONCILE_THRESHOLD` raw events),
+   *    reconciles the in-memory tree mirror against a fresh C++ `writeSnapshot`
+   *    (parsed in 500-entry async chunks) to recover any file deletes or creates
+   *    dropped even when the parent folder remained on disk.
+   */
+  async function runPostBurstReconcile(): Promise<void> {
+    if (closed || reconcileInFlight || !expandLinuxFolders) {
+      return;
+    }
+    if (queueHead < queue.length || rawQueueHead < rawQueue.length || draining || pendingDirExpansions > 0) {
+      schedulePostBurstReconcile();
+      return;
+    }
+    reconcileInFlight = true;
+    const parents = Array.from(burstDeletedParents);
+    const rawCount = burstRawCount;
+    burstDeletedParents.clear();
+    burstRawCount = 0;
+    burstEmittedDeletes.clear();
+    burstSawCreate = false;
+
+    try {
+      // Step A: shallowest-first check of parent directories that saw child deletes.
+      if (parents.length > 0) {
+        parents.sort((a, b) => a.length - b.length);
+        const recovered: DirWatchEvent[] = [];
+        let checked = 0;
+        for (const dir of parents) {
+          if (closed) {
+            return;
+          }
+          if (!knownDirs.has(dir)) {
+            continue;
+          }
+          let gone = false;
+          try {
+            await fs.promises.lstat(toSubscribePath(dir));
+          } catch (err) {
+            const code = (err as NodeJS.ErrnoException)?.code;
+            if (code === "ENOENT" || code === "ENOTDIR") {
+              gone = true;
+            }
+          }
+          if (closed) {
+            return;
+          }
+          if (gone && knownDirs.has(dir)) {
+            teardownSubSubscriptionsUnder(dir);
+            untrackTreeInto(dir, recovered);
+          }
+          checked += 1;
+          if (checked % 100 === 0) {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+          }
+        }
+        if (!closed && recovered.length > 0) {
+          activityEpoch += 1;
+          dirtySinceSnapshot = true;
+          enqueueFilteredEvents(recovered);
+        }
+      }
+
+      // Step B: full non-blocking mirror reconciliation after large bursts.
+      if (
+        !closed &&
+        rawCount >= LARGE_BURST_RECONCILE_THRESHOLD &&
+        parcelModule &&
+        typeof parcelModule.writeSnapshot === "function"
+      ) {
+        const startEpoch = activityEpoch;
+        const seedDir = snapshotOpts?.dir ?? os.tmpdir();
+        const tmpSnap = nodePath.join(
+          seedDir,
+          `.watcher-reconcile-${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`,
+        );
+        try {
+          await fs.promises.mkdir(seedDir, { recursive: true });
+          await parcelModule.writeSnapshot(subscribeRoot, tmpSnap, { ignore: activeIgnorePatterns });
+          if (closed) {
+            return;
+          }
+          const buf = await fs.promises.readFile(tmpSnap);
+          const liveDirs = new Set<string>();
+          const liveFiles = new Set<string>();
+          const parsed = await parseParcelDirTreeBufferChunked(
+            buf,
+            (entryPath, isDir) => {
+              const callerPath = toCallerPath(entryPath);
+              const rel = relativeWithin(resolvedRoot, callerPath, { realpath: false });
+              if (!rel || isIgnoredRel(rel)) {
+                return;
+              }
+              if (isDir) {
+                liveDirs.add(callerPath);
+              } else {
+                liveFiles.add(callerPath);
+              }
+            },
+            { yieldEvery: SEED_PARSE_YIELD_EVERY, isCancelled: () => closed || activityEpoch !== startEpoch },
+          );
+          if (closed) {
+            return;
+          }
+          if (!parsed) {
+            if (activityEpoch !== startEpoch) {
+              burstRawCount = Math.max(burstRawCount, rawCount);
+              schedulePostBurstReconcile();
+            }
+            return;
+          }
+          if (activityEpoch !== startEpoch || rawQueueHead < rawQueue.length) {
+            burstRawCount = Math.max(burstRawCount, rawCount);
+            schedulePostBurstReconcile();
+            return;
+          }
+
+          const missing: DirWatchEvent[] = [];
+          let ops = 0;
+
+          // Missing directory deletes (shallowest-first so ancestor untrack covers subtree).
+          const missingDirs: string[] = [];
+          for (const dir of knownDirs) {
+            if (!liveDirs.has(dir)) {
+              missingDirs.push(dir);
+            }
+          }
+          missingDirs.sort((a, b) => a.length - b.length);
+          for (const dir of missingDirs) {
+            if (closed || activityEpoch !== startEpoch) {
+              return;
+            }
+            if (!knownDirs.has(dir)) {
+              continue;
+            }
+            teardownSubSubscriptionsUnder(dir);
+            untrackTreeInto(dir, missing);
+            ops += 1;
+            if (ops % SEED_PARSE_YIELD_EVERY === 0) {
+              await new Promise<void>((resolve) => setImmediate(resolve));
+            }
+          }
+
+          // Missing file deletes in surviving directories.
+          for (const [parentDir, kids] of Array.from(dirChildren.entries())) {
+            if (closed || activityEpoch !== startEpoch) {
+              return;
+            }
+            for (const child of Array.from(kids)) {
+              if (!knownDirs.has(child) && !liveFiles.has(child)) {
+                kids.delete(child);
+                missing.push({ type: "delete", path: child, isDirectory: false });
+              }
+              ops += 1;
+              if (ops % SEED_PARSE_YIELD_EVERY === 0) {
+                await new Promise<void>((resolve) => setImmediate(resolve));
+              }
+            }
+            if (kids.size === 0) {
+              dirChildren.delete(parentDir);
+            }
+          }
+
+          // Missing creates (directories first, then files).
+          for (const dir of liveDirs) {
+            if (closed || activityEpoch !== startEpoch) {
+              return;
+            }
+            if (!knownDirs.has(dir)) {
+              trackEntry(dir, true);
+              missing.push({ type: "create", path: dir, isDirectory: true });
+            }
+            ops += 1;
+            if (ops % SEED_PARSE_YIELD_EVERY === 0) {
+              await new Promise<void>((resolve) => setImmediate(resolve));
+            }
+          }
+          for (const file of liveFiles) {
+            if (closed || activityEpoch !== startEpoch) {
+              return;
+            }
+            const parent = nodePath.dirname(file);
+            if (!dirChildren.get(parent)?.has(file)) {
+              trackEntry(file, false);
+              missing.push({ type: "create", path: file, isDirectory: false });
+            }
+            ops += 1;
+            if (ops % SEED_PARSE_YIELD_EVERY === 0) {
+              await new Promise<void>((resolve) => setImmediate(resolve));
+            }
+          }
+
+          if (!closed && missing.length > 0) {
+            options.logger?.info?.(
+              `[native-dir-watcher] post-burst reconcile root=${resolvedRoot} recovered ${missing.length} event(s) after ${rawCount} raw events`,
+            );
+            activityEpoch += 1;
+            dirtySinceSnapshot = true;
+            enqueueFilteredEvents(missing);
+          }
+        } catch {
+          // Non-fatal: best-effort recovery; startup catch-up covers anything missed.
+        } finally {
+          await fs.promises.unlink(tmpSnap).catch(() => {});
+        }
+      }
+    } finally {
+      reconcileInFlight = false;
+      if (!closed && (burstDeletedParents.size > 0 || burstRawCount >= LARGE_BURST_RECONCILE_THRESHOLD)) {
+        schedulePostBurstReconcile();
+      } else if (!closed && dirtySinceSnapshot && !commitFrozen && isReadyToCommitSnapshot()) {
+        void commitSnapshotIfQuiescent();
+      }
     }
   }
 
@@ -990,7 +1282,11 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
     activityEpoch += 1;
     dirtySinceSnapshot = true;
+    burstRawCount += rawEvents.length;
     for (const ev of rawEvents) {
+      if (ev.type === "create") {
+        burstSawCreate = true;
+      }
       rawQueue.push(ev);
     }
     if (!draining) {
@@ -1007,7 +1303,9 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       rawQueueHead < rawQueue.length ||
       queueHead < queue.length ||
       draining ||
-      pendingDirExpansions > 0
+      pendingDirExpansions > 0 ||
+      reconcileInFlight ||
+      reconcileTimer !== null
     ) {
       return false;
     }
@@ -1399,6 +1697,10 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       if (snapshotTimer) {
         clearInterval(snapshotTimer);
         snapshotTimer = null;
+      }
+      if (reconcileTimer) {
+        clearTimeout(reconcileTimer);
+        reconcileTimer = null;
       }
       if (retryTimer) {
         clearTimeout(retryTimer);

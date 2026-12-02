@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -615,5 +616,115 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
       expect(seenBindings).toEqual([["ms:alpha"]]);
       expect(handle.state().degraded).toBe(false);
     });
+  });
+
+  it("delivers every unique .md delete on an async rm -rf of a nested folder tree (S14c)", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-s14c-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const snapDir = path.join(outer, "snaps");
+    const dirCount = 40;
+    const filesPerDir = 50;
+    const totalFiles = dirCount * filesPerDir;
+    for (let d = 0; d < dirCount; d++) {
+      const sub = path.join(root, "big", `d${d}`, "inner");
+      fs.mkdirSync(sub, { recursive: true });
+      for (let f = 0; f < filesPerDir; f++) {
+        fs.writeFileSync(path.join(sub, `f${f}.md`), "x");
+      }
+    }
+
+    const deletedMd = new Set<string>();
+    const handle = watchDirectory({
+      root,
+      backend: "parcel-watcher",
+      snapshot: { dir: snapDir, refreshIntervalMs: 0 },
+      onBatch: (batch) => {
+        for (const ev of batch) {
+          if (ev.type === "delete" && ev.path.endsWith(".md")) {
+            deletedMd.add(ev.path);
+          }
+        }
+      },
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn("rm", ["-rf", path.join(root, "big")]);
+      child.on("error", reject);
+      child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`rm exited ${code}`))));
+    });
+
+    await vi.waitFor(() => expect(deletedMd.size).toBe(totalFiles), { timeout: 15_000 });
+  }, 25_000);
+
+  it("recovers every missing delete when Linux IN_Q_OVERFLOW silently drops half a folder delete and its rmdir", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-overflow-recover-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const snapDir = path.join(outer, "snaps");
+    const allFiles: string[] = [];
+    const allDirs: string[] = [path.join(root, "big")];
+    for (let d = 0; d < 10; d++) {
+      const dPath = path.join(root, "big", `d${d}`);
+      const sub = path.join(dPath, "inner");
+      allDirs.push(dPath, sub);
+      fs.mkdirSync(sub, { recursive: true });
+      for (let f = 0; f < 10; f++) {
+        const fp = path.join(sub, `f${f}.md`);
+        fs.writeFileSync(fp, "x");
+        allFiles.push(fp);
+      }
+    }
+
+    let emitNative: ((err: Error | null, events: ParcelWatcherEvent[]) => void) | null = null;
+    const writeDirTree = (target: string, dirs: string[], files: string[]) => {
+      const rows = [
+        ...dirs.map((p) => `${Buffer.byteLength(p)}${p}1 1`),
+        ...files.map((p) => `${Buffer.byteLength(p)}${p}1 0`),
+      ];
+      fs.writeFileSync(target, `${rows.length}\n${rows.join("\n")}\n`, "utf8");
+    };
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async (_dir, cb) => {
+        emitNative = cb;
+        return { unsubscribe: async () => {} };
+      },
+      getEventsSince: async () => [],
+      writeSnapshot: async (_dir, target) => {
+        const liveDirs = allDirs.filter((p) => fs.existsSync(p));
+        const liveFiles = allFiles.filter((p) => fs.existsSync(p));
+        writeDirTree(target, liveDirs, liveFiles);
+        return target;
+      },
+    };
+
+    const deletedMd = new Set<string>();
+    const handle = watchDirectory({
+      root,
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      snapshot: { dir: snapDir, refreshIntervalMs: 0 },
+      onBatch: (batch) => {
+        for (const ev of batch) {
+          if (ev.type === "delete" && ev.path.endsWith(".md")) {
+            deletedMd.add(ev.path);
+          }
+        }
+      },
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    // Remove the entire folder on disk, then deliver only the first half of
+    // file deletes (no delete for root/big or the second half of files).
+    fs.rmSync(path.join(root, "big"), { recursive: true, force: true });
+    emitNative?.(
+      null,
+      allFiles.slice(0, 50).map((p) => ({ type: "delete", path: p })),
+    );
+
+    await vi.waitFor(() => expect(deletedMd.size).toBe(allFiles.length), { timeout: 5_000 });
   });
 });
