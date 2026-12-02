@@ -175,7 +175,7 @@ async function captureAnthropicWirePayload(params: { provider: string; modelId: 
     baseUrl: params.baseUrl,
     reasoning: row.reasoning,
     input: row.input.filter((item): item is "text" | "image" => item === "text" || item === "image"),
-    cost: row.cost,
+    cost: row.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: row.contextWindow ?? 200_000,
     maxTokens: row.maxTokens ?? 8_192, // secret-scan-ok: output token cap
     compat: row.compat as Model<"anthropic-messages">["compat"],
@@ -427,8 +427,8 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
       canonicalRef: "anthropic/claude-sonnet-5-5",
       routerCapabilities: {
         nativeAnthropicWire: "dropped",
-        promptCache: "preserved",
-        thinking: "preserved",
+        promptCache: "verified",
+        thinking: "verified",
       },
     });
     expect(
