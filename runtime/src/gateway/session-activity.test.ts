@@ -213,4 +213,21 @@ describe("session activity resolver", () => {
     // A finished turn has nothing to be stuck on, whatever the caller passes.
     expect(resolveSessionActivity({ sessionKey, status: "done", stuck })).not.toHaveProperty("stuck");
   });
+
+  it("reports a disk-held turn as queued/active with its hold reason over stale done status (T-1202)", () => {
+    const hold = {
+      key: "disk-critical",
+      pauseReason: "disk" as const,
+      reason: "disk critical: free space is nearly exhausted",
+      sinceMs: 1_000,
+    };
+    expect(resolveSessionActivity({ sessionKey, status: "done", hold })).toMatchObject({
+      state: "queued",
+      active: true,
+      queuedRunPending: true,
+      source: "queue",
+      hold,
+    });
+    expect(resolveSessionActivity({ sessionKey, activeRunId: "run-1", hold })).not.toHaveProperty("hold");
+  });
 });

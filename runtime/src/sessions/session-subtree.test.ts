@@ -309,6 +309,9 @@ describe("sessionTreeKind and sessionTreeState", () => {
     [{ status: "done", runActive: false, runQueued: true }, "queued"],
     [{ status: "done", runActive: true, runQueued: true }, "running"],
     [{ acpState: "idle", runActive: false, runQueued: true }, "idle"],
+    // A turn paused in turn-budget for disk overrides stale "done" (T-1202 / T-4d8b1e6a3c92).
+    [{ status: "done", runActive: false, pauseReason: "disk" }, "paused"],
+    [{ status: "done", runActive: true, pauseReason: "disk" }, "running"],
   ] as const)("the state of %o is %s", (input, state) => {
     expect(sessionTreeState(input)).toBe(state);
   });
