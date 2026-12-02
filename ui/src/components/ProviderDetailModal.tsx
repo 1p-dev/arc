@@ -234,7 +234,8 @@ export function ProviderDetailModal({
     const href = safeExternalUrl(catalogueLinks?.[key]);
     return href ? [{ key, label, href }] : [];
   });
-  const planAnswer = catalogueAccount?.accountPlan && onPlan !== undefined ? onPlan : undefined;
+  const planAnswer =
+    accountKind !== "included" && catalogueAccount?.accountPlan && onPlan !== undefined ? onPlan : undefined;
   const hasBilling =
     lines.length > 0 || Boolean(catalogueAccount?.billingNote) || planAnswer !== undefined || facts.billing.length > 0;
   const hasInteractiveUsedFor = Boolean(

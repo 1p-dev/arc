@@ -99,6 +99,11 @@ export interface KnownProvider {
 export interface KnownProviderCard {
   /** How the account connects. Only an API key for now: a sign-in flow needs a hand-written card. */
   auth: "api_key";
+  /**
+   * Optional display name for the Add an account chooser and connect header when the plugin's
+   * short label (used on usage tiles) differs from the provider's full name.
+   */
+  title?: string;
   /** The one line under the name, e.g. "Pay as you go, billed by the provider". */
   description: string;
   /** The key field's placeholder, showing the key's format ("sk-..."). A hint only, never a validation pattern. */
@@ -1147,6 +1152,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     fixedOrigin: true,
     card: {
       auth: "api_key",
+      title: "Player One Provider",
       description: "AI that comes with your Player One plan.",
       keyPlaceholder: "Player One Provider client key",
       keyHelp: {
