@@ -9,6 +9,7 @@ import { readPinTargetEntry } from "../pins/pins-store.js";
 import { confirmPostCompactionHold } from "../pins/post-compaction-hold.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
+import { resolveSubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "./common.js";
 import { INSIDE_TURN_WHO, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "./inside-turn.js";
 
@@ -145,10 +146,18 @@ export function createPinsTool(caller: Partial<PinsToolContext>) {
       if (params.action === "confirm") {
         // Self-confirm clears only the calling session's own post-compaction
         // hold (never adds, removes, or edits pins), so an external channel
-        // turn woken after compaction can release its hold. Still requires a
-        // live non-sandboxed run so HTTP `/tools/invoke` (no runId) and
-        // sandboxed sessions remain refused.
-        if (caller.sandboxed === true || !caller.runId?.trim()) {
+        // turn woken after compaction can release its hold. Keeps the full
+        // fail-closed reach gate (`resolveSubagentReach`): refuses sandboxed
+        // or unspecified-sandbox callers, HTTP `/tools/invoke` (no runId),
+        // hosted a2a chats, and remote-peer turns.
+        if (
+          resolveSubagentReach({
+            sessionKey,
+            sandboxed: caller.sandboxed,
+            runId: caller.runId,
+            senderIsOwner: caller.senderIsOwner,
+          }) !== "descendants"
+        ) {
           log.info("pins confirm refused", {
             evt: "pins-refused",
             caller: sessionKey,

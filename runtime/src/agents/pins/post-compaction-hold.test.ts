@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlayerOneConfig } from "../../config/config.js";
+import { clearConfigCache, type PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { resolveGatewaySessionStoreTarget } from "../../gateway/session-utils.js";
@@ -297,6 +297,7 @@ describe("post-compaction hold lifecycle", () => {
     fs.writeFileSync(configPath, JSON.stringify(cfg));
     const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
     process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    clearConfigCache();
     try {
       await seed(MAIN, {
         pins: [
@@ -330,6 +331,7 @@ describe("post-compaction hold lifecycle", () => {
       } else {
         process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
       }
+      clearConfigCache();
     }
   });
 });

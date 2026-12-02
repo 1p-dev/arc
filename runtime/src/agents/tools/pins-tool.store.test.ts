@@ -292,6 +292,15 @@ describe("who and when are recorded", () => {
     expect(noRunResult.details).toMatchObject({ status: "forbidden" });
     expect(row(WORKER)?.postCompactionHold).toBeDefined();
 
+    // Missing sandboxed flag must fail closed on confirm even with a runId.
+    const unspecifiedSandboxTool = createPinsTool({ sessionKey: WORKER, runId: "run-no-sandbox-flag", config: cfg });
+    const unspecifiedSandboxResult = await unspecifiedSandboxTool.execute("call", {
+      action: "confirm",
+      confirmedPins: [filePin.id, textPin.id],
+    });
+    expect(unspecifiedSandboxResult.details).toMatchObject({ status: "forbidden" });
+    expect(row(WORKER)?.postCompactionHold).toBeDefined();
+
     // Sandboxed session must still be refused on confirm.
     const sandboxedResult = await call(
       WORKER,
@@ -299,6 +308,24 @@ describe("who and when are recorded", () => {
       { ...TIMER, sandboxed: true },
     );
     expect(sandboxedResult.details).toMatchObject({ status: "forbidden" });
+    expect(row(WORKER)?.postCompactionHold).toBeDefined();
+
+    // Remote-peer turn must still be refused on confirm.
+    const remotePeerResult = await call(
+      WORKER,
+      { action: "confirm", confirmedPins: [filePin.id, textPin.id] },
+      { senderIsOwner: false, provenance: { kind: "remote_peer" } },
+    );
+    expect(remotePeerResult.details).toMatchObject({ status: "forbidden" });
+    expect(row(WORKER)?.postCompactionHold).toBeDefined();
+
+    // Hosted a2a session must still be refused on confirm.
+    const a2aResult = await call(
+      "agent:main:a2a:peer-chat",
+      { action: "confirm", confirmedPins: [filePin.id, textPin.id] },
+      OPERATOR,
+    );
+    expect(a2aResult.details).toMatchObject({ status: "forbidden" });
     expect(row(WORKER)?.postCompactionHold).toBeDefined();
 
     // External channel turn can confirm its own hold (still cannot add/remove pins).
