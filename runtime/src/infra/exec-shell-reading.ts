@@ -27,6 +27,8 @@ export type ShellSimpleCommand = {
   redirects: ShellRedirect[];
   /** Here-document bodies and here-strings: text the program reads. */
   input: string[];
+  /** True only when every input redirection was a quoted here-document (`<<'EOF'`, `<<"EOF"`, `<<\EOF`). */
+  inputQuoted?: boolean;
   /** Inside a substitution, or a loop or conditional (the strict reading only). */
   nested?: "substitution" | "compound";
   /** Where it starts in the line (the strict reading only; null when it can't be found). */
