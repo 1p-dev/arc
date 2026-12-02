@@ -332,7 +332,9 @@ export function installCoreAgentTools(): void {
   // A one-use URL a run on another machine posts its result to, which reaches this run's session as a notice
   // (`run-notice/`): loadable by every active agent by name or search, never force-loaded, and refused
   // in-tool to a sandboxed session, as `lock` is.
-  api.registerTool((ctx) => createRunNoticeTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }));
+  api.registerTool((ctx) =>
+    createRunNoticeTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, runId: ctx.runId }),
+  );
   // The machines work can run on (private-repo/1p/plans/machines/PLAN.md): loadable by every
   // active agent through the `machines` toolset, never force-loaded. Open to every turn but a
   // sandboxed session, the passthrough agent, an agent-to-agent chat and a remote peer's turn,
