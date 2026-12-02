@@ -2083,6 +2083,8 @@ export function useJobsApi() {
           status?: OperatorRequest["status"];
           limit?: number;
           unreadNotices?: boolean;
+          recipient?: OperatorRequestRecipientFilter;
+          tags?: string | { all?: string[]; any?: string[]; exclude?: string[] };
           view?: InboxView;
           preset?: string;
           before?: OperatorRequestCursor;
@@ -2097,6 +2099,7 @@ export function useJobsApi() {
       queryOperatorInboxView: async (params: {
         view: InboxView;
         preset?: string;
+        recipient?: OperatorRequestRecipientFilter;
         limit?: number;
         before?: OperatorRequestCursor;
         includeCounts?: boolean;
@@ -2246,6 +2249,19 @@ export type OperatorRequestAction =
       label?: string;
     };
 
+export type OperatorRequestSenderKind = "agent" | "flow" | "harness" | "contact" | "system";
+
+export type OperatorRequestSender = {
+  kind: OperatorRequestSenderKind;
+  id: string;
+  label: string;
+  runId?: string;
+  stepName?: string;
+  sessionKey?: string;
+};
+
+export type OperatorRequestRecipientFilter = "mine" | "others" | "all" | (string & {});
+
 export type InboxView = "bell" | "needs-you" | "org-popup" | "alerts-waiting" | "alerts-history";
 
 export type OperatorRequestCursor = {
@@ -2274,6 +2290,12 @@ export type OperatorRequest = {
   question: string;
   context?: string;
   source: { kind: string; [k: string]: unknown };
+  /** Normalized sender identity (N-13). */
+  sender?: OperatorRequestSender;
+  /** Target contact id (defaults to the primary operator contact). */
+  recipientContactId?: string;
+  /** Target contact display name (live from contacts or denormalized snapshot). */
+  recipientDisplayName?: string;
   urgency: NotificationLevel | "critical" | "fyi";
   /** One-line reason why an Urgent item needs the person now (D7, N-08). */
   reason?: string;
@@ -2320,12 +2342,14 @@ export type OperatorActionClaim = {
 
 export function useOperatorRequests(
   options: {
-    status?: OperatorRequest["status"];
+    status?: OperatorRequest["status"] | null;
     limit?: number;
     poll?: boolean;
     pollIntervalMs?: number;
     /** Also fetch the unread notices the bell shows (#880). */
     includeUnreadNotices?: boolean;
+    /** Recipient scope filter (`"mine"` default, `"others"`, `"all"`, or a contact id). */
+    recipient?: OperatorRequestRecipientFilter;
     /** Unified server inbox view (`bell`, `alerts-waiting`, `alerts-history`, etc., N-12). */
     view?: InboxView;
     /** Named tag filter preset (`all`, `questions`, `notices`, `flows`, `agents`). */
@@ -2352,6 +2376,7 @@ export function useOperatorRequests(
     poll = true,
     pollIntervalMs = POLL_INTERVAL,
     includeUnreadNotices = false,
+    recipient,
     view,
     preset,
     includeCounts = false,
@@ -2365,6 +2390,7 @@ export function useOperatorRequests(
         .queryOperatorInboxView({
           view,
           ...(preset ? { preset } : {}),
+          ...(recipient !== undefined ? { recipient } : {}),
           limit,
           ...(includeCounts ? { includeCounts: true } : {}),
         })
@@ -2398,7 +2424,11 @@ export function useOperatorRequests(
     }
 
     api
-      .listOperatorRequests({ status, limit })
+      .listOperatorRequests({
+        ...(status !== null ? { status } : {}),
+        limit,
+        ...(recipient !== undefined ? { recipient } : {}),
+      })
       .then((rs) => {
         if (seq !== seqRef.current) return;
         setRequests(rs);
@@ -2412,14 +2442,18 @@ export function useOperatorRequests(
       });
     if (includeUnreadNotices) {
       api
-        .listOperatorRequests({ unreadNotices: true, limit })
+        .listOperatorRequests({
+          unreadNotices: true,
+          limit,
+          ...(recipient !== undefined ? { recipient } : {}),
+        })
         .then((ns) => {
           if (seq !== seqRef.current) return;
           setNotices(ns);
         })
         .catch(() => {});
     }
-  }, [api, connected, status, limit, includeUnreadNotices, view, preset, includeCounts]);
+  }, [api, connected, status, limit, includeUnreadNotices, recipient, view, preset, includeCounts]);
 
   const loadMore = useCallback(async () => {
     if (!connected || !view || !nextCursor || loadingMore) return;
@@ -2428,6 +2462,7 @@ export function useOperatorRequests(
       const page = await api.queryOperatorInboxView({
         view,
         ...(preset ? { preset } : {}),
+        ...(recipient !== undefined ? { recipient } : {}),
         limit,
         before: nextCursor,
       });
@@ -2460,7 +2495,7 @@ export function useOperatorRequests(
     } finally {
       setLoadingMore(false);
     }
-  }, [api, connected, view, preset, limit, nextCursor, loadingMore]);
+  }, [api, connected, view, preset, recipient, limit, nextCursor, loadingMore]);
 
   useEffect(() => {
     refresh();
