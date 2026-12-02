@@ -416,7 +416,7 @@ describe("a compaction someone asks for", () => {
     expect(effects.runCompactOnly.mock.calls[0]?.[0]?.request.confirmedPins).toBeUndefined();
   });
 
-  it("does not shortcut-join a running turn when pre-compaction pins exist, and threads confirmed pins to fallback too", async () => {
+  it("does not shortcut-join a running turn when pre-compaction pins exist, tells the operator it waits for the current turn, and threads confirmed pins to fallback too", async () => {
     const pin = {
       id: "text:p1",
       kind: "text" as const,
@@ -431,6 +431,7 @@ describe("a compaction someone asks for", () => {
       confirmedPins: [pin.id],
     }));
     const effects = deps({
+      turnUnderWay: vi.fn<SessionCompactionDeps["turnUnderWay"]>(() => true),
       offerToRunningTurn: vi.fn<SessionCompactionDeps["offerToRunningTurn"]>(() => ({ accepted: true })),
       inspectPreCompactionCheck: vi.fn(() => ({
         state: "eligible" as const,
@@ -450,11 +451,17 @@ describe("a compaction someone asks for", () => {
     expect(outcome).toEqual({ status: "compacted", episodeId: "cmp-first", by: "compactor", tokensAfter: 7_000 });
     expect(effects.offerToRunningTurn).not.toHaveBeenCalled();
     expect(emitPreCompactionNotice).toHaveBeenCalledOnce();
+    expect(emitPreCompactionNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "started",
+        text: expect.stringMatching(/waiting for the current turn/i),
+      }),
+    );
     expect(runPreCompactionCheck).toHaveBeenCalledOnce();
     expect(effects.fallback).toHaveBeenCalledWith("cmp-first", { confirmedPins: [pin.id] });
   });
 
-  it("emits a plain skip-reason notice when pre-compaction pins exist on a skipped or unrunnable session", async () => {
+  it("keeps the running-turn seam join and emits a plain skip-reason notice for skipped or unrunnable sessions", async () => {
     const pin = {
       id: "text:p1",
       kind: "text" as const,
@@ -465,26 +472,49 @@ describe("a compaction someone asks for", () => {
     };
     const emitSkipped = vi.fn();
     const runCheckSkipped = vi.fn();
-    const sandboxedEffects = deps({
+    const acpIdleEffects = deps({
       inspectPreCompactionCheck: vi.fn(() => ({
         state: "skipped" as const,
         pins: [pin],
-        reason: "sandboxed" as const,
+        reason: "acp" as const,
       })),
       emitPreCompactionNotice: emitSkipped,
       runPreCompactionCheck: runCheckSkipped,
     });
 
-    await requestSessionCompaction(request({ source: "user" }), sandboxedEffects);
+    await requestSessionCompaction(request({ source: "user" }), acpIdleEffects);
     expect(runCheckSkipped).not.toHaveBeenCalled();
     expect(emitSkipped).toHaveBeenCalledWith(
       expect.objectContaining({
         event: "skipped",
-        reason: "sandboxed",
+        reason: "acp",
       }),
     );
 
-    const emitNoTurn = vi.fn();
+    const emitNoTurnJoin = vi.fn();
+    const noTurnRunningEffects = deps({
+      readLastTurn: vi.fn<SessionCompactionDeps["readLastTurn"]>(() => undefined),
+      offerToRunningTurn: vi.fn<SessionCompactionDeps["offerToRunningTurn"]>(() => ({ accepted: true })),
+      inspectPreCompactionCheck: vi.fn(() => ({
+        state: "eligible" as const,
+        pins: [pin],
+        loadedTools: [],
+      })),
+      emitPreCompactionNotice: emitNoTurnJoin,
+      runPreCompactionCheck: vi.fn(),
+    });
+
+    const joined = await requestSessionCompaction(request({ source: "user" }), noTurnRunningEffects);
+    expect(joined).toEqual({ status: "joined_turn" });
+    expect(noTurnRunningEffects.offerToRunningTurn).toHaveBeenCalledOnce();
+    expect(emitNoTurnJoin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "skipped",
+        reason: "no_last_turn",
+      }),
+    );
+
+    const emitNoTurnIdle = vi.fn();
     const runCheckNoTurn = vi.fn();
     const noTurnEffects = deps({
       readLastTurn: vi.fn<SessionCompactionDeps["readLastTurn"]>(() => undefined),
@@ -493,19 +523,35 @@ describe("a compaction someone asks for", () => {
         pins: [pin],
         loadedTools: [],
       })),
-      emitPreCompactionNotice: emitNoTurn,
+      emitPreCompactionNotice: emitNoTurnIdle,
       runPreCompactionCheck: runCheckNoTurn,
     });
 
     await requestSessionCompaction(request({ source: "user" }), noTurnEffects);
     expect(runCheckNoTurn).not.toHaveBeenCalled();
-    expect(emitNoTurn).toHaveBeenCalledWith(
+    expect(emitNoTurnIdle).toHaveBeenCalledWith(
       expect.objectContaining({
         event: "skipped",
         reason: "no_last_turn",
       }),
     );
     expect(noTurnEffects.fallback).toHaveBeenCalledOnce();
+  });
+
+  it("skips readLastTurn for instructions when preCheck is none, and fails open if inspectPreCompactionCheck throws", async () => {
+    const instructionsEffects = deps({
+      inspectPreCompactionCheck: vi.fn(() => ({ state: "none" as const })),
+    });
+    await requestSessionCompaction(request({ instructions: "keep decisions" }), instructionsEffects);
+    expect(instructionsEffects.readLastTurn).not.toHaveBeenCalled();
+
+    const throwingEffects = deps({
+      inspectPreCompactionCheck: vi.fn(() => {
+        throw new Error("store unreadable");
+      }),
+    });
+    const outcome = await requestSessionCompaction(request({ source: "user" }), throwingEffects);
+    expect(outcome).toMatchObject({ status: "compacted", by: "cache_call" });
   });
 });
 

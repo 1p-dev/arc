@@ -258,30 +258,78 @@ async function emitPreCompactionNoticeSafe(
   }
 }
 
+function inspectPreCompactionCheckSafe(
+  deps: SessionCompactionDeps,
+  request: SessionCompactionRequest,
+): PreCompactionCheckInspection {
+  if (request.source !== "user" || !deps.inspectPreCompactionCheck) {
+    return { state: "none" };
+  }
+  try {
+    return deps.inspectPreCompactionCheck({ sessionKey: request.sessionKey, aliasKeys: request.aliasKeys });
+  } catch (error) {
+    log.warn(
+      `evt=pre_compaction_inspect_failed session=${request.sessionKey} error=${JSON.stringify(summarizeCompactionError(error))}`,
+    );
+    return { state: "none" };
+  }
+}
+
 /** Asks for a compaction of a session now. Never throws for an expected failure. */
 export async function requestSessionCompaction(
   request: SessionCompactionRequest,
   deps: SessionCompactionDeps,
 ): Promise<SessionCompactionOutcome> {
   const sessionKeys = sessionKeysOf(request);
-  const preCheck: PreCompactionCheckInspection =
-    request.source === "user" && deps.inspectPreCompactionCheck
-      ? deps.inspectPreCompactionCheck({ sessionKey: request.sessionKey, aliasKeys: request.aliasKeys })
-      : { state: "none" };
+  const preCheck = inspectPreCompactionCheckSafe(deps, request);
+  // Only look up `lastTurn` ahead of `offerToRunningTurn` / `instructions` when
+  // an eligible pre-compaction check might run; otherwise keep the fast path
+  // untouched and let non-check sessions join a running turn at its next seam.
+  const preCheckChosen =
+    preCheck.state === "eligible"
+      ? chooseCompactOnlyTurn({
+          given: request.turn,
+          recorded: deps.readLastTurn(sessionKeys),
+          sessionId: request.sessionId,
+        })
+      : undefined;
+  const willRunPreCompactionCheck =
+    preCheck.state === "eligible" && Boolean(preCheckChosen?.turn) && Boolean(deps.runPreCompactionCheck);
+  const preCheckSkipReason: PreCompactionCheckSkipReason | undefined =
+    preCheck.state === "skipped"
+      ? preCheck.reason
+      : preCheck.state === "eligible" && preCheckChosen && !preCheckChosen.turn
+        ? preCheckChosen.reason
+        : undefined;
   // The new call cannot take summary instructions, and a running turn's seam
-  // makes the new call; with instructions or operator pre-compaction pins the
-  // latched path runs on the lane instead of shortcut-joining the running turn.
+  // makes the new call; only when an eligible pre-compaction check will
+  // actually run do we bypass the running turn's seam so pinned saves run first.
   if (request.joinRunningTurn === false) {
     if (deps.turnUnderWay({ sessionId: request.sessionId, sessionKeys })) {
       return { status: "not_compacted", reason: "turn_under_way" };
     }
-  } else if (!request.instructions?.trim() && preCheck.state === "none") {
+  } else if (!request.instructions?.trim() && !willRunPreCompactionCheck) {
     const offer = deps.offerToRunningTurn(sessionKeys);
     if (offer.accepted) {
+      if (preCheckSkipReason && preCheck.state !== "none") {
+        await emitPreCompactionNoticeSafe(deps, {
+          sessionKey: request.sessionKey,
+          episodeId: `joined-turn-${request.sessionId}`,
+          event: "skipped",
+          reason: preCheckSkipReason,
+          text: formatPreCompactionNoticeText({
+            event: "skipped",
+            reason: preCheckSkipReason,
+            pinCount: preCheck.pins.length,
+          }),
+        });
+      }
       log.info(`evt=compaction_request outcome=joined_turn source=${request.source} session=${request.sessionKey}`);
       return { status: "joined_turn" };
     }
   }
+  const waitingForRunningTurn =
+    willRunPreCompactionCheck && deps.turnUnderWay({ sessionId: request.sessionId, sessionKeys });
   const recorded = deps.latchRequest(request.sessionKey, {
     requestSource: request.source,
     ...(request.autoCause ? { autoCause: request.autoCause } : {}),
@@ -294,7 +342,15 @@ export async function requestSessionCompaction(
   let settled: SessionCompactionOutcome | undefined;
   try {
     deps.onStarted?.(episodeId);
-    settled = await compactLatched({ request, deps, sessionKeys, episodeId, preCheck });
+    settled = await compactLatched({
+      request,
+      deps,
+      sessionKeys,
+      episodeId,
+      preCheck,
+      preCheckChosen,
+      waitingForRunningTurn,
+    });
     return settled;
   } finally {
     // Every exit, once: the episode's end goes to the chat with its outcome,
@@ -328,13 +384,10 @@ async function compactLatched(params: {
   sessionKeys: readonly string[];
   episodeId: string;
   preCheck: PreCompactionCheckInspection;
+  preCheckChosen?: ReturnType<typeof chooseCompactOnlyTurn>;
+  waitingForRunningTurn: boolean;
 }): Promise<SessionCompactionOutcome> {
   const { request, deps, episodeId, preCheck } = params;
-  const chosen = chooseCompactOnlyTurn({
-    given: request.turn,
-    recorded: deps.readLastTurn(params.sessionKeys),
-    sessionId: request.sessionId,
-  });
   let confirmedPins = request.confirmedPins;
   if (preCheck.state === "skipped") {
     await emitPreCompactionNoticeSafe(deps, {
@@ -349,15 +402,22 @@ async function compactLatched(params: {
       }),
     });
   } else if (preCheck.state === "eligible") {
-    if (!chosen.turn) {
+    const preChosen =
+      params.preCheckChosen ??
+      chooseCompactOnlyTurn({
+        given: request.turn,
+        recorded: deps.readLastTurn(params.sessionKeys),
+        sessionId: request.sessionId,
+      });
+    if (!preChosen.turn) {
       await emitPreCompactionNoticeSafe(deps, {
         sessionKey: request.sessionKey,
         episodeId,
         event: "skipped",
-        reason: chosen.reason,
+        reason: preChosen.reason,
         text: formatPreCompactionNoticeText({
           event: "skipped",
-          reason: chosen.reason,
+          reason: preChosen.reason,
           pinCount: preCheck.pins.length,
         }),
       });
@@ -369,10 +429,11 @@ async function compactLatched(params: {
         text: formatPreCompactionNoticeText({
           event: "started",
           pinCount: preCheck.pins.length,
+          waitingForRunningTurn: params.waitingForRunningTurn,
         }),
       });
       const checkOutcome = await deps.runPreCompactionCheck({
-        turn: chosen.turn,
+        turn: preChosen.turn,
         request,
         episodeId,
         pins: preCheck.pins,
@@ -399,6 +460,13 @@ async function compactLatched(params: {
   if (effectiveRequest.instructions?.trim()) {
     return await compactWithFallback({ deps, episodeId, skipReason: "instructions", confirmedPins });
   }
+  const chosen =
+    params.preCheckChosen ??
+    chooseCompactOnlyTurn({
+      given: request.turn,
+      recorded: deps.readLastTurn(params.sessionKeys),
+      sessionId: request.sessionId,
+    });
   if (!chosen.turn) {
     return await compactWithFallback({ deps, episodeId, skipReason: chosen.reason, confirmedPins });
   }
@@ -535,14 +603,15 @@ async function runLivePreCompactionCheckTurn(params: {
     episodeId,
     pins: params.pins,
     loadedTools: params.loadedTools,
-    runCheckTurn: async ({ inputSystemEntry, abortSignal, timeoutMs, onConfirmed }) => {
+    deferTimeoutUntilStarted: true,
+    runCheckTurn: async ({ inputSystemEntry, abortSignal, timeoutMs, onTurnStarted, onConfirmed }) => {
       registerAgentRunContext(runId, {
         sessionKey: compactionBroadcastKey(request.sessionKey),
         inputSystemEntry,
         isControlUiVisible: false,
       });
       try {
-        await runEmbeddedPiAgent({
+        const result = await runEmbeddedPiAgent({
           ...boundTurn,
           config,
           ...(route
@@ -564,8 +633,13 @@ async function runLivePreCompactionCheckTurn(params: {
           closedToSteering: "compaction",
           timeoutMs,
           abortSignal,
+          withdrawSignal: abortSignal,
+          onRunStarted: onTurnStarted,
           onPreCompactionConfirmed: onConfirmed,
         });
+        if (result?.meta?.error) {
+          throw new Error(result.meta.error.message || result.meta.error.kind);
+        }
       } finally {
         clearAgentRunContext(runId);
       }

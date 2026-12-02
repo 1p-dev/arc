@@ -78,7 +78,7 @@ describe("pre-compaction check", () => {
     expect(inspectPreCompactionCheckForSession({ cfg, sessionKey: key })).toEqual({ state: "none" });
   });
 
-  it("treats ordinary, hosted, and a2a sessions with pre-compaction pins as eligible", async () => {
+  it("treats ordinary, hosted, a2a, and sandboxed sessions with pre-compaction pins as eligible", async () => {
     const keys = ["agent:main:main", "agent:main:aa:hosted-session-1", "agent:arc-coder:subagent:a2a-worker-1"];
     for (const key of keys) {
       await seedSession(key, {
@@ -92,9 +92,26 @@ describe("pre-compaction check", () => {
         loadedTools: ["journal"],
       });
     }
+
+    for (const mode of ["all", "non-main"] as const) {
+      const sandboxCfg = {
+        session: { store: storePath },
+        agents: { defaults: { sandbox: { mode } } },
+      } as PlayerOneConfig;
+      expect(
+        inspectPreCompactionCheckForSession({
+          cfg: sandboxCfg,
+          sessionKey: "agent:arc-coder:subagent:a2a-worker-1",
+        }),
+      ).toEqual({
+        state: "eligible",
+        pins: [PRE_PIN],
+        loadedTools: ["journal"],
+      });
+    }
   });
 
-  it("skips acp, engram, and sandboxed sessions with explicit reasons", async () => {
+  it("skips only acp and engram sessions with explicit reasons", async () => {
     const acpKey = "agent:claude-code:acp:harness-1";
     await seedSession(acpKey, { pins: [PRE_PIN] });
     expect(inspectPreCompactionCheckForSession({ cfg, sessionKey: acpKey })).toEqual({
@@ -110,37 +127,35 @@ describe("pre-compaction check", () => {
       pins: [PRE_PIN],
       reason: "engram",
     });
+  });
 
-    const sandboxedKey = "agent:main:subagent:boxed-1";
-    const sandboxCfg = {
-      session: { store: storePath },
-      agents: { defaults: { sandbox: { mode: "all" } } },
-    } as PlayerOneConfig;
-    await seedSession(sandboxedKey, { pins: [PRE_PIN] });
-    expect(inspectPreCompactionCheckForSession({ cfg: sandboxCfg, sessionKey: sandboxedKey })).toEqual({
-      state: "skipped",
-      pins: [PRE_PIN],
-      reason: "sandboxed",
+  it("fails open to none when reading session store throws", () => {
+    vi.spyOn(SessionStore, "get").mockImplementationOnce(() => {
+      throw new Error("corrupt store");
+    });
+
+    expect(inspectPreCompactionCheckForSession({ cfg, sessionKey: "agent:main:aa:chat-1" })).toEqual({
+      state: "none",
     });
   });
 
-  it("formats plain operator notice copy for started and every skip reason", () => {
+  it("formats plain operator notice copy for started, waiting-for-turn, and every skip reason", () => {
     const started = formatPreCompactionNoticeText({ event: "started", pinCount: 2 });
     expect(started).toMatch(/pinned saves/i);
     expect(started).toMatch(/1 minute/i);
     expect(started).toMatch(/compact/i);
 
-    for (const reason of [
-      "acp",
-      "engram",
-      "sandboxed",
-      "no_last_turn",
-      "last_turn_stale",
-      "last_turn_refused",
-    ] as const) {
+    const waiting = formatPreCompactionNoticeText({
+      event: "started",
+      pinCount: 2,
+      waitingForRunningTurn: true,
+    });
+    expect(waiting).toMatch(/waiting for the current turn/i);
+    expect(waiting).toMatch(/1 minute/i);
+
+    for (const reason of ["acp", "engram", "no_last_turn", "last_turn_stale", "last_turn_refused"] as const) {
       const skipped = formatPreCompactionNoticeText({ event: "skipped", reason, pinCount: 1 });
-      expect(skipped).toMatch(/skipped pre-compaction/i);
-      expect(skipped).toMatch(/compacting now/i);
+      expect(skipped).toMatch(/compacting now, without the pinned saves first:/i);
     }
   });
 
@@ -230,6 +245,64 @@ describe("pre-compaction check", () => {
     expect(outcome).toEqual({
       status: "escaped",
       reason: "timeout",
+      confirmedPins: [],
+    });
+  });
+
+  it("starts the timeout cap only when onTurnStarted fires when deferTimeoutUntilStarted is true", async () => {
+    let abortedBeforeStart = false;
+    const outcome = await runPreCompactionCheck({
+      sessionKey: "agent:main:aa:chat-1",
+      episodeId: "cmp-defer",
+      pins: [PRE_PIN],
+      timeoutMs: 30,
+      deferTimeoutUntilStarted: true,
+      runCheckTurn: async ({ abortSignal, onTurnStarted, onConfirmed }) => {
+        // Wait longer than timeoutMs before acquiring the lane: must not time out while queued.
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        abortedBeforeStart = abortSignal.aborted;
+        onTurnStarted();
+        onConfirmed([PRE_PIN.id]);
+      },
+    });
+
+    expect(abortedBeforeStart).toBe(false);
+    expect(outcome).toEqual({
+      status: "confirmed",
+      confirmedPins: [PRE_PIN.id],
+    });
+  });
+
+  it("aborts and escapes cleanly if parent abortSignal fires while waiting for the lane", async () => {
+    const parent = new AbortController();
+    let seenAborted = false;
+    const outcome = await runPreCompactionCheck({
+      sessionKey: "agent:main:aa:chat-1",
+      episodeId: "cmp-parent-abort",
+      pins: [PRE_PIN],
+      timeoutMs: 60_000,
+      deferTimeoutUntilStarted: true,
+      abortSignal: parent.signal,
+      runCheckTurn: async ({ abortSignal }) => {
+        await new Promise<void>((resolve, reject) => {
+          abortSignal.addEventListener(
+            "abort",
+            () => {
+              seenAborted = true;
+              reject(new Error("withdrawn"));
+            },
+            { once: true },
+          );
+          setTimeout(() => parent.abort(new Error("cancelled")), 15);
+          void resolve;
+        });
+      },
+    });
+
+    expect(seenAborted).toBe(true);
+    expect(outcome).toEqual({
+      status: "escaped",
+      reason: "aborted",
       confirmedPins: [],
     });
   });

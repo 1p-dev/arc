@@ -150,8 +150,8 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     },
     {
       name: "pre-compaction check skipped",
-      data: { source: "pre-compaction-check", event: "skipped", episodeId: "cmp-2", reason: "sandboxed" },
-      text: "Skipped pre-compaction pinned saves (sandboxed sessions do not run pre-compaction check turns). Compacting now.",
+      data: { source: "pre-compaction-check", event: "skipped", episodeId: "cmp-2", reason: "acp" },
+      text: "Compacting now, without the pinned saves first: this is a coding-harness chat.",
     },
     {
       name: "voice error",

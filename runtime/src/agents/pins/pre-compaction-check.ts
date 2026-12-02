@@ -3,14 +3,18 @@
  *
  * When the operator requests compaction (`/compact` or the UI Compact button) on
  * a session that carries active `pre-compaction` pins, run one hidden, bounded
- * `pre-compaction-check` turn (capped at `PRE_COMPACTION_CHECK_TIMEOUT_MS`, 60 s)
- * so the session can carry out its pinned pre-compaction saves and confirm them
- * via `oc_subagents(action="compact", confirmedPins=[...])` before compaction runs.
+ * `pre-compaction-check` turn (capped at `PRE_COMPACTION_CHECK_TIMEOUT_MS`, 60 s
+ * starting once the check acquires the session lane) so the session can carry out
+ * its pinned pre-compaction saves and confirm them via
+ * `oc_subagents(action="compact", confirmedPins=[...])` before compaction runs.
  *
  * Sessions without `pre-compaction` pins take the unchanged fast path with no
- * extra turn and no notice strip. Only sessions that cannot run a check turn
- * (`acp`, `engram`, `sandboxed`, or no runnable prior turn) are skipped, and a
+ * extra turn and no notice strip. Only sessions that truly cannot run an embedded
+ * check turn (`acp`, `engram`, or no runnable prior turn) are skipped, and a
  * plain operator notice strip names the skip reason before compaction proceeds.
+ *
+ * Note: a gateway restart during the pre-compaction check window drops the
+ * pending compaction, which is the same class as a restart mid-compaction today.
  */
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
@@ -22,7 +26,6 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readTriggeredPins, type SessionPin } from "../../sessions/session-pins.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
-import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { formatPreCompactionPinsList } from "./pre-compaction-pins-format.js";
 
 const log = createSubsystemLogger("agents/pre-compaction-check");
@@ -30,23 +33,17 @@ const log = createSubsystemLogger("agents/pre-compaction-check");
 /** Maximum hidden pre-compaction check turns before compaction proceeds anyway. */
 export const MAX_PRE_COMPACTION_CHECK_TURNS = 1;
 
-/** Hard cap (ms) on the hidden pre-compaction check turn before compaction proceeds. */
+/** Hard cap (ms) on the hidden pre-compaction check turn once it starts running. */
 export const PRE_COMPACTION_CHECK_TIMEOUT_MS = 60_000;
 
 /** Explicit `system-notice` `data.source` allowlisted as a notice strip in chat UI. */
 export const PRE_COMPACTION_CHECK_NOTICE_SOURCE = "pre-compaction-check";
 
-export type PreCompactionCheckSkipReason =
-  | "acp"
-  | "engram"
-  | "sandboxed"
-  | "no_last_turn"
-  | "last_turn_stale"
-  | "last_turn_refused";
+export type PreCompactionCheckSkipReason = "acp" | "engram" | "no_last_turn" | "last_turn_stale" | "last_turn_refused";
 
 export type PreCompactionCheckInspection =
   | { state: "none" }
-  | { state: "skipped"; pins: SessionPin[]; reason: "acp" | "engram" | "sandboxed" }
+  | { state: "skipped"; pins: SessionPin[]; reason: "acp" | "engram" }
   | { state: "eligible"; pins: SessionPin[]; loadedTools: readonly string[] };
 
 export type PreCompactionCheckOutcome =
@@ -61,14 +58,6 @@ function resolveConfig(cfg?: PlayerOneConfig): PlayerOneConfig | undefined {
     return loadConfig();
   } catch {
     return undefined;
-  }
-}
-
-function isSandboxedSession(cfg: PlayerOneConfig | undefined, canonicalKey: string): boolean {
-  try {
-    return resolveSandboxRuntimeStatus({ cfg: resolveConfig(cfg), sessionKey: canonicalKey }).sandboxed;
-  } catch {
-    return false;
   }
 }
 
@@ -90,9 +79,9 @@ function findSessionEntry(params: {
     }
     seen.add(canonicalKey);
     const agentId = resolveAgentIdFromSessionKey(canonicalKey);
-    const storePath = resolveStorePath(storeTemplate, { agentId });
     let entry: SessionEntry | undefined;
     try {
+      const storePath = resolveStorePath(storeTemplate, { agentId });
       entry = SessionStore.get(storePath, canonicalKey) ?? SessionStore.get(storePath, rawKey);
     } catch {
       entry = undefined;
@@ -108,60 +97,68 @@ function findSessionEntry(params: {
  * Inspect whether an operator-requested compaction has active `pre-compaction`
  * pins and whether this session can run the bounded pre-compaction check turn.
  *
- * Hosted and `a2a` sessions are eligible whenever they have `pre-compaction`
- * pins; only `acp`, `engram`, and `sandboxed` sessions are skipped by type.
+ * Ordinary, hosted, `a2a`, and sandboxed sessions are all eligible whenever
+ * they carry `pre-compaction` pins; only `acp` and `engram` sessions are
+ * skipped by type. Any unexpected read error fails open to `{ state: "none" }`
+ * so operator compaction is never blocked.
  */
 export function inspectPreCompactionCheckForSession(params: {
   cfg?: PlayerOneConfig;
   sessionKey: string | undefined;
   aliasKeys?: readonly string[];
 }): PreCompactionCheckInspection {
-  const found = findSessionEntry(params);
-  if (!found) {
+  try {
+    const found = findSessionEntry(params);
+    if (!found) {
+      return { state: "none" };
+    }
+    const pins = readTriggeredPins(found.entry, "pre-compaction");
+    if (pins.length === 0) {
+      return { state: "none" };
+    }
+    if (isEngramAgentId(found.agentId)) {
+      return { state: "skipped", pins, reason: "engram" };
+    }
+    if (isAcpSessionKey(found.canonicalKey) || Boolean(found.entry.acp)) {
+      return { state: "skipped", pins, reason: "acp" };
+    }
+    return {
+      state: "eligible",
+      pins,
+      loadedTools: found.entry.loadedTools ?? [],
+    };
+  } catch (error) {
+    log.warn("failed to inspect pre-compaction pins; proceeding without pre-compaction check", {
+      evt: "pre-compaction-check-inspect-failed",
+      session: params.sessionKey?.trim().toLowerCase(),
+      error: error instanceof Error ? error.message : String(error),
+    });
     return { state: "none" };
   }
-  const pins = readTriggeredPins(found.entry, "pre-compaction");
-  if (pins.length === 0) {
-    return { state: "none" };
-  }
-  if (isEngramAgentId(found.agentId)) {
-    return { state: "skipped", pins, reason: "engram" };
-  }
-  if (isAcpSessionKey(found.canonicalKey) || Boolean(found.entry.acp)) {
-    return { state: "skipped", pins, reason: "acp" };
-  }
-  if (isSandboxedSession(params.cfg, found.canonicalKey)) {
-    return { state: "skipped", pins, reason: "sandboxed" };
-  }
-  return {
-    state: "eligible",
-    pins,
-    loadedTools: found.entry.loadedTools ?? [],
-  };
 }
 
 /** Plain operator-facing notice strip text shown in chat when `/compact` or Compact runs on pinned sessions. */
 export function formatPreCompactionNoticeText(
   params:
-    | { event: "started"; pinCount: number }
+    | { event: "started"; pinCount: number; waitingForRunningTurn?: boolean }
     | { event: "skipped"; reason: PreCompactionCheckSkipReason; pinCount: number },
 ): string {
   if (params.event === "started") {
-    return "Running pre-compaction pinned saves first (up to 1 minute), then compacting.";
+    return params.waitingForRunningTurn
+      ? "Waiting for the current turn to finish, then running pre-compaction pinned saves (up to 1 minute) before compacting."
+      : "Running pre-compaction pinned saves first (up to 1 minute), then compacting.";
   }
   switch (params.reason) {
     case "acp":
-      return "Skipped pre-compaction pinned saves (coding harness sessions cannot run a pre-compaction check turn). Compacting now.";
+      return "Compacting now, without the pinned saves first: this is a coding-harness chat.";
     case "engram":
-      return "Skipped pre-compaction pinned saves (Engram sessions cannot run a pre-compaction check turn). Compacting now.";
-    case "sandboxed":
-      return "Skipped pre-compaction pinned saves (sandboxed sessions do not run pre-compaction check turns). Compacting now.";
+      return "Compacting now, without the pinned saves first: this is a memory (Engram) chat.";
     case "no_last_turn":
-      return "Skipped pre-compaction pinned saves (this session has no prior turn to run them on). Compacting now.";
+      return "Compacting now, without the pinned saves first: this chat has had no turn since it was last reset or restarted.";
     case "last_turn_stale":
-      return "Skipped pre-compaction pinned saves (this session's last recorded turn belongs to an earlier transcript). Compacting now.";
+      return "Compacting now, without the pinned saves first: this chat's last recorded turn belongs to an earlier transcript.";
     case "last_turn_refused":
-      return "Skipped pre-compaction pinned saves (this session's workspace or transcript changed since its last turn). Compacting now.";
+      return "Compacting now, without the pinned saves first: this chat's workspace or transcript changed since its last turn.";
   }
 }
 
@@ -201,6 +198,10 @@ function normalizeConfirmedPins(ids: readonly string[]): string[] {
  * Run at most one hidden, timeout-bounded `pre-compaction-check` turn before
  * operator-requested compaction. Never throws: timeout, abort, unconfirmed
  * completion, or failure all escape cleanly so operator compaction still runs.
+ *
+ * When `deferTimeoutUntilStarted` is true, the `timeoutMs` cap starts when
+ * `runCheckTurn` calls `onTurnStarted()` (after acquiring the session lane),
+ * rather than while queued behind an in-progress turn.
  */
 export async function runPreCompactionCheck(params: {
   sessionKey: string;
@@ -208,11 +209,13 @@ export async function runPreCompactionCheck(params: {
   pins: readonly SessionPin[];
   loadedTools?: readonly string[];
   timeoutMs?: number;
+  deferTimeoutUntilStarted?: boolean;
   abortSignal?: AbortSignal;
   runCheckTurn: (input: {
     inputSystemEntry: InputSystemEntry & { type: "pre-compaction-check" };
     abortSignal: AbortSignal;
     timeoutMs: number;
+    onTurnStarted: () => void;
     onConfirmed: (confirmedPins: readonly string[]) => void;
   }) => Promise<void>;
 }): Promise<PreCompactionCheckOutcome> {
@@ -232,6 +235,25 @@ export async function runPreCompactionCheck(params: {
   let parentAborted = false;
   let confirmed = false;
   let confirmedPins: string[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let settled = false;
+  let resolveTimeout: ((value: "timeout") => void) | undefined;
+
+  const timeoutPromise = new Promise<"timeout">((resolve) => {
+    resolveTimeout = resolve;
+  });
+
+  const startTimeout = () => {
+    if (timer !== undefined || settled || controller.signal.aborted) {
+      return;
+    }
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new Error("pre-compaction-check timeout"));
+      resolveTimeout?.("timeout");
+    }, timeoutMs);
+    timer.unref?.();
+  };
 
   const onParentAbort = () => {
     parentAborted = true;
@@ -239,6 +261,10 @@ export async function runPreCompactionCheck(params: {
   };
   if (params.abortSignal) {
     params.abortSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+
+  if (!params.deferTimeoutUntilStarted) {
+    startTimeout();
   }
 
   const inputSystemEntry: InputSystemEntry & { type: "pre-compaction-check" } = {
@@ -250,22 +276,13 @@ export async function runPreCompactionCheck(params: {
     idempotencyKey: `pre-compaction-check:${params.episodeId}`,
   };
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort(new Error("pre-compaction-check timeout"));
-      resolve("timeout");
-    }, timeoutMs);
-    timer.unref?.();
-  });
-
   const turnPromise = (async (): Promise<{ kind: "done" } | { kind: "failed"; error: unknown }> => {
     try {
       await params.runCheckTurn({
         inputSystemEntry,
         abortSignal: controller.signal,
         timeoutMs,
+        onTurnStarted: startTimeout,
         onConfirmed: (ids) => {
           confirmed = true;
           confirmedPins = normalizeConfirmedPins(ids);
@@ -326,6 +343,7 @@ export async function runPreCompactionCheck(params: {
     });
     return { status: "escaped", reason: "unconfirmed", confirmedPins };
   } finally {
+    settled = true;
     if (timer !== undefined) {
       clearTimeout(timer);
     }

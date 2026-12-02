@@ -154,6 +154,8 @@ export type RunEmbeddedPiAgentParams = {
    * without scheduling a competing in-turn compaction.
    */
   onPreCompactionConfirmed?: (confirmedPins: readonly string[]) => void;
+  /** Fires once this run acquires its lanes and turn slot (and was not withdrawn while queued). */
+  onRunStarted?: () => void;
   /** Browser-generated identity attached only to the persisted user-message copy. */
   clientMessageId?: string;
   /**

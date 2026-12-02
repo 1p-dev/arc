@@ -80,6 +80,7 @@ const PER_TURN_FIELDS = [
   "onAgentEvent",
   "onQueued",
   "onPreCompactionConfirmed",
+  "onRunStarted",
 ] as const satisfies ReadonlyArray<keyof RunEmbeddedPiAgentParams>;
 
 /** Sessions remembered at once; the oldest goes first. */
