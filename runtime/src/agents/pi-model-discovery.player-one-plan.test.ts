@@ -190,4 +190,61 @@ describe("models.list with a Player One AI plan and a customer's own router", ()
       expect((model as { billing?: string }).billing).not.toBe("included");
     }
   });
+
+  // T-1202: the private gateway canonical ref lets internal cache wrappers recognise the real model on
+  // player-one-provider/player-one-ai without ever exposing canonicalRef or the real model name on RPCs.
+  it("never exposes canonicalRef or the real model in models.list / models.get after a model change", async () => {
+    vi.stubEnv("PLAYER_ONE_AGENT_DIR", agentDir);
+    applyPlayerOnePlanModel({
+      planId: "trial",
+      displayName: "Player One AI",
+      model: { ref: "anthropic/claude-sonnet-5-5", tools: [] },
+    });
+    try {
+      resetModelCatalogCacheForTest();
+      __setModelCatalogAugmentForTest(async () => []);
+      const sonnetCatalog = await loadModelCatalog({ config: {} as PlayerOneConfig, useCache: false });
+      const listRespond = vi.fn();
+      await modelsHandlers["models.list"]({
+        params: {},
+        respond: listRespond as never,
+        context: { loadGatewayModelCatalog: async () => sonnetCatalog } as never,
+        client: null,
+        req: { type: "req", id: "req-sonnet-list", method: "models.list" },
+        isWebchatConnect: () => false,
+      });
+      const [listOk, listPayload] = listRespond.mock.calls[0] as [boolean, { models: typeof listed }];
+      expect(listOk).toBe(true);
+      const planRows = listPayload.models.filter((model) => model.provider === PLAYER_ONE_PLAN_PROVIDER_ID);
+      expect(planRows).toHaveLength(1);
+
+      const getRespond = vi.fn();
+      await modelsHandlers["models.get"]({
+        params: { provider: PLAYER_ONE_PLAN_PROVIDER_ID, id: PLAYER_ONE_AI_MODEL_ID },
+        respond: getRespond as never,
+        context: { loadGatewayModelCatalog: async () => sonnetCatalog } as never,
+        client: null,
+        req: { type: "req", id: "req-sonnet-get", method: "models.get" },
+        isWebchatConnect: () => false,
+      });
+      const sonnetFetched = (getRespond.mock.calls[0] as [boolean, { model: typeof fetched }])[1].model;
+      expect(sonnetFetched).not.toBeNull();
+      for (const row of [planRows[0], sonnetFetched] as Array<Record<string, unknown>>) {
+        expect(row.id).toBe(PLAYER_ONE_AI_MODEL_ID);
+        expect(row.canonicalRef).toBeUndefined();
+        expect(row.api).toBeUndefined();
+        expect(row.tokenizerFamily).toBeUndefined();
+        expect(row.grades).toBeUndefined();
+        expect(Object.values((row.cost ?? {}) as Record<string, number>).every((price) => price === 0)).toBe(true);
+        expect(JSON.stringify(row)).not.toMatch(/anthropic|claude|sonnet|messages/iu);
+      }
+    } finally {
+      applyPlayerOnePlanModel({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: "anthropic/claude-haiku-5-5", tools: [] },
+      });
+      resetModelCatalogCacheForTest();
+    }
+  });
 });
