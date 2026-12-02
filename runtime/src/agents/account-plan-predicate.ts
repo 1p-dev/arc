@@ -11,13 +11,13 @@
 
 import { type AccountKind, accountKindOf } from "../canon/account-kind.js";
 import { credentialPlanFacts } from "../canon/account-plan.js";
-import { isPlayerOnePlanCredential, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
 import {
   type OwnerBillingSetting,
   ownerBillingToAccountKind,
   ownerBillingZeroesCost,
   resolveOwnerBilling,
 } from "../canon/owner-billing.js";
+import { isPlayerOnePlanCredential, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 
 /**

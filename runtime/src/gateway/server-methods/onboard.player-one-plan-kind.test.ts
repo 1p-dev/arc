@@ -25,7 +25,13 @@ describe("onboard.status rows of Player One Provider", () => {
       providers: [
         { id: `${P1}:plan-trial`, provider: P1, source: "profile", type: "api_key", providerSwitchedOff: false },
         { id: `${P1}:default`, provider: P1, source: "profile", type: "api_key", providerSwitchedOff: false },
-        { id: `${P1}:plan-other`, provider: "cliproxy", source: "profile", type: "api_key", providerSwitchedOff: false },
+        {
+          id: `${P1}:plan-other`,
+          provider: "cliproxy",
+          source: "profile",
+          type: "api_key",
+          providerSwitchedOff: false,
+        },
       ],
     } as unknown as OnboardStatus).providers as unknown as Array<Record<string, unknown>>;
     expect(rows.map((row) => [row.id, kindOf(row)])).toEqual([

@@ -1,8 +1,8 @@
 import type { RoutableKind } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { withoutOtherPlanAccounts } from "../providers/player-one-plan-in-use.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
+import { withoutOtherPlanAccounts } from "../providers/player-one-plan-in-use.js";
 import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import { type AccountUse, partitionRoutableProfiles } from "./routability.js";

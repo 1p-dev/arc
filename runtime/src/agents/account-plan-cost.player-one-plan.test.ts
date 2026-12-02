@@ -6,8 +6,8 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { billingPhraseOfRow, phraseCanBill } from "../canon/billing-phrase.js";
 import { PLAYER_ONE_PLAN_PROFILE_MARKER, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
-import { accountKindForCredential, accountPlanZeroesCost } from "./account-plan-predicate.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "./account-plan-cost.js";
+import { accountKindForCredential, accountPlanZeroesCost } from "./account-plan-predicate.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 
 const P1 = PLAYER_ONE_PLAN_PROVIDER_ID;

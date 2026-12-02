@@ -167,7 +167,9 @@ describe("models.list with a Player One AI plan and a customer's own router", ()
       expect(row.grades).toBeUndefined();
       expect(row.canonicalRef).toBeUndefined();
       expect(Object.values((row.cost ?? {}) as Record<string, number>).every((price) => price === 0)).toBe(true);
-      expect(JSON.stringify(row)).not.toMatch(/anthropic|openai|google|gemini|gpt-|claude|haiku|messages|completions/iu);
+      expect(JSON.stringify(row)).not.toMatch(
+        /anthropic|openai|google|gemini|gpt-|claude|haiku|messages|completions/iu,
+      );
     }
   });
 

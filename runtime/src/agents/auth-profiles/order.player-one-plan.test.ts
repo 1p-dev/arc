@@ -46,7 +46,10 @@ describe("the account order of Player One Provider with plan accounts", () => {
       "player-one-provider:default",
     ]);
     expect(
-      resolveAuthProfileOrder({ store: { ...store, order: { "player-one-provider": ["player-one-provider:plan-pro"] } }, provider: "player-one-provider" }),
+      resolveAuthProfileOrder({
+        store: { ...store, order: { "player-one-provider": ["player-one-provider:plan-pro"] } },
+        provider: "player-one-provider",
+      }),
     ).toEqual([]);
   });
 });
