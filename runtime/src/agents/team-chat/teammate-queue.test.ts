@@ -41,8 +41,10 @@ const entries = new Map<string, Record<string, unknown>>([
 
 const loadSessionEntry = (sessionKey: string) => ({
   cfg,
+  store: {},
   entry: entries.get(sessionKey) as never,
   canonicalKey: sessionKey,
+  legacyKey: undefined,
   storePath: "/tmp/sessions.json",
 });
 

@@ -838,8 +838,9 @@ export function createAgentChatRuntime(
       action === "send" && exchange.incoming.toSessionKey && !stopped
         ? tryReadSessionInputQueueSummary(exchange.incoming.toSessionKey)
         : undefined;
+    const harnessQueued = Boolean(outlook && typeof outlook === "object" && "queued" in outlook);
     const targetQueue =
-      rawTargetQueue && (rawTargetQueue.count > 1 || Boolean(embeddedQueued) || outlook?.state === "queued")
+      rawTargetQueue && (rawTargetQueue.count > 1 || Boolean(embeddedQueued) || harnessQueued)
         ? rawTargetQueue
         : undefined;
     return publicResult(
