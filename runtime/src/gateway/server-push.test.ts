@@ -7,6 +7,7 @@ import {
   buildPhoneOperatorPushRequest,
   listConnectedChatDevices,
   type PushGatewayConnection,
+  phoneTakesNormalAlerts,
   readRunPushChatFacts,
   RUN_PUSH_OUTBOX_GATE,
   RUN_PUSH_OUTBOX_MAX_QUEUED,
@@ -90,6 +91,19 @@ describe("what a run's status needs of a chat", () => {
         agentName: reply.agentName,
       });
     }
+  });
+});
+
+describe("whether the person's mode sends a normal alert to the phone", () => {
+  it("yes when the route's steps hold the phone, no when they do not or the route cannot be read", () => {
+    expect(phoneTakesNormalAlerts(() => ({ steps: [{ channelId: "web-ui" }, { channelId: "push" }] }))).toBe(true);
+    expect(phoneTakesNormalAlerts(() => ({ steps: [{ channelId: "web-ui" }] }))).toBe(false);
+    expect(phoneTakesNormalAlerts(() => ({ steps: [] }))).toBe(false);
+    expect(
+      phoneTakesNormalAlerts(() => {
+        throw new Error("no modes table");
+      }),
+    ).toBe(false);
   });
 });
 

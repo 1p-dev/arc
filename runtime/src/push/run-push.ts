@@ -134,6 +134,11 @@ export type RunPushDeps = {
   connectedDevices: () => ReadonlySet<string>;
   instanceOrigin: () => string | undefined;
   allowPreviews: () => boolean;
+  /**
+   * Whether the person's notification mode sends a normal alert (a finished reply's) to the phone now: a run's
+   * status starts on a phone only then, so Sleep, or a mode that keeps the phone quiet, starts nothing.
+   */
+  phoneTakesAlerts: () => boolean;
   now: () => number;
   setTimer: (fn: () => void, ms: number) => RunPushTimer;
   clearTimer: (timer: RunPushTimer) => void;
@@ -367,7 +372,7 @@ export function createRunPushService(deps: RunPushDeps): RunPushService {
         }),
       );
     }
-    const autoStart = mayAutoStart(chat) && !chat.voiceCallLive;
+    const autoStart = mayAutoStart(chat) && !chat.voiceCallLive && !ending && deps.phoneTakesAlerts();
     const viewers = autoStart && !ending ? deps.chatViewers(chatId) : [];
     if (autoStart && !ending) {
       const withActivity = new Set(own.map((row) => row.deviceId));

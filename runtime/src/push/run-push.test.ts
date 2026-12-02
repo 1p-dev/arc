@@ -73,6 +73,7 @@ function world() {
     connected: new Set<string>(),
     viewers: [] as ChatViewer[],
     allowPreviews: false,
+    phoneTakesAlerts: true,
     transport: "direct" as PushTransport,
     answer: (async () => ({ ok: true, transport: "direct" })) as (sent: Sent) => Promise<PushSendOutcome>,
   };
@@ -131,6 +132,7 @@ function world() {
     connectedDevices: () => state.connected,
     instanceOrigin: () => "https://arc.example.com",
     allowPreviews: () => state.allowPreviews,
+    phoneTakesAlerts: () => state.phoneTakesAlerts,
     now: () => state.nowMs,
     setTimer: (fn, ms) => {
       calls.timers += 1;
@@ -285,6 +287,32 @@ describe("when a run's status is pushed", () => {
       ["update", "working", "NORMAL"],
       ["end", "failed", "HIGH"],
     ]);
+  });
+
+  it("a mode that keeps the phone quiet (Sleep) starts nothing, while an activity the app made still moves", async () => {
+    const w = world();
+    w.state.phoneTakesAlerts = false;
+    w.state.activities = [activity("sams-iphone"), activity("alexs-iphone", { chatId: undefined, token: "start" })];
+    w.state.registrations = [android("sams-pixel")];
+    w.start();
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    w.end();
+    await w.settle();
+    expect(w.sent.map((entry) => [entry.target.deviceId, w.aps(entry).event])).toEqual([
+      ["sams-iphone", "update"],
+      ["sams-iphone", "end"],
+    ]);
+  });
+
+  it("an Android phone told before the mode went quiet hears the run to its end", async () => {
+    const w = world();
+    w.state.registrations = [android("sams-pixel")];
+    w.start();
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    w.state.phoneTakesAlerts = false;
+    w.end();
+    await w.settle();
+    expect(w.sent.map((entry) => w.data(entry).event)).toEqual(["start", "end"]);
   });
 
   it("a phone that connects mid-run is still told the end", async () => {

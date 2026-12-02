@@ -13,6 +13,8 @@ import {
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   createPhoneNotificationChannel,
+  PHONE_NOTIFICATION_CHANNEL_ID,
+  planNotificationRoute,
   registerNotificationChannel,
   type NotificationDeliveryInput,
 } from "../notifications/index.js";
@@ -101,6 +103,20 @@ export function readRunPushChatFacts(sessionKey: string): RunPushChatFacts {
     ...(title ? { title } : {}),
   };
 }
+/**
+ * Whether the operator's notification mode routes a normal alert (a finished reply's, N-10) to the phone now. A route
+ * that cannot be read falls back to the web UI alone, so it says no.
+ */
+export function phoneTakesNormalAlerts(
+  plan: () => { steps: readonly { channelId: string }[] } = () => planNotificationRoute({ level: "normal" }),
+): boolean {
+  try {
+    return plan().steps.some((step) => step.channelId === PHONE_NOTIFICATION_CHANNEL_ID);
+  } catch {
+    return false;
+  }
+}
+
 /** How many of the person's own chats hold an unread reply, as the sidebar counts them. */
 function unreadChatCount(): number | undefined {
   try {
@@ -190,6 +206,7 @@ export function startGatewayPush(params: GatewayPushParams): { service: PushServ
     connectedDevices: () => listConnectedChatDevices(params),
     instanceOrigin: () => resolvePublicOrigin(),
     allowPreviews,
+    phoneTakesAlerts: () => phoneTakesNormalAlerts(),
     now: Date.now,
     setTimer: (fn, ms) => setTimeout(fn, ms).unref(),
     clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
