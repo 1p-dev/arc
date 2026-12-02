@@ -1,12 +1,15 @@
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { listAgentIds, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import {
   resolveAgentSessionDirsFromAgentsDir,
   resolveAgentSessionDirsFromAgentsDirSync,
 } from "../../agents/session-dirs.js";
+import { resolveRequiredHomeDir } from "../../infra/home-dir.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { resolveStateDir } from "../paths.js";
 import type { PlayerOneConfig } from "../types.player-one.js";
 import { resolveAgentsDirFromSessionStorePath, resolveStorePath } from "./paths.js";
@@ -199,10 +202,12 @@ function toDiscoveredSessionStoreTarget(sessionsDir: string, storePath: string):
  *
  * Discovery is a readdir of the agents folder plus an lstat and a realpath per
  * agent (about 750 filesystem calls at 216 agent folders), and the gateway asks
- * for it on every group walk, listing and point lookup. So the answer is kept
- * for one config object and one environment (the object and every value in
- * it, since tests and the CLI change process.env in place), and reused while
- * nothing on disk it depends on can have moved:
+ * for it on every group walk, listing and point lookup. So the answer is kept,
+ * keyed by the stable inputs discovery actually reads (`session.store`, the
+ * canonical configured agent ids, and the resolved state/home directories --
+ * computed without touching disk, so fresh `loadConfig()` objects reuse the
+ * cache while store/roster/env changes invalidate immediately), and reused
+ * while nothing on disk it depends on can have moved:
  *
  *  - an agent folder added, removed or renamed changes its agents folder's
  *    stamp, which is checked with one stat per agents folder on every call;
@@ -221,15 +226,14 @@ export function resolveAllAgentSessionStoreTargetsSync(
 ): SessionStoreTarget[] {
   const env = params.env ?? process.env;
   const now = Date.now();
-  // Resolving the configured stores costs a filesystem call per configured
-  // agent, so the key is what they are resolved from, not their result.
-  const envValues = JSON.stringify(env);
-  const cached = targetsCache;
+  const configKey = buildTargetsConfigKey(cfg);
+  const envKey = buildTargetsEnvKey(env);
+  const state = resolveTargetsCacheState();
+  const cached = state.cache;
   if (
     cached &&
-    cached.cfg === cfg &&
-    cached.env === env &&
-    cached.envValues === envValues &&
+    cached.configKey === configKey &&
+    cached.envKey === envKey &&
     now - cached.builtAt < TARGETS_CACHE_MAX_AGE_MS &&
     cached.rootStamps.every((root) => root.stamp !== undefined && readAgentsRootStamp(root.path, now) === root.stamp)
   ) {
@@ -241,10 +245,9 @@ export function resolveAllAgentSessionStoreTargetsSync(
   const targets = discoverAllAgentSessionStoreTargetsSync(configuredTargets, agentsRoots).map((target) =>
     Object.freeze(target),
   );
-  targetsCache = {
-    cfg,
-    env,
-    envValues,
+  state.cache = {
+    configKey,
+    envKey,
     builtAt: now,
     rootStamps,
     namespaces: new Set(targets.map((target) => sessionStoreNamespace(target.storePath))),
@@ -257,26 +260,53 @@ const TARGETS_CACHE_MAX_AGE_MS = 60_000;
 /** Directory timestamps move in kernel ticks; a stamp younger than this may still change unseen. */
 const STAMP_SETTLE_MS = 2_000;
 
-let targetsCache: {
-  cfg: PlayerOneConfig;
-  env: NodeJS.ProcessEnv;
-  /** Every value of `env` when the answer was made: process.env changes in place. */
-  envValues: string;
+type TargetsCacheEntry = {
+  /** Stable fingerprint of `cfg.session?.store` and `listAgentIds(cfg)`. */
+  configKey: string;
+  /** Resolved state and home dirs from `env` (sees in-place `process.env` mutations). */
+  envKey: string;
   builtAt: number;
   rootStamps: Array<{ path: string; stamp: string | undefined }>;
   namespaces: ReadonlySet<string>;
   targets: readonly SessionStoreTarget[];
-} | null = null;
+};
 
-onSessionNamespaceWrite((namespace) => {
-  if (targetsCache && !targetsCache.namespaces.has(namespace)) {
-    targetsCache = null;
+type TargetsCacheSingleton = {
+  cache: TargetsCacheEntry | null;
+  listenerRegistered: boolean;
+};
+
+// Shared via Symbol.for so core and the plugin-sdk jiti graph share one cache
+// and one namespace-write invalidation listener.
+const TARGETS_CACHE_SINGLETON_KEY = Symbol.for("player-one.config.session-store-targets-cache");
+
+function resolveTargetsCacheState(): TargetsCacheSingleton {
+  const state = resolveGlobalSingleton<TargetsCacheSingleton>(TARGETS_CACHE_SINGLETON_KEY, () => ({
+    cache: null,
+    listenerRegistered: false,
+  }));
+  if (!state.listenerRegistered) {
+    state.listenerRegistered = true;
+    onSessionNamespaceWrite((namespace) => {
+      if (state.cache && !state.cache.namespaces.has(namespace)) {
+        state.cache = null;
+      }
+    });
   }
-});
+  return state;
+}
+
+function buildTargetsConfigKey(cfg: PlayerOneConfig): string {
+  return JSON.stringify([cfg.session?.store ?? null, listAgentIds(cfg)]);
+}
+
+function buildTargetsEnvKey(env: NodeJS.ProcessEnv): string {
+  return `${resolveStateDir(env)}\0${resolveRequiredHomeDir(env, os.homedir)}`;
+}
 
 /** Drop the discovered-targets cache (tests, and callers that changed the agents folder out of band). */
 export function clearSessionStoreTargetsCache(): void {
-  targetsCache = null;
+  resolveTargetsCacheState().cache = null;
 }
 
 /**
@@ -575,7 +605,6 @@ export function resolveSessionStoreTargets(
   params: { env?: NodeJS.ProcessEnv } = {},
 ): SessionStoreTarget[] {
   const env = params.env ?? process.env;
-  const defaultAgentId = resolveDefaultAgentId(cfg);
   const hasAgent = Boolean(opts.agent?.trim());
   const allAgents = opts.allAgents === true;
   if (hasAgent && allAgents) {
@@ -586,6 +615,7 @@ export function resolveSessionStoreTargets(
   }
 
   if (opts.store) {
+    const defaultAgentId = resolveDefaultAgentId(cfg);
     return [
       {
         agentId: defaultAgentId,
@@ -616,6 +646,7 @@ export function resolveSessionStoreTargets(
     ];
   }
 
+  const defaultAgentId = resolveDefaultAgentId(cfg);
   return [
     {
       agentId: defaultAgentId,
