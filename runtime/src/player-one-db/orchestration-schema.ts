@@ -765,7 +765,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       explainRequestedAt TEXT,
       pretend       INTEGER,
       tags          TEXT,
-      reason        TEXT
+      reason        TEXT,
+      recipientContactId   TEXT,
+      recipientDisplayName TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1892,6 +1894,17 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "contact_channels", "targetMetadata", "TEXT");
   backfillContactChannelPositions(db);
 
+  // Recipient identity on operator_requests (N-13):
+  // Placed after contacts + contacts.listId + contacts.mergedInto migrations so
+  // the primary operator lookup succeeds on every legacy upgrade path.
+  migrateAddColumnChecked(db, "operator_requests", "recipientContactId", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "recipientDisplayName", "TEXT");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_recipient_status_created
+      ON operator_requests(recipientContactId, status, createdAt DESC, id DESC);
+  `);
+  backfillOperatorRequestRecipients(db);
+
   // Operator channel routing migrated once from operator.json (N-05).
   // Kept beside contacts until N-06 reads it to seed the Current mode, so
   // nothing reads operator.json for routing after migration.
@@ -2227,6 +2240,57 @@ function backfillOperatorRequestTagIndex(db: DatabaseSync): void {
         }
       }
     }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
+ * Resolve pre-N-13 `operator_requests` rows (`recipientContactId IS NULL`) to
+ * the primary operator contact in one `BEGIN IMMEDIATE` transaction, keeping
+ * `recipient:operator` in `operator_request_tags`. Marker-free and idempotent;
+ * returns cleanly on empty DBs with no primary operator contact yet.
+ */
+function backfillOperatorRequestRecipients(db: DatabaseSync): void {
+  const hasMissing = db.prepare("SELECT 1 FROM operator_requests WHERE recipientContactId IS NULL LIMIT 1").get();
+  if (!hasMissing) {
+    return;
+  }
+  const primaryOperator = db
+    .prepare(
+      `SELECT id, displayName FROM contacts
+        WHERE listId = 'list_main' AND kind = 'operator' AND isPrimary = 1 AND mergedInto IS NULL
+        LIMIT 1`,
+    )
+    .get() as { id?: string; displayName?: string } | undefined;
+  if (!primaryOperator?.id) {
+    return;
+  }
+  const displayName =
+    typeof primaryOperator.displayName === "string" && primaryOperator.displayName.trim()
+      ? primaryOperator.displayName.trim()
+      : null;
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      `UPDATE operator_requests
+          SET recipientContactId = ?,
+              recipientDisplayName = COALESCE(NULLIF(TRIM(recipientDisplayName), ''), ?)
+        WHERE recipientContactId IS NULL`,
+    ).run(primaryOperator.id, displayName);
+    db.prepare(
+      `INSERT OR IGNORE INTO operator_request_tags (requestId, tag)
+       SELECT r.id, 'recipient:operator'
+         FROM operator_requests r
+        WHERE r.recipientContactId = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM operator_request_tags t
+             WHERE t.requestId = r.id AND t.tag = 'recipient:other'
+          )`,
+    ).run(primaryOperator.id);
     db.exec("COMMIT");
   } catch (err) {
     db.exec("ROLLBACK");
