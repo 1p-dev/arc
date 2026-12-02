@@ -23,6 +23,7 @@ import { ADMIN_SCOPE, isAdminOnlyMethod, resolveRequiredOperatorScopeForMethod }
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { providersHandlers } from "../server-methods/providers.js";
 import type { GatewayClient } from "../server-methods/types.js";
+import type { RouterAccountsView } from "./accounts.js";
 import {
   injectRouterPanelBootstrap,
   isAllowedPanelSha256,
@@ -357,46 +358,42 @@ describe("routers.panel.* RPCs & scopes", () => {
   });
 
   it("exposes needsAutoNamingConsent on routers.panel.status only for linked routers with unnamed accounts and no saved or carried consent", async () => {
-    const unnamedAccountsView = {
+    const unnamedAccountsView: RouterAccountsView = {
       usageDays: 30,
       upstreams: [
         {
-          id: "claude",
-          label: "Claude",
+          id: "claude-code",
+          company: "anthropic",
+          kind: "subscription",
+          label: "Claude Code",
+          source: "management",
           modelCount: 2,
           accounts: [
             {
               ref: "r1",
-              type: "claude",
-              signIn: true,
               label: "claude-1",
-              disabled: false,
-              unavailable: false,
-              requiresSignIn: false,
-              quotaBlocked: false,
-              nameState: "unnamed" as const,
+              status: "active",
+              nameState: "unnamed",
             },
           ],
         },
       ],
     };
-    const namedAccountsView = {
+    const namedAccountsView: RouterAccountsView = {
       usageDays: 30,
       upstreams: [
         {
-          id: "claude",
-          label: "Claude",
+          id: "claude-code",
+          company: "anthropic",
+          kind: "subscription",
+          label: "Claude Code",
+          source: "management",
           modelCount: 2,
           accounts: [
             {
               ref: "r1",
-              type: "claude",
-              signIn: true,
               label: "claude-1",
-              disabled: false,
-              unavailable: false,
-              requiresSignIn: false,
-              quotaBlocked: false,
+              status: "active",
               profileId: "cliproxy:a1",
             },
           ],
@@ -413,7 +410,7 @@ describe("routers.panel.* RPCs & scopes", () => {
       position: 0,
       meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } },
     };
-    let accountsView: typeof unnamedAccountsView | typeof namedAccountsView | undefined = unnamedAccountsView;
+    let accountsView: RouterAccountsView | undefined = unnamedAccountsView;
     let profiles: Record<string, unknown> = {};
     let vaultLocked = false;
 
@@ -438,7 +435,7 @@ describe("routers.panel.* RPCs & scopes", () => {
       let payload: RouterPanelStatusResponse | undefined;
       await handlers["routers.panel.status"]({
         params: { instanceId: "cliproxy" },
-        respond: (_ok, res) => {
+        respond: (_ok: boolean, res?: unknown) => {
           payload = res as RouterPanelStatusResponse;
         },
         client: makeOperatorClient(),
