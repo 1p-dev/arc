@@ -252,6 +252,8 @@ describe("hard 8 MiB backward scan cap on post-restart turn-start verification",
     expect(resumed.origin).toBeUndefined();
     expect(resumed.unverifiedReason).toBe("turn-start-scan-cap");
     expect(turnIsInside(resumed)).toBe(false);
+    // Defense in depth: even if an operator origin were somehow paired with an unverifiedReason, turnIsInside fails closed.
+    expect(turnIsInside({ origin: "operator", passedOn: true, unverifiedReason: "turn-start-scan-cap" })).toBe(false);
 
     const harnessSendRefusal = await harnessTargetRefusal({
       cfg,
@@ -658,6 +660,32 @@ describe("outside-origin chains and notices stay refused at every hop", () => {
     });
     expect(expiredTurn.origin).toBeUndefined();
     expect(turnIsInside(expiredTurn)).toBe(false);
+
+    // Real 09:26 Malta d49d3ed0 run-result shape: an operator-minted run-notice wakes Daedalus as "operator" even if
+    // an unrelated unstamped turn ran in between, so Ops' mid-turn operator steer matches inside/inside (no origin_mismatch).
+    const opFile = writeTranscript("s-d49-unstamped", [userLine("unrelated unstamped", "t-unstamped")]);
+    store.set(DAEDALUS_D49, {
+      sessionId: "s-d49-unstamped",
+      sessionFile: opFile,
+      messageOrigin: "operator",
+      spawnedBy: OPS_LEAD,
+      lastTurnStart: { sessionId: "s-d49-unstamped", turnStartId: "t-unstamped" },
+    });
+    const opNarrowed = narrowNoticeOriginForSession({ sessionKey: DAEDALUS_D49, origin: "operator" });
+    const opDelivery = runResultDelivery({
+      endpointId: "whk_pool30",
+      sessionKey: DAEDALUS_D49,
+      result: { status: "pass", check: "pool 30 green" },
+      originRecorded: true,
+      ...opNarrowed,
+    });
+    const daedalusRunResultTurn = readTurnOrigin({
+      sessionKey: DAEDALUS_D49,
+      inputSystemEntry: opDelivery.input,
+      ...systemInputProvenance(opDelivery.input),
+    });
+    expect(daedalusRunResultTurn.origin).toBe("operator");
+    expect(turnIsInside(daedalusRunResultTurn)).toBe(true);
   });
 
   it("wait-ended notices take the more-outside origin of source and waiter, and provenance refusals never say not connected", async () => {
