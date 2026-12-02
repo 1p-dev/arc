@@ -31,10 +31,7 @@ describe("createPlayerOneCodingTools blanket deny-all short-circuit", () => {
       const cfg: PlayerOneConfig = {
         tools: { allow: ["*", "group:plugins"], deny: ["canvas"] },
         agents: {
-          list: [
-            { id: "main" },
-            { id: "passthrough", tools: { deny: ["*"] } },
-          ],
+          list: [{ id: "main" }, { id: "passthrough", tools: { deny: ["*"] } }],
         },
       };
 
@@ -59,10 +56,7 @@ describe("createPlayerOneCodingTools blanket deny-all short-circuit", () => {
       const cfg: PlayerOneConfig = {
         tools: { allow: ["*", "group:plugins"] },
         agents: {
-          list: [
-            { id: "main" },
-            { id: "passthrough", tools: { deny: ["*"] } },
-          ],
+          list: [{ id: "main" }, { id: "passthrough", tools: { deny: ["*"] } }],
         },
       };
 
