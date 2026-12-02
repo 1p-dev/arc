@@ -71,8 +71,31 @@ export const CLIPROXY_VENDOR_USAGE_TARGETS = Object.freeze({
 
 export type CliProxyVendorUsageTarget = keyof typeof CLIPROXY_VENDOR_USAGE_TARGETS;
 
-const ALLOWED_VENDOR_USAGE_URLS: ReadonlySet<string> = new Set(
-  Object.values(CLIPROXY_VENDOR_USAGE_TARGETS).map((target) => target.url),
+const CODEX_ACCOUNT_ID_HEADER = "ChatGPT-Account-Id";
+const MAX_CODEX_ACCOUNT_ID_LENGTH = 256;
+
+function isValidCodexAccountId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_CODEX_ACCOUNT_ID_LENGTH &&
+    value.trim() === value &&
+    !/[\r\n]/u.test(value)
+  );
+}
+
+const VENDOR_USAGE_TARGET_BY_URL: ReadonlyMap<
+  string,
+  {
+    vendor: CliProxyVendorUsageTarget;
+    target: (typeof CLIPROXY_VENDOR_USAGE_TARGETS)[CliProxyVendorUsageTarget];
+  }
+> = new Map(
+  (
+    Object.entries(CLIPROXY_VENDOR_USAGE_TARGETS) as Array<
+      [CliProxyVendorUsageTarget, (typeof CLIPROXY_VENDOR_USAGE_TARGETS)[CliProxyVendorUsageTarget]]
+    >
+  ).map(([vendor, target]) => [target.url, { vendor, target }]),
 );
 
 function assertAllowedVendorUsageApiCallBody(body: Record<string, unknown> | undefined): void {
@@ -82,24 +105,46 @@ function assertAllowedVendorUsageApiCallBody(body: Record<string, unknown> | und
   if (typeof body.auth_index !== "string" || !body.auth_index.trim()) {
     throw new CliProxyManagementError("Vendor usage request requires auth_index");
   }
-  if (body.method !== "GET") {
-    throw new CliProxyManagementError(`Vendor usage method not allowed: ${String(body.method)}`);
-  }
-  if (typeof body.url !== "string" || !ALLOWED_VENDOR_USAGE_URLS.has(body.url)) {
+  const matched = typeof body.url === "string" ? VENDOR_USAGE_TARGET_BY_URL.get(body.url) : undefined;
+  if (!matched) {
     throw new CliProxyManagementError(`Vendor usage URL not allowed: ${String(body.url)}`);
+  }
+  if (body.method !== matched.target.method) {
+    throw new CliProxyManagementError(`Vendor usage method not allowed: ${String(body.method)}`);
   }
   if (body.proxy_url !== undefined || body.data !== undefined) {
     throw new CliProxyManagementError("Vendor usage request forbids proxy_url and data");
   }
-  if (body.header !== undefined) {
-    if (typeof body.header !== "object" || body.header === null || Array.isArray(body.header)) {
-      throw new CliProxyManagementError("Vendor usage request header must be an object");
+  if (typeof body.header !== "object" || body.header === null || Array.isArray(body.header)) {
+    throw new CliProxyManagementError("Vendor usage request header must be an object");
+  }
+  const header = body.header as Record<string, unknown>;
+  const expectedHeaders = matched.target.headers as Record<string, string>;
+  for (const [reqKey, reqVal] of Object.entries(expectedHeaders)) {
+    if (!Object.hasOwn(header, reqKey) || header[reqKey] !== reqVal) {
+      throw new CliProxyManagementError(`Vendor usage header mismatch: ${reqKey}`);
     }
-    for (const key of Object.keys(body.header as Record<string, unknown>)) {
-      if (key.trim().toLowerCase() === "host") {
-        throw new CliProxyManagementError("Vendor usage request forbids Host header override");
+  }
+  const seenLower = new Set<string>();
+  for (const [key, value] of Object.entries(header)) {
+    const lower = key.trim().toLowerCase();
+    if (seenLower.has(lower)) {
+      throw new CliProxyManagementError(`Vendor usage duplicate header: ${key}`);
+    }
+    seenLower.add(lower);
+    if (Object.hasOwn(expectedHeaders, key)) {
+      if (value !== expectedHeaders[key]) {
+        throw new CliProxyManagementError(`Vendor usage header mismatch: ${key}`);
       }
+      continue;
     }
+    if (matched.vendor === "codex" && key === CODEX_ACCOUNT_ID_HEADER) {
+      if (!isValidCodexAccountId(value)) {
+        throw new CliProxyManagementError(`Vendor usage invalid ${CODEX_ACCOUNT_ID_HEADER} header`);
+      }
+      continue;
+    }
+    throw new CliProxyManagementError(`Vendor usage header not allowed: ${key}`);
   }
 }
 
@@ -220,6 +265,8 @@ export async function requestCliProxyVendorUsage(params: {
   managementKey: string;
   fetchFn: typeof fetch;
   signal: AbortSignal;
+  /** Optional transient Codex workspace id (`ChatGPT-Account-Id`), forwarded only on `codex` reads. */
+  accountId?: string;
 }): Promise<Response> {
   const target = Object.hasOwn(CLIPROXY_VENDOR_USAGE_TARGETS, params.vendor)
     ? CLIPROXY_VENDOR_USAGE_TARGETS[params.vendor]
@@ -231,6 +278,9 @@ export async function requestCliProxyVendorUsage(params: {
   if (!authIndex) {
     throw new CliProxyManagementError("Vendor usage request requires auth_index");
   }
+  const trimmedAccountId = typeof params.accountId === "string" ? params.accountId.trim() : "";
+  const codexAccountId =
+    params.vendor === "codex" && isValidCodexAccountId(trimmedAccountId) ? trimmedAccountId : undefined;
   return await requestCliProxyManagement({
     root: params.root,
     route: "vendorUsageApiCall",
@@ -241,7 +291,10 @@ export async function requestCliProxyVendorUsage(params: {
       auth_index: authIndex,
       method: target.method,
       url: target.url,
-      header: { ...target.headers },
+      header: {
+        ...target.headers,
+        ...(codexAccountId ? { [CODEX_ACCOUNT_ID_HEADER]: codexAccountId } : {}),
+      },
     },
   });
 }
