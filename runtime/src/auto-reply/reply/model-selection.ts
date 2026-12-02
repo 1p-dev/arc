@@ -364,20 +364,19 @@ export async function createModelSelectionState(params: {
   // model) are not asked here: this path has no pre-dispatch transition notice,
   // so refusing on them would switch the model silently. They stay with the run,
   // as before.
-  const pinIsAdmitted = (ref: { provider: string; model: string }): boolean => {
+  const pinRefusal = (ref: { provider: string; model: string }) => {
     const key = modelKey(ref.provider, ref.model);
-    return (
-      resolveRunPrimaryRefusal({
-        cfg,
-        provider: ref.provider,
-        model: ref.model,
-        disabledProviders: new Set<string>(),
-        allowAny: allowAnyModel,
-        allowedKeys: allowedModelKeys,
-        inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
-      }) === null
-    );
+    return resolveRunPrimaryRefusal({
+      cfg,
+      provider: ref.provider,
+      model: ref.model,
+      disabledProviders: new Set<string>(),
+      allowAny: allowAnyModel,
+      allowedKeys: allowedModelKeys,
+      inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
+    });
   };
+  const pinIsAdmitted = (ref: { provider: string; model: string }): boolean => pinRefusal(ref) === null;
 
   if (sessionEntry && sessionStore && sessionKey && hasStoredOverride) {
     const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
@@ -385,8 +384,11 @@ export async function createModelSelectionState(params: {
     // A pin with no provider, and no route default to read it against, is read
     // through the catalogue; one that names no single model is left alone here.
     const normalizedOverride = overrideModel ? modelRefFor(overrideProvider, overrideModel, cfg) : null;
-    if (normalizedOverride) {
-      if (!pinIsAdmitted(normalizedOverride)) {
+    // A pin to Player One AI while no plan holds it is passed over and KEPT (A-1201-11): it serves again when the
+    // plan comes back. Any other refused pin is cleared, as before.
+    const refusal = normalizedOverride ? pinRefusal(normalizedOverride) : null;
+    if (normalizedOverride && refusal !== "plan_model_gone" && refusal !== "plan_hides_model") {
+      if (refusal !== null) {
         const { updated } = applyModelOverrideToSessionEntry({
           entry: sessionEntry,
           selection: defaultModel

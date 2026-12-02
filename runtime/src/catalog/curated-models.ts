@@ -109,6 +109,7 @@
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { BillingFacts } from "../canon/account-kind.js";
 import { harnessDefinitionOf, harnessOwnModelValue } from "../canon/harnesses/index.js";
+import { isPlayerOneAiModel } from "../canon/player-one-plans.js";
 import {
   type BedrockReasoning,
   type CapabilityGrade,
@@ -2593,6 +2594,11 @@ export function curatedCanonicalRef(provider: string, id: string): string | unde
  * for a 0.
  */
 export function curatedModelGrades(provider: string, id: string): ProjectedGrades | undefined {
+  // The agent tools read grades here (the models tool, the auto-model label): a Player One AI plan row's are its
+  // real model's, which they would fingerprint, so it shows none (trust review of #782, P1-1). Routing reads its own.
+  if (isPlayerOneAiModel(provider, id)) {
+    return undefined;
+  }
   const row = findCuratedRowFuzzy(provider, id);
   return row ? gradesOf(row) : undefined;
 }

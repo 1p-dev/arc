@@ -41,6 +41,7 @@ import { resolveModelAsync } from "./pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
 import { resolveRouterAccountRouteForAgent } from "./providers/router-account-route.js";
+import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
 export type SimpleCompletionParams = {
@@ -187,14 +188,17 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
           },
         ],
       },
-      {
-        apiKey,
-        maxTokens,
-        ...(temperature !== undefined ? { temperature } : {}),
-        ...(simpleReasoning(thinking) ? { reasoning: simpleReasoning(thinking) } : {}),
-        signal: controller.signal,
-        ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
-      },
+      withStreamAuthProfileId(
+        {
+          apiKey,
+          maxTokens,
+          ...(temperature !== undefined ? { temperature } : {}),
+          ...(simpleReasoning(thinking) ? { reasoning: simpleReasoning(thinking) } : {}),
+          signal: controller.signal,
+          ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
+        },
+        resolvedAuth.profileId,
+      ),
     );
   } catch (err) {
     if (!controller.signal.aborted && !isAbortLikeError(err)) {
