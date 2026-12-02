@@ -423,9 +423,11 @@ export function providerRoutability(params: {
 
 /**
  * Router parent connections (`cliproxy:default`) that have derived accounts in
- * the store (`metadata.routerDerivedFrom` pointing at them). Once derived
- * accounts represent the sign-ins behind the router, the parent connection
- * itself is not a separate plan account for `planCoverage` / `coveredBy`.
+ * the store (`metadata.routerDerivedFrom` pointing at them). Used only to keep
+ * the parent router connection out of `accountUsedFor`'s display `coveredBy`
+ * list once derived accounts represent the sign-ins behind it; `planCoverage`
+ * itself keeps the parent so add-time placement stays conservative during a
+ * restart window or when no derived sign-in inherits flat rate.
  */
 function routerParentProfileIds(profiles: Readonly<Record<string, unknown>>): Set<string> {
   const parents = new Set<string>();
@@ -444,10 +446,9 @@ function routerParentProfileIds(profiles: Readonly<Record<string, unknown>>): Se
 
 /**
  * The plan accounts that cover each kind: a subscription or included account,
- * other than `excludeProfileId` (and never a parent router connection that has
- * derived accounts in the store), that serves the kind, is eligible or lapsed
- * (a sign-in that needs reconnecting is still the account the operator chose)
- * and is not switched off. A cooling plan account counts. A free provider is no
+ * other than `excludeProfileId`, that serves the kind, is eligible or lapsed (a
+ * sign-in that needs reconnecting is still the account the operator chose) and
+ * is not switched off. A cooling plan account counts. A free provider is no
  * plan and covers nothing. Profile ids in store order.
  */
 export function planCoverage(params: {
@@ -457,10 +458,8 @@ export function planCoverage(params: {
 }): Map<RoutableKind, string[]> {
   const now = params.now ?? Date.now();
   const covered = new Map<RoutableKind, string[]>();
-  const profiles = params.store.profiles ?? {};
-  const routerParents = routerParentProfileIds(profiles);
-  for (const [profileId, credential] of Object.entries(profiles)) {
-    if (profileId === params.excludeProfileId || routerParents.has(profileId)) {
+  for (const [profileId, credential] of Object.entries(params.store.profiles ?? {})) {
+    if (profileId === params.excludeProfileId) {
       continue;
     }
     const kind = accountKindOfStoredProfile(params.store, profileId);
@@ -712,6 +711,7 @@ export function accountUsedFor(params: {
     ? new Map(newAccountPlacements({ store, profileId, now: params.now }).map((entry) => [entry.kind, entry.proposed]))
     : undefined;
   const coverage = planCoverage({ store, excludeProfileId: profileId, now: params.now });
+  const routerParents = routerParentProfileIds(store.profiles ?? {});
   return servedKindsOfStoredProfile(store, profileId).map((kind) => {
     const place = readAccountPlace(store, profileId, kind) ?? "routable";
     const verdict = resolveAccountRoutability({ kind, place });
@@ -727,9 +727,13 @@ export function accountUsedFor(params: {
       modelKey: profileId,
       accountReason: verdict.routable ? undefined : verdict.reason,
     }).decidedBy as Extract<DecidingLevel, "account" | "nothing">;
-    // A plan account the operator switched off for this kind covers nothing of it here; never list the account itself.
+    // A plan account the operator switched off for this kind covers nothing of it here; never list the account itself
+    // or a parent router connection whose derived accounts represent the sign-ins behind it.
     const coveredBy = (coverage.get(kind) ?? []).filter(
-      (planProfileId) => planProfileId !== profileId && readAccountPlace(store, planProfileId, kind) !== "not_routable",
+      (planProfileId) =>
+        planProfileId !== profileId &&
+        !routerParents.has(planProfileId) &&
+        readAccountPlace(store, planProfileId, kind) !== "not_routable",
     );
     const why: UsedForWhy | undefined = verdict.routable
       ? undefined
