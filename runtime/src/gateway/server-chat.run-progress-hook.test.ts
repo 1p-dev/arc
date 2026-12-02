@@ -42,7 +42,10 @@ const CLIENT_RUN_ID = "client-11";
  */
 type RunEvent = Parameters<NonNullable<AgentEventHandlerOptions["onRunProgress"]>>[0];
 
-function build(onRunProgress: (event: RunEvent) => void) {
+function build(
+  onRunProgress: (event: RunEvent) => void,
+  extra: Partial<Pick<AgentEventHandlerOptions, "onMalformedToolCallFailure">> = {},
+) {
   const broadcast = vi.fn();
   const chatRunState = createChatRunState();
   const handler = createAgentEventHandler({
@@ -56,6 +59,7 @@ function build(onRunProgress: (event: RunEvent) => void) {
     toolEventRecipients: createToolEventRecipientRegistry(),
     sessionEventSubscribers: createSessionEventSubscriberRegistry(),
     onRunProgress,
+    ...extra,
   });
   chatRunState.registry.add(RUNNER_RUN_ID, { sessionKey: CHAT_KEY, clientRunId: CLIENT_RUN_ID });
   return { handler, broadcast, chatRunState };
@@ -104,6 +108,31 @@ describe("agent-event handler: a chat's run tells the phones' run status", () =>
     expect(
       heard.filter((runEvent) => runEvent.type === "end").map((runEvent) => "outcome" in runEvent && runEvent.outcome),
     ).toEqual(["failed", "stopped"]);
+  });
+
+  it("a malformed tool call whose recovery is queued has not ended the run, and one with no recovery has", () => {
+    const heard: RunEvent[] = [];
+    const recovered = build((runEvent) => heard.push(runEvent), { onMalformedToolCallFailure: () => true });
+    recovered.handler(event("lifecycle", 1, { phase: "start" }));
+    recovered.handler(
+      event("lifecycle", 2, {
+        phase: "error",
+        error: "bad tool call",
+        malformedToolCall: { toolName: "exec", parseError: "Unexpected end of JSON input" },
+      }),
+    );
+    expect(heard.map((runEvent) => runEvent.type)).toEqual(["start"]);
+    resetAgentRunContextForTest();
+    const notRecovered = build((runEvent) => heard.push(runEvent), { onMalformedToolCallFailure: () => false });
+    notRecovered.handler(event("lifecycle", 1, { phase: "start" }));
+    notRecovered.handler(
+      event("lifecycle", 2, {
+        phase: "error",
+        error: "bad tool call",
+        malformedToolCall: { toolName: "exec", parseError: "Unexpected end of JSON input" },
+      }),
+    );
+    expect(heard.map((runEvent) => runEvent.type)).toEqual(["start", "start", "end"]);
   });
 
   it("a listener that throws costs the run nothing", () => {

@@ -7,7 +7,7 @@ import {
   previewLine,
   pushChatRef,
 } from "./notification.js";
-import { runToolLabel } from "./run-labels.js";
+import { runToolLabel, runToolLabelWithoutPreview } from "./run-labels.js";
 
 /**
  * What a run's status on a phone says, and the wire shapes it is sent in: an
@@ -111,7 +111,7 @@ export function runLabel(progress: RunProgress, previewAllowed: boolean): string
     return previewLine(progress.note) || (progress.toolName ? runToolLabel(progress.toolName) : "Working");
   }
   if (progress.toolName) {
-    return runToolLabel(progress.toolName);
+    return previewAllowed ? runToolLabel(progress.toolName) : runToolLabelWithoutPreview(progress.toolName);
   }
   // The engine's words for a run with no tool and no note, so the phone's own label and a push agree.
   return progress.phase === "streaming" ? "Writing" : "Thinking";

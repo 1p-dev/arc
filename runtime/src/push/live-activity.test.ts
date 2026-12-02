@@ -66,6 +66,13 @@ describe("what the label says", () => {
     ).not.toContain("hotels");
   });
 
+  it("a tool the table does not know reads Working without a preview, and its own name with one", () => {
+    const mcp = { ...going, toolName: "acme_crm_lookup_customer", note: undefined };
+    expect(runLabel(mcp, false)).toBe("Working");
+    expect(runLabel(mcp, true)).toBe("Acme crm lookup customer");
+    expect(runLabel({ ...mcp, toolName: "harness_edit" }, false)).toBe("Edit");
+  });
+
   it("with a preview: the newest progress note when it came after the tool", () => {
     expect(runLabel(going, true)).toBe("Comparing the three hotels near the river");
     expect(runLabel({ ...going, newest: "tool" }, true)).toBe("Searching the web");

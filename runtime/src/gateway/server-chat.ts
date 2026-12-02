@@ -1254,14 +1254,6 @@ export function createAgentEventHandler({
         });
       } else if (isToolEvent && evt.data?.phase === "start" && typeof evt.data?.name === "string") {
         tellRunProgress({ type: "tool", chatId: sessionKey, runId: clientRunId, toolName: evt.data.name });
-      } else if ((lifecyclePhase === "end" || lifecyclePhase === "error") && !autoContinuationPending) {
-        // A turn that goes on in a continuation run has not ended for the person.
-        tellRunProgress({
-          type: "end",
-          chatId: sessionKey,
-          runId: clientRunId,
-          outcome: runWasAborted ? "stopped" : lifecyclePhase === "error" ? "failed" : "done",
-        });
       }
     }
     const stopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
@@ -1280,6 +1272,21 @@ export function createAgentEventHandler({
       } catch (error) {
         chatLifecycleLog.warn(`tool-call recovery queue failed: runId=${evt.runId} error=${formatForLog(error)}`);
       }
+    }
+    if (
+      followsRunProgress &&
+      sessionKey &&
+      (lifecyclePhase === "end" || lifecyclePhase === "error") &&
+      !autoContinuationPending &&
+      !malformedToolCallRecoveryQueued
+    ) {
+      // A turn that goes on in a continuation run, or in the recovery of a malformed tool call, has not ended for the person.
+      tellRunProgress({
+        type: "end",
+        chatId: sessionKey,
+        runId: clientRunId,
+        outcome: runWasAborted ? "stopped" : lifecyclePhase === "error" ? "failed" : "done",
+      });
     }
     const terminalFailureOutcome = (() => {
       if (autoContinuationPending) {

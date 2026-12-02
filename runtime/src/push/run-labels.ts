@@ -87,5 +87,13 @@ export function runToolLabel(name: string): string {
   return words.trim() ? words : "Tool call";
 }
 
+/**
+ * A tool's label for a token shown no words: a tool the table knows, or a coding harness's kind, reads as its label;
+ * any other name (an MCP server's or a plugin's, which can name a person's things) reads "Working".
+ */
+export function runToolLabelWithoutPreview(name: string): string {
+  return name.startsWith(HARNESS_TOOL_PREFIX) || RUN_TOOL_LABELS[name] ? runToolLabel(name) : "Working";
+}
+
 /** The tool names the table covers, for the parity test. */
 export const RUN_TOOL_LABEL_NAMES: readonly string[] = Object.keys(RUN_TOOL_LABELS);
