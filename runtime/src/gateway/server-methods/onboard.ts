@@ -36,6 +36,7 @@ import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
+import { afterChatUseMayHaveStarted } from "../player-one-plans-own-account.js";
 import { isCliProxyProviderRecord, isLinkedRouterProvider } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
@@ -367,6 +368,9 @@ export const onboardHandlers: GatewayRequestHandlers = {
         broadcastProviderAuthChanged(context);
       }
       if (result.ok) {
+        // A new sign-in to an own AI removes Player One AI, in the background (never fails this sign-in). A sign-in has
+        // no stored place, so a new one is routable for chat; one signed in again was already.
+        afterChatUseMayHaveStarted({ profileId: result.profileId, wasRoutableForChat: !result.created });
         respond(true, { profileId: result.profileId, outcome: result.outcome });
       } else {
         respond(false, undefined, {
