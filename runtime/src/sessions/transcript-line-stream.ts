@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
+import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
 import { openTranscript } from "./transcript-file.js";
+import type { TranscriptFileSnapshot } from "./transcript-mutations.js";
 
 /**
  * Read a session transcript line by line without holding the event loop for the
@@ -16,10 +18,10 @@ import { openTranscript } from "./transcript-file.js";
  * `readFile` + `split` + parse 1554 ms wall of which 1221 ms was one block.
  *
  * This reads the same bytes in 1 MB chunks through `fs.promises` and awaits
- * between them, so the caller's per-line work is broken into slices the loop can
- * interleave with timers and I/O: on the same 96 MB file, 97 slices with a worst
- * slice of 7 ms. The cost stops growing with the transcript because the slice is
- * bounded by the chunk rather than by the file.
+ * between them, yielding via `setImmediate` whenever a synchronous line-parse
+ * slice reaches 10 ms so timers and readiness probes interleave even on hot
+ * page cache or dense chunks. The cost per slice stops growing with the
+ * transcript because each slice is bounded in time and chunk size.
  *
  * One megabyte because that is pi's own `SESSION_READ_BUFFER_SIZE`, so this
  * moves the same amount of file per syscall as the loader it stands in for.
@@ -29,10 +31,56 @@ import { openTranscript } from "./transcript-file.js";
  * `toString()` per chunk gets wrong and a fixture of pure ASCII never catches.
  */
 const READ_CHUNK_BYTES = 1024 * 1024;
+const DEFAULT_SLICE_YIELD_BUDGET_MS = 10;
+const NEWLINE_BYTE = 0x0a;
+
+type BigIntStatLike = {
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  birthtimeNs: bigint;
+  dev: bigint;
+  ino: bigint;
+};
+
+function toTranscriptSnapshot(stat: BigIntStatLike): TranscriptFileSnapshot | undefined {
+  if (stat.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return undefined;
+  }
+  return {
+    size: Number(stat.size),
+    mtimeNs: stat.mtimeNs.toString(),
+    ctimeNs: stat.ctimeNs.toString(),
+    birthtimeNs: stat.birthtimeNs.toString(),
+    dev: stat.dev.toString(),
+    ino: stat.ino.toString(),
+  };
+}
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+export type TranscriptLineScanOptions = {
+  /** Byte offset to begin reading from (default 0). */
+  startOffset?: number;
+  /** Maximum synchronous line-processing slice before yielding via `setImmediate` (default 10 ms). */
+  sliceBudgetMs?: number;
+};
 
 export type TranscriptLineScan = {
   /** The file's size when the read started. */
   sizeBytes: number;
+  /** Total bytes pulled from disk during this scan. */
+  bytesRead: number;
+  /** True when the last byte read was `\n` (false for empty reads). */
+  endsWithNewline: boolean;
+  /** Longest synchronous line-processing slice observed during this scan (ms). */
+  maxSliceMs: number;
+  /** Exact file identity before the read started, when representable. */
+  snapshotBefore?: TranscriptFileSnapshot;
+  /** Exact file identity after the read ended, when representable. */
+  snapshotAfter?: TranscriptFileSnapshot;
   /**
    * True when the file's size or mtime moved between the first byte read and the
    * last. The read spans awaits, so a writer can change the file under it; what
@@ -44,26 +92,40 @@ export type TranscriptLineScan = {
 };
 
 /**
- * Call `onLine` for every line in the transcript, blank lines included, exactly
- * as a `split` on the newline would produce them, minus the empty tail after a
- * trailing newline. Errors from `fs` propagate: the caller decides what a
- * missing or unreadable transcript means.
+ * Call `onLine` for every line in the transcript (or starting at
+ * `options.startOffset`), blank lines included, exactly as a `split` on the
+ * newline would produce them, minus the empty tail after a trailing newline.
+ * Errors from `fs` propagate: the caller decides what a missing or unreadable
+ * transcript means.
  */
 export async function readTranscriptLinesOffLoop(
   transcriptPath: string,
   onLine: (line: string) => void,
+  options?: TranscriptLineScanOptions,
 ): Promise<TranscriptLineScan> {
+  const startOffset = Math.max(0, Math.floor(options?.startOffset ?? 0));
+  const sliceBudgetMs = Math.max(1, options?.sliceBudgetMs ?? DEFAULT_SLICE_YIELD_BUDGET_MS);
   const handle = await openTranscript(transcriptPath);
   try {
-    const before = await handle.stat();
+    const before = await handle.stat({ bigint: true });
+    const snapshotBefore = toTranscriptSnapshot(before);
+    const sizeBytes = Number(before.size);
     const decoder = new StringDecoder("utf8");
     const buffer = Buffer.allocUnsafe(READ_CHUNK_BYTES);
     let pending = "";
+    let position = startOffset;
+    let totalBytesRead = 0;
+    let lastByte = -1;
+    let maxSliceMs = 0;
     for (;;) {
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, startOffset > 0 ? position : null);
       if (bytesRead === 0) {
         break;
       }
+      position += bytesRead;
+      totalBytesRead += bytesRead;
+      lastByte = buffer[bytesRead - 1] ?? -1;
+      let sliceStart = performance.now();
       pending += decoder.write(buffer.subarray(0, bytesRead));
       let lineStart = 0;
       let newlineIndex = pending.indexOf("\n", lineStart);
@@ -71,9 +133,25 @@ export async function readTranscriptLinesOffLoop(
         onLine(pending.slice(lineStart, newlineIndex));
         lineStart = newlineIndex + 1;
         newlineIndex = pending.indexOf("\n", lineStart);
+        const sliceElapsed = performance.now() - sliceStart;
+        if (sliceElapsed > maxSliceMs) {
+          maxSliceMs = sliceElapsed;
+        }
+        if (newlineIndex !== -1 && sliceElapsed >= sliceBudgetMs) {
+          await yieldEventLoop();
+          sliceStart = performance.now();
+        }
       }
       pending = pending.slice(lineStart);
+      const chunkElapsed = performance.now() - sliceStart;
+      if (chunkElapsed > maxSliceMs) {
+        maxSliceMs = chunkElapsed;
+      }
+      if (chunkElapsed >= sliceBudgetMs) {
+        await yieldEventLoop();
+      }
     }
+    const tailStart = performance.now();
     pending += decoder.end();
     if (pending.length > 0) {
       // The last line of a file that does not end in a newline. A file that does
@@ -81,10 +159,20 @@ export async function readTranscriptLinesOffLoop(
       // `split` would produce and no reader of this ever wanted.
       onLine(pending);
     }
-    const after = await handle.stat();
+    const tailElapsed = performance.now() - tailStart;
+    if (tailElapsed > maxSliceMs) {
+      maxSliceMs = tailElapsed;
+    }
+    const after = await handle.stat({ bigint: true });
+    const snapshotAfter = toTranscriptSnapshot(after);
     return {
-      sizeBytes: before.size,
-      changedUnderRead: after.size !== before.size || after.mtimeMs !== before.mtimeMs,
+      sizeBytes,
+      bytesRead: totalBytesRead,
+      endsWithNewline: totalBytesRead > 0 && lastByte === NEWLINE_BYTE,
+      maxSliceMs,
+      ...(snapshotBefore ? { snapshotBefore } : {}),
+      ...(snapshotAfter ? { snapshotAfter } : {}),
+      changedUnderRead: after.size !== before.size || after.mtimeNs !== before.mtimeNs,
     };
   } finally {
     await handle.close().catch(() => undefined);

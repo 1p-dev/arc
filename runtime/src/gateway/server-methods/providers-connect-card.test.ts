@@ -360,6 +360,26 @@ describe("providers.available, the connectable list", () => {
     expect(byId.get(plan)).not.toHaveProperty("fromExtension");
     expect(byId.get(plan)).not.toHaveProperty("description");
   });
+
+  it("uses Player One Provider as the chooser/connect label while letting extension overrides win", async () => {
+    state.plugins = [{ id: "player-one-provider", label: "Player One", authKinds: ["api_key"] }];
+    const [okBundled, payloadBundled] = await call("providers.available", {});
+    expect(okBundled).toBe(true);
+    const bundledRow = (payloadBundled as { providers: Array<Record<string, unknown>> }).providers.find(
+      (row) => row.id === "player-one-provider",
+    );
+    expect(bundledRow?.label).toBe("Player One Provider");
+
+    state.plugins = [
+      { id: "player-one-provider", label: "Custom P1 (ext)", authKinds: ["api_key"], fromExtension: true },
+    ];
+    const [okExt, payloadExt] = await call("providers.available", {});
+    expect(okExt).toBe(true);
+    const extRow = (payloadExt as { providers: Array<Record<string, unknown>> }).providers.find(
+      (row) => row.id === "player-one-provider",
+    );
+    expect(extRow?.label).toBe("Custom P1 (ext)");
+  });
 });
 
 describe("providers.connect, answering whether the account is on a plan", () => {

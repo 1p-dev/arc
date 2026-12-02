@@ -55,6 +55,7 @@ import {
 } from "./subagent-registry-queries.js";
 import {
   getSubagentRunRelationshipIndexForRead,
+  getSubagentRunStateRevisionForRead,
   getSubagentRunsSnapshotForRead,
   persistSubagentRunsToDisk,
   restoreSubagentRunsFromDisk,
@@ -151,6 +152,7 @@ function logAnnounceGiveUp(entry: SubagentRunRecord, reason: "retry-limit" | "ex
 }
 
 function persistSubagentRuns() {
+  subagentRuns.markStateChanged();
   persistSubagentRunsToDisk(subagentRuns);
 }
 
@@ -1803,6 +1805,11 @@ export function listSubagentRunsForController(controllerSessionKey: string): Sub
  */
 export function getSubagentRunRelationshipIndex(): SubagentRunRelationshipIndex {
   return getSubagentRunRelationshipIndexForRead(subagentRuns);
+}
+
+/** Monotonic version over in-memory subagent-run mutations and persisted runs.json changes. */
+export function getSubagentRegistryStateRevision(): number {
+  return getSubagentRunStateRevisionForRead(subagentRuns);
 }
 
 /**
