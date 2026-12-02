@@ -496,4 +496,62 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
     expect(telegramSent).toHaveLength(1);
     expect(telegramSent[0]?.chatId).toBe("agent:ready:aa:8f0c7d1e");
   });
+
+  it("silences reply alerts synchronously when the emergency replyAlerts.enabled switch is false (T-2b616525581c)", async () => {
+    const webAlerts: unknown[] = [];
+    const telegramSent: unknown[] = [];
+    let enabled = false;
+    const service = createReplyAlertService({
+      outbox: {
+        submit: (task) => {
+          void task();
+          return true;
+        },
+        drain: async () => {},
+      },
+      enabled: () => enabled,
+      chatFacts: () => ({
+        chatKind: "chat",
+        agentId: "main",
+        agentName: "Mai",
+        onChannel: false,
+        startedElsewhere: false,
+        voiceCallLive: false,
+      }),
+      chatViewers: () => [],
+      route: async (params) => {
+        webAlerts.push(params);
+        telegramSent.push(params);
+        return {
+          modeId: "current",
+          modeName: "Current",
+          strategy: "all-at-once",
+          notified: ["in-app"],
+          failed: [],
+          skipped: [],
+          steps: [],
+        };
+      },
+    });
+
+    service.replyFinished({
+      sessionKey: "agent:main:aa:operator-chat",
+      runId: "run-off",
+      text: "Hello while disabled",
+      aborted: false,
+    });
+    await service.drain();
+    expect(webAlerts).toEqual([]);
+    expect(telegramSent).toEqual([]);
+
+    enabled = true;
+    service.replyFinished({
+      sessionKey: "agent:main:aa:operator-chat",
+      runId: "run-on",
+      text: "Hello while enabled",
+      aborted: false,
+    });
+    await service.drain();
+    expect(webAlerts).toHaveLength(1);
+  });
 });
