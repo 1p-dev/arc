@@ -78,7 +78,11 @@ export async function removePlayerOnePlansForOwnAccount(
       (previous?.plans ?? []).map((plan) => plan.id),
     );
     const event: PlayerOnePlanEvent = { type: "own-account-connected", planIds, at: d.now() };
-    const { models: _models, ...previousWithoutModels } = previous ?? { at: d.now(), outcome: "ok", trigger: "request" };
+    const { models: _models, ...previousWithoutModels } = previous ?? {
+      at: d.now(),
+      outcome: "ok",
+      trigger: "request",
+    };
     const base: PlayerOnePlanCheckMarker = {
       ...previousWithoutModels,
       removedPlanIds: sortedUnion(previous?.removedPlanIds ?? [], planIds),
