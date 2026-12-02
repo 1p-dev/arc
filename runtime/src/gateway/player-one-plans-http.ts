@@ -53,6 +53,8 @@ function parseNudge(body: unknown): { id: string; revision: number } | undefined
   if (typeof id !== "string" || !id.trim() || id.length > MAX_NUDGE_ID || !/^[\x21-\x7e]+$/.test(id.trim())) {
     return undefined;
   }
+  // A whole number up to 2^40 (`isRevision`): past it, one bad revision would make every later nudge a duplicate.
+  // Later the authoritative revision should come from the plan source's own answer, not this body alone.
   if (!isRevision(revision)) {
     return undefined;
   }
@@ -100,7 +102,7 @@ export async function handlePlayerOnePlansHttpRequest(
   if (!nudge) {
     sendJson(res, 400, {
       error: "invalid_nudge",
-      message: "the body needs id (a short string) and revision (a whole number, 0 or more)",
+      message: "the body needs id (a short string) and revision (a whole number from 0 to 2^40)",
     });
     return true;
   }

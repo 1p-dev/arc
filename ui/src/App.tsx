@@ -23,7 +23,6 @@ import { SidekickFrameBridge } from "./components/sidekick/SidekickFrameBridge";
 import { AppWindowOpenListener } from "./components/apps/AppWindowOpenListener";
 import { DocumentTitle } from "./components/shell/DocumentTitle";
 import { Favicon } from "./components/shell/Favicon";
-import { LEGACY_SIDEKICK_ROUTE, LEGACY_SIDEKICK_VIEW_ROUTE } from "./lib/chat-routes";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
@@ -362,10 +361,6 @@ export const appRoutes = (
         as an agent id. */}
     <Route path="/sidekick/view" element={<SidekickView />} />
     <Route path="/sidekick/*" element={<SidekickPanel />} />
-    {/* The same two pages under the base an Easy Rider build
-        still loads (chat-routes.ts, LEGACY_SIDEKICK_ROUTE). */}
-    <Route path={LEGACY_SIDEKICK_VIEW_ROUTE} element={<SidekickView />} />
-    <Route path={`${LEGACY_SIDEKICK_ROUTE}/*`} element={<SidekickPanel />} />
     {/* A read-only copy open only to people signed in here: behind the app's
         sign-in, outside <Layout>, it asks for the copy's one-time code and
         leaves for the copy's own page (sharing/readonly/signin.ts). */}

@@ -173,6 +173,65 @@ describe("health snapshot session summary", () => {
 
     expect(snap.sessions.count).toBe(0);
     expect(snap.sessions.recent).toEqual([]);
+    expect(snap.idleCompactionFailures).toBeUndefined();
     expect(forEachCalls).toBe(0);
+  });
+
+  it("surfaces failed idle compaction sessions in health without scanning sessions", async () => {
+    storeRows = [];
+    const { installIdleCompactionTimer } = await import("../gateway/idle-compaction-running.js");
+    const { createIdleCompactionTimer } = await import("../gateway/idle-compaction.js");
+    let scheduledRun: (() => void) | undefined;
+    const timer = createIdleCompactionTimer({
+      now: () => 1_800_000_000_000,
+      schedule: (run) => {
+        scheduledRun = run;
+        return () => {};
+      },
+      readSession: () => ({
+        sessionId: "s-1",
+        transcriptPath: "/sessions/s-1.jsonl",
+        facts: {
+          applies: true,
+          cacheLifetime: 60 * 60_000,
+          thresholdTokens: 1_000, // secret-scan-ok -- token count
+          lastRequest: { startedAt: 1_800_000_000_000 - 54 * 60_000, promptTokens: 2_000 }, // secret-scan-ok -- token count
+        },
+        lastRequest: {
+          startedAt: 1_800_000_000_000 - 54 * 60_000,
+          provider: "anthropic",
+          model: "claude-test",
+          promptTokens: 2_000, // secret-scan-ok -- token count
+        },
+      }),
+      compactedSince: () => false,
+      compact: async () => ({
+        status: "not_compacted",
+        episodeId: "cmp-h1",
+        reason: "run_failed",
+        error: "compact boom",
+      }),
+      listRecentSessions: async () => [],
+    });
+    const uninstall = installIdleCompactionTimer(timer);
+    try {
+      timer.arm({ sessionKey: "agent:main:aa:broken-idle" });
+      scheduledRun?.();
+      await timer.settled();
+
+      const snap = await getHealthSnapshot({ timeoutMs: 10, probe: false });
+      expect(snap.idleCompactionFailures).toEqual([
+        expect.objectContaining({
+          sessionKey: "agent:main:aa:broken-idle",
+          step: "compact_run",
+          reason: "run_failed",
+          error: "compact boom",
+          episodeId: "cmp-h1",
+        }),
+      ]);
+      expect(forEachCalls).toBe(0);
+    } finally {
+      uninstall();
+    }
   });
 });

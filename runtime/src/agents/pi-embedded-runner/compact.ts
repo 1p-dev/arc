@@ -57,6 +57,7 @@ import { type enqueueCommand, enqueueCommandInLane } from "../../process/command
 import { isCronSessionKey, isSubagentSessionKey } from "../../routing/session-key.js";
 import { recordSessionCompactionPolicy } from "../../sessions/context-usage.js";
 import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
+import { readTriggeredPins, type SessionPin } from "../../sessions/session-pins.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
 import { resolveUserPath } from "../../utils.js";
@@ -109,6 +110,7 @@ import { createPreparedEmbeddedPiSettingsManager } from "../pi-project-settings.
 import { isPlayerOneManagedCompactionMode } from "../pi-settings.js";
 import { installToolResultErrorAlignment } from "../pi-tool-result-error.js";
 import { createPlayerOneCodingTools } from "../pi-tools.js";
+import { selectDuePreCompactionPinsForCompletedNotice } from "../pins/pre-compaction-pins-format.js";
 import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { resolveSandboxContext } from "../sandbox.js";
@@ -353,6 +355,8 @@ export type CompactEmbeddedPiSessionParams = {
    * is a request that did not fit and any other leaves it unrecorded.
    */
   autoCause?: CompactionAutoCause;
+  /** Pin ids already confirmed at the `oc_subagents compact` gate for an agent-asked compaction. */
+  confirmedPins?: readonly string[];
   /**
    * A summary the live attempt already made from the turn's own request, and
    * the entry its kept part starts at. Supplied, the cut policy is not
@@ -1436,6 +1440,7 @@ export async function compactEmbeddedPiSessionDirect(
       let compactionCancelRequested = false;
       let durableCompactionStarted = false;
       let durableCompactionClosed = false;
+      let duePreCompactionPins: SessionPin[] = [];
       const writeDurableCompactionStatus = (
         state: CompactionStatusState,
         report?: CompactionStatusCompletedDiagnostics,
@@ -1487,10 +1492,14 @@ export async function compactEmbeddedPiSessionDirect(
           ...(reason ? { reason } : {}),
           ...(report ? { report } : {}),
           // The completed entry names the tools still loaded, so the model
-          // resumes without reloading them. The session row is at hand here;
-          // the engine-owned writers have no row and carry the instruction alone.
+          // resumes without reloading them, and any `pre-compaction` pins due
+          // without a prior reminder turn. The session row is at hand here;
+          // the engine-owned writers carry only what they can read.
           ...(state === "completed"
-            ? { loadedTools: (headerSessionEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [] }
+            ? {
+                loadedTools: (headerSessionEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [],
+                ...(duePreCompactionPins.length > 0 ? { duePreCompactionPins } : {}),
+              }
             : {}),
         });
         if (!statusResult.ok) {
@@ -1550,6 +1559,15 @@ export async function compactEmbeddedPiSessionDirect(
           currentMessages: session.messages,
           observedTokenCount,
           estimateTokensFn: estimateTokens,
+        });
+        // Capture due `pre-compaction` pins before compaction cuts the branch,
+        // so any 80%/90%/warning notice in this generation is still visible.
+        const activePreCompactionPins = readTriggeredPins(headerSessionEntry, "pre-compaction");
+        duePreCompactionPins = selectDuePreCompactionPinsForCompletedNotice({
+          pins: activePreCompactionPins,
+          requestSource: requestOrigin(params, trigger).requestSource,
+          branchEntries: typeof sessionManager.getBranch === "function" ? sessionManager.getBranch() : [],
+          confirmedPins: params.confirmedPins,
         });
         durableCompactionStarted = writeDurableCompactionStatus("running");
         const { hookSessionKey, missingSessionKey } = await runBeforeCompactionHooks({
@@ -2156,6 +2174,7 @@ export async function compactEmbeddedPiSession(
         `${params.runId ?? params.sessionId}:${params.diagId?.trim() || createCompactionDiagId()}`;
       let durableEngineCompactionStarted = false;
       let durableEngineCompactionClosed = false;
+      let engineDuePreCompactionPins: SessionPin[] = [];
       let engineSessionLock: Awaited<ReturnType<typeof acquireSessionWriteLock>> | undefined;
       // Resolved once for the whole compaction: the status writer runs several
       // times per operation and the key does not change under it.
@@ -2188,6 +2207,9 @@ export async function compactEmbeddedPiSession(
           state,
           trigger: params.trigger ?? "manual",
           ...(reason ? { reason } : {}),
+          ...(state === "completed" && engineDuePreCompactionPins.length > 0
+            ? { duePreCompactionPins: engineDuePreCompactionPins }
+            : {}),
         });
         if (!statusResult.ok) {
           log.warn("context-engine compaction status entry not written", {
@@ -2243,6 +2265,31 @@ export async function compactEmbeddedPiSession(
           messageProvider: resolvedMessageProvider,
         };
         if (engineOwnsCompaction) {
+          if (params.sessionKey) {
+            const engineEntry = getSessionEntry(
+              resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }),
+              params.sessionKey,
+            );
+            const enginePins = readTriggeredPins(engineEntry, "pre-compaction");
+            if (enginePins.length > 0) {
+              const engineRequestSource = requestOrigin(params, params.trigger ?? "manual").requestSource;
+              let engineBranchEntries: readonly unknown[] = [];
+              if (engineRequestSource === "auto") {
+                try {
+                  const { manager } = await openSessionManagerOffLoop(params.sessionFile, "compaction:due-pins-check");
+                  engineBranchEntries = typeof manager.getBranch === "function" ? manager.getBranch() : [];
+                } catch {
+                  // Unreadable transcript treats all active pre-compaction pins as unreminded.
+                }
+              }
+              engineDuePreCompactionPins = selectDuePreCompactionPinsForCompletedNotice({
+                pins: enginePins,
+                requestSource: engineRequestSource,
+                branchEntries: engineBranchEntries,
+                confirmedPins: params.confirmedPins,
+              });
+            }
+          }
           durableEngineCompactionStarted = writeDurableEngineCompactionStatus("running");
         }
         // Engine-owned compaction doesn't load the transcript at this level, so

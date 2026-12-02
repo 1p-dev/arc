@@ -258,11 +258,10 @@ describe("control UI answers for paths nothing resolves (#9)", () => {
     "/usage",
     "/voice",
     "/backups/restore",
-    // The Sidekick panel, its viewer, and the base an Easy Rider build loads.
+    // The Sidekick panel and its viewer.
     "/sidekick",
     "/sidekick/main/1f2e",
     "/sidekick/view?kind=image",
-    "/rider/main",
     // A chat route ends in the peer of its session key, and an email sender at
     // a .md, .zip or .mov domain is a real chat, not a missing file.
     "/chat/agent/main/email/default/direct/jane%40clinic.md",
@@ -288,13 +287,15 @@ describe("control UI answers for paths nothing resolves (#9)", () => {
         "/chat/main?presentation=compact",
         "/sidekick?presentation=sidebar",
         "/sidekick/view?presentation=viewer",
-        "/rider?presentation=sidebar",
       ]) {
         const r = controlUiRequest(root, url);
         expect(r.status, url).toBe(200);
         expect(r.header("Content-Security-Policy"), url).toContain("chrome-extension://");
         expect(r.header("X-Frame-Options"), url).toBeUndefined();
       }
+      const retired = controlUiRequest(root, "/rider?presentation=sidebar");
+      expect(retired.status).toBe(404);
+      expect(retired.header("Content-Security-Policy")).not.toContain("chrome-extension://");
     });
   });
 

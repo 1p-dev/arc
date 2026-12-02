@@ -140,9 +140,9 @@ function compactOwnSession(params: {
       };
     }
   }
-  const offer = offerRunAgentCompaction(params.sessionKeys);
+  const confirmedIds = requiredPins.map((pin) => pin.id);
+  const offer = offerRunAgentCompaction(params.sessionKeys, confirmedIds.length > 0 ? confirmedIds : undefined);
   if (offer?.accepted) {
-    const confirmedIds = requiredPins.map((pin) => pin.id);
     if (confirmedIds.length > 0) {
       subagentsLog.info("agent compaction confirmed pre-compaction pins", {
         evt: "compact-confirmed-pins",

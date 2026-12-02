@@ -180,6 +180,7 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
     body: input.text,
     sessionEntry,
     sessionAgentId: agentId,
+    sessionKey,
     ...(input.teamChat ? { teamChat: input.teamChat } : {}),
     ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
   })}`;

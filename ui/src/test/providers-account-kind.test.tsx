@@ -94,7 +94,7 @@ describe("the Accounts page's account rows", () => {
     const kinds = rows().map((row) => row.querySelector("[data-account-kind]")?.textContent ?? null);
     expect(kinds).toEqual(["API", "Subscription", "API", null, null]);
     // A key with no name or email reads as its provider, and the kind is the tag beside it, not a word in the name.
-    expect(rows()[0]?.querySelector("[data-rename-account]")?.textContent).toBe("Claude");
+    expect(rows()[0]?.querySelector("p")?.textContent).toBe("Claude");
     expect(rows()[0]?.textContent).not.toContain("Claude Subscription");
     expect(rows()[0]?.textContent).not.toContain("Claude API key");
   });

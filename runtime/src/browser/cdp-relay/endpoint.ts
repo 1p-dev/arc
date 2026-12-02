@@ -3,7 +3,6 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import { normalizeLegacySidekickErrorCode } from "../../canon/legacy-names.js";
 import { MAX_PAYLOAD_BYTES } from "../../gateway/server-constants.js";
 import { rawDataToString } from "../../infra/ws.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -56,12 +55,9 @@ export class CdpRelayNodeError extends Error {
   }
 }
 
-/**
- * A `SIDEKICK_` code is the extension refusing, not the protocol failing. An
- * Easy Rider extension refuses under its old prefix, which counts the same.
- */
+/** A `SIDEKICK_` code is the extension refusing, not the protocol failing. */
 export function isSidekickRefusalCode(code: string | undefined): boolean {
-  return typeof code === "string" && normalizeLegacySidekickErrorCode(code).startsWith("SIDEKICK_");
+  return typeof code === "string" && code.startsWith("SIDEKICK_");
 }
 
 /**

@@ -51,7 +51,9 @@ export type GatewayAuthResult = {
     | "api-key"
     | "trusted-proxy"
     // An Arc app's own connection (`apps/app-credential.ts`), decided by the connect handler, never by the resolver.
-    | "app-credential";
+    | "app-credential"
+    // A device signed in to the Player One platform, on an instance token (`platform-token.ts`); the connect handler's too.
+    | "platform-token";
   apiKeyId?: string;
   /** Operator-facing key name, carried so callers can attribute usage without a second lookup. */
   apiKeyName?: string;
