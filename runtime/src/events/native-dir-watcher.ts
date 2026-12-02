@@ -300,7 +300,7 @@ export function parseParcelDirTreeBuffer(buf: Buffer): Array<{ path: string; isD
 
 function createSimpleChokidarBudget(maxEntries: number): {
   budget: ChokidarBudgetLike;
-  admit(p: string): boolean;
+  admit: (p: string) => boolean;
 } {
   const seen = new Set<string>();
   let refused = 0;
@@ -316,7 +316,7 @@ function createSimpleChokidarBudget(maxEntries: number): {
         seen.delete(p);
       },
     },
-    admit(p: string) {
+    admit: (p: string): boolean => {
       if (seen.has(p)) {
         return true;
       }
@@ -545,7 +545,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
   }
 
   function teardownSubSubscriptionsUnder(callerPrefix: string): void {
-    for (const [subPath, sub] of [...subSubscriptions.entries()]) {
+    for (const [subPath, sub] of Array.from(subSubscriptions.entries())) {
       if (subPath === callerPrefix || isWithin(callerPrefix, subPath, { realpath: false })) {
         subSubscriptions.delete(subPath);
         void sub.unsubscribe().catch(() => {});

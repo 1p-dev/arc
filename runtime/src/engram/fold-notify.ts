@@ -19,12 +19,7 @@ import { foldIndexedRoot } from "../knowledge/memory-systems.js";
  * are not silently dropped when Fold is busy running an index job.
  */
 
-export type EngramFoldNotifyResult = { job_id?: string; message?: string } | null | undefined;
-
-export type EngramFoldNotifyFn = (
-  slug: string,
-  files: { changed: string[]; removed: string[] },
-) => Promise<EngramFoldNotifyResult | unknown>;
+export type EngramFoldNotifyFn = (slug: string, files: { changed: string[]; removed: string[] }) => Promise<unknown>;
 
 type PendingSpaceBatch = {
   changed: Set<string>;
