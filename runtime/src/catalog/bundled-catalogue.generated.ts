@@ -234,8 +234,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "player-one-provider",
-      "sha256": "516e3f1dd0da4dad9c4aa2758c79ae9ad6e7dea0b7f2e7749cdca7344f1c65b0",
-      "url": "player-one-provider.516e3f1dd0da4dad.json"
+      "sha256": "f9b2ae6e457db4c049a2ec88172b9494c364fb78c2f0f52678f896f1ec27c5a2",
+      "url": "player-one-provider.f9b2ae6e457db4c0.json"
     },
     {
       "id": "brave",
@@ -16001,6 +16001,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "name": "Claude Opus 5.5",
       "recommended": true,
       "inheritsFrom": "anthropic/claude-opus-5-5",
+      "api": "anthropic-messages",
       "compat": {
         "anthropicAdaptiveThinking": true
       },
@@ -16012,6 +16013,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-sonnet-5-5",
       "name": "Claude Sonnet 5.5",
       "inheritsFrom": "anthropic/claude-sonnet-5-5",
+      "api": "anthropic-messages",
       "compat": {
         "anthropicAdaptiveThinking": true
       },
@@ -16031,6 +16033,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-fable-5-2",
       "name": "Claude Fable 5.2",
       "inheritsFrom": "anthropic/claude-fable-5-2",
+      "api": "anthropic-messages",
       "compat": {
         "anthropicAdaptiveThinking": true
       },
@@ -16042,6 +16045,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-fable-5-1",
       "name": "Claude Fable 5.1",
       "inheritsFrom": "anthropic/claude-fable-5-1",
+      "api": "anthropic-messages",
       "compat": {
         "anthropicAdaptiveThinking": true
       },
