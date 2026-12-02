@@ -1,10 +1,43 @@
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 
+import { useHoldModal } from "@/lib/modal-open";
 import { popupCollisionBoundary } from "@/lib/popup-boundary";
 import { cn } from "@/lib/utils";
 
-const Popover = PopoverPrimitive.Root;
+const PopoverOpenContext = React.createContext<boolean | null>(null);
+
+/**
+ * Tracks open state alongside Radix so `PopoverContent` can release the modal-open signal the instant `open` turns
+ * false, without waiting for the exit animation to unmount the portal.
+ */
+function Popover({
+  open: openProp,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Root>) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
+  const open = openProp !== undefined ? openProp : uncontrolledOpen;
+  const handleOpenChange = React.useCallback(
+    (nextOpen: boolean) => {
+      if (openProp === undefined) setUncontrolledOpen(nextOpen);
+      onOpenChange?.(nextOpen);
+    },
+    [openProp, onOpenChange],
+  );
+  return (
+    <PopoverOpenContext.Provider value={open}>
+      <PopoverPrimitive.Root {...props} open={openProp} defaultOpen={defaultOpen} onOpenChange={handleOpenChange} />
+    </PopoverOpenContext.Provider>
+  );
+}
+
+function PopoverModalHold() {
+  const open = React.useContext(PopoverOpenContext);
+  useHoldModal(open ?? true);
+  return null;
+}
 
 const PopoverAnchor = PopoverPrimitive.Anchor;
 
@@ -22,8 +55,8 @@ export const POPUP_ARROW_EDGE = "hsl(var(--foreground) / 0.1)";
 
 const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & { arrow?: boolean }
->(({ className, align = "center", sideOffset, arrow, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & { arrow?: boolean; holdFocus?: boolean }
+>(({ className, align = "center", sideOffset, arrow, holdFocus = true, children, ...props }, ref) => (
   <PopoverPrimitive.Portal>
     <PopoverPrimitive.Content
       ref={ref}
@@ -43,6 +76,8 @@ const PopoverContent = React.forwardRef<
       )}
       {...props}
     >
+      {/* Interactive popovers hold the modal-open signal while open so the chat composer's run-start / scroll-to-bottom autofocus cannot steal focus and snap the popover shut, and Escape closes the popover instead of cancelling a running chat. Passive hover popovers opt out with holdFocus={false}. */}
+      {holdFocus && !props.forceMount ? <PopoverModalHold /> : null}
       {children}
       {arrow && (
         <PopoverPrimitive.Arrow asChild width={20} height={10}>
