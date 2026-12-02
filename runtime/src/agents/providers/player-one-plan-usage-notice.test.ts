@@ -75,6 +75,34 @@ describe("deciding the running-low notice", () => {
     ).toBeUndefined();
     expect(decidePlayerOnePlanUsageNotice({ snapshot: undefined, warnAtPercent: 80, told: [] })).toBeUndefined();
   });
+
+  it("ignores cached windows whose reset time has already passed (resetAt <= now)", () => {
+    expect(
+      decidePlayerOnePlanUsageNotice({
+        snapshot: snapshot([window("weekly", 85, { resetAt: NOW })]),
+        warnAtPercent: 80,
+        told: [],
+        now: NOW,
+      }),
+    ).toBeUndefined();
+    expect(
+      decidePlayerOnePlanUsageNotice({
+        snapshot: snapshot([window("weekly", 85, { resetAt: NOW - 1_000 })]),
+        warnAtPercent: 80,
+        told: [],
+        now: NOW,
+      }),
+    ).toBeUndefined();
+    // An active window alongside an expired one still fires.
+    expect(
+      decidePlayerOnePlanUsageNotice({
+        snapshot: snapshot([window("daily", 95, { resetAt: NOW - 1_000 }), window("weekly", 82, { resetAt: RESET })]),
+        warnAtPercent: 80,
+        told: [],
+        now: NOW,
+      }),
+    ).toMatchObject({ cycle: `weekly@${RESET}`, usedPercent: 82 });
+  });
 });
 
 describe("telling the chat", () => {
@@ -130,5 +158,13 @@ describe("telling the chat", () => {
   it("never throws when delivery fails", async () => {
     const d = deps({ deliver: vi.fn(async () => Promise.reject(new Error("no lane"))) });
     await expect(maybeNotifyPlayerOnePlanUsage({ sessionKey: "s", profileId: PLAN }, d)).resolves.toBeUndefined();
+  });
+
+  it("does not send a notice when the only cached window above threshold has already reset", async () => {
+    const d = deps({
+      snapshots: vi.fn(() => [snapshot([window("weekly", 88, { resetAt: NOW - 60_000 })])]),
+    });
+    expect(await maybeNotifyPlayerOnePlanUsage({ sessionKey: "agent:main:chat", profileId: PLAN }, d)).toBeUndefined();
+    expect(d.deliver).not.toHaveBeenCalled();
   });
 });

@@ -222,10 +222,25 @@ export function createPlayerOnePlanRefusalHandler(deps: PlayerOnePlanRefusalDeps
         return { action: "retry-after-check" };
       }
       // The plan is gone (the check removed its account, quietly) or the platform could not say: no retry. A
-      // refused model still ends as "model not allowed", never as a key to reconnect.
-      return refusal.cause === "model-refused"
-        ? { action: "fail", error: modelRefused(model, profileId) }
-        : { action: "usual" };
+      // refused model still ends as "model not allowed", never as a key to reconnect. An authoritative check
+      // (`ok` or `none`) that found a 401'd plan gone ends cleanly without benching the deleted profile or
+      // asking to reconnect; an unreachable check falls through to the usual handling.
+      if (refusal.cause === "model-refused") {
+        return { action: "fail", error: modelRefused(model, profileId) };
+      }
+      if (result.status === "ok" || result.status === "none") {
+        return {
+          action: "fail",
+          error: new FailoverError("Your Player One AI plan is no longer active.", {
+            reason: "model_unavailable_on_account",
+            provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+            model,
+            profileId,
+            status: 401,
+          }),
+        };
+      }
+      return { action: "usual" };
     },
   };
 }

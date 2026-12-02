@@ -35,6 +35,11 @@ vi.mock("../../sessions/run-cost.js", async (importOriginal) => ({
 }));
 
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
+let mockedResolveModelAsync: ReturnType<typeof vi.fn>;
+let mockedEnsurePlayerOneModelsJson: ReturnType<typeof vi.fn>;
+let mockedResolveContextWindowInfo: ReturnType<typeof vi.fn>;
+let mockedResolveAuthProfileOrder: ReturnType<typeof vi.fn>;
+let mockedGetApiKeyForModel: ReturnType<typeof vi.fn>;
 
 const FORBIDDEN =
   '403: {"message":"API key is not allowed to use model.","type":"permission_error","code":"insufficient_quota"}';
@@ -70,6 +75,15 @@ function assistantAttempt(stopReason: "error" | "stop", errorMessage?: string) {
 describe("runEmbeddedPiAgent with a Player One AI plan account's refusal", () => {
   beforeAll(async () => {
     ({ runEmbeddedPiAgent } = await loadRunOverflowCompactionHarness());
+    const modelMod = await import("./model.js");
+    const modelsConfigMod = await import("../models-config.js");
+    const ctxWindowMod = await import("../context-window-guard.js");
+    const modelAuthMod = await import("../model-auth.js");
+    mockedResolveModelAsync = vi.mocked(modelMod.resolveModelAsync);
+    mockedEnsurePlayerOneModelsJson = vi.mocked(modelsConfigMod.ensurePlayerOneModelsJson);
+    mockedResolveContextWindowInfo = vi.mocked(ctxWindowMod.resolveContextWindowInfo);
+    mockedResolveAuthProfileOrder = vi.mocked(modelAuthMod.resolveAuthProfileOrder);
+    mockedGetApiKeyForModel = vi.mocked(modelAuthMod.getApiKeyForModel);
   });
 
   beforeEach(() => {
@@ -79,6 +93,35 @@ describe("runEmbeddedPiAgent with a Player One AI plan account's refusal", () =>
     plan.served.mockReset();
     plan.reload.mockReset();
     plan.reload.mockReturnValue(true);
+    mockedResolveModelAsync.mockReset();
+    mockedResolveModelAsync.mockResolvedValue({
+      model: {
+        id: "test-model",
+        provider: "anthropic",
+        contextWindow: 200000,
+        api: "messages",
+      },
+      error: null,
+      authStorage: {
+        setRuntimeApiKey: vi.fn(),
+      },
+      modelRegistry: {},
+    });
+    mockedEnsurePlayerOneModelsJson.mockReset();
+    mockedEnsurePlayerOneModelsJson.mockResolvedValue(undefined);
+    mockedResolveContextWindowInfo.mockReset();
+    mockedResolveContextWindowInfo.mockImplementation((input?: { modelContextWindow?: number }) => ({
+      tokens: input?.modelContextWindow ?? 200000, // secret-scan-ok: context window token count
+      source: "model",
+    }));
+    mockedResolveAuthProfileOrder.mockReset();
+    mockedResolveAuthProfileOrder.mockReturnValue([]);
+    mockedGetApiKeyForModel.mockReset();
+    mockedGetApiKeyForModel.mockResolvedValue({
+      apiKey: "test-key",
+      profileId: "test-profile",
+      source: "test",
+    });
   });
 
   it("asks the handler about the refusal it read, and retries once after the plan check", async () => {
@@ -151,5 +194,119 @@ describe("runEmbeddedPiAgent with a Player One AI plan account's refusal", () =>
       profileId: "test-profile",
       sessionKey: overflowBaseRunParams.sessionKey,
     });
+  });
+
+  // Trust review of #783, P1-1: retry-after-check must re-run models.json + resolveModelAsync so cross-wire
+  // model changes (api, baseUrl, contextWindow) take effect on the one retry.
+  it("refreshes resolved model, api, baseUrl, contextWindow and authStorage before retrying after a 403 check", async () => {
+    const authStorage1 = { setRuntimeApiKey: vi.fn() };
+    const authStorage2 = { setRuntimeApiKey: vi.fn() };
+    mockedResolveModelAsync
+      .mockResolvedValueOnce({
+        model: {
+          id: "player-one-ai",
+          provider: "player-one-provider",
+          api: "anthropic-messages",
+          baseUrl: "https://providers.1p.dev/api/provider/anthropic",
+          contextWindow: 200_000,
+        },
+        error: null,
+        authStorage: authStorage1,
+        modelRegistry: { version: 1 },
+      })
+      .mockResolvedValueOnce({
+        model: {
+          id: "player-one-ai",
+          provider: "player-one-provider",
+          api: "openai-completions",
+          baseUrl: "https://providers.1p.dev/v1",
+          contextWindow: 128_000,
+        },
+        error: null,
+        authStorage: authStorage2,
+        modelRegistry: { version: 2 },
+      });
+    plan.read.mockReturnValueOnce({ kind: "recheck", cause: "model-refused" });
+    plan.onRefusal.mockResolvedValueOnce({ action: "retry-after-check" });
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(refusedAttempt())
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+
+    await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      provider: "player-one-provider",
+      model: "player-one-ai",
+    });
+
+    expect(mockedEnsurePlayerOneModelsJson).toHaveBeenCalledTimes(2);
+    expect(mockedResolveModelAsync).toHaveBeenCalledTimes(2);
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
+    const attempt1 = mockedRunEmbeddedAttempt.mock.calls[0]?.[0] as {
+      model: { api: string; baseUrl: string; contextWindow: number };
+      authStorage: unknown;
+    };
+    const attempt2 = mockedRunEmbeddedAttempt.mock.calls[1]?.[0] as {
+      model: { api: string; baseUrl: string; contextWindow: number };
+      authStorage: unknown;
+    };
+    expect(attempt1.model).toMatchObject({
+      api: "anthropic-messages",
+      baseUrl: "https://providers.1p.dev/api/provider/anthropic",
+      contextWindow: 200_000,
+    });
+    expect(attempt2.model).toMatchObject({
+      api: "openai-completions",
+      baseUrl: "https://providers.1p.dev/v1",
+      contextWindow: 128_000,
+    });
+    expect(attempt2.authStorage).toBe(authStorage2);
+    expect(authStorage2.setRuntimeApiKey).toHaveBeenCalledWith("player-one-provider", "test-key");
+  });
+
+  // Trust review of #783, P1-2 (1): step.action === "fail" tries advanceAuthProfile() before throwing so a
+  // healthy sibling account on player-one-provider can serve the turn.
+  it("advances to another usable account on the provider before failing on a used-up or refused plan", async () => {
+    mockedResolveAuthProfileOrder.mockReturnValue(["player-one-provider:plan-trial", "player-one-provider:default"]);
+    mockedGetApiKeyForModel.mockImplementation(async (input?: { profileId?: string }) => ({
+      apiKey: input?.profileId === "player-one-provider:default" ? "manual-key" : "trial-key", // secret-scan-ok: test stub
+      profileId: input?.profileId ?? "player-one-provider:plan-trial",
+      source: "test",
+    }));
+    const ended = new FailoverError("Your free Player One AI is used up.", { reason: "rate_limit", status: 429 });
+    plan.read.mockReturnValueOnce({ kind: "used-up", until: Date.now() + 60_000 });
+    plan.onRefusal.mockResolvedValueOnce({ action: "fail", error: ended });
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(refusedAttempt("429: {}"))
+      .mockResolvedValueOnce(assistantAttempt("stop"));
+
+    const result = await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      provider: "player-one-provider",
+      model: "player-one-ai",
+    });
+
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
+    expect(result.meta.error).toBeUndefined();
+    expect(plan.served).toHaveBeenCalledWith({
+      profileId: "player-one-provider:default",
+      sessionKey: overflowBaseRunParams.sessionKey,
+    });
+  });
+
+  // Trust review of #783, P1-2 (2): promptError carrying a 403/429 refusal runs readPlayerOnePlanRefusal
+  // before reportThroughSeam so the one re-check / retry or used-up card still applies.
+  it("handles a plan refusal thrown as promptError before generic failover", async () => {
+    plan.read.mockReturnValueOnce({ kind: "recheck", cause: "model-refused" });
+    plan.onRefusal.mockResolvedValueOnce({ action: "retry-after-check" });
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: new Error(FORBIDDEN), lastAssistant: undefined }))
+      .mockResolvedValueOnce(assistantAttempt("stop"));
+
+    const result = await runEmbeddedPiAgent(overflowBaseRunParams);
+
+    expect(plan.read).toHaveBeenCalledWith(expect.objectContaining({ errorText: FORBIDDEN }));
+    expect(plan.onRefusal).toHaveBeenCalledTimes(1);
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
+    expect(result.meta.error).toBeUndefined();
   });
 });

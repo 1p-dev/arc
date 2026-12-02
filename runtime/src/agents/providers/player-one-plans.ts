@@ -720,11 +720,6 @@ async function checkOnce(
     added = added.filter((planId) => !removedMeanwhile.includes(planId));
   }
 
-  // The told usage cycles go on for every plan that still has its account.
-  const usageNotices = Object.fromEntries(
-    Object.entries(previous?.usageNotices ?? {}).filter(([planId]) => keyed.has(planId)),
-  );
-
   // A check that heard back (`ok` or `none`) and wrote every plan has handled the nudge's revision; `unreachable` or a
   // plan it could not write leaves the revision open, so the platform's retry runs again.
   const handled = (answer.status === "ok" || answer.status === "none") && failed.size === 0;
@@ -732,10 +727,16 @@ async function checkOnce(
     handled && input.revision !== undefined
       ? Math.max(input.revision, previous?.okRevision ?? -1)
       : previous?.okRevision;
-  // Read again right before the write, in the same step: a removal recorded during the awaits above is kept.
+  // Read again right before the write, in the same step: a removal or usage notice recorded during the awaits above
+  // is kept.
+  const latestMarker = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
   for (const planId of removedSince(removedAtStart, d)) {
     removedPlanIds.add(planId);
   }
+  // The told usage cycles go on for every plan that still has its account.
+  const usageNotices = Object.fromEntries(
+    Object.entries(latestMarker?.usageNotices ?? previous?.usageNotices ?? {}).filter(([planId]) => keyed.has(planId)),
+  );
   writeMarker(
     {
       at: d.now(),

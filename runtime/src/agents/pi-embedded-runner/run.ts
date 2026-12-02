@@ -698,42 +698,42 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
             }
 
-            const { model, error, authStorage, modelRegistry } = await resolveModelAsync(
-              provider,
-              modelId,
-              agentDir,
-              params.config,
-            );
-            if (!model) {
+            const initialResolved = await resolveModelAsync(provider, modelId, agentDir, params.config);
+            if (!initialResolved.model) {
               // code marks this as a RESOLUTION-time failure (no session activity
               // yet) -- provider-surfaced model_not_found (e.g. a 403 region gate)
               // arrives without it, after the user turn persisted.
-              throw new FailoverError(error ?? `Unknown model: ${provider}/${modelId}`, {
+              throw new FailoverError(initialResolved.error ?? `Unknown model: ${provider}/${modelId}`, {
                 reason: "model_not_found",
                 code: MODEL_RESOLUTION_ERROR_CODE,
                 provider,
                 model: modelId,
               });
             }
+            let model = initialResolved.model;
+            let authStorage = initialResolved.authStorage;
+            let modelRegistry = initialResolved.modelRegistry;
             let runtimeModel = model;
 
-            const ctxInfo = resolveContextWindowInfo({
-              cfg: params.config,
-              provider,
-              modelId,
-              modelContextWindow: runtimeModel.contextWindow,
-              ...((runtimeModel as { contextWindowKnown?: boolean }).contextWindowKnown === false
-                ? { modelContextWindowKnown: false }
-                : {}),
-              defaultTokens: DEFAULT_CONTEXT_TOKENS,
-            });
+            const resolveModelContextWindow = (candidate: typeof model) =>
+              resolveContextWindowInfo({
+                cfg: params.config,
+                provider,
+                modelId,
+                modelContextWindow: candidate.contextWindow,
+                ...((candidate as { contextWindowKnown?: boolean }).contextWindowKnown === false
+                  ? { modelContextWindowKnown: false }
+                  : {}),
+                defaultTokens: DEFAULT_CONTEXT_TOKENS, // secret-scan-ok: token count constant
+              });
             // Apply the resolved context window to Pi's model so native compaction,
             // notices, and the provider output-allowance guard share the same effective
             // window (both when capped smaller and when overriding a discovery placeholder).
-            let effectiveModel =
-              ctxInfo.tokens !== runtimeModel.contextWindow
-                ? { ...runtimeModel, contextWindow: ctxInfo.tokens }
-                : runtimeModel;
+            const toEffectiveModel = (candidate: typeof model, info: ReturnType<typeof resolveModelContextWindow>) =>
+              info.tokens !== candidate.contextWindow ? { ...candidate, contextWindow: info.tokens } : candidate;
+
+            let ctxInfo = resolveModelContextWindow(runtimeModel);
+            let effectiveModel = toEffectiveModel(runtimeModel, ctxInfo);
             const ctxGuard = evaluateContextWindowGuard({
               info: ctxInfo,
               warnBelowTokens: CONTEXT_WINDOW_WARN_BELOW_TOKENS,
@@ -2345,7 +2345,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         // The window the provider's overflow named, when smaller than the row's (a model change
                         // that shrank it): compaction aims at what the provider will take (A3).
                         tokenBudget:
-                          overflowVerdict.limitTokens !== undefined && overflowVerdict.limitTokens > 0
+                          overflowVerdict.limitTokens !== undefined &&
+                          Number.isFinite(overflowVerdict.limitTokens) &&
+                          overflowVerdict.limitTokens > 0
                             ? Math.min(ctxInfo.tokens, overflowVerdict.limitTokens)
                             : ctxInfo.tokens,
                         ...(observedOverflowTokens !== undefined ? { currentTokenCount: observedOverflowTokens } : {}),
@@ -2544,6 +2546,77 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   };
                 }
 
+                // A3: a Player One AI plan account's refusal, read by the provider before generic failover handling
+                // (shared between thrown promptError and assistant stopReason="error").
+                const handlePlayerOnePlanRefusal = async (errorText: string | undefined): Promise<"continue" | "unhandled"> => {
+                  if (aborted || !attemptProfileId) {
+                    return "unhandled";
+                  }
+                  const refusal = readPlayerOnePlanRefusal({
+                    provider,
+                    profileId: attemptProfileId,
+                    errorText,
+                    cfg: params.config,
+                    now: Date.now(),
+                  });
+                  if (!refusal) {
+                    return "unhandled";
+                  }
+                  const step = await playerOnePlanRefusals.onRefusal({
+                    refusal,
+                    profileId: attemptProfileId,
+                    model: modelId,
+                    now: Date.now(),
+                  });
+                  if (step.action === "retry") {
+                    log.info(`evt=plan_refusal_busy_retry runId=${params.runId} delayMs=${step.delayMs}`);
+                    try {
+                      await sleepWithAbort(step.delayMs, params.abortSignal);
+                    } catch (err) {
+                      const abortErr = new Error("Operation aborted", { cause: err });
+                      abortErr.name = "AbortError";
+                      throw abortErr;
+                    }
+                    return "continue";
+                  }
+                  // The check may have rotated the key or changed the plan's real model/wire:
+                  // reload the account, refresh models.json and the resolved model/context window,
+                  // then re-apply the API key on the refreshed authStorage before the one retry.
+                  if (
+                    step.action === "retry-after-check" &&
+                    reloadPlayerOnePlanAccount(authStore, agentDir, attemptProfileId)
+                  ) {
+                    try {
+                      await ensurePlayerOneModelsJson(params.config, agentDir);
+                      const refreshed = await resolveModelAsync(provider, modelId, agentDir, params.config);
+                      if (!refreshed.model) {
+                        log.warn(`evt=plan_refusal_retry_skipped runId=${params.runId} reason=model_unavailable`);
+                      } else {
+                        model = refreshed.model;
+                        authStorage = refreshed.authStorage;
+                        modelRegistry = refreshed.modelRegistry;
+                        runtimeModel = model;
+                        ctxInfo = resolveModelContextWindow(runtimeModel);
+                        effectiveModel = toEffectiveModel(runtimeModel, ctxInfo);
+                        await applyApiKeyInfo(attemptProfileId);
+                        return "continue";
+                      }
+                    } catch (err) {
+                      log.warn(
+                        `evt=plan_refusal_retry_skipped runId=${params.runId} error=${err instanceof Error ? err.name : "unknown"}`,
+                      );
+                    }
+                  }
+                  if (step.action === "fail") {
+                    if (await advanceAuthProfile(step.error.reason)) {
+                      return "continue";
+                    }
+                    await recordHandedOverCost();
+                    throw step.error;
+                  }
+                  return "unhandled";
+                };
+
                 if (promptError && !aborted) {
                   // Normalize wrapped errors (e.g. abort-wrapped RESOURCE_EXHAUSTED) into
                   // FailoverError so rate-limit classification works even for nested shapes.
@@ -2615,6 +2688,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         error: { kind: "image_size", message: errorText },
                       },
                     };
+                  }
+                  const planPromptErrorText =
+                    promptErrorDetails.status !== undefined && !/^\d{3}\b/.test(errorText.trim())
+                      ? `${promptErrorDetails.status}: ${errorText}`
+                      : errorText;
+                  if ((await handlePlayerOnePlanRefusal(planPromptErrorText)) === "continue") {
+                    continue;
                   }
                   const promptFailureVerdict = await reportThroughSeam(normalizedPromptFailover ?? promptError);
                   const promptFailoverReason =
@@ -2728,53 +2808,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 }
 
                 // A3: a Player One AI plan account's refusal, read by the provider before the generic handling.
-                const playerOnePlanRefusal =
-                  !aborted && lastAssistant?.stopReason === "error" && attemptProfileId
-                    ? readPlayerOnePlanRefusal({
-                        provider,
-                        profileId: attemptProfileId,
-                        errorText: lastAssistant.errorMessage,
-                        cfg: params.config,
-                        now: Date.now(),
-                      })
-                    : undefined;
-                if (playerOnePlanRefusal && attemptProfileId) {
-                  const step = await playerOnePlanRefusals.onRefusal({
-                    refusal: playerOnePlanRefusal,
-                    profileId: attemptProfileId,
-                    model: modelId,
-                    now: Date.now(),
-                  });
-                  if (step.action === "retry") {
-                    log.info(`evt=plan_refusal_busy_retry runId=${params.runId} delayMs=${step.delayMs}`);
-                    try {
-                      await sleepWithAbort(step.delayMs, params.abortSignal);
-                    } catch (err) {
-                      const abortErr = new Error("Operation aborted", { cause: err });
-                      abortErr.name = "AbortError";
-                      throw abortErr;
-                    }
-                    continue;
-                  }
-                  // The check may have rotated the key: take the account as the check wrote it and resolve its key
-                  // again before the one retry. An account the check removed is not retried.
-                  if (
-                    step.action === "retry-after-check" &&
-                    reloadPlayerOnePlanAccount(authStore, agentDir, attemptProfileId)
-                  ) {
-                    try {
-                      await applyApiKeyInfo(attemptProfileId);
-                      continue;
-                    } catch (err) {
-                      log.warn(
-                        `evt=plan_refusal_retry_skipped runId=${params.runId} error=${err instanceof Error ? err.name : "unknown"}`,
-                      );
-                    }
-                  }
-                  if (step.action === "fail") {
-                    await recordHandedOverCost();
-                    throw step.error;
-                  }
+                if (
+                  lastAssistant?.stopReason === "error" &&
+                  (await handlePlayerOnePlanRefusal(lastAssistant.errorMessage)) === "continue"
+                ) {
+                  continue;
                 }
 
                 const authFailure = isAuthAssistantError(lastAssistant);

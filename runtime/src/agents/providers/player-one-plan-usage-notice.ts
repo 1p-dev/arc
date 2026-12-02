@@ -38,9 +38,13 @@ export function decidePlayerOnePlanUsageNotice(params: {
   snapshot: Pick<ProviderUsageSnapshot, "windows"> | undefined;
   warnAtPercent: number;
   told: readonly string[];
+  now?: number;
 }): PlayerOnePlanUsageNotice | undefined {
   const windows = (params.snapshot?.windows ?? []).filter(
-    (window) => window.accountWide !== false && Number.isFinite(window.usedPercent),
+    (window) =>
+      window.accountWide !== false &&
+      Number.isFinite(window.usedPercent) &&
+      (params.now === undefined || window.resetAt === undefined || window.resetAt > params.now),
   );
   const tightest = windows.reduce<UsageWindow | undefined>(
     (most, window) => (!most || window.usedPercent > most.usedPercent ? window : most),
@@ -120,6 +124,7 @@ export async function maybeNotifyPlayerOnePlanUsage(
       snapshot,
       warnAtPercent: plan.warnAtPercent ?? PLAYER_ONE_PLAN_DEFAULT_WARN_PERCENT,
       told: plan.told,
+      now,
     });
     if (!notice || !d.record(planId, notice.cycle)) {
       return undefined;

@@ -226,8 +226,31 @@ describe("one plan check per refusal", () => {
     expect(deps.runCheck).toHaveBeenCalledTimes(1);
   });
 
-  it("does not retry when the check took the plan away: a refused key goes quietly to the usual handling", async () => {
-    deps.runCheck.mockResolvedValue({ status: "none", plans: [], added: [], removed: ["trial"], rotated: [] });
+  it("does not retry when an authoritative check took a 401'd plan away: fails cleanly as inactive without benching", async () => {
+    for (const result of [
+      { status: "none", plans: [], added: [], removed: ["trial"], rotated: [] } as PlayerOnePlanCheckResult,
+      okResult("removed"),
+    ]) {
+      playerOnePlanRefusalTesting.reset();
+      deps.runCheck.mockResolvedValueOnce(result);
+      const step = await createPlayerOnePlanRefusalHandler(deps).onRefusal({
+        refusal: keyRefused,
+        profileId: PLAN,
+        model: MODEL,
+        now: NOW,
+      });
+      expect(step.action).toBe("fail");
+      const error = step.action === "fail" ? step.error : undefined;
+      expect(error).toMatchObject({
+        reason: "model_unavailable_on_account",
+        status: 401,
+        message: "Your Player One AI plan is no longer active.",
+      });
+    }
+  });
+
+  it("leaves a 401 to the usual handling when the plan check could not reach the platform", async () => {
+    deps.runCheck.mockResolvedValue({ status: "unreachable", plans: [], added: [], removed: [], rotated: [] });
     const handler = createPlayerOnePlanRefusalHandler(deps);
     expect(await handler.onRefusal({ refusal: keyRefused, profileId: PLAN, model: MODEL, now: NOW })).toEqual({
       action: "usual",

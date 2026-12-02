@@ -572,4 +572,23 @@ describe("Player One AI plan check", () => {
     await expect(runNudgedPlayerOnePlanCheck({ id: "n-big", revision: 2 ** 41 }, deps)).rejects.toThrow(/revision/);
     expect(marker()?.okRevision).toBeUndefined();
   });
+
+  // Trust review of #783, P2-1: a usage notice recorded while checkOnce is in flight must not be clobbered.
+  it("keeps a usage notice cycle recorded while a plan check is in flight", async () => {
+    await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    let releaseCheck!: () => void;
+    answer = () =>
+      new Promise((resolve) => {
+        releaseCheck = () => resolve({ status: "ok", plans: [trial()] });
+      });
+
+    const inflight = runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    await vi.waitFor(() => expect(releaseCheck).toBeTypeOf("function"));
+
+    expect(recordPlayerOnePlanUsageNotice("trial", "weekly@999999999", deps)).toBe(true);
+    releaseCheck();
+    await inflight;
+
+    expect(marker()?.usageNotices).toEqual({ trial: ["weekly@999999999"] });
+  });
 });
