@@ -1,6 +1,6 @@
 ---
 name: communication
-description: "How the system reaches the operator: ask them a question and wait for the answer (operator_ask), send a notification or alert (operator_notify), nudge them into a fresh chat from the bell, and set which channel and urgency they receive things on (Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE, email, in-app) with operator_channel_config; also who gets an inbound channel message, and debugging a missed alert or a flow stuck waiting for the operator. For agents, flows, cron jobs and webhooks; a flow that answers inbound messages is flow-router."
+description: "How the system reaches the operator: ask them a question and wait for the answer (operator_ask), send a notification or alert (operator_notify), nudge them into a fresh chat from the bell, and set how they are reached: their channels and modes on their contact card (Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE, email, the phone, the browser); also who gets an inbound channel message, and debugging a missed alert or a flow stuck waiting for the operator. For agents, flows, cron jobs and webhooks; a flow that answers inbound messages is flow-router."
 metadata:
   player-one:
     tools: [oc_message]
@@ -60,7 +60,7 @@ The **operator** is the human who owns this system -- the person agents, flows, 
 This skill is that way. It owns three things:
 
 1. **Reaching the operator.** Agents call `operator_ask` to put a question and wait for a reply, or `operator_notify` to send a one-way alert. Flows use the `ASK OPERATOR` primitive (same plumbing underneath).
-2. **Configuring how the operator wants to be reached.** The LLM configures channels (Telegram chat id, Slack user id, etc.) and per-urgency routing via `operator_channel_config`. The operator can also do this themselves in the UI.
+2. **Configuring how the operator wants to be reached.** The operator's channels are rows on their contact card. Which rows are used for each level is the mode in force; switch or edit it with `notification_modes`. The operator can also do this themselves in the UI.
 3. **The UI at `/admin/connections`.** One card per registered messaging or email connection, with live status, secure assistant-led setup and repair, refresh and disconnect controls. Routing remains managed through `operator_channel_config`.
 
 Outcome: whoever is using the system (agent, flow, cron, webhook) has one function call and gets a human answer back regardless of which device the operator is on. Replies on any channel -- Telegram, Slack, email, or the in-app bell -- route back to the original asker and unblock them.
@@ -68,7 +68,7 @@ Outcome: whoever is using the system (agent, flow, cron, webhook) has one functi
 **Read this skill when:**
 
 - You need the operator's input from a place they may not be watching
-- The operator says "send my notifications to Telegram / Slack / ..." or "stop sending me critical alerts over Slack"
+- The operator says "send my notifications to Telegram / Slack / ..." or "send everything to my phone while I'm travelling"
 - You're debugging "the flow is stuck waiting for operator" or "why didn't I get that alert"
 - You want to know what the UI actually does so you can point the operator there
 
@@ -78,7 +78,7 @@ Outcome: whoever is using the system (agent, flow, cron, webhook) has one functi
 
 ## The mental model
 
-One registry, many channels. The operator configures **which channels** they want to be reached on (Telegram, Slack, WhatsApp, email, the in-app bell) and **which urgencies** fan out to which channels. Every item goes where the operator's mode says for its level: all at once, the best one, or one after another. The first answer, anywhere, settles it everywhere.
+One registry, many channels. The operator configures **which channels** they want to be reached on (Telegram, Slack, WhatsApp, email, the in-app bell). Every item goes where the operator's mode says for its level: all at once, the best one, or one after another. The first answer, anywhere, settles it everywhere.
 
 ```
 Agent / flow / cron / webhook
@@ -242,8 +242,8 @@ It is Admin > Communications > Connections. It shows one card per registered mes
 **When to send them to the UI** vs running the tool yourself:
 
 - The operator says "I'll set it up" -> point them at `/admin/connections` and stop. They don't want an agent asking for their chat id one field at a time.
-- The operator says "configure it for me" / "set my Telegram chat to X" / "route critical alerts to Slack" -> use `operator_channel_config` directly.
-- Routing and urgency remain managed through `operator_channel_config`; the Connections page is the connection surface.
+- The operator says "configure it for me" / "set my Telegram chat to X" / "send urgent things to Slack" -> change their card with `notification_modes` directly.
+- Modes are on Admin > Alerts; the Connections page is the connection surface.
 
 ---
 
@@ -291,6 +291,8 @@ If the operator says "set up X", first ask what they have ready (credentials, ac
 Three levels: Urgent, Normal and Low. The level alone routes: a question, a notice, an approval and a reply alert at one level go to the same place.
 
 A mode is one small table on the operator's card: for each level, which channels and how (all at once, best one, one after another). One is in force, and the card says which, who set it and until when. Read the card to know where a message will land.
+
+When the operator tells you where they will be, or that they are going to sleep, switch the mode at once without asking them, and say so in a line. If they did not start this turn, or the switch would leave Urgent with nowhere to go, the tool asks you to confirm: give your one-line reason.
 
 A mode's instructions tell you how to behave while it is on. They never change where things go: to change that, edit the table.
 
