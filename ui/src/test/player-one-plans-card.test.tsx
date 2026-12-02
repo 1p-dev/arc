@@ -403,6 +403,14 @@ describe("reading the answers", () => {
     expect(planUsageLine({ provider: "p", displayName: "p", windows: [{ label: "5h", usedPercent: 4 }] })).toBe(
       "4% of the 5h allowance used",
     );
+    // Labels that already end in "allowance" (e.g. cpa-key-billing's "Trial allowance") never duplicate the word.
+    expect(
+      planUsageLine({
+        provider: "player-one-provider",
+        displayName: "Player One",
+        windows: [{ label: "Trial allowance", usedPercent: 0 }],
+      }),
+    ).toBe("0% of the Trial allowance used");
     expect(planUsageLine({ provider: "p", displayName: "p", windows: [] })).toBeUndefined();
     expect(planUsageLine(undefined)).toBeUndefined();
     // P3-1: skips windows whose resetAt is in the past.
