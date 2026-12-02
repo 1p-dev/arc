@@ -12,6 +12,7 @@ import { useGateway } from "@/gateway/hooks";
 import { useOperatorRequests, type OperatorRequest } from "@/gateway/jobsApi";
 import { isUrgentNotificationLevel } from "@/lib/notification-level";
 import { QuestionContext, QuestionTitle } from "@/components/operator/QuestionText";
+import { WaitingOnOthersList } from "@/components/operator/WaitingOnOthersList";
 import { questionPlain } from "@/lib/question-text";
 import { operatorAnswerSource } from "@/lib/operator-answer";
 import {
@@ -193,8 +194,8 @@ const ALERTS_ASSIST_DEF = defineAssist({
   },
 });
 
-type AlertsTab = "routing" | "channels" | "history";
-const ALERTS_TABS: readonly AlertsTab[] = ["routing", "channels", "history"];
+type AlertsTab = "routing" | "channels" | "history" | "others";
+const ALERTS_TABS: readonly AlertsTab[] = ["routing", "channels", "history", "others"];
 
 export default function Alerts() {
   useAssistDefinition(ALERTS_ASSIST_DEF, "page");
@@ -219,6 +220,7 @@ export default function Alerts() {
 
   const { requests: pendingRequests, respond: respondToRequest, cancel: cancelRequest } = useOperatorRequests({ status: "pending", limit: 50 });
   const [history, setHistory] = useState<OperatorRequest[]>([]);
+  const [waitingOnOthers, setWaitingOnOthers] = useState<OperatorRequest[]>([]);
 
   const refreshConfig = useCallback(async () => {
     const res = await gw.request("operator.getConfig");
@@ -242,7 +244,18 @@ export default function Alerts() {
     }
   }, [gw]);
 
-  useEffect(() => { void refreshConfig(); void refreshHistory(); }, [refreshConfig, refreshHistory]);
+  const refreshWaitingOnOthers = useCallback(async () => {
+    const res = await gw.request("operator.listRequests", { recipient: "others", limit: 50 });
+    if (res.ok && res.payload) {
+      setWaitingOnOthers((res.payload as { requests?: OperatorRequest[] }).requests ?? []);
+    }
+  }, [gw]);
+
+  useEffect(() => {
+    void refreshConfig();
+    void refreshHistory();
+    void refreshWaitingOnOthers();
+  }, [refreshConfig, refreshHistory, refreshWaitingOnOthers]);
 
   const saveConfig = useCallback(async (patch: { channels?: ChannelTargets | Record<string, null>; routing?: Routing }) => {
     setSaveError(null);
@@ -383,12 +396,30 @@ export default function Alerts() {
     [isEnabled],
   );
 
-  // Short labels swap in on mobile so the three long ones stay one line.
-  const ALERT_TABS = [
-    { key: "routing" as const,  label: "What to send where", short: "Routing" },
-    { key: "channels" as const, label: "Where to reach you", short: "Channels" },
-    { key: "history" as const,  label: "Recent messages",    short: "History" },
-  ];
+  const pendingWaitingOnOthersCount = useMemo(
+    () => waitingOnOthers.filter((req) => req.status === "pending").length,
+    [waitingOnOthers],
+  );
+
+  // Short labels swap in on mobile so the long ones stay one line.
+  // "Waiting on others" stays hidden on single-person installs with no third-party items (zero clutter).
+  const showOthersTab = waitingOnOthers.length > 0 || activeTab === "others";
+  const ALERT_TABS = useMemo(() => {
+    const base: Array<{ key: AlertsTab; label: string; short: string; count?: number }> = [
+      { key: "routing", label: "What to send where", short: "Routing" },
+      { key: "channels", label: "Where to reach you", short: "Channels" },
+      { key: "history", label: "Recent messages", short: "History" },
+    ];
+    if (showOthersTab) {
+      base.push({
+        key: "others",
+        label: "Waiting on others",
+        short: "Others",
+        count: pendingWaitingOnOthersCount,
+      });
+    }
+    return base;
+  }, [showOthersTab, pendingWaitingOnOthersCount]);
 
   const ALERT_TAB_HEADERS = {
     routing: {
@@ -406,6 +437,11 @@ export default function Alerts() {
       description: "What has been sent to you recently, and how you answered. Replies on any channel come straight back to the agent that asked.",
       prompt: "Explain this alert history: what is recorded here, and what happens to an ask I never replied to.",
     },
+    others: {
+      title: "Waiting on others",
+      description: "Pending and recent questions or notices addressed to teammates and customers, with channel, level, age, and reply status.",
+      prompt: "Explain Waiting on others: which items appear here and how replies from teammates or customers are tracked.",
+    },
   } as const;
   const alertHeader = ALERT_TAB_HEADERS[activeTab];
 
@@ -415,10 +451,19 @@ export default function Alerts() {
         <ResponsiveTab
           key={tab.key}
           active={activeTab === tab.key}
-          onClick={() => { setActiveTab(tab.key); if (tab.key === "history") void refreshHistory(); }}
+          onClick={() => {
+            setActiveTab(tab.key);
+            if (tab.key === "history") void refreshHistory();
+            if (tab.key === "others") void refreshWaitingOnOthers();
+          }}
         >
           <span className="hidden sm:inline">{tab.label}</span>
           <span className="sm:hidden">{tab.short}</span>
+          {tab.count && tab.count > 0 ? (
+            <span className="ml-1.5 inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
+              {tab.count}
+            </span>
+          ) : null}
         </ResponsiveTab>
       ))}
     </ResponsiveTabHeader>
@@ -819,6 +864,23 @@ export default function Alerts() {
                   </table>
                 </div>
               )}
+            </section>
+          )}
+          {/* Tab 4: waiting on others */}
+          {activeTab === "others" && (
+            <section className="!mt-6">
+              <div className="flex items-center justify-between mb-6">
+                <p className="text-sm text-muted-foreground max-w-2xl">
+                  Pending and recent items addressed to teammates or customers.
+                </p>
+                <button
+                  onClick={() => void refreshWaitingOnOthers()}
+                  className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Refresh
+                </button>
+              </div>
+              <WaitingOnOthersList requests={waitingOnOthers} />
             </section>
           )}
         </>

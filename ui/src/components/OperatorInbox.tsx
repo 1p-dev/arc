@@ -54,6 +54,7 @@ import {
 import { useProject } from "@/contexts/ProjectContext";
 import { QuestionActions } from "@/components/operator/QuestionActions";
 import { QuestionContext, QuestionTitle } from "@/components/operator/QuestionText";
+import { WaitingOnOthersList } from "@/components/operator/WaitingOnOthersList";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { assignInitialSessionProject } from "@/monitors/projects";
 import { ShareRequestsInboxSection } from "@/components/sharing/ShareRequestsInboxSection";
@@ -449,6 +450,34 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     return rawMarkAllRead();
   }, [messages, rawMarkAllRead]);
   const [open, setOpen] = useState(false);
+  const [inboxView, setInboxView] = useState<"mine" | "others">("mine");
+  const [otherRequests, setOtherRequests] = useState<OperatorRequest[]>(NO_NOTICES);
+  const refreshOtherRequests = useCallback(() => {
+    if (typeof api.listOperatorRequests !== "function") return;
+    api
+      .listOperatorRequests({ recipient: "others", limit: 30 })
+      .then((rows) => {
+        if (Array.isArray(rows)) setOtherRequests(rows);
+      })
+      .catch(() => {});
+  }, [api]);
+  useEffect(() => {
+    refreshOtherRequests();
+  }, [refreshOtherRequests]);
+  useEffect(() => {
+    if (open) {
+      refreshOtherRequests();
+    }
+  }, [open, refreshOtherRequests]);
+  useEffect(() => {
+    if (!open) {
+      setInboxView("mine");
+    }
+  }, [open]);
+  const pendingOtherCount = useMemo(
+    () => otherRequests.filter((req) => req.status === "pending").length,
+    [otherRequests],
+  );
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => readSoundPreference());
   const [hasFreshUnread, setHasFreshUnread] = useState(false);
   const [replyAlerts, setReplyAlerts] = useState<ReplyAlertItem[]>([]);
@@ -1079,7 +1108,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     <>
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
         <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
-        {activeMessages.length + pendingRequests.length + replyAlerts.length > 0 && (
+        {inboxView === "mine" && activeMessages.length + pendingRequests.length + replyAlerts.length > 0 && (
           <button
             onClick={() => {
               // "Mark all read" should map to the operator's mental model:
@@ -1114,6 +1143,48 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
           aria-label="Toggle alert sound"
         />
       </div>
+      {otherRequests.length > 0 ? (
+        <div
+          data-testid="operator-inbox-view-tabs"
+          role="tablist"
+          aria-label="Inbox views"
+          className="flex items-center gap-1 border-b border-border bg-muted/10 px-3 py-1.5"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inboxView === "mine"}
+            onClick={() => setInboxView("mine")}
+            className={cn(
+              "rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+              inboxView === "mine"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+          >
+            Inbox
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inboxView === "others"}
+            onClick={() => setInboxView("others")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+              inboxView === "others"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+          >
+            Waiting on others
+            {pendingOtherCount > 0 ? (
+              <span className="rounded-full bg-background/20 px-1.5 text-[10px] tabular-nums">
+                {pendingOtherCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
+      ) : null}
     </>
   );
   const list = (
@@ -1792,6 +1863,13 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     </>
   );
 
+  const activeList =
+    inboxView === "others" && otherRequests.length > 0 ? (
+      <WaitingOnOthersList requests={otherRequests} compact />
+    ) : (
+      list
+    );
+
   if (phone) {
     return (
       <BellSheet
@@ -1803,7 +1881,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
         readouts={status?.readouts ?? []}
         onSheetOpenChange={status?.onSheetOpenChange}
       >
-        {list}
+        {activeList}
       </BellSheet>
     );
   }
@@ -1821,7 +1899,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
         className="w-[min(24rem,calc(100vw-1rem))] p-0"
       >
         {head}
-        <div className="h-[min(22rem,calc(100dvh-14rem))] overflow-y-auto">{list}</div>
+        <div className="h-[min(22rem,calc(100dvh-14rem))] overflow-y-auto">{activeList}</div>
       </PopoverContent>
     </Popover>
   );

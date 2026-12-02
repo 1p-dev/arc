@@ -2079,7 +2079,13 @@ export function useJobsApi() {
 
       // ----- Operator channel --------------------------------------------------
       listOperatorRequests: async (
-        params: { status?: OperatorRequest["status"]; limit?: number; unreadNotices?: boolean } = {},
+        params: {
+          status?: OperatorRequest["status"];
+          limit?: number;
+          unreadNotices?: boolean;
+          recipient?: OperatorRequestRecipientFilter;
+          tags?: string | { all?: string[]; any?: string[]; exclude?: string[] };
+        } = {},
       ): Promise<OperatorRequest[]> => {
         const res = await gw.request("operator.listRequests", params);
         if (!res.ok || !res.payload) return [];
@@ -2201,12 +2207,33 @@ export type OperatorRequestAction =
       label?: string;
     };
 
+export type OperatorRequestSenderKind = "agent" | "flow" | "harness" | "contact" | "system";
+
+export type OperatorRequestSender = {
+  kind: OperatorRequestSenderKind;
+  id: string;
+  label: string;
+  runId?: string;
+  stepName?: string;
+  sessionKey?: string;
+};
+
+export type OperatorRequestRecipientFilter = "mine" | "others" | "all" | (string & {});
+
 export type OperatorRequest = {
   id: string;
   token: string;
   question: string;
   context?: string;
   source: { kind: string; [k: string]: unknown };
+  /** Normalized sender identity (N-13). */
+  sender?: OperatorRequestSender;
+  /** Target contact id (defaults to the primary operator contact). */
+  recipientContactId?: string;
+  /** Target contact display name (live from contacts or denormalized snapshot). */
+  recipientDisplayName?: string;
+  /** Fixed system tags plus free-form tags. */
+  tags?: string[];
   urgency: NotificationLevel | "critical" | "fyi";
   /** One-line reason why an Urgent item needs the person now (D7, N-08). */
   reason?: string;
@@ -2249,12 +2276,14 @@ export type OperatorActionClaim = {
 
 export function useOperatorRequests(
   options: {
-    status?: OperatorRequest["status"];
+    status?: OperatorRequest["status"] | null;
     limit?: number;
     poll?: boolean;
     pollIntervalMs?: number;
     /** Also fetch the unread notices the bell shows (#880). */
     includeUnreadNotices?: boolean;
+    /** Recipient scope filter (`"mine"` default, `"others"`, `"all"`, or a contact id). */
+    recipient?: OperatorRequestRecipientFilter;
   } = {},
 ) {
   const api = useJobsApi();
@@ -2269,12 +2298,17 @@ export function useOperatorRequests(
     poll = true,
     pollIntervalMs = POLL_INTERVAL,
     includeUnreadNotices = false,
+    recipient,
   } = options;
 
   const refresh = useCallback(() => {
     if (!connected) return;
     api
-      .listOperatorRequests({ status, limit })
+      .listOperatorRequests({
+        ...(status !== null ? { status } : {}),
+        limit,
+        ...(recipient !== undefined ? { recipient } : {}),
+      })
       .then((rs) => {
         setRequests(rs);
         setLoading(false);
@@ -2282,11 +2316,15 @@ export function useOperatorRequests(
       .catch(() => setLoading(false));
     if (includeUnreadNotices) {
       api
-        .listOperatorRequests({ unreadNotices: true, limit })
+        .listOperatorRequests({
+          unreadNotices: true,
+          limit,
+          ...(recipient !== undefined ? { recipient } : {}),
+        })
         .then(setNotices)
         .catch(() => {});
     }
-  }, [api, connected, status, limit, includeUnreadNotices]);
+  }, [api, connected, status, limit, includeUnreadNotices, recipient]);
 
   useEffect(() => {
     refresh();
