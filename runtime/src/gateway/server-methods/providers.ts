@@ -1687,7 +1687,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         const known = getKnownProvider(id);
         available.push({
           id,
-          label: plugin.label || id,
+          label: (!plugin.fromExtension && known?.card?.title) || plugin.label || id,
           ...(plugin.description ? { description: plugin.description } : {}),
           authKinds,
           // The agent can link a captured ref; oauth + device_code need the browser.
