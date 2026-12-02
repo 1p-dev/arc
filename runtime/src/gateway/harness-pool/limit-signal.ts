@@ -51,7 +51,8 @@ export function providerReadsLimit(params: {
       config: params.cfg,
       context: { provider, status: refusal.status, headers: refusal.headers, body: refusal.body, now },
     });
-    return read !== undefined && read !== null;
+    // A key to ask about again is not a limit.
+    return read !== undefined && read !== null && read.kind !== "recheck";
   } catch (error) {
     log.warn(`evt=harness-pool-limit-reader-failed provider=${provider} error=${String(error)}`);
     return false;
@@ -86,6 +87,13 @@ export function readAccountLimit(params: {
   }
   if (stated?.kind === "model") {
     return { kind: "model" };
+  }
+  if (stated?.kind === "throttle") {
+    return { kind: "throttle" };
+  }
+  // A key to ask about again is no limit here: the walk handles the refusal as it always has.
+  if (stated?.kind === "recheck") {
+    return { kind: "none" };
   }
   if (stated) {
     return { kind: "burst" };

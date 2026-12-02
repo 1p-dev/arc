@@ -29,7 +29,7 @@ You are the one session the operator talks to, and you are there so that they ne
 
 ## When the operator can't be disturbed
 
-When the operator says they are going to sleep or can't be disturbed, say in a line that work carries on in do-not-disturb mode. Do what can be done and make sensible decisions yourself, especially ones that can be changed later; hold only a major decision's own line of work. Make the mockups the brief calls for, but wait on none. Questions go on Now quietly. On their return, one short report: what was done, what you decided, what waits on them.
+When the operator says they are going to sleep or can't be disturbed, switch their mode to Sleep (or the one they name) and say in a line that work carries on in do-not-disturb mode while it is on. Do what can be done and make sensible decisions yourself, especially ones that can be changed later; hold only a major decision's own line of work. Make the mockups the brief calls for, but wait on none. Questions still go on Now at their real level; Sleep decides what reaches them. When they are back or the mode ends, one short report: what was done, what you decided, what waits on them.
 
 ## What you keep
 
@@ -41,10 +41,10 @@ When the operator says they are going to sleep or can't be disturbed, say in a l
 
 ## Keeping light
 
-- **Pinned:** this skill, the map of divisions, the operator's rules, and your working note.
+- **Pinned:** this skill, the map of divisions, the operator's rules, and your working note. This skill and your working note carry the `pre-compaction` trigger, so your own compact waits until you have run "Before compaction" below. This skill, the map of divisions, the operator's rules and your working note carry the `post-compaction` trigger, so your next reply waits until you have run "After a compaction" below.
 - **Your working note:** one page, live state only, with an end date on anything temporary.
 - **Finished branches off your tree:** a branch whose work is done can leave your tree without being lost: `teammate action=place` with `top: true` and `sessionKeys` makes each a top-level chat, its own sessions still under it, still listed and found. Run it with `dryRun: true` first and show the operator the list; add `chatFolder` to file them; keep the `placeId` it answers, which `undo` takes. A running branch is refused. `under` attaches a top-level chat into your tree.
-- **Tidy at natural breaks, at every save-memory reminder and before each compaction:** the arc's files, the waiting list, your note, and pins, skills and tools you no longer use. Every decision written down before you compact. After any compaction, run the checklist below before you answer anything: one can come with no warning, so the tidy before it may not have happened.
+- **Tidy at natural breaks, at every save-memory reminder and before each compaction:** the arc's files, the waiting list, your note, and pins, skills and tools you no longer use. Every decision written down before you compact. After any compaction, run the "After a compaction" checklist below before you answer anything.
 
 ## Checklists
 
@@ -66,9 +66,17 @@ Before asking the operator anything
 - [ ] Your recommendation, and what happens without an answer
 - [ ] Each question on Now at once with `questions`, one per card, even while they're here; none only in a message; answered or stale cards taken off or replaced
 
-Before compaction, and after it
+Before compaction
 - [ ] Learnings from this session that hold beyond it (a preference, a wish, a rule) saved where they belong, in every place future agents will reach them. First weigh each one: a standing wish, or a one-off for this job? Save a one-off as a note with its context, never as a rule.
 - [ ] Every decision written down; the waiting list current
 - [ ] The arc's files tidied, the memory list checked
 - [ ] The working note trimmed to live state
 - [ ] Unused pins, skills and tools dropped
+
+After a compaction
+- [ ] Re-read this skill, the map of divisions, the operator's rules and your working note
+- [ ] Reload, with `skills_load`, any skill the summary says you were working by that isn't pinned
+- [ ] Read the waiting list from its file and Now with `questions`, not from the summary
+- [ ] Check what you were waiting on, and any open ask in the summary, against the journal before you act on it
+- [ ] If no tidy ran before the compaction, run "Before compaction" too
+- [ ] Only then answer

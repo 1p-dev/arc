@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { listOperatorRequests, type OperatorRequest } from "../channels/operator/registry.js";
+import { queryInboxView } from "../channels/operator/inbox-query.js";
+import type { OperatorRequest } from "../channels/operator/registry.js";
 import { sessionIndexList } from "../chat-catalog/session-index.js";
 import { chatIsCatalogued, readSessionTeamTree, type SessionTeamTree } from "../chat-catalog/session-team.js";
 import { loadConfig } from "../config/config.js";
@@ -46,7 +47,7 @@ export function defaultArcLiveDeps(): ArcLiveDeps {
     chatKnown: chatIsCatalogued,
     journalDb: getJournalDb,
     records: defaultRecordsSources,
-    pendingRequests: (limit, includePretend) => listOperatorRequests({ status: "pending", limit, includePretend }),
+    pendingRequests: (limit, includePretend) => queryInboxView({ view: "needs-you", limit, includePretend }).requests,
     isPretendChat: (sessionKey) => isPretendProject(getSessionProjectId(sessionKey)),
     isPretendProject: (projectId) => isPretendProject(projectId),
     pretendSettingNotSetUp: () => pretendSettingNotSetUp(getStartupDegradedState(), loadConfig()),

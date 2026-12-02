@@ -23,7 +23,7 @@ import { deliverSystemSessionInput } from "../agents/session-input/system-delive
 import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
-import { reconcileHostApps } from "../agents/tools/host-site.js";
+import { startHostAppsAutostartOnce } from "../agents/tools/host-site.js";
 import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
@@ -1238,18 +1238,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     // operator extension claimed host-app orchestration in its pre-listen task
     // (for example hosted router-first boot in `player-one-cloud`). Guarded so
     // an in-process SIGUSR1 restart does not double-run.
-    const bootGlobal = globalThis as Record<string, unknown>;
-    if (!preListenResult.claimedHostAppReconcile && !bootGlobal.__hostAppReconcilerStarted) {
-      bootGlobal.__hostAppReconcilerStarted = true;
-      void reconcileHostApps()
-        .then((r) => {
-          if (r.total > 0) {
-            log.info(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
-          }
-        })
-        .catch((err) =>
-          log.warn(`[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`),
-        );
+    if (!preListenResult.claimedHostAppReconcile) {
+      startHostAppsAutostartOnce(log);
     }
   } else {
     baseMethods = listGatewayMethods();
@@ -2474,7 +2464,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const messagingNotificationsUnsub = registerMessagingNotificationChannels({
     getConfig: loadConfig,
     getRuntimeSnapshot: () => channelManager.getRuntimeSnapshot(),
-    send: async ({ channel, to, text, accountId, interactive, idempotencyKey }) => {
+    send: async ({ channel, to, text, subject, accountId, interactive, idempotencyKey }) => {
       if (process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" || process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
         return { ok: true, ...(accountId ? { accountId } : {}), conversationId: to };
       }
@@ -2483,6 +2473,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           channel,
           to,
           content: text,
+          ...(subject ? { subject } : {}),
           ...(interactive ? { interactive } : {}),
           ...(accountId ? { accountId } : {}),
           ...(idempotencyKey ? { idempotencyKey } : {}),

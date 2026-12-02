@@ -82,6 +82,7 @@ export {
   readChannelDeclaration,
   readNotificationChannelDeclaration,
   resolveNotificationTargetAddress,
+  sortNotificationChannelDeclarations,
   type ListNotificationChannelDeclarationsOptions,
 } from "./declarations.js";
 
@@ -182,6 +183,7 @@ export {
   expireDueContactModes,
   findContactModeByIdOrName,
   getActiveContactMode,
+  peekActiveContactMode,
   getContactMode,
   listContactModes,
   listModeCardRowsForContact,

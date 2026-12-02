@@ -8,6 +8,7 @@ import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../ag
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
 import { listRouterUpstreams, summarizeRouterUpstream } from "../../agents/providers/router-upstreams.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
+import { withoutPlanModelIdentity } from "../../canon/player-one-plans.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
 import {
   curatedCatalogueNews,
@@ -117,7 +118,8 @@ function listModels(catalog: ModelCatalogEntry[]) {
       off: availability?.state === "unavailable" && availability.source === "operator",
     });
     return {
-      ...withConfiguredEffort({ entry, cfg, catalog }),
+      // A Player One AI plan row shows nothing that names or prices its real model (trust review of #782, P1-1).
+      ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
       connected: connectedByProvider.get(entry.provider) ?? false,
       ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
       ...(availability ? { availability } : {}),
@@ -207,7 +209,7 @@ export const modelsHandlers: GatewayRequestHandlers = {
       const entry = catalog.find((e) => e.provider === provider && e.id === id);
       const model = entry
         ? {
-            ...withConfiguredEffort({ entry, cfg, catalog }),
+            ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
             ...withAuthProfileStoreReadScope(() => billingOf(provider, id)),
           }
         : null;

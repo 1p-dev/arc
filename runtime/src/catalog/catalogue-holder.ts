@@ -344,11 +344,73 @@ export function bundledCatalogue(): CatalogueSnapshot {
   return h.bundled;
 }
 
+/**
+ * This install's own change to the catalogue in hand, applied on read over
+ * whichever catalogue is held, so a refresh that swaps the catalogue keeps it.
+ * It must be pure and return a whole snapshot (or `base` itself for no change).
+ * There is one: the Player One AI plan row (agents/providers/player-one-plan-models.ts),
+ * which stands in for Player One Provider's rows while a plan holds a model.
+ */
+export type CatalogueOverlay = (base: CatalogueSnapshot) => CatalogueSnapshot;
+
+type OverlayState = {
+  overlay: CatalogueOverlay | undefined;
+  /** The last overlaid read, so every reader of one catalogue and one overlay gets the same object. */
+  applied?: { base: CatalogueSnapshot; overlay: CatalogueOverlay; result: CatalogueSnapshot };
+  /** An overlaid snapshot -> the catalogue it was made from, so handing one back to `replaceCatalogue` never stacks. */
+  bases: WeakMap<CatalogueSnapshot, CatalogueSnapshot>;
+};
+
+const OVERLAY_KEY = Symbol.for("player-one.model-catalogue.overlay");
+
+function overlayState(): OverlayState {
+  const scope = globalThis as typeof globalThis & { [OVERLAY_KEY]?: OverlayState };
+  scope[OVERLAY_KEY] ??= { overlay: undefined, bases: new WeakMap() };
+  return scope[OVERLAY_KEY];
+}
+
+/**
+ * Sets (or with undefined clears) the install's overlay. A new function is a new overlay: every cache keyed on the
+ * snapshot in hand (the row index, the need rankings) rebuilds on its next read.
+ */
+export function setCatalogueOverlay(overlay: CatalogueOverlay | undefined): void {
+  const state = overlayState();
+  state.overlay = overlay;
+  state.applied = undefined;
+}
+
+/** The catalogue in hand as it was loaded, without the install's overlay: what an overlay is built from. */
+export function heldCatalogue(): CatalogueSnapshot {
+  const h = holder();
+  h.snapshot ??= bundledCatalogue();
+  return h.snapshot;
+}
+
 /** The catalogue in hand. The first read loads the bundled catalogue. */
 export function currentCatalogue(): CatalogueSnapshot {
   const h = holder();
   h.snapshot ??= bundledCatalogue();
-  return h.snapshot;
+  const state = overlayState();
+  const overlay = state.overlay;
+  if (!overlay) {
+    return h.snapshot;
+  }
+  const applied = state.applied;
+  if (applied?.base === h.snapshot && applied.overlay === overlay) {
+    return applied.result;
+  }
+  let result: CatalogueSnapshot;
+  try {
+    result = overlay(h.snapshot);
+  } catch {
+    // An overlay that fails leaves the catalogue as it is: a model read never breaks on it.
+    result = h.snapshot;
+  }
+  if (result !== h.snapshot) {
+    state.bases.set(result, h.snapshot);
+  }
+  state.applied = { base: h.snapshot, overlay, result };
+  return result;
 }
 
 /**
@@ -356,5 +418,5 @@ export function currentCatalogue(): CatalogueSnapshot {
  * hashes, schema); this only makes it the one every reader sees.
  */
 export function replaceCatalogue(next: CatalogueSnapshot): void {
-  holder().snapshot = next;
+  holder().snapshot = overlayState().bases.get(next) ?? next;
 }
