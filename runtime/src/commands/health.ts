@@ -8,6 +8,7 @@ import { withProgress } from "../cli/progress.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig, readBestEffortConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
+import { readWorkspaceWatcherHealth, type WatcherHealthSummary } from "../events/watcher-health.js";
 import { buildGatewayConnectionDetails, callGateway } from "../gateway/call.js";
 import { readIdleCompactionFailures } from "../gateway/idle-compaction-running.js";
 import type { IdleCompactionFailure } from "../gateway/idle-compaction.js";
@@ -86,6 +87,12 @@ export type HealthSummary = {
    * omitted when empty).
    */
   idleCompactionFailures?: IdleCompactionFailure[];
+  /**
+   * Active workspace watcher health (O(1) read from the in-memory watcher
+   * handle: backend, degraded flag, overflow counter, fallback reasons, and
+   * startup catch-up outcome; omitted when the watcher has not started).
+   */
+  watcher?: WatcherHealthSummary;
 };
 
 /**
@@ -667,6 +674,7 @@ export async function getHealthSnapshot(params?: { timeoutMs?: number; probe?: b
   }
 
   const idleCompactionFailures = readIdleCompactionFailures();
+  const watcher = readWorkspaceWatcherHealth();
   const summary: HealthSummary = {
     ok: true,
     ts: Date.now(),
@@ -684,6 +692,7 @@ export async function getHealthSnapshot(params?: { timeoutMs?: number; probe?: b
     },
     degraded: getStartupDegradedState(),
     ...(idleCompactionFailures.length > 0 ? { idleCompactionFailures } : {}),
+    ...(watcher ? { watcher } : {}),
   };
 
   return summary;
