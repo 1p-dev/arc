@@ -10,12 +10,12 @@ import {
 import { recordOAuthConnectResult } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
-import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { forgetProviderDiscovery } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
+import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
 import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import { deleteProvider, getProvider } from "../../agents/providers/store.js";
