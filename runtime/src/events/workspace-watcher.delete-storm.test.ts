@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   memorySystems: [] as Array<{ slug: string; system_root: string; fold_project_id: string | null }>,
   emitted: [] as Array<{ workspaceId: string; payload: unknown }>,
   msChanges: [] as Array<{ slug: string; indexedRoot: string; filePath: string }>,
+  onDomainEvent: null as null | ((event: { type: string; workspaceId?: string }) => void),
 }));
 
 vi.mock("../workspaces/manager.js", () => ({
@@ -31,7 +32,14 @@ vi.mock("../workspaces/files.js", () => ({
 }));
 
 vi.mock("../infra/domain-events/bus.js", () => ({
-  subscribeDomainEvents: () => () => {},
+  subscribeDomainEvents: (handler: (event: { type: string; workspaceId?: string }) => void) => {
+    state.onDomainEvent = handler;
+    return () => {
+      if (state.onDomainEvent === handler) {
+        state.onDomainEvent = null;
+      }
+    };
+  },
 }));
 
 vi.mock("../infra/domain-events/publishers.js", () => ({
@@ -233,6 +241,20 @@ describe("workspace-watcher delete storm reproduction (mai shape: 359 ws + 98 ms
         await new Promise((r) => setTimeout(r, 50));
       }
       expect(state.msChanges.some((c) => c.slug === "ms-12" && c.filePath === msNote)).toBe(true);
+
+      // Verify workspace.updated (forget + add) across 359 roots reuses cached
+      // canonical roots instead of re-resolving all 359 roots twice (718 calls).
+      const realpathSpy = vi.spyOn(fs, "realpathSync");
+      try {
+        expect(state.onDomainEvent).not.toBeNull();
+        state.onDomainEvent?.({ type: "workspace.updated", workspaceId: "id-daedalus" });
+        await new Promise((r) => setTimeout(r, 50));
+        // Only the updated workspace root (plus at most one check) may call realpathSync.
+        expect(realpathSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
+        expect(realpathSpy.mock.calls.length).toBeLessThanOrEqual(2);
+      } finally {
+        realpathSpy.mockRestore();
+      }
     } finally {
       handle.stop();
     }

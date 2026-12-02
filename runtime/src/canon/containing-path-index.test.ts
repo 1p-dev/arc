@@ -4,7 +4,6 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createContainingPathIndex,
-  findContaining,
   relativeWithin,
   resolveCanonicalPathSync,
   type ContainingPathMatch,
@@ -16,20 +15,19 @@ type TestEntry = { id: string; root: string };
 function referenceMatch(
   entries: readonly TestEntry[],
   candidate: string,
-  opts: { excludeSelf?: boolean; realpath?: boolean; rankBy?: "raw" | "comparable" } = {},
+  opts: { excludeSelf?: boolean } = {},
 ): ContainingPathMatch<TestEntry> | null {
-  const rank = (root: string) => (opts.rankBy === "comparable" ? path.resolve(root).length : root.length);
   let best: ContainingPathMatch<TestEntry> | null = null;
   let bestLen = -1;
   for (const entry of entries) {
-    const relative = relativeWithin(entry.root, candidate, { realpath: opts.realpath });
+    const relative = relativeWithin(entry.root, candidate);
     if (relative === null) {
       continue;
     }
     if (opts.excludeSelf && relative === "") {
       continue;
     }
-    const len = rank(entry.root);
+    const len = entry.root.length;
     if (!best || len > bestLen) {
       best = { entry, root: entry.root, relative };
       bestLen = len;
@@ -142,49 +140,54 @@ describe("createContainingPathIndex", () => {
       path.parse(base).root,
     ];
 
-    for (const realpath of [true, false]) {
-      for (const rankBy of ["raw", "comparable"] as const) {
-        const index = createContainingPathIndex(entries, (e) => e.root, { realpath, rankBy });
-        for (const excludeSelf of [false, true]) {
-          for (const candidate of candidates) {
-            const expected = referenceMatch(entries, candidate, { excludeSelf, realpath, rankBy });
-            const actual = index.match(candidate, { excludeSelf });
-            expect(
-              actual,
-              `realpath=${realpath} rankBy=${rankBy} excludeSelf=${excludeSelf} candidate=${candidate}`,
-            ).toEqual(expected);
+    const index = createContainingPathIndex(entries, (e) => e.root);
+    for (const excludeSelf of [false, true]) {
+      for (const candidate of candidates) {
+        const expected = referenceMatch(entries, candidate, { excludeSelf });
+        const actual = index.match(candidate, { excludeSelf });
+        expect(actual, `excludeSelf=${excludeSelf} candidate=${candidate}`).toEqual(expected);
 
-            // Also verify pre-supplied canonicalCandidate gives the exact same result.
-            if (realpath) {
-              const actualWithCanonical = index.match(candidate, {
-                excludeSelf,
-                canonicalCandidate: resolveCanonicalPathSync(candidate),
-              });
-              expect(
-                actualWithCanonical,
-                `with canonicalCandidate rankBy=${rankBy} excludeSelf=${excludeSelf} candidate=${candidate}`,
-              ).toEqual(expected);
-            }
-          }
-        }
+        // Also verify pre-supplied canonicalCandidate gives the exact same result.
+        const actualWithCanonical = index.match(candidate, {
+          excludeSelf,
+          canonicalCandidate: resolveCanonicalPathSync(candidate),
+        });
+        expect(
+          actualWithCanonical,
+          `with canonicalCandidate excludeSelf=${excludeSelf} candidate=${candidate}`,
+        ).toEqual(expected);
       }
     }
   });
 
-  it("matches findContaining when rankBy is comparable", () => {
-    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "containing-index-find-")));
+  it("reuses cached canonical roots via resolveCanonicalRoot on rebuild", () => {
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "containing-index-cache-")));
     tempDirs.push(base);
-    const outer = path.join(base, "ws");
-    const inner = path.join(outer, "sub");
-    fs.mkdirSync(inner, { recursive: true });
-    const roots = [`${outer}${path.sep}`, inner];
-    const index = createContainingPathIndex(roots, (r) => r, { rankBy: "comparable" });
+    const entries = Array.from({ length: 10 }, (_, i) => {
+      const dir = path.join(base, `ws-${i}`);
+      fs.mkdirSync(dir, { recursive: true });
+      return { id: `ws-${i}`, root: dir };
+    });
 
-    for (const candidate of [path.join(outer, "a.md"), path.join(inner, "b.md"), base]) {
-      const expected = findContaining(roots, candidate);
-      const actual = index.match(candidate);
-      expect(actual ? { root: actual.root, relative: actual.relative } : null).toEqual(expected);
-    }
+    const cache = new Map<string, string>();
+    const resolveCached = (root: string): string => {
+      const hit = cache.get(root);
+      if (hit !== undefined) {
+        return hit;
+      }
+      const canonical = resolveCanonicalPathSync(root);
+      cache.set(root, canonical);
+      return canonical;
+    };
+
+    const realpathSpy = vi.spyOn(fs, "realpathSync");
+    createContainingPathIndex(entries, (e) => e.root, { resolveCanonicalRoot: resolveCached });
+    expect(realpathSpy.mock.calls.length).toBeGreaterThanOrEqual(10);
+
+    realpathSpy.mockClear();
+    const rebuilt = createContainingPathIndex(entries, (e) => e.root, { resolveCanonicalRoot: resolveCached });
+    expect(realpathSpy).toHaveBeenCalledTimes(0);
+    expect(rebuilt.match(path.join(entries[3].root, "a.md"))?.entry.id).toBe("ws-3");
   });
 
   it("bounds realpathSync syscalls to O(1) per lookup (0 with canonicalCandidate) at mai scale", () => {

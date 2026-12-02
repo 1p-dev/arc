@@ -386,11 +386,12 @@ export function isSamePath(a: string, b: string, options: PathCompareOptions = {
  * its own subtree instead of the parent claiming it. The root comes back as it
  * was given, never rewritten: a persisted row keeps its own bytes.
  *
- * For callers whose roots are plain strings. The two longest-match callers in
- * this tree -- `events/workspace-watcher.ts` and
- * `knowledge/memory-space-provider.ts` -- need the ROW the root came from, not
- * the root, so they loop over `relativeWithin` instead; the rule they must
- * obey is the same one, that the answer and the remainder come from one call.
+ * For one-shot callers whose roots are plain strings. Repeated hot-path
+ * callers that need the ROW the root came from (such as
+ * `events/workspace-watcher.ts`) use `createContainingPathIndex` instead;
+ * callers that loop over `relativeWithin` (such as
+ * `knowledge/memory-space-provider.ts`) obey the same rule, that the answer
+ * and the remainder come from one call.
  */
 export function findContaining(
   roots: readonly string[],
@@ -427,14 +428,12 @@ export type ContainingPathMatch<T> = {
 };
 
 export type ContainingPathIndexOptions = {
-  /** Consult the filesystem for symlink aliases (default true). */
-  realpath?: boolean;
   /**
-   * Tie/longest-root metric when multiple roots contain `candidate`:
-   * - `"raw"` (default): longer raw `root.length` wins (preserves watcher longest-match order).
-   * - `"comparable"`: longer `comparablePath(root).length` wins (matches `findContaining`).
+   * Optional canonical-root resolver (e.g. backed by a per-watcher cache so
+   * index rebuilds do not re-`realpathSync` every unchanged root). Must return
+   * the same path `resolveCanonicalPathSync(root)` would.
    */
-  rankBy?: "raw" | "comparable";
+  resolveCanonicalRoot?: (root: string) => string;
 };
 
 export type ContainingPathMatchOptions = {
@@ -516,10 +515,15 @@ function lookupBestPrefix<T>(
  * Pre-indexed longest-containing-root matcher over a set of roots.
  *
  * Semantically identical to looping `relativeWithin(getRoot(entry), candidate)`
- * and keeping the longest matching root (first entry wins exact ties), including
- * symlink aliases and paths under deleted trees, while replacing O(N) per-lookup
- * `existsSync`/`realpathSync` calls with O(path depth) Map lookups:
- * - each root is canonicalised once when the index is built;
+ * and keeping the longest raw `root.length` match (first entry wins exact
+ * ties), including symlink aliases and paths under deleted trees, while
+ * replacing O(N) per-lookup `existsSync`/`realpathSync` calls with O(path depth)
+ * Map lookups:
+ * - root canonical keys are snapshotted when the index is built (unlike the
+ *   old per-event loop, which re-resolved symlinks on every event): workspace
+ *   roots hold their canonical key until the next rebuild/cache invalidation,
+ *   memory-system roots up to their 60 s cache TTL, and a watcher's own
+ *   `canonicalRoot` for the life of that watcher;
  * - each lookup walks `candidate`'s ancestor segments in the lexical and
  *   canonical maps, canonicalising `candidate` at most once (or zero times when
  *   `canonicalCandidate` is supplied or no higher-ranked canonical match exists).
@@ -529,8 +533,7 @@ export function createContainingPathIndex<T>(
   getRoot: (entry: T) => string,
   options: ContainingPathIndexOptions = {},
 ): ContainingPathIndex<T> {
-  const useRealpath = options.realpath !== false;
-  const rankBy = options.rankBy ?? "raw";
+  const resolveRoot = options.resolveCanonicalRoot ?? resolvePathViaExistingAncestorSync;
   const lexicalMap = new Map<string, IndexedContainingEntry<T>>();
   const canonicalMap = new Map<string, IndexedContainingEntry<T>>();
   let hasCanonicalAlias = false;
@@ -541,11 +544,11 @@ export function createContainingPathIndex<T>(
     const entry = entries[i];
     const root = getRoot(entry);
     const lexicalKey = comparablePath(root);
-    const canonicalKey = useRealpath ? comparablePath(resolvePathViaExistingAncestorSync(root)) : lexicalKey;
+    const canonicalKey = comparablePath(resolveRoot(root));
     if (canonicalKey !== lexicalKey) {
       hasCanonicalAlias = true;
     }
-    const rankLen = rankBy === "comparable" ? lexicalKey.length : root.length;
+    const rankLen = root.length;
     if (rankLen > maxRankLen) {
       maxRankLen = rankLen;
       minOrderAtMaxRank = i;
@@ -564,11 +567,9 @@ export function createContainingPathIndex<T>(
     if (isBetterIndexedMatch(indexed, existingLex ?? null)) {
       lexicalMap.set(lexicalKey, indexed);
     }
-    if (useRealpath) {
-      const existingCanon = canonicalMap.get(canonicalKey);
-      if (isBetterIndexedMatch(indexed, existingCanon ?? null)) {
-        canonicalMap.set(canonicalKey, indexed);
-      }
+    const existingCanon = canonicalMap.get(canonicalKey);
+    if (isBetterIndexedMatch(indexed, existingCanon ?? null)) {
+      canonicalMap.set(canonicalKey, indexed);
     }
   }
 
@@ -582,14 +583,6 @@ export function createContainingPathIndex<T>(
       const excludeSelf = matchOptions.excludeSelf === true;
       const candidateKey = comparablePath(candidate);
       const lexicalHit = lookupBestPrefix(lexicalMap, candidateKey, excludeSelf);
-
-      if (!useRealpath) {
-        if (!lexicalHit) {
-          return null;
-        }
-        const relative = lexicalRelative(lexicalHit.lexicalKey, candidateKey);
-        return relative === null ? null : { entry: lexicalHit.entry, root: lexicalHit.root, relative };
-      }
 
       // If the lexical hit already holds the global maximum rank (and earliest
       // tie-break order), no canonical-only entry can beat it, and its own

@@ -307,6 +307,8 @@ export function startWorkspaceWatcher(
   const watchBudgets = new Map<string, WatchBudget>();
   const watcherEntries = new Map<string, WorkspaceEntry[]>();
   const watcherIndexes = new Map<string, ContainingPathIndex<WorkspaceEntry>>();
+  /** Per-watcher cache of resolved canonical root paths, reused across index rebuilds. */
+  const watcherCanonicalRoots = new Map<string, Map<string, string>>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const pendingPaths = new Map<string, { paths: Set<string>; truncated: boolean }>();
   const workspaceBase = nodePath.resolve(resolveWorkspaceBase());
@@ -316,12 +318,28 @@ export function startWorkspaceWatcher(
     const entries = watcherEntries.get(root);
     if (!entries) {
       watcherIndexes.delete(root);
+      watcherCanonicalRoots.delete(root);
       return;
     }
+    const prevCache = watcherCanonicalRoots.get(root);
+    const nextCache = new Map<string, string>();
+    const resolveCachedRoot = (localPath: string): string => {
+      const cached = nextCache.get(localPath) ?? prevCache?.get(localPath);
+      if (cached !== undefined) {
+        nextCache.set(localPath, cached);
+        return cached;
+      }
+      const canonical = resolveCanonicalPathSync(localPath);
+      nextCache.set(localPath, canonical);
+      return canonical;
+    };
     watcherIndexes.set(
       root,
-      createContainingPathIndex(entries, (entry) => entry.localPath),
+      createContainingPathIndex(entries, (entry) => entry.localPath, {
+        resolveCanonicalRoot: resolveCachedRoot,
+      }),
     );
+    watcherCanonicalRoots.set(root, nextCache);
   }
 
   // -- Memory-system root cache ---------------------------------------------
@@ -520,7 +538,7 @@ export function startWorkspaceWatcher(
           if (ws.foldSubdir) {
             const subdir = ws.foldSubdir.replace(/^\/+|\/+$/g, "");
             // path-comparison-allow: two already-relative strings -- the
-            // configured foldSubdir against the remainder matchWorkspace
+            // configured foldSubdir against the remainder wsIndex.match
             // returned. No absolute path, no second route.
             if (rel !== subdir && !rel.startsWith(subdir + "/")) {
               return;
@@ -573,6 +591,7 @@ export function startWorkspaceWatcher(
     watchBudgets.delete(root);
     watcherEntries.delete(root);
     watcherIndexes.delete(root);
+    watcherCanonicalRoots.delete(root);
   }
 
   function setupWatchers(workspaces: WorkspaceEntry[]): void {
@@ -635,9 +654,11 @@ export function startWorkspaceWatcher(
 
   /** Drop every registration for a workspace id, so re-adding it cannot leave
    *  a duplicate behind. Removes all matches rather than the first: a process
-   *  that has already accumulated duplicates heals on the next update. */
-  function forgetWorkspace(id: string): void {
+   *  that has already accumulated duplicates heals on the next update. Returns
+   *  any still-active watch roots whose entries changed. */
+  function forgetWorkspace(id: string, options?: { deferRebuild?: boolean }): Set<string> {
     const emptied: string[] = [];
+    const dirtyRoots = new Set<string>();
     for (const [root, entries] of watcherEntries) {
       let kept = 0;
       for (let i = 0; i < entries.length; i++) {
@@ -652,13 +673,19 @@ export function startWorkspaceWatcher(
       if (kept === 0 && root !== workspaceBase) {
         emptied.push(root);
       } else {
-        rebuildWatcherIndex(root);
+        dirtyRoots.add(root);
       }
     }
     // stopWatcher() deletes from watcherEntries, so collect before mutating.
     for (const root of emptied) {
       stopWatcher(root);
     }
+    if (!options?.deferRebuild) {
+      for (const root of dirtyRoots) {
+        rebuildWatcherIndex(root);
+      }
+    }
+    return dirtyRoots;
   }
 
   function addWorkspace(ws: WorkspaceEntry): void {
@@ -670,11 +697,14 @@ export function startWorkspaceWatcher(
     // unconditionally grew the root's array by one entry per minute for the
     // life of the process. That array is indexed for O(depth) matching on every
     // filesystem event, so dropping duplicates keeps both the index and memory
-    // bounded. Forgetting first also lets a workspace move between roots when its
-    // localPath changes -- including a move onto a skipped path, which must
-    // drop the old registration rather than leave it pointing at the old tree.
-    forgetWorkspace(ws.id);
+    // bounded. Deferring the rebuild until after re-insertion also avoids
+    // rebuilding the same root twice per update (and re-resolves only the
+    // updated workspace's root via `watcherCanonicalRoots`).
+    const dirtyRoots = forgetWorkspace(ws.id, { deferRebuild: true });
     if (isSkipped(resolved)) {
+      for (const root of dirtyRoots) {
+        rebuildWatcherIndex(root);
+      }
       return;
     }
     const entry = { ...ws, localPath: resolved };
@@ -683,11 +713,20 @@ export function startWorkspaceWatcher(
     for (const [root, entries] of watcherEntries) {
       if (isWithin(root, resolved)) {
         entries.push(entry);
-        rebuildWatcherIndex(root);
+        // Refresh only the updated workspace's canonical root in case its
+        // symlink changed; all other roots under `root` reuse cached keys.
+        watcherCanonicalRoots.get(root)?.delete(resolved);
+        dirtyRoots.add(root);
+        for (const dirtyRoot of dirtyRoots) {
+          rebuildWatcherIndex(dirtyRoot);
+        }
         return;
       }
     }
 
+    for (const dirtyRoot of dirtyRoots) {
+      rebuildWatcherIndex(dirtyRoot);
+    }
     // New individual watcher
     startWatcher(resolved, [entry]);
   }
