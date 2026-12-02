@@ -247,6 +247,109 @@ describe("who and when are recorded", () => {
       error: expect.stringContaining("Tools cannot carry triggers"),
     });
   });
+
+  it("supports post-compaction triggers, self-confirm on outside channel turns, and still refuses missing runId or sandboxed confirm", async () => {
+    const applied = await applySessionHandOver({
+      cfg,
+      sessionKey: WORKER,
+      handOver: {
+        pinnedFiles: ["arc/DIRECTIVE.md"],
+        pinnedText: ["Check working note after compaction."],
+        preCompactionPins: ["arc/DIRECTIVE.md"],
+        postCompactionPins: ["arc/DIRECTIVE.md", "Check working note after compaction."],
+      },
+      pinnedBy: MANAGER,
+      caller: "test",
+    });
+    expect(applied.ok).toBe(true);
+
+    const listed = (await call(WORKER, { action: "list" }, TIMER)).details.pins as Array<{
+      id: string;
+      kind: string;
+      triggers?: string[];
+    }>;
+    const filePin = listed.find((pin) => pin.kind === "file")!;
+    const textPin = listed.find((pin) => pin.kind === "text")!;
+    expect(filePin.triggers).toEqual(["pre-compaction", "post-compaction"]);
+    expect(textPin.triggers).toEqual(["post-compaction"]);
+
+    const { storePath } = resolveGatewaySessionStoreTarget({ cfg, key: WORKER });
+    await SessionStore.update(storePath, WORKER, async () => ({
+      postCompactionHold: {
+        operationId: "op-live",
+        armedAt: Date.now(),
+        pinIds: [filePin.id, textPin.id],
+        checkTurns: 1,
+      },
+    }));
+
+    // Missing runId (HTTP /tools/invoke) must still be refused on confirm.
+    const noRunTool = createPinsTool({ sessionKey: WORKER, config: cfg });
+    const noRunResult = await noRunTool.execute("call", {
+      action: "confirm",
+      confirmedPins: [filePin.id, textPin.id],
+    });
+    expect(noRunResult.details).toMatchObject({ status: "forbidden" });
+    expect(row(WORKER)?.postCompactionHold).toBeDefined();
+
+    // Missing sandboxed flag must fail closed on confirm even with a runId.
+    const unspecifiedSandboxTool = createPinsTool({ sessionKey: WORKER, runId: "run-no-sandbox-flag", config: cfg });
+    const unspecifiedSandboxResult = await unspecifiedSandboxTool.execute("call", {
+      action: "confirm",
+      confirmedPins: [filePin.id, textPin.id],
+    });
+    expect(unspecifiedSandboxResult.details).toMatchObject({ status: "forbidden" });
+    expect(row(WORKER)?.postCompactionHold).toBeDefined();
+
+    // Sandboxed session must still be refused on confirm.
+    const sandboxedResult = await call(
+      WORKER,
+      { action: "confirm", confirmedPins: [filePin.id, textPin.id] },
+      { ...TIMER, sandboxed: true },
+    );
+    expect(sandboxedResult.details).toMatchObject({ status: "forbidden" });
+    expect(row(WORKER)?.postCompactionHold).toBeDefined();
+
+    // Remote-peer turn must still be refused on confirm.
+    const remotePeerResult = await call(
+      WORKER,
+      { action: "confirm", confirmedPins: [filePin.id, textPin.id] },
+      { senderIsOwner: false, provenance: { kind: "remote_peer" } },
+    );
+    expect(remotePeerResult.details).toMatchObject({ status: "forbidden" });
+    expect(row(WORKER)?.postCompactionHold).toBeDefined();
+
+    // Hosted a2a session must still be refused on confirm.
+    const a2aResult = await call(
+      "agent:main:a2a:peer-chat",
+      { action: "confirm", confirmedPins: [filePin.id, textPin.id] },
+      OPERATOR,
+    );
+    expect(a2aResult.details).toMatchObject({ status: "forbidden" });
+    expect(row(WORKER)?.postCompactionHold).toBeDefined();
+
+    // External channel turn can confirm its own hold (still cannot add/remove pins).
+    const contactTurn: Turn = { senderIsOwner: false, provenance: { kind: "external_user" } };
+    const addRefused = await call(WORKER, { action: "add", kind: "text", value: "Sneak" }, contactTurn);
+    expect(addRefused.details).toMatchObject({ status: "forbidden" });
+
+    const partial = await call(WORKER, { action: "confirm", confirmedPins: [filePin.id] }, contactTurn);
+    expect(partial.details).toMatchObject({
+      status: "error",
+      reason: "unconfirmed_pins",
+      requiredConfirmedPins: [filePin.id, textPin.id],
+    });
+    expect(row(WORKER)?.postCompactionHold).toBeDefined();
+
+    const confirmed = await call(WORKER, { action: "confirm", confirmedPins: [filePin.id, textPin.id] }, contactTurn);
+    expect(confirmed.details).toMatchObject({
+      status: "ok",
+      action: "confirm",
+      operationId: "op-live",
+      confirmedPins: [filePin.id, textPin.id],
+    });
+    expect(row(WORKER)?.postCompactionHold).toBeUndefined();
+  });
 });
 
 describe("add and remove leave other pins alone", () => {
@@ -542,6 +645,7 @@ describe("who may pin", () => {
       "value",
       "triggers",
       "id",
+      "confirmedPins",
     ]);
   });
 

@@ -34,12 +34,18 @@ import { beforeAll, describe, expect, it } from "vitest";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..", "..");
 const GATEWAY = "src/cli/gateway-cli.ts";
+// `cli/gateway-cli/run.ts` loads `src/gateway/server.ts` dynamically so non-run
+// `1p gateway` CLI subcommands (status, call, probe, health) never evaluate
+// `server.impl.ts` or launch hosted apps (T-9e22f0779c10, #820). Walking
+// `GATEWAY_SERVER` directly keeps the deferred-SDK guard enforcing the gateway
+// server's own eager boot graph across that lazy boundary.
+const GATEWAY_SERVER = "src/gateway/server.ts";
 // The WhatsApp plugin's entry loads before listen too: every instance's seed convergence
 // lists it in `plugins.load.paths`. Core reaches the Baileys client through jiti
 // (`plugins/runtime/runtime-whatsapp-boundary.ts`), which no metafile shows, so the rule
 // for it is checked from this entry, where `channel.ts` imports it dynamically.
 const WHATSAPP_PLUGIN = "extensions/whatsapp/index.ts";
-const ENTRIES = [GATEWAY, WHATSAPP_PLUGIN];
+const ENTRIES = [GATEWAY, GATEWAY_SERVER, WHATSAPP_PLUGIN];
 
 /** A package under node_modules, in either the hoisted or the pnpm layout. */
 function npm(name: string): RegExp {
@@ -55,7 +61,7 @@ const DEFERRED: Array<{ label: string; patterns: RegExp[]; entries?: string[] }>
       npm("whatsapp-rust-bridge"),
       /^extensions\/whatsapp\/src\/channel\.runtime\.ts$/,
     ],
-    entries: [GATEWAY, WHATSAPP_PLUGIN],
+    entries: [GATEWAY, GATEWAY_SERVER, WHATSAPP_PLUGIN],
   },
   { label: "LINE SDK", patterns: [npm("@line/bot-sdk")] },
   { label: "Slack web client", patterns: [npm("@slack/web-api")] },
@@ -120,6 +126,7 @@ function firstMatch(reached: Set<string>, patterns: RegExp[]): string | undefine
 describe("gateway eager import graph", () => {
   const eager = new Map<string, Walk>();
   const everything = new Map<string, Walk>();
+  let metaInputs: Metafile["inputs"] = {};
 
   beforeAll(async () => {
     const result = await build({
@@ -136,6 +143,7 @@ describe("gateway eager import graph", () => {
       external: ["@node-llama-cpp/*", "chromium-bidi/*"],
     });
     const inputs = result.metafile.inputs;
+    metaInputs = inputs;
     for (const entry of ENTRIES) {
       if (!inputs[entry]) {
         throw new Error(`entry ${entry} missing from metafile`);
@@ -151,15 +159,30 @@ describe("gateway eager import graph", () => {
     }
   }, 180_000);
 
-  it("reaches the gateway server eagerly", () => {
-    const gateway = eager.get(GATEWAY);
-    expect(gateway?.reached.has("src/gateway/server.impl.ts")).toBe(true);
-    expect(gateway?.reached.size).toBeGreaterThan(1000);
+  // Re-aimed at the lazy boundary (D-1202-pr-820-eager-graph-guard): `run.ts`
+  // imports `gateway/server.ts` dynamically so non-run `1p gateway` CLI
+  // subcommands never pull `server.impl.ts` in eagerly, while the gateway
+  // server's own graph remains reachable through that dynamic edge for the
+  // bundler and for the deferred-SDK rules below.
+  it("reaches the gateway server only through run.ts's dynamic import and walks the server graph eagerly", () => {
+    const cliEager = eager.get(GATEWAY);
+    const cliAll = everything.get(GATEWAY);
+    const serverEager = eager.get(GATEWAY_SERVER);
+    const runImports = metaInputs["src/cli/gateway-cli/run.ts"]?.imports ?? [];
+
+    expect(cliEager?.reached.has("src/gateway/server.impl.ts")).toBe(false);
+    expect(
+      runImports.some((edge) => edge.kind === "dynamic-import" && edge.path === GATEWAY_SERVER),
+      "src/cli/gateway-cli/run.ts must reach src/gateway/server.ts via a dynamic import",
+    ).toBe(true);
+    expect(cliAll?.reached.has("src/gateway/server.impl.ts")).toBe(true);
+    expect(serverEager?.reached.has("src/gateway/server.impl.ts")).toBe(true);
+    expect(serverEager?.reached.size).toBeGreaterThan(1000);
   });
 
   for (const rule of DEFERRED) {
     it(`loads the ${rule.label} only on first use`, () => {
-      const entries = rule.entries ?? [GATEWAY];
+      const entries = rule.entries ?? [GATEWAY, GATEWAY_SERVER];
       // The rule must name modules one of its entries really loads later, or it guards nothing.
       const lazily = entries.map((entry) => firstMatch(everything.get(entry)?.reached ?? new Set(), rule.patterns));
       expect(

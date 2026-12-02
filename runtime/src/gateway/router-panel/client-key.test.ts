@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { addRouterClientKey, removeRouterClientKey, routerManagementWriteRoot } from "./client-key.js";
+import {
+  addRouterClientKey,
+  removeRouterClientKey,
+  routerManagementWriteRoot,
+  verifyRouterClientKey,
+} from "./client-key.js";
 import { resetRouterManagementHoldsForTests } from "./management-hold.js";
 
 // T-ed83194ae649: Arc's one write to a CLIProxyAPI router's config. The client key travels in a body only, never in a
@@ -135,5 +140,67 @@ describe("router client keys", () => {
     }
     expect(reads).toBe(0);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("router client key live verification", () => {
+  it("passes on HTTP 200 from GET /v1/models and retries transient 401s while the router reloads", async () => {
+    const { calls, fetchFn } = stubRouter([{ status: 401 }, { status: 200, body: { data: [] } }]);
+    const waited: number[] = [];
+    const result = await verifyRouterClientKey({
+      routerRoot: "http://127.0.0.1:8317",
+      clientKey: FAKE_CLIENT,
+      fetchFn,
+      retryDelaysMs: [100, 200],
+      sleep: async (ms) => {
+        waited.push(ms);
+      },
+    });
+    expect(result).toEqual({ ok: true });
+    expect(waited).toEqual([100]);
+    expect(calls).toEqual([
+      {
+        url: "http://127.0.0.1:8317/v1/models",
+        method: "GET",
+        body: undefined,
+        auth: `Bearer ${FAKE_CLIENT}`,
+        redirect: "manual",
+      },
+      {
+        url: "http://127.0.0.1:8317/v1/models",
+        method: "GET",
+        body: undefined,
+        auth: `Bearer ${FAKE_CLIENT}`,
+        redirect: "manual",
+      },
+    ]);
+  });
+
+  it("fails plainly when GET /v1/models never returns 200, without leaking the client key", async () => {
+    const { calls, fetchFn } = stubRouter([{ status: 401 }, { status: 401 }]);
+    const result = await verifyRouterClientKey({
+      routerRoot: "https://router.example.test",
+      clientKey: FAKE_CLIENT,
+      fetchFn,
+      retryDelaysMs: [50],
+      sleep: async () => {},
+    });
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("HTTP 401") });
+    expect(JSON.stringify(result)).not.toContain(FAKE_CLIENT);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("refuses a redirect immediately without following or retrying", async () => {
+    const { calls, fetchFn } = stubRouter([{ status: 302 }, { status: 200 }]);
+    const result = await verifyRouterClientKey({
+      routerRoot: "https://router.example.test",
+      clientKey: FAKE_CLIENT,
+      fetchFn,
+      retryDelaysMs: [50],
+      sleep: async () => {},
+    });
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("redirect") });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.redirect).toBe("manual");
   });
 });
