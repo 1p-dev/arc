@@ -528,6 +528,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
+  const senderSessionKey =
+    params.teamChat?.record.fromSessionKey?.trim() ||
+    (params.inputProvenance?.kind === "inter_session" ? params.inputProvenance.sourceSessionKey?.trim() : undefined) ||
+    undefined;
   // The operator's own message goes first in this chat's lane and in the
   // turn limit's queue, behind only their messages already waiting (#224b).
   // Only under the one limit: "lanes" is the older order, unchanged.
@@ -559,6 +563,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             ? {
                 class: turnClass,
                 sessionKey: params.sessionKey,
+                ...(senderSessionKey ? { senderSessionKey } : {}),
                 lane: globalLane,
                 runId: params.runId,
                 operator,

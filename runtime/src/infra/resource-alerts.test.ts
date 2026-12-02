@@ -118,6 +118,20 @@ describe("ResourceAlertTracker", () => {
     expect(actions.map((a) => a.kind)).toEqual(["open-chat"]);
   });
 
+  it("re-arms critical alerts for minimumLevel=critical after staying at high (below critical) past the reset window", () => {
+    const t = new ResourceAlertTracker({ cooldownMs: 0, minimumLevel: "critical" });
+    // First critical spike alerts once.
+    expect(t.update("critical", 0).map((a) => a.kind)).toEqual(["open-chat"]);
+    // Drops to high (90-94%) and hovers there past EPISODE_RESET_MS — never drops to elevated/ok.
+    for (let i = 1; i <= 11; i++) {
+      expect(t.update("high", i * MIN)).toEqual([]);
+    }
+    // Re-entering critical must alert again instead of pausing turns silently.
+    const actions = t.update("critical", 12 * MIN);
+    expect(actions.map((a) => a.kind)).toEqual(["open-chat"]);
+    expect(actions[0]?.level).toBe("critical");
+  });
+
   it("high persistence resets when pressure drops below high", () => {
     const t = new ResourceAlertTracker();
     t.update("high", 0);

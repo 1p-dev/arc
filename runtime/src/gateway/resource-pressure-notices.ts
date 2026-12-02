@@ -284,6 +284,9 @@ export function formatDiskPressureNotice(event: ResourceDiskAlertEvent): {
     // Honest per level: open-chat also fires when "high" persists 5+
     // minutes, well below the critical threshold.
     const lead = action.persistedHigh ? `Disk usage has stayed high: ${usage}.` : `Disk critically full: ${usage}.`;
+    const holdNote = action.persistedHigh
+      ? ""
+      : " Background turns are paused until disk usage drops below critical; interactive chat keeps running.";
     // "Requesting", not "opening": the chat/notification legs live in the
     // plugin behind the feature-detected disk seam — an older plugin never
     // performs them, and this card must not claim an action that may not
@@ -292,14 +295,14 @@ export function formatDiskPressureNotice(event: ResourceDiskAlertEvent): {
       ? " Requesting a resource-guard chat with the main agent to free space."
       : ' Requesting a "Free disk space" notification for the inbox.';
     return {
-      text: `${lead}${selfHelpNote}${engagement}${table}`,
+      text: `${lead}${selfHelpNote}${holdNote}${engagement}${table}`,
       severity: action.persistedHigh ? "warn" : "error",
     };
   }
   switch (action.level) {
     case "critical":
       return {
-        text: `Disk critically full: ${usage}.${selfHelpNote}${table}`,
+        text: `Disk critically full: ${usage}.${selfHelpNote} Background turns are paused until disk usage drops below critical; interactive chat keeps running.${table}`,
         severity: "error",
       };
     case "high":
