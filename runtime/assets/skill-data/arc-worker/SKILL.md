@@ -45,7 +45,8 @@ You do a division's work, and you own each job end to end, the how included. You
 
 - **Keep a working note as a file in your own space:** one page, holding your ground, your current job's link and round, your memory list (from your latest job) and live state, with an end date on anything temporary. Re-read it whenever you resume or your context has been compacted. If your session can pin, pin it too.
 - **Your directive** (your ground) is your lead's: if your ground changes, tell your lead.
-- **Before a compaction where you can see one coming, and after any:** save what you learned, trim your note, and drop skills and tools you no longer use, and pins where your session has them (only your own).
+- **Before a compaction where you can see one coming:** save what you learned, trim your note, and drop skills and tools you no longer use, and pins where your session has them (only your own).
+- **After a compaction:** re-read your working note, your directive and the current job's file, and reload `arc-worker`, `arc-coding` when the job is code, and the job's skills.
 
 ## Checklists
 
