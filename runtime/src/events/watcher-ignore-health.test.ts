@@ -37,7 +37,9 @@ describe("watcher-ignore-health (unified HealthSummary.watcher)", () => {
   it("omits ignore summary when watcher stats or custom watchIgnore patterns are absent", () => {
     expect(buildWatcherHealthSummary(null)).toBeUndefined();
     expect(buildWatcherHealthSummary(makeStats())?.ignore).toBeUndefined();
-    expect(buildWatcherHealthSummary(makeStats({ watchIgnore: { patterns: [], overlaps: [] } }))?.ignore).toBeUndefined();
+    expect(
+      buildWatcherHealthSummary(makeStats({ watchIgnore: { patterns: [], overlaps: [] } }))?.ignore,
+    ).toBeUndefined();
   });
 
   it("projects configured watchIgnore patterns and covered root overlaps onto HealthSummary.watcher", () => {
