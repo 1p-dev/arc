@@ -3811,6 +3811,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           : {}),
         onAgentEvent: params.onAgentEvent,
         suppressAssistantDisplay: params.suppressAssistantDisplay,
+        suppressLifecycleEvents: params.suppressLifecycleEvents,
         enforceFinalTag: params.enforceFinalTag,
         config: params.config,
         sessionKey: sandboxSessionKey,

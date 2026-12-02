@@ -59,6 +59,8 @@ const LIVE_ROW_OWNS = [
   // The `pins` tool writes this mid-run too: a session pins for itself in its
   // own turn, and a run-start snapshot would put the old list back.
   "pins",
+  // Armed on compaction completion and cleared mid-run by `pins(action="confirm")`.
+  "postCompactionHold",
   // `teammate` start appends to it during the starter's own turn.
   "arcTeamsLed",
   // The keys a harness was started with are written in the spawn, before its first turn.
