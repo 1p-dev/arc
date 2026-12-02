@@ -49,6 +49,18 @@ export const GATEWAY_SYSTEMD_MALLOC_ENV: Readonly<Record<string, string>> = {
   MALLOC_MMAP_THRESHOLD_: "131072",
 };
 
+/**
+ * Send SIGTERM only to the main gateway process on stop/restart so supervised
+ * hosted apps (such as a local router) stay alive through the turn drain and
+ * are torn down cleanly in server-close.ts; systemd still sends SIGKILL to any
+ * remaining cgroup children once the main process exits (including crashes or
+ * SIGKILL) or TimeoutStopSec expires. The bare-metal deploy
+ * (`scripts/deploy/remote/build-on-host.sh`) applies the same setting as a
+ * drop-in to existing KillMode=control-group units; systemd-unit.killmode.test.ts
+ * pins that copy to this value.
+ */
+export const GATEWAY_SYSTEMD_KILL_MODE = "mixed";
+
 function assertNoSystemdLineBreaks(value: string, label: string): void {
   if (SYSTEMD_LINE_BREAKS.test(value)) {
     throw new Error(`${label} cannot contain CR or LF characters.`);
@@ -110,7 +122,7 @@ export function buildSystemdUnit({
     // (such as a local router) stay alive through the turn drain and are torn
     // down cleanly in server-close.ts; systemd still SIGKILLs any remaining
     // cgroup children once the main process exits or TimeoutStopSec expires.
-    "KillMode=mixed",
+    `KillMode=${GATEWAY_SYSTEMD_KILL_MODE}`,
     // One cgroup limit for the service and every command it runs (#814).
     `MemoryHigh=${GATEWAY_SYSTEMD_MEMORY_HIGH}`,
     `MemoryMax=${GATEWAY_SYSTEMD_MEMORY_MAX}`,

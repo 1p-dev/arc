@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { auditGatewayServiceConfig, checkTokenDrift, SERVICE_AUDIT_CODES } from "./service-audit.js";
 import { buildMinimalServicePath } from "./service-env.js";
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    await fs.rm(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
 
 function hasIssue(
   audit: Awaited<ReturnType<typeof auditGatewayServiceConfig>>,
@@ -128,6 +139,54 @@ describe("auditGatewayServiceConfig", () => {
       },
     });
     expectTokenAudit(audit, { embedded: false, mismatch: false });
+  });
+
+  it("flags systemd KillMode=control-group and clears when unit or drop-in sets KillMode=mixed", async () => {
+    const createUnitHome = async (unitContent: string, dropIns?: Record<string, string>) => {
+      const home = await fs.mkdtemp(path.join(os.tmpdir(), "p1-service-audit-killmode-"));
+      tempDirs.push(home);
+      const unitPath = path.join(home, ".config", "systemd", "user", "player-one-gateway.service");
+      await fs.mkdir(path.dirname(unitPath), { recursive: true });
+      await fs.writeFile(unitPath, unitContent, "utf8");
+      if (dropIns) {
+        const dropInDir = `${unitPath}.d`;
+        await fs.mkdir(dropInDir, { recursive: true });
+        for (const [name, content] of Object.entries(dropIns)) {
+          await fs.writeFile(path.join(dropInDir, name), content, "utf8");
+        }
+      }
+      return home;
+    };
+
+    const runLinuxAudit = (home: string) =>
+      auditGatewayServiceConfig({
+        env: { HOME: home },
+        platform: "linux",
+        command: {
+          programArguments: ["/usr/bin/node", "gateway"],
+          environment: { PATH: "/usr/local/bin:/usr/bin:/bin" },
+        },
+      });
+
+    const baseUnit = "[Unit]\nAfter=network-online.target\nWants=network-online.target\n[Service]\nRestartSec=5\n";
+
+    const controlGroupHome = await createUnitHome(`${baseUnit}KillMode=control-group\n`);
+    expect(hasIssue(await runLinuxAudit(controlGroupHome), SERVICE_AUDIT_CODES.systemdKillMode)).toBe(true);
+
+    const mixedUnitHome = await createUnitHome(`${baseUnit}KillMode=mixed\n`);
+    expect(hasIssue(await runLinuxAudit(mixedUnitHome), SERVICE_AUDIT_CODES.systemdKillMode)).toBe(false);
+
+    const dropInHome = await createUnitHome(`${baseUnit}KillMode=control-group\n`, {
+      "60-killmode-mixed.conf": "[Service]\nKillMode=mixed\n",
+    });
+    expect(hasIssue(await runLinuxAudit(dropInHome), SERVICE_AUDIT_CODES.systemdKillMode)).toBe(false);
+
+    // Last-writer-wins across drop-ins: a later drop-in reverting to control-group is flagged.
+    const revertedHome = await createUnitHome(`${baseUnit}KillMode=control-group\n`, {
+      "60-killmode-mixed.conf": "[Service]\nKillMode=mixed\n",
+      "99-revert.conf": "[Service]\nKillMode=control-group\n",
+    });
+    expect(hasIssue(await runLinuxAudit(revertedHome), SERVICE_AUDIT_CODES.systemdKillMode)).toBe(true);
   });
 });
 
