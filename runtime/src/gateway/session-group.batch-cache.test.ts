@@ -26,7 +26,10 @@ type QueryCounts = {
  */
 function spySqliteQueries(): { counts: QueryCounts; reset: () => void; restore: () => void } {
   const counts: QueryCounts = { leadQueries: 0, trashQueries: 0 };
-  const originalPrepare = DatabaseSync.prototype.prepare;
+  const originalPrepare = Reflect.get(DatabaseSync.prototype, "prepare") as (
+    this: DatabaseSync,
+    sql: string,
+  ) => ReturnType<DatabaseSync["prepare"]>;
   const spy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
     this: DatabaseSync,
     sql: string,
@@ -214,7 +217,7 @@ describe("session_group.get depth-batched BFS, coalescing, and invalidation (T-1
 
         // 5. sessions.db write invalidates the cache immediately.
         const extraChild = "agent:main:subagent:added-415";
-        SessionStore.upsert(path.join(stateDir, "agents", "main", "sessions", "sessions.json"), extraChild, {
+        await SessionStore.upsert(path.join(stateDir, "agents", "main", "sessions", "sessions.json"), extraChild, {
           sessionId: "added-415-sid",
           updatedAt: 9999,
           reportsTo: rootKey,

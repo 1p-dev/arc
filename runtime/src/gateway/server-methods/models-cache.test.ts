@@ -16,7 +16,12 @@ import {
 } from "../../agents/providers/store.js";
 import { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE } from "../../canon/voice-speech-models.js";
-import { clearConfigCache, loadConfig, setRuntimeConfigSnapshot } from "../../config/config.js";
+import {
+  clearConfigCache,
+  clearRuntimeConfigSnapshot,
+  loadConfig,
+  setRuntimeConfigSnapshot,
+} from "../../config/config.js";
 import { createTempHomeEnv } from "../../test-utils/temp-home.js";
 import { voiceTunnelSlot } from "../../voice/tunnel-slot.js";
 
@@ -70,7 +75,7 @@ const CATALOG: ModelCatalogEntry[] = [
 
 function callModelsPurposes(): ModelPurposesPayload {
   const respond = vi.fn();
-  modelPurposesHandlers["models.purposes"]({
+  void modelPurposesHandlers["models.purposes"]({
     params: {},
     respond: respond as never,
     context: {} as never,
@@ -124,7 +129,7 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
 
   afterEach(async () => {
     vi.useRealTimers();
-    setRuntimeConfigSnapshot(null);
+    clearRuntimeConfigSnapshot();
     clearRouterUpstreams();
     clearRuntimeAuthProfileStoreSnapshots();
     closeRoutingStore();
