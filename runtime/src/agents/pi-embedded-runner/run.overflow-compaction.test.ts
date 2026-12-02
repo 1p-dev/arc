@@ -211,6 +211,41 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
     expect(result.meta.error).toBeUndefined();
   });
 
+  it("aims overflow compaction at the window the provider named when it is smaller than the row's (A3)", async () => {
+    // A 1M row, and a provider whose overflow names 128k: the model behind it changed to a smaller window.
+    const guard = await import("../context-window-guard.js");
+    vi.mocked(guard.resolveContextWindowInfo).mockReturnValueOnce({ tokens: 1_000_000, source: "model" });
+    const overflowError = new Error(
+      '400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 140000 tokens > 128000 maximum"}}',
+    );
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: overflowError }))
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+    mockedCompactDirect.mockResolvedValueOnce(
+      makeCompactionSuccess({ summary: "Compacted session", firstKeptEntryId: "entry-8", tokensBefore: 140000 }),
+    );
+
+    await runEmbeddedPiAgent(overflowBaseRunParams);
+
+    expect(mockedCompactDirect).toHaveBeenCalledWith(expect.objectContaining({ tokenBudget: 128000 }));
+  });
+
+  it("keeps the row's window for overflow compaction when the provider names a larger limit or none", async () => {
+    const overflowError = new Error(
+      '400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 277403 tokens > 400000 maximum"}}',
+    );
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: overflowError }))
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+    mockedCompactDirect.mockResolvedValueOnce(
+      makeCompactionSuccess({ summary: "Compacted session", firstKeptEntryId: "entry-8", tokensBefore: 277403 }),
+    );
+
+    await runEmbeddedPiAgent(overflowBaseRunParams);
+
+    expect(mockedCompactDirect).toHaveBeenCalledWith(expect.objectContaining({ tokenBudget: 200000 }));
+  });
+
   it("surfaces a provider-confirmed impossible base prompt without compaction or retry", async () => {
     const lifecycle: Array<Record<string, unknown>> = [];
     mockedRunEmbeddedAttempt.mockResolvedValueOnce(
