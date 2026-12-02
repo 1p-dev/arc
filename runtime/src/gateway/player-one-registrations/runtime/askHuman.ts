@@ -156,21 +156,15 @@ async function handleFlowAskCompleted(ask: PendingAsk): Promise<void> {
     return;
   }
   const payload = isPlainObject(ask.resultPayload) ? ask.resultPayload : null;
-  const resolved = (
-    ask.target as { resolved?: { channel?: string; address?: string } } | null | undefined
-  )?.resolved;
-  const answer =
-    typeof payload?.text === "string"
-      ? payload.text
-      : payload
-        ? JSON.stringify(payload)
-        : "";
+  const resolved = (ask.target as { resolved?: { channel?: string; address?: string } } | null | undefined)?.resolved;
+  const answer = typeof payload?.text === "string" ? payload.text : payload ? JSON.stringify(payload) : "";
   const via =
     (typeof payload?.channel === "string" && payload.channel.trim()) ||
     (typeof payload?.via === "string" && payload.via.trim()) ||
     resolved?.channel ||
     WEB_UI_NOTIFICATION_CHANNEL_ID;
-  const senderId = typeof payload?.senderId === "string" && payload.senderId.trim() ? payload.senderId.trim() : undefined;
+  const senderId =
+    typeof payload?.senderId === "string" && payload.senderId.trim() ? payload.senderId.trim() : undefined;
   const conversationId =
     (typeof payload?.conversationId === "string" && payload.conversationId.trim()) ||
     senderId ||
@@ -182,7 +176,9 @@ async function handleFlowAskCompleted(ask: PendingAsk): Promise<void> {
       requestId: operatorRequestId,
       answer,
       via,
-      ...(senderId || conversationId ? { from: { ...(senderId ? { senderId } : {}), ...(conversationId ? { conversationId } : {}) } } : {}),
+      ...(senderId || conversationId
+        ? { from: { ...(senderId ? { senderId } : {}), ...(conversationId ? { conversationId } : {}) } }
+        : {}),
     });
   } catch {
     // Best-effort sync: never fail ask completion if the inbox row raced to terminal.
@@ -528,8 +524,7 @@ async function askHuman(
         reason: "flow_ask_send_failed",
       }).catch(() => {});
       const detail =
-        posted.failedChannels.map((entry) => `${entry.channel}: ${entry.error}`).join(", ") ||
-        "no channel delivered";
+        posted.failedChannels.map((entry) => `${entry.channel}: ${entry.error}`).join(", ") || "no channel delivered";
       return {
         error: "send_failed",
         message: `Failed to send question to ${contact?.displayName ?? "contact"}: ${detail}`,

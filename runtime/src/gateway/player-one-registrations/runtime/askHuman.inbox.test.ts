@@ -215,8 +215,7 @@ function installTestRuntime(options?: { inAppConnected?: boolean }) {
       }
       sendSeq += 1;
       const accountId = params.accountId ?? (params.channel === "email" ? "assistant" : "default");
-      const messageId =
-        params.channel === "email" ? `<flow-msg-${sendSeq}@mail.example.test>` : `tg-msg-${sendSeq}`;
+      const messageId = params.channel === "email" ? `<flow-msg-${sendSeq}@mail.example.test>` : `tg-msg-${sendSeq}`;
       return {
         ok: true,
         accountId,
