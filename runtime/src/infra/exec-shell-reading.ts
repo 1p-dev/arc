@@ -317,8 +317,8 @@ export function readShellCommand(source: string): ShellReading {
     }
     endWord();
     const rest = source.slice(start);
-    const op = ["<<<", "<<-", "&>>", "<<", ">>", ">|", ">&", "<&", "<>", "&>", "<", ">"].find(
-      (candidate) => rest.startsWith(candidate),
+    const op = ["<<<", "<<-", "&>>", "<<", ">>", ">|", ">&", "<&", "<>", "&>", "<", ">"].find((candidate) =>
+      rest.startsWith(candidate),
     ) as string;
     let i = start + op.length;
     if (op === ">&" || op === "<&") {
@@ -416,8 +416,7 @@ export function readShellCommand(source: string): ShellReading {
 
   return {
     commands: commands.filter(
-      (command) =>
-        command.words.length > 0 || command.redirects.length > 0 || command.input.length > 0,
+      (command) => command.words.length > 0 || command.redirects.length > 0 || command.input.length > 0,
     ),
     nested,
     complete,
