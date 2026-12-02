@@ -104,6 +104,7 @@ import { createOperatorNotesTool } from "../../agents/tools/operator-notes.js";
 import { createOperatorAnswerTool } from "../../agents/tools/operator/answer.js";
 import { createOperatorAskTool } from "../../agents/tools/operator/ask.js";
 import { createOperatorChannelConfigTool } from "../../agents/tools/operator/channel-config.js";
+import { createNotificationModesTool } from "../../agents/tools/operator/notification-modes.js";
 import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js";
 import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
@@ -464,6 +465,9 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) =>
+    createNotificationModesTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, runId: ctx.runId }),
+  );
 
   api.registerTool((ctx: any) => createTaskSubmitPlanTool(ctx.agentId));
   api.registerTool((ctx: any) => createTaskApprovePlanTool(ctx.agentId));

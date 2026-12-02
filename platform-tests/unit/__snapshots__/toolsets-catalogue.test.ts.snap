@@ -246,6 +246,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "operator_answer",
       "operator_notify",
       "operator_open_chat",
+      "notification_modes",
     ],
   },
   {

@@ -39684,6 +39684,48 @@
       "hasChildren": false
     },
     {
+      "path": "gateway.notifications",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "network"
+      ],
+      "label": "Gateway Notifications",
+      "help": "Notification subsystem toggles for the gateway.",
+      "hasChildren": true
+    },
+    {
+      "path": "gateway.notifications.replyAlerts",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "network"
+      ],
+      "label": "Unread Chat Reply Alerts",
+      "help": "Controls routed alerts when an agent replies in an operator chat nobody is reading.",
+      "hasChildren": true
+    },
+    {
+      "path": "gateway.notifications.replyAlerts.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "network"
+      ],
+      "label": "Enable Unread Chat Reply Alerts",
+      "help": "Route unread chat reply alerts through the active notification mode (default: true). Set false to silence reply alerts immediately without rolling back.",
+      "hasChildren": false
+    },
+    {
       "path": "gateway.port",
       "kind": "core",
       "type": "integer",

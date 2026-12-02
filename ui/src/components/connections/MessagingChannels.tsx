@@ -5,7 +5,10 @@ import EmptyState from "@/components/EmptyState";
 import { patchConfig } from "@/gateway/configPatch";
 import { useGateway } from "@/gateway/hooks";
 import { bucketFor, isSetupStateMessage, type Bucket, type ChannelAccount } from "@/lib/channel-status";
-import { canTestOperatorChannel } from "@/lib/operator-test-channels";
+import {
+  primaryAddressField,
+  useNotificationChannelDeclarations,
+} from "@/gateway/notificationsApi";
 import {
   AlertTriangle,
   ChevronDown,
@@ -222,6 +225,7 @@ export function MessagingChannels({
   refreshKey = 0,
 }: MessagingChannelsProps = {}) {
   const gw = useGateway();
+  const { byId: channelDeclarationsById } = useNotificationChannelDeclarations(gw);
   const { openWithPrompt, pendingPrompt } = useSiteAssist();
   const [handover, setHandover] = useState<Record<string, Handover>>({});
   const [status, setStatus] = useState<StatusPayload | null>(null);
@@ -328,7 +332,8 @@ export function MessagingChannels({
      * the Alerts page, where targets are chosen.
      */
     const offerAlertTarget = async (): Promise<void> => {
-      const field = ALERT_TARGET_FIELD[channel];
+      const decl = channelDeclarationsById.get(channel.trim().toLowerCase());
+      const field = primaryAddressField(decl)?.key ?? ALERT_TARGET_FIELD[channel];
       const allowed = field ? await gw.request("channel.allow.list", { channel }) : null;
       const entries = ((allowed?.ok ? allowed.payload : null) as { entries?: Array<{ id: string; label?: string }> } | null)?.entries ?? [];
       const title = `${channelLabel}: nobody gets alerts here yet`;
@@ -360,7 +365,7 @@ export function MessagingChannels({
     };
 
     await run();
-  }, [gw, status]);
+  }, [channelDeclarationsById, gw, status]);
 
   /**
    * Read one account's inbound routing. Lazily, when the channel's accounts
@@ -631,10 +636,11 @@ export function MessagingChannels({
                 const enabled = bestBucket !== "unconfigured" && bestBucket !== "off";
                 const canSetUp = bestBucket === "unconfigured" && !channelUnavailable;
                 const canRepair = bestBucket === "error" && !channelUnavailable;
-                // Testing means sending through the operator alert path, so it
-                // is offered on exactly the channels Alerts can test, and only
+                // Testing reads `testable` from the channel's live declaration
+                // (`notifications.channels.list`, D11), and is offered only
                 // once the connection exists to test.
-                const canTest = enabled && !channelUnavailable && canTestOperatorChannel(id);
+                const declaration = channelDeclarationsById.get(id.trim().toLowerCase());
+                const canTest = enabled && !channelUnavailable && declaration?.testable === true;
                 const isTesting = !!testing[id];
                 const repairError = channelHasError ? channelError : accountError;
                 const pending = handover[id];
