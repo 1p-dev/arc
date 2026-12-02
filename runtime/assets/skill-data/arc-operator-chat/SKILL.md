@@ -78,4 +78,5 @@ After a compaction
 - [ ] Reload, with `skills_load`, any skill the summary says you were working by that isn't pinned
 - [ ] Read the waiting list from its file and Now with `questions`, not from the summary
 - [ ] Check what you were waiting on, and any open ask in the summary, against the journal before you act on it
+- [ ] If no tidy ran before the compaction, run "Before compaction" too
 - [ ] Only then answer

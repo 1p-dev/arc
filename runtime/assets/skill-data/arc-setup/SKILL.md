@@ -51,5 +51,5 @@ Building
 
 Starting
 - [ ] The operator's chat started, pinned with `arc-operator-chat` (`pre-compaction` and `post-compaction`), the map and the operator's rules (both `post-compaction`)
-- [ ] Each division with work given its lead, pinned with `arc-lead` (`pre-compaction` and `post-compaction`), its directive and the operator's rules for leads (both `post-compaction`), its goal and its memory list; workers left to the leads to start
+- [ ] Each division with work given its lead, pinned with `arc-lead` (`pre-compaction` and `post-compaction`), and its directive, its goal, the operator's rules for leads and its memory list (all `post-compaction`); workers left to the leads to start
 - [ ] The operator told where to find their chat and Live arc (`/apps/arc/arc-live`), where they watch the arc and answer its questions; then you end
