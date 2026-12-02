@@ -1119,6 +1119,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // owner/admin territory). Reads + the connectivity probe are READ-scoped.
     "providers.set",
     "providers.delete",
+    // Asks the platform for this install's Player One AI plans and writes their accounts (A-1201-11).
+    "providers.plans.check",
     "providers.setEnabled",
     "providers.setAccountOrder",
     "providers.setAccountName",

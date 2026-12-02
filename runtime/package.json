@@ -364,6 +364,10 @@
       "types": "./dist/plugin-sdk/player-one-filesystem-migrations.d.ts",
       "default": "./dist/plugin-sdk/player-one-filesystem-migrations.js"
     },
+    "./plugin-sdk/player-one-plans": {
+      "types": "./dist/plugin-sdk/player-one-plans.d.ts",
+      "default": "./dist/plugin-sdk/player-one-plans.js"
+    },
     "./plugin-sdk/plugin-entry": {
       "types": "./dist/plugin-sdk/plugin-entry.d.ts",
       "default": "./dist/plugin-sdk/plugin-entry.js"
