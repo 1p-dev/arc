@@ -72,6 +72,9 @@ export function handleAgentStart(ctx: EmbeddedPiSubscribeContext) {
   const startedAt = Date.now();
   ctx.state.agentAttemptStartedAt = startedAt;
   ctx.log.debug(`embedded run agent start: runId=${ctx.params.runId}`);
+  if (ctx.params.suppressLifecycleEvents) {
+    return;
+  }
   emitAgentEvent({
     runId: ctx.params.runId,
     stream: "lifecycle",
@@ -90,6 +93,9 @@ function emitAssistantAttemptErrorLifecycle(
   ctx: EmbeddedPiSubscribeContext,
   error: { error: string; endedAt: number },
 ) {
+  if (ctx.params.suppressLifecycleEvents) {
+    return;
+  }
   emitAgentEvent({
     runId: ctx.params.runId,
     stream: "lifecycle",
@@ -206,12 +212,14 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext, event: AgentEndE
       provider: lastAssistant?.provider,
       consoleMessage: logMessage,
     });
-    emitAgentEvent({
-      runId: ctx.params.runId,
-      stream: "lifecycle",
-      data: { ...data, endedAt },
-    });
-    void ctx.params.onAgentEvent?.({ stream: "lifecycle", data });
+    if (!ctx.params.suppressLifecycleEvents) {
+      emitAgentEvent({
+        runId: ctx.params.runId,
+        stream: "lifecycle",
+        data: { ...data, endedAt },
+      });
+      void ctx.params.onAgentEvent?.({ stream: "lifecycle", data });
+    }
   } else {
     const logMessage = `embedded agent attempt finished: ${formatAttemptSummaryForConsole(ctx, summary)}`;
     ctx.log.debug(logMessage, {
@@ -227,18 +235,20 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext, event: AgentEndE
       provider: lastAssistant?.provider,
       consoleMessage: logMessage,
     });
-    emitAgentEvent({
-      runId: ctx.params.runId,
-      stream: "lifecycle",
-      data: {
-        phase: "end",
-        endedAt,
-      },
-    });
-    void ctx.params.onAgentEvent?.({
-      stream: "lifecycle",
-      data: { phase: "end" },
-    });
+    if (!ctx.params.suppressLifecycleEvents) {
+      emitAgentEvent({
+        runId: ctx.params.runId,
+        stream: "lifecycle",
+        data: {
+          phase: "end",
+          endedAt,
+        },
+      });
+      void ctx.params.onAgentEvent?.({
+        stream: "lifecycle",
+        data: { phase: "end" },
+      });
+    }
   }
 
   ctx.flushBlockReplyBuffer();

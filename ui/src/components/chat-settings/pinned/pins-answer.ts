@@ -6,7 +6,7 @@
 
 export type PinnedKind = "file" | "text" | "skill" | "tool";
 
-export type PinnedTrigger = "pre-compaction";
+export type PinnedTrigger = "pre-compaction" | "post-compaction";
 
 /** Who put an item there, as the runtime says it to the operator: the operator, a session (the agent or its manager), or the agent loading a skill or tool for itself. */
 export type PinnedBy = { by: "you" } | { by: "loaded" } | { by: "session"; sessionKey: string; label: string | null };
@@ -56,7 +56,7 @@ export type PinsChangeAnswer = { ok: true; state: PinnedState; alreadyPinned: bo
 type Raw = Record<string, unknown>;
 
 const KINDS: readonly PinnedKind[] = ["file", "text", "skill", "tool"];
-const TRIGGERS: readonly PinnedTrigger[] = ["pre-compaction"];
+const TRIGGERS: readonly PinnedTrigger[] = ["pre-compaction", "post-compaction"];
 
 const isRecord = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null);

@@ -1766,6 +1766,7 @@ function changedPluginSessionState(
       "conversationModes",
       "todos",
       "pins",
+      "postCompactionHold",
       "arcTeamsLed",
       "arcApprovedAt",
       "harnessKeys",
@@ -1799,6 +1800,8 @@ function changedPluginSessionState(
   const hydratedChanged =
     (existing.hydrated !== undefined && !isDeepStrictEqual(existing.hydrated, next.hydrated)) ||
     (existing.pins !== undefined && !isDeepStrictEqual(existing.pins, next.pins)) ||
+    (existing.postCompactionHold !== undefined &&
+      !isDeepStrictEqual(existing.postCompactionHold, next.postCompactionHold)) ||
     (existing.arcTeamsLed !== undefined && !isDeepStrictEqual(existing.arcTeamsLed, next.arcTeamsLed)) ||
     (existing.arcApprovedAt !== undefined && existing.arcApprovedAt !== next.arcApprovedAt) ||
     // The keys a harness was started with, written once in the spawn.

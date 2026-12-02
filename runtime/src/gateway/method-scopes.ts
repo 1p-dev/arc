@@ -124,6 +124,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "channels.status",
     "channels.ingress.check",
     "channels.inbound.get",
+    // Declared notification channels with their capabilities and live availability.
+    "notifications.channels.list",
     "status",
     "usage.status",
     "usage.clients",
@@ -968,6 +970,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "contacts.channels.update",
     "contacts.channels.delete",
     "contacts.channels.reorder",
+    "contacts.channels.test",
     "contacts.avatar.set",
     "contacts.avatar.remove",
     "contacts.operator.get",

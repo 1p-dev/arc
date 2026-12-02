@@ -289,4 +289,42 @@ describe("pin triggers (pre-compaction)", () => {
       readTriggeredPins({ pins: cleared.pins, loadedSkills: ["arc-worker"] }, "pre-compaction").map((pin) => pin.id),
     ).toEqual(["skill:arc-worker"]);
   });
+
+  it("accepts post-compaction triggers on file, text, and skill pins (never tools) and reads them separately", () => {
+    expect(readPinTriggers(["post-compaction", "pre-compaction", "post-compaction"], "file")).toEqual({
+      ok: true,
+      specified: true,
+      triggers: ["post-compaction", "pre-compaction"],
+    });
+    expect(readPinTriggers(["post-compaction"], "tool")).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Tools cannot carry triggers"),
+    });
+    const postPin: SessionPin = {
+      id: "text:33333333",
+      kind: "text",
+      value: "After compaction check.",
+      triggers: ["post-compaction"],
+      by,
+      at: 4,
+    };
+    const bothPin: SessionPin = {
+      id: "skill:arc-operator-chat",
+      kind: "skill",
+      value: "arc-operator-chat",
+      triggers: ["pre-compaction", "post-compaction"],
+      by,
+      at: 5,
+    };
+    expect(
+      readTriggeredPins({ pins: [postPin, bothPin], loadedSkills: ["arc-operator-chat"] }, "post-compaction").map(
+        (pin) => pin.id,
+      ),
+    ).toEqual(["text:33333333", "skill:arc-operator-chat"]);
+    expect(
+      readTriggeredPins({ pins: [postPin, bothPin], loadedSkills: ["arc-operator-chat"] }, "pre-compaction").map(
+        (pin) => pin.id,
+      ),
+    ).toEqual(["skill:arc-operator-chat"]);
+  });
 });
