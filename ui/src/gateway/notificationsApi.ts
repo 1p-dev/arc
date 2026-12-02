@@ -52,7 +52,7 @@ export type NotificationNavigation = {
   readonly openFreshChat: boolean;
 };
 
-export type NotificationAvailability = { readonly ok: true } | { readonly ok: false; readonly reason?: string };
+export type NotificationAvailability = { readonly ok: boolean; readonly reason?: string };
 
 export type NotificationChannelDeclaration = {
   readonly id: string;
@@ -128,7 +128,7 @@ export type ActiveContactMode = {
 };
 
 export type ModeWarning = {
-  readonly code: "urgent_goes_nowhere" | string;
+  readonly code: string;
   readonly message: string;
 };
 

@@ -180,7 +180,10 @@ describe("Contacts operator card active mode, self-registered rows, and per-row 
         if (params?.channel === "push") {
           return { ok: true, payload: { ok: false, channel: "push", availabilityReason: "no_phone_registered" } };
         }
-        return { ok: true, payload: { ok: true, channel: String(params?.channel ?? "in-app") } };
+        return {
+          ok: true,
+          payload: { ok: true, channel: typeof params?.channel === "string" ? params.channel : "in-app" },
+        };
       }
       return { ok: true, payload: {} };
     });

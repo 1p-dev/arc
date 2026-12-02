@@ -114,7 +114,7 @@ export function ChannelsAvailabilityTab({
   const updateDraft = (channelId: string, key: string, value: string) => {
     setDrafts((prev) => ({
       ...prev,
-      [channelId]: { ...(prev[channelId] ?? {}), [key]: value },
+      [channelId]: { ...prev[channelId], [key]: value },
     }));
   };
 

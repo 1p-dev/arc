@@ -243,7 +243,20 @@ function maiFixture() {
     ],
   };
 
-  const modes = [
+  const modes: Array<{
+    id: string;
+    contactId: string;
+    name: string;
+    builtIn: boolean;
+    routing: {
+      urgent: { channels: string[]; strategy: string; stepWaitMs?: number };
+      normal: { channels: string[]; strategy: string; stepWaitMs?: number };
+      low: { channels: string[]; strategy: string; stepWaitMs?: number };
+    };
+    instructions: string;
+    createdAt: string;
+    updatedAt: string;
+  }> = [
     {
       id: "current",
       contactId: "contact_op",
