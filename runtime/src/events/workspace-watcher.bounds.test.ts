@@ -307,7 +307,7 @@ describe("startWorkspaceWatcher bounds its watch", () => {
   async function startFake(log: ReturnType<typeof logger>) {
     fakes.fakeChokidar = true;
     fakes.workspaceList.mockResolvedValue([{ id: "alpha", localPath: `${fakes.base}/alpha`, kind: "agent" }]);
-    const handle = startWorkspaceWatcher(log as never);
+    const handle = startWorkspaceWatcher(log as never, { backend: "chokidar" });
     await vi.waitFor(() => expect(fakes.watchCalls).toHaveLength(1));
     return { handle, call: fakes.watchCalls[0] };
   }
@@ -334,9 +334,11 @@ describe("startWorkspaceWatcher bounds its watch", () => {
       expect(budgetWarnings[0]).toContain(`alpha (${WATCH_MAX_ENTRIES})`);
 
       call.handlers.get("ready")?.();
-      expect(log.info).toHaveBeenCalledWith(
-        expect.stringContaining(
-          `initial scan done root=${path.resolve(fakes.base)} entries=${WATCH_MAX_ENTRIES} refused=2`,
+      await vi.waitFor(() =>
+        expect(log.info).toHaveBeenCalledWith(
+          expect.stringContaining(
+            `initial scan done root=${path.resolve(fakes.base)} entries=${WATCH_MAX_ENTRIES} refused=2`,
+          ),
         ),
       );
       expect(handle.stats().roots[0]).toMatchObject({ entries: WATCH_MAX_ENTRIES, refused: 2 });

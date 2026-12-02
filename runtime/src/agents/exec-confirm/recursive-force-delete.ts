@@ -51,7 +51,7 @@ function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
   // here-document writing "rm -rf build" into JSON were recursive forced
   // deletes. The parsed segments below are judged from the parse as before.
   const text = blankShellData(line.command);
-  if (mentionsRecursiveForceDelete(text) || aliasesMayDelete(line.command)) {
+  if (mentionsRecursiveForceDelete(text) || aliasesMayDelete(text)) {
     return true;
   }
   const segments = line.segments ?? [];

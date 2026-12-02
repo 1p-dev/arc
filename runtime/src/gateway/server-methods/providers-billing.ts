@@ -1,5 +1,4 @@
 import { applyConnectionBilling, applyModelBilling } from "../owner-billing/apply.js";
-import { applyRouterBilling } from "../owner-billing/router-batch.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -28,27 +27,6 @@ export const providerBillingHandlers: GatewayRequestHandlers = {
         return;
       }
       respond(true, { ok: true, profileId: applied.profileId, ownerBilling: applied.ownerBilling }, undefined);
-    } catch (err) {
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
-    }
-  },
-
-  /**
-   * Sets the accounts behind one router to Flat rate at once (router full integration S6), bound to the list the
-   * confirm showed: a changed list writes nothing and answers `details.reason: "router_billing_changed"`.
-   */
-  "providers.setRouterBilling": async ({ params, respond, client }) => {
-    if (!isOperatorCaller(client)) {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY));
-      return;
-    }
-    try {
-      const applied = await applyRouterBilling(params);
-      if (!applied.ok) {
-        respond(false, undefined, applied.error);
-        return;
-      }
-      respond(true, { ok: true, set: applied.set, failed: applied.failed }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

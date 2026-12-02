@@ -287,7 +287,12 @@ export const onboardHandlers: GatewayRequestHandlers = {
           }
         }
         broadcastProviderAuthChanged(context);
-        respond(true, { ok: true });
+        respond(true, {
+          ok: true,
+          ...(result.routerClientKeyLeftovers?.length
+            ? { routerClientKeyLeftovers: result.routerClientKeyLeftovers }
+            : {}),
+        });
       } else if (result.confirm) {
         // The router connection's own account: removing it takes its derived accounts too, on the operator's confirm.
         respond(false, undefined, {
