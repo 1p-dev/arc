@@ -8,6 +8,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import playerOneProviderPlugin from "../../../extensions/player-one-provider/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -32,6 +34,14 @@ import { VaultStore } from "../../vault/store.js";
 import { accountTestHandlers } from "./account-test.js";
 import { modelsHandlers } from "./models.js";
 import { providerPlacesHandlers } from "./providers-places.js";
+
+// The provider plugins come through vitest, not the loader (which would transpile every bundled plugin from source).
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([playerOneProviderPlugin]);
 
 // The account Test's chat and address checks: no network here. The chat test answers as a working plan would.
 const accountTest = vi.hoisted(() => ({
@@ -100,7 +110,10 @@ async function listedPlanModels(): Promise<Array<ModelCatalogEntry & { connected
     req: { type: "req", id: "req-models", method: "models.list" },
     isWebchatConnect: () => false,
   });
-  const [ok, payload] = respond.mock.calls[0] as [boolean, { models: Array<ModelCatalogEntry & { connected?: boolean }> }?];
+  const [ok, payload] = respond.mock.calls[0] as [
+    boolean,
+    { models: Array<ModelCatalogEntry & { connected?: boolean }> }?,
+  ];
   expect(ok).toBe(true);
   return (payload?.models ?? []).filter((model) => model.provider === "player-one-provider");
 }
