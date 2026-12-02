@@ -519,4 +519,52 @@ describe("host-app supervisor", () => {
     expect(h.states.at(-1)?.status).toBe("running");
     expect(h.states.at(-1)?.restartsInWindow ?? 0).toBe(0);
   });
+
+  it("never hits the crash cap across six rapid gateway stops under a minute apart", async () => {
+    const children = Array.from({ length: 7 }, () => new FakeChild());
+    const h = harness(children);
+    let triggerShutdown: (() => void) | undefined;
+    const origSpawn = h.deps.spawn;
+    h.deps.spawn = (argv, opts) => {
+      triggerShutdown = opts.onShutdownSignal;
+      return origSpawn(argv, opts);
+    };
+
+    const mount = appMount({
+      id: "rapid-rolls-router",
+      app: {
+        argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
+        autostart: true,
+        respawn: { maxRetries: 5, windowMs: 600_000 },
+      },
+    });
+
+    // Simulate 6 rapid gateway stops 5s apart (< 60s FAST_EXIT_RESET_MS, > maxRetries=5),
+    // alternating SIGTERM signal exits and clean code=0 exits (as cli-proxy-api does on SIGTERM).
+    for (let i = 0; i < 6; i++) {
+      await launchApp(mount, h.deps);
+      h.advanceNow(5_000);
+      triggerShutdown?.();
+      if (i % 2 === 0) {
+        children[i]!.emit("exit", 0, null);
+      } else {
+        children[i]!.emit("exit", null, "SIGTERM");
+      }
+      await vi.runAllTimersAsync();
+
+      const last = h.states.at(-1);
+      expect(last?.status).toBe("running");
+      expect(last?.restartsInWindow ?? 0).toBe(0);
+      // Carry forward persisted state to the next boot just as site-mounts.json does.
+      mount.appState = last ? { ...last } : undefined;
+      __resetSupervisorForTests();
+    }
+
+    // 7th boot still comes back cleanly with zero recorded crashes.
+    const seventh = await launchApp(mount, h.deps);
+    expect(seventh).not.toHaveProperty("error");
+    expect(h.states.at(-1)?.status).toBe("running");
+    expect(h.states.at(-1)?.restartsInWindow ?? 0).toBe(0);
+    expect(h.notices).toHaveLength(0);
+  });
 });
