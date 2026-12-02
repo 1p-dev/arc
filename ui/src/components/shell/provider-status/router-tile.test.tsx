@@ -480,7 +480,9 @@ describe("unified per-profile header tiles for derived router accounts (Step 4b)
 
     expect(tileValueText(headerChipTileState(a1.chip, null))).toBe("Signed out");
     expect(headerChipAlertStateKey(a1.chip, null)).toBe("issue:auth:Signed out");
-    expect(headerStatusFreshness(a1.chip, undefined, NOW)).toContain("retrying in 9m");
+    // Auth failures carry their hold in refreshIssue.retryAt without advertising a transient retry countdown.
+    expect(a1.chip.provider?.refreshIssue?.retryAt).toBe(NOW + 9 * MINUTE);
+    expect(headerStatusFreshness(a1.chip, undefined, NOW)).toBe("Updated 11m ago");
 
     // Detail for vendor 401 keeps stale last-good 5h/Week bars alongside the red Signed out alert.
     const { container } = renderDetail(a1);
@@ -657,7 +659,8 @@ describe("unified per-profile header tiles for derived router accounts (Step 4b)
     const alertChips = chipsFor([keyRejectedSnap], emptyRouterAccounts);
     expect(alertChips.map((c) => [c.key, c.name])).toEqual([["router:cliproxy", "CLIProxyAPI"]]);
     expect(tileValueText(headerChipTileState(alertChips[0]!, null))).toBe("Management key rejected");
-    expect(headerStatusFreshness(alertChips[0]!, undefined, NOW)).toContain("retrying in 24h");
+    expect(alertChips[0]!.provider?.refreshIssue?.retryAt).toBe(NOW + 24 * HOUR);
+    expect(headerStatusFreshness(alertChips[0]!, undefined, NOW)).toBe("Updated 1m ago");
 
     // When derived accounts exist on cold boot (no own snapshots yet), the failure carries onto their tiles with no extra combined router tile.
     const withDerived = await accountsFromOnboard(derivedOnboardRows.slice(0, 2));
