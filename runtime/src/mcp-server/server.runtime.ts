@@ -247,10 +247,16 @@ async function buildHarnessSessionServer(
       )
     : [];
   // An agent with no tools served has nothing to find, so it is given no tools to find them, and its list stays whole.
+  const eagerSessionTools = HARNESS_SESSION_TOOLS.filter((tool) => !ON_DEMAND_SESSION_TOOL_NAMES.has(tool.name));
   const onDemand = HARNESS_SESSION_TOOLS.filter((tool) => ON_DEMAND_SESSION_TOOL_NAMES.has(tool.name));
   const loading =
     needsLoadingTools && agentTools.length > 0
-      ? buildSessionToolLoadingTools({ actor, universe: [...onDemand, ...agentTools], onListChanged: onToolsChanged })
+      ? buildSessionToolLoadingTools({
+          actor,
+          universe: [...onDemand, ...agentTools],
+          eagerTools: eagerSessionTools,
+          onListChanged: onToolsChanged,
+        })
       : [];
   if (!lists) {
     return buildSessionToolsServer(actor, harnessSessionInstructions(), [

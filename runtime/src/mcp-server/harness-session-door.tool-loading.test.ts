@@ -298,7 +298,7 @@ describe("a harness session's short list", () => {
     expect(managerRespond.structured).toMatchObject({ name: "manager_respond", listed: true });
     expect(contextSearch.isError).toBe(false);
     expect(contextSearch.structured).toMatchObject({ name: "context_search", listed: true });
-    expect(((byQuery.structured?.tools ?? []) as Array<{ name: string; listed: boolean }>)).toContainEqual(
+    expect((byQuery.structured?.tools ?? []) as Array<{ name: string; listed: boolean }>).toContainEqual(
       expect.objectContaining({ name: "journal", listed: true }),
     );
   });
