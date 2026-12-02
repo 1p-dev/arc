@@ -74,7 +74,9 @@ import { setConnectionOwnerBilling, setModelOwnerBilling, setRouterOwnerBilling 
 import { parseOwnerBillingView, type OwnerBillingMode, type OwnerBillingView } from "@/lib/ownerBilling";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import { routerDerivedRemoveAskOf, type RouterDerivedRemoveAsk } from "@/gateway/routerDerivedRemove";
+import { PlayerOnePlanRemoveDialog } from "@/components/settings/PlayerOnePlanRemoveDialog";
 import { RouterDerivedRemoveDialog } from "@/components/settings/RouterDerivedRemoveDialog";
+import { playerOnePlanRemoveAskOf, type PlayerOnePlanRemoveAsk } from "@/gateway/playerOnePlanRemove";
 import { RouterBillingSuggestion } from "@/components/settings/owner-billing/RouterBillingSuggestion";
 import {
   parseRouterAccount,
@@ -992,7 +994,16 @@ export function ProvidersSection({
     acknowledgeReferences?: string;
   } | null>(null);
 
-  const removeAccount = useCallback((profileId: string, opts: { acknowledgeReferences?: string; removeDerivedCount?: number } = {}) => {
+  // Removing a Player One AI plan account asks once, in the runtime's words (it may be the only AI); "Remove" sends the
+  // same removal confirmed, with any references answer already given carried on.
+  const [planAsk, setPlanAsk] = useState<{
+    profileId: string;
+    name: string;
+    ask: PlayerOnePlanRemoveAsk;
+    acknowledgeReferences?: string;
+  } | null>(null);
+
+  const removeAccount = useCallback((profileId: string, opts: { acknowledgeReferences?: string; removeDerivedCount?: number; confirmPlayerOnePlanRemove?: boolean } = {}) => {
     void (async () => {
       setRemoving(profileId);
       try {
@@ -1001,6 +1012,7 @@ export function ProvidersSection({
         const ack = {
           ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
           ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
+          ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
         };
         const askAbout = (res: { ok: boolean; payload?: unknown }): boolean => {
           const left = referencesLeftOf(res);
@@ -1022,6 +1034,17 @@ export function ProvidersSection({
           // the config.patch below clears any lingering config copy (transition).
           const deleted = await gw.request("providers.delete", { id: provider.provider, ...ack }).catch(() => undefined);
           if (deleted && askAbout(deleted)) return;
+          // The connection holds Player One AI's plan accounts: removing it asks first, as the account's removal does.
+          const plan = deleted ? playerOnePlanRemoveAskOf(deleted) : undefined;
+          if (plan) {
+            setPlanAsk({
+              profileId,
+              name: accountName(provider),
+              ask: plan,
+              ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+            });
+            return;
+          }
           // Config-based provider: remove from models.providers via config.patch
           const configRes = await gw.request("config.get", {});
           if (configRes.ok) {
@@ -1047,6 +1070,16 @@ export function ProvidersSection({
         } else {
           const res = await gw.request("onboard.auth.remove", { profileId, ...ack });
           if (askAbout(res)) return;
+          const plan = playerOnePlanRemoveAskOf(res);
+          if (plan) {
+            setPlanAsk({
+              profileId,
+              name: provider ? accountName(provider) : profileId,
+              ask: plan,
+              ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
+            });
+            return;
+          }
           const derived = routerDerivedRemoveAskOf(res);
           if (derived) {
             setDerivedAsk({
@@ -1144,9 +1177,9 @@ export function ProvidersSection({
   }, []);
 
   // A router's address, set or changed: its own connect card on the same account, so the account keeps its id and
-  // no second one is made. The card asks for this account's key again, but the address is the router's, not the
-  // account's: every other account on it, and its linked management key, move with it. The card names them and
-  // asks once before it saves.
+  // no second one is made. The card asks for this account's key again, and the address is the router's: every other
+  // account on it moves with it, and any linked management key is unlinked (G29) so the old key is never sent to the
+  // new address. The card states both in plain words and asks once before it saves.
   const openAddress = useCallback(
     (p: ProviderInfo) => {
       const others = providers
@@ -2010,6 +2043,22 @@ export function ProvidersSection({
             removeAccount(target.profileId, {
               acknowledgeReferences: left.fingerprint,
               ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
+            });
+          }
+        }}
+      />
+      {/* Removing Player One AI's plan account asks once, in the runtime's words. */}
+      <PlayerOnePlanRemoveDialog
+        name={planAsk?.name ?? ""}
+        ask={planAsk?.ask ?? null}
+        onCancel={() => setPlanAsk(null)}
+        onConfirm={() => {
+          const target = planAsk;
+          setPlanAsk(null);
+          if (target) {
+            removeAccount(target.profileId, {
+              confirmPlayerOnePlanRemove: true,
+              ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
             });
           }
         }}

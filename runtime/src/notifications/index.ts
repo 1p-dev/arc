@@ -82,6 +82,7 @@ export {
   readChannelDeclaration,
   readNotificationChannelDeclaration,
   resolveNotificationTargetAddress,
+  sortNotificationChannelDeclarations,
   type ListNotificationChannelDeclarationsOptions,
 } from "./declarations.js";
 

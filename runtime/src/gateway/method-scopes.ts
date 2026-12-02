@@ -124,6 +124,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "channels.status",
     "channels.ingress.check",
     "channels.inbound.get",
+    // Declared notification channels with their capabilities and live availability.
+    "notifications.channels.list",
     "status",
     "usage.status",
     "usage.clients",
@@ -968,6 +970,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "contacts.channels.update",
     "contacts.channels.delete",
     "contacts.channels.reorder",
+    "contacts.channels.test",
     "contacts.avatar.set",
     "contacts.avatar.remove",
     "contacts.operator.get",
@@ -1119,6 +1122,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // owner/admin territory). Reads + the connectivity probe are READ-scoped.
     "providers.set",
     "providers.delete",
+    // Asks the platform for this install's Player One AI plans and writes their accounts (A-1201-11).
+    "providers.plans.check",
     "providers.setEnabled",
     "providers.setAccountOrder",
     "providers.setAccountName",

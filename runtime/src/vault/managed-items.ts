@@ -8,6 +8,7 @@
 // data. This module is the one owner of that fact; it is kept free of the auth
 // profile and vault runtime imports so the backup layer can load it cheaply.
 
+import { PLAYER_ONE_PLAN_SOURCE_TYPE } from "../canon/player-one-plans.js";
 import type { VaultItemMetadata } from "./types.js";
 
 /** Provenance source type of a credential the gateway reconciles from the platform's environment at boot. */
@@ -27,6 +28,9 @@ export const MANAGED_GROQ_ENV_NAME = "GROQ_API_KEY";
  */
 export { LEGACY_MANAGED_GROQ_PROFILE_ID } from "../canon/legacy-names.js";
 
+/** Why a platform-managed key never becomes the key of an account (`provider-credentials.ts`). */
+export const PLATFORM_MANAGED_KEY_LINK_REFUSAL = "This key belongs to Player One and cannot be linked to an account.";
+
 /** Every environment variable whose value the platform owns and reconciles into the vault. */
 export const MANAGED_INFRASTRUCTURE_ENV_NAMES: readonly string[] = [MANAGED_GROQ_ENV_NAME];
 
@@ -38,7 +42,7 @@ const PROTECTED_LEGACY_TAGS = ["managed", "infrastructure"] as const;
 
 /**
  * True when the item is a platform-managed credential: the one the gateway
- * reconciles from its environment, or a legacy copy of that key the sync kept
+ * reconciles from its environment, a Player One AI plan's key, or a legacy copy of that key the sync kept
  * and protected (its original environment source, tagged managed and
  * infrastructure). Reads metadata only, so it works on a listing.
  */
@@ -47,7 +51,12 @@ export function isPlatformManagedVaultItem(metadata: Pick<VaultItemMetadata, "ta
   if (!provenance) {
     return false;
   }
-  if (provenance.sourceType === MANAGED_INFRASTRUCTURE_SOURCE_TYPE) {
+  // A Player One AI plan's key (`agents/providers/player-one-plans.ts`) is the platform's too: it belongs to this
+  // install's plan, never to a backup another install restores.
+  if (
+    provenance.sourceType === MANAGED_INFRASTRUCTURE_SOURCE_TYPE ||
+    provenance.sourceType === PLAYER_ONE_PLAN_SOURCE_TYPE
+  ) {
     return true;
   }
   return (

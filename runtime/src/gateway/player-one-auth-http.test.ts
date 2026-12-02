@@ -35,6 +35,11 @@ import {
   type PlayerOneOidcStatus,
 } from "./player-one-oidc.js";
 
+// The claim's plan check (A-1201-11) is its own module's to test (agents/providers/player-one-plans.test.ts); here
+// only that a platform sign-in asks for it.
+const plans = vi.hoisted(() => ({ runClaimPlayerOnePlanCheck: vi.fn(async () => ({ status: "no-source" as const })) }));
+vi.mock("../agents/providers/player-one-plans.js", () => plans);
+
 type TestResponse = {
   claimed: boolean;
   status: number;
@@ -2457,6 +2462,15 @@ describe("sign in with Player One", () => {
       bootstrapToken: "node-bootstrap",
       user: { role: "user" },
     });
+  });
+
+  it("asks the plan source after a platform sign-in completes, in the background, and not before (A-1201-11)", async () => {
+    plans.runClaimPlayerOnePlanCheck.mockClear();
+    const { state } = await start();
+    expect(plans.runClaimPlayerOnePlanCheck).not.toHaveBeenCalled();
+    const answered = await callback(`code=c&state=${state}`);
+    expect(answered.status).toBe(302);
+    expect(plans.runClaimPlayerOnePlanCheck).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a completion with the wrong verifier, and spends the code doing so", async () => {

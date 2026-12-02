@@ -326,6 +326,7 @@ const ADVERTISED = [
   // Renames a memory space of any kind (Frank, 2026-11-20).
   "memory_spaces.set_title",
   "node.rename",
+  "notifications.channels.list",
   "observe.enabled",
   "observe.session.get",
   "observe.sessions.list",
@@ -433,6 +434,7 @@ const ADVERTISED = [
   "providers.clearAccountDisabled",
   "providers.connect",
   "providers.delete",
+  "providers.plans.check",
   "providers.discover",
   "providers.get",
   "providers.health",
