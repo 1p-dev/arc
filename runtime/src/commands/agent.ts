@@ -2035,7 +2035,15 @@ async function agentCommandInternalAdmitted(
           // resolved primary after compile drops) or stops there if the chain
           // has none.
           const stickyIntent = stickyRefusal === "provider_switched_off" || stickyRefusal === "model_ignored";
-          const stickyDetail = formatDisplacementDetail({ reason: stickyRefusal, from: key });
+          // Player One AI gone with its plan: not the operator's doing and not a fault. The chat moves to the
+          // default with one plain sentence, and the pin is kept so it serves again if the plan comes back.
+          const stickyKept =
+            stickyIntent || stickyRefusal === "plan_model_gone" || stickyRefusal === "plan_hides_model";
+          const stickyDetail = formatDisplacementDetail({
+            reason: stickyRefusal,
+            from: key,
+            ...(defaultModel ? { to: modelKey(defaultProvider, defaultModel) } : {}),
+          });
           // With no route default (no provider connected) there is nothing to
           // substitute: the pin is passed over, and with nothing else naming a
           // model the turn refuses below.
@@ -2059,7 +2067,11 @@ async function agentCommandInternalAdmitted(
                     ? "Ignored by you"
                     : stickyRefusal === "not_allowed"
                       ? "Not allowed for this agent"
-                      : "Not in the model catalogue",
+                      : stickyRefusal === "plan_model_gone"
+                        ? "Player One AI is no longer on this install"
+                        : stickyRefusal === "plan_hides_model"
+                          ? "Not offered while Player One AI is on this install"
+                          : "Not in the model catalogue",
               // Operator intent reads as a calm substitution (#496) with the
               // complete second line canon owns (ruling 25); faults keep the
               // recovery framing.
@@ -2070,7 +2082,7 @@ async function agentCommandInternalAdmitted(
                 const explained = explainDisplacement({
                   selection: "pinned",
                   chosenRef: key,
-                  pinKept: stickyIntent,
+                  pinKept: stickyKept,
                   steps: stickyTrace,
                   now: Date.now(),
                 });
@@ -2079,7 +2091,7 @@ async function agentCommandInternalAdmitted(
               attempt: 1,
             };
           }
-          if (!stickyIntent) {
+          if (!stickyKept) {
             // Not allowed / not in the catalogue: the pin cannot ever serve
             // here, so it is cleared (today's behaviour).
             const { updated } = applyModelOverrideToSessionEntry({

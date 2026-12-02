@@ -50,6 +50,14 @@ import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profile
 import type { AuthProfileCredential } from "../auth-profiles/types.js";
 import { emitCatalogChanged } from "./events.js";
 import { getKnownProvider } from "./known-providers.js";
+import {
+  applyPlayerOnePlanModel,
+  normalisePlayerOnePlanModel,
+  playerOneAiDisplayName,
+  type PlayerOnePlanModelFacts,
+  type PlayerOnePlanModelInUse,
+  setPlayerOnePlanModelListener,
+} from "./player-one-plan-models.js";
 import { getProvider, type ProviderRecord, type ProviderWriteSource, upsertProvider } from "./store.js";
 
 const log = createSubsystemLogger("agents/player-one-plans");
@@ -101,6 +109,11 @@ export type PlayerOnePlanCheckMarker = {
   nudgeId?: string;
   /** The highest nudge revision a check ended `ok` for: a nudge at or below it is a duplicate. */
   okRevision?: number;
+  /**
+   * Each held plan's real model and tools, by plan id (A2, `player-one-plan-models.ts`). The gateway's alone: never in
+   * a check's result, and left out wherever the row's `meta` reaches a client or the config (`withoutPlanModelsMeta`).
+   */
+  models?: Record<string, PlayerOnePlanModelFacts>;
 };
 
 export type PlayerOnePlanSummary = {
@@ -132,6 +145,8 @@ export type PlayerOnePlanDeps = {
   getProvider: typeof getProvider;
   upsertProvider: typeof upsertProvider;
   emitCatalogChanged: (reason: string) => void;
+  /** Offers the plan's model as the provider's one row (`player-one-plan-models.ts`), after every marker write. */
+  applyPlanModel: (inUse: PlayerOnePlanModelInUse | undefined) => boolean;
   now: () => number;
   timeoutMs: number;
 };
@@ -145,6 +160,7 @@ const defaultDeps: PlayerOnePlanDeps = {
   getProvider,
   upsertProvider,
   emitCatalogChanged,
+  applyPlanModel: applyPlayerOnePlanModel,
   now: Date.now,
   timeoutMs: PLAYER_ONE_PLAN_CHECK_TIMEOUT_MS,
 };
@@ -197,6 +213,7 @@ export function readPlayerOnePlanMarker(
   const removedPlanIds = Array.isArray(raw.removedPlanIds) ? raw.removedPlanIds.filter(isValidPlayerOnePlanId) : [];
   const plans = Array.isArray(raw.plans) ? raw.plans.flatMap((plan) => (isRecord(plan) ? summaryOf(plan) : [])) : [];
   const plansUrl = httpsUrl(raw.plansUrl);
+  const models = readStoredModels(raw.models);
   return {
     at: raw.at,
     outcome,
@@ -207,7 +224,45 @@ export function readPlayerOnePlanMarker(
     ...(revision !== undefined ? { revision } : {}),
     ...(nudgeId ? { nudgeId } : {}),
     ...(okRevision !== undefined ? { okRevision } : {}),
+    ...(models ? { models } : {}),
   };
+}
+
+/** The stored models, each checked again as it is read (a hand-edited row cannot put an unchecked fact in). */
+function readStoredModels(raw: unknown): Record<string, PlayerOnePlanModelFacts> | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+  const models: Record<string, PlayerOnePlanModelFacts> = {};
+  for (const [planId, stored] of Object.entries(raw).slice(0, MAX_PLANS)) {
+    const model =
+      isValidPlayerOnePlanId(planId) && isRecord(stored)
+        ? normalisePlayerOnePlanModel(stored, stored.tools)
+        : undefined;
+    if (model) {
+      models[planId] = model;
+    }
+  }
+  return Object.keys(models).length > 0 ? models : undefined;
+}
+
+/**
+ * The plan whose model the install offers: in the platform's order, the first plan holding a model that is active,
+ * else the first holding one. Its row shows the plan's display name. Undefined when no held plan has a model, and the
+ * provider then offers its catalogue rows as it always has.
+ */
+export function playerOnePlanModelInUseOf(
+  marker: Pick<PlayerOnePlanCheckMarker, "plans" | "models" | "removedPlanIds"> | undefined,
+): PlayerOnePlanModelInUse | undefined {
+  const models = marker?.models;
+  if (!models) {
+    return undefined;
+  }
+  const removed = new Set(marker.removedPlanIds ?? []);
+  const holding = (marker.plans ?? []).filter((plan) => models[plan.id] && !removed.has(plan.id));
+  const plan = holding.find((candidate) => candidate.status === "active") ?? holding[0];
+  const model = plan ? models[plan.id] : undefined;
+  return plan && model ? { planId: plan.id, displayName: playerOneAiDisplayName(plan.displayName), model } : undefined;
 }
 
 /**
@@ -459,6 +514,12 @@ const PLATFORM_ROW_WRITERS = new Set<string | undefined>([undefined, "seed", "mi
  * or an import wrote it, which keeps their attribution.
  */
 function writeMarker(marker: PlayerOnePlanCheckMarker, d: PlayerOnePlanDeps): void {
+  upsertMarker(marker, d);
+  // Every write of the marker is a possible change of the plan's model: the row follows it from the next read.
+  d.applyPlanModel(playerOnePlanModelInUseOf(marker));
+}
+
+function upsertMarker(marker: PlayerOnePlanCheckMarker, d: PlayerOnePlanDeps): void {
   const existing = d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID);
   const meta = { ...existing?.meta, planCheck: marker };
   if (existing) {
@@ -615,6 +676,7 @@ async function checkOnce(
   let summaries: PlayerOnePlanSummary[] = [];
   let plansUrl: string | undefined;
   let keyed = new Set<string>();
+  const models: Record<string, PlayerOnePlanModelFacts> = {};
   // Plans whose account could not be written: an account they already had stays, and the revision stays open.
   const failed = new Set<string>();
 
@@ -667,6 +729,15 @@ async function checkOnce(
         keyed.add(planId);
       }
     }
+    // Each held plan's model, checked: kept on the marker for the plan row, never in this check's result.
+    for (const plan of answer.plans) {
+      const model = keyed.has(plan.id) ? normalisePlayerOnePlanModel(plan.model, plan.tools) : undefined;
+      if (model) {
+        models[plan.id] = model;
+      } else if (keyed.has(plan.id) && plan.model !== undefined) {
+        log.warn(`evt=plan_model_refused plan=${plan.id} reason=invalid`);
+      }
+    }
     // A removal the operator made is kept only while the plan is still listed.
     for (const planId of removedPlanIds) {
       if (!listed.has(planId)) {
@@ -690,6 +761,11 @@ async function checkOnce(
     // Unreachable: keep what there is, and what the card last showed.
     summaries = previous?.plans ?? [];
     keyed = new Set(heldPlanIds);
+    for (const [planId, model] of Object.entries(previous?.models ?? {})) {
+      if (keyed.has(planId)) {
+        models[planId] = model;
+      }
+    }
   }
 
   // The operator may have removed a plan while this check ran (its account and key may have been written again after
@@ -705,6 +781,7 @@ async function checkOnce(
     }
     for (const planId of removedMeanwhile) {
       keyed.delete(planId);
+      delete models[planId];
       if (back.includes(planId) && !removed.includes(planId)) {
         removed.push(planId);
       }
@@ -722,6 +799,8 @@ async function checkOnce(
   // Read again right before the write, in the same step: a removal recorded during the awaits above is kept.
   for (const planId of removedSince(removedAtStart, d)) {
     removedPlanIds.add(planId);
+    // Its model goes with it, so the marker never offers a removed plan's model (trust review of #782, P2-3).
+    delete models[planId];
   }
   writeMarker(
     {
@@ -734,6 +813,7 @@ async function checkOnce(
       ...(summaries.length > 0 ? { plans: summaries } : {}),
       ...(plansUrl ? { plansUrl } : {}),
       ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}),
+      ...(Object.keys(models).length > 0 ? { models } : {}),
     },
     d,
   );
@@ -812,13 +892,25 @@ export function keepPlayerOnePlanMarker(
 ): void {
   const planIds = removedProfileIds.flatMap((profileId) => playerOnePlanIdOfProfile(profileId) ?? []);
   if (!previous && planIds.length === 0) {
+    // No marker and no plan account: no plan holds a model, so none is offered (trust review of #782, P2-3).
+    deps(overrides).applyPlanModel(undefined);
     return;
   }
   const d = deps(overrides);
   const removedPlanIds = new Set([...(previous?.removedPlanIds ?? []), ...planIds]);
   const base: PlayerOnePlanCheckMarker = previous ?? { at: d.now(), outcome: "ok", trigger: "request" };
-  const { removedPlanIds: _removed, ...rest } = base;
-  writeMarker({ ...rest, ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}) }, d);
+  const { removedPlanIds: _removed, models: previousModels, ...rest } = base;
+  const models = previousModels
+    ? Object.fromEntries(Object.entries(previousModels).filter(([planId]) => !removedPlanIds.has(planId)))
+    : undefined;
+  writeMarker(
+    {
+      ...rest,
+      ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}),
+      ...(models && Object.keys(models).length > 0 ? { models } : {}),
+    },
+    d,
+  );
   if (planIds.length > 0) {
     void onLane(() => enforceRemovedPlans(overrides)).catch((err: unknown) => {
       log.warn(`evt=plan_removal_enforce_failed error=${err instanceof Error ? err.message : "unknown"}`);
@@ -863,6 +955,34 @@ export async function usePlayerOnePlan(
   overrides?: Partial<PlayerOnePlanDeps>,
 ): Promise<PlayerOnePlanCheckResult> {
   return await runPlayerOnePlanCheck({ trigger: "request", usePlanId: planId }, overrides);
+}
+
+/**
+ * At gateway start: offer the stored plan's model (if any) from the first read, and reload what reads the catalogue
+ * whenever a later check changes it (`listener`, the gateway's catalogue reload). Never throws: a store that cannot be
+ * read leaves the provider's catalogue rows.
+ */
+export function installPlayerOnePlanModels(listener: () => void, overrides?: Partial<PlayerOnePlanDeps>): void {
+  const d = deps(overrides);
+  try {
+    const marker = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+    // Only a plan whose account is still held (trust review of #782, P2-3): a marker whose accounts went another way
+    // (a store restored without them, a hand edit) masks nothing.
+    const held = new Set(
+      heldPlayerOnePlanProfileIds(d.loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles).flatMap(
+        (profileId) => playerOnePlanIdOfProfile(profileId) ?? [],
+      ),
+    );
+    const models = Object.fromEntries(Object.entries(marker?.models ?? {}).filter(([planId]) => held.has(planId)));
+    d.applyPlanModel(
+      playerOnePlanModelInUseOf(
+        marker ? { ...marker, models: Object.keys(models).length > 0 ? models : undefined } : undefined,
+      ),
+    );
+  } catch (err) {
+    log.warn(`evt=plan_model_install_failed error=${err instanceof Error ? err.message : String(err)}`);
+  }
+  setPlayerOnePlanModelListener(listener);
 }
 
 /** The plan accounts in the store, for the removal confirm. */

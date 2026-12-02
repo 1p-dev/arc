@@ -17,6 +17,7 @@ import {
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../sessions/transcript-seq.js";
 import { stampExternalUserCustomMessageTurn, stampExternalUserMessageTurn } from "../sessions/turn-stamping.js";
 import { HARD_MAX_TOOL_RESULT_CHARS, truncateToolResultMessage } from "./pi-embedded-runner/tool-result-truncation.js";
+import { carryInternalServedModel } from "./providers/served-model-capture.js";
 import { redactSensitiveToolResult } from "./sensitive-tool-result.js";
 import { createPendingToolCallState } from "./session-tool-result-state.js";
 import { makeMissingToolResult, sanitizeToolCallInputs } from "./session-transcript-repair.js";
@@ -319,6 +320,9 @@ export function installSessionToolResultGuard(
       sessionKey: opts?.sessionKey,
       message: finalMessage,
     });
+    if (nextRole === "assistant") {
+      carryInternalServedModel(message, stampedMessage);
+    }
     const result = originalAppend(stampedMessage as never);
 
     const sessionFile = (sessionManager as { getSessionFile?: () => string | null }).getSessionFile?.();
