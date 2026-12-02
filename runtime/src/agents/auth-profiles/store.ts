@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/account-routability.js";
 import { parseAgentUseSetting } from "../../canon/agent-use.js";
@@ -312,10 +313,20 @@ export async function updateAuthProfileStoreWithLock(params: {
           });
           return null;
         }
+        // The accounts as loaded, to tell whether this write adds, removes or replaces one (below).
+        const accountsBefore = structuredClone(store.profiles);
         const updaterChanged = await params.updater(store);
         if (updaterChanged || loaded.persistOnMutation) {
           reconcileAuthProfileStoreReferences(store);
           saveAuthProfileStore(store, params.agentDir);
+          // A write that adds, removes or replaces an account drops the frozen runtime snapshots, as an OAuth sign-in
+          // does, so the running gateway reads the accounts from disk from now on. The snapshot overlay refreshes only
+          // availability state and settings: without this, an account written while the gateway runs (a Player One
+          // plan from the platform's nudge, a managed key, a plugin's sign-in) stayed unseen until a restart, and a
+          // removed one kept serving. A write that changes only usage, order or settings keeps the snapshots.
+          if (!isDeepStrictEqual(accountsBefore, store.profiles)) {
+            clearRuntimeAuthProfileStoreSnapshots();
+          }
           if (loaded.inheritedFromMain) {
             log.info("inherited auth-profiles from main agent", { agentDir: params.agentDir });
           }
