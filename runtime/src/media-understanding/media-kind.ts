@@ -1,5 +1,6 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
+import { withAuthProfileStoreReadScope } from "../agents/auth-profiles/store.js";
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import { modelKey } from "../agents/model-key.js";
 import { isProviderSwitchedOff, providerAccessStatus } from "../agents/providers/provider-access.js";
@@ -160,52 +161,70 @@ function storedFileRows(stored: KindStoredLists): KindStoredLists {
 }
 
 export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConfig } & MediaKindDeps): KindOrder {
-  const { cfg } = params;
-  const sources = params.sources ?? productionKindSources(kind);
-  const stored = sources.stored();
-  const ignored = sources.ignored();
-  // Without the config, so no plugin is loaded to answer: the adapters are the bundled ones and the active registry's.
-  const registry = params.registry ?? buildMediaUnderstandingRegistry();
-  const managed = new Set((params.managedProviders?.() ?? []).map((id) => normalizeMediaProviderId(id)));
-  const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
+  return withAuthProfileStoreReadScope(() => {
+    const { cfg } = params;
+    const sources = params.sources ?? productionKindSources(kind);
+    const stored = sources.stored();
+    const ignored = sources.ignored();
+    // Without the config, so no plugin is loaded to answer: the adapters are the bundled ones and the active registry's.
+    const registry = params.registry ?? buildMediaUnderstandingRegistry();
+    const managed = new Set((params.managedProviders?.() ?? []).map((id) => normalizeMediaProviderId(id)));
+    const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
 
-  const catalogue: KindRow[] = planRows(kind, registry, managed).map(({ provider, model, leading, tier }) => ({
-    key: modelKey(provider, model),
-    provider,
-    tier,
-    ...(leading ? {} : { offeredOnly: true }),
-  }));
-  // A row the operator wrote by hand for a provider that serves the kind (a model the catalogue does not list) is a row.
-  // A stored live-call transcriber that cannot take a file stays out too, so no stored place puts it back.
-  const rows = withHandWrittenRows(catalogue, kind === "transcription" ? storedFileRows(stored) : stored, (written) => {
-    const provider = normalizeMediaProviderId(written);
-    return provider && has(getMediaUnderstandingProvider(provider, registry), kind) ? provider : undefined;
-  });
+    const catalogue: KindRow[] = planRows(kind, registry, managed).map(({ provider, model, leading, tier }) => ({
+      key: modelKey(provider, model),
+      provider,
+      tier,
+      ...(leading ? {} : { offeredOnly: true }),
+    }));
+    // A row the operator wrote by hand for a provider that serves the kind (a model the catalogue does not list) is a row.
+    // A stored live-call transcriber that cannot take a file stays out too, so no stored place puts it back.
+    const rows = withHandWrittenRows(
+      catalogue,
+      kind === "transcription" ? storedFileRows(stored) : stored,
+      (written) => {
+        const provider = normalizeMediaProviderId(written);
+        return provider && has(getMediaUnderstandingProvider(provider, registry), kind) ? provider : undefined;
+      },
+    );
 
-  const kindBlockOf =
-    params.blockOf ??
-    ((provider: string): string | undefined => {
-      if (kind === "image-description") {
-        // Chat's own dispatch: a sign-in serves it, and the provider's switch holds.
-        if (isProviderSwitchedOff(provider)) {
-          return "switched-off";
+    const kindBlockOf =
+      params.blockOf ??
+      ((provider: string): string | undefined => {
+        if (kind === "image-description") {
+          // Chat's own dispatch: a sign-in serves it, and the provider's switch holds.
+          if (isProviderSwitchedOff(provider)) {
+            return "switched-off";
+          }
+          return hasStaticProviderAuth({ provider, cfg, agentDir }) ? undefined : "not-connected";
         }
-        return hasStaticProviderAuth({ provider, cfg, agentDir }) ? undefined : "not-connected";
+        const status = providerAccessStatus({ provider, cfg, agentDir });
+        return status.ok ? undefined : status.reason;
+      });
+    // Call-local memo: evaluate each provider once for this resolution, never across calls or agents.
+    const blockCache = new Map<string, string | undefined>();
+    // The platform's own transcriber holds no operator account and is never "not connected".
+    const blockOf = (provider: string): string | undefined => {
+      if (managed.has(provider)) {
+        return undefined;
       }
-      const status = providerAccessStatus({ provider, cfg, agentDir });
-      return status.ok ? undefined : status.reason;
+      if (blockCache.has(provider)) {
+        return blockCache.get(provider);
+      }
+      const verdict = kindBlockOf(provider);
+      blockCache.set(provider, verdict);
+      return verdict;
+    };
+    return resolveKindOrder({
+      kind,
+      rows,
+      stored,
+      facts: {
+        providerOrder: sources.providerOrder(),
+        providerBlock: (row) => blockOf(row.provider),
+        ignored: (row) => ignored.has(row.key),
+        ...kindAccountFacts({ kind, authStore: params.authStore, agentDir }),
+      },
     });
-  // The platform's own transcriber holds no operator account and is never "not connected".
-  const blockOf = (provider: string): string | undefined => (managed.has(provider) ? undefined : kindBlockOf(provider));
-  return resolveKindOrder({
-    kind,
-    rows,
-    stored,
-    facts: {
-      providerOrder: sources.providerOrder(),
-      providerBlock: (row) => blockOf(row.provider),
-      ignored: (row) => ignored.has(row.key),
-      ...kindAccountFacts({ kind, authStore: params.authStore, agentDir }),
-    },
   });
 }
