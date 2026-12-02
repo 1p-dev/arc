@@ -22,6 +22,7 @@ import { SessionStore } from "../../config/sessions.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import { type Deadline, deadlineSignal, TimeoutError } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readTriggeredPins, type SessionPin } from "../../sessions/session-pins.js";
@@ -231,40 +232,49 @@ export async function runPreCompactionCheck(params: {
       ? Math.floor(params.timeoutMs)
       : PRE_COMPACTION_CHECK_TIMEOUT_MS;
   const controller = new AbortController();
-  let timedOut = false;
+  let deadline: Deadline | undefined;
   let parentAborted = false;
   let confirmed = false;
   let confirmedPins: string[] = [];
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let settled = false;
-  let resolveTimeout: ((value: "timeout") => void) | undefined;
+  let resolveAborted: ((value: { kind: "aborted"; reason: unknown }) => void) | undefined;
 
-  const timeoutPromise = new Promise<"timeout">((resolve) => {
-    resolveTimeout = resolve;
+  const abortedPromise = new Promise<{ kind: "aborted"; reason: unknown }>((resolve) => {
+    resolveAborted = resolve;
   });
 
-  const startTimeout = () => {
-    if (timer !== undefined || settled || controller.signal.aborted) {
+  const signalAbort = (reason: unknown) => {
+    if (!controller.signal.aborted) {
+      controller.abort(reason);
+    }
+    resolveAborted?.({ kind: "aborted", reason });
+  };
+
+  const armDeadline = () => {
+    if (deadline !== undefined || settled || controller.signal.aborted) {
       return;
     }
-    timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort(new Error("pre-compaction-check timeout"));
-      resolveTimeout?.("timeout");
-    }, timeoutMs);
-    timer.unref?.();
+    const created = deadlineSignal({ timeoutMs, label: "pre-compaction-check" });
+    deadline = created;
+    created.signal.addEventListener(
+      "abort",
+      () => {
+        signalAbort(created.signal.reason);
+      },
+      { once: true },
+    );
   };
 
   const onParentAbort = () => {
     parentAborted = true;
-    controller.abort(params.abortSignal?.reason);
+    signalAbort(params.abortSignal?.reason);
   };
   if (params.abortSignal) {
     params.abortSignal.addEventListener("abort", onParentAbort, { once: true });
   }
 
   if (!params.deferTimeoutUntilStarted) {
-    startTimeout();
+    armDeadline();
   }
 
   const inputSystemEntry: InputSystemEntry & { type: "pre-compaction-check" } = {
@@ -282,7 +292,7 @@ export async function runPreCompactionCheck(params: {
         inputSystemEntry,
         abortSignal: controller.signal,
         timeoutMs,
-        onTurnStarted: startTimeout,
+        onTurnStarted: armDeadline,
         onConfirmed: (ids) => {
           confirmed = true;
           confirmedPins = normalizeConfirmedPins(ids);
@@ -294,15 +304,15 @@ export async function runPreCompactionCheck(params: {
     }
   })();
 
-  // Prevent unhandled rejection if the timeout wins the race while the turn settles later.
+  // Prevent unhandled rejection if the deadline wins the race while the turn settles later.
   void turnPromise.catch(() => undefined);
 
   try {
-    const raced = await Promise.race([turnPromise, timeoutPromise]);
+    const raced = await Promise.race([turnPromise, abortedPromise]);
     if (confirmed) {
       return { status: "confirmed", confirmedPins };
     }
-    if (raced === "timeout" || timedOut) {
+    if ((raced.kind === "aborted" && TimeoutError.is(raced.reason)) || TimeoutError.is(deadline?.signal.reason)) {
       log.warn("pre-compaction check timed out; proceeding with compaction", {
         evt: "pre-compaction-check-escaped",
         reason: "timeout",
@@ -313,7 +323,7 @@ export async function runPreCompactionCheck(params: {
       });
       return { status: "escaped", reason: "timeout", confirmedPins };
     }
-    if (parentAborted) {
+    if (parentAborted || raced.kind === "aborted") {
       log.warn("pre-compaction check aborted; proceeding with compaction", {
         evt: "pre-compaction-check-escaped",
         reason: "aborted",
@@ -344,9 +354,7 @@ export async function runPreCompactionCheck(params: {
     return { status: "escaped", reason: "unconfirmed", confirmedPins };
   } finally {
     settled = true;
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
+    deadline?.clear();
     if (params.abortSignal) {
       params.abortSignal.removeEventListener("abort", onParentAbort);
     }
