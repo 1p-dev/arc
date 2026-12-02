@@ -1,11 +1,18 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __testing as seamTesting } from "../../canon/provider-result.js";
 import { FailoverError } from "../failover-error.js";
 import { accountProbeDeps, probeProviderAccount } from "./account-probe.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "./store.js";
 
 vi.mock("../agent-paths.js", () => ({
   resolvePlayerOneCodingAgentDir: () => path.join("/tmp", "probe-test-agent"),
+}));
+
+vi.mock("../../plugins/providers.runtime.js", () => ({
+  resolvePluginProviders: () => [],
 }));
 
 const routerRoute = vi.hoisted(() => vi.fn((_params: unknown): unknown => undefined));
@@ -219,5 +226,56 @@ describe("probeProviderAccount on a derived router account", () => {
     routerRoute.mockReset().mockReturnValue(undefined);
     const poolResult = await probe({ profileId: "zai:default" });
     expect(poolResult.model).toBe(`zai/${MODEL.id}`);
+  });
+});
+
+describe("probeProviderAccount uses the live providers-store address over stale models.json", () => {
+  it("routes the probe to the moved store address even when models.json still holds the old address", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "account-probe-store-"));
+    setProvidersDbPathForTests(path.join(tmp, "providers.db"));
+    try {
+      upsertProvider(
+        {
+          id: "cliproxy",
+          type: "cliproxy",
+          baseUrl: "http://127.0.0.1:8317/v1",
+          api: "openai-completions",
+          enabled: true,
+          discovery: true,
+        },
+        "connect",
+      );
+      const staleRegistryModel = {
+        provider: "cliproxy",
+        id: "gpt-5.4",
+        name: "gpt-5.4",
+        api: "openai-completions",
+        baseUrl: "https://providers.1p.dev/v1",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 128_000,
+        maxTokens: 8_192, // secret-scan-ok: model output token limit field
+      };
+      accountProbeDeps.discoverModels = vi.fn(
+        async () =>
+          ({ find: () => staleRegistryModel }) as unknown as Awaited<ReturnType<typeof originalDeps.discoverModels>>,
+      );
+      accountProbeDeps.resolveModelWithRegistry = originalDeps.resolveModelWithRegistry;
+
+      const result = await probe({
+        config: {},
+        provider: "cliproxy",
+        model: "gpt-5.4",
+        profileId: "cliproxy:default",
+      });
+      expect(result.status).toBe("ok");
+      const probedModel = completeSimple.mock.calls.at(-1)?.[0] as { baseUrl?: string } | undefined;
+      expect(probedModel?.baseUrl).toBe("http://127.0.0.1:8317/v1");
+    } finally {
+      closeProvidersStore();
+      setProvidersDbPathForTests(null);
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
