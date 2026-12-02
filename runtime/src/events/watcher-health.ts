@@ -1,6 +1,15 @@
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { DirWatcherBackend, DirWatcherCatchupInfo } from "./native-dir-watcher.js";
-import type { WorkspaceWatcherStats } from "./workspace-watcher.js";
+import type { WatchIgnoreOverlap, WorkspaceWatcherStats } from "./workspace-watcher.js";
+
+/**
+ * Compact O(1) summary of active `workspaces.watchIgnore` rules and any
+ * workspace / Fold / Memory Space roots covered by them.
+ */
+export type WatcherIgnoreHealthSummary = {
+  patterns: string[];
+  overlaps: WatchIgnoreOverlap[];
+};
 
 /**
  * Compact O(1) watch-budget status surfaced on `WatcherHealthSummary` for
@@ -31,6 +40,7 @@ export type WatcherHealthSummary = {
   fallbackReasons?: string[];
   catchup?: Array<{ root: string } & DirWatcherCatchupInfo>;
   budget?: WatcherBudgetHealthSummary;
+  ignore?: WatcherIgnoreHealthSummary;
 };
 
 const EVENTS_BOOT_STATE_KEY = Symbol.for("player-one.events.plugin-boot");
@@ -58,12 +68,24 @@ function buildWatcherBudgetSummary(stats: WorkspaceWatcherStats): WatcherBudgetH
   return { exhausted, entries, maxEntries, refused, pendingReadmit, readmitOverflow };
 }
 
+function buildWatcherIgnoreSummary(stats: WorkspaceWatcherStats): WatcherIgnoreHealthSummary | undefined {
+  const info = stats.watchIgnore;
+  if (!info || info.patterns.length === 0) {
+    return undefined;
+  }
+  return {
+    patterns: [...info.patterns],
+    overlaps: info.overlaps.map((o) => ({ ...o })),
+  };
+}
+
 /** Project raw `WorkspaceWatcherStats` into the compact health summary. */
 export function buildWatcherHealthSummary(stats: WorkspaceWatcherStats | null): WatcherHealthSummary | undefined {
   if (!stats) {
     return undefined;
   }
   const budget = buildWatcherBudgetSummary(stats);
+  const ignore = buildWatcherIgnoreSummary(stats);
   return {
     backend: stats.backend ?? "parcel-watcher",
     degraded: (stats.degraded ?? false) || (budget?.exhausted ?? false),
@@ -73,6 +95,7 @@ export function buildWatcherHealthSummary(stats: WorkspaceWatcherStats | null): 
     ...(stats.fallbackReasons && stats.fallbackReasons.length > 0 ? { fallbackReasons: stats.fallbackReasons } : {}),
     ...(stats.catchup && stats.catchup.length > 0 ? { catchup: stats.catchup } : {}),
     ...(budget ? { budget } : {}),
+    ...(ignore ? { ignore } : {}),
   };
 }
 

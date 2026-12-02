@@ -30,6 +30,7 @@ const fakes = vi.hoisted(() => ({
   workspaceList: vi.fn(),
   emitWorkspaceFilesUpdated: vi.fn(),
   existingPaths: new Set<string>(),
+  memorySystems: [] as Array<{ slug: string; system_root: string; fold_project_id?: string | null }>,
   /** Called as the fake watch is created, to read state at that instant. */
   onWatch: null as null | (() => void),
   // Not under /tmp: the watcher skips temp paths, so the tree is faked to exist.
@@ -102,7 +103,7 @@ vi.mock("./fold-change-notifier.js", () => ({
 }));
 vi.mock("../jobs/store/jobs.js", () => ({ updatePlanTimestampForWorkspace: vi.fn(async () => undefined) }));
 vi.mock("../knowledge/memory-systems.js", () => ({
-  listMemorySystems: () => [],
+  listMemorySystems: () => fakes.memorySystems,
   foldIndexedRoot: (root: string) => root,
 }));
 
@@ -129,6 +130,7 @@ beforeEach(() => {
   fakes.workspaceList.mockReset();
   fakes.emitWorkspaceFilesUpdated.mockReset();
   fakes.existingPaths.clear();
+  fakes.memorySystems = [];
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ws-watch-bounds-")));
 });
 
@@ -446,6 +448,26 @@ describe("workspace watch options against real trees", () => {
     fs.writeFileSync(lateFile, "v2");
     await vi.waitFor(() => expect(seen.some(([evt, p]) => evt === "change" && p === lateFile)).toBe(true));
   });
+
+  it("skips configured workspaces.watchIgnore subtrees without spending watch budget", async () => {
+    const root = path.join(tmp, "workspaces");
+    writeFiles(path.join(root, "websites", "arc", "arc-repos", "arc-arc"), 120);
+    writeFiles(path.join(root, "websites", "arc", "arc-repos", "ops-arc"), 80);
+    writeFiles(path.join(root, "websites", "arc", "docs"), 3);
+    const onExhausted = vi.fn();
+    const ignored = makeWatchIgnoreFilter(root, {
+      maxEntries: 40,
+      extraIgnore: ["**/arc/arc-repos"],
+      onExhausted,
+    });
+
+    const watched = watchedPaths(await watchTree(root, ignored), root);
+
+    expect(onExhausted).not.toHaveBeenCalled();
+    expect(ignored.budget?.refused).toBe(0);
+    expect(watched.some((p) => path.relative(root, p).includes("arc-repos"))).toBe(false);
+    expect(watched).toContain(path.join(root, "websites", "arc", "docs", "f0.txt"));
+  });
 });
 
 describe("startWorkspaceWatcher bounds its watch", () => {
@@ -622,6 +644,72 @@ describe("startWorkspaceWatcher bounds its watch", () => {
       expect(payload.paths).toEqual(
         expect.arrayContaining(["backups/stream.db", "watch-probe", "watch-probe/probe.txt"]),
       );
+    } finally {
+      handle.stop();
+    }
+  });
+
+  it("applies watchIgnore rules passed to startWorkspaceWatcher", async () => {
+    const { handle, call } = await startFake(logger(), {
+      watchIgnore: ["**/arc/arc-repos", "alpha/vendor-mirror"],
+    });
+    try {
+      expect(call.options.ignored(`${fakes.base}/alpha/arc/arc-repos/arc-arc/README.md`)).toBe(true);
+      expect(call.options.ignored(`${fakes.base}/alpha/vendor-mirror/pkg/index.js`)).toBe(true);
+      expect(call.options.ignored(`${fakes.base}/alpha/arc/rules.md`)).toBe(false);
+      expect(handle.stats().roots[0]?.entries).toBe(1);
+    } finally {
+      handle.stop();
+    }
+  });
+
+  it("warns and surfaces watchIgnore overlaps on workspace, Fold, and Memory Space roots plus invalid globs", async () => {
+    const log = logger();
+    fakes.fakeChokidar = true;
+    fakes.workspaceList.mockResolvedValue([
+      { id: "notes", localPath: `${fakes.base}/notes`, kind: "agent" },
+      {
+        id: "proj-fold",
+        localPath: `${fakes.base}/projects/p1`,
+        kind: "project",
+        foldProjectId: "fp-1",
+        foldSubdir: "docs",
+      },
+    ]);
+    fakes.memorySystems = [
+      {
+        slug: "div-arc",
+        system_root: `${fakes.base}/memory-systems/memories/div-arc/memory`,
+        fold_project_id: "fp-ms",
+      },
+    ];
+    const handle = startWorkspaceWatcher(log as never, {
+      backend: "chokidar",
+      watchIgnore: ["notes", "docs", "memory", "*.log"],
+    });
+    try {
+      await vi.waitFor(() => expect(fakes.watchCalls).toHaveLength(1));
+      await vi.waitFor(() => expect(handle.stats().watchIgnore?.overlaps).toHaveLength(3));
+
+      const warnings = log.warn.mock.calls.map((c) => String(c[0]));
+      expect(warnings.some((w) => w.includes("invalid workspaces.watchIgnore") && w.includes("*.log"))).toBe(true);
+      expect(warnings.some((w) => w.includes('"notes"') && w.includes("workspace"))).toBe(true);
+      expect(warnings.some((w) => w.includes('"docs"') && w.includes("fold-workspace"))).toBe(true);
+      expect(warnings.some((w) => w.includes('"memory"') && w.includes("memory-system"))).toBe(true);
+
+      expect(handle.stats().watchIgnore).toEqual({
+        patterns: ["notes", "docs", "memory"],
+        overlaps: expect.arrayContaining([
+          { rule: "notes", kind: "workspace", label: "notes", path: "notes" },
+          { rule: "docs", kind: "fold-workspace", label: "proj-fold", path: "projects/p1/docs" },
+          {
+            rule: "memory",
+            kind: "memory-system",
+            label: "div-arc",
+            path: "memory-systems/memories/div-arc/memory",
+          },
+        ]),
+      });
     } finally {
       handle.stop();
     }
