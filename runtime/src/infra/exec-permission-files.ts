@@ -1352,6 +1352,25 @@ const SAFE_NODE_NUMERIC_FLAGS = new Set(["--max-old-space-size", "--max-semi-spa
 /** Info-only `node` flags that print metadata and exit without executing code or reading stdin. */
 const NODE_INFO_ONLY_FLAGS = new Set(["--version", "-v", "--help", "-h"]);
 
+/** Unsafe `node` options that take the following word as their value (so it is not mistaken for the script operand). */
+const NODE_UNSAFE_VALUED_FLAGS = new Set([
+  "-r",
+  "--require",
+  "--import",
+  "--loader",
+  "--experimental-loader",
+  "--env-file",
+  "--env-file-if-exists",
+  "-C",
+  "--conditions",
+  "--redirect-warnings",
+  "--diagnostic-dir",
+  "--report-directory",
+  "--report-filename",
+  "--cpu-prof-dir",
+  "--heap-prof-dir",
+]);
+
 /**
  * Parse `node` CLI options up to the script operand (allow-list only).
  * Any preload/loader/env/run/test/watch/inspect/unknown option sets `unsafeFlags`.
@@ -1414,6 +1433,9 @@ function parseNodeInvocation(args: ShellWord[]): {
       continue;
     }
     unsafeFlags = true;
+    if (NODE_UNSAFE_VALUED_FLAGS.has(text)) {
+      i += 1;
+    }
   }
   return { script: null, scriptArgs: [], unsafeFlags };
 }
@@ -1756,9 +1778,11 @@ function interpreterWrite(
       simple.redirects.map((redirect) => redirect.target),
       scan,
     ) ??
-    (program === "node" && scan.named && (nodeInfo?.unsafeFlags || precededByPipe(simple, scan.whole))
-      ? scan.named
-      : null);
+    (program === "node" && nodeInfo?.unsafeFlags
+      ? (scan.named ?? cwdProtectedParent(scan))
+      : program === "node" && scan.named && precededByPipe(simple, scan.whole)
+        ? scan.named
+        : null);
   if (!hit) {
     return null;
   }
