@@ -372,6 +372,27 @@ const DATA_ONLY = [
   ["python3 <<'PY'", "with open('notes.md', 'a') as fh: fh.write('rm -rf build is done by make clean\\n')", "PY"].join(
     "\n",
   ),
+  // T-5e1f0c7a9b24 (2), 1 Dec 2026: cat > file <<'EOF' quoting rm -f / rm -rf as prose, alone or with git add/commit/push.
+  ["cat > notes.md <<'EOF'", "Quotes rm -f /tmp/.sk-*.md and rm -rf as prose.", "EOF"].join("\n"),
+  [
+    "cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
+    "# Arc bug: exec holds rm -f or a quoted mention of rm -rf",
+    "Expected: rm -rf in any spelling stays held; rm -f /tmp/.sk-*.md passes.",
+    "EOF",
+    'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "File exec rm-f bug" && git push',
+  ].join("\n"),
+  [
+    "cd /home/operator/repos/arc-arc && cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
+    "Doc mentions shopt -s expand_aliases; alias rm='rm -r'; rm -f old.log and rm -rf build",
+    "EOF",
+    'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "Update task" && git push',
+  ].join("\n"),
+  [
+    "tee notes.md <<'EOF'",
+    "Prose naming rm -rf build",
+    "EOF",
+    'git -C /home/operator/repos/arc-arc add notes.md && git -C /home/operator/repos/arc-arc commit -m "Add note" && git -C /home/operator/repos/arc-arc push',
+  ].join("\n"),
 ];
 
 /**
@@ -452,6 +473,25 @@ const DATA_THAT_RUNS = [
   // bash joins `P\` and `Y` into the delimiter of an unquoted body, so the
   // last two lines run (checked in bash with rm swapped for a printer).
   "python3 - <<PY\nprint('x')\nP\\\nY\nrm -rf build\nPY",
+  // T-5e1f0c7a9b24 (2) adversarial holds: heredoc body containing rm -rf followed
+  // by bash, sh, eval, a pipe, unquoted expansion, or git hooks/config overrides.
+  "cat > run.sh <<'EOF'\nrm -rf build\nEOF\nbash run.sh",
+  "cat > run.sh <<'EOF'\nrm -rf build\nEOF\nsh run.sh",
+  "cat > run.sh <<'EOF'\nrm -rf build\nEOF\neval \"$(cat run.sh)\"",
+  "cat > run.sh <<'EOF'\nrm -rf build\nEOF\neval 'rm -rf build'",
+  "cat <<'EOF' | sh\nrm -rf build\nEOF",
+  "cat <<'EOF' | bash\nrm -rf build\nEOF",
+  "cat > notes.md <<EOF\n$(rm -rf build)\nEOF",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit add notes.md && bash notes.md",
+  "cat > .git/hooks/pre-commit <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit commit -m x",
+  "cat > hook.sh <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit -c core.hooksPath=. commit -m x",
+  "cat > hook.sh <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit commit",
+  "cat > hook.sh <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit push --receive-pack='sh hook.sh'",
+  "cat > hook.sh <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit push \"ext::sh -c 'sh hook.sh'\"",
+  "cat > hook.sh <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit push ext::./hook.sh",
+  "cat > notes.md <<'EOF'\nrm -rf build\nEOF\necho '#!/bin/sh; sh notes.md' > .git/hooks/pre-commit && git commit -m x",
+  "cat > notes.md <<'EOF'\nprose\nEOF\ngit add notes.md && rm -rf build",
+  "cat > notes.md <<'EOF'\nrm -rf build",
 ];
 
 /**

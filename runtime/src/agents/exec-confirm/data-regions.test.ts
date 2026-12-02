@@ -113,4 +113,69 @@ describe("the data in a line, for the recursive-delete scans", () => {
     const line = "python3 - <<PY\nprint('x')\nP\\\nY\nrm -rf build\nPY";
     expect(blankShellData(line)).toBe(line);
   });
+
+  it("blanks a quoted cat or tee here-document body alone or with allow-listed git commands (T-5e1f0c7a9b24)", () => {
+    const plain = "cat > notes.md <<'EOF'\nDo not run rm -f or rm -rf here.\nEOF";
+    expect(blankShellData(plain)).toBe(
+      `cat > notes.md <<'EOF'\n${" ".repeat("Do not run rm -f or rm -rf here.".length)}\nEOF`,
+    );
+    expect(blankShellData(plain)).toHaveLength(plain.length);
+
+    const withGit = [
+      "cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
+      "Quotes rm -f /tmp/.sk-*.md and rm -rf as prose.",
+      "EOF",
+      'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "File bug" && git push',
+    ].join("\n");
+    const blankedGit = blankShellData(withGit);
+    expect(blankedGit).not.toContain("rm -rf");
+    expect(blankedGit).not.toContain("rm -f");
+    expect(blankedGit).toHaveLength(withGit.length);
+
+    const withCdAndGit = [
+      "cd /home/operator/repos/arc-arc && cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
+      "rm -rf prose",
+      "EOF",
+      'git -C /home/operator/repos/arc-arc add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git -C /home/operator/repos/arc-arc commit -m "Update" && git -C /home/operator/repos/arc-arc push',
+    ].join("\n");
+    expect(blankShellData(withCdAndGit)).not.toContain("rm -rf");
+
+    const withTee = "tee -a notes.md <<'EOF'\nrm -rf prose\nEOF\ngit add notes.md && git commit -m \"note\"";
+    expect(blankShellData(withTee)).not.toContain("rm -rf");
+  });
+
+  it("keeps a cat/tee here-document when unquoted, unclosed, piped, followed by a runner, or touching git config/hooks", () => {
+    for (const line of [
+      "cat > notes.md <<EOF\n$(rm -rf build)\nEOF",
+      "cat > notes.md <<EOF\nrm -rf build\nEOF",
+      "cat > notes.md <<'EOF'\nrm -rf build",
+      "cat <<'EOF' | sh\nrm -rf build\nEOF",
+      "cat <<'EOF' | bash\nrm -rf build\nEOF",
+      "tee run.sh <<'EOF' | sh\nrm -rf build\nEOF",
+      "cat > run.sh <<'EOF'\nrm -rf build\nEOF\nbash run.sh",
+      "cat > run.sh <<'EOF'\nrm -rf build\nEOF\nsh run.sh",
+      "cat > run.sh <<'EOF'\nrm -rf build\nEOF\neval 'rm -rf build'",
+      "cat > run.sh <<'EOF'\nrm -rf build\nEOF\n. ./run.sh",
+      "cat > run.sh <<'EOF'\nrm -rf build\nEOF\nchmod +x run.sh && ./run.sh",
+      "cat > .git/hooks/pre-commit <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit commit -m x",
+      "cat > '.'git/hooks/pre-commit <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit commit -m x",
+      "cat > .gitattributes <<'EOF'\nrm -rf build\nEOF\ngit add .gitattributes && git commit -m x",
+      "cat > pre-commit <<'EOF'\n#!/bin/sh\nrm -rf build\nEOF\ngit commit -m x",
+      "cd .git/hooks && cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit commit -m x",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\necho 'sh notes.md' > .git/hooks/pre-commit && git commit -m x",
+      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit -c core.hooksPath=. commit -m x",
+      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit --git-dir=. commit -m x",
+      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit commit",
+      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit push --receive-pack='sh hook.sh'",
+      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit push \"ext::sh -c 'sh hook.sh'\"",
+      "cat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit push ext::./hook.sh",
+      "GIT_SSH_COMMAND='sh hook.sh'\ncat > hook.sh <<'EOF'\nrm -rf build\nEOF\ngit push",
+      "cat > \"$TARGET\" <<'EOF'\nrm -rf build\nEOF\ngit commit -m x",
+      "cat > ../outside.md <<'EOF'\nrm -rf build\nEOF\ngit commit -m x",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit add notes.md && bash notes.md",
+      "cat > notes.md <<'EOF'\nrm -rf build\nEOF\ngit rebase --exec='sh notes.md'",
+    ]) {
+      expect(blankShellData(line), line).toBe(line);
+    }
+  });
 });
