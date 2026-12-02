@@ -102,10 +102,10 @@ export function toSessionLastTurn(params: RunEmbeddedPiAgentParams): SessionLast
 export function isSessionTurnRun(params: RunEmbeddedPiAgentParams): boolean {
   return Boolean(
     params.sessionKey?.trim() &&
-      !params.promptDryRun &&
-      !params.compactOnly &&
-      params.authProfileProbe !== true &&
-      params.inputSystemEntry?.type !== "pre-compaction-check",
+    !params.promptDryRun &&
+    !params.compactOnly &&
+    params.authProfileProbe !== true &&
+    params.inputSystemEntry?.type !== "pre-compaction-check",
   );
 }
 

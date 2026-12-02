@@ -79,11 +79,7 @@ describe("pre-compaction check", () => {
   });
 
   it("treats ordinary, hosted, and a2a sessions with pre-compaction pins as eligible", async () => {
-    const keys = [
-      "agent:main:main",
-      "agent:main:aa:hosted-session-1",
-      "agent:arc-coder:subagent:a2a-worker-1",
-    ];
+    const keys = ["agent:main:main", "agent:main:aa:hosted-session-1", "agent:arc-coder:subagent:a2a-worker-1"];
     for (const key of keys) {
       await seedSession(key, {
         pins: [PRE_PIN],

@@ -522,7 +522,9 @@ async function runLivePreCompactionCheckTurn(params: {
   const place = readSessionTurnPlace({ config, sessionKeys: sessionKeysOf(request) });
   const bound = place ? bindLastTurnToPlace(params.turn, place) : { ok: false as const, reason: "no_row" as const };
   if (!bound.ok) {
-    log.warn(`evt=pre_compaction_check_refused reason=${bound.reason} episode=${episodeId} session=${request.sessionKey}`);
+    log.warn(
+      `evt=pre_compaction_check_refused reason=${bound.reason} episode=${episodeId} session=${request.sessionKey}`,
+    );
     return { status: "skipped", reason: "last_turn_refused" };
   }
   const boundTurn = bound.turn;
