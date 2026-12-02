@@ -204,15 +204,16 @@ const GENERIC_LADDER: EffortSpec = {
 /**
  * The row's effort: one level, the plan's, so no picker offers a choice and every stored or asked level snaps onto it
  * (`clampEffortLevel` returns a one-level ladder's level whatever it is asked). A level the real model does not list
- * snaps onto its ladder; with no level from the plan, the real model's default. No reasoning: off.
+ * snaps onto its ladder; with no level from the plan, the real model's native level (never raising spend above the
+ * model's own default). No reasoning: off.
  */
 function fixedEffort(real: CuratedModel | undefined, model: PlayerOnePlanModelFacts, reasoning: boolean): EffortSpec {
   if (!reasoning) {
-    // Keep adaptive shaping active on adaptive Claude rows even when the plan sets reasoning:false so models
+    // Keep adaptive shaping active on Anthropic adaptive Claude rows even when the plan sets reasoning:false so models
     // that support thinkingOff (e.g. Haiku 5.5) send thinking:{type:"disabled"} instead of thinking by default,
     // while always-on models (Sonnet/Opus 5.5, where disabled is a 400) omit thinking and still enforce
     // refusedParams, refusedToolTypes and forcedToolChoice (T-1202-plan-model-effort-dropped).
-    return real?.effort?.adaptive
+    return real?.compat?.anthropicAdaptiveThinking === true && real?.effort?.adaptive
       ? {
           levels: ["off"],
           native: real.thinkingOff ? real.effort.native : "off",
@@ -231,7 +232,7 @@ function fixedEffort(real: CuratedModel | undefined, model: PlayerOnePlanModelFa
       : undefined;
   const ladder: EffortSpec = (real?.reasoning ? real.effort : undefined) ?? planLadder ?? GENERIC_LADDER;
   const asked = model.effort;
-  const level = asked ? (ladder.levels.includes(asked) ? asked : clampEffortLevel(asked, ladder)) : ladder.default;
+  const level = asked ? (ladder.levels.includes(asked) ? asked : clampEffortLevel(asked, ladder)) : ladder.native;
   // Toggles (fast, verbosity) and the on/off rendering are choices too: the row offers none.
   const { toggles: _toggles, binary: _binary, note: _note, ...rest } = ladder;
   return { ...rest, levels: [level], default: level };

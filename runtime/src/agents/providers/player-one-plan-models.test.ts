@@ -256,14 +256,21 @@ describe("the plan's fixed effort", () => {
     ]);
   });
 
-  it("with no level from the plan is the real model's default; a level off the real ladder snaps onto it", () => {
+  it("with no level from the plan is the real model's native level; a level off the real ladder snaps onto it", () => {
     const real = realRow(HAIKU).row!;
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    expect(effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([real.effort!.default]);
+    expect(effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([real.effort!.native]);
     applyPlayerOnePlanModel(inUse({ ref: HAIKU, effort: "minimal" }));
     expect(effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }).levels).toEqual([
       clampEffortLevel("minimal", real.effort!),
     ]);
+  });
+
+  it("keeps adaptive off on non-Anthropic reasoning:false rows (e.g. Grok on openai-responses)", () => {
+    applyPlayerOnePlanModel(inUse({ ref: "player-one-provider/grok-4.20-0309-reasoning", reasoning: false }));
+    const spec = effortSpecForModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID });
+    expect(spec).toEqual({ levels: ["off"], native: "off", default: "off" });
+    expect(spec.adaptive).toBeUndefined();
   });
 });
 

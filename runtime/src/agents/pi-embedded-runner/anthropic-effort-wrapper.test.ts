@@ -280,6 +280,15 @@ describe("anthropic effort wrapper gate: catalogue facts, not a provider id", ()
       });
       expect(payload).toEqual(legacyBudgetPayload());
     });
+
+    it("keeps every shipped catalogue row's adaptive flag paired with an adaptive level so the gate stays scoped to fixed plan rows", () => {
+      for (const handle of realCatalogue.all()) {
+        const spec = curatedEffortSpec(handle.provider, handle.id);
+        if (spec?.adaptive === true) {
+          expect(spec.levels, handle.ref).toContain("adaptive");
+        }
+      }
+    });
   });
 
   // T-1202-plan-model-effort-dropped: D-1201 + 05-model-and-mask.md keep the user's picker to one fixed level
@@ -342,16 +351,37 @@ describe("anthropic effort wrapper gate: catalogue facts, not a provider id", ()
       expect(payload.tools).toEqual([{ name: "read", input_schema: { type: "object" } }]);
     });
 
-    it("applies default high adaptive thinking on a masked row and block_binding + beta where the model takes them", () => {
+    it("uses native effort by default on a masked row, honors explicit effort:high, and sends block_binding + beta where the model takes them", () => {
+      // With no effort from the plan, the model uses its native "adaptive" (no output_config.effort override),
+      // avoiding raising spend above the maker's own default; an explicit effort:"high" still applies.
       applyPlayerOnePlanModel({
         planId: "trial",
         displayName: "Player One AI",
         model: { ref: "anthropic/claude-opus-5-5", tools: [] },
       });
-      const opus = patchWithHeaders({ payload: legacyBudgetPayload() });
-      expect(opus.payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
-      expect(opus.payload.output_config).toEqual({ effort: "high" });
-      expect(opus.payload.temperature).toBeUndefined();
+      const opusNative = patchWithHeaders({ payload: legacyBudgetPayload() });
+      expect(opusNative.payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+      expect(opusNative.payload.output_config).toBeUndefined();
+      expect(opusNative.payload.temperature).toBeUndefined();
+
+      applyPlayerOnePlanModel({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: "anthropic/claude-opus-5-5", effort: "high", tools: [] },
+      });
+      const opusHigh = patchWithHeaders({ payload: legacyBudgetPayload() });
+      expect(opusHigh.payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+      expect(opusHigh.payload.output_config).toEqual({ effort: "high" });
+
+      // Opus 4.6's native level is "off" -> sends thinking:disabled when the plan names no effort.
+      applyPlayerOnePlanModel({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: "anthropic/claude-opus-4-6", tools: [] },
+      });
+      const opus46Native = patchWithHeaders({ payload: legacyBudgetPayload() });
+      expect(opus46Native.payload.thinking).toEqual({ type: "disabled" });
+      expect(opus46Native.payload.output_config).toBeUndefined();
 
       applyPlayerOnePlanModel({
         planId: "trial",
