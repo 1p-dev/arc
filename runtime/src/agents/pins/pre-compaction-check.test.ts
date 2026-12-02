@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
-import { resolveSystemEntryToolPolicy } from "../../engram/runtime-policy.js";
+import { resolveSystemEntryToolDisable } from "../../engram/runtime-policy.js";
 import type { SessionPin } from "../../sessions/session-pins.js";
 import {
   RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES,
@@ -256,10 +256,13 @@ describe("pre-compaction check", () => {
     expect(RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES).toContain("pre-compaction-check");
     expect(SYSTEM_ENTRY_MEMORY_POLICY["pre-compaction-check"]).toBe("omit");
     expect(
-      resolveSystemEntryToolPolicy({
+      resolveSystemEntryToolDisable({
         agentId: "main",
+        lane: undefined,
         inputType: "pre-compaction-check",
-      }).disableTools,
-    ).toBe(false);
+        inputDataKind: undefined,
+        admission: undefined,
+      }),
+    ).toBeUndefined();
   });
 });

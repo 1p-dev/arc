@@ -21,7 +21,7 @@ import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readTriggeredPins, type SessionPin } from "../../sessions/session-pins.js";
-import type { InputSystemEntry } from "../pi-embedded-runner/run/params.js";
+import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { formatPreCompactionPinsList } from "./pre-compaction-pins-format.js";
 

@@ -113,7 +113,11 @@ describe("the session's last turn", () => {
     recordSessionLastTurn(turnParams({ authProfileProbe: true }));
     recordSessionLastTurn(
       turnParams({
-        inputSystemEntry: { type: "pre-compaction-check", text: "Run pre-compaction pinned saves." },
+        inputSystemEntry: {
+          type: "pre-compaction-check",
+          text: "Run pre-compaction pinned saves.",
+          idempotencyKey: "pre-compaction-check:cmp-1",
+        },
       }),
     );
     recordSessionLastTurn(turnParams({ sessionKey: undefined }));

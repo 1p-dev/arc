@@ -72,8 +72,8 @@ function baseDeps() {
 type Effects = ReturnType<typeof baseDeps>;
 
 /** The effects, each a mock, with some replaced; `fallback: undefined` takes the fallback away. */
-function deps(overrides: Partial<Effects> = {}): Effects {
-  return { ...baseDeps(), ...overrides } as Effects;
+function deps(overrides: Partial<Effects & SessionCompactionDeps> = {}): Effects & Partial<SessionCompactionDeps> {
+  return { ...baseDeps(), ...overrides } as Effects & Partial<SessionCompactionDeps>;
 }
 
 describe("a compaction someone asks for", () => {
