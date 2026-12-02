@@ -965,8 +965,11 @@ export function appliesAnthropicRunToolPlan(provider: string, modelId: string, a
   ) {
     return false;
   }
+  if (isTestHarnessAnthropicModel(provider, modelId)) {
+    return false;
+  }
   if (
-    isTestHarnessAnthropicModel(provider, modelId) ||
+    !resolveEffectiveModelIdentity({ provider, modelId }).isDelegated &&
     isInterimAnthropicMessagesCuratedModel(provider, api, modelId)
   ) {
     return false;

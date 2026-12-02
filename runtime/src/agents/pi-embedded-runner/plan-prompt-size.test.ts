@@ -443,6 +443,36 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
         compat: flagged,
       } as Parameters<typeof modelSupportsDeferredToolUniverse>[0]),
     ).toBe(false);
+    // Delegated router on a healthy native anthropic-messages wire stays eligible when flagged
+    setDiscoveredModelMetadata("cliproxy", "claude-sonnet-5-5", {
+      canonicalRef: "anthropic/claude-sonnet-5-5",
+      routerCapabilities: {
+        checkedAt: 1,
+        wires: { "anthropic-messages": "verified" },
+        nativeAnthropicWire: "verified",
+        promptCache: "verified",
+        thinking: "verified",
+        sessionAffinity: "unverified",
+        notices: [],
+      },
+    });
+    expect(
+      modelSupportsDeferredToolUniverse({
+        provider: "cliproxy",
+        id: "claude-sonnet-5-5",
+        api: "anthropic-messages",
+        compat: flagged,
+      } as Parameters<typeof modelSupportsDeferredToolUniverse>[0]),
+    ).toBe(true);
+    // Same router on a non-Anthropic wire still fails closed
+    expect(
+      modelSupportsDeferredToolUniverse({
+        provider: "cliproxy",
+        id: "claude-sonnet-5-5",
+        api: "openai-completions",
+        compat: flagged,
+      } as Parameters<typeof modelSupportsDeferredToolUniverse>[0]),
+    ).toBe(false);
     // Direct Anthropic with the flag stays enabled
     expect(
       modelSupportsDeferredToolUniverse({
