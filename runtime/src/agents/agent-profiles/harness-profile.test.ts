@@ -30,10 +30,10 @@ describe("the harness profile", () => {
     expect(harness.inPlaceOf).toBeUndefined();
   });
 
-  it("loads only its one messaging tool and save_memory from the start: its session MCP lists the rest on demand", () => {
-    // Whichever of the pair its policy holds is listed; the session MCP serves one of them, never both. save_memory is
-    // listed so a harness saves what it learned without a search first (arc skills redesign, 24 Nov 2026).
-    expect(harness.forceLoadedTools).toEqual(["teammate", "teammate_send", "save_memory"]);
+  it("loads teammate_send and save_memory from the start: full teammate and the rest load on demand", () => {
+    // Worker harnesses start with teammate_send (1,780 chars) instead of full teammate (9,720 chars); full teammate
+    // stays permitted in policy and loads on demand via tools_load when starting a chat (B2 option b).
+    expect(harness.forceLoadedTools).toEqual(["teammate_send", "save_memory"]);
     expect(HARNESS_TOOL_KERNEL).toBe(harness.forceLoadedTools);
   });
 

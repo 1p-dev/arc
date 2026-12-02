@@ -18,6 +18,7 @@ import {
   type ExportStatusResponse,
   type MoveAvailabilityResponse,
 } from "@/gateway/backupApi";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { canSaveToFolder } from "./folder-download";
 import { SetDownloadButtons, useSetDownload } from "./set-download";
 import { ExportNotes } from "./ExportNotes";
@@ -534,25 +535,39 @@ export function PreparedDownload({
   const download = useSetDownload(exportId, status);
 
   const finished = gone !== null || status?.phase === "done" || status?.phase === "failed" || status?.status === "expired";
+  const pollGenRef = useRef(0);
+  const pollStatus = useCallback(() => {
+    const gen = pollGenRef.current;
+    void api.exportStatus(exportId).then(
+      (next) => { if (pollGenRef.current === gen) setStatus(next); },
+      (err: unknown) => {
+        if (pollGenRef.current !== gen) return;
+        if (err instanceof BackupRpcError && BACKUP_GONE_CODES.has(err.code)) setGone(describeBackupError(err));
+        else setError(describeBackupError(err));
+      },
+    );
+  }, [api, exportId]);
+
   useEffect(() => {
-    let alive = true;
-    const tick = () =>
-      api.exportStatus(exportId).then(
-        (next) => { if (alive) setStatus(next); },
-        (err: unknown) => {
-          if (!alive) return;
-          if (err instanceof BackupRpcError && BACKUP_GONE_CODES.has(err.code)) setGone(describeBackupError(err));
-          else setError(describeBackupError(err));
-        },
-      );
-    void tick();
-    if (finished) return () => { alive = false; };
-    const timer = window.setInterval(() => void tick(), STATUS_POLL_MS);
+    pollGenRef.current += 1;
+    pollStatus();
     return () => {
-      alive = false;
-      window.clearInterval(timer);
+      pollGenRef.current += 1;
     };
-  }, [api, exportId, finished]);
+  }, [pollStatus]);
+
+  // An active folder/rolling-window download (`download.following`) relies on
+  // fresh exportStatus responses to queue each newly written part (and unblock
+  // the runtime's rolling window), so it must keep polling even while hidden.
+  // Plain progress watching pauses while hidden and catches up on show.
+  const keepPollingHidden = !finished && download.following;
+  useEffect(() => {
+    if (!keepPollingHidden) return;
+    const timer = window.setInterval(pollStatus, STATUS_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [keepPollingHidden, pollStatus]);
+
+  useVisiblePolling(pollStatus, !finished && !download.following, STATUS_POLL_MS);
 
   if (gone !== null) {
     return (

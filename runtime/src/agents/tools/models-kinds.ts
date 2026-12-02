@@ -71,11 +71,18 @@ export const PURPOSE_KINDS = [
 ] as const;
 
 /**
- * What `models list` can list: chat models (the default), every purpose above, image generation included, the
- * Live calls list (`live-voice`), whose rows are voice providers rather than models of a purpose, and Realtime, a call's
- * own list (`realtime`), the realtime-voice purpose's models in their order.
+ * What `models list` can list: chat models (the default), every purpose above, image generation included, Reading PDFs
+ * (`pdf-reading`), the Live calls list (`live-voice`), whose rows are voice providers rather than models of a purpose,
+ * and Realtime, a call's own list (`realtime`), the realtime-voice purpose's models in their order.
  */
-export const MODEL_LIST_KINDS = ["chat", ...PURPOSE_KINDS, "live-voice", "realtime", "call-listening"] as const;
+export const MODEL_LIST_KINDS = [
+  "chat",
+  ...PURPOSE_KINDS,
+  "pdf-reading",
+  "live-voice",
+  "realtime",
+  "call-listening",
+] as const;
 export type ModelListKind = (typeof MODEL_LIST_KINDS)[number];
 type OtherKind = Exclude<ModelListKind, "chat">;
 
@@ -88,6 +95,7 @@ const CHAT_ROW_KINDS: ReadonlySet<OtherKind> = new Set([
   "image-generation",
   "image-description",
   "video-description",
+  "pdf-reading",
   "web-search",
   "audio-description",
   "judgement",
@@ -101,6 +109,7 @@ export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
   "image-generation": "the Image Models, Generation lists (routing store)",
   "image-description": "the Image Models, Vision, Images lists (routing store)",
   "video-description": "the Image Models, Vision, Video lists (routing store)",
+  "pdf-reading": "the Image Models, Vision, PDFs lists (routing store)",
   "web-search": "the Web Search lists (routing store)",
   "audio-description": "the Voice Models, Transcription lists (routing store)",
   transcription: "the Voice Models, Transcription lists (routing store)",
@@ -342,6 +351,9 @@ export function kindListsOf(payload: ModelPurposesPayload | undefined, kind: Rou
   if (kind === "live-voice") {
     return payload?.liveVoice?.lists;
   }
+  if (kind === "pdf-reading") {
+    return payload?.pdfReading?.lists;
+  }
   const purpose = kind === "spoken-replies" ? "speech" : (CALL_LIST_PURPOSE[kind as CallListKind] ?? kind);
   return (payload?.purposes as Partial<Record<string, PurposeAnswer>> | undefined)?.[purpose]?.lists;
 }
@@ -394,6 +406,65 @@ function listLiveVoice(payload: ModelPurposesPayload | undefined) {
 export const LIVE_CALLS_RETIRED =
   "Calls no longer follow this order (voice routing phase 3): a chained call speaks from Speech's order on the rows that serve a call (kind=spoken-replies) and listens from Listening on calls (kind=call-listening); a realtime call runs on Realtime (kind=realtime). A provider turned off, blocked or allowed here is still so for every step of a call.";
 
+/**
+ * `models list kind=pdf-reading`: the Reading PDFs lists (`models.purposes` `pdfReading.lists`), the chat models the
+ * `pdf` tool reads documents with, in order.
+ */
+function listPdfReading(
+  payload: ModelPurposesPayload | undefined,
+  params: Pick<KindListParams, "provider" | "search" | "gradeBounds">,
+) {
+  const lists = kindListsOf(payload, "pdf-reading");
+  if (!lists) {
+    return err("kind_unavailable", "This runtime does not answer the pdf-reading list.");
+  }
+  const providerFilter = params.provider?.trim().toLowerCase();
+  const needle = params.search?.trim().toLowerCase();
+  const gradeFiltered = hasGradeBounds(params.gradeBounds);
+  const matches = (row: PurposeListRow) => {
+    if (providerFilter && row.provider.toLowerCase() !== providerFilter) {
+      return false;
+    }
+    if (needle && !`${row.key} ${row.name} ${row.provider}`.toLowerCase().includes(needle)) {
+      return false;
+    }
+    if (
+      gradeFiltered &&
+      (!row.id || !matchesGradeBounds(curatedModelGrades(row.provider, row.id), params.gradeBounds))
+    ) {
+      return false;
+    }
+    return true;
+  };
+  const routable = lists.routable.filter(matches);
+  const notRoutable = lists.notRoutable.filter(matches);
+  const off = lists.off.filter(matches);
+  const notes: string[] = [];
+  if (off.length > 0) {
+    notes.push(
+      "turnedOff = models the operator turned off for this use on its page: they serve nothing here, picked, named or by themselves, and no call of yours can use or turn them back on; the operator does that under Turned off on the page. Their other uses are not affected.",
+    );
+  }
+  if (
+    (providerFilter || needle || gradeFiltered) &&
+    routable.length === 0 &&
+    notRoutable.length === 0 &&
+    off.length === 0
+  ) {
+    notes.push("Nothing matched.");
+  }
+  return ok({
+    kind: "pdf-reading",
+    setting: KIND_SETTING["pdf-reading"],
+    settable: (MODEL_DEFAULT_SETTINGS as readonly string[]).includes("pdf-reading"),
+    routable: routable.map(listRowText),
+    notRoutable: notRoutable.map(listRowText),
+    ...(off.length > 0 ? { turnedOff: off.map(listRowText) } : {}),
+    legend: `Row: provider/model · how it bills · the level that decided it. ${ROW_DECISION_LEGEND}`,
+    ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
+  });
+}
+
 /** `models list` for any kind but chat. */
 export async function executeListKind(params: KindListParams) {
   const { kind } = params;
@@ -423,6 +494,9 @@ export async function executeListKind(params: KindListParams) {
   const payload = await withLoopbackGateway((client) => client.request<ModelPurposesPayload>("models.purposes", {}));
   if (kind === "live-voice") {
     return listLiveVoice(payload);
+  }
+  if (kind === "pdf-reading") {
+    return listPdfReading(payload, params);
   }
   // A call's own list is its purpose's models, in its order.
   const purposeKind = kind === "realtime" || kind === "call-listening" ? CALL_LIST_PURPOSE[kind] : kind;

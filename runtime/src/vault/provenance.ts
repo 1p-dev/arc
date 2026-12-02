@@ -1,4 +1,6 @@
 import { LEGACY_CONFIG_VAULT_SOURCE_TYPE } from "../canon/legacy-names.js";
+import { PLAYER_ONE_PLAN_SOURCE_TYPE } from "../canon/player-one-plans.js";
+import { isPlatformManagedVaultItem, MANAGED_INFRASTRUCTURE_SOURCE_TYPE } from "./managed-items.js";
 import type { VaultItemExposure, VaultItemMetadata, VaultItemProvenance, VaultItemProvenanceSource } from "./types.js";
 
 function normalizedSource(source: VaultItemProvenanceSource): VaultItemProvenanceSource | undefined {
@@ -43,6 +45,14 @@ export const USER_PROMPT_CAPTURE_SOURCE_TYPE = "user-prompt";
  * `hasUserPromptCaptureSource` or any other connection adapter) and protected as operator-only on metadata edits.
  */
 export const CUSTOM_OAUTH_BOUND_SOURCE_TYPE = "custom-oauth-bound";
+
+/**
+ * The provenance source type of a router client key the gateway made itself (`providers` action=connect_router,
+ * T-ed83194ae649). Such an item names one provider and one `boundEndpoint`, is granted to no agent, and goes to no other
+ * endpoint (`provider-credential-destination.ts`). Only the gateway writes it: an agent's metadata edit to it, or to
+ * `boundEndpoint`, is the operator's alone.
+ */
+export const ROUTER_MINTED_SOURCE_TYPE = "router-minted";
 
 /**
  * The tags a user_prompt capture writes beside its provenance. They are labels for search, never proof: an agent's
@@ -177,6 +187,12 @@ export function vaultItemExposureOf(metadata: VaultItemMetadata): VaultItemExpos
     : "secure-only";
 }
 
+/** Where an item came from when that makes it the platform's (`managed-items.ts`). */
+const PLATFORM_SOURCE_TYPES: ReadonlySet<string> = new Set([
+  PLAYER_ONE_PLAN_SOURCE_TYPE,
+  MANAGED_INFRASTRUCTURE_SOURCE_TYPE,
+]);
+
 /** Where an item came from when that makes it a provider's own: its card on Accounts, or a link to it there. */
 export const PROVIDER_OWN_SOURCE_TYPES: ReadonlySet<string> = new Set(["provider-ui-capture", "provider-connect"]);
 
@@ -187,9 +203,12 @@ export const PROVIDER_OWN_SOURCE_TYPES: ReadonlySet<string> = new Set(["provider
  *
  * - `provider`: naming a provider where the item named none, or a different one;
  * - `source`: saying the item was typed on a provider's card or linked to it on Accounts, or typed into a user_prompt
- *   capture form (the proof the connection setups read, `hasUserPromptCaptureSource`);
+ *   capture form (the proof the connection setups read, `hasUserPromptCaptureSource`); or saying, or ceasing to say,
+ *   that the platform owns it (a Player One AI plan's key, an infrastructure key: `isPlatformManagedVaultItem`), which
+ *   keeps it out of backups and the fresh check and away from every account link;
  * - `tag`: adding a capture tag (`USER_PROMPT_CAPTURE_TAGS`) to an item that is not a capture;
- * - `exposure`: changing whether a model may have read it (the default an import gets included).
+ * - `exposure`: changing whether a model may have read it (the default an import gets included);
+ * - `source` too: making an item a gateway-made router key, or changing the one endpoint such a key is bound to.
  *
  * Dropping a provider, which only narrows, stays open. Linking an item on Accounts writes all three, as the operator,
  * after the destination check (`provider-credentials.ts`).
@@ -209,8 +228,17 @@ export function operatorOnlyMetadataChange(
     sourceAfter !== sourceBefore &&
     (PROVIDER_OWN_SOURCE_TYPES.has(sourceAfter ?? "") ||
       sourceAfter?.trim() === USER_PROMPT_CAPTURE_SOURCE_TYPE ||
-      sourceAfter?.trim() === CUSTOM_OAUTH_BOUND_SOURCE_TYPE)
+      sourceAfter?.trim() === CUSTOM_OAUTH_BOUND_SOURCE_TYPE ||
+      sourceAfter?.trim() === ROUTER_MINTED_SOURCE_TYPE ||
+      PLATFORM_SOURCE_TYPES.has(sourceAfter?.trim() ?? "") ||
+      PLATFORM_SOURCE_TYPES.has(sourceBefore?.trim() ?? ""))
   ) {
+    return "source";
+  }
+  if ((after.provenance?.boundEndpoint ?? "") !== (before.provenance?.boundEndpoint ?? "")) {
+    return "source";
+  }
+  if (isPlatformManagedVaultItem(before) !== isPlatformManagedVaultItem(after)) {
     return "source";
   }
   if (!hasUserPromptCaptureSource(after)) {

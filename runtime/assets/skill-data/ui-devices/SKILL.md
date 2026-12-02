@@ -7,12 +7,9 @@ metadata:
   player-one:
     emoji: "💻"
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
 # Devices (/admin/devices)
-
-Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
 
 In the sidebar: Admin → Security → Devices. One list of everything that holds a credential for this installation: each browser a person signed in from, and each computer or browser paired through Sidekick. The page re-reads itself every fifteen seconds while open, so a request or a reconnect shows without a reload. From the top: the requests waiting (only while there are any), a **This device** card for the browser the operator is in, a **System device** card for the installation's own internal network, then **Other devices** with its count.
 
@@ -43,6 +40,7 @@ Above the list of other devices: **Forget stale devices** forgets every stale ro
 - The `oc_nodes` tool's `rename` action is the page's Rename for a Sidekick computer or browser (`node`, `name`): it answers with the name the device now has, refuses a name another device shows with the page's own words, and an empty `name` gives the device its own name back.
 - No tool approves a request, revokes a device, or signs a browser out. Name the control and wait.
 - A computer forgotten here can pair again with a browser sign in from the app; one revoked here cannot, and the person needs a fresh install identity. When a Sidekick owner says their app reads "Access revoked", this page is where it happened.
+- A phone signed in to the Player One platform, rather than paired here, appears in the list like any other device and connects again by itself after Forget. Revoke shuts out that phone's platform sign-in too, so it stays out until the person signs out of Player One in the app and in again, which makes it a new device on the platform. Ending it everywhere at once is on the person's own account page on the platform, not here.
 
 ## Related places
 

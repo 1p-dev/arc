@@ -46,7 +46,12 @@ const NODE_ROLE_METHODS = new Set([
  * well -- READ in METHOD_SCOPE_GROUPS -- so a read-only operator token can call
  * it and a write-scoped one is not required.
  */
-const DUAL_ROLE_METHODS = new Set(["instance.overview"]);
+const DUAL_ROLE_METHODS = new Set([
+  "instance.overview",
+  // A connection on an instance token hands over the next one (`server-methods/auth-renew.ts`): a phone's node runs on
+  // one as its chat client does (contract v1). READ below is the operator side.
+  "auth.renew",
+]);
 
 const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
   [APPROVALS_SCOPE]: [
@@ -176,6 +181,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // draw. A read: version, agents, counts, branding. Nodes reach it through
     // DUAL_ROLE_METHODS; this entry is the operator side of the same method.
     "instance.overview",
+    // Renewing the calling connection's own instance token; it carries its own proof, and grants nothing new.
+    "auth.renew",
     "agents.list",
     "agent.identity.get",
     // Homepage prompt rotator -- a read of the agent's example-prompts file
@@ -1140,6 +1147,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routers.panel.setManagementKey",
     "routers.panel.clearManagementKey",
     "routers.panel.signin",
+    // Arc names the router's unnamed accounts through its management key (A-1201-12): the operator's dialog is the
+    // confirm; agents use the providers tool's name_router_accounts, which asks its own.
+    "routers.panel.nameAccounts",
     // A coding harness's own list of accounts (Admin, Harnesses and the harness_pools tool): which accounts it may
     // use and in what order, account placement like the above. An account that bills goes in only with the
     // operator's yes, checked inside the method.

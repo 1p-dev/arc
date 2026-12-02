@@ -1307,7 +1307,6 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
     name: "hosting",
     label: "Hosting",
     description:
-      "(Formerly named host_site -- if earlier turns or memories mention host_site, this is the same tool.) " +
       "Publish a workspace directory at a GUID-routed URL: /__files__/<guid>/. " +
       "Use for a site a panels file tab cannot show: scripts that fetch or import files at run time, pages that link " +
       "to each other, storage, forms or pop-ups, or a link to share. An HTML file with its own CSS, JS and images opens " +

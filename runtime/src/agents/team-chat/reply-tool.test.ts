@@ -8,6 +8,7 @@ import { loadTools } from "../tools/policy/session-loaded-tools.js";
 import {
   chooseTeammateTool,
   giveTeamChatReplyTool,
+  harnessTeammateTool,
   sessionStartsTeammates,
   teamChatReplyTool,
   teammateSendToolOfAgent,
@@ -331,5 +332,12 @@ describe("the send a shared chat's reminder names", () => {
     expect(teammateSendToolOfAgent("coder")).toBe("teammate_send");
     expect(teammateSendToolOfAgent("main")).toBe("teammate");
     expect(teammateSendToolOfAgent("unknown")).toBe("teammate");
+  });
+
+  it("picks teammate_send for a harness whose policy permits it, falling back to teammate when absent", () => {
+    mockedPolicy.mockImplementation((agentId) => (agentId === "coder" ? CODER : WORKER));
+    expect(harnessTeammateTool("general")).toBe("teammate_send");
+    expect(harnessTeammateTool("coder")).toBe("teammate_send");
+    expect(harnessTeammateTool("main")).toBe("teammate");
   });
 });

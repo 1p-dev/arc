@@ -8,12 +8,9 @@ metadata:
   player-one:
     emoji: "🩺"
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
 # When Sidekick does not do what was asked
-
-Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
 
 Every refusal names its cause, and almost every fix is one thing the person does in the app. Read the message, ask for that one thing, and carry on when they say it is done. Retrying a refusal changes nothing.
 

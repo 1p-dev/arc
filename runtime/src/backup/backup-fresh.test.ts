@@ -325,13 +325,14 @@ describe("the databases a restore replaces whole", () => {
     }
   });
 
-  it("finds the provider connections a person made, never the ones the boot seeded", () => {
+  it("finds the provider connections a person made, never the ones the boot seeded or the plan check wrote", () => {
     const { db, done } = database(`
       CREATE TABLE providers (id TEXT PRIMARY KEY, type TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
         position INTEGER NOT NULL DEFAULT 0, updated_at INTEGER, updated_by TEXT);
       INSERT INTO providers (id, type, updated_by) VALUES ('anthropic', 'anthropic', 'seed');
       INSERT INTO providers (id, type, updated_by) VALUES ('xai', 'xai', 'migration');
       INSERT INTO providers (id, type, updated_by) VALUES ('legacy', 'openai', NULL);
+      INSERT INTO providers (id, type, updated_by) VALUES ('player-one-provider', 'player-one-provider', 'plan-check');
     `);
     try {
       expect(operatorProviderConnections(db)).toEqual([]);

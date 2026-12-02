@@ -828,6 +828,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               provider,
               modelId,
               profileIds: profileCandidates,
+              storedProfiles: authStore.profiles as Record<string, unknown>,
             });
             for (const refusing of profilesRefusingThisModel) {
               triedProfiles.add(refusing);
@@ -1603,7 +1604,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // cleared when the run compacts. Still set when the run ends (it
             // aborted, failed or retried past it), it is queued after the turn,
             // so a press is never lost.
-            let unservedAskedCompaction: AskedCompactionCause | undefined;
+            let unservedAskedCompaction: { cause: AskedCompactionCause; confirmedPins?: readonly string[] } | undefined;
             // A run that only compacts, queued on the session's lane behind
             // this one (run/end-of-turn-compaction.ts): the trigger crossed on
             // the last reply, or an asked-for compaction the turn did not
@@ -1612,6 +1613,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             const queueCompactionAfterTurn = async (queued: {
               route: CompactionRoute;
               askedBy?: "user" | "agent";
+              confirmedPins?: readonly string[];
               request?: PlayerOneCompactionRequest;
             }) => {
               const sessionKey = params.sessionKey?.trim();
@@ -1619,11 +1621,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 return;
               }
               const { queueEndOfTurnCompaction } = await import("./run/end-of-turn-compaction.runtime.js");
+              const confirmedPins = queued.confirmedPins ?? queued.request?.confirmedPins;
               void queueEndOfTurnCompaction({
                 sessionKey,
                 sessionId: params.sessionId,
                 route: queued.route,
                 ...(queued.askedBy ? { askedBy: queued.askedBy } : {}),
+                ...(confirmedPins?.length ? { confirmedPins } : {}),
                 compactor: {
                   ...buildEmbeddedCompactionRuntimeContext({
                     sessionKey: params.sessionKey,
@@ -2088,7 +2092,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // if the run compacts, else queued after the turn when it ends.
                 const pendingCause = attempt.playerOneCompactionRequest?.cause;
                 if (isAskedCompactionCause(pendingCause)) {
-                  unservedAskedCompaction = pendingCause;
+                  const pendingConfirmedPins = attempt.playerOneCompactionRequest?.confirmedPins;
+                  unservedAskedCompaction = {
+                    cause: pendingCause,
+                    ...(pendingConfirmedPins?.length ? { confirmedPins: pendingConfirmedPins } : {}),
+                  };
                 }
                 const attemptCompactionCount = Math.max(0, attempt.compactionCount ?? 0);
                 autoCompactionCount += attemptCompactionCount;
@@ -2990,7 +2998,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     // Recorded on the episode's `requested` entry (compaction-status.ts):
                     // who asked, or why the runtime did.
                     ...(isAskedCompactionCause(request.cause)
-                      ? { requestSource: askedCompactionSource(request.cause) }
+                      ? {
+                          requestSource: askedCompactionSource(request.cause),
+                          ...(request.confirmedPins?.length ? { confirmedPins: request.confirmedPins } : {}),
+                        }
                       : {
                           autoCause:
                             request.cause === "measured_threshold" ? ("trigger" as const) : ("overflow" as const),
@@ -3372,12 +3383,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               // The turn ended or aborted before serving a compaction someone
               // asked of it: it runs straight after, as theirs.
               if (unservedAskedCompaction && !params.compactOnly) {
-                const askedBy = askedCompactionSource(unservedAskedCompaction);
+                const askedBy = askedCompactionSource(unservedAskedCompaction.cause);
+                const confirmedPins = unservedAskedCompaction.confirmedPins;
                 unservedAskedCompaction = undefined;
                 try {
                   await queueCompactionAfterTurn({
                     route: { provider, model: modelId, ...(lastProfileId ? { authProfileId: lastProfileId } : {}) },
                     askedBy,
+                    ...(confirmedPins?.length ? { confirmedPins } : {}),
                   });
                 } catch (error) {
                   log.warn(

@@ -1,16 +1,18 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayRequestError } from "@/gateway/requestError";
 
 /**
- * The Providers card's half of "a failed sign-in must say so" (operator
- * ruling, 2026-09-28): the refresh button that falls back to a sign-in says
- * why it fell back and keeps saying it; a refresh with no answer does not
- * open a sign-in that could not finish either; the sign-in dialog cannot be
- * dismissed while its answer is on the way; and a sign-in that failed after
- * its dialog had gone shows on the card when Providers is next opened.
+ * The Accounts page's half of "a failed sign-in must say so" (operator ruling,
+ * 2026-09-28): the refresh button inside the account window that falls back to
+ * a sign-in says why it fell back and keeps saying it until dismissed; a
+ * refresh with no answer does not open a sign-in that could not finish either;
+ * the sign-in dialog cannot be dismissed while its answer is on the way; and a
+ * sign-in that failed after its dialog had gone flags "Sign-in failed" on the
+ * account's row and shows the full reason inside the account window until
+ * dismissed.
  */
 
 const state = vi.hoisted(() => {
@@ -48,7 +50,6 @@ vi.mock("@/gateway/jobsApi", () => ({
 vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => definition }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span> }));
-vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true, modelVersion: () => 1 }));
 vi.mock("@/components/ui/popover", () => ({
   Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -80,7 +81,6 @@ import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
 
 const REFRESH = "Refresh";
-const ACCOUNT_ACTIONS = /account actions$/;
 
 beforeEach(() => {
   state.request.mockReset();
@@ -89,6 +89,7 @@ beforeEach(() => {
   state.request.mockImplementation(async (method: string) => {
     if (method === "onboard.status") return { ok: true, payload: { providers: [state.statusRow] } };
     if (method === "config.get") return { ok: true, payload: { config: {} } };
+    if (method === "providers.usedFor") return { ok: false, error: { message: "unknown" } };
     return { ok: true, payload: {} };
   });
 });
@@ -104,16 +105,22 @@ function answerRefresh(answer: () => Promise<unknown>) {
   );
 }
 
+/** Opens the real account window by pressing the account's row. */
+async function openAccountWindow() {
+  fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
+  return screen.findByRole("dialog");
+}
+
 describe("the refresh button's fallback to a sign-in", () => {
-  it("says why the refresh failed, on the card and above the sign-in, and keeps it until dismissed", async () => {
+  it("says why the refresh failed, in the account window and above the sign-in, and keeps it until dismissed", async () => {
     answerRefresh(async () => ({
       ok: false,
       error: { code: "oauth_refresh_failed", message: "OAuth refresh requires reconnecting this provider account" },
     }));
     render(<ProvidersSection />);
 
-    fireEvent.click(await screen.findByRole("button", { name: ACCOUNT_ACTIONS }));
-    fireEvent.click(await screen.findByRole("button", { name: REFRESH }));
+    const accountDialog = await openAccountWindow();
+    fireEvent.click(within(accountDialog).getByRole("button", { name: REFRESH }));
 
     const signIn = await screen.findByTestId("sign-in");
     expect(signIn).toHaveAttribute("data-profile", "anthropic:d3");
@@ -121,13 +128,17 @@ describe("the refresh button's fallback to a sign-in", () => {
       "Refreshing this account failed: OAuth refresh requires reconnecting this provider account. Sign in again to reconnect it.",
     );
 
-    fireEvent.keyDown(document, { key: "Escape" });
+    // Close the sign-in dialog; if the account window also closed on Escape, reopen it — the refresh failure stays until dismissed.
+    fireEvent.keyDown(signIn, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("sign-in")).not.toBeInTheDocument());
-    const note = screen.getByText("Refresh failed: OAuth refresh requires reconnecting this provider account");
+    const openWindow = screen.queryByRole("dialog") ?? (await openAccountWindow());
+    const note = await within(openWindow).findByText(
+      "Refresh failed: OAuth refresh requires reconnecting this provider account",
+    );
     expect(note).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByText(/Refresh failed/)).not.toBeInTheDocument();
+    fireEvent.click(within(openWindow).getByRole("button", { name: "Dismiss" }));
+    expect(within(openWindow).queryByText(/Refresh failed/)).not.toBeInTheDocument();
   });
 
   it("does not open a sign-in when the refresh got no answer at all, and says so", async () => {
@@ -136,11 +147,11 @@ describe("the refresh button's fallback to a sign-in", () => {
     });
     render(<ProvidersSection />);
 
-    fireEvent.click(await screen.findByRole("button", { name: ACCOUNT_ACTIONS }));
-    fireEvent.click(await screen.findByRole("button", { name: REFRESH }));
+    const accountDialog = await openAccountWindow();
+    fireEvent.click(within(accountDialog).getByRole("button", { name: REFRESH }));
 
     expect(
-      await screen.findByText(
+      await within(accountDialog).findByText(
         "The connection to Arc dropped before it answered, so the refresh did not finish. Wait until Arc is connected, then try again.",
       ),
     ).toBeInTheDocument();
@@ -171,7 +182,30 @@ describe("the sign-in dialog while its answer is on the way", () => {
 });
 
 describe("a sign-in that failed after its dialog had gone", () => {
-  it("shows on the account's card, with the reason and when, until dismissed", async () => {
+  it("shows a Sign-in failed badge on the account row while undismissed, and clears it once dismissed in the window", async () => {
+    const at = "2026-09-28T11:05:00.000Z";
+    state.statusRow = {
+      ...state.statusRow,
+      lastSignIn: {
+        at,
+        status: "failed",
+        code: "session_restarted",
+        summary: "Player One restarted between starting the sign-in and pasting the code",
+      },
+    };
+    render(<ProvidersSection />);
+
+    const row = (await screen.findByRole("listitem")) as HTMLElement;
+    const badge = row.querySelector(`[data-sign-in-failed="anthropic:d3"]`);
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveTextContent("Sign-in failed");
+
+    const accountDialog = await openAccountWindow();
+    fireEvent.click(within(accountDialog).getByRole("button", { name: "Dismiss" }));
+    expect(row.querySelector(`[data-sign-in-failed="anthropic:d3"]`)).toBeNull();
+  });
+
+  it("shows in the account window, with the reason and when, until dismissed", async () => {
     const at = "2026-09-28T11:05:00.000Z";
     state.statusRow = {
       ...state.statusRow,
@@ -184,18 +218,21 @@ describe("a sign-in that failed after its dialog had gone", () => {
     };
     const { unmount } = render(<ProvidersSection />);
 
-    const note = await screen.findByText(/^Last sign-in attempt failed \(/);
+    const accountDialog = await openAccountWindow();
+    const note = await within(accountDialog).findByText(/^Last sign-in attempt failed \(/);
     expect(note).toHaveTextContent("Player One restarted between starting the sign-in and pasting the code.");
 
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByText(/^Last sign-in attempt failed/)).not.toBeInTheDocument();
+    fireEvent.click(within(accountDialog).getByRole("button", { name: "Dismiss" }));
+    expect(within(accountDialog).queryByText(/^Last sign-in attempt failed/)).not.toBeInTheDocument();
 
     // Dismissed stays dismissed on the next visit; a newer failure shows again.
     unmount();
     render(<ProvidersSection />);
-    fireEvent.click(await screen.findByRole("button", { name: ACCOUNT_ACTIONS }));
-    await screen.findByRole("button", { name: REFRESH });
-    expect(screen.queryByText(/^Last sign-in attempt failed/)).not.toBeInTheDocument();
+    await screen.findByRole("button", { name: /: details$/ });
+    expect(document.querySelector(`[data-sign-in-failed="anthropic:d3"]`)).toBeNull();
+    const nextDialog = await openAccountWindow();
+    expect(within(nextDialog).getByRole("button", { name: REFRESH })).toBeInTheDocument();
+    expect(within(nextDialog).queryByText(/^Last sign-in attempt failed/)).not.toBeInTheDocument();
   });
 
   it("says a sign-in that never finished was never finished", async () => {
@@ -205,6 +242,14 @@ describe("a sign-in that failed after its dialog had gone", () => {
     };
     render(<ProvidersSection />);
 
-    expect(await screen.findByText(/^Last sign-in attempt failed \(.*\): it was started but never finished\.$/)).toBeInTheDocument();
+    const row = (await screen.findByRole("listitem")) as HTMLElement;
+    expect(row.querySelector(`[data-sign-in-failed="anthropic:d3"]`)).toHaveTextContent("Sign-in failed");
+
+    const accountDialog = await openAccountWindow();
+    expect(
+      await within(accountDialog).findByText(
+        /^Last sign-in attempt failed \(.*\): it was started but never finished\.$/,
+      ),
+    ).toBeInTheDocument();
   });
 });

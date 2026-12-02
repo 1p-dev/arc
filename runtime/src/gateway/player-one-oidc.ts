@@ -1,6 +1,8 @@
+import { createRemoteJWKSet } from "jose";
 import * as oidc from "openid-client";
 import type { PlatformRefreshOutcome, PlatformSessionTokens } from "../infra/platform-sessions.js";
 import { logInfo, logWarn } from "../logger.js";
+import { verifyPlatformToken, type PlatformTokenVerdict } from "./platform-token.js";
 import {
   PLAYER_ONE_OIDC_CLIENT_ID_ENV,
   PLAYER_ONE_OIDC_ISSUER_ENV,
@@ -124,6 +126,18 @@ export interface PlayerOneOidcClient {
   buildEndSessionUrl(params: { idToken: string; state: string; redirectUri: string }): Promise<string>;
   /** Revocation of a refresh token, best effort by the caller's choice; rejects on failure. */
   revoke(refreshToken: string): Promise<void>;
+  /**
+   * An instance token a device signed in to the platform presents (`platform-token.ts`), checked against the keys
+   * discovery names, for this instance's own client id. Never throws: discovery or the keys not answering is
+   * `unavailable`.
+   */
+  verifyPlatformToken(token: string): Promise<PlatformTokenVerdict>;
+  /**
+   * Whether the issuer's discovery lists the token-exchange grant in `grant_types_supported`, which is how a device
+   * signed in to the platform gets the instance tokens `verifyPlatformToken` checks. Never throws: discovery not
+   * answering is false.
+   */
+  offersTokenExchange(): Promise<boolean>;
 }
 
 export type PlayerOneOidcClientOptions = {
@@ -141,6 +155,9 @@ const DEFAULT_MAX_RETRY_DELAY_MS = 5 * 60 * 1000;
 /** When the token endpoint does not say, assume the platform's documented access token lifetime. */
 const DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS = 300;
 const MAX_ERROR_DESCRIPTION_CHARS = 200;
+
+/** RFC 8693's grant, as discovery lists it: the platform mints instance tokens with it. */
+const TOKEN_EXCHANGE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange";
 
 /** The platform's two refusals; anything else from the token endpoint is an outage. */
 const REFUSAL_CODES = new Set(["invalid_grant", "access_denied"]);
@@ -262,6 +279,8 @@ export function createPlayerOneOidcClient(
   /** The fixed sentence for the last failure, which is all `probe` hands to the wire. */
   let lastDiscoveryReason: PlayerOneOidcUnavailableReason = "discovery_failed";
   let outageLogged = false;
+  /** The issuer's keys for instance tokens, made once from the discovered `jwks_uri`; `jose` caches and refreshes them. */
+  let platformTokenKeys: ReturnType<typeof createRemoteJWKSet> | null = null;
 
   const runDiscovery = async (): Promise<oidc.Configuration> => {
     try {
@@ -434,6 +453,36 @@ export function createPlayerOneOidcClient(
         throw new PlayerOneOidcError("revocation_unsupported", "the auth server publishes no revocation endpoint");
       }
       await oidc.tokenRevocation(discovered, refreshToken, { token_type_hint: "refresh_token" });
+    },
+
+    async verifyPlatformToken(token) {
+      let discovered: oidc.Configuration;
+      try {
+        discovered = await ensureConfiguration();
+      } catch (error) {
+        return { ok: false, reason: "unavailable", detail: describePlayerOneOidcError(error) };
+      }
+      const jwksUri = discovered.serverMetadata().jwks_uri;
+      if (!jwksUri) {
+        return { ok: false, reason: "unavailable", detail: "the auth server publishes no jwks_uri" };
+      }
+      platformTokenKeys ??= createRemoteJWKSet(new URL(jwksUri), { timeoutDuration: requestTimeoutSeconds * 1000 });
+      return await verifyPlatformToken({
+        token,
+        issuer: config.issuer,
+        audience: config.clientId,
+        keys: platformTokenKeys,
+        now,
+      });
+    },
+
+    async offersTokenExchange() {
+      try {
+        const grants = (await ensureConfiguration()).serverMetadata().grant_types_supported;
+        return Array.isArray(grants) && grants.includes(TOKEN_EXCHANGE_GRANT_TYPE);
+      } catch {
+        return false;
+      }
     },
   };
 }

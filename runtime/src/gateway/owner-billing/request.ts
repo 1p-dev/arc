@@ -10,6 +10,7 @@ import { accountOwnerBillingView } from "../../agents/auth-profiles/owner-billin
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { OwnerBillingView } from "../../canon/owner-billing.js";
 import type { AccountBillingRequestChange } from "../../canon/permission-requests-billing.js";
+import { PermissionRequestStaleError } from "../../permission-requests/registry.js";
 import { applyConnectionBilling, applyModelBilling, type OwnerBillingApplyDeps, ownerBillingDigest } from "./apply.js";
 
 export type AccountBillingRequestDeps = OwnerBillingApplyDeps & {
@@ -45,7 +46,10 @@ export async function applyAccountBillingRequest(
     throw new Error(`Nothing was changed: ${change.label} is no longer a router or custom connection here.`);
   }
   if (ownerBillingDigest(change.profileId, view) !== change.digest) {
-    throw new Error(`Nothing was changed: ${change.label}'s billing changed since this was asked. Ask again.`);
+    throw new PermissionRequestStaleError(
+      `Nothing was changed: ${change.label}'s billing changed since this was asked. Ask again.`,
+      "billing",
+    );
   }
   const setBy = {
     by: "agent" as const,

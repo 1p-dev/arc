@@ -42,7 +42,8 @@ import {
 } from "../../agents/providers/known-providers.js";
 import {
   heldPlayerOnePlanProfileIds,
-  recordRemovedPlayerOnePlan,
+  keepPlayerOnePlanMarker,
+  readPlayerOnePlanMarker,
   runPlayerOnePlanCheck,
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
@@ -62,7 +63,9 @@ import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   hasProtectedPlanCheckMetaKey,
+  isReservedPlayerOnePlanProfileId,
   mergePreservingPlanCheckMeta,
+  PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE,
   PLAYER_ONE_PLAN_PROVIDER_ID,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
@@ -125,6 +128,7 @@ import { isOperatorCaller } from "./agent-config-writer.js";
 import { disconnectGate } from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";
 import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
+import { mintedKeyMoveProblem } from "./providers-minted-binding.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const PLAN_CHECK_META_PROTECTED_MESSAGE =
@@ -762,6 +766,19 @@ export const providersHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
         return;
       }
+      // A key Arc made for a router never follows the row to another address, whoever moves it (review-750 P2-1).
+      if (existing && change.endpointOrTypeChanged) {
+        const moveProblem = await mintedKeyMoveProblem({
+          provider: parsed.value.id,
+          nextEndpoint:
+            normalizeConnectionBaseUrl(parsed.value.id, parsed.value.type, parsed.value.baseUrl) ??
+            parsed.value.baseUrl,
+        });
+        if (moveProblem) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, moveProblem));
+          return;
+        }
+      }
       const discovery = parsed.value.discovery ?? false;
       upsertProvider(
         {
@@ -847,10 +864,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     // Player One AI's plan accounts go only on a confirm (Frank: confirm, never refuse), since they may be the only AI.
-    const planProfiles =
-      normalizeProviderId(id) === PLAYER_ONE_PLAN_PROVIDER_ID
-        ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles)
-        : [];
+    const isPlanProvider = normalizeProviderId(id) === PLAYER_ONE_PLAN_PROVIDER_ID;
+    const planProfiles = isPlanProvider ? heldPlayerOnePlanProfileIds(loadAuthProfileStore().profiles) : [];
     const planPending = planProfiles.length > 0 && confirmPlayerOnePlanRemove !== true;
     try {
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
@@ -890,11 +905,13 @@ export const providersHandlers: GatewayRequestHandlers = {
       // Do not hide the provider row until durable credential removal has
       // succeeded. Otherwise the UI reports a disconnect while the credential
       // remains live and can reappear after a restart.
+      // The plan check's marker outlives the connection, so the removal holds: no start checks again, no check adds a
+      // removed plan back by itself, and a nudge revision already handled stays handled (`player-one-plans.ts`). It
+      // is read right before the row goes, so a check that ended during the awaits above is kept.
+      const planMarker = isPlanProvider ? readPlayerOnePlanMarker(getProvider(id)) : undefined;
       deleteProvider(id);
-      // The plan check's marker outlives the connection, so the removal holds: no start checks again, and no check
-      // adds a removed plan back by itself (`player-one-plans.ts`).
-      for (const profileId of planProfiles) {
-        recordRemovedPlayerOnePlan(profileId);
+      if (isPlanProvider) {
+        keepPlayerOnePlanMarker(planMarker, planProfiles);
       }
       forgetProviderDiscovery(id);
       forgetRouterPanelSessions(id);
@@ -1339,6 +1356,10 @@ export const providersHandlers: GatewayRequestHandlers = {
               .replace(/[^a-z0-9._-]+/g, "-")
           : "") || "default";
       const profileId = `${providerId}:${label}`;
+      if (isReservedPlayerOnePlanProfileId(profileId)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, PLAYER_ONE_PLAN_LABEL_RESERVED_MESSAGE));
+        return;
+      }
       // Changing base_url on a provider row redirects EVERY profile on that
       // provider to the new host (pi-model-discovery reads rec.baseUrl per
       // provider, not per profile). Refuse non-operator base_url changes when
@@ -1367,6 +1388,18 @@ export const providersHandlers: GatewayRequestHandlers = {
               `Cannot change ${providerId}'s baseUrl while other accounts (${otherProfiles.join(", ")}) use this provider row; only the operator may change a shared provider endpoint.`,
             ),
           );
+          return;
+        }
+      }
+      // A key Arc made for a router never follows the row to another address, whoever moves it (review-750 P2-1).
+      if (baseUrlChanging) {
+        const moveProblem = await mintedKeyMoveProblem({
+          provider: providerId,
+          nextEndpoint: nextComparableBase,
+          exceptProfileId: profileId,
+        });
+        if (moveProblem) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, moveProblem));
           return;
         }
       }
@@ -1554,9 +1587,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         available.push({
           id,
           label: plugin.label || id,
+          ...(plugin.description ? { description: plugin.description } : {}),
           authKinds,
           // The agent can link a captured ref; oauth + device_code need the browser.
           connectableByAgent: authKinds.some((kind) => kind === "api_key" || kind === "token"),
+          ...(plugin.fromExtension ? { fromExtension: true } : {}),
           ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
         });
       }
