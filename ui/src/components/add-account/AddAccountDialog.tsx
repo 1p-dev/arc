@@ -50,7 +50,7 @@ export type AddAccountOpening =
 /**
  * The connect step opened to set or change a router's address (CLIProxyAPI) on the account it names: `current` is the
  * address it has, to start the field from, absent when it was saved without one. The address belongs to the router,
- * so `alsoMoves` names what goes to the new address with it: the router's other accounts and its linked management
+ * so `alsoMoves` names what changes with the new address: the router's other accounts (which move) and its linked management
  * key, which the card states and asks about once before it saves.
  */
 export type AddressChange = {

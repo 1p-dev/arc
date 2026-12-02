@@ -58,6 +58,12 @@ import { writeFileAtomic } from "../../infra/atomic-write.js";
 import { openFileWithinRoot } from "../../infra/fs-safe.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { createPlayerOneAdminClientFromEnv } from "../../platform/player-one-admin/client.js";
+import type {
+  HostAppLaunchOptions,
+  HostAppMountSummary,
+  HostAppReconcileOptions,
+  HostAppRuntimeInfo,
+} from "../../plugins/host-apps-bridge.js";
 import { isCrossedContentPath } from "../../sharing/paths.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
@@ -1120,18 +1126,145 @@ function supervisorDeps(): SupervisorDeps {
   };
 }
 
+/** Read durable `kind === "app"` entries from `site-mounts.json` as defensive summaries. */
+export async function listHostApps(): Promise<HostAppMountSummary[]> {
+  const map = await loadMounts();
+  const out: HostAppMountSummary[] = [];
+  for (const m of map.values()) {
+    if (m.kind !== "app" || !m.app) {
+      continue;
+    }
+    out.push({
+      id: m.id,
+      ...(m.name ? { name: m.name } : {}),
+      workspaceId: m.workspaceId,
+      dirPath: m.dirPath,
+      permanent: m.permanent === true,
+      app: {
+        argv: [...m.app.argv],
+        ...(m.app.cwd ? { cwd: m.app.cwd } : {}),
+        ...(m.app.port !== undefined ? { port: m.app.port } : {}),
+        autostart: m.app.autostart === true,
+        ...(m.app.urlBinding
+          ? {
+              urlBinding: {
+                port: m.app.urlBinding.port,
+                domain: m.app.urlBinding.domain,
+                ...(m.app.urlBinding.bindingId ? { bindingId: m.app.urlBinding.bindingId } : {}),
+                kind: m.app.urlBinding.kind,
+              },
+            }
+          : {}),
+      },
+      ...(m.appState ? { appState: { ...m.appState } } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * Re-register a managed app's public URL binding on boot (moving it to the
+ * current port while keeping any dashboard turn-off/removal). Best-effort;
+ * records `notRouting` loudly if re-registration fails (#487).
+ */
+async function rebindAppUrlBestEffort(
+  m: SiteMount,
+  playerOneAdmin: ReturnType<typeof createPlayerOneAdminClientFromEnv>,
+): Promise<void> {
+  if (!playerOneAdmin || !m.app?.urlBinding || !m.app.port) {
+    return;
+  }
+  try {
+    const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, playerOneAdmin);
+    // Record the outcome either way. A binding that came back marked
+    // notRouting is a real state the operator has to be able to see; if
+    // this is not persisted, every surface goes on reporting a public URL
+    // that resolves to the platform default page (#487).
+    await setAppUrlBinding(m.id, binding);
+    if (binding.notRouting) {
+      g().__hostSiteApi?.logger?.error?.(
+        `[hosting] public URL for ${m.id} is not routing: ${binding.notRouting.reason}`,
+      );
+    } else if (binding.personChange) {
+      g().__hostSiteApi?.logger?.info?.(
+        `[hosting] public URL for ${m.id} was ${binding.personChange.kind === "off" ? "turned off" : "removed"} in the dashboard; left as it is`,
+      );
+    }
+  } catch (err) {
+    // Losing a working public URL is not a best-effort outcome, and the
+    // registry must not keep advertising one. Mark it and say so loudly.
+    const reason = err instanceof Error ? err.message : String(err);
+    g().__hostSiteApi?.logger?.error?.(`[hosting] URL re-register failed for ${m.id}: ${reason}`);
+    if (m.app?.urlBinding) {
+      await setAppUrlBinding(m.id, {
+        ...m.app.urlBinding,
+        notRouting: { since: Date.now(), reason },
+      }).catch(() => undefined);
+    }
+  }
+}
+
+/**
+ * Launch one durable managed app by id through the single supervisor.
+ *
+ * When `resetFailedOnBoot` is true and the app is currently neither running nor
+ * awaiting respawn, a stale capped-out `"failed"` state from a prior container
+ * run is cleared before spawning. An intentional operator `"stopped"` state is
+ * never overridden. If the app carries a public URL binding, its boot rebind
+ * runs asynchronously so external admin calls never block pre-listen readiness.
+ */
+export async function launchHostApp(
+  id: string,
+  opts?: HostAppLaunchOptions,
+): Promise<{ pid?: number } | { error: string; restoreHold?: boolean }> {
+  const map = await loadMounts();
+  const m = map.get(id);
+  if (!m || m.kind !== "app" || !m.app) {
+    return { error: "host app not found" };
+  }
+  if (m.appState?.status === "stopped") {
+    return { error: "host app is intentionally stopped" };
+  }
+  const deps = supervisorDeps();
+  if (isRestoreHoldActive()) {
+    const res = await launchApp(m, deps);
+    return "error" in res ? { error: res.error, restoreHold: true } : res;
+  }
+  const live = appRuntime(m.id);
+  if (opts?.resetFailedOnBoot && m.appState?.status === "failed" && !live.running && !live.awaitingRespawn) {
+    const resetState: AppState = {
+      status: "starting",
+      restartsInWindow: 0,
+      windowStartedAtMs: deps.now(),
+    };
+    m.appState = resetState;
+    await persistMounts(map);
+  }
+  const launched = await launchApp(m, deps);
+  if (!("error" in launched) && m.app.urlBinding && m.app.port) {
+    void rebindAppUrlBestEffort(m, createPlayerOneAdminClientFromEnv());
+  }
+  return launched;
+}
+
+/** Live in-memory runtime state for a managed app (sub-millisecond, no I/O). */
+export function getHostAppRuntime(id: string): HostAppRuntimeInfo {
+  return appRuntime(id);
+}
+
 /**
  * Boot autostart: relaunch every permanent managed app that should come back
  * (see shouldAutostart). Idempotent -- launchApp no-ops an already-running app,
  * so a second call (e.g. an in-process SIGUSR1 restart) won't double-spawn.
  * Best-effort per app: one bad app never blocks the others. Called from
- * registerHttpRoutes right after initHostSite -- because the container only
- * relaunches the runtime on boot, this reconciler IS the autostart.
+ * `server.impl.ts` after operator pre-listen tasks (or by an operator extension
+ * passing `skipIds` for mounts it already launched first).
  */
-export async function reconcileHostApps(): Promise<{ launched: number; total: number }> {
+export async function reconcileHostApps(opts?: HostAppReconcileOptions): Promise<{ launched: number; total: number }> {
   const map = await loadMounts();
   const deps = supervisorDeps();
-  const candidates = [...map.values()].filter((m) => shouldAutostart(m));
+  const skip = opts?.skipIds ? new Set(opts.skipIds) : null;
+  const candidates = [...map.values()].filter((m) => shouldAutostart(m) && !skip?.has(m.id));
   // A full restore arrives paused: no app autostarts until Go live, which
   // calls this again (backup/restore-golive.ts).
   if (isRestoreHoldActive()) {
@@ -1147,36 +1280,7 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
       }
       // Find the app's binding by id and move it to the current port on boot,
       // keeping what a person changed in the dashboard. Best-effort.
-      if (playerOneAdmin && m.app?.urlBinding && m.app.port) {
-        try {
-          const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, playerOneAdmin);
-          // Record the outcome either way. A binding that came back marked
-          // notRouting is a real state the operator has to be able to see; if
-          // this is not persisted, every surface goes on reporting a public URL
-          // that resolves to the platform default page (#487).
-          await setAppUrlBinding(m.id, binding);
-          if (binding.notRouting) {
-            g().__hostSiteApi?.logger?.error?.(
-              `[hosting] public URL for ${m.id} is not routing: ${binding.notRouting.reason}`,
-            );
-          } else if (binding.personChange) {
-            g().__hostSiteApi?.logger?.info?.(
-              `[hosting] public URL for ${m.id} was ${binding.personChange.kind === "off" ? "turned off" : "removed"} in the dashboard; left as it is`,
-            );
-          }
-        } catch (err) {
-          // Losing a working public URL is not a best-effort outcome, and the
-          // registry must not keep advertising one. Mark it and say so loudly.
-          const reason = err instanceof Error ? err.message : String(err);
-          g().__hostSiteApi?.logger?.error?.(`[hosting] URL re-register failed for ${m.id}: ${reason}`);
-          if (m.app?.urlBinding) {
-            await setAppUrlBinding(m.id, {
-              ...m.app.urlBinding,
-              notRouting: { since: Date.now(), reason },
-            }).catch(() => undefined);
-          }
-        }
-      }
+      await rebindAppUrlBestEffort(m, playerOneAdmin);
     } catch (err) {
       g().__hostSiteApi?.logger?.warn?.(
         `[hosting] autostart failed for ${m.id}: ${err instanceof Error ? err.message : String(err)}`,

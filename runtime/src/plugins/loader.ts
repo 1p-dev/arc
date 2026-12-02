@@ -871,9 +871,11 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
   const jitiLoaders: Map<string, ReturnType<typeof createJiti>> = ((
     globalThis as Record<string, unknown>
   ).__jitiLoaderCache ??= new Map()) as Map<string, ReturnType<typeof createJiti>>;
-  const getJiti = (modulePath: string) => {
+  const getJiti = (modulePath: string, opts?: { includeOperatorOnly?: boolean }) => {
     const tryNative = shouldPreferNativeJiti(modulePath);
-    const aliasMap = buildPluginLoaderAliasMap(modulePath);
+    const aliasMap = buildPluginLoaderAliasMap(modulePath, {
+      includeOperatorOnly: opts?.includeOperatorOnly === true,
+    });
     const cacheKey = JSON.stringify({
       tryNative,
       aliasMap: Object.entries(aliasMap).toSorted(([left], [right]) => left.localeCompare(right)),
@@ -1346,7 +1348,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
           } catch (nativeErr) {
             const code = (nativeErr as { code?: string } | null)?.code;
             if (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND") {
-              mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
+              mod = getJiti(safeSource, { includeOperatorOnly: true })(safeSource) as PlayerOnePluginModule;
             } else {
               throw nativeErr;
             }
@@ -1364,7 +1366,9 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
         if (candidate.origin === "bundled") {
           checkVitestSourcePluginLoad({ pluginId: record.id, source: safeSource });
         }
-        mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
+        mod = getJiti(safeSource, { includeOperatorOnly: Boolean(candidate.operatorExtension) })(
+          safeSource,
+        ) as PlayerOnePluginModule;
       }
     } catch (err) {
       recordPluginError({
