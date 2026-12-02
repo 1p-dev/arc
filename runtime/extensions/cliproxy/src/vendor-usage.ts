@@ -43,6 +43,9 @@ import { CLIPROXY_PROVIDER_ID } from "./wires.js";
 
 /** Minimum slot before retrying a vendor 401 ("Signed out"), matching the 10-minute vendor refresh cadence. */
 export const CLIPROXY_VENDOR_USAGE_INTERVAL_MS = 10 * 60 * 1000;
+/** Short abort cap for the best-effort `/api/oauth/profile` tier read so a slow profile never drops valid usage windows. */
+export const CLIPROXY_CLAUDE_PROFILE_TIMEOUT_MS = 1_500;
+const MIN_CLAUDE_PROFILE_REMAINING_MS = 50;
 
 export type CliProxyVendorUsageAccountType = "claude" | "codex" | "antigravity" | "kimi" | "xai";
 
@@ -1201,9 +1204,11 @@ async function readVendorAccountUsage(params: {
   routerAccount: CliProxyVendorUsageAccount;
   fetchFn: typeof fetch;
   signal: AbortSignal;
+  timeoutMs: number;
   now: () => number;
   heldUntil?: () => number | undefined;
 }): Promise<ProviderUsageSnapshot> {
+  const wallStartMs = Date.now();
   const now = params.now();
   const root = resolveCliProxyManagementRoot(params.routerRoot);
   if (!root) {
@@ -1280,38 +1285,50 @@ async function readVendorAccountUsage(params: {
     const parsed = parseClaudeUsagePayload(res.json);
     windows = parsed.windows;
     extraUsage = parsed.extraUsage;
-    const cachedPlan = lookupTransientClaudePlan(root, params.routerAccount.ref, now);
-    if (cachedPlan) {
-      plan = cachedPlan;
+    const cached = lookupTransientClaudePlan(root, params.routerAccount.ref, now);
+    if (cached) {
+      plan = cached.plan ?? params.routerAccount.plan;
     } else {
-      try {
-        const profileRes = await callVendorTarget({
-          root,
-          vendor: "claudeProfile",
-          authIndex: params.routerAccount.ref,
-          managementKey: params.managementKey,
-          fetchFn: params.fetchFn,
-          signal: params.signal,
-          now,
-          heldUntil: params.heldUntil,
-        });
-        if (profileRes.kind === "outer-rejected") {
-          return profileRes.snapshot;
-        }
-        if (profileRes.kind === "ok" && profileRes.jsonValid) {
-          const parsedPlan = parseClaudeProfilePlan(profileRes.json);
-          if (parsedPlan) {
-            cacheTransientClaudePlan(root, params.routerAccount.ref, parsedPlan, now);
-            plan = parsedPlan;
+      const remainingMs = params.timeoutMs - (Date.now() - wallStartMs);
+      if (remainingMs >= MIN_CLAUDE_PROFILE_REMAINING_MS && !params.signal.aborted) {
+        const profileBudgetMs = Math.min(
+          CLIPROXY_CLAUDE_PROFILE_TIMEOUT_MS,
+          Math.max(1, Math.floor(remainingMs / 2)),
+        );
+        const profileSignal = AbortSignal.any([params.signal, AbortSignal.timeout(profileBudgetMs)]);
+        let parsedPlan: string | undefined;
+        let cacheOutcome = true;
+        try {
+          const profileRes = await callVendorTarget({
+            root,
+            vendor: "claudeProfile",
+            authIndex: params.routerAccount.ref,
+            managementKey: params.managementKey,
+            fetchFn: params.fetchFn,
+            signal: profileSignal,
+            now,
+            heldUntil: params.heldUntil,
+          });
+          if (profileRes.kind === "outer-rejected") {
+            return profileRes.snapshot;
           }
+          if (profileRes.kind === "ok" && profileRes.jsonValid) {
+            parsedPlan = parseClaudeProfilePlan(profileRes.json);
+          }
+        } catch (error) {
+          if (params.signal.aborted) {
+            cacheOutcome = false;
+            throw error;
+          }
+          // Best-effort tier enrichment: own short timeout or transient error keeps valid usage windows.
         }
-      } catch (error) {
-        if (params.signal.aborted) {
-          throw error;
+        if (cacheOutcome) {
+          cacheTransientClaudePlan(root, params.routerAccount.ref, parsedPlan, now);
         }
-        // Best-effort tier enrichment: never discard valid usage windows if /api/oauth/profile fails.
+        plan = parsedPlan ?? params.routerAccount.plan;
+      } else {
+        plan = params.routerAccount.plan;
       }
-      plan = plan ?? params.routerAccount.plan;
     }
   } else {
     const parsed = parseCodexUsagePayload(res.json, now);
@@ -1353,6 +1370,7 @@ export async function fetchCliProxyAccountUsageSnapshot(ctx: {
           routerAccount: ctx.routerAccount,
           fetchFn: ctx.fetchFn,
           signal,
+          timeoutMs: ctx.timeoutMs,
           now: ctx.now ?? Date.now,
           heldUntil: ctx.routerManagementHeldUntil,
         }),

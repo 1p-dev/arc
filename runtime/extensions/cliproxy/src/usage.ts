@@ -432,7 +432,9 @@ const MAX_TRANSIENT_ROUTER_HINTS = 256;
 const transientRouterAccountHints = new Map<string, Map<string, TransientRouterAccountHints>>();
 /** How long a parsed Claude subscription tier (e.g. "Claude Max 20x") is cached in memory per router account. */
 export const CLIPROXY_CLAUDE_PLAN_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const transientClaudePlans = new Map<string, { at: number; plan: string }>();
+/** How long a failed or unparseable Claude profile read is cached as a miss so refreshes do not hammer Anthropic. */
+export const CLIPROXY_CLAUDE_PLAN_MISS_TTL_MS = 30 * 60 * 1000;
+const transientClaudePlans = new Map<string, { at: number; plan: string | undefined }>();
 
 function transientRootKey(root: URL): string {
   return `${root.origin}${root.pathname}`;
@@ -599,8 +601,16 @@ export function lookupTransientCodexAccountId(root: URL, ref: string): string | 
   return lookupTransientRouterAccountHints(root, ref)?.codexAccountId;
 }
 
-/** Transient in-process lookup for a cached branded Claude tier ("Claude Pro", "Claude Max 5x", "Claude Max 20x"). */
-export function lookupTransientClaudePlan(root: URL, ref: string, now: number): string | undefined {
+/**
+ * Transient in-process lookup for a cached Claude tier read (`{ hit: true, plan }`). A cached miss carries
+ * `plan: undefined` for `CLIPROXY_CLAUDE_PLAN_MISS_TTL_MS` so failing/rate-limited accounts do not re-hit
+ * `/api/oauth/profile` on every refresh.
+ */
+export function lookupTransientClaudePlan(
+  root: URL,
+  ref: string,
+  now: number,
+): { hit: true; plan: string | undefined } | undefined {
   const trimmedRef = text(ref);
   if (!trimmedRef) {
     return undefined;
@@ -610,20 +620,24 @@ export function lookupTransientClaudePlan(root: URL, ref: string, now: number): 
   if (!entry) {
     return undefined;
   }
-  if (now - entry.at >= CLIPROXY_CLAUDE_PLAN_CACHE_TTL_MS) {
+  const ttlMs = entry.plan !== undefined ? CLIPROXY_CLAUDE_PLAN_CACHE_TTL_MS : CLIPROXY_CLAUDE_PLAN_MISS_TTL_MS;
+  if (now - entry.at >= ttlMs) {
     transientClaudePlans.delete(key);
     return undefined;
   }
-  return entry.plan;
+  return { hit: true, plan: entry.plan };
 }
 
-/** Cache only the parsed branded Claude tier string (never email, org, or raw profile data) in bounded process memory. */
-export function cacheTransientClaudePlan(root: URL, ref: string, plan: string, now: number): void {
+/**
+ * Cache only the parsed branded Claude tier string — or `undefined` to record a miss — in bounded process memory.
+ * Never stores emails, organisation names, or raw profile data.
+ */
+export function cacheTransientClaudePlan(root: URL, ref: string, plan: string | undefined, now: number): void {
   const trimmedRef = text(ref);
-  const trimmedPlan = text(plan);
-  if (!trimmedRef || !trimmedPlan) {
+  if (!trimmedRef) {
     return;
   }
+  const trimmedPlan = plan !== undefined ? text(plan) : undefined;
   const key = `${transientRootKey(root)}\u0000${trimmedRef}`;
   if (!transientClaudePlans.has(key) && transientClaudePlans.size >= MAX_TRANSIENT_ROUTER_HINTS) {
     const oldestKey = transientClaudePlans.keys().next().value;
