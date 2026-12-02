@@ -163,9 +163,15 @@ function looksLikePlaceholder(v) {
 // whereas real unquoted secrets in .env/config files do not end in code
 // delimiters or match bare SCREAMING_CASE / PascalCase identifiers.
 function looksLikeBareCodeToken(v) {
-  if (/[),;}:]$/.test(v)) return true;
-  if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(v)) return true; // SCREAMING_CASE
-  if (/^(?:[A-Z]+(?=[A-Z][a-z])|[A-Z][a-z]+)+(?:[A-Z]{2,})?(?:\[\])?$/.test(v)) return true; // PascalCase
+  if (/[),;}:]$/.test(v)) {
+    return true;
+  }
+  if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(v)) {
+    return true; // SCREAMING_CASE
+  }
+  if (/^(?:[A-Z]+(?=[A-Z][a-z])|[A-Z][a-z]+)+(?:[A-Z]{2,})?(?:\[\])?$/.test(v)) {
+    return true; // PascalCase
+  }
   return false;
 }
 
@@ -217,7 +223,7 @@ const RULES = [
   {
     id: "generic-secret",
     label: "hardcoded secret assignment",
-    re: /([A-Za-z0-9_.\-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?token|private[_-]?key|credential)s?)\s*[:=]\s*(["'`]?)([^"'`\s]{6,})["'`]?/gi,
+    re: /([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?token|private[_-]?key|credential)s?)\s*[:=]\s*(["'`]?)([^"'`\s]{6,})["'`]?/gi,
     group: 3,
     validate: (v, m) =>
       v.length >= config.minSecretLength &&

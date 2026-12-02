@@ -88,7 +88,7 @@ describe("secret-scan generic-secret and allowedEmailDomains", () => {
     const pass = scanStaged(`${allowed}\n`);
     expect(pass.status, pass.out).toBe(0);
 
-    const blockedDomain = `${["person", "1p.dev"].join("@")}`;
+    const blockedDomain = ["person", "1p.dev"].join("@");
     const fail = scanStaged(`const c = "${blockedDomain}";\n`);
     expect(fail.status).toBe(1);
     expect(fail.out).toContain("email address (PII)");
