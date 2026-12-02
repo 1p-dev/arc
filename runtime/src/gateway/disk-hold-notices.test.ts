@@ -7,6 +7,7 @@ import {
   resetTurnBudgetForTests,
   setTurnBackgroundHold,
 } from "../process/turn-budget.js";
+import type { appendSystemEntryInSessionLane } from "./system-entry.js";
 
 const hoisted = vi.hoisted(() => ({
   diskAlertCb: undefined as ((event: ResourceDiskAlertEvent) => void) | undefined,
@@ -100,7 +101,7 @@ describe("installDiskHoldNotices", () => {
   });
 
   it("notifies sender, target lead, and operator once per disk-critical episode when no disk alert fired", async () => {
-    const append = vi.fn(async () => ({ ok: true }));
+    const append = vi.fn<typeof appendSystemEntryInSessionLane>(async () => ({ ok: true }));
     const notifyOperator = vi.fn(async () => undefined);
     const entries: Record<string, SessionEntry> = {
       [ROLLER]: {
@@ -141,7 +142,6 @@ describe("installDiskHoldNotices", () => {
         sessionKey: params.sessionKey,
         type: params.type,
         text: params.text,
-        allowWhileDraining: undefined as unknown,
       }));
       expect(targets.map((t) => t.sessionKey)).toEqual([ARC_LEAD, OPS_LEAD, OPERATOR_MAIN]);
       for (const call of append.mock.calls) {
@@ -173,7 +173,7 @@ describe("installDiskHoldNotices", () => {
   });
 
   it("does not double-alert the operator when onResourceDiskAlert already alerted for the episode", async () => {
-    const append = vi.fn(async () => ({ ok: true }));
+    const append = vi.fn<typeof appendSystemEntryInSessionLane>(async () => ({ ok: true }));
     const notifyOperator = vi.fn(async () => undefined);
     const unsub = installDiskHoldNotices({
       append,
@@ -211,7 +211,7 @@ describe("installDiskHoldNotices", () => {
   });
 
   it("re-alerts on a second episode after the hold clears and re-enters", async () => {
-    const append = vi.fn(async () => ({ ok: true }));
+    const append = vi.fn<typeof appendSystemEntryInSessionLane>(async () => ({ ok: true }));
     const notifyOperator = vi.fn(async () => undefined);
     const unsub = installDiskHoldNotices({
       append,
@@ -256,7 +256,7 @@ describe("installDiskHoldNotices", () => {
   });
 
   it("ignores non-disk holds such as operator pause", async () => {
-    const append = vi.fn(async () => ({ ok: true }));
+    const append = vi.fn<typeof appendSystemEntryInSessionLane>(async () => ({ ok: true }));
     const notifyOperator = vi.fn(async () => undefined);
     const unsub = installDiskHoldNotices({
       append,
