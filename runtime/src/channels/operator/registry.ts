@@ -24,6 +24,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 import { getAgentProfile } from "../../agents/registry/profiles.js";
 import { getPrimaryContact, listContactCardChannelRows, MAIN_LIST_ID } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
@@ -755,7 +756,9 @@ function createLegacyFallbackSender(params: {
   const hasChoices = orderedOptions.length > 0;
   const numbered = numberedOperatorOptions(request.options, request.recommendation);
   const explain = expectReply && operatorRequestExplainable(request);
-  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, { explain });
+  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, {
+    explain,
+  });
   const text = operatorRequestChannelText(request);
 
   return async ({ channelId, targets, step }): Promise<NotificationDeliveryResult> => {
@@ -837,7 +840,10 @@ function createLegacyFallbackSender(params: {
           failedTargets.push({ target: tag, error: result.error ?? "send_failed" });
         }
       } catch (err) {
-        failedTargets.push({ target: tag, error: err instanceof Error ? err.message : String(err) });
+        failedTargets.push({
+          target: tag,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
 
@@ -1388,33 +1394,39 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   }
   // D5: always record the inbox item FIRST, before mode lookup or outbound
   // routing, so empty rules or corrupt config/mode lookups never lose an item.
-  const insert = db
-    .prepare(
-      `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
+  const insert = runInSavepoint(db, "op_req_insert_tags", () => {
+    const res = db
+      .prepare(
+        `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
       (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, escalationStep, recommendation, pretend, tags, reason)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
-    )
-    .run(
-      ...sqlParams(
-        id,
-        token,
-        question,
-        context ?? null,
-        JSON.stringify(params.source),
-        urgency,
-        JSON.stringify(initialChannels),
-        params.action ? JSON.stringify(params.action) : null,
-        params.dedupeKey ?? null,
-        createdAt,
-        deadline,
-        expectReply ? 1 : 0,
-        options ? JSON.stringify(options) : null,
-        recommendation ?? null,
-        pretend ? 1 : null,
-        JSON.stringify(initialTags),
-        reason ?? null,
-      ),
-    );
+      )
+      .run(
+        ...sqlParams(
+          id,
+          token,
+          question,
+          context ?? null,
+          JSON.stringify(params.source),
+          urgency,
+          JSON.stringify(initialChannels),
+          params.action ? JSON.stringify(params.action) : null,
+          params.dedupeKey ?? null,
+          createdAt,
+          deadline,
+          expectReply ? 1 : 0,
+          options ? JSON.stringify(options) : null,
+          recommendation ?? null,
+          pretend ? 1 : null,
+          JSON.stringify(initialTags),
+          reason ?? null,
+        ),
+      );
+    if (Number(res.changes) > 0) {
+      syncOperatorRequestTags(db, id, initialTags);
+    }
+    return res;
+  });
 
   if (params.dedupeKey && insert.changes === 0) {
     const existing = db
@@ -1544,9 +1556,12 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       ? new Date(now.getTime() + quietReminderDelayMs(routeResult.nextStepWaitMs, timeoutMs)).toISOString()
       : null;
 
-  db.prepare("UPDATE operator_requests SET channels = ?, tags = ?, remindAt = ?, escalationStep = ? WHERE id = ?").run(
-    ...sqlParams(JSON.stringify(notified), JSON.stringify(finalTags), remindAt, escalationStep, id),
-  );
+  runInSavepoint(db, "op_req_route_tags", () => {
+    db.prepare(
+      "UPDATE operator_requests SET channels = ?, tags = ?, remindAt = ?, escalationStep = ? WHERE id = ?",
+    ).run(...sqlParams(JSON.stringify(notified), JSON.stringify(finalTags), remindAt, escalationStep, id));
+    syncOperatorRequestTags(db, id, finalTags);
+  });
 
   const updatedRequest: OperatorRequest = {
     ...request,
@@ -1792,7 +1807,12 @@ export type NotifyRestoreSettingsParams = {
 /** Create a one-click notification whose button restores the settings a boot swapped for a backup. */
 export async function notifyRestoreSettings(params: NotifyRestoreSettingsParams): Promise<NotifyInAppActionResult> {
   return notifyInAppAction(
-    { message: params.message, prompt: params.message, dedupeKey: params.dedupeKey, urgency: "normal" },
+    {
+      message: params.message,
+      prompt: params.message,
+      dedupeKey: params.dedupeKey,
+      urgency: "normal",
+    },
     { kind: "restore_settings", label: params.buttonLabel },
   );
 }
@@ -2055,11 +2075,24 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   // told at the moment the operator finds it gone, not at the next sweep.
   if (existing.status === "pending" && !stillWaiting(existing)) {
     await timeoutPastDeadline();
-    const expired = getOperatorRequest(existing.id) ?? { ...existing, status: "timed_out" as const };
-    return { ok: false, sourceHandled: false, error: `already_${expired.status}`, request: expired };
+    const expired = getOperatorRequest(existing.id) ?? {
+      ...existing,
+      status: "timed_out" as const,
+    };
+    return {
+      ok: false,
+      sourceHandled: false,
+      error: `already_${expired.status}`,
+      request: expired,
+    };
   }
   if (existing.status !== "pending") {
-    return { ok: false, sourceHandled: false, error: `already_${existing.status}`, request: existing };
+    return {
+      ok: false,
+      sourceHandled: false,
+      error: `already_${existing.status}`,
+      request: existing,
+    };
   }
   // A row that expects no reply (a bell such as a share join request, a
   // widening card's or a vault review's) is not a question: answering it would
@@ -2091,7 +2124,12 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   if (written === 0) {
     // Another answer, a cancel or a timeout landed since the read above: the first one stands.
     const current = getOperatorRequest(existing.id) ?? existing;
-    return { ok: false, sourceHandled: false, error: `already_${current.status}`, request: current };
+    return {
+      ok: false,
+      sourceHandled: false,
+      error: `already_${current.status}`,
+      request: current,
+    };
   }
   announceQuestionChange(existing);
   // Read in the same synchronous step as the write. An `operator_ask` still
@@ -2190,7 +2228,10 @@ export async function explainOperatorRequest(params: ExplainParams): Promise<Exp
   // Past its deadline but not yet stamped: time it out now, as an answer would.
   if (existing.status === "pending" && !stillWaiting(existing)) {
     await timeoutPastDeadline();
-    const expired = getOperatorRequest(existing.id) ?? { ...existing, status: "timed_out" as const };
+    const expired = getOperatorRequest(existing.id) ?? {
+      ...existing,
+      status: "timed_out" as const,
+    };
     return { ok: false, error: `already_${expired.status}`, request: expired };
   }
   if (existing.status !== "pending") {
@@ -2322,7 +2363,10 @@ export function updateOperatorQuestionText(params: {
  * never taken away: it must still be waiting (set, and not yet pushed), and
  * the new time is the caller's to bound (`question.ts`, `quietReminderDelayMs`).
  */
-export function moveOperatorReminder(params: { requestId: string; remindAt: string }): { ok: boolean; error?: string } {
+export function moveOperatorReminder(params: { requestId: string; remindAt: string }): {
+  ok: boolean;
+  error?: string;
+} {
   const changed = getDb()
     .prepare(
       `UPDATE operator_requests SET remindAt = ?
@@ -2415,7 +2459,57 @@ export type OperatorRequestCursor = { createdAt: string; id: string };
  * newest, and a harness catching up reads forward from its cursor
  * (private-repo/1p/plans/easy-mcp/PLAN.md, `decisions_list`).
  */
-function buildTagFilterSql(filter: NotificationTagFilter | undefined): { clause: string; params: string[] } {
+/**
+ * Run a short SQLite write sequence inside a named SAVEPOINT so mutations
+ * across `operator_requests` and `operator_request_tags` stay atomic even when
+ * called inside an outer transaction.
+ */
+function runInSavepoint<T>(db: DatabaseSync, name: string, fn: () => T): T {
+  db.exec(`SAVEPOINT ${name}`);
+  try {
+    const result = fn();
+    db.exec(`RELEASE SAVEPOINT ${name}`);
+    return result;
+  } catch (err) {
+    try {
+      db.exec(`ROLLBACK TO SAVEPOINT ${name}`);
+      db.exec(`RELEASE SAVEPOINT ${name}`);
+    } catch {
+      // Preserve the original failure when rollback itself fails.
+    }
+    throw err;
+  }
+}
+
+/**
+ * Replace the indexed tag rows for one `operator_requests` item.
+ * Always invoke inside the same transaction/savepoint as the `operator_requests`
+ * INSERT or UPDATE so `operator_requests.tags` and `operator_request_tags` never diverge.
+ */
+export function syncOperatorRequestTags(db: DatabaseSync, requestId: string, tags: readonly string[]): void {
+  db.prepare("DELETE FROM operator_request_tags WHERE requestId = ?").run(...sqlParams(requestId));
+  if (tags.length === 0) {
+    return;
+  }
+  const insert = db.prepare("INSERT OR IGNORE INTO operator_request_tags (requestId, tag) VALUES (?, ?)");
+  for (const tag of tags) {
+    if (typeof tag === "string" && tag.length > 0) {
+      insert.run(...sqlParams(requestId, tag));
+    }
+  }
+}
+
+/**
+ * Build indexed SQL filter clauses against `operator_request_tags` (never `LIKE`
+ * or `json_each` full-table scans).
+ *
+ * Leading `all` / `any` predicates use `id IN (SELECT requestId FROM operator_request_tags WHERE tag ...)`
+ * so SQLite drives the query from `PRIMARY KEY (tag, requestId)` via `SEARCH operator_request_tags`.
+ */
+export function buildOperatorRequestTagFilterSql(
+  filter: NotificationTagFilter | undefined,
+  tableAlias = "operator_requests",
+): { clause: string; params: string[] } {
   if (!filter) {
     return { clause: "", params: [] };
   }
@@ -2425,97 +2519,111 @@ function buildTagFilterSql(filter: NotificationTagFilter | undefined): { clause:
       `Notification tag filter exceeds maximum of ${MAX_NOTIFICATION_TAG_FILTER_TERMS} terms (got ${totalTerms}).`,
     );
   }
-  const safeTagsJson = "CASE WHEN json_valid(operator_requests.tags) THEN operator_requests.tags ELSE '[]' END";
   const parts: string[] = [];
   const params: string[] = [];
+  let usedLeadingIn = false;
+
   if (filter.all && filter.all.length > 0) {
-    for (const tag of filter.all) {
-      parts.push(`EXISTS (SELECT 1 FROM json_each(${safeTagsJson}) WHERE value = ?)`);
+    const [first, ...rest] = filter.all;
+    parts.push(`${tableAlias}.id IN (SELECT requestId FROM operator_request_tags WHERE tag = ?)`);
+    params.push(first);
+    usedLeadingIn = true;
+    for (const tag of rest) {
+      parts.push(`EXISTS (SELECT 1 FROM operator_request_tags t WHERE t.tag = ? AND t.requestId = ${tableAlias}.id)`);
       params.push(tag);
     }
   }
   if (filter.any && filter.any.length > 0) {
     const placeholders = filter.any.map(() => "?").join(", ");
-    parts.push(`EXISTS (SELECT 1 FROM json_each(${safeTagsJson}) WHERE value IN (${placeholders}))`);
+    if (!usedLeadingIn) {
+      parts.push(`${tableAlias}.id IN (SELECT requestId FROM operator_request_tags WHERE tag IN (${placeholders}))`);
+      usedLeadingIn = true;
+    } else {
+      parts.push(
+        `EXISTS (SELECT 1 FROM operator_request_tags t WHERE t.requestId = ${tableAlias}.id AND t.tag IN (${placeholders}))`,
+      );
+    }
     params.push(...filter.any);
   }
   if (filter.exclude && filter.exclude.length > 0) {
     const placeholders = filter.exclude.map(() => "?").join(", ");
-    parts.push(`NOT EXISTS (SELECT 1 FROM json_each(${safeTagsJson}) WHERE value IN (${placeholders}))`);
+    parts.push(
+      `NOT EXISTS (SELECT 1 FROM operator_request_tags t WHERE t.requestId = ${tableAlias}.id AND t.tag IN (${placeholders}))`,
+    );
     params.push(...filter.exclude);
   }
   if (parts.length === 0) {
     return { clause: "", params: [] };
   }
   return {
-    clause: ` AND operator_requests.tags IS NOT NULL AND json_valid(operator_requests.tags) AND ${parts.join(" AND ")}`,
+    clause: ` AND ${parts.join(" AND ")} AND ${tableAlias}.tags IS NOT NULL AND json_valid(${tableAlias}.tags)`,
     params,
   };
 }
 
-export function listOperatorRequests(
-  params: {
-    status?: OperatorRequestStatus;
-    limit?: number;
-    after?: OperatorRequestCursor;
-    /** Only the notices the bell still shows, newest first (#880). */
-    unreadNotices?: boolean;
-    /**
-     * Also the requests raised by chats of a pretend project. Left out unless asked for: every list is the
-     * operator's own (Alerts, the bell, Activity, a harness's decisions), and only the pretend arc's Now and a
-     * chat's own questions ask for them (`pretend-origin.ts`).
-     */
-    includePretend?: boolean;
-    /** Filter by fixed system tags (`source:*`, `kind:*`, `recipient:*`, `channel:*`, `project:*`) or free-form tags. */
-    tags?: NotificationTagFilter;
-  } = {},
-): OperatorRequest[] {
-  const db = getDb();
+export type ListOperatorRequestsParams = {
+  status?: OperatorRequestStatus;
+  limit?: number;
+  after?: OperatorRequestCursor;
+  /** Only the notices the bell still shows, newest first (#880). */
+  unreadNotices?: boolean;
+  /**
+   * Also the requests raised by chats of a pretend project. Left out unless asked for: every list is the
+   * operator's own (Alerts, the bell, Activity, a harness's decisions), and only the pretend arc's Now and a
+   * chat's own questions ask for them (`pretend-origin.ts`).
+   */
+  includePretend?: boolean;
+  /** Filter by fixed system tags (`source:*`, `kind:*`, `recipient:*`, `channel:*`, `project:*`) or free-form tags. */
+  tags?: NotificationTagFilter;
+};
+
+/**
+ * Build the exact SQL and bound parameters executed by `listOperatorRequests`.
+ * Exported so EXPLAIN QUERY PLAN tests verify the real production query shape.
+ */
+export function buildListOperatorRequestsQuery(
+  params: ListOperatorRequestsParams = {},
+  nowIso: string = nowIsoString(),
+): { sql: string; params: unknown[] } {
   const limit = params.limit ?? 100;
   // The pretend ones were stamped when they were made, so the operator's lists leave them out in the query itself: a
   // page is still a page, and no project or config is read here.
   const own = params.includePretend ? "" : " AND pretend IS NULL";
-  const tagFilter = buildTagFilterSql(params.tags);
+  const tagFilter = buildOperatorRequestTagFilterSql(params.tags);
   if (params.unreadNotices) {
-    return (
-      db
-        .prepare(
-          `SELECT * FROM operator_requests WHERE noticeUnread = 1${own}${tagFilter.clause} ORDER BY createdAt DESC LIMIT ?`,
-        )
-        .all(...sqlParams(...tagFilter.params, limit)) as Row[]
-    ).map(rowToRequest);
+    return {
+      sql: `SELECT * FROM operator_requests WHERE noticeUnread = 1${own}${tagFilter.clause} ORDER BY createdAt DESC, id DESC LIMIT ?`,
+      params: [...tagFilter.params, limit],
+    };
   }
   if (params.after) {
     const { createdAt, id } = params.after;
-    const rows = db
-      .prepare(
-        `SELECT * FROM operator_requests
+    return {
+      sql: `SELECT * FROM operator_requests
           WHERE (createdAt > ? OR (createdAt = ? AND id > ?))${params.status ? " AND status = ?" : ""}${own}${tagFilter.clause}
           ORDER BY createdAt ASC, id ASC
           LIMIT ?`,
-      )
-      .all(
-        ...sqlParams(createdAt, createdAt, id, ...(params.status ? [params.status] : []), ...tagFilter.params, limit),
-      ) as Row[];
-    return waitingOnly(rows.map(rowToRequest), params.status);
+      params: [createdAt, createdAt, id, ...(params.status ? [params.status] : []), ...tagFilter.params, limit],
+    };
   }
-  const rows = params.status
-    ? (db
-        .prepare(
-          `SELECT * FROM operator_requests WHERE status = ?${params.status === "pending" ? ` AND ${BEFORE_DEADLINE}` : ""}${own}${tagFilter.clause} ORDER BY createdAt DESC LIMIT ?`,
-        )
-        .all(
-          ...sqlParams(
-            params.status,
-            ...(params.status === "pending" ? [nowIsoString()] : []),
-            ...tagFilter.params,
-            limit,
-          ),
-        ) as Row[])
-    : (db
-        .prepare(`SELECT * FROM operator_requests WHERE 1 = 1${own}${tagFilter.clause} ORDER BY createdAt DESC LIMIT ?`)
-        .all(...sqlParams(...tagFilter.params, limit)) as Row[]);
-  return rows.map(rowToRequest);
+  if (params.status) {
+    return {
+      sql: `SELECT * FROM operator_requests WHERE status = ?${params.status === "pending" ? ` AND ${BEFORE_DEADLINE}` : ""}${own}${tagFilter.clause} ORDER BY createdAt DESC, id DESC LIMIT ?`,
+      params: [params.status, ...(params.status === "pending" ? [nowIso] : []), ...tagFilter.params, limit],
+    };
+  }
+  return {
+    sql: `SELECT * FROM operator_requests WHERE 1 = 1${own}${tagFilter.clause} ORDER BY createdAt DESC, id DESC LIMIT ?`,
+    params: [...tagFilter.params, limit],
+  };
+}
+
+export function listOperatorRequests(params: ListOperatorRequestsParams = {}): OperatorRequest[] {
+  const db = getDb();
+  const built = buildListOperatorRequestsQuery(params);
+  const rows = db.prepare(built.sql).all(...sqlParams(...built.params)) as Row[];
+  const requests = rows.map(rowToRequest);
+  return params.after ? waitingOnly(requests, params.status) : requests;
 }
 
 /**
@@ -2842,7 +2950,10 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
   for (const req of timedOut) {
     await runCancelAdapters(req, "timed_out");
     settleDeliveredMessages(req, "expired");
-    await tellChatOperatorRequestExpired({ request: req, answeredInline: state.inlineWaits.has(req.id) });
+    await tellChatOperatorRequestExpired({
+      request: req,
+      answeredInline: state.inlineWaits.has(req.id),
+    });
   }
   pruneExpiredOperatorDeliveries(now);
   deadlineTimer.arm();
@@ -3001,18 +3112,21 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
         rearmNeeded = true;
       }
 
-      db.prepare(
-        "UPDATE operator_requests SET channels = ?, tags = ?, escalationStep = ?, remindAt = ?, escalatedAt = ? WHERE id = ?",
-      ).run(
-        ...sqlParams(
-          JSON.stringify(mergedChannels),
-          JSON.stringify(updatedTags),
-          nextStepIndex,
-          nextRemindAt,
-          finalEscalatedAt,
-          row.id,
-        ),
-      );
+      runInSavepoint(db, "op_req_escalate_tags", () => {
+        db.prepare(
+          "UPDATE operator_requests SET channels = ?, tags = ?, escalationStep = ?, remindAt = ?, escalatedAt = ? WHERE id = ?",
+        ).run(
+          ...sqlParams(
+            JSON.stringify(mergedChannels),
+            JSON.stringify(updatedTags),
+            nextStepIndex,
+            nextRemindAt,
+            finalEscalatedAt,
+            row.id,
+          ),
+        );
+        syncOperatorRequestTags(db, row.id, updatedTags);
+      });
 
       const updatedRequest: OperatorRequest = {
         ...existing,
@@ -3079,8 +3193,12 @@ export function settleDeliveredMessages(request: OperatorRequest, outcome: "answ
   if (deliveries.length === 0) {
     return;
   }
-  const legacyDeliveries: Array<{ channel: string; accountId?: string; conversationId: string; messageId: string }> =
-    [];
+  const legacyDeliveries: Array<{
+    channel: string;
+    accountId?: string;
+    conversationId: string;
+    messageId: string;
+  }> = [];
   for (const delivery of deliveries) {
     const registered = getNotificationChannel(delivery.channel);
     if (registered) {
@@ -3145,7 +3263,9 @@ export function settledOperatorRequestMessage(request: OperatorRequest, channel:
  * expiry: they are kept while their question is pending and dropped once it
  * has been closed for a day. Runs with the timeout sweep.
  */
-export function pruneExpiredOperatorDeliveries(nowIso = new Date().toISOString()): { pruned: number } {
+export function pruneExpiredOperatorDeliveries(nowIso = new Date().toISOString()): {
+  pruned: number;
+} {
   const db = getDb();
   const legacyCutoff = new Date(Date.parse(nowIso) - OPERATOR_NOTICE_REPLY_WINDOW_MS).toISOString();
   const expired = db

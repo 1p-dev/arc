@@ -771,6 +771,22 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
     CREATE INDEX IF NOT EXISTS idx_operator_requests_deadline ON operator_requests(deadline);
     CREATE INDEX IF NOT EXISTS idx_operator_requests_token    ON operator_requests(token);
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_status_createdAt
+      ON operator_requests(status, createdAt DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_createdAt
+      ON operator_requests(createdAt DESC, id DESC);
+
+    -- Normalized tag lookup table for indexed tag filtering and facet counts (N-12).
+    -- Leading tag in PRIMARY KEY (tag, requestId) turns tag filters into index seeks;
+    -- idx_operator_request_tags_requestId supports per-request maintenance and excludes.
+    CREATE TABLE IF NOT EXISTS operator_request_tags (
+      requestId TEXT NOT NULL,
+      tag       TEXT NOT NULL,
+      PRIMARY KEY (tag, requestId)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_operator_request_tags_requestId
+      ON operator_request_tags(requestId);
 
     -- Provider message ids correlate native Reply actions to the exact ask.
     -- The request itself remains the lifecycle authority; delivery rows are
@@ -1409,7 +1425,35 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // plus validated free-form tags, stored as a JSON array so every inbox view can
   // filter from one store (A1, 30 Nov 2026). Existing NULL rows are backfilled once.
   migrateAddColumnChecked(db, "operator_requests", "tags", "TEXT");
+  // Normalized tag lookup table + supporting indexes & cleanup triggers (N-12).
+  // Created before backfills so both NULL-tag backfill and existing-JSON backfill
+  // can populate `operator_request_tags` atomically.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS operator_request_tags (
+      requestId TEXT NOT NULL,
+      tag       TEXT NOT NULL,
+      PRIMARY KEY (tag, requestId)
+    );
+    CREATE INDEX IF NOT EXISTS idx_operator_request_tags_requestId
+      ON operator_request_tags(requestId);
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_status_createdAt
+      ON operator_requests(status, createdAt DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_createdAt
+      ON operator_requests(createdAt DESC, id DESC);
+    CREATE TRIGGER IF NOT EXISTS operator_requests_tags_after_delete
+    AFTER DELETE ON operator_requests
+    BEGIN
+      DELETE FROM operator_request_tags WHERE requestId = OLD.id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS operator_requests_tags_clear_invalid_after_update
+    AFTER UPDATE OF tags ON operator_requests
+    WHEN NEW.tags IS NULL OR NOT json_valid(NEW.tags) OR json_type(NEW.tags) != 'array'
+    BEGIN
+      DELETE FROM operator_request_tags WHERE requestId = NEW.id;
+    END;
+  `);
   backfillOperatorRequestTags(db);
+  backfillOperatorRequestTagIndex(db);
   // One-line reason required for Urgent items, shown on inbox items and
   // text-carrying channel notifications (D7, N-08). NULL when not given.
   migrateAddColumnChecked(db, "operator_requests", "reason", "TEXT");
@@ -2078,6 +2122,7 @@ function backfillOperatorRequestTags(db: DatabaseSync): void {
       channels: string;
     }>;
     const update = db.prepare("UPDATE operator_requests SET tags = ? WHERE id = ? AND tags IS NULL");
+    const insertTag = db.prepare("INSERT OR IGNORE INTO operator_request_tags (requestId, tag) VALUES (?, ?)");
     for (const row of rows) {
       let sourceKind = "agent";
       try {
@@ -2116,7 +2161,71 @@ function backfillOperatorRequestTags(db: DatabaseSync): void {
         channels,
         projectId,
       });
-      update.run(JSON.stringify(tags), row.id);
+      const updated = update.run(JSON.stringify(tags), row.id);
+      if (Number(updated.changes) > 0) {
+        for (const tag of tags) {
+          insertTag.run(row.id, tag);
+        }
+      }
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
+ * Populate the normalized `operator_request_tags` lookup table for any
+ * `operator_requests` row whose valid JSON `tags` array is not yet indexed.
+ * Runs in one `BEGIN IMMEDIATE` transaction (one fsync) and is idempotent on
+ * every reopen without writing a one-time migration marker to `meta`.
+ */
+function backfillOperatorRequestTagIndex(db: DatabaseSync): void {
+  const needsBackfill = db
+    .prepare(
+      `SELECT 1 FROM operator_requests r
+        WHERE r.tags IS NOT NULL
+          AND r.tags != '[]'
+          AND json_valid(r.tags)
+          AND json_type(r.tags) = 'array'
+          AND json_array_length(r.tags) > 0
+          AND NOT EXISTS (SELECT 1 FROM operator_request_tags t WHERE t.requestId = r.id)
+        LIMIT 1`,
+    )
+    .get();
+  if (!needsBackfill) {
+    return;
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = db
+      .prepare(
+        `SELECT r.id, r.tags FROM operator_requests r
+          WHERE r.tags IS NOT NULL
+            AND r.tags != '[]'
+            AND json_valid(r.tags)
+            AND json_type(r.tags) = 'array'
+            AND json_array_length(r.tags) > 0
+            AND NOT EXISTS (SELECT 1 FROM operator_request_tags t WHERE t.requestId = r.id)`,
+      )
+      .all() as Array<{ id: string; tags: string }>;
+    const insertTag = db.prepare("INSERT OR IGNORE INTO operator_request_tags (requestId, tag) VALUES (?, ?)");
+    for (const row of rows) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(row.tags);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(parsed)) {
+        continue;
+      }
+      for (const entry of parsed) {
+        if (typeof entry === "string" && entry.length > 0) {
+          insertTag.run(row.id, entry);
+        }
+      }
     }
     db.exec("COMMIT");
   } catch (err) {
