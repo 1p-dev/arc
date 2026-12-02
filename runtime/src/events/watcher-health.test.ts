@@ -48,7 +48,7 @@ describe("watcher-health", () => {
           status: "reindex-queued",
           eventCount: 14_250,
           cap: 10_000,
-          detail: "queued 2/2 Fold projects",
+          at: 1_700_000_000_000,
         },
       ],
       roots: [{ root: "/workspaces", workspaces: 12 }],
@@ -72,7 +72,7 @@ describe("watcher-health", () => {
           status: "reindex-queued",
           eventCount: 14_250,
           cap: 10_000,
-          detail: "queued 2/2 Fold projects",
+          at: 1_700_000_000_000,
         },
       ],
     });
