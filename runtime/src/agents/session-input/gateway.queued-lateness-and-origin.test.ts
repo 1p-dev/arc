@@ -322,7 +322,8 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
     expect(
       resolveOperatorDeviceRefusal({
         sessionKey: ROLLER,
-        turnOrigin: replayedTurn,
+        origin: replayedTurn,
+        turnAct: true,
       }),
     ).toBeUndefined();
 
@@ -529,7 +530,8 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
     expect(
       resolveOperatorDeviceRefusal({
         sessionKey: ROLLER,
-        turnOrigin: replayedTurn,
+        origin: replayedTurn,
+        turnAct: true,
       }),
     ).toBeDefined();
 
