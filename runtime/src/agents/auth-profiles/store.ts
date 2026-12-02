@@ -284,6 +284,11 @@ export async function updateAuthProfileStoreWithLock(params: {
   agentDir?: string;
   loadMode?: AuthProfileStoreLoadMode;
   updater: (store: AuthProfileStore) => boolean | Promise<boolean>;
+  /**
+   * The write sets an account's credential: drop the frozen runtime snapshots after it even when the stored profile
+   * reads the same, as a key rotated in place under the same Vault item does (the snapshot holds the old key).
+   */
+  accountWrite?: boolean;
   /** Runs synchronously after the atomic save, before the keyed mutation is released. */
   onSavedSync?: (store: AuthProfileStore) => void;
 }): Promise<AuthProfileStore | null> {
@@ -323,8 +328,10 @@ export async function updateAuthProfileStoreWithLock(params: {
           // does, so the running gateway reads the accounts from disk from now on. The snapshot overlay refreshes only
           // availability state and settings: without this, an account written while the gateway runs (a Player One
           // plan from the platform's nudge, a managed key, a plugin's sign-in) stayed unseen until a restart, and a
-          // removed one kept serving. A write that changes only usage, order or settings keeps the snapshots.
-          if (!isDeepStrictEqual(accountsBefore, store.profiles)) {
+          // removed one kept serving. That covers a credential write that stores the same profile (a key rotated in
+          // place under its Vault item) and accounts the load itself brought in (a legacy file, a CLI sync, the main
+          // agent's), which are saved here too. A write that changes only usage, order or settings keeps the snapshots.
+          if (params.accountWrite || loaded.persistOnMutation || !isDeepStrictEqual(accountsBefore, store.profiles)) {
             clearRuntimeAuthProfileStoreSnapshots();
           }
           if (loaded.inheritedFromMain) {
