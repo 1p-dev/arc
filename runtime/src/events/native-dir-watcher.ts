@@ -1,5 +1,6 @@
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
+import { relativeWithin } from "../canon/paths.js";
 import type { PluginLogger } from "../plugins/types.js";
 import { buildParcelWatcherIgnorePatterns, isWorkspaceIgnoredRelativePath } from "../workspaces/watch-ignore.js";
 
@@ -137,8 +138,8 @@ function defaultChokidarFallback(
   const resolvedRoot = nodePath.resolve(root);
   const watcher = chokidar.watch(root, {
     ignored: (p: string) => {
-      const rel = nodePath.relative(resolvedRoot, nodePath.resolve(p));
-      if (!rel || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\")) {
+      const rel = relativeWithin(resolvedRoot, nodePath.resolve(p), { realpath: false });
+      if (!rel) {
         return false;
       }
       return isWorkspaceIgnoredRelativePath(rel);
@@ -227,9 +228,8 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
     for (const ev of rawEvents) {
       const abs = nodePath.resolve(ev.path);
-      // path-comparison-allow: single watcher root against its own native event path.
-      const rel = nodePath.relative(resolvedRoot, abs);
-      if (rel && rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && isIgnoredRel(rel)) {
+      const rel = relativeWithin(resolvedRoot, abs, { realpath: false });
+      if (rel && isIgnoredRel(rel)) {
         continue;
       }
       queue.push({ type: ev.type, path: abs });
