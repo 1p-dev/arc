@@ -62,7 +62,7 @@ async function shortestChain(fromEntry: string, toTarget: string): Promise<strin
 }
 
 describe("config/io and config/config cycle guard", () => {
-  it("keeps config/io re-exports defined when config.js is mocked with importOriginal after loading io.js", async () => {
+  it("keeps config/io re-exports defined when config.js uses importOriginal after io.js", async () => {
     const io = await import("./io.js");
     const config = await import("./config.js");
     expect(typeof io.readConfigFileSnapshotForWrite).toBe("function");
