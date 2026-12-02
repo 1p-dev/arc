@@ -19,7 +19,7 @@ import {
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { getRouterManagementView, isRouterDerivedProfile } from "../providers/router-management-view.js";
-import type { RouterManagementAccount } from "../providers/router-provider.types.js";
+import type { RouterManagementAccount, RouterManagementView } from "../providers/router-provider.types.js";
 import { routerDerivedProfileId } from "../providers/router-upstreams.js";
 
 type StoredProfileLike = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown> };
@@ -39,6 +39,22 @@ export const ROUTER_SUBSCRIPTION_SERVICES: ReadonlySet<string> = new Set([
   "grok",
   "kimi",
 ]);
+
+const ROUTER_SUBSCRIPTION_SERVICE_LABELS: Readonly<Record<string, string>> = {
+  claude: "Claude",
+  codex: "Codex",
+  antigravity: "Antigravity",
+  xai: "Grok",
+  grok: "Grok",
+  kimi: "Kimi",
+};
+
+/** One derived sign-in account that currently inherits its router connection's billing. */
+export type RouterBillingInheritingAccount = {
+  profileId: string;
+  prefix: string;
+  service: string;
+};
 
 /**
  * True when one account behind a router is a subscription sign-in that may
@@ -87,10 +103,12 @@ function profileProviderOf(entry: StoredProfileLike | undefined, profileId: stri
   return colon > 0 ? profileId.slice(0, colon).trim() : "";
 }
 
-function findDerivedRouterManagementAccount(provider: string, profileId: string): RouterManagementAccount | undefined {
-  const view = getRouterManagementView(provider);
-  if (!view) {
-    return undefined;
+const uniquePrefixAccountsByView = new WeakMap<RouterManagementView, Map<string, RouterManagementAccount>>();
+
+function uniquePrefixAccountsOf(view: RouterManagementView): Map<string, RouterManagementAccount> {
+  const cached = uniquePrefixAccountsByView.get(view);
+  if (cached) {
+    return cached;
   }
   const counts = new Map<string, number>();
   for (const account of view.accounts) {
@@ -98,23 +116,38 @@ function findDerivedRouterManagementAccount(provider: string, profileId: string)
       counts.set(account.prefix, (counts.get(account.prefix) ?? 0) + 1);
     }
   }
+  const byPrefix = new Map<string, RouterManagementAccount>();
   for (const account of view.accounts) {
     const prefix = account.prefix;
-    if (!prefix || prefix === "default" || counts.get(prefix) !== 1) {
-      continue;
-    }
-    if (routerDerivedProfileId(provider, prefix) === profileId) {
-      return account;
+    if (prefix && prefix !== "default" && counts.get(prefix) === 1) {
+      byPrefix.set(prefix, account);
     }
   }
-  return undefined;
+  uniquePrefixAccountsByView.set(view, byPrefix);
+  return byPrefix;
+}
+
+function findDerivedRouterManagementAccount(provider: string, profileId: string): RouterManagementAccount | undefined {
+  const view = getRouterManagementView(provider);
+  if (!view) {
+    return undefined;
+  }
+  const colon = profileId.indexOf(":");
+  if (colon <= 0) {
+    return undefined;
+  }
+  const prefix = profileId.slice(colon + 1);
+  if (!prefix || routerDerivedProfileId(provider, prefix) !== profileId) {
+    return undefined;
+  }
+  return uniquePrefixAccountsOf(view).get(prefix);
 }
 
 function inheritedRouterBillingSetting(
   store: OwnerBillingStoreView,
   profileId: string,
   entry: StoredProfileLike,
-): OwnerBillingSetting | undefined {
+): { from: string; setting: OwnerBillingSetting } | undefined {
   const profiles = store.profiles as Record<string, unknown> | undefined;
   if (!isRouterDerivedProfile(profiles, profileId)) {
     return undefined;
@@ -137,8 +170,11 @@ function inheritedRouterBillingSetting(
     return undefined;
   }
   return {
-    ...(routerSetting.default ? { default: routerSetting.default } : {}),
-    ...(routerSetting.models ? { models: routerSetting.models } : {}),
+    from,
+    setting: {
+      ...(routerSetting.default ? { default: routerSetting.default } : {}),
+      ...(routerSetting.models ? { models: routerSetting.models } : {}),
+    },
   };
 }
 
@@ -203,7 +239,7 @@ export function accountOwnerBillingSetting(
     return own;
   }
   const inherited = inheritedRouterBillingSetting(store, profileId, entry);
-  return inherited ? mergeOwnerBillingSettings(inherited, own) : own;
+  return inherited ? mergeOwnerBillingSettings(inherited.setting, own) : own;
 }
 
 /** Resolved effective owner billing mode for one stored profile (and optional model id). */
@@ -215,10 +251,78 @@ export function resolveStoredProfileOwnerBilling(
   return resolveOwnerBilling(accountOwnerBillingSetting(store, profileId), modelId);
 }
 
-/** Accounts-page / read-only projection for one stored profile; undefined when not configurable. */
+/**
+ * Derived subscription sign-in accounts behind `connectionProfileId` that have
+ * no own default (or agent `cleared` trace) — and, when `modelId` is supplied,
+ * no own per-model override for that model — so a billing change on
+ * `connectionProfileId` will also change how they bill (review-813 P2-2).
+ */
+export function routerBillingInheritingAccounts(
+  store: OwnerBillingStoreView | undefined,
+  connectionProfileId: string,
+  modelId?: string,
+): RouterBillingInheritingAccount[] {
+  if (!store?.profiles || !connectionProfileId) {
+    return [];
+  }
+  const routerRaw = store.profiles[connectionProfileId];
+  if (!routerRaw || typeof routerRaw !== "object") {
+    return [];
+  }
+  const routerEntry = routerRaw as StoredProfileLike;
+  if (!supportsOwnerBillingProvider(profileProviderOf(routerEntry, connectionProfileId), routerEntry)) {
+    return [];
+  }
+  const profiles = store.profiles as Record<string, unknown>;
+  const targetModelLower = typeof modelId === "string" ? modelId.trim().toLowerCase() : "";
+  const inheriting: RouterBillingInheritingAccount[] = [];
+  for (const [profileId, raw] of Object.entries(profiles)) {
+    if (!raw || typeof raw !== "object" || !isRouterDerivedProfile(profiles, profileId)) {
+      continue;
+    }
+    const entry = raw as StoredProfileLike;
+    const from = typeof entry.metadata?.routerDerivedFrom === "string" ? entry.metadata.routerDerivedFrom.trim() : "";
+    if (from !== connectionProfileId) {
+      continue;
+    }
+    const provider = profileProviderOf(entry, profileId);
+    if (!supportsOwnerBillingProvider(provider, entry)) {
+      continue;
+    }
+    const own = store.ownerBilling?.[profileId];
+    if (own?.default || own?.cleared) {
+      continue;
+    }
+    if (
+      targetModelLower &&
+      Object.keys(own?.models ?? {}).some((key) => key.trim().toLowerCase() === targetModelLower)
+    ) {
+      continue;
+    }
+    const account = findDerivedRouterManagementAccount(provider, profileId);
+    if (!account?.prefix || !isRouterSubscriptionAccount(account)) {
+      continue;
+    }
+    const serviceKey = account.type.trim().toLowerCase();
+    inheriting.push({
+      profileId,
+      prefix: account.prefix,
+      service: ROUTER_SUBSCRIPTION_SERVICE_LABELS[serviceKey] ?? account.type.trim(),
+    });
+  }
+  return inheriting;
+}
+
+/**
+ * Accounts-page / read-only projection for one stored profile; undefined when not configurable.
+ * Pass `{ inherit: false }` to inspect only the account's own stored setting without router
+ * inheritance (used by the agent approval-card guard so inheriting flat rate cannot let an agent
+ * write an own flat-rate/free entry without the operator's card, review-813 P2-1).
+ */
 export function accountOwnerBillingView(
   store: OwnerBillingStoreView | undefined,
   profileId: string,
+  options?: { inherit?: boolean },
 ): OwnerBillingView | undefined {
   if (!store?.profiles || !profileId) {
     return undefined;
@@ -231,12 +335,18 @@ export function accountOwnerBillingView(
   if (!supportsOwnerBillingProvider(profileProviderOf(entry, profileId), entry)) {
     return undefined;
   }
-  const setting = accountOwnerBillingSetting(store, profileId);
-  const ownCleared = store.ownerBilling?.[profileId]?.cleared;
+  const own = store.ownerBilling?.[profileId];
+  const inherited =
+    options?.inherit === false || own?.default || own?.cleared
+      ? undefined
+      : inheritedRouterBillingSetting(store, profileId, entry);
+  const setting = inherited ? mergeOwnerBillingSettings(inherited.setting, own) : own;
+  const ownCleared = own?.cleared;
   return {
     configurable: true,
     ...(setting?.default ? { default: setting.default } : {}),
     models: { ...setting?.models },
     ...(ownCleared && !setting?.default ? { cleared: ownCleared } : {}),
+    ...(inherited ? { inheritedFrom: inherited.from } : {}),
   };
 }
