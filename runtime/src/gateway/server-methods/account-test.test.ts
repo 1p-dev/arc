@@ -385,9 +385,27 @@ describe("providers.testAccount", () => {
       // A sample CLIProxyAPI Claude model list: all router rows carry costUnknown: true,
       // legacy retired rows are unmapped with reasoning: false, and current curated rows carry canonicalRef + reasoning: true.
       const sampleRouterCatalog = [
-        { provider: "cliproxy", id: "claude-3-5-haiku-20241022", name: "claude-3-5-haiku-20241022", reasoning: false, costUnknown: true },
-        { provider: "cliproxy", id: "claude-3-7-sonnet-20250219", name: "Claude 3.7 Sonnet", reasoning: false, costUnknown: true },
-        { provider: "cliproxy", id: "claude-haiku-4-5-20251001", name: "Claude 4.5 Haiku", reasoning: false, costUnknown: true },
+        {
+          provider: "cliproxy",
+          id: "claude-3-5-haiku-20241022",
+          name: "claude-3-5-haiku-20241022",
+          reasoning: false,
+          costUnknown: true,
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-3-7-sonnet-20250219",
+          name: "Claude 3.7 Sonnet",
+          reasoning: false,
+          costUnknown: true,
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-haiku-4-5-20251001",
+          name: "Claude 4.5 Haiku",
+          reasoning: false,
+          costUnknown: true,
+        },
         {
           provider: "cliproxy",
           id: "claude-opus-5-5",
@@ -428,7 +446,13 @@ describe("providers.testAccount", () => {
           canonicalRef: "anthropic/claude-opus-4-6",
           capabilities: { agentic: "native", coding: "native", reasoning: "native" },
         },
-        { provider: "cliproxy", id: "codex-auto-review", name: "codex-auto-review", reasoning: false, costUnknown: true },
+        {
+          provider: "cliproxy",
+          id: "codex-auto-review",
+          name: "codex-auto-review",
+          reasoning: false,
+          costUnknown: true,
+        },
         { provider: "cliproxy", id: "gpt-image-1.5", name: "gpt-image-1.5", reasoning: false, costUnknown: true },
         {
           provider: "cliproxy",
