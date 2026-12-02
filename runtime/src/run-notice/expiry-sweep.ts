@@ -26,7 +26,9 @@
 
 import { type DeliverSessionInputParams, SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import type { WebhookEndpoint } from "../infra/webhook-endpoints.js";
-import { sessionNoticeTarget } from "./mint.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
+import type { ScheduledJobMakers, ScheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
+import { sessionNoticeProvenance, sessionNoticeTarget } from "./mint.js";
 import { runNoticeExpiredDelivery } from "./notice.js";
 
 export const RUN_NOTICE_EXPIRY_SWEEP = {
@@ -50,6 +52,13 @@ export type RunNoticeExpiryDeps = {
   deliver: (delivery: DeliverSessionInputParams) => Promise<unknown>;
   /** Revokes the endpoint as `expired`. */
   revoke: (id: string) => void;
+  /** Narrows recorded creator provenance against the receiving session's immutable ceiling. */
+  narrowOrigin?: (params: {
+    sessionKey: string;
+    origin?: MessageOrigin;
+    scheduledJobs?: readonly string[];
+    scheduledJobMakers?: ScheduledJobMakers;
+  }) => { origin?: MessageOrigin } & ScheduledJobsStamp;
   log: { info: (line: string) => void; warn: (line: string) => void };
 };
 
@@ -64,6 +73,21 @@ async function tellOne(endpoint: WebhookEndpoint, now: number, deps: RunNoticeEx
     deps.log.info(`evt=run-notice-expired-dropped endpoint=${endpoint.id} reason=no-session`);
     return "dropped";
   }
+  const prov = sessionNoticeProvenance(endpoint);
+  const narrowed = prov.originRecorded
+    ? deps.narrowOrigin
+      ? deps.narrowOrigin({
+          sessionKey,
+          ...(prov.origin ? { origin: prov.origin } : {}),
+          ...(prov.scheduledJobs?.length ? { scheduledJobs: prov.scheduledJobs } : {}),
+          ...(prov.scheduledJobMakers ? { scheduledJobMakers: prov.scheduledJobMakers } : {}),
+        })
+      : {
+          ...(prov.origin ? { origin: prov.origin } : {}),
+          ...(prov.scheduledJobs?.length ? { scheduledJobs: prov.scheduledJobs } : {}),
+          ...(prov.scheduledJobMakers ? { scheduledJobMakers: prov.scheduledJobMakers } : {}),
+        }
+    : undefined;
   try {
     await deps.deliver(
       runNoticeExpiredDelivery({
@@ -71,6 +95,7 @@ async function tellOne(endpoint: WebhookEndpoint, now: number, deps: RunNoticeEx
         sessionKey,
         expiresAt: endpoint.expiresAt,
         refusedPost: endpoint.fireCount > 0,
+        ...(prov.originRecorded ? { originRecorded: true, ...narrowed } : {}),
       }),
     );
   } catch (error) {
