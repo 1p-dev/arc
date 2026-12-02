@@ -120,6 +120,45 @@ describe("readSessionHandOver", () => {
       }),
     ).toMatchObject({ ok: false, message: expect.stringContaining("preCompactionPins must be an array") });
   });
+
+  it("validates postCompactionPins against pinnedFiles, pinnedText and skills, and refuses non-arrays or tools", () => {
+    expect(
+      readSessionHandOver({
+        pinnedFiles: ["DIRECTIVE.md"],
+        pinnedText: ["Check note after compacting."],
+        skills: ["delegate"],
+        tools: ["journal"],
+        preCompactionPins: ["DIRECTIVE.md"],
+        postCompactionPins: ["DIRECTIVE.md", "skill:delegate", "Check note after compacting."],
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        pinnedFiles: ["DIRECTIVE.md"],
+        pinnedText: ["Check note after compacting."],
+        skills: ["delegate"],
+        tools: ["journal"],
+        preCompactionPins: ["DIRECTIVE.md"],
+        postCompactionPins: ["DIRECTIVE.md", "skill:delegate", "Check note after compacting."],
+      },
+    });
+    expect(
+      readSessionHandOver({
+        pinnedFiles: ["DIRECTIVE.md"],
+        tools: ["journal"],
+        postCompactionPins: ["journal"],
+      }),
+    ).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("postCompactionPins"),
+    });
+    expect(
+      readSessionHandOver({
+        pinnedFiles: ["DIRECTIVE.md"],
+        postCompactionPins: "DIRECTIVE.md",
+      }),
+    ).toMatchObject({ ok: false, message: expect.stringContaining("postCompactionPins must be an array") });
+  });
 });
 
 describe("checkPinnedFiles: a file that cannot be read is refused visibly", () => {

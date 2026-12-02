@@ -92,6 +92,7 @@ import { modelsHandlers } from "./server-methods/models.js";
 import { nodePendingHandlers } from "./server-methods/nodes-pending.js";
 import { nodeUnpairHandlers } from "./server-methods/nodes-unpair.js";
 import { nodeHandlers } from "./server-methods/nodes.js";
+import { notificationsHandlers } from "./server-methods/notifications.js";
 import { observeHandlers } from "./server-methods/observe.js";
 import { onboardHandlers } from "./server-methods/onboard.js";
 import { operatorHandlers } from "./server-methods/operator.js";
@@ -308,6 +309,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...observeHandlers,
   ...operatorHandlers,
   ...contactModesHandlers,
+  ...notificationsHandlers,
   ...projectsHandlers,
   ...projectAvatarHandlers,
   ...promptConfigHandlers,

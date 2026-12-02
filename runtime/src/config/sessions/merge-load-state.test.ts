@@ -349,6 +349,33 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toBeUndefined();
   });
 
+  it("keeps live postCompactionHold across stale snapshots and clears it on explicit reset", async () => {
+    const hold = { operationId: "op-1", armedAt: 100, pinIds: ["text:11111111"], checkTurns: 0 };
+    await SessionStore.upsert(storePath, KEY, { sessionId: "s1", updatedAt: 1 } as SessionEntry);
+    const before = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ postCompactionHold: hold, updatedAt: 2 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...before, updatedAt: 3 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)?.postCompactionHold).toEqual(hold);
+
+    const armedSnapshot = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ postCompactionHold: undefined, updatedAt: 4 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...armedSnapshot, updatedAt: 5 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)?.postCompactionHold).toBeUndefined();
+
+    await SessionStore.update(storePath, KEY, async () => ({ postCompactionHold: hold, updatedAt: 6 }));
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: {
+        ...resetSessionConversationAccounting(SessionStore.get(storePath, KEY)!),
+        sessionId: "s2",
+        updatedAt: 7,
+      },
+      preserveLoadState: false,
+    });
+    expect(SessionStore.get(storePath, KEY)?.postCompactionHold).toBeUndefined();
+  });
+
   it("keeps the live harness account pin when a compaction rotates sessionId and a stale full snapshot lands", async () => {
     const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
     const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
