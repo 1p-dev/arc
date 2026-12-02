@@ -42,6 +42,7 @@ const PER_TURN_FIELDS = [
   "uiResponse",
   "replyToMessage",
   "suppressAssistantDisplay",
+  "suppressLifecycleEvents",
   // This run's place in a fallback walk or a retry.
   "isFallbackRetry",
   "resumeFailedTurn",

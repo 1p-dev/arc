@@ -17,7 +17,6 @@ import { enableConfigRecoveryForThisProcess } from "../../config/io-recovery.js"
 import { hasConfiguredSecretInput } from "../../config/types.secrets.js";
 import { resolveGatewayAuth } from "../../gateway/auth.js";
 import { coreBootMark, printCoreBootWindow } from "../../gateway/core-boot-trace.js";
-import { startGatewayServer } from "../../gateway/server.js";
 import type { GatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setGatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setVerbose } from "../../globals.js";
@@ -423,12 +422,17 @@ async function runGatewayCommand(opts: GatewayRunOpts) {
     await runGatewayLoop({
       runtime: defaultRuntime,
       lockPort: port,
-      start: async () =>
-        await startGatewayServer(port, {
+      start: async () => {
+        // Lazy-load the gateway server only after the lock is acquired so
+        // non-run CLI subcommands (`gateway status`, `gateway call`, etc.)
+        // never trigger server.impl.ts module-level side effects.
+        const { startGatewayServer } = await import("../../gateway/server.js");
+        return await startGatewayServer(port, {
           bind,
           auth: authOverride,
           tailscale: tailscaleOverride,
-        }),
+        });
+      },
     });
 
   try {

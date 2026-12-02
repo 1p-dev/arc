@@ -4,6 +4,7 @@ import {
   getActiveEmbeddedRunCount,
   waitForActiveEmbeddedRuns,
 } from "../../agents/pi-embedded-runner/runs.js";
+import { markHostAppsGatewayShuttingDown } from "../../agents/tools/host-app/shutdown-state.js";
 import { isKubernetesPod } from "../../dev-fake/gate.js";
 import { describeOpenCloseStep } from "../../gateway/close-steps.js";
 import type { startGatewayServer } from "../../gateway/server.js";
@@ -191,6 +192,9 @@ export async function runGatewayLoop(params: {
     }
     shuttingDown = true;
     const isRestart = action === "restart";
+    if (!isRestart) {
+      markHostAppsGatewayShuttingDown();
+    }
     gatewayLog.info(`received ${signal}; ${isRestart ? "restarting" : "shutting down"}`);
 
     // #138 Phase 4: intent-based clean-shutdown sentinel, written at request

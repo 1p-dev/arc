@@ -7,7 +7,13 @@
  * ratchet's same-line matcher does not read this doc as an offender.)
  *
  * Policy (see types.ts for the constants):
- *  - An intentional stop never respawns.
+ *  - An intentional stop never respawns (and is the only path that persists "stopped").
+ *  - A duplicate launch that exited because the port or app is already running
+ *    is never counted as a crash and never respawns.
+ *  - Any other unexpected exit (including exit code 0 under FAST_EXIT_RESET_MS,
+ *    which daemons like CLIProxyAPI emit on startup/config/token-store errors)
+ *    counts under the capped backoff respawn policy rather than silently
+ *    marking the service "stopped".
  *  - A process that ran >= FAST_EXIT_RESET_MS "earned its keep": its rapid-crash
  *    counter resets, so a long-lived server that dies once gets a quick respawn
  *    instead of marching toward the cap.
@@ -19,6 +25,26 @@
 
 import { type AppRespawnPolicy, BACKOFF, FAST_EXIT_RESET_MS } from "./types.js";
 
+const DUPLICATE_EXIT_PATTERNS =
+  /\b(?:eaddrinuse|address already in use|port\s+\d+\s+already in use|already running|another instance(?: is)? running|lock(?:file)? (?:is )?(?:already )?held)\b/i;
+
+const DUPLICATE_LOG_TAIL_LINES = 50;
+
+/**
+ * Detect output showing a duplicate launch exited because another copy of the
+ * app already holds its port or lock (works for portless background services
+ * whose bound port is not recorded in `AppSpec.port`).
+ */
+export function looksLikeDuplicateExit(logLines: readonly string[]): boolean {
+  const start = Math.max(0, logLines.length - DUPLICATE_LOG_TAIL_LINES);
+  for (let i = start; i < logLines.length; i++) {
+    if (DUPLICATE_EXIT_PATTERNS.test(logLines[i] ?? "")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export interface RespawnInput {
   /** Exit code, or null when the process died from a signal. */
   exitCode: number | null;
@@ -26,6 +52,8 @@ export interface RespawnInput {
   exitSignal: string | null;
   /** Operator stop / runtime shutdown -> do not respawn. */
   intentionalStop: boolean;
+  /** Exited because another instance of this app or its port is already serving. */
+  duplicateExit?: boolean;
   /** When the process was (re)started, ms epoch. */
   startedAtMs: number;
   /** Now, ms epoch (injected for purity). */
@@ -40,7 +68,7 @@ export interface RespawnInput {
 }
 
 export interface RespawnDecision {
-  action: "respawn" | "give-up" | "stopped";
+  action: "respawn" | "give-up" | "stopped" | "duplicate";
   /** Delay before respawning, ms (0 for non-respawn outcomes). */
   delayMs: number;
   /** Counter to persist back onto appState. */
@@ -53,6 +81,15 @@ export function decideRespawn(input: RespawnInput): RespawnDecision {
   if (input.intentionalStop) {
     return {
       action: "stopped",
+      delayMs: 0,
+      restartsInWindow: input.restartsInWindow,
+      windowStartedAtMs: input.windowStartedAtMs,
+    };
+  }
+
+  if (input.duplicateExit) {
+    return {
+      action: "duplicate",
       delayMs: 0,
       restartsInWindow: input.restartsInWindow,
       windowStartedAtMs: input.windowStartedAtMs,
