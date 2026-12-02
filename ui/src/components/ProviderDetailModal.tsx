@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import { routerAccountLogoId } from "@/lib/routerDerivedAccount";
+import { routerAccountLogoId, routerAccountSubtitle } from "@/lib/routerDerivedAccount";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
@@ -225,8 +225,8 @@ export function ProviderDetailModal({
   address?: AddressFact;
   /** Active abnormal status pill (Cooling, Off until ..., Signed out, Needs address, issue) shown in the subtitle. */
   statusBadge?: ReactNode;
-  /** An account behind a router (`cliproxy:a1`): its credential type picks the logo, and routerName its read-only Through fact. */
-  routerAccount?: { type?: string; routerName?: string };
+  /** An account behind a router (`cliproxy:a1`): its credential type picks the logo and service subtitle, label adds the router label for custom-named accounts, and routerName its read-only Through fact and "via <Router>" subtitle. */
+  routerAccount?: { type?: string; routerName?: string; label?: string };
   /** Unified header action strip (Clear cooldown, Turn back on, Sign in again, Migrate, Test, Refresh, Turn off, Remove). */
   actions?: AccountDetailActions;
   /** Interactive Used for section inside the modal; replaces the read-only CapabilitiesSection when present. */
@@ -279,9 +279,18 @@ export function ProviderDetailModal({
     : titleIsEmail
       ? undefined
       : effectiveCredential?.keyPreview || undefined;
+  const displayName = resolvedCustomName ?? defaultName ?? title;
   const hasAbout = Boolean(statusUrl) || pageLinks.length > 0 || Boolean(catalogueAccount?.termsNote);
   const nothingToSay = facts.groups.length === 0 && !hasAbout;
-  const subtitle = [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
+  const subtitle = routerAccount
+    ? routerAccountSubtitle({
+        type: routerAccount.type,
+        routerLabel: routerAccount.routerName?.trim() || title,
+        accountLabel: routerAccount.label,
+        displayName,
+        named: titleIsName,
+      })
+    : [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
     const hasLeftColumn =

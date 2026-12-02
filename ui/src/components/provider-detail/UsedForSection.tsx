@@ -88,7 +88,11 @@ export function UsedForSection({
                   key={row.kind}
                   row={row}
                   on={pending?.kind === row.kind ? pending.on : row.routable}
-                  note={usedForNote(row, pending?.kind === row.kind ? pending.on : row.routable, nameOf)}
+                  note={usedForNote(
+                    row,
+                    pending?.kind === row.kind ? pending.on : row.routable,
+                    (id) => (id === answer.profileId ? undefined : nameOf(id)),
+                  )}
                   accountName={accountName}
                   disabled={disabled || pending !== null}
                   onChange={onSwitch ? (on) => change(row, on) : undefined}

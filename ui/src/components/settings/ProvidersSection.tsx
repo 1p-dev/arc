@@ -2106,7 +2106,13 @@ export function ProvidersSection({
           providerId={detailModalProps.p.provider}
           profileId={detailModalProps.p.id}
           {...(detailModalProps.p.routerAccount
-            ? { routerAccount: { type: detailModalProps.p.routerAccount.type, routerName: detailModalProps.routerName } }
+            ? {
+                routerAccount: {
+                  type: detailModalProps.p.routerAccount.type,
+                  routerName: detailModalProps.routerName,
+                  ...(detailModalProps.p.routerAccount.label ? { label: detailModalProps.p.routerAccount.label } : {}),
+                },
+              }
             : {})}
           title={detailModalProps.providerName}
           defaultName={accountName({ ...detailModalProps.p, customName: undefined })}

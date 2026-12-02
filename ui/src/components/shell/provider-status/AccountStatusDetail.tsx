@@ -15,6 +15,7 @@ import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { billingLines } from "@/components/provider-detail/billing-lines";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import type { ProviderAlertMuteMode } from "@/lib/provider-alert-mutes";
+import { routerAccountSubtitle } from "@/lib/routerDerivedAccount";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
 import {
@@ -147,15 +148,14 @@ function AccountHeader({
   const hasDetails = accountHasDetails(account);
   const named = Boolean(account?.customName?.trim());
   const subtitle = chip.routerAccount
-    ? [
-        chip.routerAccount.familyLabel && !label.startsWith(chip.routerAccount.familyLabel)
-          ? chip.routerAccount.familyLabel
-          : undefined,
-        named && account?.routerAccount?.label && account.routerAccount.label !== label
-          ? account.routerAccount.label
-          : undefined,
-        `via ${chip.routerAccount.routerLabel}`,
-      ].filter((part): part is string => Boolean(part))
+    ? routerAccountSubtitle({
+        familyLabel: chip.routerAccount.familyLabel,
+        type: chip.routerAccount.type,
+        routerLabel: chip.routerAccount.routerLabel,
+        accountLabel: account?.routerAccount?.label,
+        displayName: label,
+        named,
+      })
     : [
         label.startsWith(chip.family) ? undefined : chip.family,
         named ? account?.email : undefined,
