@@ -422,6 +422,68 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     expect(await readAllowlist()).toEqual([]);
   });
 
+  it("satisfies a line that is both a permission-file write and a recursive forced delete after a single confirm", async () => {
+    await writeApprovals({ defaults: { mode: "everything" } });
+    const home = process.env.HOME ?? "";
+    const agentRecord = path.join(home, ".1p", "agents", "main", "agent.json");
+    await fs.mkdir(path.dirname(agentRecord), { recursive: true });
+    await fs.writeFile(agentRecord, '{"id":"main"}\n', "utf8");
+
+    const tool = createExecTool({
+      attended: true,
+      approvalRunningNoticeMs: 0,
+      sessionKey: "agent:main:main",
+      runId: "run-pm-double-confirm",
+      cwd: home,
+    });
+
+    // (b) `rm -rf ~/.1p/agents/main/agent.json` completes after one confirm.
+    const rmAgentCmd = `rm -rf ${agentRecord}`;
+    const firstRm = await tool.execute("call-pm-rm-1", { command: rmAgentCmd, workdir: home });
+    expect(firstRm.details.status).toBe("confirm-required");
+    expect(firstRm.details).toMatchObject({ class: "recursive-force-delete" });
+    const issuedRm = (firstRm.details as { status: "confirm-required"; confirm?: { token?: string } }).confirm?.token;
+    expect(typeof issuedRm).toBe("string");
+
+    const secondRm = await tool.execute("call-pm-rm-2", {
+      command: rmAgentCmd,
+      workdir: home,
+      confirm: issuedRm,
+      reason: "test single confirm for rm -rf on agent record",
+    });
+    expect(secondRm.details.status).toBe("completed");
+    await expect(fs.access(agentRecord)).rejects.toThrow();
+
+    // (a) `rm -rf ~/workspace/build && echo '{}' > ~/.1p/1p.json` also completes after one confirm.
+    const buildDir = path.join(home, "workspace", "build");
+    await fs.mkdir(buildDir, { recursive: true });
+    await fs.writeFile(path.join(buildDir, "out.txt"), "artifact\n", "utf8");
+    const targetConfig = path.join(home, ".1p", "1p.json");
+    await fs.writeFile(targetConfig, '{"before":true}\n', "utf8");
+
+    const compoundCmd = `rm -rf ${buildDir} && echo '{"after":true}' > ${targetConfig}`;
+    const firstCompound = await tool.execute("call-pm-compound-1", { command: compoundCmd, workdir: home });
+    expect(firstCompound.details.status).toBe("confirm-required");
+    expect(firstCompound.details).toMatchObject({ class: "recursive-force-delete" });
+    const issuedCompound = (firstCompound.details as { status: "confirm-required"; confirm?: { token?: string } })
+      .confirm?.token;
+    expect(typeof issuedCompound).toBe("string");
+
+    const secondCompound = await tool.execute("call-pm-compound-2", {
+      command: compoundCmd,
+      workdir: home,
+      confirm: issuedCompound,
+      reason: "test single confirm for compound rm -rf and config write",
+    });
+    expect(secondCompound.details.status).toBe("completed");
+    await expect(fs.access(buildDir)).rejects.toThrow();
+    expect(await fs.readFile(targetConfig, "utf8")).toContain('"after":true');
+
+    // Hard stops (`rm -rf` on 1p.json) still refuse immediately.
+    const hardStopRm = await run(`rm -rf ${targetConfig}`);
+    expect(hardStopRm.status).toBe("refused");
+  });
+
   // mai, 2026-09-28 (0.3.268 candidate): `cd dir && python3 - <<'EOF' ... EOF`
   // followed by more commands ran without its heredoc. What ran was a line
   // rebuilt from the parsed words, which never carry a heredoc body, quote a
