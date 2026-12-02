@@ -55,6 +55,7 @@ import {
 import { getSessionsDbWriteRevision } from "../config/sessions/sessions-db.js";
 import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { recordLoopHolder } from "../infra/loop-holders.js";
+import { withTimeout } from "../infra/timeout.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { resolveSessionAccount } from "../sessions/session-account.js";
@@ -1599,28 +1600,6 @@ function sessionGroupMutationStamp(): string {
   return `${getSessionsDbWriteRevision()}:${getSubagentRegistryStateRevision()}:${trashStoreRevision()}`;
 }
 
-function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  if (!(timeoutMs > 0)) {
-    return promise;
-  }
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`session group traversal timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-    timer.unref?.();
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
-}
-
 /**
  * Resolve a group without monopolising the runtime event loop. This is the RPC
  * path: each BFS depth level runs batched indexed lookups, and control returns
@@ -1659,7 +1638,10 @@ export async function loadSessionGroupCooperatively(
       existing.progressListeners.add(options.onProgress);
     }
     try {
-      return await raceWithTimeout(existing.promise, timeoutMs);
+      return await withTimeout(() => existing.promise, {
+        timeoutMs: timeoutMs > 0 ? timeoutMs : undefined,
+        label: "session group traversal",
+      });
     } finally {
       if (options.onProgress) {
         existing.progressListeners.delete(options.onProgress);
