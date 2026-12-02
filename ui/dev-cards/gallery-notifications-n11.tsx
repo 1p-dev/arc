@@ -376,45 +376,45 @@ function GalleryRoot() {
     document.body.setAttribute("data-gallery-ready", "true");
   }, []);
 
-  const initialPath =
-    view === "alerts-channels"
-      ? "/admin/alerts/channels"
-      : view === "contacts-mai"
-        ? "/manage/contacts"
-        : "/admin/alerts";
-
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <MemoryRouter initialEntries={[initialPath]}>
-        {view === "inbox-mai" ? (
-          <div className="p-6 flex justify-end">
-            <OperatorInbox />
-          </div>
-        ) : (
-          <Routes>
-            <Route path="/admin/alerts" element={<Alerts />} />
-            <Route path="/admin/alerts/:tab" element={<Alerts />} />
-            <Route path="/manage/contacts" element={<Contacts />} />
-          </Routes>
-        )}
-      </MemoryRouter>
+      {view === "inbox-mai" ? (
+        <div className="p-6 flex justify-end">
+          <OperatorInbox />
+        </div>
+      ) : (
+        <Routes>
+          <Route path="/admin/alerts" element={<Alerts />} />
+          <Route path="/admin/alerts/:tab" element={<Alerts />} />
+          <Route path="/manage/contacts" element={<Contacts />} />
+        </Routes>
+      )}
     </div>
   );
 }
+
+const initialPath =
+  view === "alerts-channels"
+    ? "/admin/alerts/channels"
+    : view === "contacts-mai"
+      ? "/manage/contacts"
+      : "/admin/alerts";
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <GatewayContext.Provider value={gateway}>
-        <ProjectProvider>
-          <HeaderSearchProvider>
-            <SiteAssistProvider>
-              <TooltipProvider delayDuration={0}>
-                <GalleryRoot />
-              </TooltipProvider>
-            </SiteAssistProvider>
-          </HeaderSearchProvider>
-        </ProjectProvider>
+        <MemoryRouter initialEntries={[initialPath]}>
+          <ProjectProvider>
+            <HeaderSearchProvider>
+              <SiteAssistProvider>
+                <TooltipProvider delayDuration={0}>
+                  <GalleryRoot />
+                </TooltipProvider>
+              </SiteAssistProvider>
+            </HeaderSearchProvider>
+          </ProjectProvider>
+        </MemoryRouter>
       </GatewayContext.Provider>
     </QueryClientProvider>
   </StrictMode>,

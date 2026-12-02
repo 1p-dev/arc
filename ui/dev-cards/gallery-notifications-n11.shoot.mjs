@@ -53,9 +53,17 @@ for (const shot of SHOTS) {
   });
   const page = await context.newPage();
   const errors = [];
-  page.on("pageerror", (error) => errors.push(`pageerror: ${String(error)}`));
+  page.on("pageerror", (error) => {
+    const msg = `pageerror: ${String(error)}`;
+    errors.push(msg);
+    console.error(`[${shot.name}] ${msg}`);
+  });
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(`console.error: ${message.text()}`);
+    if (message.type() === "error") {
+      const msg = `console.error: ${message.text()}`;
+      errors.push(msg);
+      console.error(`[${shot.name}] ${msg}`);
+    }
   });
 
   await page.goto(`${base}/dev-cards/gallery-notifications-n11.html?view=${shot.view}`, { waitUntil: "networkidle" });
