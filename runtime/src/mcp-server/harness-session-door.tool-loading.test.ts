@@ -80,6 +80,17 @@ vi.mock("../gateway/session-utils.js", async (importOriginal) => ({
   }),
 }));
 
+vi.mock("../gateway/session-utils.lookup.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../gateway/session-utils.lookup.js")>()),
+  loadSessionEntry: (sessionKey: string) => ({
+    cfg: {},
+    storePath: "",
+    store: {},
+    canonicalKey: sessionKey,
+    entry: [SESSION, READER].includes(sessionKey) ? { sessionId: sessionKey, acp: { agent: "claude" } } : undefined,
+  }),
+}));
+
 vi.mock("../plugins/tools.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../plugins/tools.js")>()),
   getPluginToolMeta: () => undefined,
@@ -310,11 +321,11 @@ describe("a harness session's short list", () => {
     const searchAgent = await call(client, "tools_search", { name: "mcp__player-one__agents_list" });
     const callJournalClaude = await call(client, "tools_call", {
       name: "mcp__player-one__journal",
-      arguments: { action: "read" },
+      arguments: { action: "read", scope: "all", project: "all" },
     });
     const callJournalAgy = await call(client, "tools_call", {
       name: "mcp_player-one_journal",
-      arguments: { action: "read" },
+      arguments: { action: "read", scope: "all", project: "all" },
     });
     const callAgentClaude = await call(client, "tools_call", {
       name: "mcp__player-one__agents_list",
@@ -360,8 +371,13 @@ describe("a harness session's short list", () => {
     const client = await connect();
     const changed = vi.fn();
     client.setNotificationHandler(ToolListChangedNotificationSchema, changed);
-    await call(client, "tools_load", { tools: ["teammate_send"] });
+    const kernelLoad = await call(client, "tools_load", { tools: ["teammate_send"] });
+    const eagerLoad = await call(client, "tools_load", { tools: ["journal", "manager_respond"] });
     await client.close();
+    expect(kernelLoad.isError).toBe(false);
+    expect(eagerLoad.isError).toBe(false);
+    expect(eagerLoad.structured).toMatchObject({ loaded: ["journal", "manager_respond"], added: [] });
+    expect(state.loaded.size).toBe(0);
     expect(changed).not.toHaveBeenCalled();
   });
 
@@ -396,7 +412,6 @@ describe("the deferred path holds every boundary a direct call holds", () => {
     "web_fetch",
     "connections",
     "oc_vault_manage",
-    "manager_respond",
     "tools_call",
     "tools_load",
     "tools_search",

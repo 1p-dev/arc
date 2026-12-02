@@ -53,8 +53,8 @@ export type SessionToolLoadingParams = {
   universe: readonly McpSessionToolDefinition[];
   /**
    * Session tools always listed in `tools/list` (`HARNESS_SESSION_TOOLS` less `ON_DEMAND_SESSION_TOOL_NAMES`):
-   * searchable by `tools_search` (reported as already in the tool list) and callable through `tools_call`, never added
-   * to `SessionEntry.loadedTools` by `tools_load`.
+   * searchable by `tools_search` (reported as already in the tool list), callable through `tools_call`, and treated as
+   * already listed by `tools_load` without writing them to `SessionEntry.loadedTools`.
    */
   eagerTools?: readonly McpSessionToolDefinition[];
   /** Says the session's tool list changed, once a load added to it. */
@@ -95,9 +95,9 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
   const { actor, universe, onListChanged } = params;
   const eagerTools = params.eagerTools ?? [];
   const deps = params.deps ?? DEFAULT_SESSION_LISTED_TOOLS_DEPS;
-  const loadableByName = new Map(universe.map((tool) => [tool.name, tool]));
+  const universeNames = new Set(universe.map((tool) => tool.name));
   const eagerNames = new Set(eagerTools.map((tool) => tool.name));
-  const searchableTools = [...eagerTools.filter((tool) => !loadableByName.has(tool.name)), ...universe];
+  const searchableTools = [...eagerTools.filter((tool) => !universeNames.has(tool.name)), ...universe];
   const byName = new Map(searchableTools.map((tool) => [tool.name, tool]));
   const listed = () => sessionListedToolNames(actor.agentId, actor.sessionKey, deps);
 
@@ -166,12 +166,12 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
     },
     async run(ctx, args) {
       ctx.actor.requireStanding(STANDING_REFUSAL);
-      const names = [...new Set(args.tools)];
-      const notServed = names.filter((name) => !loadableByName.has(name));
+      const names = [...new Set(args.tools.map(stripHarnessMcpToolPrefix))];
+      const notServed = names.filter((name) => !byName.has(name));
       if (notServed.length > 0) {
-        throw new McpToolError("not_found", notServedSentence(notServed, universe));
+        throw new McpToolError("not_found", notServedSentence(notServed, searchableTools));
       }
-      const shown = await listed();
+      const shown = new Set([...(await listed()), ...eagerNames]);
       const toAdd = names.filter((name) => !shown.has(name));
       const stored =
         toAdd.length > 0 ? await deps.load(actor.agentId, actor.sessionKey, toAdd) : { added: [], alreadyPresent: [] };
@@ -182,7 +182,7 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
       const kept = new Set([...shown, ...stored.added, ...stored.alreadyPresent]);
       const unkept = names.filter((name) => !kept.has(name));
       const tools = names.flatMap((name) => {
-        const tool = loadableByName.get(name);
+        const tool = byName.get(name);
         return tool ? [{ name, description: tool.description, inputSchema: inputJsonSchemaOf(tool) }] : [];
       });
       const blocks = tools.map(
