@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { runClaimPlayerOnePlanCheck } from "../agents/providers/player-one-plans.js";
 import { isAcceptableAuthRole, isAcceptableAuthUsername } from "../infra/auth-users.js";
 import {
   DEVICE_CODE_EXTENSION_REDIRECT_HOST,
@@ -1354,6 +1355,12 @@ async function handleOidcRoute(params: {
       createdAtMs: params.now().getTime(),
     });
     logInfo(`player-one-auth: platform sign-in completed for user ${user.username} (${user.id}), role ${user.role}`);
+    // Player One AI (A-1201-11): the install's claim (its first platform sign-in) asks the platform once which AI plans
+    // it has, in the background. The marker makes every later sign-in a no-op, and a self-hosted install (no plan
+    // source) does nothing.
+    void runClaimPlayerOnePlanCheck().catch((err: unknown) => {
+      logWarn(`player-one-auth: Player One plan check failed: ${describeError(err)}`);
+    });
     sendRedirect(res, loginPageUrl(flow.redirectUri, "code", completionCode));
     return;
   }
