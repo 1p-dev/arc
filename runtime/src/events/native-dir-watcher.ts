@@ -172,7 +172,7 @@ function isEnospcError(err: unknown): boolean {
     return true;
   }
   const msg = err instanceof Error ? err.message : String(err);
-  return /\bENOSPC\b|no space left on device|inotify/i.test(msg);
+  return /\bENOSPC\b|no space left on device|System limit for number of file watchers/i.test(msg);
 }
 
 /**
@@ -181,7 +181,6 @@ function isEnospcError(err: unknown): boolean {
  */
 export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle {
   const resolvedRoot = nodePath.resolve(options.root);
-  const canonicalRoot = options.canonicalRoot ? nodePath.resolve(options.canonicalRoot) : undefined;
   const isIgnoredRel = options.isIgnoredRelative ?? isWorkspaceIgnoredRelativePath;
   const sliceSize = Math.max(1, options.batchSliceSize ?? DEFAULT_BATCH_SLICE_SIZE);
   const pref = resolveWatcherBackendPreference(options.backend);
@@ -290,9 +289,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
   if (pref === "chokidar") {
     startChokidar();
   } else {
-    const rootsToAnchor =
-      canonicalRoot && canonicalRoot !== resolvedRoot ? [resolvedRoot, canonicalRoot] : [resolvedRoot];
-    const ignorePatterns = options.ignorePatterns ?? buildParcelWatcherIgnorePatterns(rootsToAnchor);
+    const ignorePatterns = options.ignorePatterns ?? buildParcelWatcherIgnorePatterns();
     const loader = options.parcelLoader ?? loadDefaultParcelWatcher;
 
     void loader()

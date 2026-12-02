@@ -87,39 +87,24 @@ function escapeRegExpLiteral(value: string): string {
 }
 
 /**
- * Build root-anchored, flagless `RegExp` ignore patterns for `@parcel/watcher`.
+ * Build flagless relative `RegExp` ignore patterns for `@parcel/watcher`.
  *
- * `@parcel/watcher`'s native C++ matcher evaluates `ignore` regexes against
- * FULL ABSOLUTE paths (not root-relative paths) and rejects regex flags.
- * Anchoring each pattern to the watched root(s) guarantees that dot folders
- * (such as `~/.1p/workspaces`) or `/tmp` ancestors ABOVE the watched root are
- * never ignored, while matching dot-entries, {@link WORKSPACE_IGNORED_DIR_NAMES},
- * and legacy prompt captures at any depth strictly BELOW the root.
+ * `@parcel/watcher`'s C++ `Watcher::isIgnored` strips `mDir + sep` before
+ * testing `ignoreGlobs` (so the watched root itself and any dot-dir or `/tmp`
+ * ancestors above it are never matched), wraps each regex source in
+ * `^[\s\S]*(?:<source>)[\s\S]*$`, and rejects regex flags. Evaluating these
+ * relative patterns in C++ prunes ignored subtrees (`tmp/`, `.git/`,
+ * `node_modules/`, `__pycache__/`, `venv/`) before `readdir` and before
+ * allocating Linux kernel `inotify` watches.
  */
-export function buildParcelWatcherIgnorePatterns(roots: string | readonly string[]): RegExp[] {
-  const sep = process.platform === "win32" ? "[/\\\\]" : "/";
-  const rawRoots = typeof roots === "string" ? [roots] : roots;
-  const uniqueRoots = new Set<string>();
-  for (const r of rawRoots) {
-    const trimmed = r.replace(/[/\\]+$/, "");
-    if (trimmed) {
-      uniqueRoots.add(trimmed);
-    }
-  }
-  if (uniqueRoots.size === 0) {
-    return [];
-  }
-
+export function buildParcelWatcherIgnorePatterns(): RegExp[] {
   const ignoredDirs = [...WORKSPACE_IGNORED_DIR_NAMES].map(escapeRegExpLiteral).join("|");
-  const patterns: RegExp[] = [];
-  for (const root of uniqueRoots) {
-    const escapedRoot = escapeRegExpLiteral(root);
-    // Any dot-entry at any depth strictly below `root`.
-    patterns.push(new RegExp(`^${escapedRoot}${sep}(?:.*${sep})?\\.`));
-    // Any ignored directory segment at any depth strictly below `root`.
-    patterns.push(new RegExp(`^${escapedRoot}${sep}(?:.*${sep})?(?:${ignoredDirs})(?:${sep}|$)`));
+  return [
+    // Any dot-entry at any depth below the watched root.
+    /(?:^|[/\\])\./,
+    // Any ignored directory segment at any depth below the watched root.
+    new RegExp(`(?:^|[/\\\\])(?:${ignoredDirs})(?:[/\\\\]|$)`),
     // Legacy prompt captures (`captures/<32-hex>.json`), flagless case-insensitive.
-    patterns.push(new RegExp(`^${escapedRoot}${sep}(?:.*${sep})?captures${sep}[a-fA-F0-9]{32}\\.[jJ][sS][oO][nN]$`));
-  }
-  return patterns;
+    /(?:^|[/\\])captures[/\\][a-fA-F0-9]{32}\.[jJ][sS][oO][nN]$/,
+  ];
 }
