@@ -78,18 +78,28 @@ describe("decideRespawn", () => {
     expect(high.delayMs).toBeLessThanOrEqual(1_200);
   });
 
-  it("does not count an exit 0 under a minute as a crash or crash-loop it", () => {
-    const d = decideRespawn({
+  it("counts a non-duplicate exit 0 under a minute under the crash cap instead of marking stopped", () => {
+    const retry = decideRespawn({
       ...base,
       exitCode: 0,
       exitSignal: null,
       startedAtMs: 0,
-      nowMs: 5_000,
+      nowMs: 2_000,
+      restartsInWindow: 0,
+    });
+    expect(retry.action).toBe("respawn");
+    expect(retry.restartsInWindow).toBe(1);
+
+    const capped = decideRespawn({
+      ...base,
+      exitCode: 0,
+      exitSignal: null,
+      startedAtMs: 0,
+      nowMs: 2_000,
       restartsInWindow: DEFAULT_RESPAWN_POLICY.maxRetries,
     });
-    expect(d.action).toBe("clean-exit");
-    expect(d.delayMs).toBe(0);
-    expect(d.restartsInWindow).toBe(DEFAULT_RESPAWN_POLICY.maxRetries);
+    expect(capped.action).toBe("give-up");
+    expect(capped.restartsInWindow).toBe(DEFAULT_RESPAWN_POLICY.maxRetries + 1);
   });
 
   it("still respawns cleanly if a long-lived process (>= 60s) exits 0", () => {

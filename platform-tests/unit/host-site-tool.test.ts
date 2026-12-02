@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // Supervisor is mocked so the tool test never spawns a real process.
 const sup = vi.hoisted(() => ({
   launchApp: vi.fn(async () => ({ pid: 111 })),
-  stopApp: vi.fn(async () => undefined),
+  stopApp: vi.fn(async (): Promise<{ error?: string } | undefined> => undefined),
   restartApp: vi.fn(async () => ({ pid: 222 })),
   appLogs: vi.fn(() => ["listening on :5173"]),
   appRuntime: vi.fn(() => ({ running: true, awaitingRespawn: false, pid: 111 })),
@@ -48,6 +48,7 @@ import {
   createHostSiteTool,
   HOSTED_LINK_PRIVACY_NOTICE,
   initHostSite,
+  launchHostApp,
   listHostApps,
   reconcileHostApps,
   startHostAppsAutostartOnce,
@@ -483,7 +484,7 @@ describe("hosting tool actions", () => {
     expect(sup.launchApp).toHaveBeenCalledTimes(1);
   });
 
-  it("resets a failed loopback router on fresh boot in core reconcileHostApps while skipping and logging failed customer apps", async () => {
+  it("resets a failed loopback router on fresh boot only (startHostAppsAutostartOnce & launchHostApp resetFailedOnBoot), while skipping failed customer apps", async () => {
     const seed = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const stateDir = path.join(os.tmpdir(), `host-site-router-reset-${seed}`);
     wsDir = path.join(os.tmpdir(), `host-site-ws-router-reset-${seed}`);
@@ -493,69 +494,74 @@ describe("hosting tool actions", () => {
     const info = vi.fn();
 
     const registryPath = path.join(stateDir, "site-mounts.json");
-    await fs.writeFile(
-      registryPath,
-      JSON.stringify(
-        {
-          "router-failed": {
-            id: "router-failed",
-            workspaceId: "ws1",
-            dirPath: "",
-            name: "cliproxyapi-local",
-            createdAt: 1_700_000_000_000,
-            kind: "app",
-            permanent: true,
-            app: {
-              argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
-              autostart: true,
-              respawn: { maxRetries: 5, windowMs: 600_000 },
-            },
-            appState: { status: "failed", restartsInWindow: 5, lastError: "gave up after 6 rapid crashes" },
-          },
-          "router-stopped": {
-            id: "router-stopped",
-            workspaceId: "ws1",
-            dirPath: "",
-            name: "cliproxyapi-stopped",
-            createdAt: 1_700_000_000_000,
-            kind: "app",
-            permanent: true,
-            app: {
-              argv: ["/opt/bin/cli-proxy-api", "-config", "other.yaml"],
-              autostart: true,
-              respawn: { maxRetries: 5, windowMs: 600_000 },
-            },
-            appState: { status: "stopped" },
-          },
-          "customer-failed": {
-            id: "customer-failed",
-            workspaceId: "ws1",
-            dirPath: "",
-            name: "customer-svc",
-            createdAt: 1_700_000_000_000,
-            kind: "app",
-            permanent: true,
-            app: {
-              argv: ["node", "customer.js"],
-              port: 5173,
-              autostart: true,
-              respawn: { maxRetries: 5, windowMs: 600_000 },
-            },
-            appState: { status: "failed", restartsInWindow: 5, lastError: "crash loop" },
-          },
+    const seededMounts = {
+      "router-failed": {
+        id: "router-failed",
+        workspaceId: "ws1",
+        dirPath: "",
+        name: "cliproxyapi-local",
+        createdAt: 1_700_000_000_000,
+        kind: "app",
+        permanent: true,
+        app: {
+          argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
+          autostart: true,
+          respawn: { maxRetries: 5, windowMs: 600_000 },
         },
-        null,
-        2,
-      ) + "\n",
-      "utf-8",
-    );
+        appState: {
+          status: "failed",
+          restartsInWindow: 6,
+          lastExitCode: 0,
+          lastError: "gave up after 6 rapid crashes within the window",
+        },
+      },
+      "router-stopped": {
+        id: "router-stopped",
+        workspaceId: "ws1",
+        dirPath: "",
+        name: "cliproxyapi-stopped",
+        createdAt: 1_700_000_000_000,
+        kind: "app",
+        permanent: true,
+        app: {
+          argv: ["/opt/bin/cli-proxy-api", "-config", "other.yaml"],
+          autostart: true,
+          respawn: { maxRetries: 5, windowMs: 600_000 },
+        },
+        appState: { status: "stopped" },
+      },
+      "customer-failed": {
+        id: "customer-failed",
+        workspaceId: "ws1",
+        dirPath: "",
+        name: "customer-svc",
+        createdAt: 1_700_000_000_000,
+        kind: "app",
+        permanent: true,
+        app: {
+          argv: ["node", "customer.js"],
+          port: 5173,
+          autostart: true,
+          respawn: { maxRetries: 5, windowMs: 600_000 },
+        },
+        appState: { status: "failed", restartsInWindow: 5, lastError: "crash loop" },
+      },
+    };
+    await fs.writeFile(registryPath, JSON.stringify(seededMounts, null, 2) + "\n", "utf-8");
     initHostSite(stateDir, { logger: { info, warn } });
 
     sup.appRuntime.mockReturnValue({ running: false, awaitingRespawn: false, pid: undefined });
     sup.launchApp.mockClear();
 
-    const result = await reconcileHostApps();
-    expect(result).toEqual({ launched: 1, total: 1 });
+    // Non-boot reconcileHostApps() does not reset failed routers on its own.
+    const nonBoot = await reconcileHostApps();
+    expect(nonBoot).toEqual({ launched: 0, total: 0 });
+    expect(sup.launchApp).not.toHaveBeenCalled();
+
+    // Fresh boot via startHostAppsAutostartOnce resets & relaunches the failed router (self-hosted path).
+    expect(startHostAppsAutostartOnce({ info, warn })).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
     expect(sup.launchApp).toHaveBeenCalledTimes(1);
     expect(sup.launchApp).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -570,5 +576,40 @@ describe("hosting tool actions", () => {
     expect(
       warn.mock.calls.some(([msg]) => String(msg).includes("skipped") && String(msg).includes("router-stopped")),
     ).toBe(true);
+
+    // Hosted pre-listen path (launchHostApp with resetFailedOnBoot) also recovers a router that failed after exit 0.
+    __resetHostSiteStateForTests();
+    await fs.writeFile(registryPath, JSON.stringify(seededMounts, null, 2) + "\n", "utf-8");
+    initHostSite(stateDir, { logger: { info, warn } });
+    sup.launchApp.mockClear();
+    const hosted = await launchHostApp("router-failed", { resetFailedOnBoot: true });
+    expect(hosted).not.toHaveProperty("error");
+    expect(sup.launchApp).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces stopApp fail-closed errors from hosting stop and keeps the row intact on unmount", async () => {
+    await freshState();
+    const tool = makeTool();
+    const hosted = await run(tool, {
+      action: "host-app",
+      workspaceId: "ws1",
+      argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
+      name: "cliproxyapi-local",
+    });
+    const id = String(hosted.id);
+
+    sup.stopApp.mockResolvedValueOnce({ error: "app did not exit after SIGTERM and SIGKILL" });
+    const stopRes = await run(tool, { action: "stop", id });
+    expect(stopRes.error).toBe("stop_failed");
+    expect(String(stopRes.message)).toContain("SIGKILL");
+
+    sup.stopApp.mockResolvedValueOnce({ error: "app is running unsupervised as pid 8317" });
+    const unmountRes = await run(tool, { action: "unmount", id });
+    expect(unmountRes.error).toBe("stop_failed");
+    expect(String(unmountRes.message)).toContain("unsupervised as pid 8317");
+
+    // Registry row must still exist so the live process is not orphaned.
+    const listed = await run(tool, { action: "list" });
+    expect((listed.mounts as Array<{ id: string }>).some((m) => m.id === id)).toBe(true);
   });
 });

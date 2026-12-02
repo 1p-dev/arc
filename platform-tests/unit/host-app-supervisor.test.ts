@@ -8,6 +8,8 @@ process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
 
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isHostAppProcessAlive, readProcessStartTime } from "../../runtime/src/agents/tools/host-app/process-alive.js";
+import { markHostAppsGatewayShuttingDown } from "../../runtime/src/agents/tools/host-app/shutdown-state.js";
 import {
   __resetSupervisorForTests,
   appLogs,
@@ -274,27 +276,34 @@ describe("host-app supervisor", () => {
     expect(appLogs("site1")).toEqual(["listening on :5173", "ready", "a warning"]);
   });
 
-  it("does not count a portless app exiting 0 under a minute as crashing or mark it failed", async () => {
+  it("counts a non-duplicate short exit 0 (e.g. unreachable token store) under the cap instead of writing stopped", async () => {
     const children = [new FakeChild(), new FakeChild(), new FakeChild(), new FakeChild()];
     const h = harness(children);
+    let nowMs = 1_000;
+    h.deps.now = () => nowMs;
     const mount = appMount({
       id: "router1",
       name: "cliproxyapi-local",
       app: {
         argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
         autostart: true,
-        respawn: { maxRetries: 3, windowMs: 600_000 },
+        respawn: { maxRetries: 2, windowMs: 600_000 },
       },
     });
 
     await launchApp(mount, h.deps);
-    children[0].emit("exit", 0, null);
-    await vi.runAllTimersAsync();
+    // Simulate CLIProxyAPI exiting 0 after 2s because its token store is unreachable.
+    for (let i = 0; i < 3; i++) {
+      nowMs += 2_000;
+      children[i]!.stderr.emit("data", "failed to build proxy service: token store unreachable\n");
+      children[i]!.emit("exit", 0, null);
+      await vi.runAllTimersAsync();
+    }
 
-    expect(h.spawnCount()).toBe(1);
-    expect(h.notifies).toHaveLength(0);
-    expect(h.states.some((s) => s.status === "failed")).toBe(false);
-    expect(h.states.at(-1)?.restartsInWindow ?? 0).toBe(0);
+    expect(h.spawnCount()).toBe(3); // initial + 2 retries, then give-up
+    expect(h.states.some((s) => s.status === "stopped")).toBe(false);
+    expect(h.states.at(-1)?.status).toBe("failed");
+    expect(h.notifies).toHaveLength(1);
   });
 
   it("treats a duplicate launch exiting with address-in-use as non-crash and keeps registry running", async () => {
@@ -568,5 +577,92 @@ describe("host-app supervisor", () => {
     expect(h.states.at(-1)?.status).toBe("running");
     expect(h.states.at(-1)?.restartsInWindow ?? 0).toBe(0);
     expect(h.notifies).toHaveLength(0);
+  });
+
+  it("refuses to claim stopped or spawn a colliding copy for an adopted unsupervised pid", async () => {
+    const h = harness([new FakeChild()]);
+    h.deps.isProcessAlive = (pid) => pid === 8317;
+    const mount = appMount({
+      id: "adopted-router",
+      app: {
+        argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"],
+        autostart: true,
+        respawn: { maxRetries: 5, windowMs: 600_000 },
+      },
+      appState: { status: "running", pid: 8317 },
+    });
+    h.deps.resolveMount = (id) => (id === mount.id ? mount : undefined);
+
+    const stopRes = await stopApp(mount.id, h.deps);
+    expect(stopRes).toMatchObject({ error: expect.stringContaining("unsupervised as pid 8317") });
+    expect(h.states.some((s) => s.status === "stopped")).toBe(false);
+
+    const restartRes = await restartApp(mount, h.deps);
+    expect(restartRes).toMatchObject({ error: expect.stringContaining("unsupervised as pid 8317") });
+    expect(h.spawnCount()).toBe(0);
+  });
+
+  it("respawns an app killed by SIGHUP when gateway is not shutting down, and preserves running on run-loop stop", async () => {
+    const first = new FakeChild();
+    const second = new FakeChild();
+    const h = harness([first, second]);
+    const mount = appMount({ id: "sighup-app" });
+
+    await launchApp(mount, h.deps);
+    // SIGHUP does not shut down the gateway -> must respawn.
+    first.emit("exit", null, "SIGHUP");
+    await vi.runAllTimersAsync();
+    expect(h.spawnCount()).toBe(2);
+    expect(appRuntime("sighup-app").running).toBe(true);
+
+    // Real gateway stop (run-loop request("stop")) -> preserves durable running with no respawn.
+    markHostAppsGatewayShuttingDown();
+    second.emit("exit", 0, null);
+    await vi.runAllTimersAsync();
+    expect(h.spawnCount()).toBe(2);
+    expect(h.states.at(-1)?.status).toBe("running");
+  });
+
+  it("persists stopped when stopApp lands while handleExit is awaiting a crashed write", async () => {
+    const first = new FakeChild();
+    const second = new FakeChild();
+    const h = harness([first, second]);
+    let releaseCrashedWrite!: () => void;
+    const origPersist = h.deps.persistAppState;
+    h.deps.persistAppState = async (id, state) => {
+      if (state.status === "crashed") {
+        await new Promise<void>((resolve) => {
+          releaseCrashedWrite = resolve;
+        });
+      }
+      await origPersist(id, state);
+    };
+
+    const mount = appMount({ id: "race-stop" });
+    await launchApp(mount, h.deps);
+    first.emit("exit", 1, null);
+    // Let handleExit reach the blocked "crashed" persist.
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const stopPromise = stopApp("race-stop", h.deps);
+    releaseCrashedWrite();
+    await stopPromise;
+
+    expect(h.states.at(-1)?.status).toBe("stopped");
+  });
+
+  it("rejects mismatched start time and loose substring matches in isHostAppProcessAlive", () => {
+    if (process.platform !== "linux") {
+      return;
+    }
+    const startTime = readProcessStartTime(process.pid);
+    expect(startTime).toBeDefined();
+    // Mismatched start time (e.g. recycled PID from a previous container) must fail immediately.
+    expect(isHostAppProcessAlive(process.pid, ["node"], "0")).toBe(false);
+    // Loose substring / wrong script must not match our own node process.
+    expect(isHostAppProcessAlive(process.pid, ["node", "dist/definitely-not-this-script.js"], startTime)).toBe(false);
+    // Exact interpreter match with valid start time succeeds.
+    expect(isHostAppProcessAlive(process.pid, ["node"], startTime)).toBe(true);
   });
 });

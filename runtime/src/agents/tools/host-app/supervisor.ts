@@ -22,8 +22,9 @@ import {
   type PreparedAgentChildLaunch,
 } from "../../child-runtime.js";
 import { attachChildProcessBridge } from "./child-bridge.js";
-import { isHostAppProcessAlive, isLoopbackPortOccupied } from "./process-alive.js";
+import { isHostAppProcessAlive, isLoopbackPortOccupied, readProcessStartTime } from "./process-alive.js";
 import { decideRespawn, looksLikeDuplicateExit } from "./respawn-policy.js";
+import { isHostAppsGatewayShuttingDown, resetHostAppsGatewayShuttingDownForTests } from "./shutdown-state.js";
 import { FAST_EXIT_RESET_MS, type AppSpec, type AppState } from "./types.js";
 
 /** The minimal child surface the supervisor needs. Real children satisfy it; tests fake it. */
@@ -64,7 +65,9 @@ export interface SupervisorDeps {
   /** Test seam for the child launch preparation. */
   prepareLaunch?(input: PrepareAgentChildLaunchInput): Promise<PreparedAgentChildLaunch>;
   /** Test seam for OS liveness verification of a persisted PID. */
-  isProcessAlive?(pid: number, argv: readonly string[]): boolean;
+  isProcessAlive?(pid: number, argv: readonly string[], expectedStartTime?: string): boolean;
+  /** Optional lookup for durable mount state (used by stopApp to detect adopted unsupervised PIDs). */
+  resolveMount?(id: string): AppMountView | undefined;
   /** Test seam for checking whether a local port is already occupied. */
   isPortOccupied?(port: number): Promise<boolean>;
   /** Bounded wait after SIGTERM before escalating to SIGKILL (default DEFAULT_STOP_GRACE_MS). */
@@ -140,10 +143,15 @@ export function defaultSpawn(argv: string[], opts: SpawnOptions): SpawnedChild {
     env: opts.env ?? buildCleanAgentChildEnvironment(),
     stdio: ["ignore", "pipe", "pipe"],
   });
-  // Forward runtime shutdown signals to the child (no orphans on pod stop),
-  // marking the exit as intentional so shutdown never counts as a crash.
+  // Forward runtime termination signals to the child (no orphans on pod stop).
+  // Only SIGTERM/SIGINT/SIGBREAK shut the gateway down; SIGHUP/SIGQUIT leave
+  // the gateway running so children killed by them must still respawn.
   const bridge = attachChildProcessBridge(child, {
-    onSignal: () => opts.onShutdownSignal?.(),
+    onSignal: (signal) => {
+      if (signal === "SIGTERM" || signal === "SIGINT" || signal === "SIGBREAK") {
+        opts.onShutdownSignal?.();
+      }
+    },
   });
   const spawned = child as unknown as SpawnedChild;
   childDetachHandles.set(spawned, bridge.detach);
@@ -197,11 +205,12 @@ export async function launchApp(
   // do not double-spawn it or let a duplicate exit clobber the registry.
   const priorPid = mount.appState?.pid;
   const checkAlive = deps.isProcessAlive ?? isHostAppProcessAlive;
-  if (typeof priorPid === "number" && checkAlive(priorPid, mount.app.argv)) {
+  if (typeof priorPid === "number" && checkAlive(priorPid, mount.app.argv, mount.appState?.pidStartTime)) {
     if (mount.appState?.status !== "running" || mount.appState?.lastError !== undefined) {
       await deps.persistAppState(mount.id, {
         status: "running",
         pid: priorPid,
+        ...(mount.appState?.pidStartTime !== undefined ? { pidStartTime: mount.appState.pidStartTime } : {}),
         restartsInWindow: mount.appState?.restartsInWindow ?? 0,
         windowStartedAtMs: mount.appState?.windowStartedAtMs ?? deps.now(),
         lastError: undefined,
@@ -342,9 +351,11 @@ async function spawnAndWire(
   });
 
   if (!entry.exited && running().get(mount.id) === entry) {
+    const pidStartTime = readProcessStartTime(child.pid);
     await deps.persistAppState(mount.id, {
       status: "running",
       pid: child.pid,
+      ...(pidStartTime !== undefined ? { pidStartTime } : {}),
       restartsInWindow: seedRestarts,
       windowStartedAtMs: seedWindow,
       lastError: undefined,
@@ -365,7 +376,7 @@ async function detectDuplicateExit(
   const priorPid =
     typeof mount.appState?.pid === "number" && mount.appState.pid !== entry.pid ? mount.appState.pid : undefined;
   const checkAlive = deps.isProcessAlive ?? isHostAppProcessAlive;
-  if (priorPid !== undefined && mount.app && checkAlive(priorPid, mount.app.argv)) {
+  if (priorPid !== undefined && mount.app && checkAlive(priorPid, mount.app.argv, mount.appState?.pidStartTime)) {
     return { duplicate: true, liveOriginalPid: priorPid };
   }
   if (looksLikeDuplicateExit(entry.logBuffer)) {
@@ -394,11 +405,11 @@ async function handleExit(
     return;
   }
 
-  // Runtime shutdown (SIGTERM/SIGINT/etc. forwarded by child-bridge): never
+  // Runtime shutdown (SIGTERM/SIGINT via run-loop stop or child-bridge): never
   // count as a crash, never respawn during shutdown, and NEVER overwrite the
   // durable `running` status to `stopped`, or the next boot/container restart
   // would skip autostarting the app.
-  if (entry.gatewayShuttingDown && !entry.intentionalStop) {
+  if ((entry.gatewayShuttingDown || isHostAppsGatewayShuttingDown()) && !entry.intentionalStop) {
     running().delete(entry.id);
     return;
   }
@@ -407,6 +418,10 @@ async function handleExit(
   const ranMs = Math.max(0, nowMs - entry.startedAtMs);
   const dup = await detectDuplicateExit(mount, deps, entry, ranMs);
   if (running().get(entry.id) !== entry) {
+    return;
+  }
+  if ((entry.gatewayShuttingDown || isHostAppsGatewayShuttingDown()) && !entry.intentionalStop) {
+    running().delete(entry.id);
     return;
   }
 
@@ -426,6 +441,7 @@ async function handleExit(
   const base: AppState = {
     status: "crashed",
     pid: undefined,
+    pidStartTime: undefined,
     lastExitCode: code,
     lastExitSignal: signal,
     lastExitAtMs: nowMs,
@@ -453,19 +469,6 @@ async function handleExit(
       ...(dup.liveOriginalPid !== undefined ? { pid: dup.liveOriginalPid } : {}),
       restartsInWindow: entry.restartsInWindow,
       windowStartedAtMs: entry.windowStartedAtMs,
-      lastError: undefined,
-    });
-    return;
-  }
-
-  if (decision.action === "clean-exit") {
-    if (running().get(entry.id) === entry) {
-      running().delete(entry.id);
-    }
-    deps.log?.(`[host-app] ${entry.id}: exited cleanly (code 0) after ${ranMs}ms; not counted as a crash`);
-    await deps.persistAppState(entry.id, {
-      ...base,
-      status: "stopped",
       lastError: undefined,
     });
     return;
@@ -517,7 +520,21 @@ export async function stopApp(id: string, deps: SupervisorDeps): Promise<{ error
   }
   const entry = running().get(id);
   if (!entry) {
-    await deps.persistAppState(id, { status: "stopped", pid: undefined });
+    // If an adopted prior process is still alive outside this supervisor,
+    // fail closed truthfully instead of claiming `stopped` or spawning a duplicate.
+    const mount = deps.resolveMount?.(id);
+    const priorPid = mount?.appState?.pid;
+    const checkAlive = deps.isProcessAlive ?? isHostAppProcessAlive;
+    if (
+      mount?.app &&
+      typeof priorPid === "number" &&
+      checkAlive(priorPid, mount.app.argv, mount.appState?.pidStartTime)
+    ) {
+      const msg = `app ${id} is running unsupervised as pid ${priorPid} and was not stopped; stop pid ${priorPid} directly first`;
+      deps.log?.(`[host-app] ${msg}`);
+      return { error: msg };
+    }
+    await deps.persistAppState(id, { status: "stopped", pid: undefined, pidStartTime: undefined });
     return;
   }
   entry.intentionalStop = true;
@@ -527,7 +544,7 @@ export async function stopApp(id: string, deps: SupervisorDeps): Promise<{ error
     if (running().get(id) === entry) {
       running().delete(id);
     }
-    await deps.persistAppState(id, { status: "stopped", pid: undefined });
+    await deps.persistAppState(id, { status: "stopped", pid: undefined, pidStartTime: undefined });
     return;
   }
   entry.detach?.();
@@ -592,12 +609,13 @@ export async function stopApp(id: string, deps: SupervisorDeps): Promise<{ error
     }
   }
 
-  // Wait for handleExit's "stopped" write to settle so a following restartApp
-  // cannot race with the old child's exit persistence.
+  // Wait for handleExit to settle, then ensure durable "stopped" is persisted
+  // even if stopApp landed while handleExit was already awaiting a "crashed" write.
   await entry.exitHandledPromise;
   if (running().get(id) === entry) {
     running().delete(id);
   }
+  await deps.persistAppState(id, { status: "stopped", pid: undefined, pidStartTime: undefined });
 }
 
 /** Restart a managed app: stop and wait for exit, clear failure state, reset crash counter, relaunch. */
@@ -608,7 +626,10 @@ export async function restartApp(
   if (isRestoreHoldActive()) {
     return { error: RESTORE_HOLD_APP_ERROR };
   }
-  const stopRes = await stopApp(mount.id, deps);
+  const stopDeps: SupervisorDeps = deps.resolveMount
+    ? deps
+    : { ...deps, resolveMount: (targetId) => (targetId === mount.id ? mount : undefined) };
+  const stopRes = await stopApp(mount.id, stopDeps);
   if (stopRes && stopRes.error) {
     return { error: stopRes.error };
   }
@@ -617,6 +638,7 @@ export async function restartApp(
     appState: {
       status: "starting",
       pid: undefined,
+      pidStartTime: undefined,
       restartsInWindow: 0,
       windowStartedAtMs: deps.now(),
       lastError: undefined,
@@ -665,4 +687,5 @@ export function __resetSupervisorForTests(): void {
   }
   g.__hostAppRunning = new Map();
   g.__hostAppLaunching = new Map();
+  resetHostAppsGatewayShuttingDownForTests();
 }

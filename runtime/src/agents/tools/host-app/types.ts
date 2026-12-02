@@ -93,6 +93,8 @@ export type AppStatus = "starting" | "running" | "crashed" | "failed" | "stopped
 export interface AppState {
   status: AppStatus;
   pid?: number;
+  /** OS process start time (`/proc/<pid>/stat` field 22 on Linux) to guard against PID reuse. */
+  pidStartTime?: string;
   lastExitCode?: number | null;
   lastExitSignal?: string | null;
   lastExitAtMs?: number;

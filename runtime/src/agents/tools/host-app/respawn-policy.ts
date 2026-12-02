@@ -7,12 +7,13 @@
  * ratchet's same-line matcher does not read this doc as an offender.)
  *
  * Policy (see types.ts for the constants):
- *  - An intentional stop never respawns.
+ *  - An intentional stop never respawns (and is the only path that persists "stopped").
  *  - A duplicate launch that exited because the port or app is already running
  *    is never counted as a crash and never respawns.
- *  - A clean exit (code 0, no signal) in under FAST_EXIT_RESET_MS is not a
- *    crash on its own: it does not increment the rapid-crash counter or trip
- *    the failure cap.
+ *  - Any other unexpected exit (including exit code 0 under FAST_EXIT_RESET_MS,
+ *    which daemons like CLIProxyAPI emit on startup/config/token-store errors)
+ *    counts under the capped backoff respawn policy rather than silently
+ *    marking the service "stopped".
  *  - A process that ran >= FAST_EXIT_RESET_MS "earned its keep": its rapid-crash
  *    counter resets, so a long-lived server that dies once gets a quick respawn
  *    instead of marching toward the cap.
@@ -67,7 +68,7 @@ export interface RespawnInput {
 }
 
 export interface RespawnDecision {
-  action: "respawn" | "give-up" | "stopped" | "duplicate" | "clean-exit";
+  action: "respawn" | "give-up" | "stopped" | "duplicate";
   /** Delay before respawning, ms (0 for non-respawn outcomes). */
   delayMs: number;
   /** Counter to persist back onto appState. */
@@ -97,17 +98,6 @@ export function decideRespawn(input: RespawnInput): RespawnDecision {
 
   const { nowMs, startedAtMs, policy } = input;
   const ranMs = Math.max(0, nowMs - startedAtMs);
-
-  // Exit 0 under a minute is not a crash on its own (e.g. a duplicate launch
-  // that detected an already-bound port and exited 0, or a clean one-shot).
-  if (input.exitCode === 0 && input.exitSignal === null && ranMs < FAST_EXIT_RESET_MS) {
-    return {
-      action: "clean-exit",
-      delayMs: 0,
-      restartsInWindow: input.restartsInWindow,
-      windowStartedAtMs: input.windowStartedAtMs,
-    };
-  }
 
   let windowStartedAtMs = input.windowStartedAtMs;
   let restartsInWindow = input.restartsInWindow;

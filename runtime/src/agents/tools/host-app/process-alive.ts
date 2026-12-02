@@ -13,32 +13,71 @@ import { withTimeout } from "../../../infra/timeout.js";
 
 const INTERPRETER_BASENAMES = new Set(["node", "nodejs", "python", "python3", "sh", "bash", "dash", "zsh", "env"]);
 
-function expectedCmdlineTokens(argv: readonly string[]): string[] {
+interface ExpectedCmdline {
+  cmdBase: string;
+  scriptArg?: string;
+}
+
+function expectedCmdline(argv: readonly string[]): ExpectedCmdline | null {
   const first = argv[0]?.trim();
   if (!first) {
-    return [];
+    return null;
   }
   const cmdBase = path.basename(first).toLowerCase();
-  const tokens = [cmdBase];
   if (INTERPRETER_BASENAMES.has(cmdBase)) {
     for (let i = 1; i < argv.length; i++) {
       const arg = argv[i]?.trim();
       if (!arg || arg.startsWith("-")) {
         continue;
       }
-      tokens.push(path.basename(arg).toLowerCase());
-      break;
+      return { cmdBase, scriptArg: arg.toLowerCase() };
     }
   }
-  return tokens;
+  return { cmdBase };
 }
 
 /**
- * Verify that `pid` is alive and (on Linux, where `/proc/<pid>/cmdline` is
- * readable) still matches the managed app's executable/script, preventing false
- * positives from OS PID reuse across container restarts.
+ * Read a process's Linux start time (`/proc/<pid>/stat` field 22, clock ticks
+ * since boot) so persisted PIDs cannot match a recycled PID after a restart.
  */
-export function isHostAppProcessAlive(pid: number, argv: readonly string[]): boolean {
+export function readProcessStartTime(pid: number | undefined): string | undefined {
+  if (process.platform !== "linux" || typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) {
+    return undefined;
+  }
+  try {
+    const stat = fsSync.readFileSync(`/proc/${pid}/stat`, "utf-8");
+    const closeParen = stat.lastIndexOf(")");
+    if (closeParen === -1) {
+      return undefined;
+    }
+    const fields = stat
+      .slice(closeParen + 2)
+      .trim()
+      .split(/\s+/);
+    // Field 3 (state) is index 0; field 22 (starttime) is index 19.
+    const startTime = fields[19];
+    return startTime && /^\d+$/.test(startTime) ? startTime : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function argMatchesScript(rawArg: string, expectedScript: string): boolean {
+  const normalizedArg = rawArg.replace(/\\/g, "/").toLowerCase();
+  const normalizedExpected = expectedScript.replace(/\\/g, "/").toLowerCase();
+  if (normalizedExpected.includes("/")) {
+    const trimmed = normalizedExpected.replace(/^\.\//, "");
+    return normalizedArg === normalizedExpected || normalizedArg === trimmed || normalizedArg.endsWith(`/${trimmed}`);
+  }
+  return path.basename(normalizedArg) === normalizedExpected;
+}
+
+/**
+ * Verify that `pid` is alive and (on Linux, where `/proc/<pid>` is readable)
+ * still matches the managed app's executable/script and recorded start time,
+ * preventing false positives from OS PID reuse across container restarts.
+ */
+export function isHostAppProcessAlive(pid: number, argv: readonly string[], expectedStartTime?: string): boolean {
   if (!Number.isInteger(pid) || pid <= 0) {
     return false;
   }
@@ -57,20 +96,30 @@ export function isHostAppProcessAlive(pid: number, argv: readonly string[]): boo
   if (process.platform !== "linux") {
     return true;
   }
-  const expected = expectedCmdlineTokens(argv);
-  if (expected.length === 0) {
+  if (expectedStartTime !== undefined) {
+    const liveStartTime = readProcessStartTime(pid);
+    if (!liveStartTime || liveStartTime !== expectedStartTime) {
+      return false;
+    }
+  }
+  const expected = expectedCmdline(argv);
+  if (!expected) {
     return true;
   }
   try {
     const raw = fsSync.readFileSync(`/proc/${pid}/cmdline`, "utf-8");
-    const cmdTokens = raw
-      .split("\0")
-      .filter((t) => t.length > 0)
-      .map((t) => path.basename(t).toLowerCase());
-    if (cmdTokens.length === 0) {
+    const rawArgs = raw.split("\0").filter((t) => t.length > 0);
+    if (rawArgs.length === 0) {
       return false;
     }
-    return expected.every((token) => cmdTokens.some((c) => c === token || c.includes(token)));
+    const cmdBasenames = rawArgs.map((t) => path.basename(t).toLowerCase());
+    if (!cmdBasenames.includes(expected.cmdBase)) {
+      return false;
+    }
+    if (expected.scriptArg !== undefined) {
+      return rawArgs.slice(1).some((arg) => argMatchesScript(arg, expected.scriptArg!));
+    }
+    return true;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ESRCH") {

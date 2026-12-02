@@ -290,9 +290,16 @@ async function loadMountsFreshForManagement(): Promise<Map<string, SiteMount>> {
     const s = await fs.stat(statePath());
     const prev = gs.__hostSiteMountsStat;
     if (!prev || prev.mtimeMs !== s.mtimeMs || prev.size !== s.size) {
-      gs.__hostSiteMounts = undefined;
-      gs.__hostSiteMountsStat = undefined;
-      return await loadMounts();
+      // Mutate the existing cached Map in place so any in-flight holder
+      // (such as a concurrent boot reconcile) cannot later persist a stale Map
+      // over an outside writer's update.
+      const { map: fresh, stat } = await readMountsFile();
+      cached.clear();
+      for (const [k, v] of fresh) {
+        cached.set(k, v);
+      }
+      gs.__hostSiteMountsStat = stat;
+      return cached;
     }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -1172,6 +1179,7 @@ function supervisorDeps(): SupervisorDeps {
     spawn: defaultSpawn,
     resolveCwd: (m) => resolveAppCwd(m),
     resolveWorkspaceRoot: (m) => resolveAppWorkspaceRoot(m),
+    resolveMount: (id) => g().__hostSiteMounts?.get(id),
     persistAppState: setAppState,
     notifyOwner: async (m, msg) => {
       const full = (await loadMounts()).get(m.id);
@@ -1349,18 +1357,19 @@ function discoverLoopbackRouterPorts(): Set<number> {
  * passing `skipIds` for mounts it already launched first).
  */
 export async function reconcileHostApps(opts?: HostAppReconcileOptions): Promise<{ launched: number; total: number }> {
-  return reconcileHostAppsInternal(opts, g().__hostSiteApi?.logger);
+  return reconcileHostAppsInternal(opts, g().__hostSiteApi?.logger, false);
 }
 
 async function reconcileHostAppsInternal(
   opts?: HostAppReconcileOptions,
   logger?: { info?: (msg: string) => void; warn?: (msg: string) => void },
+  resetFailedRouter = false,
 ): Promise<{ launched: number; total: number }> {
   const map = await loadMounts();
   const deps = supervisorDeps();
   const skip = opts?.skipIds ? new Set(opts.skipIds) : null;
-  const loopbackRouterPorts = discoverLoopbackRouterPorts();
-  const autostartOpts = { resetFailedRouter: true, loopbackRouterPorts };
+  const loopbackRouterPorts = resetFailedRouter ? discoverLoopbackRouterPorts() : undefined;
+  const autostartOpts = { resetFailedRouter, loopbackRouterPorts };
   const candidates: SiteMount[] = [];
   for (const m of map.values()) {
     if (m.kind !== "app" || m.permanent !== true || m.app?.autostart !== true || skip?.has(m.id)) {
@@ -1383,8 +1392,13 @@ async function reconcileHostAppsInternal(
   const playerOneAdmin = createPlayerOneAdminClientFromEnv();
   for (const m of candidates) {
     try {
+      // Re-check current status right before launching so an operator `stop`
+      // issued while the boot loop is walking the candidate list is honored.
+      if (m.appState?.status === "stopped") {
+        continue;
+      }
       const live = appRuntime(m.id);
-      if (m.appState?.status === "failed" && !live.running && !live.awaitingRespawn) {
+      if (resetFailedRouter && m.appState?.status === "failed" && !live.running && !live.awaitingRespawn) {
         logger?.info?.(`[host_site] autostart: resetting failed router ${m.name ?? m.id} (${m.id}) on fresh boot`);
         m.appState = {
           status: "starting",
@@ -1426,7 +1440,7 @@ export function startHostAppsAutostartOnce(logger?: {
   symGlobal[HOST_APP_BOOT_RECONCILER_KEY] = true;
   gs.__hostAppReconcilerStarted = true;
   const activeLogger = logger ?? g().__hostSiteApi?.logger;
-  void reconcileHostAppsInternal(undefined, activeLogger)
+  void reconcileHostAppsInternal(undefined, activeLogger, true)
     .then((r) => {
       if (r.total > 0) {
         activeLogger?.info?.(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
@@ -1932,7 +1946,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             } catch (error) {
               return fail("workspace_access_denied", (error as Error).message);
             }
-            await stopApp(id, supervisorDeps());
+            const stopRes = await stopApp(id, supervisorDeps());
+            if (stopRes && "error" in stopRes && stopRes.error) {
+              return fail("stop_failed", stopRes.error);
+            }
             return ok({ id, stopped: true });
           }
 
@@ -2008,7 +2025,13 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             // Every address the stop removed, a person's own domain included (ADR-056 rule 12).
             const publicAddressesRemoved: string[] = [];
             if (existing?.kind === "app") {
-              await stopApp(id, supervisorDeps());
+              const stopRes = await stopApp(id, supervisorDeps());
+              if (stopRes && "error" in stopRes && stopRes.error) {
+                return fail(
+                  "stop_failed",
+                  `Could not stop managed app ${id} before unmount (${stopRes.error}); kept the registry entry and any public URL binding so the live process is not orphaned.`,
+                );
+              }
               if (existing.app?.urlBinding) {
                 const playerOneAdmin = createPlayerOneAdminClientFromEnv();
                 if (playerOneAdmin) {

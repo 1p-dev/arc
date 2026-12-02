@@ -14,7 +14,7 @@ export interface ResolveHostAppStatusInput {
   runtime: AppRuntimeInfo;
   appState?: AppState;
   argv?: readonly string[];
-  isProcessAlive?: (pid: number, argv: readonly string[]) => boolean;
+  isProcessAlive?: (pid: number, argv: readonly string[], expectedStartTime?: string) => boolean;
   bootAutostartDone?: boolean;
 }
 
@@ -68,7 +68,12 @@ export function resolveHostAppStatus(input: ResolveHostAppStatusInput): Resolved
     };
   }
 
-  if (typeof appState?.pid === "number" && argv && argv.length > 0 && isProcessAlive?.(appState.pid, argv)) {
+  if (
+    typeof appState?.pid === "number" &&
+    argv &&
+    argv.length > 0 &&
+    isProcessAlive?.(appState.pid, argv, appState.pidStartTime)
+  ) {
     const needsReconcile = appState.status !== "running" || appState.lastError !== undefined;
     return {
       status: "running",
