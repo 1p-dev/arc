@@ -937,10 +937,12 @@ export async function healthCommand(
     }
     if (summary.watcherBudget?.exhausted) {
       const b = summary.watcherBudget;
+      const overflowNote =
+        b.readmitOverflow > 0 ? `, readmitOverflow=${b.readmitOverflow} (restart gateway to recover)` : "";
       runtime.log(
         info(
           `Workspace watcher budget exhausted: ${b.entries}/${b.maxEntries} entries ` +
-            `(refused=${b.refused}, pendingReadmit=${b.pendingReadmit})`,
+            `(refused=${b.refused}, pendingReadmit=${b.pendingReadmit}${overflowNote})`,
         ),
       );
     }

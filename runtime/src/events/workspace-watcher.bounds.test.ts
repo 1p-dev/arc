@@ -231,12 +231,15 @@ describe("makeWatchIgnoreFilter", () => {
     expect(ignored(`${root}/b.md`)).toBe(false);
   });
 
-  it("queues refused paths up to maxRefusedQueue, notifies on release, and drains within available slots", () => {
+  it("queues refused paths up to maxRefusedQueue, notifies on release, drains cleanly, and rate-limits warnings", () => {
+    let clock = 1_000;
     const onExhausted = vi.fn();
     const onRoomAvailable = vi.fn();
     const ignored = makeWatchIgnoreFilter(root, {
       maxEntries: 2,
       maxRefusedQueue: 2,
+      warnCooldownMs: 60_000,
+      now: () => clock,
       onExhausted,
       onRoomAvailable,
     });
@@ -245,10 +248,11 @@ describe("makeWatchIgnoreFilter", () => {
     expect(ignored.budget?.exhausted).toBe(true);
     expect(ignored(`${root}/c.md`)).toBe(true);
     expect(ignored(`${root}/d.md`)).toBe(true);
-    expect(ignored(`${root}/e.md`)).toBe(true);
+    // Repeated lookup of an already-queued path does not overflow the queue.
+    expect(ignored(`${root}/d.md`)).toBe(true);
     expect(ignored.budget?.refused).toBe(3);
-    // Queue is bounded to maxRefusedQueue.
     expect(ignored.budget?.pendingReadmit).toBe(2);
+    expect(ignored.budget?.readmitOverflow).toBe(0);
     expect(onRoomAvailable).not.toHaveBeenCalled();
 
     // Release one slot -> notifies room available, drains at most 1 path.
@@ -259,16 +263,60 @@ describe("makeWatchIgnoreFilter", () => {
     // Still exhausted because 1 refused path remains queued.
     expect(ignored.budget?.exhausted).toBe(true);
 
-    // Release second slot -> drain remaining path -> exhausted clears & future exhaustion warns again.
+    // Release second slot -> drain remaining path -> exhausted clears.
     ignored.budget?.release(`${root}/b.md`);
     expect(ignored.budget?.drainRefused(10)).toEqual([path.join(path.resolve(root), "d.md")]);
     expect(ignored.budget?.pendingReadmit).toBe(0);
+    expect(ignored.budget?.readmitOverflow).toBe(0);
     expect(ignored.budget?.exhausted).toBe(false);
 
+    // Churn within the 60s cooldown does NOT spam onExhausted again.
+    clock += 5_000;
     expect(ignored(`${root}/x.md`)).toBe(false);
     expect(ignored(`${root}/y.md`)).toBe(false);
     expect(ignored(`${root}/z.md`)).toBe(true);
+    expect(onExhausted).toHaveBeenCalledTimes(1);
+
+    // After recovering and waiting past cooldown, a new exhaustion warns again.
+    ignored.budget?.release(`${root}/x.md`);
+    ignored.budget?.drainRefused(10);
+    clock += 60_000;
+    expect(ignored(`${root}/x2.md`)).toBe(false);
+    expect(ignored(`${root}/z2.md`)).toBe(true);
     expect(onExhausted).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps exhausted true and reports readmitOverflow when refusals exceed maxRefusedQueue", () => {
+    const onReadmitOverflow = vi.fn();
+    const ignored = makeWatchIgnoreFilter(root, {
+      maxEntries: 2,
+      maxRefusedQueue: 2,
+      onReadmitOverflow,
+    });
+    expect(ignored(`${root}/a.md`)).toBe(false);
+    expect(ignored(`${root}/b.md`)).toBe(false);
+    // Fill queue (d1, d2), then overflow with d3 and d4.
+    expect(ignored(`${root}/d1`)).toBe(true);
+    expect(ignored(`${root}/d2`)).toBe(true);
+    expect(ignored(`${root}/d3`)).toBe(true);
+    expect(ignored(`${root}/d4`)).toBe(true);
+    expect(ignored.budget?.pendingReadmit).toBe(2);
+    expect(ignored.budget?.readmitOverflow).toBe(2);
+    expect(onReadmitOverflow).toHaveBeenCalledTimes(1);
+    expect(onReadmitOverflow).toHaveBeenCalledWith({ maxRefusedQueue: 2, firstDropped: "d3" });
+
+    // Even after freeing room and draining the entire queue, exhausted stays true
+    // because d3 and d4 were dropped and cannot be auto-re-admitted.
+    ignored.budget?.release(`${root}/a.md`);
+    ignored.budget?.release(`${root}/b.md`);
+    expect(ignored.budget?.drainRefused(10)).toEqual([
+      path.join(path.resolve(root), "d1"),
+      path.join(path.resolve(root), "d2"),
+    ]);
+    expect(ignored.budget?.size).toBe(0);
+    expect(ignored.budget?.pendingReadmit).toBe(0);
+    expect(ignored.budget?.readmitOverflow).toBe(2);
+    expect(ignored.budget?.exhausted).toBe(true);
   });
 
   it("spends no budget on ignored paths, the root, or paths outside the root", () => {
@@ -494,6 +542,48 @@ describe("startWorkspaceWatcher bounds its watch", () => {
         maxEntries: 3,
         refused: 2,
         pendingReadmit: 0,
+        readmitOverflow: 0,
+      });
+    } finally {
+      handle.stop();
+    }
+  });
+
+  it("logs one restart-remedy warning and keeps budgetExhausted true when readmit queue overflows", async () => {
+    const log = logger();
+    const { handle, call } = await startFake(log, {
+      maxEntries: 2,
+      maxRefusedQueue: 2,
+      readmitDebounceMs: 15,
+    });
+    try {
+      expect(call.options.ignored(`${fakes.base}/alpha/f0.md`)).toBe(false);
+      expect(call.options.ignored(`${fakes.base}/alpha/f1.md`)).toBe(false);
+      expect(call.options.ignored(`${fakes.base}/alpha/d1`)).toBe(true);
+      expect(call.options.ignored(`${fakes.base}/alpha/d2`)).toBe(true);
+      expect(call.options.ignored(`${fakes.base}/alpha/d3`)).toBe(true);
+      expect(call.options.ignored(`${fakes.base}/alpha/d4`)).toBe(true);
+      fakes.existingPaths.add(`${fakes.base}/alpha/d1`);
+      fakes.existingPaths.add(`${fakes.base}/alpha/d2`);
+
+      const overflowWarnings = log.warn.mock.calls
+        .map((c) => String(c[0]))
+        .filter((w) => w.includes("refused-path queue full"));
+      expect(overflowWarnings).toHaveLength(1);
+      expect(overflowWarnings[0]).toContain("restart the gateway");
+      expect(overflowWarnings[0]).toContain("d3");
+
+      // Free both slots -> d1 and d2 drain, but d3/d4 overflow keeps budgetExhausted=true.
+      call.handlers.get("all")?.("unlink", `${fakes.base}/alpha/f0.md`);
+      call.handlers.get("all")?.("unlink", `${fakes.base}/alpha/f1.md`);
+      await vi.waitFor(() => expect(call.add).toHaveBeenCalledTimes(1));
+
+      expect(handle.stats()).toMatchObject({
+        budgetExhausted: true,
+        entries: 0,
+        maxEntries: 2,
+        pendingReadmit: 0,
+        readmitOverflow: 2,
       });
     } finally {
       handle.stop();

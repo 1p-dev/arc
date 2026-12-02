@@ -13,6 +13,7 @@ function makeStats(overrides: Partial<WorkspaceWatcherStats> = {}): WorkspaceWat
     maxEntries: 50_000,
     refused: 0,
     pendingReadmit: 0,
+    readmitOverflow: 0,
     roots: [
       {
         root: "/srv/workspaces",
@@ -54,6 +55,7 @@ describe("watcher-budget-health", () => {
       maxEntries: 50_000,
       refused: 0,
       pendingReadmit: 0,
+      readmitOverflow: 0,
     });
 
     expect(
@@ -64,6 +66,7 @@ describe("watcher-budget-health", () => {
           maxEntries: 50_000,
           refused: 42,
           pendingReadmit: 15,
+          readmitOverflow: 0,
         }),
       ),
     ).toEqual({
@@ -72,6 +75,28 @@ describe("watcher-budget-health", () => {
       maxEntries: 50_000,
       refused: 42,
       pendingReadmit: 15,
+      readmitOverflow: 0,
+    });
+
+    // Overflow keeps exhausted=true even after entries drop below maxEntries and queue drains.
+    expect(
+      buildWatcherBudgetHealthSummary(
+        makeStats({
+          budgetExhausted: undefined,
+          entries: 100,
+          maxEntries: 50_000,
+          refused: 2500,
+          pendingReadmit: 0,
+          readmitOverflow: 500,
+        }),
+      ),
+    ).toEqual({
+      exhausted: true,
+      entries: 100,
+      maxEntries: 50_000,
+      refused: 2500,
+      pendingReadmit: 0,
+      readmitOverflow: 500,
     });
   });
 
@@ -88,6 +113,7 @@ describe("watcher-budget-health", () => {
             entries: 50_000,
             refused: 7,
             pendingReadmit: 7,
+            readmitOverflow: 0,
           }),
       },
     };
@@ -97,6 +123,7 @@ describe("watcher-budget-health", () => {
       maxEntries: 50_000,
       refused: 7,
       pendingReadmit: 7,
+      readmitOverflow: 0,
     });
   });
 });

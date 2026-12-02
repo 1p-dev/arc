@@ -27,6 +27,7 @@ const DEBOUNCE_MS = 3000;
 const DEBOUNCE_MAX_WAIT_MS = 30_000;
 const READMIT_DEBOUNCE_MS = 250;
 const READMIT_SLICE_SIZE = 250;
+const EXHAUSTED_WARN_COOLDOWN_MS = 60_000;
 const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 
 // Recursive watching with the kernel inotify API consumes one watch per
@@ -86,15 +87,22 @@ export type WatchBudgetExhausted = {
   largest: Array<{ area: string; entries: number }>;
 };
 
+export type WatchReadmitOverflow = {
+  maxRefusedQueue: number;
+  firstDropped: string;
+};
+
 /** The entry budget of one watch root. `size` is what the watch holds now,
- *  `refused` how many lookups of new paths it turned away, and
- *  `pendingReadmit` how many distinct refused paths are queued for bounded
- *  re-admission once deletions free space. */
+ *  `refused` how many lookups of new paths it turned away, `pendingReadmit`
+ *  how many distinct refused paths are queued for bounded re-admission once
+ *  deletions free space, and `readmitOverflow` how many refusals could not be
+ *  queued once the re-admission queue filled (cleared only on restart). */
 export type WatchBudget = {
   readonly size: number;
   readonly maxEntries: number;
   readonly refused: number;
   readonly pendingReadmit: number;
+  readonly readmitOverflow: number;
   readonly exhausted: boolean;
   /** A path chokidar reported gone frees its place. */
   release(p: string): void;
@@ -111,7 +119,12 @@ export function makeWatchIgnoreFilter(
   budgetOptions?: {
     maxEntries: number;
     maxRefusedQueue?: number;
+    /** Minimum interval between repeated budget-exhausted warnings (ms). Default: 60s. */
+    warnCooldownMs?: number;
+    /** Clock source for warning cooldown (tests). */
+    now?: () => number;
     onExhausted?: (info: WatchBudgetExhausted) => void;
+    onReadmitOverflow?: (info: WatchReadmitOverflow) => void;
     onRoomAvailable?: () => void;
   },
 ): ((p: string) => boolean) & { budget?: WatchBudget } {
@@ -123,8 +136,13 @@ export function makeWatchIgnoreFilter(
   const areaEntries = new Map<string, number>();
   const refusedQueue = new Set<string>();
   const maxRefusedQueue = Math.max(1, budgetOptions?.maxRefusedQueue ?? WATCH_MAX_REFUSED_QUEUE);
+  const warnCooldownMs = Math.max(0, budgetOptions?.warnCooldownMs ?? EXHAUSTED_WARN_COOLDOWN_MS);
+  const nowFn = budgetOptions?.now ?? Date.now;
   let refused = 0;
+  let readmitOverflow = 0;
   let reported = false;
+  let lastExhaustedWarnAt = -Infinity;
+  let overflowReported = false;
   // The folder an entry sits in, cut to its first two segments; a top-level
   // folder is its own area.
   const areaOf = (rel: string): string => {
@@ -156,16 +174,28 @@ export function makeWatchIgnoreFilter(
       return false;
     }
     refused++;
-    if (refusedQueue.size < maxRefusedQueue) {
-      refusedQueue.add(rel);
+    if (!refusedQueue.has(rel)) {
+      if (refusedQueue.size < maxRefusedQueue) {
+        refusedQueue.add(rel);
+      } else {
+        readmitOverflow++;
+        if (!overflowReported) {
+          overflowReported = true;
+          budgetOptions.onReadmitOverflow?.({ maxRefusedQueue, firstDropped: rel });
+        }
+      }
     }
     if (!reported) {
       reported = true;
-      const largest = [...areaEntries.entries()]
-        .toSorted((a, b) => b[1] - a[1])
-        .slice(0, 3)
-        .map(([area, entries]) => ({ area, entries }));
-      budgetOptions.onExhausted?.({ maxEntries: budgetOptions.maxEntries, firstRefused: rel, largest });
+      const now = nowFn();
+      if (now - lastExhaustedWarnAt >= warnCooldownMs) {
+        lastExhaustedWarnAt = now;
+        const largest = [...areaEntries.entries()]
+          .toSorted((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([area, entries]) => ({ area, entries }));
+        budgetOptions.onExhausted?.({ maxEntries: budgetOptions.maxEntries, firstRefused: rel, largest });
+      }
     }
     return true;
   };
@@ -186,8 +216,11 @@ export function makeWatchIgnoreFilter(
     get pendingReadmit() {
       return refusedQueue.size;
     },
+    get readmitOverflow() {
+      return readmitOverflow;
+    },
     get exhausted() {
-      return admitted.size >= budgetOptions.maxEntries || refusedQueue.size > 0;
+      return admitted.size >= budgetOptions.maxEntries || refusedQueue.size > 0 || readmitOverflow > 0;
     },
     release(p: string) {
       const rel = relativeOf(p);
@@ -315,6 +348,8 @@ export type WorkspaceWatcherStats = {
   refused?: number;
   /** Distinct refused paths currently queued for bounded re-admission once room frees. */
   pendingReadmit?: number;
+  /** Refusals dropped once the bounded re-admission queue filled (restart required). */
+  readmitOverflow?: number;
   /** `entries` is what the watch holds; `refused` counts lookups of new paths
    *  turned away because the root's budget was full. */
   roots: Array<{
@@ -352,6 +387,8 @@ export function startWorkspaceWatcher(
     waitForBootWindow?: () => Promise<BootWindowWait>;
     /** Override per-root entry budget (tests). */
     maxEntries?: number;
+    /** Override bounded refused-path queue capacity per root (tests). */
+    maxRefusedQueue?: number;
     /** Override debounce idle window in ms (tests). */
     debounceMs?: number;
     /** Override debounce max-wait ceiling in ms (tests). */
@@ -365,6 +402,7 @@ export function startWorkspaceWatcher(
   // that never publishes readiness) watches at once, as it always did.
   const waitForBootWindow = deps.waitForBootWindow;
   const maxEntriesPerRoot = deps.maxEntries ?? WATCH_MAX_ENTRIES;
+  const maxRefusedQueuePerRoot = deps.maxRefusedQueue ?? WATCH_MAX_REFUSED_QUEUE;
   const debounceMs = deps.debounceMs ?? DEBOUNCE_MS;
   const debounceMaxWaitMs = deps.debounceMaxWaitMs ?? DEBOUNCE_MAX_WAIT_MS;
   const readmitDebounceMs = deps.readmitDebounceMs ?? READMIT_DEBOUNCE_MS;
@@ -600,11 +638,19 @@ export function startWorkspaceWatcher(
     try {
       const ignored = makeWatchIgnoreFilter(root, {
         maxEntries: maxEntriesPerRoot,
+        maxRefusedQueue: maxRefusedQueuePerRoot,
         onExhausted: ({ maxEntries, firstRefused, largest }) => {
           const areas = largest.map((a) => `${a.area} (${a.entries})`).join(", ");
           logger?.warn?.(
             `[workspace-watcher] root=${root} reached its budget of ${maxEntries} files and folders; ` +
               `new paths are not watched until some are deleted. First refused: ${firstRefused}. Largest areas: ${areas}`,
+          );
+        },
+        onReadmitOverflow: ({ maxRefusedQueue, firstDropped }) => {
+          logger?.warn?.(
+            `[workspace-watcher] root=${root} refused-path queue full (${maxRefusedQueue}); ` +
+              `additional refused paths cannot be auto-re-admitted — restart the gateway after clearing space ` +
+              `(first dropped: ${firstDropped})`,
           );
         },
         onRoomAvailable: () => {
@@ -1020,6 +1066,7 @@ export function startWorkspaceWatcher(
       let totalMaxEntries = 0;
       let totalRefused = 0;
       let totalPendingReadmit = 0;
+      let totalReadmitOverflow = 0;
       let budgetExhausted = false;
       const roots = [...watcherEntries.entries()].map(([root, entries]) => {
         const budget = watchBudgets.get(root);
@@ -1028,6 +1075,7 @@ export function startWorkspaceWatcher(
           totalMaxEntries += budget.maxEntries;
           totalRefused += budget.refused;
           totalPendingReadmit += budget.pendingReadmit;
+          totalReadmitOverflow += budget.readmitOverflow;
           if (budget.exhausted) {
             budgetExhausted = true;
           }
@@ -1047,6 +1095,7 @@ export function startWorkspaceWatcher(
         maxEntries: totalMaxEntries,
         refused: totalRefused,
         pendingReadmit: totalPendingReadmit,
+        readmitOverflow: totalReadmitOverflow,
         roots,
         foldNotifier: foldNotifier.stats(),
       };
