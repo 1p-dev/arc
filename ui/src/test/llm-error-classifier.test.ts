@@ -83,6 +83,27 @@ describe("parseTerminalModelFailure", () => {
     });
   });
 
+  it("keeps a card's https and in-app links and drops any other", () => {
+    const parsed = parseTerminalModelFailure({
+      reason: "rate_limit",
+      title: "Your free Player One AI is used up",
+      message: "Connect your own AI to carry on now, or buy a plan.",
+      action: { label: "Connect your own AI", path: "/admin/accounts" },
+      links: [
+        { label: "Buy a plan", href: "https://1p.dev/buy" },
+        { label: "Accounts", href: "/admin/accounts" },
+        { label: "Plain", href: "http://1p.dev/buy" },
+        { label: "Script", href: "javascript:alert(1)" },
+        { label: "Elsewhere", href: "//evil.example/buy" },
+      ],
+      attempts: [],
+    });
+    expect(parsed?.links).toEqual([
+      { label: "Buy a plan", href: "https://1p.dev/buy" },
+      { label: "Accounts", href: "/admin/accounts" },
+    ]);
+  });
+
   it("rejects unsafe action paths", () => {
     expect(
       parseTerminalModelFailure({

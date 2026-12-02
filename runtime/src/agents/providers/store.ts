@@ -5,6 +5,7 @@ import { resolveStateDir } from "../../config/paths.js";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
 
 const log = createSubsystemLogger("providers-store");
@@ -91,6 +92,11 @@ type StoreState = {
 
 let state: StoreState | null = null;
 let openFailed = false;
+// Process-wide so a re-entrant loadConfig() via createRequire (CJS) sees an
+// in-flight ESM open() and fails open instead of reopening an unmigrated DB.
+const openingGuard = resolveGlobalSingleton(Symbol.for("player-one.agents.providers.store-opening"), () => ({
+  opening: false,
+}));
 let dbPathOverride: string | null = null;
 
 /** Test hook: point the store at a temp file (null = default state dir). */
@@ -201,9 +207,10 @@ function open(): StoreState | null {
   if (state) {
     return state;
   }
-  if (openFailed) {
+  if (openFailed || openingGuard.opening) {
     return null;
   }
+  openingGuard.opening = true;
   try {
     const sqlite = requireNodeSqlite();
     const file = providersDbPath();
@@ -248,6 +255,8 @@ function open(): StoreState | null {
     // flushModelProviderCaches; before that it was false, and honestly so.
     emitStoreOpenFailure({ store: "providers", error: detail, retries: true });
     return null;
+  } finally {
+    openingGuard.opening = false;
   }
 }
 
