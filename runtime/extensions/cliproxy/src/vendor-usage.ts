@@ -1291,10 +1291,7 @@ async function readVendorAccountUsage(params: {
     } else {
       const remainingMs = params.timeoutMs - (Date.now() - wallStartMs);
       if (remainingMs >= MIN_CLAUDE_PROFILE_REMAINING_MS && !params.signal.aborted) {
-        const profileBudgetMs = Math.min(
-          CLIPROXY_CLAUDE_PROFILE_TIMEOUT_MS,
-          Math.max(1, Math.floor(remainingMs / 2)),
-        );
+        const profileBudgetMs = Math.min(CLIPROXY_CLAUDE_PROFILE_TIMEOUT_MS, Math.max(1, Math.floor(remainingMs / 2)));
         const profileSignal = AbortSignal.any([params.signal, AbortSignal.timeout(profileBudgetMs)]);
         let parsedPlan: string | undefined;
         let cacheOutcome = true;
