@@ -419,8 +419,8 @@ export function ModeTableEditor({
                             <button
                               type="button"
                               onClick={() => moveChannelRef(level, idx, -1)}
-                              aria-label={`Move ${info.label} earlier`}
-                              title="Move earlier"
+                              aria-label="Move earlier"
+                              title={`Move ${info.label} earlier`}
                               className="rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
                             >
                               <ArrowLeft className="h-3 w-3" aria-hidden="true" />
@@ -451,8 +451,8 @@ export function ModeTableEditor({
                             <button
                               type="button"
                               onClick={() => moveChannelRef(level, idx, 1)}
-                              aria-label={`Move ${info.label} later`}
-                              title="Move later"
+                              aria-label="Move later"
+                              title={`Move ${info.label} later`}
                               className="rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
                             >
                               <ArrowRight className="h-3 w-3" aria-hidden="true" />

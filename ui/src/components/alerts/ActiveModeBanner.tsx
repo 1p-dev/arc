@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Clock, Loader2, Radio, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,16 +30,20 @@ export function ActiveModeBanner({
   onSwitch: (modeId: string, endsAt?: string) => Promise<void>;
   onEndEarly: () => Promise<void>;
 }) {
+  const activeModeKey = active?.modeId ?? "";
+  const [seededActiveKey, setSeededActiveKey] = useState<string>(activeModeKey);
   const [selectedModeId, setSelectedModeId] = useState<string>(active?.modeId ?? modes[0]?.id ?? "");
   const [durationMins, setDurationMins] = useState<string>("");
 
-  useEffect(() => {
-    if (active?.modeId && modes.some((m) => m.id === active.modeId)) {
-      setSelectedModeId(active.modeId);
-    } else if (!selectedModeId && modes.length > 0) {
-      setSelectedModeId(modes[0].id);
+  if (seededActiveKey !== activeModeKey) {
+    setSeededActiveKey(activeModeKey);
+    if (activeModeKey && modes.some((m) => m.id === activeModeKey)) {
+      setSelectedModeId(activeModeKey);
     }
-  }, [active?.modeId, modes, selectedModeId]);
+  }
+  if (!selectedModeId && modes.length > 0) {
+    setSelectedModeId(active?.modeId && modes.some((m) => m.id === active.modeId) ? active.modeId : modes[0].id);
+  }
 
   const until = formatModeUntil(active?.endsAt);
   const canEndEarly = Boolean(active && (active.endsAt || active.modeId === null));

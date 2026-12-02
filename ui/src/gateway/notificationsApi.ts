@@ -541,10 +541,15 @@ export function useActiveContactMode(gw: GatewayLike, contactId?: string): {
   error: string | null;
   refresh: () => Promise<void>;
 } {
+  const hasRequest = typeof gw?.request === "function";
+  const hasOn = typeof gw?.on === "function";
+  const gwRef = useRef(gw);
+  gwRef.current = gw;
+
   const [active, setActive] = useState<ActiveContactMode | null>(null);
   const [modes, setModes] = useState<readonly ContactNotificationMode[]>([]);
   const [resolvedContactId, setResolvedContactId] = useState<string>(contactId ?? "");
-  const [loading, setLoading] = useState<boolean>(typeof gw?.request === "function");
+  const [loading, setLoading] = useState<boolean>(hasRequest);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
 
@@ -556,12 +561,12 @@ export function useActiveContactMode(gw: GatewayLike, contactId?: string): {
   }, []);
 
   const refresh = useCallback(async () => {
-    if (typeof gw?.request !== "function") {
+    if (!hasRequest || typeof gwRef.current?.request !== "function") {
       setLoading(false);
       return;
     }
     try {
-      const result = await listContactModes(gw, contactId);
+      const result = await listContactModes(gwRef.current, contactId);
       if (!mountedRef.current) return;
       setModes(result.modes);
       setActive(result.active);
@@ -573,18 +578,18 @@ export function useActiveContactMode(gw: GatewayLike, contactId?: string): {
     } finally {
       if (mountedRef.current) setLoading(false);
     }
-  }, [gw, contactId]);
+  }, [contactId, hasRequest]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
   useEffect(() => {
-    if (typeof gw?.on !== "function") return;
-    return gw.on(CONTACTS_MODES_CHANGED_EVENT, () => {
+    if (!hasOn || typeof gwRef.current?.on !== "function") return;
+    return gwRef.current.on(CONTACTS_MODES_CHANGED_EVENT, () => {
       void refresh();
     });
-  }, [gw, refresh]);
+  }, [hasOn, refresh]);
 
   // Refresh once when a timed mode's `endsAt` elapses so countdown/state never goes stale.
   useEffect(() => {
@@ -612,8 +617,12 @@ export function useNotificationChannelDeclarations(gw: GatewayLike): {
   error: string | null;
   refresh: () => Promise<void>;
 } {
+  const hasRequest = typeof gw?.request === "function";
+  const gwRef = useRef(gw);
+  gwRef.current = gw;
+
   const [declarations, setDeclarations] = useState<readonly NotificationChannelDeclaration[]>([]);
-  const [loading, setLoading] = useState<boolean>(typeof gw?.request === "function");
+  const [loading, setLoading] = useState<boolean>(hasRequest);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
 
@@ -625,12 +634,12 @@ export function useNotificationChannelDeclarations(gw: GatewayLike): {
   }, []);
 
   const refresh = useCallback(async () => {
-    if (typeof gw?.request !== "function") {
+    if (!hasRequest || typeof gwRef.current?.request !== "function") {
       setLoading(false);
       return;
     }
     try {
-      const list = await listNotificationChannels(gw);
+      const list = await listNotificationChannels(gwRef.current);
       if (!mountedRef.current) return;
       setDeclarations(list);
       setError(null);
@@ -640,7 +649,7 @@ export function useNotificationChannelDeclarations(gw: GatewayLike): {
     } finally {
       if (mountedRef.current) setLoading(false);
     }
-  }, [gw]);
+  }, [hasRequest]);
 
   useEffect(() => {
     void refresh();
