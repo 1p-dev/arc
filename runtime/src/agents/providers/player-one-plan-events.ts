@@ -47,30 +47,96 @@ export function queuePlanEvent(
   return [...pending, event].slice(-MAX_PENDING_PLAN_EVENTS);
 }
 
+/** Whether two plan events represent the same delivery (same type, timestamp and plan ids). */
+export function samePlanEvent(a: PlayerOnePlanEvent, b: PlayerOnePlanEvent): boolean {
+  return (
+    a.type === b.type &&
+    a.at === b.at &&
+    a.planIds.length === b.planIds.length &&
+    a.planIds.every((id, index) => id === b.planIds[index])
+  );
+}
+
+function planEventKey(event: PlayerOnePlanEvent): string {
+  return `${event.type}:${event.at}:${event.planIds.join(",")}`;
+}
+
+/** Drop delivered events from the live pending list without touching newer events queued during the network call. */
+export function dropSentEvents(
+  livePending: readonly PlayerOnePlanEvent[],
+  sent: readonly PlayerOnePlanEvent[],
+): PlayerOnePlanEvent[] {
+  if (sent.length === 0) {
+    return [...livePending];
+  }
+  const toDrop = [...sent];
+  const remaining: PlayerOnePlanEvent[] = [];
+  for (const event of livePending) {
+    const match = toDrop.findIndex((delivered) => samePlanEvent(event, delivered));
+    if (match >= 0) {
+      toDrop.splice(match, 1);
+      continue;
+    }
+    remaining.push(event);
+  }
+  return remaining;
+}
+
 /**
- * Hand the kept events to the source, oldest first, once each. Returns the events still kept: none when the source
- * took them all, else the first it refused and every one after it, in order. Never throws.
+ * Events currently being sent to the plan source: an overlapping check or removal skips an event already in flight so
+ * it is never delivered twice while notify runs outside the plan lane.
  */
-export async function sendPendingPlanEvents(
+const inFlightEvents = new Set<string>();
+
+/**
+ * Hand the kept events to the source, oldest first, once each, skipping any event already in flight from another
+ * caller. Returns both the events still kept (`left`) and the events actually delivered by this call (`sent`). Never
+ * throws.
+ */
+export async function sendPendingPlanEventsWithSent(
   source: PlayerOnePlanSource | undefined,
   pending: readonly PlayerOnePlanEvent[],
   timeoutMs: number,
-): Promise<PlayerOnePlanEvent[]> {
+): Promise<{ left: PlayerOnePlanEvent[]; sent: PlayerOnePlanEvent[] }> {
   if (!source?.notify || pending.length === 0) {
-    return [...pending];
+    return { left: [...pending], sent: [] };
   }
   // Called as the source's method: a source written as a class keeps its `this`.
   const notify = source.notify.bind(source);
+  const sent: PlayerOnePlanEvent[] = [];
+  const left: PlayerOnePlanEvent[] = [];
   for (const [index, event] of pending.entries()) {
+    const key = planEventKey(event);
+    if (inFlightEvents.has(key)) {
+      left.push(event);
+      continue;
+    }
+    inFlightEvents.add(key);
     try {
       await withTimeout(async () => await notify(event), { timeoutMs, label: "player-one-plan-notify" });
     } catch (err) {
       log.info(
         `evt=plan_event_kept source=${source.id} type=${event.type} kept=${pending.length - index} error=${err instanceof Error ? err.name : "unknown"}`,
       );
-      return pending.slice(index);
+      left.push(...pending.slice(index));
+      return { left, sent };
+    } finally {
+      inFlightEvents.delete(key);
     }
+    sent.push(event);
     log.info(`evt=plan_event_sent source=${source.id} type=${event.type} plans=${event.planIds.length}`);
   }
-  return [];
+  return { left, sent };
+}
+
+/**
+ * Hand the kept events to the source, oldest first, once each. Returns the events still kept: none when the source
+ * took them all, else the skipped/refused events and every one after a refusal, in order. Never throws.
+ */
+export async function sendPendingPlanEvents(
+  source: PlayerOnePlanSource | undefined,
+  pending: readonly PlayerOnePlanEvent[],
+  timeoutMs: number,
+): Promise<PlayerOnePlanEvent[]> {
+  return (await sendPendingPlanEventsWithSent(source, pending, timeoutMs)).left;
 }

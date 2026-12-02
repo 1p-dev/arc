@@ -410,7 +410,8 @@ describe("own account connected: Player One AI removed", () => {
     const removal = connect("openai:default", keyAccount("openai"));
     await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
 
-    // While notify is in flight, the lane is NOT held: Use this plan runs immediately and overrides BOTH removedPlanIds AND ownChat!
+    // While notify is in flight, the lane is NOT held: Use this plan runs immediately, overrides BOTH removedPlanIds
+    // AND ownChat, and MUST NOT deliver the already in-flight event a second time.
     const used = await runPlayerOnePlanCheck({ trigger: "request", usePlanId: "trial" }, deps);
     expect(used).toMatchObject({
       status: "ok",
@@ -420,12 +421,56 @@ describe("own account connected: Player One AI removed", () => {
         { id: "pro", account: "removed" },
       ],
     });
+    expect(notify).toHaveBeenCalledTimes(1);
     expect(marker()?.removedPlanIds).toEqual(["pro"]);
 
     // Now notify resolves: trimming pendingEvents MUST NOT clobber removedPlanIds back to ["pro", "trial"]!
     releaseNotify();
     expect(await removal).toEqual({ status: "removed", planIds: ["pro", "trial"], notified: true });
+    expect(notify).toHaveBeenCalledTimes(1);
     expect(marker()?.removedPlanIds).toEqual(["pro"]);
+    expect(marker()?.pendingEvents).toBeUndefined();
+  });
+
+  it("does not put back a pending event trimmed by an overlapping removal while a check was running", async () => {
+    await withPlans();
+    let releaseNotify: () => void = () => {};
+    notify.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseNotify = resolve;
+        }),
+    );
+    deps.notifyTimeoutMs = 5_000;
+    const removal = connect("openai:default", keyAccount("openai"));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+
+    // Start a check whose source answer waits until AFTER the overlapping removal delivers and trims the event.
+    let releaseCheck: () => void = () => {};
+    answer = () =>
+      new Promise<PlayerOnePlanCheck>((resolve) => {
+        releaseCheck = () =>
+          resolve({
+            status: "ok",
+            plans: [
+              { id: "trial", name: "Free trial", key: TRIAL_KEY },
+              { id: "pro", name: "Pro", key: PRO_KEY },
+            ],
+          });
+      });
+    deps.timeoutMs = 5_000;
+    const check = runPlayerOnePlanCheck({ trigger: "request" }, deps);
+    await vi.waitFor(() => expect(source!.check).toHaveBeenCalledTimes(2));
+
+    // Removal finishes and trims pendingEvents before the check writes its marker.
+    releaseNotify();
+    expect(await removal).toEqual({ status: "removed", planIds: ["pro", "trial"], notified: true });
+    expect(marker()?.pendingEvents).toBeUndefined();
+
+    // Check now finishes: must NOT send the event again and must NOT resurrect pendingEvents on the marker.
+    releaseCheck();
+    await check;
+    expect(notify).toHaveBeenCalledTimes(1);
     expect(marker()?.pendingEvents).toBeUndefined();
   });
 

@@ -57,9 +57,10 @@ import type { AuthProfileCredential } from "../auth-profiles/types.js";
 import { emitCatalogChanged } from "./events.js";
 import { getKnownProvider } from "./known-providers.js";
 import {
+  dropSentEvents,
   parsePendingPlanEvents,
   PLAYER_ONE_PLAN_NOTIFY_TIMEOUT_MS,
-  sendPendingPlanEvents,
+  sendPendingPlanEventsWithSent,
 } from "./player-one-plan-events.js";
 import { hasRoutableOwnChatAccount, readSwitchedOffProviderIds } from "./player-one-plans-own-chat.js";
 import { getProvider, type ProviderRecord, type ProviderWriteSource, upsertProvider } from "./store.js";
@@ -638,12 +639,7 @@ async function checkOnce(
   }
   const answer = await askSource(source, d.timeoutMs);
   if (answer.status === "ok" && input.usePlanId) {
-    const currentMarker = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
-    if (currentMarker?.removedPlanIds?.includes(input.usePlanId)) {
-      const { removedPlanIds: _removed, ...rest } = currentMarker;
-      const left = currentMarker.removedPlanIds.filter((id) => id !== input.usePlanId);
-      writePlayerOnePlanMarker({ ...rest, ...(left.length > 0 ? { removedPlanIds: left } : {}) }, d);
-    }
+    clearRemovedPlayerOnePlan(input.usePlanId, overrides);
   }
   const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
   const removedAtStart = new Set(previous?.removedPlanIds ?? []);
@@ -751,10 +747,12 @@ async function checkOnce(
   }
 
   // The platform answered, so it may take what was kept for it; an unreachable one keeps it for the next check.
-  const pendingEvents =
+  // Any event already in flight from an own-account removal is skipped, and we re-read live pendingEvents right before
+  // writing the marker so a check never puts back an event that an overlapping removal already delivered and trimmed.
+  const { sent: sentPendingEvents } =
     answer.status === "unreachable"
-      ? (previous?.pendingEvents ?? [])
-      : await sendPendingPlanEvents(source, previous?.pendingEvents ?? [], d.notifyTimeoutMs);
+      ? { sent: [] as PlayerOnePlanEvent[] }
+      : await sendPendingPlanEventsWithSent(source, previous?.pendingEvents ?? [], d.notifyTimeoutMs);
 
   // The operator may have removed a plan while this check ran (its account and key may have been written again after
   // the removal took them): the removal wins. Its account and key go, and it stays removed.
@@ -783,10 +781,13 @@ async function checkOnce(
     handled && input.revision !== undefined
       ? Math.max(input.revision, previous?.okRevision ?? -1)
       : previous?.okRevision;
-  // Read again right before the write, in the same step: a removal recorded during the awaits above is kept.
+  // Read again right before the write, in the same step: a removal recorded during the awaits above is kept, and any
+  // pendingEvents trimmed by an overlapping own-account notify stay trimmed.
   for (const planId of removedSince(removedAtStart, d)) {
     removedPlanIds.add(planId);
   }
+  const livePending = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID))?.pendingEvents ?? [];
+  const pendingEvents = dropSentEvents(livePending, sentPendingEvents);
   writePlayerOnePlanMarker(
     {
       at: d.now(),
@@ -910,6 +911,21 @@ export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partia
   }
   const d = playerOnePlanDeps(overrides);
   keepPlayerOnePlanMarker(readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID)), [profileId], overrides);
+}
+
+/**
+ * Forget the operator's removal of a plan, so checks add its account again. Writes nothing when the plan was not
+ * removed. The counterpart of `recordRemovedPlayerOnePlan`; `usePlanId` calls it inside `checkOnce`.
+ */
+export function clearRemovedPlayerOnePlan(planId: string, overrides?: Partial<PlayerOnePlanDeps>): void {
+  const d = playerOnePlanDeps(overrides);
+  const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+  if (!previous?.removedPlanIds?.includes(planId)) {
+    return;
+  }
+  const { removedPlanIds: _removed, ...rest } = previous;
+  const left = previous.removedPlanIds.filter((id) => id !== planId);
+  writePlayerOnePlanMarker({ ...rest, ...(left.length > 0 ? { removedPlanIds: left } : {}) }, d);
 }
 
 /** The plan accounts in the store, for the removal confirm. */

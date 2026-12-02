@@ -26,6 +26,7 @@ import {
 } from "../../canon/availability.js";
 import { isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import { DECISIONS_ENDPOINT_TYPE, DECISIONS_MODELS_META_KEY } from "../../judge/decisions-endpoints.js";
 import { evaluateStoredCredentialEligibility, resolveTokenExpiryState } from "../auth-profiles/credential-state.js";
 import { profileRoutabilityOfKind, servedKindsOfStoredProfile } from "../auth-profiles/routability.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -48,10 +49,10 @@ export function isNonChatProviderRecord(record: Pick<ProviderRecord, "type" | "m
     return false;
   }
   const type = record.type?.trim().toLowerCase();
-  if (type === "openai_decisions" || type === "decisions") {
+  if (type === DECISIONS_ENDPOINT_TYPE || type === "decisions") {
     return true;
   }
-  const decisionModels = record.meta?.decisionModels;
+  const decisionModels = record.meta?.[DECISIONS_MODELS_META_KEY];
   return Array.isArray(decisionModels) && decisionModels.length > 0;
 }
 

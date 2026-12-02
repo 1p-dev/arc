@@ -14,7 +14,7 @@
 import { PLAYER_ONE_PLAN_PROVIDER_ID, playerOnePlanIdOfProfile } from "../../canon/player-one-plans.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PlayerOnePlanEvent } from "../../plugin-sdk/player-one-plans.js";
-import { queuePlanEvent, sendPendingPlanEvents } from "./player-one-plan-events.js";
+import { dropSentEvents, queuePlanEvent, sendPendingPlanEventsWithSent } from "./player-one-plan-events.js";
 import { isRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
 import {
   heldPlayerOnePlanProfileIds,
@@ -36,33 +36,6 @@ export type OwnAccountPlanRemoval =
 
 function sortedUnion(...lists: ReadonlyArray<readonly string[]>): string[] {
   return [...new Set(lists.flat())].toSorted();
-}
-
-function samePlanEvent(a: PlayerOnePlanEvent, b: PlayerOnePlanEvent): boolean {
-  return (
-    a.type === b.type &&
-    a.at === b.at &&
-    a.planIds.length === b.planIds.length &&
-    a.planIds.every((id, index) => id === b.planIds[index])
-  );
-}
-
-/** Drop delivered events from the live pending list without touching newer events queued during the network call. */
-function dropSentEvents(
-  livePending: readonly PlayerOnePlanEvent[],
-  sent: readonly PlayerOnePlanEvent[],
-): PlayerOnePlanEvent[] {
-  const toDrop = [...sent];
-  const remaining: PlayerOnePlanEvent[] = [];
-  for (const event of livePending) {
-    const match = toDrop.findIndex((delivered) => samePlanEvent(event, delivered));
-    if (match >= 0) {
-      toDrop.splice(match, 1);
-      continue;
-    }
-    remaining.push(event);
-  }
-  return remaining;
 }
 
 /**
@@ -118,11 +91,10 @@ export async function removePlayerOnePlansForOwnAccount(
   if (local.status !== "removed") {
     return local;
   }
-  const left = await sendPendingPlanEvents(d.getSource(), local.kept, d.notifyTimeoutMs);
-  if (left.length !== local.kept.length) {
+  const { left, sent } = await sendPendingPlanEventsWithSent(d.getSource(), local.kept, d.notifyTimeoutMs);
+  if (sent.length > 0) {
     // Re-read the live marker synchronously so concurrent updates during notify (e.g. removedPlanIds, plans, models)
     // are preserved while delivered pendingEvents are trimmed.
-    const sent = local.kept.slice(0, local.kept.length - left.length);
     const latest = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
     if (latest) {
       const livePending = latest.pendingEvents ?? [];
