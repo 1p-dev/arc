@@ -78,7 +78,12 @@ const SNAPSHOT_KEY = "sk-snapshot-only-0001";
 // secret-scan-ok: the marker a local model's account carries instead of a key
 const OLLAMA_MARKER = "ollama-local";
 // secret-scan-ok: a fake legacy OAuth sign-in
-const LEGACY_OAUTH = { access: "access-token", refresh: "refresh-token", expires: Date.now() + 60_000, accountId: "acct_1" };
+const LEGACY_OAUTH = {
+  access: "access-token",
+  refresh: "refresh-token",
+  expires: Date.now() + 60_000,
+  accountId: "acct_1",
+};
 const PROFILE_ID = playerOnePlanProfileId("free-trial");
 
 const CATALOG: ModelCatalogEntry[] = [{ id: "player-one-ai", name: "Player One AI", provider: "player-one-provider" }];
@@ -242,7 +247,10 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
     const stored = booted.profiles[PROFILE_ID];
     expect(stored).toMatchObject({ type: "api_key", keyRef: expect.anything() });
     booted.profiles[PROFILE_ID] = { ...stored, key: TRIAL_KEY } as AuthProfileStore["profiles"][string];
-    replaceRuntimeAuthProfileStoreSnapshots([{ store: booted }, { agentDir: resolvePlayerOneCodingAgentDir(), store: booted }]);
+    replaceRuntimeAuthProfileStoreSnapshots([
+      { store: booted },
+      { agentDir: resolvePlayerOneCodingAgentDir(), store: booted },
+    ]);
     expect(JSON.stringify(ensureAuthProfileStore().profiles[PROFILE_ID])).toContain(TRIAL_KEY);
 
     // The platform rotates the key: the account and its Vault reference read the same, only the key behind it moved.
@@ -250,7 +258,9 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
     expect(await nudge(2)).toMatchObject({ status: "checked", outcome: "ok" });
     // The running gateway no longer hands out the old key: readers take the account from disk and its key from the Vault.
     expect(JSON.stringify(ensureAuthProfileStore().profiles[PROFILE_ID])).not.toContain(TRIAL_KEY);
-    expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toMatchObject({ keyRef: (stored as { keyRef?: unknown }).keyRef });
+    expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toMatchObject({
+      keyRef: (stored as { keyRef?: unknown }).keyRef,
+    });
   });
 
   it("sees an account the standalone upsert writes (plugin sign-ins, local model setup)", async () => {
