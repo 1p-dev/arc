@@ -10,13 +10,39 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import modelstudioPlugin from "../../extensions/modelstudio/index.js";
+import ollamaPlugin from "../../extensions/ollama/index.js";
+import openaiPlugin from "../../extensions/openai/index.js";
+import qianfanPlugin from "../../extensions/qianfan/index.js";
+import syntheticPlugin from "../../extensions/synthetic/index.js";
+import vercelAiGatewayPlugin from "../../extensions/vercel-ai-gateway/index.js";
+import zaiPlugin from "../../extensions/zai/index.js";
+import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { ensureAuthProfileStore, markAuthProfileGood } from "./auth-profiles.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { resolveEnvApiKey } from "./model-auth-env.js";
 import { getApiKeyForModel, hasAvailableAuthForProvider, resolveApiKeyForProvider } from "./model-auth.js";
+
+// Bundled plugins through vitest's own import, not the plugin loader: the
+// loader would jiti-transpile the runtime's source graph behind them, 40-120 s
+// on a busy runner (test/helpers/bundled-provider-plugins.ts).
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([
+  modelstudioPlugin,
+  ollamaPlugin,
+  openaiPlugin,
+  qianfanPlugin,
+  syntheticPlugin,
+  vercelAiGatewayPlugin,
+  zaiPlugin,
+]);
 
 const envVar = (...parts: string[]) => parts.join("_");
 

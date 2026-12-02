@@ -12,9 +12,11 @@
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { authenticateEndpoint, replayProtectionEnabled } from "../infra/webhook-auth.js";
 import type { WebhookEndpoint } from "../infra/webhook-endpoints.js";
-import { sessionNoticeTarget } from "../run-notice/mint.js";
+import { sessionNoticeProvenance, sessionNoticeTarget } from "../run-notice/mint.js";
 import { runResultDelivery } from "../run-notice/notice.js";
 import { readRunResult } from "../run-notice/payload.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
+import type { ScheduledJobMakers, ScheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { type HookMappingContext, renderTemplate } from "./hooks-mapping.js";
 import {
   type HookMessageChannel,
@@ -39,6 +41,13 @@ export type RegistryDispatchDeps = {
   hooksConfig: HooksConfigResolved | null;
   /** A session_notice endpoint's delivery into its session (`deliverSystemSessionInput`). */
   deliverSessionNotice?: (p: DeliverSessionInputParams) => Promise<unknown>;
+  /** Narrows recorded creator provenance on a `session_notice` endpoint against the receiving session. */
+  narrowSessionNoticeOrigin?: (params: {
+    sessionKey: string;
+    origin?: MessageOrigin;
+    scheduledJobs?: readonly string[];
+    scheduledJobMakers?: ScheduledJobMakers;
+  }) => { origin?: MessageOrigin } & ScheduledJobsStamp;
   /** Spends a one-use endpoint once its post has been delivered. */
   spendEndpoint?: (id: string) => void;
   dispatchNotify: (p: HookNotifyDispatchPayload) => Promise<HookNotifyResult>;
@@ -154,9 +163,26 @@ export async function dispatchRegistryEndpoint(
     if (!read.ok) {
       return { status: 400, body: { ok: false, error: read.error }, fire: { ok: false, error: read.error } };
     }
+    const prov = sessionNoticeProvenance(endpoint);
+    let narrowed: ({ origin?: MessageOrigin } & ScheduledJobsStamp) | undefined;
+    if (prov.originRecorded) {
+      const narrow =
+        deps.narrowSessionNoticeOrigin ?? (await import("../agents/turn-origin.js")).narrowNoticeOriginForSession;
+      narrowed = narrow({
+        sessionKey: noticeSession,
+        ...(prov.origin ? { origin: prov.origin } : {}),
+        ...(prov.scheduledJobs?.length ? { scheduledJobs: prov.scheduledJobs } : {}),
+        ...(prov.scheduledJobMakers ? { scheduledJobMakers: prov.scheduledJobMakers } : {}),
+      });
+    }
     try {
       await deps.deliverSessionNotice(
-        runResultDelivery({ endpointId: endpoint.id, sessionKey: noticeSession, result: read.result }),
+        runResultDelivery({
+          endpointId: endpoint.id,
+          sessionKey: noticeSession,
+          result: read.result,
+          ...(prov.originRecorded ? { originRecorded: true, ...narrowed } : {}),
+        }),
       );
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
