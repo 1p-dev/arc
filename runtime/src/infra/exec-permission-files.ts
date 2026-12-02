@@ -829,6 +829,7 @@ const SCRIPT_WRITES: RegExp[] = [
   /(?<![.\w])(?:exec|eval|compile|getattr|setattr)\s*\(/u,
   /\b(?:io|codecs)\.open\s*\(/u,
   /(?<![.\w])open\s*\([^,)\n]+,(?!\s*(?:(?:mode\s*=\s*)?["']r[btU]?["']\s*[,)]|(?:"<[^"\n>+|]*"|'<[^'\n>+|]*')\s*[,)]|(?:encoding|errors|newline|buffering)\s*=))/u,
+  /\.open\s*\((?!\s*(?:\)|(?:mode\s*=\s*)?["']r[btU]?["']\s*[,)]|(?:encoding|errors|newline|buffering)\s*=))/u,
   /,\s*mode\s*=(?!\s*["']r[btU]?["']\s*[,)])/u,
 ];
 
@@ -1843,7 +1844,7 @@ function interpreterWrite(
   const inline = inlineScript(program, args);
   const fed = simple.input.join("\n");
   if (inline !== null || fed) {
-    const code = `${inline ?? ""}\n${fed}`;
+    const code = inline !== null && fed ? `${inline}\n${fed}` : (inline ?? fed);
     const target = interpreterTarget(call, simple, code, scan);
     if (program === "node") {
       if (nodeInfo?.unsafeFlags) {
@@ -1854,12 +1855,16 @@ function interpreterWrite(
       return !scriptWrites(code) || isReadOnlyNodeScript(code) ? null : target;
     }
     if (program.startsWith("python") || program.startsWith("pypy")) {
-      if (!scriptWrites(code)) {
-        return null;
-      }
+      // Run the static write-target extractor first so real Path writes that
+      // `scriptWrites` misses (e.g. `Path(...).open('w')` or parenthesized
+      // `(Path(H) / '.1p' / '1p.json').write_text(...)`) are still caught.
+      // Fall back to base's `scriptWrites` rule only when the script cannot be verified.
       const result = verifiedPythonWriteHit(code, call, simple, scan, inline !== null, Boolean(fed), fed);
       if (result.verified) {
         return result.hit;
+      }
+      if (!scriptWrites(code)) {
+        return null;
       }
       if (!target && /\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|N\{|[0-7]{1,3})/u.test(code)) {
         return protectedBasenameInText(code, scan.env);
@@ -3306,6 +3311,15 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
     return true;
   };
 
+  let pendingCmdAssigns: VarAssignRecord[] = [];
+  const markPrefixAssignsAsOther = (): void => {
+    for (const rec of pendingCmdAssigns) {
+      rec.unconditional = false;
+      rec.kind = "other";
+    }
+    pendingCmdAssigns = [];
+  };
+
   while (i < command.length) {
     const ch = command[i] ?? "";
 
@@ -3368,6 +3382,7 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
       if (blockDepth === 0) {
         conditional = false;
       }
+      pendingCmdAssigns = [];
       atCommandStart = true;
       continue;
     }
@@ -3386,17 +3401,26 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
       if (end === -1) {
         return null;
       }
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
       atCommandStart = false;
       i = end + 1;
       continue;
     }
     if (ch === '"') {
       inDoubleQuote = true;
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
       atCommandStart = false;
       i += 1;
       continue;
     }
     if (ch === "\\") {
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
       atCommandStart = false;
       i += 2;
       continue;
@@ -3405,6 +3429,9 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
       return null;
     }
     if (command.startsWith("<<<", i)) {
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
       atCommandStart = false;
       i += 3;
       continue;
@@ -3445,6 +3472,9 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
         return null;
       }
       pendingHeredocs.push({ delim, stripTabs, quoted });
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
       atCommandStart = false;
       i = j;
       continue;
@@ -3455,6 +3485,9 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
         return null;
       }
       arithSpans.push({ start: i, end: close + 2, body: command.slice(i + 3, close) });
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
       atCommandStart = false;
       i = close + 2;
       continue;
@@ -3469,6 +3502,9 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
       if (assignMatch?.[1]) {
         disqualified.add(assignMatch[1]);
       }
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
+      }
       atCommandStart = false;
       i = close + 1;
       continue;
@@ -3480,6 +3516,9 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
       }
       if (command.slice(i + 2, close).includes("$((")) {
         return null;
+      }
+      if (atCommandStart) {
+        markPrefixAssignsAsOther();
       }
       atCommandStart = false;
       i = close + 1;
@@ -3493,6 +3532,7 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
       if (blockDepth === 0) {
         conditional = true;
       }
+      pendingCmdAssigns = [];
       atCommandStart = true;
       i += 2;
       continue;
@@ -3501,6 +3541,7 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
       if (blockDepth === 0) {
         conditional = true;
       }
+      pendingCmdAssigns = [];
       atCommandStart = true;
       i += 1;
       continue;
@@ -3509,6 +3550,7 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
       if (blockDepth === 0) {
         conditional = false;
       }
+      pendingCmdAssigns = [];
       atCommandStart = true;
       i += 1;
       continue;
@@ -3518,12 +3560,14 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
     }
     if (ch === "(" || ch === "{") {
       blockDepth += 1;
+      pendingCmdAssigns = [];
       atCommandStart = true;
       i += 1;
       continue;
     }
     if (ch === ")" || ch === "}") {
       blockDepth = Math.max(0, blockDepth - 1);
+      pendingCmdAssigns = [];
       atCommandStart = false;
       i += 1;
       continue;
@@ -3552,24 +3596,24 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
           const body = command.slice(rhsStart + 3, close);
           const after = command[close + 2] ?? "";
           arithSpans.push({ start: rhsStart, end: close + 2, body });
-          if ((after === "" || /[\s;|&)]/u.test(after)) && /^[0-9A-Za-z_+\-*/%()\s]+$/u.test(body)) {
-            const deps = [...body.matchAll(/[A-Za-z_][A-Za-z0-9_]*/gu)].map((m) => m[0]);
-            assignments.push({
-              name: varName,
-              offset: assignOffset,
-              unconditional,
-              kind: "arith",
-              arithDeps: deps,
-            });
-          } else {
-            assignments.push({
-              name: varName,
-              offset: assignOffset,
-              unconditional,
-              kind: "other",
-              arithDeps: [],
-            });
-          }
+          const rec: VarAssignRecord =
+            (after === "" || /[\s;|&)]/u.test(after)) && /^[0-9A-Za-z_+\-*/%()\s]+$/u.test(body)
+              ? {
+                  name: varName,
+                  offset: assignOffset,
+                  unconditional,
+                  kind: "arith",
+                  arithDeps: [...body.matchAll(/[A-Za-z_][A-Za-z0-9_]*/gu)].map((m) => m[0]),
+                }
+              : {
+                  name: varName,
+                  offset: assignOffset,
+                  unconditional,
+                  kind: "other",
+                  arithDeps: [],
+                };
+          assignments.push(rec);
+          pendingCmdAssigns.push(rec);
           i = close + 2;
           // Another assignment can follow after whitespace; stay atCommandStart if whitespace follows.
           continue;
@@ -3585,13 +3629,15 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
             return null;
           }
           const provenSub = (after === "" || /[\s;|&)]/u.test(after)) && isProvenIntegerCommandSub(subBody);
-          assignments.push({
+          const rec: VarAssignRecord = {
             name: varName,
             offset: assignOffset,
             unconditional,
             kind: provenSub ? "int" : "other",
             arithDeps: [],
-          });
+          };
+          assignments.push(rec);
+          pendingCmdAssigns.push(rec);
           i = close + 1;
           continue;
         }
@@ -3616,13 +3662,15 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
         }
         const rhs = command.slice(rhsStart, j);
         const isIntLiteral = /^(?:[0-9]+|'[0-9]+'|"[0-9]+")$/u.test(rhs);
-        assignments.push({
+        const rec: VarAssignRecord = {
           name: varName,
           offset: assignOffset,
           unconditional,
           kind: isIntLiteral ? "int" : "other",
           arithDeps: [],
-        });
+        };
+        assignments.push(rec);
+        pendingCmdAssigns.push(rec);
         i = j;
         continue;
       }
@@ -3638,6 +3686,7 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
         }
         if (w === "if" || w === "while" || w === "until" || w === "case") {
           blockDepth += 1;
+          pendingCmdAssigns = [];
           atCommandStart = true;
           i += w.length;
           continue;
@@ -3648,21 +3697,27 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
           if (afterFor?.[1]) {
             disqualified.add(afterFor[1]);
           }
+          pendingCmdAssigns = [];
           atCommandStart = false;
           i += w.length;
           continue;
         }
         if (w === "then" || w === "do" || w === "else" || w === "elif") {
+          pendingCmdAssigns = [];
           atCommandStart = true;
           i += w.length;
           continue;
         }
         if (w === "fi" || w === "done" || w === "esac") {
           blockDepth = Math.max(0, blockDepth - 1);
+          pendingCmdAssigns = [];
           atCommandStart = false;
           i += w.length;
           continue;
         }
+        // Any non-assignment command word turns preceding assignments on this
+        // simple command into command-scoped env prefixes (`n=1 true;`), not shell vars.
+        markPrefixAssignsAsOther();
         atCommandStart = false;
         i += w.length;
         continue;
