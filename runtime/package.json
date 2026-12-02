@@ -830,6 +830,7 @@
     "@lydell/node-pty": "1.2.0-beta.3",
     "@modelcontextprotocol/sdk": "1.27.1",
     "@mozilla/readability": "^0.6.0",
+    "@parcel/watcher": "2.6.0",
     "@sinclair/typebox": "0.34.48",
     "acorn": "8.16.0",
     "ajv": "^8.20.0",
@@ -944,6 +945,7 @@
     ],
     "ignoredBuiltDependencies": [
       "@discordjs/opus",
+      "@parcel/watcher",
       "koffi"
     ],
     "packageExtensions": {
