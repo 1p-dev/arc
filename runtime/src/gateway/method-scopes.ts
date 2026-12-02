@@ -1124,6 +1124,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.delete",
     // Asks the platform for this install's Player One AI plans and writes their accounts (A-1201-11).
     "providers.plans.check",
+    // Brings back a plan the operator removed and writes its account (A-1201-11).
+    "providers.plans.use",
     "providers.setEnabled",
     "providers.setAccountOrder",
     "providers.setAccountName",
