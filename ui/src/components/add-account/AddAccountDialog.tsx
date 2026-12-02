@@ -9,6 +9,8 @@ import { MemoryAccountForm } from "@/components/memory-providers/MemoryAccountFo
 import { MemoryLastStep } from "@/components/memory-providers/MemoryLastStep";
 import { MemorySpacesStep } from "@/components/memory-providers/MemorySpacesStep";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
+import { PlayerOnePlansCard } from "./PlayerOnePlansCard";
+import { PLAYER_ONE_PROVIDER_ID } from "./playerOnePlans";
 import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
 import type { AddressAlsoMoves } from "@/lib/routerAddress";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
@@ -212,7 +214,16 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
 type Step =
   | { step: "choose" }
   | { step: "memory-spaces"; account: MemoryAccount; spaces: AccountSpace[] }
-  | { step: "connect"; providerId: string; profileId?: string; notice?: string; address?: AddressChange; fromChooser: boolean }
+  /** `keyForm`: Player One Provider's key form, which its plans card hands over to ("Connect with a key"). */
+  | {
+      step: "connect";
+      providerId: string;
+      profileId?: string;
+      notice?: string;
+      address?: AddressChange;
+      fromChooser: boolean;
+      keyForm?: boolean;
+    }
   | { step: "used-for"; profileId: string; accountName: string }
   /** `afterSave`: straight from the connect step, with nothing shown since the save. */
   | { step: "memory-used-for"; account: MemoryAccount; afterSave?: boolean };
@@ -427,6 +438,10 @@ function AddAccountSteps({
               );
             }}
           />
+        ) : step.providerId === PLAYER_ONE_PROVIDER_ID && !reconnecting && !step.keyForm ? (
+          // A new Player One Provider account comes with a plan: its card checks for one first (A-1201-11). A
+          // reconnect of a key account opens the key form, as before.
+          <PlayerOnePlansCard onDone={onDone} onUseKey={() => setStep({ ...step, keyForm: true })} />
         ) : (
         <ProviderSetupScreen
           key={`${step.providerId} ${step.profileId ?? ""}`}

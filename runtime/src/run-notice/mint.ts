@@ -13,6 +13,12 @@
  */
 
 import { createEndpoint, type WebhookEndpoint } from "../infra/webhook-endpoints.js";
+import { isMessageOrigin, type MessageOrigin } from "../sessions/message-origin.js";
+import {
+  normalizeScheduledJobsCarrier,
+  type ScheduledJobMakers,
+  type ScheduledJobsStamp,
+} from "../sessions/turn-scheduled-jobs.js";
 
 export const SESSION_NOTICE_KIND = "session_notice" as const;
 
@@ -42,8 +48,37 @@ export function sessionNoticeTarget(endpoint: Pick<WebhookEndpoint, "kind" | "ta
   return typeof sessionKey === "string" && sessionKey.trim() ? sessionKey : undefined;
 }
 
+/**
+ * The creator turn's origin and scheduled-job lineage stored on a `session_notice` endpoint when minted.
+ * `originRecorded` distinguishes endpoints minted by builds that record creator provenance (where a missing `origin`
+ * must fail closed) from pre-roll endpoints that recorded none.
+ */
+export function sessionNoticeProvenance(
+  endpoint: Pick<WebhookEndpoint, "kind" | "target">,
+): { originRecorded: boolean; origin?: MessageOrigin } & ScheduledJobsStamp {
+  if (endpoint.kind !== SESSION_NOTICE_KIND || !endpoint.target) {
+    return { originRecorded: false };
+  }
+  const originRecorded = endpoint.target.originRecorded === true;
+  const origin = isMessageOrigin(endpoint.target.origin) ? endpoint.target.origin : undefined;
+  const jobs = normalizeScheduledJobsCarrier(endpoint.target);
+  return {
+    originRecorded,
+    ...(origin ? { origin } : {}),
+    ...jobs,
+  };
+}
+
 export function mintRunNoticeUrl(
-  params: { sessionKey: string; agentId: string; minutes?: number },
+  params: {
+    sessionKey: string;
+    agentId: string;
+    minutes?: number;
+    originRecorded?: boolean;
+    origin?: MessageOrigin;
+    scheduledJobs?: readonly string[];
+    scheduledJobMakers?: ScheduledJobMakers;
+  },
   deps: RunNoticeMintDeps,
 ): RunNoticeMint {
   const minutes = params.minutes ?? RUN_NOTICE_LIMITS.defaultMinutes;
@@ -66,7 +101,13 @@ export function mintRunNoticeUrl(
   const expiresAt = deps.now() + Math.round(minutes * 60_000);
   const endpoint = deps.create({
     kind: SESSION_NOTICE_KIND,
-    target: { sessionKey: params.sessionKey },
+    target: {
+      sessionKey: params.sessionKey,
+      ...(params.originRecorded ? { originRecorded: true } : {}),
+      ...(params.origin ? { origin: params.origin } : {}),
+      ...(params.scheduledJobs?.length ? { scheduledJobs: [...params.scheduledJobs] } : {}),
+      ...(params.scheduledJobMakers ? { scheduledJobMakers: params.scheduledJobMakers } : {}),
+    },
     source: "agent",
     owner: params.agentId,
     creator: params.agentId,

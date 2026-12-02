@@ -738,6 +738,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_ends_at",
   "invalid_mode_switch",
   "invalid_mode_actor",
+  // `providers` action=use_plan: a sandboxed session cannot restore a Player One AI plan.
+  "sandboxed",
 ]);
 
 /**

@@ -20,6 +20,21 @@ describe("harnessDeliveryFields", () => {
     expect(fields.harnessDeliveryNote).toContain("turn of its own");
   });
 
+  it("names origin_mismatch and busy reasons on queued harness sends with cleared wording", () => {
+    expect(harnessDeliveryFields({ queued: "origin_mismatch" })).toEqual({
+      harnessDelivery: "queued",
+      queuedReason: "origin_mismatch",
+      harnessDeliveryNote:
+        "The harness is working on a turn with a different origin and cannot take your message into its running turn. It is queued, and the harness gets it as a turn of its own: after the running turn ends, or by cutting a turn that started before your message.",
+    });
+    expect(harnessDeliveryFields({ queued: "busy" })).toEqual({
+      harnessDelivery: "queued",
+      queuedReason: "busy",
+      harnessDeliveryNote:
+        "The harness is working and cannot take your message into its running turn right now. It is queued, and the harness gets it as a turn of its own: after the running turn ends, or by cutting a turn that started before your message.",
+    });
+  });
+
   it("a message for a harness between turns says it is queued and joins the next turn", () => {
     const fields = harnessDeliveryFields("next-turn");
     expect(fields.harnessDelivery).toBe("joins_next_turn");

@@ -84,6 +84,8 @@ type EmbeddedSteerOptions = {
   origin?: EmbeddedRunOrigin;
   /** Canonical session key supplied by an already-authorized session-scoped caller. */
   sessionKey?: string;
+  /** Stable steer or delivery identity, so repeated refusals for the same delivery and reason log at info once. */
+  steerId?: string;
   onRejected?: (reason: EmbeddedSteerRejectReason) => void;
   /**
    * A re-offer of a steer whose first refusal was already logged: refuse
@@ -215,6 +217,8 @@ const embeddedRunState = resolveGlobalSingleton(EMBEDDED_RUN_STATE_KEY, () => ({
   pendingTurns: new Map<string, number>(),
   /** The handle each steered message was pushed through, so a withdrawal reaches that run's queue. */
   steerOwners: new WeakMap<object, EmbeddedPiQueueHandle>(),
+  /** Last non-idle refusal reason logged at info per steerId, so retries downgrade identical repeats to debug. */
+  lastSteerRefusalById: new Map<string, EmbeddedSteerRejectReason>(),
 }));
 const ACTIVE_EMBEDDED_RUNS = embeddedRunState.activeRuns;
 const ACTIVE_EMBEDDED_RUN_INFO = embeddedRunState.runInfo;
@@ -223,6 +227,7 @@ const ACTIVE_EMBEDDED_RUN_SNAPSHOTS = embeddedRunState.snapshots;
 const EMBEDDED_RUN_WAITERS = embeddedRunState.waiters;
 const PENDING_SESSION_TURNS = embeddedRunState.pendingTurns;
 const STEER_OWNERS = embeddedRunState.steerOwners;
+const LAST_STEER_REFUSAL_BY_ID = embeddedRunState.lastSteerRefusalById;
 
 /**
  * The session key of the run a message is being queued onto.
@@ -318,42 +323,46 @@ export function steerCustomEmbeddedPiMessages(
   );
 }
 
-/** Queue one ordered input batch after a single active-run gate. */
-export function steerEmbeddedPiMessages(
+type EmbeddedSteerGateRefusal = {
+  reason: EmbeddedSteerRejectReason;
+  detail?: string;
+};
+
+type EmbeddedSteerGateOptions = Pick<
+  EmbeddedSteerOptions,
+  "origin" | "sessionKey" | "refuseOwnerTurn" | "outsideMessage" | "insideMessage"
+>;
+
+/**
+ * Pure read of the active-run steer gates (`steerEmbeddedPiMessages`). Shared by the push path and the read-only
+ * delivery outlook (`getEmbeddedSteerOutlook`) so the two can never disagree on why a steer is refused.
+ */
+function refusalForEmbeddedSteer(
   sessionId: string,
-  messages: readonly EmbeddedSteerMessage[],
-  opts?: EmbeddedSteerOptions,
-): object[] | null {
-  const refuse = (reason: EmbeddedSteerRejectReason, detail = ""): null => {
-    if (!opts?.quietRefusal) {
-      diag.debug(
-        `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=${reason}${detail}`,
-      );
-    }
-    opts?.onRejected?.(reason);
-    return null;
-  };
+  opts: EmbeddedSteerGateOptions | undefined,
+  requiresAgentSteer: boolean,
+): EmbeddedSteerGateRefusal | null {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
-  if (!handle || (messages.some((item) => item.kind === "agent") && typeof handle.steerMessage !== "function")) {
-    return refuse("no_active_run");
+  if (!handle || (requiresAgentSteer && typeof handle.steerMessage !== "function")) {
+    return { reason: "no_active_run" };
   }
   // In the same synchronous step that hands the message to the run: read this run's own held origin, decide, push.
   // First of the refusals that a caller may arm for a re-offer (`not_streaming`, `compacting`, `operator_waiting`):
   // an outside message is never armed, so it queues as a turn of its own at once, and never holds the session's place
   // ahead of the operator's later steers (the #208 second look, item 16, against #224b).
   if (opts?.outsideMessage && outsideMessageRefusedBy(handle)) {
-    return refuse("origin_mismatch", " (outside input, inside or unknown turn)");
+    return { reason: "origin_mismatch", detail: " (outside input, inside or unknown turn)" };
   }
   // The converse: the operator's own word does not join a turn that may not act for the operator (A-1126-08: Frank's
   // message joined Mai's contact-held run at 00:36 and every send for him was refused). It takes a turn of its own.
   if (opts?.insideMessage && insideMessageRefusedBy(handle)) {
-    return refuse("origin_mismatch", " (inside input, outside turn)");
+    return { reason: "origin_mismatch", detail: " (inside input, outside turn)" };
   }
   if (!handle.isStreaming()) {
-    return refuse("not_streaming");
+    return { reason: "not_streaming" };
   }
   if (handle.isCompacting()) {
-    return refuse("compacting");
+    return { reason: "compacting" };
   }
   // The operator's own message waits in this chat's lane as a run of its own
   // (it came before the running turn streamed, or while it compacted). Nothing
@@ -362,13 +371,13 @@ export function steerEmbeddedPiMessages(
   // steer for the next run (#224b; on mai at 12:08 on 24 Nov 2026 the first
   // message waited 105 s while five later ones were steered in first).
   if (hasQueuedOperatorCommand(resolveSessionLane(activeRunSessionKey(sessionId)?.trim() || sessionId))) {
-    return refuse("operator_waiting");
+    return { reason: "operator_waiting" };
   }
   if (handle.closedToSteering) {
-    return refuse("origin_mismatch", ` (${handle.closedToSteering.replaceAll("-", " ")})`);
+    return { reason: "origin_mismatch", detail: ` (${handle.closedToSteering.replaceAll("-", " ")})` };
   }
   if (opts?.refuseOwnerTurn && handle.ownerTurn) {
-    return refuse("origin_mismatch", " (owner turn)");
+    return { reason: "origin_mismatch", detail: " (owner turn)" };
   }
   const activeSessionKey = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;
   // The origin gate is an authority check between two identified sources, and a
@@ -380,7 +389,75 @@ export function steerEmbeddedPiMessages(
   // for this session. So arm the gate only when there is something to compare.
   const hasComparableSource = Boolean(opts?.origin) || Boolean(opts?.sessionKey && activeSessionKey);
   if (hasComparableSource && !doesEmbeddedRunSourceMatch(handle, opts?.origin, activeSessionKey, opts?.sessionKey)) {
-    return refuse("origin_mismatch");
+    return { reason: "origin_mismatch" };
+  }
+  return null;
+}
+
+export type EmbeddedSteerOutlook =
+  | { state: "joins_running_turn" }
+  | { state: "queued"; reason: "origin_mismatch" | "busy"; detail?: EmbeddedSteerRejectReason };
+
+/**
+ * Read-only outlook for a steer into `sessionId`'s active embedded run (T-7e2c9a14b5f3): returns undefined when no
+ * embedded run is active, `joins_running_turn` when the active run would take it, or `queued` with `origin_mismatch`
+ * or `busy` when the active run would refuse it.
+ */
+export function getEmbeddedSteerOutlook(
+  sessionId: string,
+  opts?: EmbeddedSteerGateOptions,
+): EmbeddedSteerOutlook | undefined {
+  const refusal = refusalForEmbeddedSteer(sessionId, opts, false);
+  if (!refusal) {
+    return { state: "joins_running_turn" };
+  }
+  if (refusal.reason === "no_active_run") {
+    return undefined;
+  }
+  if (refusal.reason === "origin_mismatch") {
+    return { state: "queued", reason: "origin_mismatch", detail: "origin_mismatch" };
+  }
+  return { state: "queued", reason: "busy", detail: refusal.reason };
+}
+
+/** Queue one ordered input batch after a single active-run gate. */
+export function steerEmbeddedPiMessages(
+  sessionId: string,
+  messages: readonly EmbeddedSteerMessage[],
+  opts?: EmbeddedSteerOptions,
+): object[] | null {
+  const refuse = (reason: EmbeddedSteerRejectReason, detail = ""): null => {
+    if (!opts?.quietRefusal) {
+      const line = `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=${reason}${detail}`;
+      const steerId = opts?.steerId?.trim();
+      const repeated =
+        reason !== "no_active_run" && Boolean(steerId) && LAST_STEER_REFUSAL_BY_ID.get(steerId!) === reason;
+      if (reason === "no_active_run" || repeated) {
+        diag.debug(line);
+      } else {
+        if (steerId) {
+          if (LAST_STEER_REFUSAL_BY_ID.size > 1_000) {
+            LAST_STEER_REFUSAL_BY_ID.clear();
+          }
+          LAST_STEER_REFUSAL_BY_ID.set(steerId, reason);
+        }
+        diag.info(line);
+      }
+    }
+    opts?.onRejected?.(reason);
+    return null;
+  };
+  const refusal = refusalForEmbeddedSteer(
+    sessionId,
+    opts,
+    messages.some((item) => item.kind === "agent"),
+  );
+  if (refusal) {
+    return refuse(refusal.reason, refusal.detail);
+  }
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  if (!handle) {
+    return refuse("no_active_run");
   }
   const toPush = opts?.beforePush ? opts.beforePush(messages) : messages;
   if (!toPush) {
@@ -884,6 +961,7 @@ export const __testing = {
     ACTIVE_EMBEDDED_RUN_INFO.clear();
     ACTIVE_EMBEDDED_RUN_SUBSCRIBERS.clear();
     ACTIVE_EMBEDDED_RUN_SNAPSHOTS.clear();
+    LAST_STEER_REFUSAL_BY_ID.clear();
   },
 };
 

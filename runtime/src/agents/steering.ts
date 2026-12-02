@@ -5,7 +5,7 @@ import {
   type InputProvenance,
   readFlowInputSource,
 } from "../sessions/input-provenance.js";
-import { type MessageOrigin, turnIsInside } from "../sessions/message-origin.js";
+import { isSelfOriginatingSystemEntry, type MessageOrigin, turnIsInside } from "../sessions/message-origin.js";
 import {
   buildFlowModelMarker,
   buildRemoteAuthorModelMarker,
@@ -356,6 +356,7 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     const baseMessages = buildMessages();
     const refs = steerEmbeddedPiMessages(sessionId, baseMessages, {
       ...steerOptions,
+      ...(steerId ? { steerId } : {}),
       // The runner's own refusal line, likewise once per steer: the armed
       // queue's re-offers are refused without one (steering-armed.ts logs
       // how the steer ended).
@@ -803,7 +804,7 @@ export function steerSystemEntryIntoActiveRun(
   const outsideEntry =
     opts.messageOrigin !== undefined
       ? !turnIsInside({ origin: opts.messageOrigin, passedOn: true })
-      : input.type === "timer-callback";
+      : isSelfOriginatingSystemEntry(input);
   const outsideMessage = outsideEntry ? { outsideMessage: true as const } : {};
   return pushOrArmSteer({
     sessionId,
