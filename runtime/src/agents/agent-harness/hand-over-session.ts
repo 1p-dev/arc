@@ -25,11 +25,17 @@ import { readHarnessKeyRefs } from "../../vault/harness-key-refs.js";
 
 const log = createSubsystemLogger("agent-harness");
 
-export async function harnessSessionBrief(params: {
+export type HarnessSessionBriefDetails = {
+  brief: string | undefined;
+  inArc: boolean;
+  arcSkill: boolean;
+};
+
+export async function buildHarnessSessionBrief(params: {
   sessionKey: string;
   starterSessionKey?: string;
   connected: boolean;
-}): Promise<string | undefined> {
+}): Promise<HarnessSessionBriefDetails> {
   const entry = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry;
   const starter = params.starterSessionKey ?? harnessSessionStarter(entry);
   const managerName = starter ? harnessManagerName(starter) : undefined;
@@ -48,7 +54,19 @@ export async function harnessSessionBrief(params: {
     ...(arcSkill ? { arcSkill } : {}),
     ...(pairedPartner ? { pairedPartner } : {}),
   }).trim();
-  return brief || undefined;
+  return {
+    brief: brief || undefined,
+    inArc,
+    arcSkill: Boolean(arcSkill?.trim()),
+  };
+}
+
+export async function harnessSessionBrief(params: {
+  sessionKey: string;
+  starterSessionKey?: string;
+  connected: boolean;
+}): Promise<string | undefined> {
+  return (await buildHarnessSessionBrief(params)).brief;
 }
 
 async function isInArc(sessionKey: string): Promise<boolean> {
