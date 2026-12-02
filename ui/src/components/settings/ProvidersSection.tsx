@@ -62,6 +62,7 @@ import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
 import { computerOf, machineSignInUsage, machineWeekWindow, parseMachineSignInRow, type MachineSignInRow } from "@/lib/machineSignIn";
+import { accountRowUsageWindow } from "@/lib/accountRowUsageWindow";
 import {
   MachineSignInIdentity,
   MachineSignInStatusChip,
@@ -1561,9 +1562,7 @@ export function ProvidersSection({
       return Boolean(mUsage && machineWeekWindow(mUsage.windows ?? []));
     }
     return Boolean(
-      providerUsage?.providers
-        ?.find((snap) => snap.profileId === row.id)
-        ?.windows?.find((w) => w.label === "Week"),
+      accountRowUsageWindow(providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.windows),
     );
   });
 
@@ -1649,9 +1648,7 @@ export function ProvidersSection({
     const machineWeek = machineUsage ? machineWeekWindow(machineUsage.windows ?? []) : undefined;
     const weekWindow = machine
       ? undefined
-      : providerUsage?.providers
-          ?.find((snap) => snap.profileId === p.id)
-          ?.windows?.find((w) => w.label === "Week");
+      : accountRowUsageWindow(providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.windows);
 
     const header = isGroupHead && group ? (
       <div data-group-header>
@@ -1763,12 +1760,12 @@ export function ProvidersSection({
             </span>
             <span
               className="hidden w-[6.25rem] shrink-0 items-center justify-end gap-2 sm:inline-flex"
-              title={`Week: ${Math.round(weekWindow.usedPercent)}% used`}
+              title={`${weekWindow.label}: ${Math.round(weekWindow.usedPercent)}% used`}
             >
               <span
                 className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted dark:bg-input"
                 role="meter"
-                aria-label={`Week usage: ${Math.round(weekWindow.usedPercent)}% used`}
+                aria-label={`${weekWindow.label} usage: ${Math.round(weekWindow.usedPercent)}% used`}
                 aria-valuenow={Math.round(weekWindow.usedPercent)}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -2111,6 +2108,10 @@ export function ProvidersSection({
           title={detailModalProps.providerName}
           defaultName={accountName({ ...detailModalProps.p, customName: undefined })}
           account={detailModalProps.p.account ?? null}
+          planTier={
+            detailModalProps.p.account?.planLabel ??
+            routerPlanName(detailModalProps.p.routerAccount?.type, detailModalProps.p.routerAccount?.plan)
+          }
           customName={detailModalProps.p.customName}
           catalogueAccount={detailModalProps.p.catalogueAccount}
           catalogueLinks={detailModalProps.p.catalogueLinks}

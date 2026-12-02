@@ -28,6 +28,7 @@ import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import type { ProviderPageLinks } from "@/lib/provider-links";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
+import { parseRouterAccount, routerPlanName } from "@/lib/routerDerivedAccount";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import type { AccountDetailActions, AccountDetailRefreshState, AccountDetailTestState } from "./AccountActionBar";
 import { AccountStatusBadge } from "./account-status-badge";
@@ -574,9 +575,9 @@ export function ConnectedProviderDetailModal({
         onTurnBackOn: operatorDisabled ? () => void handleTurnBackOn() : undefined,
         signedOut,
         onSignInAgain: signedOut ? () => setAddOpening({ step: "connect", providerId, profileId }) : undefined,
-        cooldownDescription: cooldown ? cooldownSentence(cooldown.reason, cooldown.until, effectiveNow) : undefined,
+        cooldownDescription: cooldown?.profileId ? cooldownSentence(cooldown.reason, cooldown.until, effectiveNow) : undefined,
         clearingCooldown,
-        onClearCooldown: cooldown ? () => void handleClearCooldown() : undefined,
+        onClearCooldown: cooldown?.profileId ? () => void handleClearCooldown() : undefined,
         test: testState,
         onTest: !isMachine ? () => void handleTest() : undefined,
         refreshing,
@@ -600,7 +601,13 @@ export function ConnectedProviderDetailModal({
         title={displayTitle}
         defaultName={effectiveAccount?.email || displayTitle}
         account={effectiveAccount}
-        planTier={planTier}
+        planTier={
+          planTier ??
+          (() => {
+            const parsed = parseRouterAccount(row?.routerAccount);
+            return parsed ? routerPlanName(parsed.type, parsed.plan) : undefined;
+          })()
+        }
         customName={effectiveCustomName}
         onRename={isProfile && gw?.request ? handleRename : undefined}
         catalogueAccount={row?.catalogueAccount}
