@@ -13,6 +13,7 @@ import { mapThinkingLevel } from "../pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import { resolveEffectiveEffortDefault } from "./delegated-effort.js";
+import { applyProvidersOverlay } from "./overlay.js";
 import { withRouterAccountPrefix } from "./router-account-prefix.js";
 import { resolveRouterAccountRouteForAgent } from "./router-account-route.js";
 
@@ -152,6 +153,10 @@ export async function probeProviderAccount(params: {
   let assessment: ProviderResultAssessment | undefined;
   try {
     const agentDir = resolvePlayerOneCodingAgentDir();
+    // Apply the live providers-store overlay synchronously so Test sees a
+    // connected or moved provider's current address even when models.json on
+    // disk has not been rebuilt yet (no multi-second ensurePlayerOneModelsJson).
+    const cfg = applyProvidersOverlay(params.config);
     // Deliberately NO ensurePlayerOneModelsJson here: the probe RPC only runs
     // inside a live runtime whose boot already ensured models.json, and the
     // ensure step is the probe path's biggest residual sync cost -- measured
@@ -166,7 +171,7 @@ export async function probeProviderAccount(params: {
       provider: params.provider,
       modelId: params.model,
       modelRegistry,
-      cfg: params.config,
+      cfg,
       agentDir,
     });
     if (!model) {
@@ -175,7 +180,7 @@ export async function probeProviderAccount(params: {
 
     const resolved = await accountProbeDeps.getApiKeyForModel({
       model,
-      cfg: params.config,
+      cfg,
       profileId: params.profileId,
       agentDir,
     });
@@ -185,10 +190,10 @@ export async function probeProviderAccount(params: {
     const prepared = resolved.apiKey
       ? await accountProbeDeps.prepareProviderRuntimeAuth({
           provider: params.provider,
-          config: params.config,
+          config: cfg,
           env: process.env,
           context: {
-            config: params.config,
+            config: cfg,
             agentDir,
             env: process.env,
             provider: params.provider,
@@ -207,7 +212,7 @@ export async function probeProviderAccount(params: {
     // (found live on mai, #500 -- the embedded runner did this implicitly).
     const effectiveModel = accountProbeDeps.prepareModelForSimpleCompletion({
       model: boundModel,
-      cfg: params.config,
+      cfg,
     });
     const context: Context = {
       messages: [{ role: "user", content: PROBE_PROMPT, timestamp: Date.now() }],

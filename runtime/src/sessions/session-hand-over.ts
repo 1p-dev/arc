@@ -27,6 +27,7 @@ export type SessionHandOver = {
   skills?: string[];
   tools?: string[];
   preCompactionPins?: string[];
+  postCompactionPins?: string[];
 };
 
 export type SessionHandOverRead = { ok: true; value: SessionHandOver } | { ok: false; message: string };
@@ -78,15 +79,16 @@ function matchesHandOverPin(
   );
 }
 
-function readPreCompactionPins(
+function readTriggeredHandOverPins(
   raw: unknown,
   pins: { pinnedFiles?: string[]; pinnedText?: string[]; skills?: string[] },
+  fieldName: "preCompactionPins" | "postCompactionPins",
 ): { ok: true; value?: string[] } | { ok: false; message: string } {
   if (raw === undefined || raw === null) {
     return { ok: true };
   }
   if (!Array.isArray(raw) || raw.some((item) => typeof item !== "string" || !item.trim())) {
-    return { ok: false, message: "preCompactionPins must be an array of pinned files, texts or skills" };
+    return { ok: false, message: `${fieldName} must be an array of pinned files, texts or skills` };
   }
   const items: string[] = [];
   for (const rawItem of raw as string[]) {
@@ -95,7 +97,7 @@ function readPreCompactionPins(
     if (!matchesHandOverPin(target, pins)) {
       return {
         ok: false,
-        message: `preCompactionPins: ${JSON.stringify(rawItem.slice(0, 80))} must match one of pinnedFiles, pinnedText or skills (tools cannot carry triggers)`,
+        message: `${fieldName}: ${JSON.stringify(rawItem.slice(0, 80))} must match one of pinnedFiles, pinnedText or skills (tools cannot carry triggers)`,
       };
     }
     if (!items.includes(target)) {
@@ -112,6 +114,7 @@ export function readSessionHandOver(raw: {
   skills?: unknown;
   tools?: unknown;
   preCompactionPins?: unknown;
+  postCompactionPins?: unknown;
 }): SessionHandOverRead {
   const pins = readPinnedFiles(raw.pinnedFiles);
   if (!pins.ok) {
@@ -133,13 +136,29 @@ export function readSessionHandOver(raw: {
   if (!tools.ok) {
     return tools;
   }
-  const preCompactionPins = readPreCompactionPins(raw.preCompactionPins, {
-    pinnedFiles: pins.value,
-    pinnedText: texts.value,
-    skills: skills.value,
-  });
+  const preCompactionPins = readTriggeredHandOverPins(
+    raw.preCompactionPins,
+    {
+      pinnedFiles: pins.value,
+      pinnedText: texts.value,
+      skills: skills.value,
+    },
+    "preCompactionPins",
+  );
   if (!preCompactionPins.ok) {
     return preCompactionPins;
+  }
+  const postCompactionPins = readTriggeredHandOverPins(
+    raw.postCompactionPins,
+    {
+      pinnedFiles: pins.value,
+      pinnedText: texts.value,
+      skills: skills.value,
+    },
+    "postCompactionPins",
+  );
+  if (!postCompactionPins.ok) {
+    return postCompactionPins;
   }
   return {
     ok: true,
@@ -149,6 +168,7 @@ export function readSessionHandOver(raw: {
       ...(skills.value ? { skills: skills.value } : {}),
       ...(tools.value ? { tools: tools.value } : {}),
       ...(preCompactionPins.value ? { preCompactionPins: preCompactionPins.value } : {}),
+      ...(postCompactionPins.value ? { postCompactionPins: postCompactionPins.value } : {}),
     },
   };
 }
@@ -156,7 +176,12 @@ export function readSessionHandOver(raw: {
 /** True when there is nothing to hand over, so a start without these parameters does exactly what it did before. */
 export function isEmptyHandOver(handOver: SessionHandOver): boolean {
   return (
-    !handOver.pinnedFiles && !handOver.pinnedText && !handOver.skills && !handOver.tools && !handOver.preCompactionPins
+    !handOver.pinnedFiles &&
+    !handOver.pinnedText &&
+    !handOver.skills &&
+    !handOver.tools &&
+    !handOver.preCompactionPins &&
+    !handOver.postCompactionPins
   );
 }
 

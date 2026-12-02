@@ -15,6 +15,7 @@
  *   matching entry or appends one, so adding is idempotent; `GET` lists them; `DELETE ?index=N` removes one.
  */
 
+import { sleepWithAbort } from "../../infra/backoff.js";
 import { isLoopbackHost } from "../net.js";
 import { guardRouterManagementFetch } from "./management-hold.js";
 import { readRouterManagementKeySecret, type RouterVaultReadResult } from "./vault-key.js";
@@ -23,8 +24,11 @@ import { readRouterManagementKeySecret, type RouterVaultReadResult } from "./vau
 export const CLIENT_KEY_WRITE_READ_PURPOSE = "add or remove a client key Arc made on the router";
 
 const API_KEYS_PATH = "/v0/management/api-keys";
+const MODELS_PATH = "/v1/models";
 const ROOT_REFUSED = "the router address must be https, or http to this computer, with nothing but a path in it";
 const REQUEST_TIMEOUT_MS = 15_000;
+/** Retry gaps for `verifyRouterClientKey` (5 attempts over ~10 s while an async router reload settles). */
+export const CLIENT_KEY_VERIFY_RETRY_DELAYS_MS: readonly number[] = [500, 1_500, 3_000, 5_000];
 
 export type RouterClientKeyResult = { ok: true } | { ok: false; message: string };
 
@@ -181,4 +185,69 @@ export async function removeRouterClientKey(params: RouterClientKeyParams): Prom
     return { ok: false, message: refusal(res, "remove the client key") };
   }
   return { ok: true };
+}
+
+export type RouterClientKeyVerifyParams = {
+  /** The router root (`normalizeRouterUpstreamRootUrl`). */
+  routerRoot: string;
+  /** The client key resolved by the turn path, sent as `Authorization: Bearer` to `GET <routerRoot>/v1/models`. */
+  clientKey: string;
+  fetchFn?: typeof fetch;
+  /** Delays (ms) between retries after a non-200 or network error; defaults to 4 waits totalling 10 s. */
+  retryDelaysMs?: readonly number[];
+  sleep?: (ms: number) => Promise<void>;
+};
+
+/**
+ * Live check that `clientKey` is accepted by `GET <routerRoot>/v1/models` with HTTP 200. Retries a few times over
+ * about 10 s so an async config reload on the router can settle; redirects fail immediately and are never followed.
+ */
+export async function verifyRouterClientKey(params: RouterClientKeyVerifyParams): Promise<RouterClientKeyResult> {
+  const root = routerManagementWriteRoot(params.routerRoot);
+  if (!root) {
+    return { ok: false, message: ROOT_REFUSED };
+  }
+  const clientKey = params.clientKey.trim();
+  if (!clientKey) {
+    return { ok: false, message: "the resolved client key was empty" };
+  }
+  const url = new URL(root.href);
+  url.pathname = `${root.pathname.replace(/\/+$/u, "")}${MODELS_PATH}`;
+  if (url.origin !== root.origin) {
+    return { ok: false, message: "the client-key check left the router's origin" };
+  }
+  const fetchFn = params.fetchFn ?? fetch;
+  const delays = params.retryDelaysMs ?? CLIENT_KEY_VERIFY_RETRY_DELAYS_MS;
+  const sleep = params.sleep ?? ((ms: number) => sleepWithAbort(ms));
+  let lastFailure = "GET /v1/models did not return HTTP 200";
+  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+    if (attempt > 0) {
+      await sleep(delays[attempt - 1]);
+    }
+    try {
+      const res = await fetchFn(url.href, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${clientKey}`,
+          Accept: "application/json",
+        },
+        redirect: "manual",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await res.body?.cancel().catch(() => {});
+      if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+        return { ok: false, message: "the router answered GET /v1/models with a redirect" };
+      }
+      if (res.status === 200) {
+        return { ok: true };
+      }
+      lastFailure =
+        res.status === 401 || res.status === 403
+          ? `the router refused the new client key on GET /v1/models (HTTP ${res.status})`
+          : `GET /v1/models answered HTTP ${res.status} with the new client key`;
+    } catch (error) {
+      lastFailure = `GET /v1/models could not reach the router (${error instanceof Error ? error.name : "error"})`;
+    }
+  }
+  return { ok: false, message: lastFailure };
 }

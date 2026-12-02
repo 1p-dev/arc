@@ -146,6 +146,8 @@ export type RunEmbeddedPiAgentParams = {
   inputSystemEntries?: InputSystemEntry[];
   /** Persist the assistant result while suppressing user-facing events and payloads. */
   suppressAssistantDisplay?: boolean;
+  /** Suppress lifecycle start/end/error events for an internal pre-turn inside a parent run. */
+  suppressLifecycleEvents?: boolean;
   /** Browser-generated identity attached only to the persisted user-message copy. */
   clientMessageId?: string;
   /**
