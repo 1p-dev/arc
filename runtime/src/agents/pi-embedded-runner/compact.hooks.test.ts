@@ -1709,6 +1709,65 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(createPlayerOneCodingToolsMock).toHaveBeenCalledWith(expect.objectContaining({ agentId: "helper" }));
   });
 
+  it("writes the compaction report row with startedBy into compaction_reports immediately on compaction end", async () => {
+    const { getCompactionReport } = await import("../../gateway/compaction-reports-store.js");
+    const sessionKey = "agent:general:subagent:a2a-8501ed9e-7732-41ac-b314-4ffbe39f4423";
+    const operationId = "cmp-idle-write-through";
+    const persistedEntry = {
+      type: "compaction",
+      id: "cmp-entry-8501",
+      parentId: "prior-1",
+      timestamp: "2026-12-02T00:18:52.500Z",
+      summary: "Idle compaction summary persisted immediately.",
+      firstKeptEntryId: "entry-1",
+      tokensBefore: 194_300,
+      details: {
+        operationId,
+        coveredRange: {
+          firstEntryId: "e-1",
+          lastEntryId: "e-20",
+          firstTurnNo: 1,
+          lastTurnNo: 5,
+          fromTs: 1_000,
+          toTs: 5_000,
+        },
+      },
+    };
+    sanitizeSessionHistoryMock.mockImplementationOnce(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, {
+        getBranch: vi.fn(() => [persistedEntry]),
+        getEntries: vi.fn(() => [persistedEntry]),
+      });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValueOnce({
+      summary: persistedEntry.summary,
+      firstKeptEntryId: persistedEntry.firstKeptEntryId,
+      tokensBefore: persistedEntry.tokensBefore,
+      details: persistedEntry.details,
+    });
+    const result = await compactEmbeddedPiSessionDirect({
+      sessionId: TEST_SESSION_ID,
+      runId: `compact-${operationId}`,
+      operationId,
+      sessionKey,
+      sessionFile: TEST_SESSION_FILE,
+      workspaceDir: TEST_WORKSPACE_DIR,
+      trigger: "manual",
+      requestSource: "auto",
+      autoCause: "idle",
+    });
+    expect(result.ok && result.compacted).toBe(true);
+    const saved = getCompactionReport(sessionKey, operationId);
+    expect(saved).toMatchObject({
+      sessionKey,
+      operationId,
+      compactionEntryId: "cmp-entry-8501",
+      report: persistedEntry.summary,
+      startedBy: "idle",
+    });
+  });
+
   it("aborts in-flight compaction when the caller abort signal fires", async () => {
     const { compactWithSafetyTimeout } = await vi.importActual<typeof import("./compaction-safety-timeout.js")>(
       "./compaction-safety-timeout.js",
