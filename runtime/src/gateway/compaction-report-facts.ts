@@ -8,7 +8,7 @@ import {
 } from "../agents/compaction-status.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { openTranscriptSync } from "../sessions/transcript-file.js";
-import { type CompactionReportRecord, readExactAt } from "./compaction-reports-store.js";
+import { type CompactionReportRecord, type CompactionStartedBy, readExactAt } from "./compaction-reports-store.js";
 
 // What started each finished compaction and the sizes its completed entry
 // carries, for the session's list of compactions (`chat.reports.list` with a
@@ -23,17 +23,7 @@ import { type CompactionReportRecord, readExactAt } from "./compaction-reports-s
 // missing a fact, as an older build's are, has that fact absent.
 
 /** What started a compaction, as the modal names it. */
-export type CompactionStartedBy =
-  /** "Compact now" or `/compact`. */
-  | "operator"
-  /** The session's own agent. */
-  | "agent"
-  /** The session's trigger, or Pi's own threshold in its compaction mode. */
-  | "trigger"
-  /** The idle timer (task 4.2), once it is built. */
-  | "idle"
-  /** A request that did not fit: the provider's overflow, or no room left to reply. */
-  | "overflow";
+export type { CompactionStartedBy };
 
 /** The completed entry's sizes: the part replaced, what replaced it, and the difference. */
 export type CompactionReportSizes = {

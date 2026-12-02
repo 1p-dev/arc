@@ -574,6 +574,8 @@ async function upsertAuthProfileWithLockInternal(params: {
   const runtimeCredential = params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
   return await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
+    // Every upsert sets a credential, a rotation under the same Vault item included: the running gateway re-reads it.
+    accountWrite: true,
     updater: (store) => {
       applyAuthProfileUpdate(store, params.profileId, params.credential, {
         holdBillingUses: params.holdBillingUses,

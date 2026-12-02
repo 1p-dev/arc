@@ -2,7 +2,14 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  getSessionTranscriptSeqForEntry,
+  getSessionTranscriptSeqSeedCacheStatsForTest,
+  installSessionTranscriptSeqTracker,
+  resetSessionTranscriptSeqSeedCacheForTest,
+} from "../sessions/transcript-seq.js";
 import { repairSessionFileIfNeeded } from "./session-file-repair.js";
 
 function buildSessionHeaderAndMessage() {
@@ -97,6 +104,161 @@ describe("repairSessionFileIfNeeded", () => {
     expect(result.repaired).toBe(false);
     expect(result.reason).toContain("failed to read session file");
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses an incremental watermark to scan only newly appended bytes on warm turns", async () => {
+    const { file } = await createTempSessionPath();
+    const { header } = buildSessionHeaderAndMessage();
+    const lines = [JSON.stringify(header)];
+    let parentId: string | null = null;
+    for (let i = 1; i <= 2500; i += 1) {
+      const id = `m-${i}`;
+      lines.push(
+        JSON.stringify({
+          type: "message",
+          id,
+          parentId,
+          timestamp: new Date(i * 1000).toISOString(),
+          message: { role: i % 2 === 0 ? "assistant" : "user", content: "x".repeat(800) },
+        }),
+      );
+      parentId = id;
+    }
+    await fs.writeFile(file, `${lines.join("\n")}\n`, "utf-8");
+    const initialSize = (await fs.stat(file)).size;
+    expect(initialSize).toBeGreaterThan(2 * 1024 * 1024);
+
+    // Cold scan establishes the watermark.
+    expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+
+    const measureBytesRead = async (fn: () => Promise<unknown>): Promise<number> => {
+      let total = 0;
+      const realOpen = fs.open.bind(fs);
+      const spy = vi.spyOn(fs, "open").mockImplementation((async (...args: Parameters<typeof realOpen>) => {
+        const handle = await realOpen(...args);
+        if (path.resolve(String(args[0])) !== path.resolve(file)) {
+          return handle;
+        }
+        const realRead = handle.read.bind(handle) as (...readArgs: unknown[]) => Promise<{ bytesRead: number }>;
+        handle.read = (async (...readArgs: unknown[]) => {
+          const out = await realRead(...readArgs);
+          total += out.bytesRead;
+          return out;
+        }) as typeof handle.read;
+        return handle;
+      }) as typeof fs.open);
+      try {
+        await fn();
+      } finally {
+        spy.mockRestore();
+      }
+      return total;
+    };
+
+    // Unchanged file reads 0 bytes.
+    const unchangedBytes = await measureBytesRead(async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+    });
+    expect(unchangedBytes).toBe(0);
+
+    // Appended valid entry reads only the newly appended slice (plus optional 1-byte newline check).
+    const appendedLine = `${JSON.stringify({
+      type: "message",
+      id: "m-2501",
+      parentId,
+      timestamp: new Date(2501 * 1000).toISOString(),
+      message: { role: "user", content: "follow-up" },
+    })}\n`;
+    await fs.appendFile(file, appendedLine, "utf-8");
+    const appendedBytes = await measureBytesRead(async () => {
+      expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+    });
+    expect(appendedBytes).toBeGreaterThan(0);
+    expect(appendedBytes).toBeLessThan(4096);
+
+    // Malformed line appended after a warm watermark triggers full repair and keeps prior entries intact.
+    await fs.appendFile(file, '{"type":"message","broken"\n', "utf-8");
+    const repaired = await repairSessionFileIfNeeded({ sessionFile: file });
+    expect(repaired.repaired).toBe(true);
+    expect(repaired.droppedLines).toBe(1);
+    expect((await fs.readFile(file, "utf-8")).trim().split("\n")).toHaveLength(2502);
+  });
+
+  it("falls back to full scan when file shrinks, inode changes, or prior file lacked trailing newline", async () => {
+    const { dir, file } = await createTempSessionPath();
+    const { header, message } = buildSessionHeaderAndMessage();
+    const valid = `${JSON.stringify(header)}\n${JSON.stringify(message)}\n`;
+    await fs.writeFile(file, valid, "utf-8");
+    expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+
+    // Replaced inode (same or larger size) with a malformed line must be caught.
+    const replacement = path.join(dir, "replacement.jsonl");
+    await fs.writeFile(replacement, `${valid}{"broken"\n`, "utf-8");
+    await fs.rename(replacement, file);
+    const replacedResult = await repairSessionFileIfNeeded({ sessionFile: file });
+    expect(replacedResult.repaired).toBe(true);
+    expect(replacedResult.droppedLines).toBe(1);
+
+    // Truncated file with malformed tail must be caught.
+    await fs.writeFile(file, `${JSON.stringify(header)}\n{"broken"`, "utf-8");
+    const shrunkResult = await repairSessionFileIfNeeded({ sessionFile: file });
+    expect(shrunkResult.repaired).toBe(true);
+    expect(shrunkResult.droppedLines).toBe(1);
+
+    // File without trailing newline that later gets corrupted on the same line must be caught.
+    const noNlFile = path.join(dir, "no-nl.jsonl");
+    await fs.writeFile(noNlFile, `${JSON.stringify(header)}\n${JSON.stringify(message)}`, "utf-8");
+    expect(await repairSessionFileIfNeeded({ sessionFile: noNlFile })).toEqual({ repaired: false, droppedLines: 0 });
+    await fs.appendFile(noNlFile, "TRAILING_GARBAGE\n", "utf-8");
+    const noNlResult = await repairSessionFileIfNeeded({ sessionFile: noNlFile });
+    expect(noNlResult.repaired).toBe(true);
+    expect(noNlResult.droppedLines).toBe(1);
+  });
+
+  it("seeds the transcript-seq cache off-loop so the next append does zero sync full-file scans", async () => {
+    resetSessionTranscriptSeqSeedCacheForTest();
+    const { file } = await createTempSessionPath();
+    const header = {
+      type: "session",
+      version: 3,
+      id: "00000000-0000-4000-8000-000000000001",
+      timestamp: new Date(0).toISOString(),
+      cwd: path.dirname(file),
+    };
+    const entries = [
+      {
+        type: "message",
+        id: "00000001",
+        parentId: null,
+        timestamp: new Date(1000).toISOString(),
+        message: { role: "user", content: "hi" },
+      },
+      {
+        type: "custom",
+        id: "00000002",
+        parentId: "00000001",
+        timestamp: new Date(2000).toISOString(),
+        customType: "player-one.bookkeeping",
+        data: {},
+      },
+      {
+        type: "message",
+        id: "00000003",
+        parentId: "00000002",
+        timestamp: new Date(3000).toISOString(),
+        message: { role: "assistant", content: [{ type: "text", text: "hello" }] },
+      },
+    ];
+    await fs.writeFile(file, `${[header, ...entries].map((e) => JSON.stringify(e)).join("\n")}\n`, "utf-8");
+
+    expect(await repairSessionFileIfNeeded({ sessionFile: file })).toEqual({ repaired: false, droppedLines: 0 });
+    expect(getSessionTranscriptSeqSeedCacheStatsForTest().fullScans).toBe(0);
+
+    const manager = SessionManager.open(file);
+    installSessionTranscriptSeqTracker(manager);
+    const nextId = manager.appendMessage({ role: "user", content: "next", timestamp: 4000 });
+    expect(getSessionTranscriptSeqForEntry(manager, nextId)).toBe(3);
+    expect(getSessionTranscriptSeqSeedCacheStatsForTest().fullScans).toBe(0);
   });
 });
 
