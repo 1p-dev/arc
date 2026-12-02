@@ -431,6 +431,12 @@ export const FIELD_HELP: Record<string, string> = {
     "Timeout in milliseconds for relay send requests from the gateway to the FCM relay (default: 10000).",
   "gateway.push.allowPreviews":
     "Lets a phone notification carry the first line of a reply or a request, for phones that asked for previews. Off by default, because the text then passes through Apple's and Google's servers; when off, a notification says only who it is from and that there is a new message or a request.",
+  "gateway.notifications":
+    "Notification subsystem toggles for the gateway.",
+  "gateway.notifications.replyAlerts":
+    "Controls routed alerts when an agent replies in an operator chat nobody is reading.",
+  "gateway.notifications.replyAlerts.enabled":
+    "Route unread chat reply alerts through the active notification mode (default: true). Set false to silence reply alerts immediately without rolling back.",
   "gateway.http.endpoints.chatCompletions.enabled":
     "Enable the OpenAI-compatible `POST /v1/chat/completions` endpoint (default: false).",
   "gateway.http.endpoints.chatCompletions.maxBodyBytes":

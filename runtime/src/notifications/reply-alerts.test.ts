@@ -20,7 +20,9 @@ import {
   type ChatViewer,
   type NotificationDeliveryInput,
   type ReplyAlertFacts,
+  type ReplyAlertLogger,
   type ReplyChatFacts,
+  type RouteNotificationResult,
   type WebUiAlertPayload,
 } from "./index.js";
 
@@ -498,16 +500,15 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
   });
 
   it("silences reply alerts synchronously when the emergency replyAlerts.enabled switch is false (T-2b616525581c)", async () => {
-    const webAlerts: unknown[] = [];
-    const telegramSent: unknown[] = [];
+    const routed: unknown[] = [];
+    const pending: Array<Promise<void>> = [];
     let enabled = false;
     const service = createReplyAlertService({
       outbox: {
-        submit: (task) => {
-          void task();
+        submit: (_key, task) => {
+          pending.push(task());
           return true;
         },
-        drain: async () => {},
       },
       enabled: () => enabled,
       chatFacts: () => ({
@@ -519,18 +520,22 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
         voiceCallLive: false,
       }),
       chatViewers: () => [],
+      log: { warn: () => {} },
       route: async (params) => {
-        webAlerts.push(params);
-        telegramSent.push(params);
+        routed.push(params);
         return {
           modeId: "current",
           modeName: "Current",
           strategy: "all-at-once",
-          notified: ["in-app"],
-          failed: [],
-          skipped: [],
-          steps: [],
-        };
+          level: "normal",
+          notifiedChannels: ["in-app"],
+          failedChannels: [],
+          skippedChannels: [],
+          hasMoreSteps: false,
+          nextStepIndex: null,
+          stepWaitMs: 600_000,
+          deliveries: [],
+        } as unknown as RouteNotificationResult;
       },
     });
 
@@ -540,9 +545,8 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
       text: "Hello while disabled",
       aborted: false,
     });
-    await service.drain();
-    expect(webAlerts).toEqual([]);
-    expect(telegramSent).toEqual([]);
+    await Promise.all(pending);
+    expect(routed).toEqual([]);
 
     enabled = true;
     service.replyFinished({
@@ -551,7 +555,7 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
       text: "Hello while enabled",
       aborted: false,
     });
-    await service.drain();
-    expect(webAlerts).toHaveLength(1);
+    await Promise.all(pending);
+    expect(routed).toHaveLength(1);
   });
 });

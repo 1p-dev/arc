@@ -3,14 +3,12 @@ import { writeOperatorChannelConfig } from "../../../channels/operator/store.js"
 import { addChannel, ensureMainList, MAIN_LIST_ID } from "../../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../../flowdown/runtime/operator-card.js";
 import {
-  clearNotificationChannelRegistryForTests,
+  clearNotificationChannelsForTests,
   createWebUiNotificationChannel,
   getActiveContactMode,
   registerNotificationChannel,
-  resetContactModesEventsForTests,
-  resetContactModesStoreForTests,
 } from "../../../notifications/index.js";
-import { closeOrchestrationDb, openOrchestrationDb } from "../../../player-one-db/orchestration-db.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import { resetConfirmTokensForTests } from "../../confirm/tokens.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../turn-origin.js";
 import { SANDBOX_BUILTINS, SUPPORT_TOOLS, TOOLS_ANY_ACTIVE } from "../policy/agent-tool-groups.js";
@@ -104,10 +102,8 @@ async function seedMaiOperatorCard(): Promise<string> {
 describe("notification_modes tool (N-09)", () => {
   beforeEach(async () => {
     closeOrchestrationDb();
-    openOrchestrationDb({ path: ":memory:" });
-    clearNotificationChannelRegistryForTests();
-    resetContactModesStoreForTests();
-    resetContactModesEventsForTests();
+    setOrchestrationDbPathForTests(":memory:");
+    clearNotificationChannelsForTests();
     resetConfirmTokensForTests();
     resetRunTurnOriginsForTest();
     registerMaiTestChannels({ phoneAvailable: false });
@@ -117,9 +113,7 @@ describe("notification_modes tool (N-09)", () => {
   afterEach(() => {
     resetRunTurnOriginsForTest();
     resetConfirmTokensForTests();
-    clearNotificationChannelRegistryForTests();
-    resetContactModesStoreForTests();
-    resetContactModesEventsForTests();
+    clearNotificationChannelsForTests();
     closeOrchestrationDb();
   });
 

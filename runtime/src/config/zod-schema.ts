@@ -945,6 +945,17 @@ export const PlayerOneSchema = z
           })
           .strict()
           .optional(),
+        notifications: z
+          .object({
+            replyAlerts: z
+              .object({
+                enabled: z.boolean().optional(),
+              })
+              .strict()
+              .optional(),
+          })
+          .strict()
+          .optional(),
         nodes: z
           .object({
             browser: z
