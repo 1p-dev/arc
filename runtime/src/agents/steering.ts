@@ -5,7 +5,7 @@ import {
   type InputProvenance,
   readFlowInputSource,
 } from "../sessions/input-provenance.js";
-import { type MessageOrigin, turnIsInside } from "../sessions/message-origin.js";
+import { isSelfOriginatingSystemEntry, type MessageOrigin, turnIsInside } from "../sessions/message-origin.js";
 import {
   buildFlowModelMarker,
   buildRemoteAuthorModelMarker,
@@ -803,7 +803,7 @@ export function steerSystemEntryIntoActiveRun(
   const outsideEntry =
     opts.messageOrigin !== undefined
       ? !turnIsInside({ origin: opts.messageOrigin, passedOn: true })
-      : input.type === "timer-callback";
+      : isSelfOriginatingSystemEntry(input);
   const outsideMessage = outsideEntry ? { outsideMessage: true as const } : {};
   return pushOrArmSteer({
     sessionId,
