@@ -8,7 +8,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { playerOnePlanProfileId } from "../../canon/player-one-plans.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -22,13 +21,14 @@ import { applyPlayerOnePlanModel } from "../../agents/providers/player-one-plan-
 import { runNudgedPlayerOnePlanCheck } from "../../agents/providers/player-one-plans.js";
 import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { playerOnePlanProfileId } from "../../canon/player-one-plans.js";
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { clearConfigCache } from "../../config/config.js";
 import type { PlayerOnePlanCheck, PlayerOnePlanSource } from "../../plugin-sdk/player-one-plans.js";
 import { createTempHomeEnv } from "../../test-utils/temp-home.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
-import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { accountTestHandlers } from "./account-test.js";
 import { modelsHandlers } from "./models.js";
 import { providerPlacesHandlers } from "./providers-places.js";
@@ -89,7 +89,8 @@ async function testAccount(account: string): Promise<Respond> {
   return respond.mock.calls[0] as Respond;
 }
 
-async function listedPlanModels(): Promise<ModelCatalogEntry[]> {
+/** The provider's rows models.list gives, with whether it says the provider is connected (an account it can run on). */
+async function listedPlanModels(): Promise<Array<ModelCatalogEntry & { connected?: boolean }>> {
   const respond = vi.fn();
   await modelsHandlers["models.list"]({
     params: {},
@@ -99,7 +100,7 @@ async function listedPlanModels(): Promise<ModelCatalogEntry[]> {
     req: { type: "req", id: "req-models", method: "models.list" },
     isWebchatConnect: () => false,
   });
-  const [ok, payload] = respond.mock.calls[0] as [boolean, { models: ModelCatalogEntry[] }?];
+  const [ok, payload] = respond.mock.calls[0] as [boolean, { models: Array<ModelCatalogEntry & { connected?: boolean }> }?];
   expect(ok).toBe(true);
   return (payload?.models ?? []).filter((model) => model.provider === "player-one-provider");
 }
@@ -143,7 +144,10 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
     source = { id: "fake-cloud", check: vi.fn(async () => answer) };
     // Boot of an install with no AI: the secrets runtime takes its snapshot of every agent's (empty) accounts.
     const empty: AuthProfileStore = { version: 1, profiles: {} };
-    replaceRuntimeAuthProfileStoreSnapshots([{ store: empty }, { agentDir: resolvePlayerOneCodingAgentDir(), store: empty }]);
+    replaceRuntimeAuthProfileStoreSnapshots([
+      { store: empty },
+      { agentDir: resolvePlayerOneCodingAgentDir(), store: empty },
+    ]);
   });
 
   afterEach(async () => {
@@ -169,10 +173,10 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
     // Before the nudge: no AI anywhere, as on the fresh install.
     expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toBeUndefined();
     expect((await usedFor(PROFILE_ID))[2]?.message).toBe(`unknown provider account: ${PROFILE_ID}`);
-    expect(await listedPlanModels()).toEqual([]);
+    expect((await listedPlanModels()).map((model) => [model.id, model.connected])).toEqual([["player-one-ai", false]]);
 
     // The platform's nudge at claim (POST /platform/ai-plans/check): one plan with its key.
-    expect(await nudge(1)).toMatchObject({ status: "ok" });
+    expect(await nudge(1)).toMatchObject({ status: "checked", outcome: "ok" });
 
     // The running gateway sees it at once: the store every reader takes, the Accounts page's uses, the model list.
     expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toMatchObject({ provider: "player-one-provider" });
@@ -180,20 +184,20 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
     const [ok, payload] = await usedFor(PROFILE_ID);
     expect(ok).toBe(true);
     expect(payload).toMatchObject({ ok: true, profileId: PROFILE_ID });
-    expect((await listedPlanModels()).map((model) => model.id)).toEqual(["player-one-ai"]);
+    expect((await listedPlanModels()).map((model) => [model.id, model.connected])).toEqual([["player-one-ai", true]]);
     // The key reaches no reader's answer: the account holds only its Vault reference.
     expect(JSON.stringify(ensureAuthProfileStore().profiles[PROFILE_ID])).not.toContain(TRIAL_KEY);
 
     // The platform takes the plan away: the next nudge removes the account, and the running gateway stops serving it.
     answer = { status: "ok", plans: [] };
-    expect(await nudge(2)).toMatchObject({ status: "ok" });
+    expect(await nudge(2)).toMatchObject({ status: "checked", outcome: "ok" });
     expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toBeUndefined();
     expect((await usedFor(PROFILE_ID))[2]?.message).toBe(`unknown provider account: ${PROFILE_ID}`);
-    expect(await listedPlanModels()).toEqual([]);
+    expect((await listedPlanModels()).map((model) => [model.id, model.connected])).toEqual([["player-one-ai", false]]);
   });
 
   it("tests the plan account with a chat on Player One AI, pinned to it, and never only its address (pass 1's HTTP 404)", async () => {
-    expect(await nudge(1)).toMatchObject({ status: "ok" });
+    expect(await nudge(1)).toMatchObject({ status: "checked", outcome: "ok" });
     // The plan's model is the provider's one row (#782), so the Test has a chat model to talk to.
     expect(curatedRowsForProvider("player-one-provider").map((row) => row.id)).toEqual(["player-one-ai"]);
 
