@@ -349,7 +349,11 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "state", `${ORCHESTRATION_DB}-*`, LIVE_DB_FILE),
   packedBy("state", "sessions.db", "chat", "Each chat's runtime row travels with the chat packer."),
   pathOwner("leave", "state", "sessions.db-*", LIVE_DB_FILE),
-  snapshot("state", "usage.db", "Usage history, carried whole as a snapshot."),
+  snapshot(
+    "state",
+    "usage.db",
+    "Usage history, carried as a snapshot with internal usage_events.served_model cleared on export.",
+  ),
   pathOwner("leave", "state", "usage.db-*", LIVE_DB_FILE),
   snapshot("state", "providers.db", "Provider connections and their order."),
   pathOwner("leave", "state", "providers.db-*", LIVE_DB_FILE),
