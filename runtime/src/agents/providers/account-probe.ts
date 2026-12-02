@@ -16,6 +16,7 @@ import { resolveEffectiveEffortDefault } from "./delegated-effort.js";
 import { applyProvidersOverlay } from "./overlay.js";
 import { withRouterAccountPrefix } from "./router-account-prefix.js";
 import { resolveRouterAccountRouteForAgent } from "./router-account-route.js";
+import { withStreamAuthProfileId } from "./served-model-capture.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
 
@@ -235,14 +236,21 @@ export async function probeProviderAccount(params: {
       profileId: resolved.profileId ?? params.profileId,
       phase: "probe",
       attempt: () =>
-        accountProbeDeps.completeSimple(effectiveModel, context, {
-          apiKey: prepared?.apiKey ?? resolved.apiKey, // secret-scan-ok -- resolved provider credential
-          maxTokens,
-          signal,
-          maxRetries: 0,
-          ...(reasoning ? { reasoning } : {}),
-          ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
-        }),
+        accountProbeDeps.completeSimple(
+          effectiveModel,
+          context,
+          withStreamAuthProfileId(
+            {
+              apiKey: prepared?.apiKey ?? resolved.apiKey, // secret-scan-ok -- resolved provider credential
+              maxTokens,
+              signal,
+              maxRetries: 0,
+              ...(reasoning ? { reasoning } : {}),
+              ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
+            },
+            resolved.profileId ?? params.profileId,
+          ),
+        ),
       onAssessed: (seamAssessment) => {
         assessment = seamAssessment;
       },
