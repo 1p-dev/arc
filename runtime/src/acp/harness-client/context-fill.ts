@@ -19,6 +19,7 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { SessionStore } from "../../config/sessions.js";
 import type { HarnessContextFill, SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { HarnessDriftState } from "../harness-nudge/drift.js";
 import { resolveSessionStorePathForAcp } from "../runtime/session-meta.js";
 
 const log = createSubsystemLogger("harness-client");
@@ -47,12 +48,16 @@ export function readHarnessContextFill(entry: Pick<SessionEntry, "harnessContext
   const used = count(stored.used);
   const size = count(stored.size);
   const memorySearchAt = count(stored.memorySearchAt);
+  const steps = count(stored.steps);
+  const driftNudgeBucket = count(stored.driftNudgeBucket);
   return {
     at,
     turns,
     ...(used !== undefined ? { used } : {}),
     ...(size !== undefined ? { size } : {}),
     ...(memorySearchAt !== undefined ? { memorySearchAt } : {}),
+    ...(steps !== undefined ? { steps } : {}),
+    ...(driftNudgeBucket !== undefined ? { driftNudgeBucket } : {}),
   } satisfies HarnessContextFill;
 }
 
@@ -151,6 +156,26 @@ export class HarnessContextFillRecorder {
     }
     if (isMemorySearchCall(this.definition, update)) {
       this.fill = { ...this.current(), memorySearchAt: this.now() };
+    }
+  }
+
+  /** Returns the persisted drift step count and bucket for resuming across restarts. */
+  readDriftState(): HarnessDriftState {
+    const fill = this.current();
+    return { steps: fill.steps ?? 0, bucket: fill.driftNudgeBucket ?? 0 };
+  }
+
+  /** Records updated drift step count and bucket on the fill; flushes to disk immediately when `flush` is true. */
+  recordDriftState(state: HarnessDriftState, options: { flush: boolean }): void {
+    const fill = this.current();
+    this.fill = {
+      ...fill,
+      at: this.now(),
+      steps: state.steps,
+      driftNudgeBucket: state.bucket,
+    };
+    if (options.flush) {
+      void this.store(this.fill);
     }
   }
 

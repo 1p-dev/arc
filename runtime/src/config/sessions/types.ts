@@ -98,6 +98,10 @@ export type HarnessContextFill = {
   memorySearchAt?: number;
   /** Arc's turns that ended on it: above zero, the session has history. */
   turns: number;
+  /** Cumulative assistant steps (tool calls and reply segments) recorded for periodic drift checks. */
+  steps?: number;
+  /** Highest 200-step drift bucket already nudged (`acp/harness-nudge/drift.ts`). */
+  driftNudgeBucket?: number;
 };
 
 export type SessionAcpMeta = {

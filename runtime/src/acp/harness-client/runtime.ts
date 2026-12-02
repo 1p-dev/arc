@@ -117,6 +117,8 @@ export type ArcHarnessRuntimeDeps = {
   subagents?: LiveSessionDeps["subagents"];
   /** How a memory nudge is steered into a running turn (`acp/harness-nudge/deliver.ts`); none sends no nudges. */
   nudge?: LiveSessionDeps["nudge"];
+  /** Whether a session belongs to an arc (for the periodic drift reminder); omitted means not in an arc. */
+  isInArc?: LiveSessionDeps["isInArc"];
   /**
    * The clock of a harness on its own sign-in (its sign-in hook, `agents/harnesses/sign-in.ts`), and where what its
    * turns find of the sign-in is written (its account); tests give their own.
@@ -180,6 +182,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.ownTurns ? { ownTurns: deps.ownTurns } : {}),
       ...(deps.subagents ? { subagents: deps.subagents } : {}),
       ...(deps.nudge ? { nudge: deps.nudge } : {}),
+      ...(deps.isInArc ? { isInArc: deps.isInArc } : {}),
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
       reporting: deps.reporting ?? ((harness) => readHarnessSessionReporting(harness)),
     };
