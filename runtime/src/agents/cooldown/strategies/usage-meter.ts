@@ -51,7 +51,14 @@ export function usageSnapshotShowsAvailableCapacity(snapshot: ProviderUsageSnaps
     return false;
   }
   const activeBoundedWindows = snapshot.windows.filter(
-    (window) => window.accountWide !== false && typeof window.resetAt === "number" && window.resetAt > now,
+    (window) =>
+      window.accountWide !== false &&
+      ((typeof window.resetAt === "number" && window.resetAt > now) ||
+        // cpa-key-billing one-off trial windows have no resetAt (they do not reset),
+        // yet carry authoritative usedPercent/blocked capacity so a top-up clears cooldown.
+        (snapshot.usageKind === "cpa-key-billing" &&
+          window.resetAt === undefined &&
+          Number.isFinite(window.usedPercent))),
   );
   if (activeBoundedWindows.length === 0) {
     return false;
@@ -59,7 +66,13 @@ export function usageSnapshotShowsAvailableCapacity(snapshot: ProviderUsageSnaps
   if (snapshot.extraUsage?.canServe === true) {
     return true;
   }
-  if (snapshot.windows.some((window) => windowBlockedUntilLater(window, now))) {
+  if (
+    snapshot.windows.some(
+      (window) =>
+        windowBlockedUntilLater(window, now) ||
+        (snapshot.usageKind === "cpa-key-billing" && window.accountWide !== false && window.blocked === true),
+    )
+  ) {
     return false;
   }
   return activeBoundedWindows.every((window) => window.usedPercent < FULL_UTILIZATION);
