@@ -11,6 +11,7 @@ import type { KeyThatCouldServe } from "./model-fallback-routable.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
+import { isPlayerOnePlanUsedUpError, playerOnePlanUsedUpCard } from "./player-one-plan-used-up.js";
 import { presentProviderIssue, providerDisplayName } from "./providers/provider-issue.js";
 
 const AUTH_REASONS = new Set<FailoverReason>(["auth", "auth_permanent", "session_expired"]);
@@ -35,6 +36,11 @@ export type TerminalModelFailurePresentation = {
   title: string;
   message: string;
   action: TerminalModelFailureAction;
+  /**
+   * Further ways on beside `action`, each an https page outside Arc or an Arc path. Only the Player One AI used-up
+   * card has them today ("Buy a plan", `player-one-plan-used-up.ts`); the UI draws them with the action.
+   */
+  links?: Array<{ label: string; href: string }>;
   attempts: FallbackAttempt[];
   availableProviders: AvailableFallbackProvider[];
   /**
@@ -726,9 +732,11 @@ export function createModelFallbackFailureError(params: {
     keysThatCouldServe: params.keysThatCouldServe,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
+  // A Player One AI plan whose allowance is used up ended the walk: its own card, with its two ways on (A3).
+  const usedUp = isPlayerOnePlanUsedUpError(params.lastError) ? params.lastError : undefined;
   return new ModelFallbackFailureError(params.message, {
     attempts: params.attempts,
-    presentation,
+    presentation: usedUp ? { ...presentation, ...playerOnePlanUsedUpCard(usedUp.buyUrl) } : presentation,
     profileId,
     retryAfterMs: params.retryAfterMs,
     cause: params.lastError,
@@ -787,6 +795,7 @@ export function formatTerminalModelFailureForUser(error: ModelFallbackFailureErr
 export function serializeTerminalModelFailure(error: ModelFallbackFailureError): TerminalModelFailurePresentation {
   return {
     ...error.presentation,
+    ...(error.presentation.links ? { links: error.presentation.links.map((link) => ({ ...link })) } : {}),
     attempts: error.presentation.attempts.map((attempt) => ({ ...attempt })),
     availableProviders: error.presentation.availableProviders.map((provider) => ({
       ...provider,

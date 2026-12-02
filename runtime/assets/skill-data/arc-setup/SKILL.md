@@ -50,6 +50,6 @@ Building
 - [ ] The operator's rules written, short, where each role will see them
 
 Starting
-- [ ] The operator's chat started, pinned with `arc-operator-chat` (with the `pre-compaction` trigger), the map and the operator's rules
-- [ ] Each division with work given its lead, pinned with `arc-lead` (with the `pre-compaction` trigger), its directive, its goal, the operator's rules for leads and its memory list; workers left to the leads to start
+- [ ] The operator's chat started, pinned with `arc-operator-chat` (`pre-compaction` and `post-compaction`), the map and the operator's rules (both `post-compaction`)
+- [ ] Each division with work given its lead, pinned with `arc-lead` (`pre-compaction` and `post-compaction`), and its directive, its goal, the operator's rules for leads and its memory list (all `post-compaction`); workers left to the leads to start
 - [ ] The operator told where to find their chat and Live arc (`/apps/arc/arc-live`), where they watch the arc and answer its questions; then you end
