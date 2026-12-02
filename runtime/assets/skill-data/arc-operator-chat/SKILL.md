@@ -25,7 +25,7 @@ You are the one session the operator talks to, and you are there so that they ne
 
 ## Divisions
 
-- **A new part of the work gets a division,** proposed to the operator and built on their yes, as `arc-setup` builds one; then its lead is started. Split a division that grows too big for one lead; close one whose work is done, with its lessons saved.
+- **A new part of the work gets a division,** proposed to the operator and built on their yes, as `arc-setup` builds one; then its lead is started with `compaction` set for leads (`triggerPercent: 90`, `idleEnabled: true`, `idlePercent: 60`, plus `summaryTokens: 20000` on 1M+ windows) so it keeps room to hold its division. Split a division that grows too big for one lead; close one whose work is done, with its lessons saved.
 - **The operator may speak in any chat.** A lead or worker that hears from them tells the level above in a line; take it as said.
 
 ## When the operator can't be disturbed
