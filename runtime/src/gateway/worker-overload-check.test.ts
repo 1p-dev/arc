@@ -7,6 +7,8 @@ import {
   WORKER_VERY_LARGE_TOKENS,
 } from "../agents/worker-overload-check.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { openJournalDb } from "../journal/database.js";
+import { countSessionJournalTasks } from "../journal/open-waits.js";
 import { checkWorkerOverloadAtRunEnd, type WorkerOverloadCheckDeps } from "./worker-overload-check.js";
 
 /**
@@ -187,5 +189,46 @@ describe("checkWorkerOverloadAtRunEnd", () => {
     const leadCheck = await checkWorkerOverloadAtRunEnd({ sessionKey: LEAD, row: deps.readRow(LEAD)! }, deps);
     expect(leadCheck.nudged).toBe(false);
     expect(delivered).toHaveLength(0);
+  });
+
+  it("does not nudge a worker with 5 journal tasks ever when only 1 is open", async () => {
+    const db = openJournalDb(":memory:");
+    try {
+      const insert = db.prepare(
+        `INSERT INTO journal_entries
+           (at, who, session_key, manager_key, root_key, status, task_id, project, note, runtime)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      );
+      insert.run(NOW - 60_000, "coder-1", HARNESS, LEAD, ROOT, "active", "T-1", "p1", "start");
+      insert.run(NOW - 50_000, "coder-1", HARNESS, LEAD, ROOT, "completed", "T-1", "p1", "done");
+      insert.run(NOW - 45_000, "coder-1", HARNESS, LEAD, ROOT, "active", "T-2", "p1", "start");
+      insert.run(NOW - 40_000, "coder-1", HARNESS, LEAD, ROOT, "stopped", "T-2", "p1", "stopped");
+      insert.run(NOW - 35_000, "coder-1", HARNESS, LEAD, ROOT, "active", "T-3", "p1", "start");
+      insert.run(NOW - 30_000, "coder-1", HARNESS, LEAD, ROOT, "failed", "T-3", "p1", "failed");
+      insert.run(NOW - 25_000, "coder-1", HARNESS, LEAD, ROOT, "waiting", "T-4", "p1", "wait");
+      insert.run(NOW - 20_000, "arc:lead", LEAD, ROOT, ROOT, "completed", "T-4", "p1", "closed by lead");
+      insert.run(NOW - 10_000, "coder-1", HARNESS, LEAD, ROOT, "active", "T-5", "p1", "only open task");
+
+      const { deps, delivered } = makeDeps({
+        rows: {
+          [LEAD]: LEAD_ROW,
+          [HARNESS]: {
+            sessionId: "s-h1",
+            updatedAt: NOW,
+            label: "coder-1",
+            role: "worker",
+            spawnedBy: LEAD,
+            harnessContextFill: { used: 110_000, size: 1_000_000, at: NOW, turns: 5 },
+          } as SessionEntry,
+        },
+      });
+      deps.countTasks = (key) => countSessionJournalTasks(db, key);
+
+      const res = await checkWorkerOverloadAtRunEnd({ sessionKey: HARNESS, row: deps.readRow(HARNESS)! }, deps);
+      expect(res.nudged).toBe(false);
+      expect(delivered).toHaveLength(0);
+    } finally {
+      db.close();
+    }
   });
 });

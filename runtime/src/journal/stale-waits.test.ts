@@ -259,16 +259,27 @@ describe("journal.db schema v9 and stale-wait indexing", () => {
     ).toEqual([rewritten, fresh]);
   });
 
-  it("counts distinct non-runtime task ids for a single session", () => {
+  it("counts only open non-runtime tasks (active, waiting, blocked) for a single session (5 ever, 1 open)", () => {
     const worker = "agent:agy-pc:acp:w-count";
-    insertRow({ at: NOW - 5 * HOUR, sessionKey: worker, status: "active", taskId: "T-A" });
-    insertRow({ at: NOW - 4 * HOUR, sessionKey: worker, status: "completed", taskId: "T-A" });
-    insertRow({ at: NOW - 3 * HOUR, sessionKey: worker, status: "active", taskId: "T-B" });
-    insertRow({ at: NOW - 2 * HOUR, sessionKey: worker, status: "active", taskId: "T-C" });
+    // 5 tasks ever for this worker: 3 closed by itself, 1 closed by its manager, 1 still open.
+    insertRow({ at: NOW - 6 * HOUR, sessionKey: worker, status: "active", taskId: "T-1" });
+    insertRow({ at: NOW - 5 * HOUR, sessionKey: worker, status: "completed", taskId: "T-1" });
+    insertRow({ at: NOW - 5 * HOUR, sessionKey: worker, status: "active", taskId: "T-2" });
+    insertRow({ at: NOW - 4 * HOUR, sessionKey: worker, status: "stopped", taskId: "T-2" });
+    insertRow({ at: NOW - 4 * HOUR, sessionKey: worker, status: "active", taskId: "T-3" });
+    insertRow({ at: NOW - 3 * HOUR, sessionKey: worker, status: "failed", taskId: "T-3" });
+    insertRow({ at: NOW - 3 * HOUR, sessionKey: worker, status: "waiting", taskId: "T-4" });
+    insertRow({ at: NOW - 2 * HOUR, sessionKey: "agent:arc-manager:subagent:lead", status: "completed", taskId: "T-4" });
+    insertRow({ at: NOW - 2 * HOUR, sessionKey: worker, status: "active", taskId: "T-5" });
     insertRow({ at: NOW - HOUR, sessionKey: worker, status: "active", taskId: null, runtime: 1 });
-    insertRow({ at: NOW - HOUR, sessionKey: "agent:agy-pc:acp:other", status: "active", taskId: "T-D" });
+    insertRow({ at: NOW - HOUR, sessionKey: "agent:agy-pc:acp:other", status: "active", taskId: "T-other" });
 
-    expect(countSessionJournalTasks(db, worker)).toBe(3);
+    expect(countSessionJournalTasks(db, worker)).toBe(1);
     expect(countSessionJournalTasks(db, "agent:agy-pc:acp:unknown")).toBe(0);
+
+    // Opening two more tasks (waiting + blocked) brings open count to 3.
+    insertRow({ at: NOW - 30 * 60_000, sessionKey: worker, status: "waiting", taskId: "T-6" });
+    insertRow({ at: NOW - 15 * 60_000, sessionKey: worker, status: "blocked", taskId: "T-7" });
+    expect(countSessionJournalTasks(db, worker)).toBe(3);
   });
 });
