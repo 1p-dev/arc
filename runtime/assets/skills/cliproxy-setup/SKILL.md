@@ -62,7 +62,7 @@ Generate two items with `oc_vault` `generate` (format: hex, length 48): `cliprox
 
 ## 5. Supervision
 
-`hosting host-app` with **no port**, the binary and `-config <that file>`. Then check `hosting list` shows it running. *Why: autostart and crash restart come from the one supervisor, and no port means no public or GUID address.*
+`hosting host-app` with **no port**, the binary and `-config <that file>`. Then check `hosting list` shows it running. On a fresh boot the supervisor autostarts it and clears a prior `failed` state automatically, while an operator `hosting stop` (`stopped`) stays sticky until `hosting restart`. *Why: autostart and crash restart come from the one supervisor, and no port means no public or GUID address.*
 
 ## 6. Connect and link
 

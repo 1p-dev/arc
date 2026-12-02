@@ -14,7 +14,7 @@ export type PinKind = SessionPin["kind"];
 export type PinnedBy = SessionPin["by"];
 
 /** Lifecycle triggers a file, text or skill pin may carry; tools carry none. */
-export const PIN_TRIGGERS: readonly PinTrigger[] = ["pre-compaction"];
+export const PIN_TRIGGERS: readonly PinTrigger[] = ["pre-compaction", "post-compaction"];
 
 export function isPinTrigger(value: unknown): value is PinTrigger {
   return typeof value === "string" && PIN_TRIGGERS.includes(value as PinTrigger);
