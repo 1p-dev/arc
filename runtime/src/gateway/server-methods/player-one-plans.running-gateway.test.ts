@@ -254,7 +254,10 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
     expect(JSON.stringify(ensureAuthProfileStore().profiles[PROFILE_ID])).toContain(TRIAL_KEY);
 
     // The platform rotates the key: the account and its Vault reference read the same, only the key behind it moved.
-    answer = { status: "ok", plans: [{ ...answer.plans[0], key: ROTATED_KEY }] } as PlayerOnePlanCheck;
+    if (answer.status !== "ok") {
+      throw new Error("the claim's answer holds the plan");
+    }
+    answer = { status: "ok", plans: answer.plans.map((plan) => ({ ...plan, key: ROTATED_KEY })) };
     expect(await nudge(2)).toMatchObject({ status: "checked", outcome: "ok" });
     // The running gateway no longer hands out the old key: readers take the account from disk and its key from the Vault.
     expect(JSON.stringify(ensureAuthProfileStore().profiles[PROFILE_ID])).not.toContain(TRIAL_KEY);
