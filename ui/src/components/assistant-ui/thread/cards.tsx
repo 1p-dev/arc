@@ -1348,6 +1348,11 @@ function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
   if (source === "harness-nudge") {
     return true;
   }
+  // Operator-triggered compaction on a session with `pre-compaction` pins: tell the operator immediately that pinned
+  // saves run first (up to a minute), or why they were skipped (runtime/src/agents/pins/pre-compaction-check.ts).
+  if (source === "pre-compaction-check") {
+    return true;
+  }
   if (source === "voice") {
     return event !== undefined && VISIBLE_VOICE_NOTICE_EVENTS.has(event);
   }

@@ -544,7 +544,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // (process/command-queue.ts): ids only, never content.
   const laneSource = `${params.compactOnly ? "compaction" : "turn"}@${params.sessionKey ?? params.sessionId}#${params.runId.slice(0, 8)}`;
   const queuedIn = (lane: string) => (info: LaneQueuedInfo) => {
-    if (!params.compactOnly) {
+    if (!params.compactOnly && params.inputSystemEntry?.type !== "pre-compaction-check") {
       noteRunQueued({ runId: params.runId, sessionKey: params.sessionKey, sessionId: params.sessionId, lane, info });
     }
   };
@@ -1879,7 +1879,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   !params.promptDryRun &&
                   !params.telephonyTurn &&
                   !turnPersisted &&
-                  params.inputSystemEntry?.type !== "post-compaction-check"
+                  params.inputSystemEntry?.type !== "post-compaction-check" &&
+                  params.inputSystemEntry?.type !== "pre-compaction-check"
                 ) {
                   checkedPostCompactionHoldThisRun = true;
                   let checkPreTurns: Awaited<ReturnType<typeof runPostCompactionCheckPreTurns>> | undefined;
@@ -2070,6 +2071,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   inputSystemEntry: params.inputSystemEntry,
                   inputSystemEntries: params.inputSystemEntries,
                   suppressAssistantDisplay: params.suppressAssistantDisplay,
+                  suppressLifecycleEvents: params.suppressLifecycleEvents,
+                  onPreCompactionConfirmed: params.onPreCompactionConfirmed,
                   images: params.images,
                   clientTools: params.clientTools,
                   disableTools: params.disableTools,

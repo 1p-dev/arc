@@ -92,6 +92,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "harness-model",
   "compaction", // history compacted
   "compaction-warning", // context is approaching the platform-managed compaction trigger
+  // Hidden pre-turn prompting the session to run its `pre-compaction` pinned
+  // saves and confirm via `oc_subagents(action="compact")` before an
+  // operator-requested compaction runs (`agents/pins/pre-compaction-check.ts`).
+  "pre-compaction-check",
   // Hidden pre-turn prompting the session to run its `post-compaction` pinned
   // checks and call `pins(action="confirm")` before the waiting message enters
   // the context (`agents/pi-embedded-runner/run/post-compaction-check.ts`).
@@ -414,6 +418,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   // The branch scan counts the marks a session was given from these entries,
   // so a forged one would silence the real ones (re-check R7).
   "context-notice",
+  // Hidden pre-turn for operator-initiated pre-compaction pinned saves; only the runtime writes it.
+  "pre-compaction-check",
   // Hidden pre-turn for the after-compaction check hold; only the runner writes it.
   "post-compaction-check",
   "chat-import",
@@ -722,6 +728,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "gateway-restart-released": "omit",
   compaction: "omit",
   "compaction-warning": "omit",
+  "pre-compaction-check": "omit",
   "post-compaction-check": "omit",
   "context-notice": "omit",
   "tool-guard": "omit",

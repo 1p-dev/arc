@@ -2962,6 +2962,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         agentCompactionCleanup = registerRunAgentCompaction(
           [params.sessionKey, sandboxSessionKey],
           (cause, confirmedPins) => {
+            if (params.onPreCompactionConfirmed) {
+              if (cause !== "agent_requested") {
+                return { accepted: false, reason: "unavailable" };
+              }
+              params.onPreCompactionConfirmed(confirmedPins ?? []);
+              log.info(`pre-compaction check confirmed: pins=${confirmedPins?.length ?? 0} runId=${params.runId}`);
+              return { accepted: true };
+            }
             const offer = requestAgentCompaction({
               switchPending: modelSwitchPending !== undefined,
               scheduler: playerOneCompactionScheduler,
@@ -4227,8 +4235,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             (warningRuntime.scan.latestCompactionNonReductive ||
               (warningRuntime.scan.latestCompactionTokensAfter !== undefined &&
                 warningRuntime.scan.latestCompactionTokensAfter >= boundaries.compactionTriggerTokens));
+          const isPreCompactionCheck = params.inputSystemEntry?.type === "pre-compaction-check";
           playerOneCompactionScheduler =
-            managedCompactionSession && !preflightImpossibleFitReason
+            managedCompactionSession && !preflightImpossibleFitReason && !isPreCompactionCheck
               ? createPlayerOneCompactionScheduler({
                   boundaries,
                   measuredTrigger: compactionSettings.trigger !== "full",

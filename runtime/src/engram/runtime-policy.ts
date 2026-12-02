@@ -88,6 +88,9 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // the agent can retry the operation the missing grant blocked, so a tool-free
   // turn would be an agent that can only acknowledge the grant it just got.
   "vault-approval",
+  // Hidden pre-turn ahead of an operator-requested compaction: the turn exists
+  // to run pre-compaction pinned saves and confirm via `oc_subagents(action="compact")`.
+  "pre-compaction-check",
   // Hidden pre-turn ahead of a waiting message after compaction: the turn
   // exists to run post-compaction pinned checks and call `pins(action="confirm")`.
   "post-compaction-check",

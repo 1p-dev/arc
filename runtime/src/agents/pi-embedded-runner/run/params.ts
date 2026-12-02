@@ -148,6 +148,12 @@ export type RunEmbeddedPiAgentParams = {
   suppressAssistantDisplay?: boolean;
   /** Suppress lifecycle start/end/error events for an internal pre-turn inside a parent run. */
   suppressLifecycleEvents?: boolean;
+  /**
+   * Internal pre-compaction check hook: intercepts `oc_subagents(action="compact")`
+   * during a `pre-compaction-check` turn and captures the confirmed pin ids
+   * without scheduling a competing in-turn compaction.
+   */
+  onPreCompactionConfirmed?: (confirmedPins: readonly string[]) => void;
   /** Browser-generated identity attached only to the persisted user-message copy. */
   clientMessageId?: string;
   /**
