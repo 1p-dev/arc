@@ -998,6 +998,9 @@ export const FIELD_HELP: Record<string, string> = {
   arc: "How Live arc picks and fences the arc it shows. Operator-only: an agent's config write that changes this section is refused.",
   "arc.pretendProjectIds":
     "Project ids whose Live arc is a pretend one, built from that project's own records (a test project). An app opened in one reaches nothing outside it: it cannot answer a question another project asked, nor name another project. Empty by default; changing it applies at once.",
+  workspaces: "Workspace-wide file watching and storage controls.",
+  "workspaces.watchIgnore":
+    'Relative folder or path patterns skipped by the workspace file watcher (for example "arc-repos", "**/arc/arc-repos", or "<workspace-dir>/arc/arc-repos"). Use this for periodically synced repo copies or bulk generated trees that do not need live watch events.',
   signedRequests:
     "Services this instance signs HTTP requests to with its own Ed25519 identity, so no shared secret is needed. Operator-only: an agent's config write that changes this section is refused.",
   "signedRequests.destinations":

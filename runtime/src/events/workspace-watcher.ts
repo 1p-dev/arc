@@ -16,7 +16,7 @@ import { updatePlanTimestampForWorkspace } from "../jobs/store/jobs.js";
 import type { PluginLogger } from "../plugins/types.js";
 import { resolveWorkspaceBase } from "../workspaces/files.js";
 import { workspaceGet, workspaceList } from "../workspaces/manager.js";
-import { isWorkspaceIgnoredRelativePath } from "../workspaces/watch-ignore.js";
+import { compileCustomWatchIgnore, isWorkspaceIgnoredRelativePath } from "../workspaces/watch-ignore.js";
 import {
   createFoldChangeNotifier,
   type FoldChangeNotifier,
@@ -94,10 +94,18 @@ export type WatchBudget = {
  *  tests. */
 export function makeWatchIgnoreFilter(
   root: string,
-  budgetOptions?: { maxEntries: number; onExhausted?: (info: WatchBudgetExhausted) => void },
+  budgetOptions?: {
+    maxEntries?: number;
+    onExhausted?: (info: WatchBudgetExhausted) => void;
+    extraIgnore?: readonly string[];
+  },
 ): ((p: string) => boolean) & { budget?: WatchBudget } {
   const resolvedRoot = nodePath.resolve(root);
   const relativeOf = (p: string): string => nodePath.relative(resolvedRoot, nodePath.resolve(p));
+  const customIgnore = budgetOptions?.extraIgnore?.length
+    ? compileCustomWatchIgnore(budgetOptions.extraIgnore)
+    : undefined;
+  const maxEntries = budgetOptions?.maxEntries;
 
   // Keyed by the path below the root, which every call computes anyway.
   const admitted = new Set<string>();
@@ -121,13 +129,13 @@ export function makeWatchIgnoreFilter(
     if (rel === ".." || rel.startsWith("../") || rel.startsWith("..\\")) {
       return false;
     } // outside the root — chokidar won't emit these anyway
-    if (isWorkspaceIgnoredRelativePath(rel)) {
+    if (isWorkspaceIgnoredRelativePath(rel, customIgnore)) {
       return true;
     }
-    if (!budgetOptions || admitted.has(rel)) {
+    if (maxEntries === undefined || admitted.has(rel)) {
       return false;
     }
-    if (admitted.size < budgetOptions.maxEntries) {
+    if (admitted.size < maxEntries) {
       admitted.add(rel);
       const area = areaOf(rel);
       areaEntries.set(area, (areaEntries.get(area) ?? 0) + 1);
@@ -140,12 +148,12 @@ export function makeWatchIgnoreFilter(
         .toSorted((a, b) => b[1] - a[1])
         .slice(0, 3)
         .map(([area, entries]) => ({ area, entries }));
-      budgetOptions.onExhausted?.({ maxEntries: budgetOptions.maxEntries, firstRefused: rel, largest });
+      budgetOptions?.onExhausted?.({ maxEntries, firstRefused: rel, largest });
     }
     return true;
   };
 
-  if (!budgetOptions) {
+  if (maxEntries === undefined) {
     return filter;
   }
   const budget: WatchBudget = {
@@ -272,12 +280,17 @@ export type WorkspaceWatcherStats = {
  */
 export function startWorkspaceWatcher(
   logger?: PluginLogger,
-  deps: { waitForBootWindow?: () => Promise<BootWindowWait> } = {},
+  deps: {
+    waitForBootWindow?: () => Promise<BootWindowWait>;
+    /** Additional relative folder/path patterns skipped by the watcher (`workspaces.watchIgnore`). */
+    watchIgnore?: readonly string[];
+  } = {},
 ): { stop: () => void; stats: () => WorkspaceWatcherStats } {
   // No wait unless the caller asks for one: the gateway's boot does
   // (`events/init.ts`), and a caller that is not a boot (a test, a CLI, a host
   // that never publishes readiness) watches at once, as it always did.
   const waitForBootWindow = deps.waitForBootWindow;
+  const watchIgnore = deps.watchIgnore;
   let stopped = false;
   // Until the deferred first watch starts, an update for a workspace that
   // existed at boot starts nothing: the list read after the wait covers it,
@@ -416,6 +429,7 @@ export function startWorkspaceWatcher(
     try {
       const ignored = makeWatchIgnoreFilter(root, {
         maxEntries: WATCH_MAX_ENTRIES,
+        extraIgnore: watchIgnore,
         onExhausted: ({ maxEntries, firstRefused, largest }) => {
           const areas = largest.map((a) => `${a.area} (${a.entries})`).join(", ");
           logger?.warn?.(

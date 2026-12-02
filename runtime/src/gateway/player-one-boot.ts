@@ -243,7 +243,9 @@ export function runPlayerOneBootSequence({
     await notifySteadyBlockReport(notice);
   });
 
-  bootTimeSync("plugin-events:init", () => initializePluginEvents({ logger: log }));
+  bootTimeSync("plugin-events:init", () =>
+    initializePluginEvents({ logger: log, watchIgnore: cfg.workspaces?.watchIgnore }),
+  );
 
   // Component-versions cache (Runtime / Orchestrator / Fold / Voice /
   // Search). Module-scoped, no disk persistence -- cleared automatically

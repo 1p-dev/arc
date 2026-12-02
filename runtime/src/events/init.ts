@@ -102,7 +102,9 @@ export function resetPluginEventsForTests(): void {
   state.agentConfigWatcher = null;
 }
 
-export function initializePluginEvents(api: Pick<PlayerOnePluginApi, "logger">): void {
+export function initializePluginEvents(
+  api: Pick<PlayerOnePluginApi, "logger"> & { watchIgnore?: readonly string[] },
+): void {
   if (state.initialized) {
     return;
   }
@@ -122,7 +124,10 @@ export function initializePluginEvents(api: Pick<PlayerOnePluginApi, "logger">):
   // The first walk of the workspace tree waits for the boot to be over; a
   // workspace created meanwhile is watched straight away (`startWorkspaceWatcher`).
   state.watcherInstance = bootTimeSync("events:workspace-watcher", () =>
-    startWorkspaceWatcher(api.logger, { waitForBootWindow: () => waitForPublishedBootWindowToClear() }),
+    startWorkspaceWatcher(api.logger, {
+      waitForBootWindow: () => waitForPublishedBootWindowToClear(),
+      watchIgnore: api.watchIgnore,
+    }),
   );
 
   // Emit startup events so the search indexer picks up any changes

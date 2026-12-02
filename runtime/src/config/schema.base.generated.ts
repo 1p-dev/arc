@@ -10258,6 +10258,18 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
         },
         additionalProperties: false,
       },
+      workspaces: {
+        type: "object",
+        properties: {
+          watchIgnore: {
+            type: "array",
+            items: {
+              type: "string",
+            },
+          },
+        },
+        additionalProperties: false,
+      },
       skills: {
         type: "object",
         properties: {
@@ -13233,6 +13245,16 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "arc.pretendProjectIds": {
       label: "Pretend Arc Projects",
       help: "Project ids whose Live arc is a pretend one, built from that project's own records (a test project). An app opened in one reaches nothing outside it: it cannot answer a question another project asked, nor name another project. Empty by default; changing it applies at once.",
+      tags: ["advanced"],
+    },
+    workspaces: {
+      label: "Workspaces",
+      help: "Workspace-wide file watching and storage controls.",
+      tags: ["advanced"],
+    },
+    "workspaces.watchIgnore": {
+      label: "Workspace Watch Ignore Patterns",
+      help: 'Relative folder or path patterns skipped by the workspace file watcher (for example "arc-repos", "**/arc/arc-repos", or "<workspace-dir>/arc/arc-repos"). Use this for periodically synced repo copies or bulk generated trees that do not need live watch events.',
       tags: ["advanced"],
     },
     signedRequests: {
