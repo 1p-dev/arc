@@ -5,7 +5,7 @@
  * call. Access follows the search's own source policy and never widens it;
  * the path stays inside the Fold project; a long read says how to go on.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const stubs = vi.hoisted(() => ({
   allowed: new Set<string>(),
@@ -426,7 +426,7 @@ describe("a Memory Space's file, in the forms a search shows it (v0.3.282 shaked
 
   it("names the folder its paths are relative to when the file is missing", async () => {
     expect(await read({ source: "fold:zz-mem", path: "memory/inbox/gone.md" })).toBe(
-      `context_search: error | fold:zz-mem has no file memory/inbox/gone.md. fold:zz-mem paths are relative to ${root}, the folder it indexes (an absolute path inside that folder works too).`,
+      `context_search: error | memory/inbox/gone.md is not in fold:zz-mem. If a search returned it, the note was moved or deleted after it was indexed: search again for its new place. fold:zz-mem paths are relative to ${root}, the folder it indexes (an absolute path inside that folder works too).`,
     );
   });
 
@@ -460,6 +460,182 @@ describe("a Memory Space's file, in the forms a search shows it (v0.3.282 shaked
     expect(await read({ source: "fold:player-one", path: "/srv/player-one/planning/models/remote.md" })).toBe(
       'context_search: error | "/srv/player-one/planning/models/remote.md" is not inside "fold:player-one". fold:player-one paths are relative to the root of its Fold project.',
     );
+    expect(stubs.reads).toEqual([]);
+  });
+});
+
+describe("a local Memory Space reads from disk across layouts and root spellings (T-5a19c7e3d2f8)", () => {
+  let tmpBase: string;
+
+  beforeEach(async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const nodePath = await import("node:path");
+    tmpBase = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-local-space-"));
+    stubs.allowed = new Set(["fold:zz-mem"]);
+    stubs.files = new Map();
+    stubs.reads = [];
+  });
+
+  afterEach(async () => {
+    const fs = await import("node:fs");
+    if (tmpBase) {
+      fs.rmSync(tmpBase, { recursive: true, force: true });
+    }
+  });
+
+  it("reads an unindexed or edited note from disk in the canonical memory/ layout without asking Fold", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const space = nodePath.join(tmpBase, "div-arc-runtime");
+    const indexedRoot = nodePath.join(space, "memory");
+    fs.mkdirSync(nodePath.join(indexedRoot, "inbox"), { recursive: true });
+    fs.writeFileSync(nodePath.join(indexedRoot, "inbox", "fresh.md"), "line one\nupdated after index\n");
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot }]]);
+
+    for (const input of ["inbox/fresh.md", "memory/inbox/fresh.md", nodePath.join(indexedRoot, "inbox", "fresh.md")]) {
+      const out = await read({ source: "fold:zz-mem", path: input });
+      expect(out, input).toBe(
+        ["fold:zz-mem inbox/fresh.md:1-2 (2 lines)", "1  line one", "2  updated after index"].join("\n"),
+      );
+    }
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("prefers a literal nested memory/ folder over stripping the memory/ prefix", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const indexedRoot = nodePath.join(tmpBase, "space-nested", "memory");
+    fs.mkdirSync(nodePath.join(indexedRoot, "inbox"), { recursive: true });
+    fs.mkdirSync(nodePath.join(indexedRoot, "memory", "inbox"), { recursive: true });
+    fs.writeFileSync(nodePath.join(indexedRoot, "inbox", "note.md"), "stripped\n");
+    fs.writeFileSync(nodePath.join(indexedRoot, "memory", "inbox", "note.md"), "literal\n");
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot }]]);
+
+    const out = await read({ source: "fold:zz-mem", path: "memory/inbox/note.md" });
+    expect(out).toBe(["fold:zz-mem memory/inbox/note.md:1-1 (1 lines)", "1  literal"].join("\n"));
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("reads from disk in the legacy engram/ layout and the oldest root layout", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+
+    // Legacy 0.2.2: <space>/engram/inbox
+    const engramRoot = nodePath.join(tmpBase, "legacy-engram", "engram");
+    fs.mkdirSync(nodePath.join(engramRoot, "inbox"), { recursive: true });
+    fs.writeFileSync(nodePath.join(engramRoot, "inbox", "note.md"), "engram layout\n");
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: engramRoot }]]);
+    for (const input of ["inbox/note.md", "engram/inbox/note.md", nodePath.join(engramRoot, "inbox", "note.md")]) {
+      expect(await read({ source: "fold:zz-mem", path: input }), input).toBe(
+        ["fold:zz-mem inbox/note.md:1-1 (1 lines)", "1  engram layout"].join("\n"),
+      );
+    }
+
+    // Oldest legacy root: <space>/inbox
+    const flatRoot = nodePath.join(tmpBase, "legacy-root");
+    fs.mkdirSync(nodePath.join(flatRoot, "inbox"), { recursive: true });
+    fs.writeFileSync(nodePath.join(flatRoot, "inbox", "note.md"), "root layout\n");
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: flatRoot }]]);
+    for (const input of ["inbox/note.md", nodePath.join(flatRoot, "inbox", "note.md")]) {
+      expect(await read({ source: "fold:zz-mem", path: input }), input).toBe(
+        ["fold:zz-mem inbox/note.md:1-1 (1 lines)", "1  root layout"].join("\n"),
+      );
+    }
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("accepts absolute paths under either root spelling when a parent dir is symlinked (.openclaw vs .1p)", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const canonicalHome = nodePath.join(tmpBase, ".1p");
+    const aliasHome = nodePath.join(tmpBase, ".openclaw");
+    const canonicalRoot = nodePath.join(canonicalHome, "workspaces", "memory-systems", "memories", "zz-mem", "memory");
+    const aliasRoot = nodePath.join(aliasHome, "workspaces", "memory-systems", "memories", "zz-mem", "memory");
+    fs.mkdirSync(nodePath.join(canonicalRoot, "inbox"), { recursive: true });
+    fs.symlinkSync(canonicalHome, aliasHome);
+    fs.writeFileSync(nodePath.join(canonicalRoot, "inbox", "spelled.md"), "both spellings work\n");
+
+    // Registered via .openclaw, read via .1p.
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: aliasRoot }]]);
+    expect(await read({ source: "fold:zz-mem", path: nodePath.join(canonicalRoot, "inbox", "spelled.md") })).toBe(
+      ["fold:zz-mem inbox/spelled.md:1-1 (1 lines)", "1  both spellings work"].join("\n"),
+    );
+
+    // Registered via .1p, read via .openclaw.
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: canonicalRoot }]]);
+    expect(await read({ source: "fold:zz-mem", path: nodePath.join(aliasRoot, "inbox", "spelled.md") })).toBe(
+      ["fold:zz-mem inbox/spelled.md:1-1 (1 lines)", "1  both spellings work"].join("\n"),
+    );
+
+    // Sibling outside memory/ is still refused under the other spelling.
+    const sibling = nodePath.join(
+      aliasHome,
+      "workspaces",
+      "memory-systems",
+      "memories",
+      "zz-mem",
+      "system",
+      "access.json",
+    );
+    expect(await read({ source: "fold:zz-mem", path: sibling })).toBe(
+      `context_search: error | "${sibling}" is not inside "fold:zz-mem". fold:zz-mem paths are relative to ${canonicalRoot}, the folder it indexes (an absolute path inside that folder works too).`,
+    );
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("tells the caller plainly when a local note was moved or deleted after indexing", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const indexedRoot = nodePath.join(tmpBase, "div-arc-runtime", "memory");
+    fs.mkdirSync(nodePath.join(indexedRoot, "inbox"), { recursive: true });
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot }]]);
+
+    const out = await read({
+      source: "fold:zz-mem",
+      path: "inbox/2026-12-01-router-derived-accounts-s3-traps.md",
+    });
+    expect(out).toBe(
+      `context_search: error | inbox/2026-12-01-router-derived-accounts-s3-traps.md is not in fold:zz-mem. If a search returned it, the note was moved or deleted after it was indexed: search again for its new place. fold:zz-mem paths are relative to ${indexedRoot}, the folder it indexes (an absolute path inside that folder works too).`,
+    );
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("refuses escaping symlinks, symlinked directories, symlinked roots, directories and oversized files", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const { SEARCH_FILE_MAX_BYTES } = await import("./read-limits.js");
+    const indexedRoot = nodePath.join(tmpBase, "hostile", "memory");
+    const outside = nodePath.join(tmpBase, "outside");
+    fs.mkdirSync(nodePath.join(indexedRoot, "inbox"), { recursive: true });
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(nodePath.join(outside, "secret.md"), "top-secret\n");
+    fs.symlinkSync(nodePath.join(outside, "secret.md"), nodePath.join(indexedRoot, "inbox", "link.md"));
+    fs.symlinkSync(outside, nodePath.join(indexedRoot, "linked-dir"));
+    fs.writeFileSync(nodePath.join(indexedRoot, "inbox", "huge.md"), Buffer.alloc(SEARCH_FILE_MAX_BYTES + 1, "a"));
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot }]]);
+
+    for (const hostile of ["inbox/link.md", "linked-dir/secret.md", "inbox"]) {
+      const out = await read({ source: "fold:zz-mem", path: hostile });
+      expect(out, hostile).toBe(
+        `context_search: error | ${hostile} is not in fold:zz-mem. If a search returned it, the note was moved or deleted after it was indexed: search again for its new place. fold:zz-mem paths are relative to ${indexedRoot}, the folder it indexes (an absolute path inside that folder works too).`,
+      );
+      expect(out).not.toContain("top-secret");
+    }
+
+    expect(await read({ source: "fold:zz-mem", path: "inbox/huge.md" })).toBe(
+      `context_search: error | fold:zz-mem inbox/huge.md could not be read: it is larger than the ${SEARCH_FILE_MAX_BYTES}-byte read limit.`,
+    );
+
+    // Root itself is a symlink to outside: refused without reading outside.
+    const symlinkedRoot = nodePath.join(tmpBase, "symlinked-root");
+    fs.symlinkSync(outside, symlinkedRoot);
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: symlinkedRoot }]]);
+    const outRootLink = await read({ source: "fold:zz-mem", path: "secret.md" });
+    expect(outRootLink).toBe(
+      `context_search: error | secret.md is not in fold:zz-mem. If a search returned it, the note was moved or deleted after it was indexed: search again for its new place. fold:zz-mem paths are relative to ${symlinkedRoot}, the folder it indexes (an absolute path inside that folder works too).`,
+    );
+    expect(outRootLink).not.toContain("top-secret");
     expect(stubs.reads).toEqual([]);
   });
 });

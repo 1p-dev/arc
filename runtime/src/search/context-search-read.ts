@@ -16,11 +16,16 @@
  * on.
  *
  * Fold's paths are relative to the folder a source indexes, which for a Memory
- * Space is its `memory` folder. A search row shows a Space's file at its
- * absolute path on this host, and an agent that knows a Space's layout names
- * the file from the Space's own folder (`memory/inbox/<file>`), so a read takes
- * both as well as Fold's own form, and a missing file names the folder its
- * paths are relative to (v0.3.282 shakedown).
+ * Space is its `memory` folder (or legacy `engram` / root folder). A search row
+ * shows a Space's file at its absolute path on this host, and an agent that
+ * knows a Space's layout names the file from the Space's own folder
+ * (`memory/inbox/<file>`), so a read takes all of those forms across both
+ * spellings of a symlinked config home (`.openclaw` and `.1p`). When the
+ * source's indexed folder exists on this host, reads go directly to disk under
+ * that root through the safe descriptor walk (O_NOFOLLOW + `LOCAL_READ_MAX_BYTES`),
+ * so edited or newly written notes do not fail Fold's indexed-hash check, and a
+ * note moved or deleted after indexing says so plainly (v0.3.282 shakedown,
+ * T-5a19c7e3d2f8).
  */
 
 import fs from "node:fs/promises";
@@ -29,6 +34,7 @@ import { formatMemorySpaceRef, parseMemorySpaceRef } from "../canon/memory-space
 import { isWithin, relativeWithin } from "../canon/paths.js";
 import type { ContextSource } from "../context-sources/service.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
+import { readSafeExistingFileBytesAsync } from "../knowledge/memory-space-safe-read.js";
 import { providerFor } from "../memory-providers/registry.js";
 import { hasControlOrInvisibleCharacter, quoteWithoutControlCharacters } from "../shared/text/control-characters.js";
 import {
@@ -213,11 +219,13 @@ async function findReachableCopy(
 
 /**
  * An absolute path on this host as a path relative to `root`, or null when it
- * is not inside it. Lexical, through the canon's comparison: the read itself
- * goes to Fold with the relative path, which keeps it inside the project.
+ * is not inside it. Lexical first, then through the canon's realpath comparison
+ * so both spellings of a symlinked config home (`.openclaw` and `.1p`) resolve
+ * to the same root. Pass `{ realpath: false }` for pure lexical prefix
+ * stripping (`rootRelativeCandidates`).
  */
-function relativeToRoot(root: string, absolute: string): string | null {
-  const relative = relativeWithin(root, absolute, { realpath: false });
+function relativeToRoot(root: string, absolute: string, options?: { realpath?: boolean }): string | null {
+  const relative = relativeWithin(root, absolute, options);
   return relative ? safeFoldPath(relative.split(path.sep).join("/")) : null;
 }
 
@@ -231,7 +239,7 @@ function rootRelativeCandidates(filePath: string, localRoot: string | undefined)
   if (!localRoot) {
     return [filePath];
   }
-  const fromParent = relativeToRoot(localRoot, path.join(path.dirname(localRoot), filePath));
+  const fromParent = relativeToRoot(localRoot, path.join(path.dirname(localRoot), filePath), { realpath: false });
   return fromParent && fromParent !== filePath ? [filePath, fromParent] : [filePath];
 }
 
@@ -376,7 +384,95 @@ export async function handleFoldRead(
   } else {
     candidates = rootRelativeCandidates(filePath!, localRoot);
   }
-  return await readFromSource(source, ref, candidates, range, root, spaceRefsBySource([source]).get(source.id));
+  const spaceRef = spaceRefsBySource([source]).get(source.id);
+  if (localRoot && root) {
+    const local = await readFromLocalRoot(localRoot, ref, candidates, range, root, spaceRef);
+    if (local !== null) {
+      return local;
+    }
+  }
+  return await readFromSource(source, ref, candidates, range, root, spaceRef);
+}
+
+const LOCAL_READ_UNSAFE = "context_search_local_read_unsafe";
+const LOCAL_READ_UNREADABLE = "context_search_local_read_unreadable";
+
+function isMissingRootError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+function errorCauseCode(error: unknown): string | undefined {
+  const cause = (error as { cause?: NodeJS.ErrnoException } | undefined)?.cause;
+  return cause?.code;
+}
+
+function formatMissingFile(ref: string, missingPath: string, root: FoldRootLocation | undefined): string {
+  if (root?.kind === "local") {
+    return formatError(
+      `${missingPath} is not in ${ref}. If a search returned it, the note was moved or deleted after it was indexed: search again for its new place. ${pathBase(ref, root)}`,
+    );
+  }
+  return formatError(`${ref} has no file ${missingPath}. ${pathBase(ref, root)}`);
+}
+
+/**
+ * Reads the first of `candidates` directly from `localRoot` on disk when the
+ * root exists on this host, through the Memory Space descriptor walk
+ * (`readSafeExistingFileBytesAsync`, O_NOFOLLOW + `LOCAL_READ_MAX_BYTES`).
+ * Returns null only when `localRoot` itself does not exist on this host so
+ * remote or unmounted roots can still fall back to the Fold backend.
+ */
+async function readFromLocalRoot(
+  localRoot: string,
+  ref: string,
+  candidates: readonly string[],
+  range: ReadRange,
+  root: FoldRootLocation,
+  spaceRef: string | undefined,
+): Promise<string | null> {
+  try {
+    await fs.lstat(localRoot);
+  } catch (error) {
+    if (isMissingRootError(error)) {
+      return null;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    return formatError(`${ref} ${candidates[0]} could not be read: ${message}`);
+  }
+
+  for (const candidate of candidates) {
+    let bytes: Buffer | null;
+    try {
+      bytes = await readSafeExistingFileBytesAsync(
+        localRoot,
+        path.join(localRoot, candidate),
+        LOCAL_READ_UNSAFE,
+        LOCAL_READ_UNREADABLE,
+        LOCAL_READ_MAX_BYTES,
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === LOCAL_READ_UNSAFE) {
+        // Symlink, directory or non-regular entry: refuse like a missing file
+        // so nothing outside `localRoot` is confirmed.
+        continue;
+      }
+      if (errorCauseCode(error) === "EFBIG") {
+        return formatError(
+          `${ref} ${candidate} could not be read: it is larger than the ${LOCAL_READ_MAX_BYTES}-byte read limit.`,
+        );
+      }
+      const cause = (error as { cause?: unknown } | undefined)?.cause;
+      const message = cause instanceof Error ? cause.message : error instanceof Error ? error.message : String(error);
+      return formatError(`${ref} ${candidate} could not be read: ${message}`);
+    }
+    if (bytes === null) {
+      continue;
+    }
+    const text = new TextDecoder().decode(bytes);
+    return renderFoldRead({ source: ref, path: candidate, text, range, ...(spaceRef ? { spaceRef } : {}) });
+  }
+  return formatMissingFile(ref, candidates[0], root);
 }
 
 /** Reads the first of `candidates` the source holds, through its provider, under the header its ref gives. */
@@ -405,7 +501,7 @@ async function readFromSource(
     }
     return renderFoldRead({ source: ref, path: candidate, text, range, ...(spaceRef ? { spaceRef } : {}) });
   }
-  return formatError(`${ref} has no file ${candidates[0]}. ${pathBase(ref, root)}`);
+  return formatMissingFile(ref, candidates[0], root);
 }
 
 /**
