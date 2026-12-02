@@ -437,3 +437,24 @@ export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOr
 export function originToRecord(startingTurn: TurnOrigin): MessageOrigin | undefined {
   return turnProvenanceStamp(startingTurn).origin;
 }
+
+/**
+ * Pure. Whether a typed system entry carries its own origin rather than continuing the receiving session's previous
+ * turn: a timer's callback, a session-end notice, or a post-roll run-result / wait-ended notice (`data.originRecorded`).
+ * Shared by idle turn resolution (`agents/turn-origin.ts`) and mid-turn steering (`agents/steering.ts`) so a stampless
+ * self-originating notice never falls back to or joins an operator turn.
+ */
+export function isSelfOriginatingSystemEntry(entry: unknown): boolean {
+  if (typeof entry !== "object" || entry === null) {
+    return false;
+  }
+  const type = (entry as { type?: unknown }).type;
+  if (type === "timer-callback" || type === "session-end") {
+    return true;
+  }
+  if (type === "run-result" || type === "wait-ended") {
+    const data = (entry as { data?: unknown }).data;
+    return typeof data === "object" && data !== null && (data as { originRecorded?: unknown }).originRecorded === true;
+  }
+  return false;
+}

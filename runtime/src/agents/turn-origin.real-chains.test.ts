@@ -612,6 +612,7 @@ describe("outside-origin chains and notices stay refused at every hop", () => {
             revokedReason: null,
             lastFiredAt: null,
             fireCount: 0,
+            lastError: null,
           };
         },
       },
@@ -707,8 +708,11 @@ describe("outside-origin chains and notices stay refused at every hop", () => {
     const delivery = buildWaitEndedDelivery({
       wait: {
         entryId: 42,
+        at: 1_000,
         sessionKey: ARC_LEAD,
         taskId: "T-wait",
+        project: null,
+        status: "waiting",
         waitsOn: { kind: "session", ref: OUTSIDE_WORKER },
         headline: null,
         note: "waiting on worker",

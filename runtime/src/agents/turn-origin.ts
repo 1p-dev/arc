@@ -12,6 +12,7 @@ import {
   readHttpApiSourceChannel,
 } from "../sessions/input-provenance.js";
 import {
+  isSelfOriginatingSystemEntry,
   type MessageOrigin,
   moreOutsideOrigin,
   resolveTurnOrigin,
@@ -305,22 +306,7 @@ function isScheduledEntry(run: TurnOriginRun): boolean {
     return true;
   }
   const entries = [run.inputSystemEntry, ...(run.inputSystemEntries ?? [])];
-  return entries.some((entry) => {
-    if (typeof entry !== "object" || entry === null) {
-      return false;
-    }
-    const type = (entry as { type?: unknown }).type;
-    if (type === "timer-callback" || type === "session-end") {
-      return true;
-    }
-    if (type === "run-result" || type === "wait-ended") {
-      const data = (entry as { data?: unknown }).data;
-      return (
-        typeof data === "object" && data !== null && (data as { originRecorded?: unknown }).originRecorded === true
-      );
-    }
-    return false;
-  });
+  return entries.some(isSelfOriginatingSystemEntry);
 }
 
 function checkTurnStartLatest(sessionKey: string): TurnStartTranscriptCheck {
