@@ -42,6 +42,11 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
   ),
 );
 useBundledProviderPlugins([playerOneProviderPlugin]);
+// The Accounts page's positions read the search providers, which the loader would also find from source: none here.
+vi.mock("../../web-search/runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../web-search/runtime.js")>()),
+  listWebSearchProviders: () => [],
+}));
 
 // The account Test's chat and address checks: no network here. The chat test answers as a working plan would.
 const accountTest = vi.hoisted(() => ({
