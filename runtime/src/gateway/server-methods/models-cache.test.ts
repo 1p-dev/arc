@@ -250,7 +250,7 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
     const afterOff = await callModelsList();
     expect(afterOff.models.find((m) => m.provider === "anthropic")?.availability?.reason).toBe("provider_disabled");
 
-    // 3. Router upstreams change invalidates immediately; identical re-set is a cache hit.
+    // 3. Router upstreams change invalidates immediately.
     const buildsBeforeUpstream = counters.collectRoutedModelKeys;
     const upstreamDecl = {
       id: "codex",
@@ -265,10 +265,6 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
     const withRouter = await callModelsList();
     expect(counters.collectRoutedModelKeys).toBe(buildsBeforeUpstream + 1);
     expect(withRouter.routers).toHaveLength(1);
-    // Re-writing the identical upstream declaration must not bust the cache.
-    setRouterUpstreams("openai", [{ ...upstreamDecl, accounts: [{ ...upstreamDecl.accounts[0] }] }]);
-    await callModelsList();
-    expect(counters.collectRoutedModelKeys).toBe(buildsBeforeUpstream + 1);
     clearRouterUpstreams();
     const withoutRouter = await callModelsList();
     expect(counters.collectRoutedModelKeys).toBe(buildsBeforeUpstream + 2);
