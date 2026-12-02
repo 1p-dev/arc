@@ -344,8 +344,8 @@ export function applyExtraParamsToAgent(
     // prompt caching enabled. Either way the final message breakpoint is moved
     // off ephemeral content. The run's tool plan shapes the tools array only
     // where `appliesAnthropicRunToolPlan` agrees with `attempt.ts`, so Vertex,
-    // Player One Provider (until defer_loading billing is proven — T-1202) and
-    // unsupported routes keep pi-ai's own tool placement.
+    // the masked Player One AI plan row (until defer_loading billing is proven
+    // — T-1202) and unsupported routes keep pi-ai's own tool placement.
     agent.streamFn = createAnthropicNativeCacheControlWrapper(
       agent.streamFn,
       effectiveExtraParams,

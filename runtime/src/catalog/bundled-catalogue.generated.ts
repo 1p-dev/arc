@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 230,
+  "revision": 229,
   "news": null,
   "newsHistory": [
     {
@@ -234,8 +234,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "player-one-provider",
-      "sha256": "f9b2ae6e457db4c049a2ec88172b9494c364fb78c2f0f52678f896f1ec27c5a2",
-      "url": "player-one-provider.f9b2ae6e457db4c0.json"
+      "sha256": "e46770e5d61f48a09eb25cbea2748903a2c871c76a7d8cea69dad0f34bf36228",
+      "url": "player-one-provider.e46770e5d61f48a0.json"
     },
     {
       "id": "brave",
@@ -16001,10 +16001,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "name": "Claude Opus 5.5",
       "recommended": true,
       "inheritsFrom": "anthropic/claude-opus-5-5",
-      "api": "anthropic-messages",
-      "compat": {
-        "anthropicAdaptiveThinking": true
-      },
       "minRuntimeVersion": "4.0.45",
       "tagline": "Claude Opus 5.5 through Player One Provider (Billed through Player One)",
       "description": "Claude Opus 5.5 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One."
@@ -16013,10 +16009,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-sonnet-5-5",
       "name": "Claude Sonnet 5.5",
       "inheritsFrom": "anthropic/claude-sonnet-5-5",
-      "api": "anthropic-messages",
-      "compat": {
-        "anthropicAdaptiveThinking": true
-      },
       "minRuntimeVersion": "4.0.45",
       "tagline": "Claude Sonnet 5.5 through Player One Provider (Billed through Player One)",
       "description": "Claude Sonnet 5.5 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One."
@@ -16033,10 +16025,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-fable-5-2",
       "name": "Claude Fable 5.2",
       "inheritsFrom": "anthropic/claude-fable-5-2",
-      "api": "anthropic-messages",
-      "compat": {
-        "anthropicAdaptiveThinking": true
-      },
       "minRuntimeVersion": "4.0.45",
       "tagline": "Claude Fable 5.2 through Player One Provider (Billed through Player One)",
       "description": "Claude Fable 5.2 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One."
@@ -16045,10 +16033,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-fable-5-1",
       "name": "Claude Fable 5.1",
       "inheritsFrom": "anthropic/claude-fable-5-1",
-      "api": "anthropic-messages",
-      "compat": {
-        "anthropicAdaptiveThinking": true
-      },
       "minRuntimeVersion": "4.0.45",
       "tagline": "Claude Fable 5.1 through Player One Provider (Billed through Player One)",
       "description": "Claude Fable 5.1 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One."

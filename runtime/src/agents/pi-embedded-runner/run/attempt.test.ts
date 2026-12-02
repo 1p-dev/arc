@@ -1044,7 +1044,6 @@ describe("modelSupportsDeferredToolUniverse (A-1125-72, T-1202)", () => {
     for (const route of [
       { provider: "anthropic-vertex", id: "claude-sonnet-5-5" },
       { provider: "player-one-provider", id: "player-one-ai" },
-      { provider: "player-one-provider", id: "claude-sonnet-5-5" },
       { provider: "custom-self-hosted", id: "claude-sonnet-5-5" },
     ]) {
       expect(
@@ -1065,15 +1064,20 @@ describe("modelSupportsDeferredToolUniverse (A-1125-72, T-1202)", () => {
     ).toBe(false);
   });
 
-  it("enables deferred tool universe for direct anthropic-messages rows that set the flag", () => {
-    expect(
-      modelSupportsDeferredToolUniverse({
-        provider: "anthropic",
-        id: "claude-sonnet-5-5",
-        api: "anthropic-messages",
-        compat: { supportsDeferredToolUniverse: true },
-      }),
-    ).toBe(true);
+  it("enables deferred tool universe for direct Anthropic and unmasked player-one-provider rows that set the flag", () => {
+    for (const route of [
+      { provider: "anthropic", id: "claude-sonnet-5-5" },
+      { provider: "player-one-provider", id: "claude-sonnet-5-5" },
+    ]) {
+      expect(
+        modelSupportsDeferredToolUniverse({
+          ...route,
+          api: "anthropic-messages",
+          compat: { supportsDeferredToolUniverse: true },
+        }),
+        `${route.provider}/${route.id}`,
+      ).toBe(true);
+    }
     expect(
       modelSupportsDeferredToolUniverse({
         provider: "anthropic",

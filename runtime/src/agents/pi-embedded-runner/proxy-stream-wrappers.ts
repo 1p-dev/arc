@@ -1,6 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
-import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { isPlayerOneAiModel } from "../../canon/player-one-plans.js";
 import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
@@ -955,13 +955,14 @@ export function appliesAnthropicRunToolPlan(provider: string, modelId: string, a
     return false;
   }
   const normalizedProvider = provider.trim().toLowerCase();
-  // Deferred tool loading is unproven on Vertex, Bedrock, Player One Provider (providers.1p.dev,
-  // until defer_loading billing is proven upstream — T-1202), the loopback test harness, and
+  // Deferred tool loading is off on Vertex, Bedrock, the masked Player One AI plan row
+  // (until defer_loading billing through providers.1p.dev is proven — T-1202; unmasked
+  // player-one-provider rows stay unchanged), the loopback test harness, and non-delegated
   // interim custom anthropic-messages endpoints (PR #614).
   if (
     normalizedProvider === "anthropic-vertex" ||
     normalizedProvider === "amazon-bedrock" ||
-    normalizedProvider === PLAYER_ONE_PLAN_PROVIDER_ID
+    isPlayerOneAiModel(provider, modelId)
   ) {
     return false;
   }

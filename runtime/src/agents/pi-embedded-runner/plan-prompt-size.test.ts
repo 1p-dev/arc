@@ -82,10 +82,11 @@ useBundledProviderPlugins([playerOneProviderPlugin, anthropicPlugin]);
  * - `player-one-ai` resolves its canonical ref privately in-process for its
  *   caching, system split, tool breakpoint and cache lifetime,
  *   without leaking the real model name on the row, RPCs, pricing or `whoami`.
- * - `supportsDeferredToolUniverse` is dropped on `player-one-ai` and
- *   `player-one-provider` until `defer_loading` billing through `providers.1p.dev`
- *   is proven, and `modelSupportsDeferredToolUniverse` shares the wire wrapper's
- *   exact gate so no plan or self-hosted route can ever emit un-deferred schemas.
+ * - `supportsDeferredToolUniverse` is dropped on the masked `player-one-ai` plan
+ *   row until `defer_loading` billing through `providers.1p.dev` is proven (while
+ *   unmasked `player-one-provider` rows remain unchanged from main), and
+ *   `modelSupportsDeferredToolUniverse` shares the wire wrapper's exact gate so
+ *   no plan or self-hosted route can ever emit un-deferred schemas.
  */
 
 const P1 = PLAYER_ONE_PLAN_PROVIDER_ID;
@@ -307,10 +308,10 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     expect(sonnet.payload.tools?.[KERNEL.length - 1]?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
   });
 
-  it("drops supportsDeferredToolUniverse on Player One Provider's own rows while keeping 1h caching", async () => {
+  it("keeps deferred tool loading and 1h caching intact on Player One Provider's own rows", async () => {
     const p1Models = buildPlayerOneProvider().models;
     const sonnetRow = p1Models.find((m) => m.id === "claude-sonnet-5-5");
-    expect(sonnetRow?.compat?.supportsDeferredToolUniverse).toBeFalsy();
+    expect(sonnetRow?.compat?.supportsDeferredToolUniverse).toBe(true);
 
     const unmasked = await captureAnthropicWirePayload({
       provider: P1,
@@ -318,9 +319,9 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
       baseUrl: PLAYER_ONE_PROVIDER_BASE_URL,
     });
     const counts = estimateBilledCachedTokens(unmasked.payload);
-    expect(unmasked.supportsDeferred).toBe(false);
+    expect(unmasked.supportsDeferred).toBe(true);
     expect(counts.immediateToolCount).toBe(KERNEL.length);
-    expect(counts.deferredToolCount).toBe(0);
+    expect(counts.deferredToolCount).toBe(DEFERRED_COUNT);
     expect(counts.cachedPrefixTokens).toBeLessThan(40_000);
     expect(
       resolvePromptCacheLifetime({
@@ -332,6 +333,9 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     ).toBe(3_600_000);
     expect(unmasked.payload.system).toHaveLength(2);
     expect(unmasked.payload.tools?.[KERNEL.length - 1]?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    expect(
+      unmasked.payload.tools?.slice(KERNEL.length).every((t) => t.defer_loading === true && !t.cache_control),
+    ).toBe(true);
   });
 
   it("keeps deferred tool loading intact on direct anthropic/claude-sonnet-5-5", async () => {
