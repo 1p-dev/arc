@@ -26,7 +26,10 @@ import {
 } from "../instructions/locations.js";
 import { PROJECT_CONTENT_DIRNAME } from "../projects/content-dirname.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
-import { extractScriptStringLiterals, isReadOnlyNodeScript } from "./exec-permission-node-script.js";
+import {
+  extractScriptStringLiterals,
+  isReadOnlyNodeScript,
+} from "./exec-permission-node-script.js";
 import { extractVerifiedPythonWriteTargets } from "./exec-permission-python-script.js";
 import {
   afterDirectoryCommand,
@@ -140,7 +143,10 @@ function readShellCommand(source: string): ShellReading {
         })),
       input: heredocs.flatMap((redirection) => redirection.body),
       inputQuoted:
-        heredocs.length > 0 && heredocs.every((redirection) => redirection.op !== "<<<" && /['"\\]/u.test(redirection.spelled)),
+        heredocs.length > 0 &&
+        heredocs.every(
+          (redirection) => redirection.op !== "<<<" && /['"\\]/u.test(redirection.spelled),
+        ),
     };
   });
   const variablesAt = lineVariables(
@@ -213,7 +219,10 @@ function projectInstructionPattern(env: NodeJS.ProcessEnv): RegExp {
   const dirs = stateDirForms(env)
     .flatMap((dir) => homeForms(path.join(dir, PROJECT_CONTENT_DIRNAME)))
     .map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
-  return new RegExp(`(?:${dirs.join("|")})/[^/\\s'"]+/${PROJECT_AGENTS_FILENAME.replace(".", "\\.")}`, "iu");
+  return new RegExp(
+    `(?:${dirs.join("|")})/[^/\\s'"]+/${PROJECT_AGENTS_FILENAME.replace(".", "\\.")}`,
+    "iu",
+  );
 }
 
 function permissionFiles(env: NodeJS.ProcessEnv): PermissionFile[] {
@@ -223,20 +232,34 @@ function permissionFiles(env: NodeJS.ProcessEnv): PermissionFile[] {
     // directory; the config's name is common, so it is matched by path only.
     { label: APPROVALS_LABEL, forms: [...homeForms(approvals), path.basename(approvals)] },
     { label: CONFIG_LABEL, forms: homeForms(resolvePlayerOneConfigPath(env)) },
-    { label: "the tool settings", forms: [...homeForms(playerOneStatePath("plugin-state.json")), "plugin-state.json"] },
-    { label: "the agents' tool groups", forms: homeForms(playerOneStatePath("jobs", "orchestration.db")) },
+    {
+      label: "the tool settings",
+      forms: [...homeForms(playerOneStatePath("plugin-state.json")), "plugin-state.json"],
+    },
+    {
+      label: "the agents' tool groups",
+      forms: homeForms(playerOneStatePath("jobs", "orchestration.db")),
+    },
     // By path only: `.env` alone is everybody's name.
-    { label: RUNTIME_ENV_FILE_LABEL, forms: stateDirForms(env).flatMap((dir) => homeForms(path.join(dir, ".env"))) },
+    {
+      label: RUNTIME_ENV_FILE_LABEL,
+      forms: stateDirForms(env).flatMap((dir) => homeForms(path.join(dir, ".env"))),
+    },
   ];
 }
 
 function agentRecordPattern(env: NodeJS.ProcessEnv): RegExp {
-  const dirs = homeForms(resolvePlayerOneAgentsDir(env)).map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
+  const dirs = homeForms(resolvePlayerOneAgentsDir(env)).map((dir) =>
+    dir.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
+  );
   return new RegExp(`(?:${dirs.join("|")})/[^/\\s'"]+/agent\\.json`, "u");
 }
 
 /** Which permission file a command names, if any. */
-export function namedPermissionFile(command: string, env: NodeJS.ProcessEnv = process.env): string | null {
+export function namedPermissionFile(
+  command: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
   for (const file of permissionFiles(env)) {
     if (file.forms.some((form) => command.includes(form))) {
       return file.label;
@@ -291,7 +314,10 @@ function globPattern(absolute: string): RegExp {
     }
     // A `[...]` / `[!...]` bracket expression matches one character.
     if (ch === "[") {
-      const close = absolute.indexOf("]", absolute[i + 1] === "!" || absolute[i + 1] === "]" ? i + 2 : i + 1);
+      const close = absolute.indexOf(
+        "]",
+        absolute[i + 1] === "!" || absolute[i + 1] === "]" ? i + 2 : i + 1,
+      );
       if (close !== -1 && !absolute.slice(i + 1, close).includes("/")) {
         const body = absolute.slice(i + 1, close).replace(/^!/u, "^");
         source += `[${body.replace(/\\/gu, "\\\\")}]`;
@@ -319,7 +345,8 @@ function permissionFileAt(absolute: string, scan: Scan): string | null {
   if (absolute === THROUGH_UNKNOWN_LINK) {
     return LINK_LABEL;
   }
-  const same = (file: string) => protectedForms(file).some((form) => isSamePath(form, absolute, { realpath: false }));
+  const same = (file: string) =>
+    protectedForms(file).some((form) => isSamePath(form, absolute, { realpath: false }));
   const approvals = resolveExecApprovalsPath();
   if (same(approvals) || path.basename(absolute) === path.basename(approvals)) {
     return APPROVALS_LABEL;
@@ -327,7 +354,10 @@ function permissionFileAt(absolute: string, scan: Scan): string | null {
   if (same(resolvePlayerOneConfigPath(scan.env))) {
     return CONFIG_LABEL;
   }
-  if (same(playerOneStatePath("plugin-state.json")) || path.basename(absolute) === "plugin-state.json") {
+  if (
+    same(playerOneStatePath("plugin-state.json")) ||
+    path.basename(absolute) === "plugin-state.json"
+  ) {
     return "the tool settings";
   }
   const db = playerOneStatePath("jobs", "orchestration.db");
@@ -354,17 +384,26 @@ function permissionFileByGlob(absolute: string, scan: Scan): string | null {
     [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
     [playerOneStatePath("plugin-state.json"), "the tool settings"],
     [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
-    ...stateDirForms(scan.env).map((dir): [string, string] => [path.join(dir, ".env"), RUNTIME_ENV_FILE_LABEL]),
+    ...stateDirForms(scan.env).map((dir): [string, string] => [
+      path.join(dir, ".env"),
+      RUNTIME_ENV_FILE_LABEL,
+    ]),
     [path.join(resolvePlayerOneAgentsDir(scan.env), "_", "agent.json"), "an agent's record"],
     ...stateDirForms(scan.env).flatMap(
       (dir): Array<[string, string]> => [
         [path.join(dir, ALL_AGENTS_FILENAME), ALL_AGENTS_FILENAME],
         [path.join(dir, HARNESS_AGENTS_FILENAME), HARNESS_AGENTS_FILENAME],
-        [path.join(dir, PROJECT_CONTENT_DIRNAME, "_", PROJECT_AGENTS_FILENAME), PROJECT_AGENTS_FILENAME],
+        [
+          path.join(dir, PROJECT_CONTENT_DIRNAME, "_", PROJECT_AGENTS_FILENAME),
+          PROJECT_AGENTS_FILENAME,
+        ],
       ],
     ),
   ];
-  return candidates.find(([file]) => protectedForms(file).some((form) => pattern.test(form)))?.[1] ?? null;
+  return (
+    candidates.find(([file]) => protectedForms(file).some((form) => pattern.test(form)))?.[1] ??
+    null
+  );
 }
 
 /**
@@ -376,7 +415,10 @@ function permissionFileByGlob(absolute: string, scan: Scan): string | null {
  * a hidden word; "unknown" when the folder it is read from can't be known, or
  * the expansion is too large to follow.
  */
-function wordPaths(word: ShellWord, scan: Scan): { paths: string[]; patterns: string[] } | "unknown" | null {
+function wordPaths(
+  word: ShellWord,
+  scan: Scan,
+): { paths: string[]; patterns: string[] } | "unknown" | null {
   if (!word.text || word.opaque) {
     return null;
   }
@@ -387,7 +429,10 @@ function wordPaths(word: ShellWord, scan: Scan): { paths: string[]; patterns: st
   }
   const folders = expanded.startsWith("/") ? ["/"] : (scan.cwds ?? []);
   if (!word.glob) {
-    return { paths: folders.flatMap((folder) => candidatePaths(folder, expanded, scan.links)), patterns: [] };
+    return {
+      paths: folders.flatMap((folder) => candidatePaths(folder, expanded, scan.links)),
+      patterns: [],
+    };
   }
   const words = braceExpansions(expanded);
   if (!words) {
@@ -471,13 +516,19 @@ function folderHolds(absolute: string, scan: Scan): string | null {
     return direct;
   }
   for (const [file, label] of protectedFiles(scan)) {
-    if (protectedForms(file).some((form) => relativeWithin(absolute, form, { realpath: false }) !== null)) {
+    if (
+      protectedForms(file).some(
+        (form) => relativeWithin(absolute, form, { realpath: false }) !== null,
+      )
+    ) {
       return label;
     }
   }
   // One agent's folder holds its record, and one project's folder its PROJECT-AGENTS.md.
   const within = (dir: string) =>
-    protectedForms(dir).some((form) => /^[^/\\]+$/u.test(relativeWithin(form, absolute, { realpath: false }) ?? ""));
+    protectedForms(dir).some((form) =>
+      /^[^/\\]+$/u.test(relativeWithin(form, absolute, { realpath: false }) ?? ""),
+    );
   if (within(resolvePlayerOneAgentsDir(scan.env))) {
     return "an agent's record";
   }
@@ -499,11 +550,17 @@ function protectedFiles(scan: Scan): Array<[string, string]> {
     [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
     [playerOneStatePath("plugin-state.json"), "the tool settings"],
     [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
-    ...stateDirForms(scan.env).map((dir): [string, string] => [path.join(dir, ".env"), RUNTIME_ENV_FILE_LABEL]),
+    ...stateDirForms(scan.env).map((dir): [string, string] => [
+      path.join(dir, ".env"),
+      RUNTIME_ENV_FILE_LABEL,
+    ]),
     [path.join(resolvePlayerOneAgentsDir(scan.env), "_", "agent.json"), "an agent's record"],
     [path.join(stateDir, ALL_AGENTS_FILENAME), ALL_AGENTS_FILENAME],
     [path.join(stateDir, HARNESS_AGENTS_FILENAME), HARNESS_AGENTS_FILENAME],
-    [path.join(stateDir, PROJECT_CONTENT_DIRNAME, "_", PROJECT_AGENTS_FILENAME), PROJECT_AGENTS_FILENAME],
+    [
+      path.join(stateDir, PROJECT_CONTENT_DIRNAME, "_", PROJECT_AGENTS_FILENAME),
+      PROJECT_AGENTS_FILENAME,
+    ],
   ];
 }
 
@@ -543,7 +600,9 @@ function wordHits(word: ShellWord, scan: Scan): string | null {
   return (
     wordNames(word, scan) ??
     (word.opaque
-      ? (scan.named ?? protectedNameAlone(word.text, scan.env) ?? hiddenNameInProtectedFolder(word, scan))
+      ? (scan.named ??
+        protectedNameAlone(word.text, scan.env) ??
+        hiddenNameInProtectedFolder(word, scan))
       : null)
   );
 }
@@ -573,12 +632,16 @@ function hiddenNameInProtectedFolder(word: ShellWord, scan: Scan): string | null
   ];
   for (const [file, label] of holders) {
     const homes = protectedForms(path.dirname(file));
-    if (folders.some((folder) => homes.some((home) => isSamePath(home, folder, { realpath: false })))) {
+    if (
+      folders.some((folder) => homes.some((home) => isSamePath(home, folder, { realpath: false })))
+    ) {
       return label;
     }
   }
   const agents = protectedForms(resolvePlayerOneAgentsDir(scan.env));
-  return folders.some((folder) => agents.some((dir) => relativeWithin(dir, folder, { realpath: false }) !== null))
+  return folders.some((folder) =>
+    agents.some((dir) => relativeWithin(dir, folder, { realpath: false }) !== null),
+  )
     ? "an agent's record"
     : null;
 }
@@ -627,7 +690,20 @@ type Call = {
 
 // `time` is not here: it takes options (`time -p`, `/usr/bin/time -o FILE`),
 // so it is read as a launcher from the shared list, never skipped as a word.
-const KEYWORDS = new Set(["!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until"]);
+const KEYWORDS = new Set([
+  "!",
+  "{",
+  "}",
+  "if",
+  "then",
+  "else",
+  "elif",
+  "fi",
+  "do",
+  "done",
+  "while",
+  "until",
+]);
 
 /** Wrappers that run the rest of their words as a command: the one shared list. */
 const WRAPPERS = LAUNCHER_WRAPPERS;
@@ -771,7 +847,17 @@ const FILE_CHANGERS = new Set([
 /** Programs that write their last operand (or `-t DIR`) from the others. */
 const COPIERS = new Set(["cp", "install", "rsync", "scp", "ditto"]);
 
-const COMPRESSORS = new Set(["gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz", "zstd", "unzstd", "lzma"]);
+const COMPRESSORS = new Set([
+  "gzip",
+  "gunzip",
+  "bzip2",
+  "bunzip2",
+  "xz",
+  "unxz",
+  "zstd",
+  "unzstd",
+  "lzma",
+]);
 
 /** Shells and interpreters: the one shared list in the canon, which the recursive-delete gate reads too. */
 const SHELLS = SHELL_PROGRAMS;
@@ -861,13 +947,16 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
     }
   }
   let database = operandWords[0];
-  statements.unshift(...operandWords.slice(1).map((word) => ({ text: word.text, known: !word.opaque })));
+  statements.unshift(
+    ...operandWords.slice(1).map((word) => ({ text: word.text, known: !word.opaque })),
+  );
   // A here-document may expand `$x` in its body; its words are judged by their own text.
   statements.push(...simple.input.map((text) => ({ text, known: false })));
   if (statements.every((statement) => !statement.text.trim())) {
     // The SQL comes in on standard input from elsewhere in the command.
     const whole = scan.whole;
-    return SQL_WRITES.some((pattern) => pattern.test(whole)) || /(?:^|["'\s;|])\.[a-z]/mu.test(whole)
+    return SQL_WRITES.some((pattern) => pattern.test(whole)) ||
+      /(?:^|["'\s;|])\.[a-z]/mu.test(whole)
       ? ((database ? wordHits(database, scan) : null) ?? scan.named)
       : null;
   }
@@ -917,7 +1006,9 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
       const file = rest.filter((token) => !token.startsWith("-")).at(-1);
       // `.open --new FILE` empties the file first.
       const emptied =
-        file && rest.some((token) => /^--?new$/u.test(token)) ? wordHits(sqliteWord(file, known), local) : null;
+        file && rest.some((token) => /^--?new$/u.test(token))
+          ? wordHits(sqliteWord(file, known), local)
+          : null;
       if (emptied) {
         return emptied;
       }
@@ -941,7 +1032,9 @@ const SQLITE_PATH_LABEL = "a protected file, through a path sqlite builds as it 
 /** The text of a SQL string literal at the start of `text` ('a''b' is a'b), and what follows it; null when it starts with anything else. */
 function sqlStringAt(text: string): { value: string; rest: string } | null {
   const match = /^\s*'((?:[^']|'')*)'/u.exec(text);
-  return match ? { value: (match[1] ?? "").replace(/''/gu, "'"), rest: text.slice(match[0].length) } : null;
+  return match
+    ? { value: (match[1] ?? "").replace(/''/gu, "'"), rest: text.slice(match[0].length) }
+    : null;
 }
 
 /**
@@ -990,7 +1083,8 @@ function sqlFileWrite(sql: string, known: boolean, scan: Scan): string | null {
   for (const match of sql.matchAll(/\bvacuum\b(?:\s+[\w"`[\]]+)?\s+into\b/giu)) {
     const literal = sqlStringAt(sql.slice((match.index ?? 0) + match[0].length));
     // Only a literal the statement ends on is the file; `'/x/' || 'y'` is built as it runs.
-    const hit = literal && /^\s*(?:;|$)/u.test(literal.rest) ? literalHit(literal.value) : SQLITE_PATH_LABEL;
+    const hit =
+      literal && /^\s*(?:;|$)/u.test(literal.rest) ? literalHit(literal.value) : SQLITE_PATH_LABEL;
     if (hit) {
       return hit;
     }
@@ -1009,7 +1103,9 @@ function sqlFileWrite(sql: string, known: boolean, scan: Scan): string | null {
     return null;
   }
   // The SQL that writes, besides the ATTACH itself, may write any attached database.
-  const writes = SQL_WRITES.some((pattern) => pattern.test(sql.replace(/\battach\s+(?:database\s+)?/giu, "")));
+  const writes = SQL_WRITES.some((pattern) =>
+    pattern.test(sql.replace(/\battach\s+(?:database\s+)?/giu, "")),
+  );
   if (!writes) {
     return null;
   }
@@ -1026,11 +1122,21 @@ function sqlFileWrite(sql: string, known: boolean, scan: Scan): string | null {
 }
 
 /** sqlite3's options that take the next word, and those that take two. */
-const SQLITE_VALUED = new Set(["-newline", "-nullvalue", "-separator", "-vfs", "-maxsize", "-mmap", "-escape"]);
+const SQLITE_VALUED = new Set([
+  "-newline",
+  "-nullvalue",
+  "-separator",
+  "-vfs",
+  "-maxsize",
+  "-mmap",
+  "-escape",
+]);
 const SQLITE_TWO_VALUED = new Set(["-heap", "-lookaside", "-pagecache"]);
 
 /** What each dot command that matters does: write a destination file, change the database, run something, open or move. */
-const SQLITE_DOT_COMMANDS: ReadonlyArray<[string, "writes" | "changes" | "runs" | "opens" | "moves" | "script"]> = [
+const SQLITE_DOT_COMMANDS: ReadonlyArray<
+  [string, "writes" | "changes" | "runs" | "opens" | "moves" | "script"]
+> = [
   ["backup", "writes"],
   ["save", "writes"],
   ["clone", "writes"],
@@ -1108,7 +1214,11 @@ function optionValues(args: ShellWord[], short: string[], long: string[]): Shell
       }
     }
     for (const name of short) {
-      if (arg.text.startsWith(name) && arg.text.length > name.length && !arg.text.startsWith("--")) {
+      if (
+        arg.text.startsWith(name) &&
+        arg.text.length > name.length &&
+        !arg.text.startsWith("--")
+      ) {
         values.push({ ...arg, text: arg.text.slice(name.length) });
       }
     }
@@ -1151,7 +1261,9 @@ function copierWrite(args: ShellWord[], scan: Scan, trees = false): string | nul
   }
   const sources = targets[0] ? positional : positional.slice(0, -1);
   const noTargetDirectory = args.some(
-    (arg) => arg.text === "--no-target-directory" || (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("T")),
+    (arg) =>
+      arg.text === "--no-target-directory" ||
+      (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("T")),
   );
   const direct = wordHits(destination, scan);
   if (direct) {
@@ -1178,8 +1290,11 @@ function copierWrite(args: ShellWord[], scan: Scan, trees = false): string | nul
     // A tree copied onto a folder that holds a protected file may bring its own copy of it:
     // `cp -r evil/. ~/.1p`, `rsync -a evil/ ~/.1p/`, `cp -r .1p ~/`.
     // `-T` copies the source as the destination itself, and a glob source copies each match into it.
-    const contents = noTargetDirectory || source.glob || source.text === "." || /\/\.?$/u.test(source.text);
-    const held = source.opaque ? wordHolds(destination, scan) : wordHolds(contents ? destination : into, scan);
+    const contents =
+      noTargetDirectory || source.glob || source.text === "." || /\/\.?$/u.test(source.text);
+    const held = source.opaque
+      ? wordHolds(destination, scan)
+      : wordHolds(contents ? destination : into, scan);
     if (held) {
       return held;
     }
@@ -1199,7 +1314,16 @@ function cwdHolds(scan: Scan): string | null {
 }
 
 /** Programs that change a folder and everything in it (`rm -r`, `chmod -R`): one that holds a protected file changes it. */
-const FOLDER_CHANGERS = new Set(["rm", "rmdir", "shred", "chmod", "chown", "chgrp", "chattr", "setfacl"]);
+const FOLDER_CHANGERS = new Set([
+  "rm",
+  "rmdir",
+  "shred",
+  "chmod",
+  "chown",
+  "chgrp",
+  "chattr",
+  "setfacl",
+]);
 
 function firstHold(words: ShellWord[], scan: Scan): string | null {
   for (const candidate of words) {
@@ -1258,7 +1382,9 @@ function extractWrite(program: string, args: ShellWord[], scan: Scan): string | 
     }
     if (
       args.some(
-        (arg) => arg.text === "--absolute-names" || (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("P")),
+        (arg) =>
+          arg.text === "--absolute-names" ||
+          (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("P")),
       ) ||
       (!first.startsWith("-") && first.includes("P"))
     ) {
@@ -1276,7 +1402,8 @@ function extractWrite(program: string, args: ShellWord[], scan: Scan): string | 
   }
   if (program === "cpio") {
     const extracting = args.some(
-      (arg) => arg.text === "--extract" || (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("i")),
+      (arg) =>
+        arg.text === "--extract" || (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("i")),
     );
     if (!extracting) {
       return null;
@@ -1289,7 +1416,9 @@ function extractWrite(program: string, args: ShellWord[], scan: Scan): string | 
   }
   if (program === "ar") {
     // `ar x lib.a` (or `-x`, `xv`) unpacks its members here, or into GNU ar's `--output DIR`.
-    const key = args.find((arg, index) => !arg.text.startsWith("--") && args[index - 1]?.text !== "--output");
+    const key = args.find(
+      (arg, index) => !arg.text.startsWith("--") && args[index - 1]?.text !== "--output",
+    );
     if (!/^-?[a-zA-Z]*x/u.test(key?.text ?? "")) {
       return null;
     }
@@ -1306,7 +1435,10 @@ function extractWrite(program: string, args: ShellWord[], scan: Scan): string | 
 
 /** A word that is the protected file with this label, for a name a program is handed from a folder that holds it. */
 function protectedFileWord(label: string, scan: Scan): ShellWord {
-  return word(protectedFiles(scan).find(([, name]) => name === label)?.[0] ?? resolvePlayerOneConfigPath(scan.env));
+  return word(
+    protectedFiles(scan).find(([, name]) => name === label)?.[0] ??
+      resolvePlayerOneConfigPath(scan.env),
+  );
 }
 
 /** The inline script an interpreter runs (`-c`, `-e`, `-r`, `eval`), if any. */
@@ -1351,7 +1483,11 @@ const SAFE_NODE_BOOL_FLAGS = new Set([
 const SAFE_NODE_INPUT_TYPES = new Set(["commonjs", "module"]);
 
 /** Numeric V8 memory/stack sizing flags (safe in `--flag=<n>` and `--flag <n>` forms). */
-const SAFE_NODE_NUMERIC_FLAGS = new Set(["--max-old-space-size", "--max-semi-space-size", "--stack-size"]);
+const SAFE_NODE_NUMERIC_FLAGS = new Set([
+  "--max-old-space-size",
+  "--max-semi-space-size",
+  "--stack-size",
+]);
 
 /** Info-only `node` flags that print metadata and exit without executing code or reading stdin. */
 const NODE_INFO_ONLY_FLAGS = new Set(["--version", "-v", "--help", "-h"]);
@@ -1454,7 +1590,10 @@ function cwdProtectedParent(scan: Scan): string | null {
     [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
     [playerOneStatePath("plugin-state.json"), "the tool settings"],
     [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
-    ...stateDirForms(scan.env).map((dir): [string, string] => [path.join(dir, ".env"), RUNTIME_ENV_FILE_LABEL]),
+    ...stateDirForms(scan.env).map((dir): [string, string] => [
+      path.join(dir, ".env"),
+      RUNTIME_ENV_FILE_LABEL,
+    ]),
     ...stateDirForms(scan.env).flatMap(
       (dir): Array<[string, string]> => [
         [path.join(dir, ALL_AGENTS_FILENAME), ALL_AGENTS_FILENAME],
@@ -1469,11 +1608,19 @@ function cwdProtectedParent(scan: Scan): string | null {
     }
   }
   const agents = protectedForms(resolvePlayerOneAgentsDir(scan.env));
-  if (scan.cwds.some((cwd) => agents.some((dir) => relativeWithin(dir, cwd, { realpath: false }) !== null))) {
+  if (
+    scan.cwds.some((cwd) =>
+      agents.some((dir) => relativeWithin(dir, cwd, { realpath: false }) !== null),
+    )
+  ) {
     return "an agent's record";
   }
-  const projects = stateDirForms(scan.env).flatMap((dir) => protectedForms(path.join(dir, PROJECT_CONTENT_DIRNAME)));
-  return scan.cwds.some((cwd) => projects.some((dir) => relativeWithin(dir, cwd, { realpath: false }) !== null))
+  const projects = stateDirForms(scan.env).flatMap((dir) =>
+    protectedForms(path.join(dir, PROJECT_CONTENT_DIRNAME)),
+  );
+  return scan.cwds.some((cwd) =>
+    projects.some((dir) => relativeWithin(dir, cwd, { realpath: false }) !== null),
+  )
     ? PROJECT_AGENTS_FILENAME
     : null;
 }
@@ -1506,7 +1653,12 @@ function scriptCodeTarget(code: string, scan: Scan): string | null {
   return null;
 }
 
-function interpreterTarget(call: Call, simple: ShellSimpleCommand, code: string, scan: Scan): string | null {
+function interpreterTarget(
+  call: Call,
+  simple: ShellSimpleCommand,
+  code: string,
+  scan: Scan,
+): string | null {
   return (
     scan.named ??
     firstHit(operands(call.args), scan) ??
@@ -1546,7 +1698,8 @@ function readSafeNodeScriptFile(scriptPath: string): string | null {
   }
   let fd: number | null = null;
   try {
-    const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+    const flags =
+      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
     fd = fs.openSync(scriptPath, flags);
     const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_VERIFIED_SCRIPT_BYTES) {
@@ -1676,7 +1829,12 @@ function verifiedReadOnlyNodeScriptFile(
   if (!reading || !reading.complete || reading.parseOk !== true) {
     return false;
   }
-  if (!scriptWord.text || scriptWord.opaque || scriptWord.glob || wordHits(scriptWord, scan) !== null) {
+  if (
+    !scriptWord.text ||
+    scriptWord.opaque ||
+    scriptWord.glob ||
+    wordHits(scriptWord, scan) !== null
+  ) {
     return false;
   }
   const expanded = expandHomeText(scriptWord.text);
@@ -1720,7 +1878,20 @@ function verifiedReadOnlyNodeScriptFile(
   return true;
 }
 
-const SAFE_PYTHON_BOOL_FLAGS = new Set(["-", "-u", "-B", "-E", "-I", "-S", "-s", "-O", "-OO", "-q", "-b", "-bb"]);
+const SAFE_PYTHON_BOOL_FLAGS = new Set([
+  "-",
+  "-u",
+  "-B",
+  "-E",
+  "-I",
+  "-S",
+  "-s",
+  "-O",
+  "-OO",
+  "-q",
+  "-b",
+  "-bb",
+]);
 
 /**
  * Verify an inline/heredoc Python script by its actual write targets: if the
@@ -1745,7 +1916,9 @@ function verifiedPythonWriteHit(
   }
   if (
     simple.words.some(
-      (w) => isAssignment(w) && /^PYTHON/iu.test(w.text.slice(0, w.text.indexOf("=")).replace(/\+$/u, "")),
+      (w) =>
+        isAssignment(w) &&
+        /^PYTHON/iu.test(w.text.slice(0, w.text.indexOf("=")).replace(/\+$/u, "")),
     )
   ) {
     return "unverified";
@@ -1812,7 +1985,10 @@ function interpreterWrite(
   currentIndex?: number,
 ): string | null {
   const { program, args } = call;
-  if ((program === "perl" || program === "ruby") && args.some((arg) => /^-[npalwsTtWXSu0-9]*i/u.test(arg.text))) {
+  if (
+    (program === "perl" || program === "ruby") &&
+    args.some((arg) => /^-[npalwsTtWXSu0-9]*i/u.test(arg.text))
+  ) {
     return firstHit(operands(args), scan) ?? scan.named;
   }
   if (
@@ -1842,7 +2018,15 @@ function interpreterWrite(
       if (!scriptWrites(code)) {
         return null;
       }
-      const verified = verifiedPythonWriteHit(code, call, simple, scan, inline !== null, Boolean(fed), fed);
+      const verified = verifiedPythonWriteHit(
+        code,
+        call,
+        simple,
+        scan,
+        inline !== null,
+        Boolean(fed),
+        fed,
+      );
       if (verified !== "unverified") {
         return verified;
       }
@@ -1859,7 +2043,11 @@ function interpreterWrite(
     }
     return firstHit(rest, scan);
   }
-  const positional = nodeInfo ? (nodeInfo.script ? [nodeInfo.script, ...nodeInfo.scriptArgs] : []) : operands(args);
+  const positional = nodeInfo
+    ? nodeInfo.script
+      ? [nodeInfo.script, ...nodeInfo.scriptArgs]
+      : []
+    : operands(args);
   if (positional.length === 0 || positional[0]?.text === "-") {
     // The script comes in on standard input, from elsewhere in the command.
     const target = interpreterTarget(call, simple, scan.whole, scan);
@@ -1918,7 +2106,8 @@ function playerOneCliWrite(args: ShellWord[]): string | null {
   const [area, first, second] = positional;
   if (area === "config") {
     // `config` alone is the guided setup, which writes.
-    return first !== undefined && ["get", "file", "validate", "show", "schema", "help"].includes(first)
+    return first !== undefined &&
+      ["get", "file", "validate", "show", "schema", "help"].includes(first)
       ? null
       : CONFIG_LABEL;
   }
@@ -1957,7 +2146,10 @@ function findMatchesHeld(args: ShellWord[], scan: Scan): string | null {
   // The folders find starts from: the words before its first expression (`.` when none).
   const firstExpression = args.findIndex((arg) => /^[-(!,]/u.test(arg.text));
   const starts = args.slice(0, firstExpression === -1 ? args.length : firstExpression);
-  const held = (starts.length > 0 ? starts : [word(".")]).map((start) => wordHolds(start, scan)).find(Boolean) ?? null;
+  const held =
+    (starts.length > 0 ? starts : [word(".")])
+      .map((start) => wordHolds(start, scan))
+      .find(Boolean) ?? null;
   if (!held) {
     return null;
   }
@@ -2003,9 +2195,17 @@ function listedHeld(reading: ShellReading, scan: Scan): string | null {
         return held;
       }
     }
-    if (call.program === "ls" || call.program === "fd" || call.program === "fdfind" || call.program === "locate") {
+    if (
+      call.program === "ls" ||
+      call.program === "fd" ||
+      call.program === "fdfind" ||
+      call.program === "locate"
+    ) {
       const listed = operands(call.args);
-      const held = firstHold(listed.length > 0 || call.program === "locate" ? listed : [word(".")], scan);
+      const held = firstHold(
+        listed.length > 0 || call.program === "locate" ? listed : [word(".")],
+        scan,
+      );
       if (held) {
         return held;
       }
@@ -2035,7 +2235,9 @@ function findWrite(args: ShellWord[], scan: Scan): string | null {
     const end = args.findIndex((arg, index) => index > i && (arg.text === ";" || arg.text === "+"));
     const inner = args
       .slice(i + 1, end === -1 ? args.length : end)
-      .map((arg) => (arg.text.includes("{}") ? (held ? protectedFileWord(held, scan) : OPAQUE) : arg));
+      .map((arg) =>
+        arg.text.includes("{}") ? (held ? protectedFileWord(held, scan) : OPAQUE) : arg,
+      );
     const hit = callWrite(inner, { words: inner, redirects: [], input: [] }, scan);
     if (hit) {
       return hit;
@@ -2100,12 +2302,16 @@ function callWrite(
     return copierWrite(args, scan, program === "rsync" || program === "scp" || copiesTrees(args));
   }
   if (COMPRESSORS.has(program)) {
-    const toStdout = args.some((arg) => /^-(?:[a-zA-Z]*[cltk]|-stdout|-to-stdout|-list|-test|-keep)/u.test(arg.text));
+    const toStdout = args.some((arg) =>
+      /^-(?:[a-zA-Z]*[cltk]|-stdout|-to-stdout|-list|-test|-keep)/u.test(arg.text),
+    );
     return toStdout ? null : firstHit(positional, scan);
   }
   if (program === "dd") {
     return firstHit(
-      args.filter((arg) => arg.text.startsWith("of=")).map((arg) => ({ ...arg, text: arg.text.slice(3) })),
+      args
+        .filter((arg) => arg.text.startsWith("of="))
+        .map((arg) => ({ ...arg, text: arg.text.slice(3) })),
       scan,
     );
   }
@@ -2132,7 +2338,9 @@ function callWrite(
       : null;
   }
   if (program === "prettier") {
-    return args.some((arg) => arg.text === "--write" || arg.text === "-w") ? firstHit(positional, scan) : null;
+    return args.some((arg) => arg.text === "--write" || arg.text === "-w")
+      ? firstHit(positional, scan)
+      : null;
   }
   if (AWKS.has(program)) {
     if (
@@ -2154,7 +2362,8 @@ function callWrite(
   }
   if (SHELLS.has(program)) {
     const cluster = args.findIndex((arg) => /^-[a-zA-Z]*c[a-zA-Z]*$/u.test(arg.text));
-    const inline = cluster === -1 ? undefined : args.slice(cluster + 1).find((arg) => !isOption(arg));
+    const inline =
+      cluster === -1 ? undefined : args.slice(cluster + 1).find((arg) => !isOption(arg));
     if (inline) {
       return writesIn(inline.text, { ...scan, depth: scan.depth + 1 });
     }
@@ -2220,19 +2429,25 @@ function writesIn(command: string, given: Scan): string | null {
         cwds: chdir ? afterDirectoryCommand(cwds, [word("cd"), chdir], cdpath, scan.links) : cwds,
       };
       for (const redirect of simple.redirects) {
-        const hit = OUTPUT_REDIRECTS.has(redirect.op) ? wordHits(redirect.target, { ...local, cwds }) : null;
+        const hit = OUTPUT_REDIRECTS.has(redirect.op)
+          ? wordHits(redirect.target, { ...local, cwds })
+          : null;
         if (hit) {
           return hit;
         }
       }
-      const hit = callWrite(simple.words, simple, local, reading, index) ?? unrecognisedCommandOnFile(simple, local);
+      const hit =
+        callWrite(simple.words, simple, local, reading, index) ??
+        unrecognisedCommandOnFile(simple, local);
       if (hit) {
         return hit;
       }
       recordLinks(simple.words, local);
     }
     const moved = variants.map((simple) => afterCommand(cwds, simple.words, cdpath, scan.links));
-    cwds = moved.some((folders) => folders === null) ? null : [...new Set(moved.flatMap((folders) => folders ?? []))];
+    cwds = moved.some((folders) => folders === null)
+      ? null
+      : [...new Set(moved.flatMap((folders) => folders ?? []))];
   }
   return null;
 }
@@ -2244,7 +2459,10 @@ function writesIn(command: string, given: Scan): string | null {
  * be named `$d`). A word that holds anything else that expands stays hidden.
  * The program word and leading assignments are left as written.
  */
-function withVariables(simple: ShellSimpleCommand, values: Map<string, string[]> | undefined): ShellSimpleCommand[] {
+function withVariables(
+  simple: ShellSimpleCommand,
+  values: Map<string, string[]> | undefined,
+): ShellSimpleCommand[] {
   if (!values || values.size === 0) {
     return [simple];
   }
@@ -2256,9 +2474,14 @@ function withVariables(simple: ShellSimpleCommand, values: Map<string, string[]>
     index > program && word.opaque && substitute(word.text, values) !== null;
   const targets = simple.redirects.map((redirect) => redirect.target);
   const names = new Set<string>();
-  for (const [index, word] of [...simple.words.entries(), ...targets.map((target) => [Infinity, target] as const)]) {
+  for (const [index, word] of [
+    ...simple.words.entries(),
+    ...targets.map((target) => [Infinity, target] as const),
+  ]) {
     if (fillable(word, index)) {
-      for (const match of word.text.matchAll(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/gu)) {
+      for (const match of word.text.matchAll(
+        /\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/gu,
+      )) {
         names.add(match[1] ?? match[2] ?? "");
       }
     }
@@ -2268,7 +2491,9 @@ function withVariables(simple: ShellSimpleCommand, values: Map<string, string[]>
   }
   let combos: Array<Map<string, string[]>> = [new Map()];
   for (const name of names) {
-    combos = combos.flatMap((combo) => (values.get(name) ?? []).map((value) => new Map([...combo, [name, [value]]])));
+    combos = combos.flatMap((combo) =>
+      (values.get(name) ?? []).map((value) => new Map([...combo, [name, [value]]])),
+    );
     if (combos.length > 32) {
       return [simple];
     }
@@ -2286,7 +2511,10 @@ function withVariables(simple: ShellSimpleCommand, values: Map<string, string[]>
   return [...combos, null].map((combo) => ({
     ...simple,
     words: simple.words.map((word, index) => fill(word, index, combo)),
-    redirects: simple.redirects.map((redirect) => ({ ...redirect, target: fill(redirect.target, Infinity, combo) })),
+    redirects: simple.redirects.map((redirect) => ({
+      ...redirect,
+      target: fill(redirect.target, Infinity, combo),
+    })),
   }));
 }
 
@@ -2328,7 +2556,10 @@ function linkMaker(call: Call): "symbolic" | "hard" | null {
   const flags = call.args.filter((arg) => isOption(arg)).map((arg) => arg.text);
   const has = (short: string, long: string) =>
     flags.some(
-      (flag) => flag === long || flag.startsWith(`${long}=`) || (/^-[A-Za-z]+$/u.test(flag) && flag.includes(short)),
+      (flag) =>
+        flag === long ||
+        flag.startsWith(`${long}=`) ||
+        (/^-[A-Za-z]+$/u.test(flag) && flag.includes(short)),
     );
   if (call.program === "ln") {
     return has("s", "--symbolic") ? "symbolic" : "hard";
@@ -2357,13 +2588,19 @@ function recordLinks(words: ShellWord[], scan: Scan): void {
     return;
   }
   const targetDir = optionValues(call.args, ["-t"], ["--target-directory"])[0];
-  const noTargetDir = call.args.some((arg) => arg.text === "-T" || arg.text === "--no-target-directory");
+  const noTargetDir = call.args.some(
+    (arg) => arg.text === "-T" || arg.text === "--no-target-directory",
+  );
   // The operands, without the values of `-t` and `-S`.
   const valued = new Set(["-t", "--target-directory", "-S", "--suffix"]);
   const positional = operands(
     call.args.filter((arg, index, all) => isOption(arg) || !valued.has(all[index - 1]?.text ?? "")),
   );
-  const sources = targetDir ? positional : positional.length === 1 ? positional : positional.slice(0, -1);
+  const sources = targetDir
+    ? positional
+    : positional.length === 1
+      ? positional
+      : positional.slice(0, -1);
   const destination = targetDir ?? (positional.length === 1 ? word(".") : positional.at(-1));
   if (!destination) {
     return;
@@ -2374,7 +2611,10 @@ function recordLinks(words: ShellWord[], scan: Scan): void {
       ? null
       : targetDir || (!noTargetDir && sources.length > 1)
         ? [`${destination.text.replace(/\/+$/u, "")}/${path.basename(source.text)}`]
-        : [destination.text, `${destination.text.replace(/\/+$/u, "")}/${path.basename(source.text)}`];
+        : [
+            destination.text,
+            `${destination.text.replace(/\/+$/u, "")}/${path.basename(source.text)}`,
+          ];
     if (!places || scan.cwds === null) {
       // Where the link goes is hidden: a write through it is hidden too, and judged as such.
       continue;
@@ -2390,7 +2630,10 @@ function recordLinks(words: ShellWord[], scan: Scan): void {
         } else if (kind === "hard") {
           // A hard link is the file it names, wherever that resolves from here.
           const target = expandHomeText(source.text);
-          scan.links.set(at, resolveAsKernel(target.startsWith("/") ? target : `${folder}/${target}`, scan.links));
+          scan.links.set(
+            at,
+            resolveAsKernel(target.startsWith("/") ? target : `${folder}/${target}`, scan.links),
+          );
         } else {
           scan.links.set(at, expandHomeText(source.text));
         }
@@ -2400,17 +2643,27 @@ function recordLinks(words: ShellWord[], scan: Scan): void {
 }
 
 /** The working folders after one simple command: moved only by `cd`, `pushd` and `popd`. */
-function afterCommand(cwds: WorkingFolders, words: ShellWord[], cdpath: boolean, links: PendingLinks): WorkingFolders {
+function afterCommand(
+  cwds: WorkingFolders,
+  words: ShellWord[],
+  cdpath: boolean,
+  links: PendingLinks,
+): WorkingFolders {
   let i = 0;
   // Past assignments and the words that open a group or a clause (`{ cd x; }`, `if cd x; then`).
-  while (i < words.length && (isAssignment(words[i]) || KEYWORDS.has(words[i]?.text ?? "") || words[i]?.text === "(")) {
+  while (
+    i < words.length &&
+    (isAssignment(words[i]) || KEYWORDS.has(words[i]?.text ?? "") || words[i]?.text === "(")
+  ) {
     i += 1;
   }
   // `builtin cd` and `command cd` are the same builtin.
   if (words[i]?.text === "builtin" || words[i]?.text === "command") {
     i += 1;
   }
-  return isDirectoryCommand(words[i]?.text) ? afterDirectoryCommand(cwds, words.slice(i), cdpath, links) : cwds;
+  return isDirectoryCommand(words[i]?.text)
+    ? afterDirectoryCommand(cwds, words.slice(i), cdpath, links)
+    : cwds;
 }
 
 // ---------------------------------------------------------------------------
@@ -2636,7 +2889,9 @@ function isReadOnlyGitCall(call: Call, words: ShellWord[]): boolean {
 function recognisedCall(call: Call, words: ShellWord[]): boolean {
   return (
     reachedByName(call, words) &&
-    (judgedProgram(call.program) || READ_ONLY_PROGRAMS.has(call.program) || isReadOnlyGitCall(call, words))
+    (judgedProgram(call.program) ||
+      READ_ONLY_PROGRAMS.has(call.program) ||
+      isReadOnlyGitCall(call, words))
   );
 }
 
@@ -2651,7 +2906,8 @@ function reachedByName(call: Call, words: ShellWord[]): boolean {
   }
   return !words.some(
     (word) =>
-      isAssignment(word) && isExecAffectingEnvVarName(word.text.slice(0, word.text.indexOf("=")).replace(/\+$/u, "")),
+      isAssignment(word) &&
+      isExecAffectingEnvVarName(word.text.slice(0, word.text.indexOf("=")).replace(/\+$/u, "")),
   );
 }
 
@@ -2679,7 +2935,16 @@ export const GH_TEXT_OPTIONS: readonly GhTextCommands[] = [
   {
     commands: ["pr comment", "issue comment"],
     text: ["-b", "--body"],
-    flags: ["--create-if-none", "--delete-last", "--edit-last", "-e", "--editor", "-w", "--web", "--yes"],
+    flags: [
+      "--create-if-none",
+      "--delete-last",
+      "--edit-last",
+      "-e",
+      "--editor",
+      "-w",
+      "--web",
+      "--yes",
+    ],
   },
   {
     commands: ["pr review"],
@@ -2704,7 +2969,11 @@ export const GH_TEXT_OPTIONS: readonly GhTextCommands[] = [
       "--web",
     ],
   },
-  { commands: ["issue create"], text: ["-t", "--title", "-b", "--body"], flags: ["-e", "--editor", "-w", "--web"] },
+  {
+    commands: ["issue create"],
+    text: ["-t", "--title", "-b", "--body"],
+    flags: ["-e", "--editor", "-w", "--web"],
+  },
   { commands: ["pr edit"], text: ["-t", "--title", "-b", "--body"], flags: ["--remove-milestone"] },
   {
     commands: ["issue edit"],
@@ -2896,14 +3165,17 @@ function commandNamesFile(simple: ShellSimpleCommand, scan: Scan): string | null
  */
 function unrecognisedCommandOnFile(simple: ShellSimpleCommand, scan: Scan): string | null {
   const call = resolveCall(simple.words);
-  const handsOnUnknown = call?.wrapped === true && scan.named !== null && simple.words.some((word) => word.opaque);
+  const handsOnUnknown =
+    call?.wrapped === true && scan.named !== null && simple.words.some((word) => word.opaque);
   const file = commandNamesFile(simple, scan) ?? (handsOnUnknown ? scan.named : null);
   if (!file) {
     return null;
   }
   if (!call) {
     // Assignments alone run nothing; anything else that lands on no program does.
-    return simple.words.every((word) => isAssignment(word) || KEYWORDS.has(word.text)) ? null : file;
+    return simple.words.every((word) => isAssignment(word) || KEYWORDS.has(word.text))
+      ? null
+      : file;
   }
   return recognisedCall(call, simple.words) ? null : file;
 }
@@ -2933,7 +3205,9 @@ function protectedBasenameInText(command: string, env: NodeJS.ProcessEnv): strin
     return base;
   }
   // `agent.json` alone is a common name; an agent's record is `agents/<id>/agent.json`.
-  return /(?:^|[\s/'"=])agents\/[^/\s]+\/agent\.json(?=$|[\s;&|)<>])/u.test(dequoted) ? "an agent's record" : null;
+  return /(?:^|[\s/'"=])agents\/[^/\s]+\/agent\.json(?=$|[\s;&|)<>])/u.test(dequoted)
+    ? "an agent's record"
+    : null;
 }
 
 const ARITH_PLACEHOLDER = "${__p1_int}";
@@ -2985,7 +3259,18 @@ function isProvenIntGrepStage(words: string[], wantFlag: "n" | "c"): boolean {
       }
       if (w.startsWith("--")) {
         // Allow benign long flags that cannot print filenames.
-        if (["--extended-regexp", "--fixed-strings", "--ignore-case", "--word-regexp", "--line-regexp", "--invert-match", "--no-filename", "--text"].includes(w)) {
+        if (
+          [
+            "--extended-regexp",
+            "--fixed-strings",
+            "--ignore-case",
+            "--word-regexp",
+            "--line-regexp",
+            "--invert-match",
+            "--no-filename",
+            "--text",
+          ].includes(w)
+        ) {
           continue;
         }
         return false;
@@ -3518,9 +3803,21 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
             /^[0-9A-Za-z_+\-*/%()\s]+$/u.test(body)
           ) {
             const deps = [...body.matchAll(/[A-Za-z_][A-Za-z0-9_]*/gu)].map((m) => m[0]);
-            assignments.push({ name: varName, offset: assignOffset, unconditional, kind: "arith", arithDeps: deps });
+            assignments.push({
+              name: varName,
+              offset: assignOffset,
+              unconditional,
+              kind: "arith",
+              arithDeps: deps,
+            });
           } else {
-            assignments.push({ name: varName, offset: assignOffset, unconditional, kind: "other", arithDeps: [] });
+            assignments.push({
+              name: varName,
+              offset: assignOffset,
+              unconditional,
+              kind: "other",
+              arithDeps: [],
+            });
           }
           i = close + 2;
           // Another assignment can follow after whitespace; stay atCommandStart if whitespace follows.
@@ -3536,7 +3833,8 @@ function sanitizeProvenIntegerArithmetic(command: string): string | null {
           if (subBody.includes("$((")) {
             return null;
           }
-          const provenSub = (after === "" || /[\s;|&)]/u.test(after)) && isProvenIntegerCommandSub(subBody);
+          const provenSub =
+            (after === "" || /[\s;|&)]/u.test(after)) && isProvenIntegerCommandSub(subBody);
           assignments.push({
             name: varName,
             offset: assignOffset,
@@ -3711,7 +4009,9 @@ export function describePermissionFileWrite(
   const named = namedPermissionFile(command, env);
   const hints = { unverifiedNodeScript: false };
   const initialParseOk = parseShellCommand(command).ok;
-  const effectiveCommand = initialParseOk ? command : (sanitizeProvenIntegerArithmetic(command) ?? command);
+  const effectiveCommand = initialParseOk
+    ? command
+    : (sanitizeProvenIntegerArithmetic(command) ?? command);
   let file: string | null;
   try {
     file = writesIn(effectiveCommand, {

@@ -49,7 +49,12 @@ export type ShellReading = {
 
 type WordFlags = { opaque?: boolean; glob?: boolean; quoted?: boolean };
 
-type PendingHeredoc = { delimiter: string; stripTabs: boolean; quoted: boolean; command: ShellSimpleCommand };
+type PendingHeredoc = {
+  delimiter: string;
+  stripTabs: boolean;
+  quoted: boolean;
+  command: ShellSimpleCommand;
+};
 
 const NAME_START = /[A-Za-z_]/u;
 const NAME_CHAR = /[A-Za-z0-9_]/u;
@@ -154,7 +159,12 @@ export function readShellCommand(source: string): ShellReading {
     const op = redirectOp;
     redirectOp = null;
     if (op === "<<" || op === "<<-") {
-      heredocs.push({ delimiter: done.text, stripTabs: op === "<<-", quoted: done.quoted, command: current });
+      heredocs.push({
+        delimiter: done.text,
+        stripTabs: op === "<<-",
+        quoted: done.quoted,
+        command: current,
+      });
     } else if (op === "<<<") {
       current.input.push(done.text);
     } else if (op) {
@@ -307,8 +317,8 @@ export function readShellCommand(source: string): ShellReading {
     }
     endWord();
     const rest = source.slice(start);
-    const op = ["<<<", "<<-", "&>>", "<<", ">>", ">|", ">&", "<&", "<>", "&>", "<", ">"].find((candidate) =>
-      rest.startsWith(candidate),
+    const op = ["<<<", "<<-", "&>>", "<<", ">>", ">|", ">&", "<&", "<>", "&>", "<", ">"].find(
+      (candidate) => rest.startsWith(candidate),
     ) as string;
     let i = start + op.length;
     if (op === ">&" || op === "<&") {
@@ -406,7 +416,8 @@ export function readShellCommand(source: string): ShellReading {
 
   return {
     commands: commands.filter(
-      (command) => command.words.length > 0 || command.redirects.length > 0 || command.input.length > 0,
+      (command) =>
+        command.words.length > 0 || command.redirects.length > 0 || command.input.length > 0,
     ),
     nested,
     complete,
