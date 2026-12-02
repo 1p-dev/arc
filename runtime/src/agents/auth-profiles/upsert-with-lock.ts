@@ -9,6 +9,7 @@ import {
   coerceAgentUse,
   coerceOwnerBilling,
   collectForeignStoreKeys,
+  clearRuntimeAuthProfileStoreSnapshots,
   readAuthStoreFileStrict,
   withAuthProfileStoreLock,
 } from "./store.js";
@@ -91,6 +92,8 @@ export async function upsertAuthProfileWithLock(params: {
         const store = coerceAuthProfileStore(read.kind === "ok" ? read.raw : {});
         store.profiles[params.profileId] = params.credential;
         saveJsonFileAtomic(authPath, store);
+        // The running gateway reads the new account from disk, not from the snapshot frozen before it (#840).
+        clearRuntimeAuthProfileStoreSnapshots();
         return store;
       },
     });

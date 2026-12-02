@@ -150,19 +150,32 @@ function writeFiles(dir: string, count: number): void {
 describe("makeWatchIgnoreFilter", () => {
   const root = "/srv/ws-root";
 
-  it("ignores dot paths, node_modules and __pycache__ below the root", () => {
+  it("ignores dot paths, node_modules, __pycache__, venv, tmp, and captures below the root", () => {
     const ignored = makeWatchIgnoreFilter(root);
     expect(ignored(`${root}/agent/.git/objects/ab`)).toBe(true);
+    expect(ignored(`${root}/agent/.cache/pip/wheel`)).toBe(true);
     expect(ignored(`${root}/agent/app/node_modules/x/index.js`)).toBe(true);
     expect(ignored(`${root}/agent/engine/__pycache__`)).toBe(true);
     expect(ignored(`${root}/agent/engine/__pycache__/x.cpython-311.pyc`)).toBe(true);
+    expect(ignored(`${root}/agent/venv/lib/site.py`)).toBe(true);
+    expect(ignored(`${root}/agent/tmp`)).toBe(true);
+    expect(ignored(`${root}/agent/tmp/scratch.txt`)).toBe(true);
+    expect(ignored(`${root}/agent/nested/deep/tmp/fixture.ts`)).toBe(true);
+    expect(ignored(`${root}/agent/captures/0123456789abcdef0123456789abcdef.json`)).toBe(true);
+    expect(ignored(`${root}/agent/captures/photo.png`)).toBe(false);
+    expect(ignored(`${root}/agent/tmp.txt`)).toBe(false);
     expect(ignored(`${root}/agent/engine/profiles.py`)).toBe(false);
   });
 
-  it("never ignores the root itself, even inside a dot directory", () => {
+  it("never ignores the root itself, even inside a dot directory or /tmp", () => {
     const dotRoot = "/home/node/.openclaw/workspaces";
     expect(makeWatchIgnoreFilter(dotRoot)(dotRoot)).toBe(false);
     expect(makeWatchIgnoreFilter(dotRoot)(`${dotRoot}/main/notes.md`)).toBe(false);
+
+    const tmpRoot = "/tmp/player-one-test/workspaces";
+    expect(makeWatchIgnoreFilter(tmpRoot)(tmpRoot)).toBe(false);
+    expect(makeWatchIgnoreFilter(tmpRoot)(`${tmpRoot}/main/notes.md`)).toBe(false);
+    expect(makeWatchIgnoreFilter(tmpRoot)(`${tmpRoot}/main/tmp/scratch.txt`)).toBe(true);
   });
 
   it("admits paths up to the budget, then refuses new ones and reports once", () => {
@@ -269,6 +282,22 @@ describe("workspace watch options against real trees", () => {
     expect(watched.length).toBeLessThanOrEqual(40);
     expect(ignored.budget?.size).toBe(40);
     expect(onExhausted).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips tmp/ at workspace root and nested depths without spending watch budget", async () => {
+    const root = path.join(tmp, "workspaces");
+    writeFiles(path.join(root, "daedalus", "tmp", "gwt-fixture"), 120);
+    writeFiles(path.join(root, "daedalus", "sub", "tmp"), 50);
+    writeFiles(path.join(root, "memory-systems", "memories", "shared"), 3);
+    const onExhausted = vi.fn();
+    const ignored = makeWatchIgnoreFilter(root, { maxEntries: 40, onExhausted });
+
+    const watched = watchedPaths(await watchTree(root, ignored), root);
+
+    expect(onExhausted).not.toHaveBeenCalled();
+    expect(ignored.budget?.refused).toBe(0);
+    expect(watched.some((p) => path.relative(root, p).split(path.sep).includes("tmp"))).toBe(false);
+    expect(watched).toContain(path.join(root, "memory-systems", "memories", "shared", "f0.txt"));
   });
 });
 

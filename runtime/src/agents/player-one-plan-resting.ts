@@ -1,0 +1,74 @@
+/**
+ * A Player One AI plan account resting because its allowance is used up (A-1201-11, A3), and the plan's buy page.
+ *
+ * The refusal that used the plan up rests its account until the window resets (`player-one-plan-refusal.ts`). Every
+ * later turn while it rests meets the rest before any request: the model walk passes the candidate over
+ * (`model-fallback.ts`), or the run finds no usable account (`pi-embedded-runner/run.ts`). Both ask here, so those
+ * turns end with the same used-up card as the refusal did, not a generic "rate-limited" one.
+ *
+ * Kept light (no Vault, no plan runner): the model walk imports it.
+ */
+import {
+  isPlayerOnePlanAccount,
+  PLAYER_ONE_PLAN_META_KEY,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
+  PLAYER_ONE_PLAN_REST_REASON,
+  playerOnePlanIdOfProfile,
+} from "../canon/player-one-plans.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { isProfileInUsageCooldown } from "./auth-profiles/usage.js";
+import { PlayerOnePlanUsedUpError } from "./player-one-plan-used-up.js";
+import { getProvider } from "./providers/store.js";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * The plan's buy page (https) as the last plan check recorded it on the marker (`meta.planCheck.plans[].buyUrl`,
+ * written by `agents/providers/player-one-plans.ts`), or undefined.
+ */
+export function playerOnePlanBuyUrl(profileId: string, read: typeof getProvider = getProvider): string | undefined {
+  const planId = playerOnePlanIdOfProfile(profileId);
+  if (!planId) {
+    return undefined;
+  }
+  try {
+    const marker = read(PLAYER_ONE_PLAN_PROVIDER_ID)?.meta?.[PLAYER_ONE_PLAN_META_KEY];
+    const plans = isRecord(marker) && Array.isArray(marker.plans) ? marker.plans : [];
+    const plan = plans.find((entry): entry is Record<string, unknown> => isRecord(entry) && entry.id === planId);
+    const url = typeof plan?.buyUrl === "string" ? plan.buyUrl : undefined;
+    return url && new URL(url).protocol === "https:" ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The used-up refusal for a turn whose every account is a Player One AI plan resting on its used-up window; undefined
+ * when any account is not, or rests for another reason.
+ */
+export function playerOnePlanUsedUpWhileResting(params: {
+  store: AuthProfileStore;
+  profileIds: readonly (string | undefined)[];
+  model?: string;
+  now: number;
+  buyUrl?: (profileId: string) => string | undefined;
+}): PlayerOnePlanUsedUpError | undefined {
+  const ids = params.profileIds.filter((id): id is string => typeof id === "string" && id.length > 0);
+  const resting = (id: string) =>
+    isPlayerOnePlanAccount(id) &&
+    isProfileInUsageCooldown(params.store, id, params.now) &&
+    params.store.usageStats?.[id]?.usageCooldownReason === PLAYER_ONE_PLAN_REST_REASON;
+  const [first] = ids;
+  if (!first || !ids.every(resting)) {
+    return undefined;
+  }
+  return new PlayerOnePlanUsedUpError({
+    ...(params.model ? { model: params.model } : {}),
+    profileId: first,
+    until: params.store.usageStats?.[first]?.usageCooldownUntil,
+    now: params.now,
+    buyUrl: (params.buyUrl ?? playerOnePlanBuyUrl)(first),
+  });
+}
