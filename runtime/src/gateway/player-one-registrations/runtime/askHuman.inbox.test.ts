@@ -391,14 +391,17 @@ function seedMaiShapedContacts() {
   return { operator, alice, bob, unreachable };
 }
 
+let runSeq = 0;
+
 function makeFlowRun(overrides?: Partial<Parameters<typeof createRun>[0]>) {
+  runSeq += 1;
   return createRun({
     flowName: "booking-confirmation",
     flowPath: "/tmp/booking-confirmation/FLOW.md",
     workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
     projectId: "proj-booking",
     agentId: "main",
-    sessionId: "sess-booking",
+    sessionId: `sess-booking-${runSeq}`,
     inputs: {},
     triggeredBy: { kind: "manual", ref: "test" },
     ...overrides,
@@ -410,6 +413,7 @@ beforeEach(() => {
   capturedSends = [];
   sendOverride = null;
   sendSeq = 0;
+  runSeq = 0;
   mocks.sendRuntimeChannelMessage.mockReset();
   mocks.sendRuntimeChannelMessage.mockResolvedValue({ ok: true, messageId: "direct-1" });
   mocks.injectMessageIntoSession.mockReset();
@@ -705,6 +709,52 @@ describe("N-14: flow asks and notices to other contacts through the one inbox", 
         "flow:shift-handoff",
       ]),
     );
+  });
+
+  it("plain Telegram reply from a non-operator teammate settles their sole pending flow question while strangers cannot settle it", async () => {
+    const { call } = installTestRuntime();
+    const { bob } = seedMaiShapedContacts();
+    const run = makeFlowRun({ flowName: "shift-handoff" });
+
+    const asked = (await call("flow.runtime.askHuman", {
+      runId: run.id,
+      ownerStep: "handoff_confirm",
+      target: { kind: "contact", id: bob.id },
+      goal: "Can you take the morning shift?",
+      schema: { type: "object" },
+      urgency: "normal",
+    })) as { correlationId?: string; error?: string };
+
+    expect(asked.error).toBeUndefined();
+    const ask = getAskByCorrelationId(asked.correlationId!)!;
+    const reqId = (ask.metadata as { operatorRequestId?: string } | null)?.operatorRequestId ?? "";
+    expect(reqId).toBeTruthy();
+
+    // Stranger on Telegram cannot settle Bob's question.
+    await claimHandler({
+      channel: "telegram",
+      accountId: "default",
+      conversationId: "tg-stranger-99",
+      senderId: "tg-stranger-99",
+      content: "Yes",
+    });
+    expect(getOperatorRequest(reqId)?.status).toBe("pending");
+    expect(getAskByCorrelationId(asked.correlationId!)?.status).toBe("open");
+
+    // Plain reply from Bob's Telegram chat settles the inbox item and completes the ask.
+    await claimHandler({
+      channel: "telegram",
+      accountId: "default",
+      conversationId: "tg-bob-01",
+      senderId: "tg-bob-01",
+      content: "Sure, I got it",
+    });
+    expect(getOperatorRequest(reqId)).toMatchObject({
+      status: "answered",
+      answer: "Sure, I got it",
+      answeredVia: "telegram",
+    });
+    expect(getAskByCorrelationId(asked.correlationId!)?.status).toBe("completed");
   });
 
   it("operator flow asks and notices always enter the one inbox and follow the operator's active mode without touching unvouched rows", async () => {
