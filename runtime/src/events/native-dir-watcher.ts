@@ -107,11 +107,7 @@ export type ParcelWatcherModule = {
     fn: (err: Error | null, events: ParcelWatcherEvent[]) => unknown,
     opts?: { ignore?: Array<string | RegExp> },
   ): Promise<ParcelWatcherSubscription>;
-  writeSnapshot?(
-    dir: string,
-    snapshot: string,
-    opts?: { ignore?: Array<string | RegExp>; backend?: "brute-force" },
-  ): Promise<string>;
+  writeSnapshot?(dir: string, snapshot: string, opts?: { ignore?: Array<string | RegExp> }): Promise<string>;
   getEventsSince?(
     dir: string,
     snapshot: string,
@@ -214,7 +210,6 @@ const MAX_DIR_EXPAND_DEPTH = 24;
 const DIR_EXPAND_YIELD_EVERY = 100;
 const SEED_PARSE_YIELD_EVERY = 500;
 const DIFF_FILTER_YIELD_EVERY = 1_000;
-const LARGE_BURST_RECONCILE_THRESHOLD = 4_000;
 const RECONCILE_SETTLE_MS = 200;
 const MAX_MOVED_DIR_PREFIXES = 500;
 const OVERFLOW_RE = /overflow|IN_Q_OVERFLOW/i;
@@ -531,12 +526,12 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
   const movedDirPrefixes = new Set<string>();
   /** Paths whose delete was already emitted by `untrackTreeInto` in the current burst (dedup only). */
   const burstEmittedDeletes = new Set<string>();
-  /** Tracked parent directories of deleted entries in the current burst (for missing-rmdir recovery). */
-  const burstDeletedParents = new Set<string>();
+  /** Parent directories touched by deletes or creates in the current burst (for real-disk readdir reconciliation). */
+  const burstTouchedParents = new Set<string>();
   /** True when the active burst included at least one native `create` event (distinguishes move from `rm -rf`). */
   let burstSawCreate = false;
-  /** Count of raw native events received since the last post-burst reconciliation. */
-  let burstRawCount = 0;
+  /** True once `seedKnownTreeFromParcel` successfully parsed parcel's initial DirTree. */
+  let treeSeeded = false;
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
   let reconcileInFlight = false;
   /** Specific Fold binding keys (`ws:<id>` / `ms:<slug>`) awaiting scoped reindex on delivery failure. */
@@ -695,7 +690,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         return;
       }
       const buf = await fs.promises.readFile(seedPath);
-      await parseParcelDirTreeBufferChunked(
+      const parsed = await parseParcelDirTreeBufferChunked(
         buf,
         (entryPath, isDir) => {
           const callerPath = toCallerPath(entryPath);
@@ -707,6 +702,9 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         },
         { yieldEvery: SEED_PARSE_YIELD_EVERY, isCancelled: () => closed },
       );
+      if (parsed && !closed) {
+        treeSeeded = true;
+      }
     } catch {
       // Non-fatal: tree seeding only optimizes folder-delete expansion.
     } finally {
@@ -902,13 +900,17 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           }
         }
         // Record tracked ancestor directories so post-burst reconciliation can
-        // recover any parent `rmdir` silently dropped by Linux `IN_Q_OVERFLOW`.
+        // re-read touched folders on disk and recover any deletes or parent
+        // `rmdir`s silently dropped by Linux `IN_Q_OVERFLOW`.
         let ancestor = nodePath.dirname(ev.path);
         while (ancestor !== resolvedRoot && ancestor !== nodePath.dirname(ancestor)) {
           if (knownDirs.has(ancestor)) {
-            burstDeletedParents.add(ancestor);
+            burstTouchedParents.add(ancestor);
           }
           ancestor = nodePath.dirname(ancestor);
+        }
+        if (nodePath.dirname(ev.path) === resolvedRoot) {
+          burstTouchedParents.add(resolvedRoot);
         }
         teardownSubSubscriptionsUnder(ev.path);
         untrackTreeInto(ev.path, queue, { recordMove: burstSawCreate, recordEmitted: true });
@@ -929,6 +931,10 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         movedDirPrefixes.delete(ev.path);
         const isRealDir = st.isDirectory() && !st.isSymbolicLink();
         trackEntry(ev.path, isRealDir);
+        const parentDir = nodePath.dirname(ev.path);
+        if (parentDir === resolvedRoot || knownDirs.has(parentDir)) {
+          burstTouchedParents.add(parentDir);
+        }
         queue.push({ type: "create", path: ev.path, isDirectory: isRealDir });
         if (isRealDir) {
           dirsToExpand.push({ callerPath: ev.path, subscribePath: subPath });
@@ -992,7 +998,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       draining = true;
       setImmediate(drainSlice);
     } else if (!closed && expandLinuxFolders) {
-      if (burstDeletedParents.size > 0 || burstRawCount >= LARGE_BURST_RECONCILE_THRESHOLD) {
+      if (burstTouchedParents.size > 0) {
         schedulePostBurstReconcile();
       } else {
         burstEmittedDeletes.clear();
@@ -1016,15 +1022,17 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
   }
 
   /**
-   * Post-burst Linux reconciliation:
-   * 1. Checks tracked parent directories of deleted entries (shallowest-first)
-   *    via async `lstat` — recovers any parent `rmdir` silently dropped when a
-   *    large `rm -rf` overflows `fs.inotify.max_queued_events` (parcel's C++
-   *    `InotifyBackend` does not surface `IN_Q_OVERFLOW` as an error callback).
-   * 2. After large bursts (`>= LARGE_BURST_RECONCILE_THRESHOLD` raw events),
-   *    reconciles the in-memory tree mirror against a fresh C++ `writeSnapshot`
-   *    (parsed in 500-entry async chunks) to recover any file deletes or creates
-   *    dropped even when the parent folder remained on disk.
+   * Post-burst Linux reconciliation scoped strictly to directories touched by
+   * the burst (never a full tree scan):
+   * - Reads the real filesystem (`lstat` + `readdir` with `withFileTypes`) for
+   *   each touched parent shallowest-first (never parcel's cached `DirTree`,
+   *   which also misses events when Linux `IN_Q_OVERFLOW` fires).
+   * - If a touched directory vanished on disk (`ENOENT`), untracks and emits
+   *   all remaining descendants (recovers dropped `rmdir`s during `rm -rf`).
+   * - If a touched directory survived, diffs its live entries against the
+   *   mirror in both directions — emitting any missing deletes (e.g.
+   *   `rm -rf dir/*`) and, once the initial tree is seeded, any missing creates
+   *   (e.g. bulk `cp` into an existing directory) in 500-entry async yields.
    */
   async function runPostBurstReconcile(): Promise<void> {
     if (closed || reconcileInFlight || !expandLinuxFolders) {
@@ -1035,29 +1043,29 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       return;
     }
     reconcileInFlight = true;
-    const parents = Array.from(burstDeletedParents);
-    const rawCount = burstRawCount;
-    burstDeletedParents.clear();
-    burstRawCount = 0;
+    const parents = Array.from(burstTouchedParents);
+    burstTouchedParents.clear();
     burstEmittedDeletes.clear();
     burstSawCreate = false;
 
     try {
-      // Step A: shallowest-first check of parent directories that saw child deletes.
       if (parents.length > 0) {
         parents.sort((a, b) => a.length - b.length);
         const recovered: DirWatchEvent[] = [];
-        let checked = 0;
+        const dirsToExpand: Array<{ callerPath: string; subscribePath: string }> = [];
+        let ops = 0;
+
         for (const dir of parents) {
           if (closed) {
             return;
           }
-          if (!knownDirs.has(dir)) {
+          if (dir !== resolvedRoot && !knownDirs.has(dir)) {
             continue;
           }
+          const subDir = toSubscribePath(dir);
           let gone = false;
           try {
-            await fs.promises.lstat(toSubscribePath(dir));
+            await fs.promises.lstat(subDir);
           } catch (err) {
             const code = (err as NodeJS.ErrnoException)?.code;
             if (code === "ENOENT" || code === "ENOTDIR") {
@@ -1067,196 +1075,108 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           if (closed) {
             return;
           }
-          if (gone && knownDirs.has(dir)) {
-            teardownSubSubscriptionsUnder(dir);
-            untrackTreeInto(dir, recovered);
-          } else if (!gone && knownDirs.has(dir)) {
-            const trackedKids = dirChildren.get(dir);
-            if (trackedKids && trackedKids.size > 0) {
-              try {
-                const liveNames = new Set(await fs.promises.readdir(toSubscribePath(dir)));
+          if (gone) {
+            if (dir !== resolvedRoot && knownDirs.has(dir)) {
+              teardownSubSubscriptionsUnder(dir);
+              untrackTreeInto(dir, recovered);
+            }
+            continue;
+          }
+
+          let dirents: fs.Dirent[];
+          try {
+            dirents = await fs.promises.readdir(subDir, { withFileTypes: true });
+          } catch (err) {
+            const code = (err as NodeJS.ErrnoException)?.code;
+            if ((code === "ENOENT" || code === "ENOTDIR") && dir !== resolvedRoot && knownDirs.has(dir)) {
+              teardownSubSubscriptionsUnder(dir);
+              untrackTreeInto(dir, recovered);
+            }
+            continue;
+          }
+          if (closed) {
+            return;
+          }
+
+          const liveNames = new Set<string>();
+          const liveEntries: Array<{ name: string; callerPath: string; isRealDir: boolean }> = [];
+          for (const entry of dirents) {
+            const childCaller = nodePath.join(dir, entry.name);
+            const childRel = relativeWithin(resolvedRoot, childCaller, { realpath: false });
+            if (childRel && isIgnoredRel(childRel)) {
+              continue;
+            }
+            liveNames.add(entry.name);
+            liveEntries.push({
+              name: entry.name,
+              callerPath: childCaller,
+              isRealDir: entry.isDirectory() && !entry.isSymbolicLink(),
+            });
+            ops += 1;
+            if (ops % SEED_PARSE_YIELD_EVERY === 0) {
+              await new Promise<void>((resolve) => setImmediate(resolve));
+              if (closed) {
+                return;
+              }
+            }
+          }
+
+          // Mirror -> disk: emit deletes for tracked children missing on disk.
+          const trackedKids = dirChildren.get(dir);
+          if (trackedKids && trackedKids.size > 0) {
+            for (const child of Array.from(trackedKids)) {
+              if (!liveNames.has(nodePath.basename(child))) {
+                teardownSubSubscriptionsUnder(child);
+                untrackTreeInto(child, recovered);
+              }
+              ops += 1;
+              if (ops % SEED_PARSE_YIELD_EVERY === 0) {
+                await new Promise<void>((resolve) => setImmediate(resolve));
                 if (closed) {
                   return;
-                }
-                for (const child of Array.from(trackedKids)) {
-                  if (!liveNames.has(nodePath.basename(child))) {
-                    teardownSubSubscriptionsUnder(child);
-                    untrackTreeInto(child, recovered);
-                  }
-                }
-              } catch (err) {
-                const code = (err as NodeJS.ErrnoException)?.code;
-                if ((code === "ENOENT" || code === "ENOTDIR") && knownDirs.has(dir)) {
-                  teardownSubSubscriptionsUnder(dir);
-                  untrackTreeInto(dir, recovered);
                 }
               }
             }
           }
-          checked += 1;
-          if (checked % 100 === 0) {
-            await new Promise<void>((resolve) => setImmediate(resolve));
+
+          // Disk -> mirror: emit creates for live children absent from mirror.
+          if (treeSeeded) {
+            for (const item of liveEntries) {
+              if (!dirChildren.get(dir)?.has(item.callerPath)) {
+                trackEntry(item.callerPath, item.isRealDir);
+                recovered.push({ type: "create", path: item.callerPath, isDirectory: item.isRealDir });
+                if (item.isRealDir) {
+                  dirsToExpand.push({
+                    callerPath: item.callerPath,
+                    subscribePath: nodePath.join(subDir, item.name),
+                  });
+                }
+              }
+              ops += 1;
+              if (ops % SEED_PARSE_YIELD_EVERY === 0) {
+                await new Promise<void>((resolve) => setImmediate(resolve));
+                if (closed) {
+                  return;
+                }
+              }
+            }
           }
         }
+
         if (!closed && recovered.length > 0) {
           activityEpoch += 1;
           dirtySinceSnapshot = true;
           enqueueFilteredEvents(recovered);
         }
-      }
-
-      // Step B: full non-blocking mirror reconciliation after large bursts.
-      if (
-        !closed &&
-        rawCount >= LARGE_BURST_RECONCILE_THRESHOLD &&
-        parcelModule &&
-        typeof parcelModule.writeSnapshot === "function"
-      ) {
-        const startEpoch = activityEpoch;
-        const seedDir = snapshotOpts?.dir ?? os.tmpdir();
-        const tmpSnap = nodePath.join(
-          seedDir,
-          `.watcher-reconcile-${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`,
-        );
-        try {
-          await fs.promises.mkdir(seedDir, { recursive: true });
-          // Use `brute-force` so C++ walks the live filesystem rather than
-          // dumping InotifyBackend's own cached DirTree (which can also miss
-          // entries when the kernel inotify queue overflows).
-          await parcelModule.writeSnapshot(subscribeRoot, tmpSnap, {
-            ignore: activeIgnorePatterns,
-            backend: "brute-force",
-          });
-          if (closed) {
-            return;
+        if (!closed && dirsToExpand.length > 0) {
+          for (const d of dirsToExpand) {
+            void expandCreatedDirectory(d.callerPath, d.subscribePath);
           }
-          const buf = await fs.promises.readFile(tmpSnap);
-          const liveDirs = new Set<string>();
-          const liveFiles = new Set<string>();
-          const parsed = await parseParcelDirTreeBufferChunked(
-            buf,
-            (entryPath, isDir) => {
-              const callerPath = toCallerPath(entryPath);
-              const rel = relativeWithin(resolvedRoot, callerPath, { realpath: false });
-              if (!rel || isIgnoredRel(rel)) {
-                return;
-              }
-              if (isDir) {
-                liveDirs.add(callerPath);
-              } else {
-                liveFiles.add(callerPath);
-              }
-            },
-            { yieldEvery: SEED_PARSE_YIELD_EVERY, isCancelled: () => closed || activityEpoch !== startEpoch },
-          );
-          if (closed) {
-            return;
-          }
-          if (!parsed) {
-            if (activityEpoch !== startEpoch) {
-              burstRawCount = Math.max(burstRawCount, rawCount);
-              schedulePostBurstReconcile();
-            }
-            return;
-          }
-          if (activityEpoch !== startEpoch || rawQueueHead < rawQueue.length) {
-            burstRawCount = Math.max(burstRawCount, rawCount);
-            schedulePostBurstReconcile();
-            return;
-          }
-
-          const missing: DirWatchEvent[] = [];
-          let ops = 0;
-
-          // Missing directory deletes (shallowest-first so ancestor untrack covers subtree).
-          const missingDirs: string[] = [];
-          for (const dir of knownDirs) {
-            if (!liveDirs.has(dir)) {
-              missingDirs.push(dir);
-            }
-          }
-          missingDirs.sort((a, b) => a.length - b.length);
-          for (const dir of missingDirs) {
-            if (closed || activityEpoch !== startEpoch) {
-              return;
-            }
-            if (!knownDirs.has(dir)) {
-              continue;
-            }
-            teardownSubSubscriptionsUnder(dir);
-            untrackTreeInto(dir, missing);
-            ops += 1;
-            if (ops % SEED_PARSE_YIELD_EVERY === 0) {
-              await new Promise<void>((resolve) => setImmediate(resolve));
-            }
-          }
-
-          // Missing file deletes in surviving directories.
-          for (const [parentDir, kids] of Array.from(dirChildren.entries())) {
-            if (closed || activityEpoch !== startEpoch) {
-              return;
-            }
-            for (const child of Array.from(kids)) {
-              if (!knownDirs.has(child) && !liveFiles.has(child)) {
-                kids.delete(child);
-                missing.push({ type: "delete", path: child, isDirectory: false });
-              }
-              ops += 1;
-              if (ops % SEED_PARSE_YIELD_EVERY === 0) {
-                await new Promise<void>((resolve) => setImmediate(resolve));
-              }
-            }
-            if (kids.size === 0) {
-              dirChildren.delete(parentDir);
-            }
-          }
-
-          // Missing creates (directories first, then files).
-          for (const dir of liveDirs) {
-            if (closed || activityEpoch !== startEpoch) {
-              return;
-            }
-            if (!knownDirs.has(dir)) {
-              trackEntry(dir, true);
-              missing.push({ type: "create", path: dir, isDirectory: true });
-            }
-            ops += 1;
-            if (ops % SEED_PARSE_YIELD_EVERY === 0) {
-              await new Promise<void>((resolve) => setImmediate(resolve));
-            }
-          }
-          for (const file of liveFiles) {
-            if (closed || activityEpoch !== startEpoch) {
-              return;
-            }
-            const parent = nodePath.dirname(file);
-            if (!dirChildren.get(parent)?.has(file)) {
-              trackEntry(file, false);
-              missing.push({ type: "create", path: file, isDirectory: false });
-            }
-            ops += 1;
-            if (ops % SEED_PARSE_YIELD_EVERY === 0) {
-              await new Promise<void>((resolve) => setImmediate(resolve));
-            }
-          }
-
-          if (!closed && missing.length > 0) {
-            options.logger?.info?.(
-              `[native-dir-watcher] post-burst reconcile root=${resolvedRoot} recovered ${missing.length} event(s) after ${rawCount} raw events`,
-            );
-            activityEpoch += 1;
-            dirtySinceSnapshot = true;
-            enqueueFilteredEvents(missing);
-          }
-        } catch {
-          // Non-fatal: best-effort recovery; startup catch-up covers anything missed.
-        } finally {
-          await fs.promises.unlink(tmpSnap).catch(() => {});
         }
       }
     } finally {
       reconcileInFlight = false;
-      if (!closed && (burstDeletedParents.size > 0 || burstRawCount >= LARGE_BURST_RECONCILE_THRESHOLD)) {
+      if (!closed && burstTouchedParents.size > 0) {
         schedulePostBurstReconcile();
       } else if (!closed && dirtySinceSnapshot && !commitFrozen && isReadyToCommitSnapshot()) {
         void commitSnapshotIfQuiescent();
@@ -1314,7 +1234,6 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
     activityEpoch += 1;
     dirtySinceSnapshot = true;
-    burstRawCount += rawEvents.length;
     for (const ev of rawEvents) {
       if (ev.type === "create") {
         burstSawCreate = true;

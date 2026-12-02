@@ -635,6 +635,7 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     }
 
     const deletedMd = new Set<string>();
+    const createdMd = new Set<string>();
     const handle = watchDirectory({
       root,
       backend: "parcel-watcher",
@@ -643,6 +644,8 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
         for (const ev of batch) {
           if (ev.type === "delete" && ev.path.endsWith(".md")) {
             deletedMd.add(ev.path);
+          } else if (ev.type === "create" && ev.path.endsWith(".md")) {
+            createdMd.add(ev.path);
           }
         }
       },
@@ -657,6 +660,9 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     });
 
     await vi.waitFor(() => expect(deletedMd.size).toBe(totalFiles), { timeout: 15_000 });
+    // Post-burst reconcile must never invent phantom creates during a pure delete (P2-5).
+    await new Promise((r) => setTimeout(r, 400));
+    expect(createdMd.size).toBe(0);
   }, 25_000);
 
   it("recovers every missing delete when Linux IN_Q_OVERFLOW silently drops half a folder delete and its rmdir", async () => {
@@ -726,5 +732,61 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     );
 
     await vi.waitFor(() => expect(deletedMd.size).toBe(allFiles.length), { timeout: 5_000 });
+  });
+
+  it("recovers missing creates in an existing folder via touched-folder readdir when IN_Q_OVERFLOW drops half (P2-5 / F1)", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-f1-recover-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const flat = path.join(root, "flat");
+    fs.mkdirSync(flat, { recursive: true });
+    const keep = path.join(flat, "keep.md");
+    fs.writeFileSync(keep, "k");
+
+    const nativeCallbacks: Array<(err: Error | null, events: ParcelWatcherEvent[]) => void> = [];
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async (_dir, cb) => {
+        nativeCallbacks.push(cb);
+        return { unsubscribe: async () => {} };
+      },
+      getEventsSince: async () => [],
+      writeSnapshot: async (_dir, target) => {
+        const rows = [`${Buffer.byteLength(flat)}${flat}1 1`, `${Buffer.byteLength(keep)}${keep}1 0`];
+        fs.writeFileSync(target, `${rows.length}\n${rows.join("\n")}\n`, "utf8");
+        return target;
+      },
+    };
+
+    const createdMd = new Set<string>();
+    const handle = watchDirectory({
+      root,
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: (batch) => {
+        for (const ev of batch) {
+          if (ev.type === "create" && ev.path.endsWith(".md")) {
+            createdMd.add(ev.path);
+          }
+        }
+      },
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    // Write 100 new files into the existing `flat` folder, but only deliver 50
+    // native create events (simulating silent IN_Q_OVERFLOW dropping the other 50).
+    const added: string[] = [];
+    for (let i = 0; i < 100; i++) {
+      const fp = path.join(flat, `f${i}.md`);
+      fs.writeFileSync(fp, "x");
+      added.push(fp);
+    }
+    nativeCallbacks[0]?.(
+      null,
+      added.slice(0, 50).map((p) => ({ type: "create", path: p })),
+    );
+
+    await vi.waitFor(() => expect(createdMd.size).toBe(100), { timeout: 5_000 });
+    expect(createdMd.has(keep)).toBe(false);
   });
 });
