@@ -149,10 +149,7 @@ function getHostCacheKeys(host: MessagingNotificationHost): { configKey: symbol;
   return keys;
 }
 
-function readHostConfig(
-  host: MessagingNotificationHost,
-  context?: NotificationDeliveryCheckContext,
-): PlayerOneConfig {
+function readHostConfig(host: MessagingNotificationHost, context?: NotificationDeliveryCheckContext): PlayerOneConfig {
   const cache = context?.snapshotCache;
   if (!cache) {
     return host.getConfig();

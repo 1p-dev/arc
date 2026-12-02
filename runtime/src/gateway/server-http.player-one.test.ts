@@ -192,7 +192,9 @@ describe("Player One HTTP integration", () => {
           expect(Object.keys(body)).toEqual(["publicKey"]);
           expect(body.publicKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
           const own = loadOrCreateDeviceIdentity(path.join(stateDir, "identity", "device.json"));
-          expect(createHash("sha256").update(Buffer.from(body.publicKey, "base64url")).digest("hex")).toBe(own.deviceId);
+          expect(createHash("sha256").update(Buffer.from(body.publicKey, "base64url")).digest("hex")).toBe(
+            own.deviceId,
+          );
 
           // HEAD returns 200 with Cache-Control: no-store and empty body.
           const headRes = await fetch(`${publicUrl}${PUSH_GATEWAY_KEY_HTTP_PATH}`, { method: "HEAD" });
@@ -206,7 +208,13 @@ describe("Player One HTTP integration", () => {
           expect(postRes.headers.get("allow")).toBe("GET, HEAD");
 
           // All other non-auth paths stay strictly 404 on the public compatibility listener.
-          for (const forbiddenPath of ["/api/push/gateway-keys", "/api/push/other", "/__jobs__/status", "/internal/health", "/"]) {
+          for (const forbiddenPath of [
+            "/api/push/gateway-keys",
+            "/api/push/other",
+            "/__jobs__/status",
+            "/internal/health",
+            "/",
+          ]) {
             const res = await fetch(`${publicUrl}${forbiddenPath}`);
             expect(res.status, forbiddenPath).toBe(404);
           }

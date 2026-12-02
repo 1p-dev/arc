@@ -35,16 +35,16 @@ import {
   type WebUiAlertPayload,
 } from "../../../notifications/index.js";
 import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../../player-one-db/orchestration-store.js";
+import { projectScopeOf } from "../../method-project-scope.js";
+import {
   authorizeOperatorScopesForMethod,
   READ_SCOPE,
   resolveLeastPrivilegeOperatorScopesForMethod,
   WRITE_SCOPE,
 } from "../../method-scopes.js";
-import { projectScopeOf } from "../../method-project-scope.js";
-import {
-  closeOrchestrationDb as closeDb,
-  setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../../player-one-db/orchestration-store.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../../protocol/client-info.js";
 import type { GatewayClient } from "../../server-methods/types.js";
 import { registerContactsGateway } from "./contactsGateway.js";
@@ -962,7 +962,15 @@ describe("contacts.channels.test (Step 2 / N-11)", () => {
       verifiedBy: null,
     });
 
-    for (const caller of [null, undefined, agentToolClient, backendClient, capabilityClient, downloadedAppClient, apiKeyClient]) {
+    for (const caller of [
+      null,
+      undefined,
+      agentToolClient,
+      backendClient,
+      capabilityClient,
+      downloadedAppClient,
+      apiKeyClient,
+    ]) {
       const res = await call(handlers, "contacts.channels.test", { rowId: unverifiedRow.id }, caller);
       expect(res).toMatchObject({ ok: false, data: { error: "operator_only" } });
     }
@@ -1143,9 +1151,7 @@ describe("contacts.channels.test (Step 2 / N-11)", () => {
       data: { ok: true, channel: "email", rowId: customerEmailRow.id },
     });
     expect(email.deliveries).toHaveLength(2);
-    expect(email.deliveries[1].targets).toEqual([
-      { to: "customer@example.com", address: "customer@example.com" },
-    ]);
+    expect(email.deliveries[1].targets).toEqual([{ to: "customer@example.com", address: "customer@example.com" }]);
 
     // 7. Non-testable channel and delivery failure report structured results.
     const faxRow = addChannel({ contactId: opId, channel: "fax", address: "+15550001" });

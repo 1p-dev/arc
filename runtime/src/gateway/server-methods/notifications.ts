@@ -24,9 +24,7 @@ export const notificationsHandlers: GatewayRequestHandlers = {
   "notifications.channels.list": async ({ params: raw, respond }) => {
     const params = readParamsObject(raw);
     const includeHidden = params.includeHidden === true;
-    const channels = sortNotificationChannelDeclarations(
-      listNotificationChannelDeclarations({ includeHidden }),
-    );
+    const channels = sortNotificationChannelDeclarations(listNotificationChannelDeclarations({ includeHidden }));
     respond(true, { channels });
   },
 };
