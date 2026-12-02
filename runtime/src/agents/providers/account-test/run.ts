@@ -1,3 +1,4 @@
+import { isPlayerOnePlanAccount } from "../../../canon/player-one-plans.js";
 import { formatErrorMessage } from "../../../infra/errors.js";
 import { TimeoutError, withTimeout } from "../../../infra/timeout.js";
 import { safeFailureMessage } from "../../../logging/safe-failure-message.js";
@@ -133,7 +134,9 @@ async function attachRouterCapabilities(
   result: AccountTestResult,
   deps: Pick<AccountTestDeps, "routerProbe">,
 ): Promise<AccountTestResult> {
-  if (!deps.routerProbe) {
+  // The probe sends the account's key to `/v1/models`; a Player One AI plan's key never goes there (trust review of
+  // #774, P1-1), so its Test is the chat test alone.
+  if (!deps.routerProbe || isPlayerOnePlanAccount(target.account)) {
     return result;
   }
   try {

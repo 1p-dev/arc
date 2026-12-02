@@ -1239,12 +1239,7 @@ export async function refreshOAuthProfileWithLock(
   return { status: "exchange_failed", error: first.error };
 }
 
-export function listProfilesForProvider(store: AuthProfileStore, provider: string): string[] {
-  const providerKey = normalizeProviderIdForAuth(provider);
-  return Object.entries(store.profiles)
-    .filter(([, cred]) => normalizeProviderIdForAuth(cred.provider) === providerKey)
-    .map(([id]) => id);
-}
+export { listProfilesForProvider } from "./provider-profiles.js";
 
 export type DeletedAuthProfile = {
   profileId: string;

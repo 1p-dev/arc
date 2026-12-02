@@ -239,6 +239,26 @@ describe("a build tool with telemetry of its own is only used with its opt-out (
     }
   });
 
+  // T-e9b72d3864bd (Frank, 25 Nov 2026): the containers our CI and our runner runs start carry the cross-tool opt-outs, so a
+  // tool a job installs at run time starts quiet. Two starters, one list: the box's slot starter and the runner starter.
+  for (const file of ["ops/ci-runner/ci-box-slot.sh", "scripts/runners/run-on.sh"]) {
+    it(`${file} starts its job containers with the cross-tool telemetry opt-outs`, () => {
+      const text = read(file);
+      for (const pair of [
+        "DO_NOT_TRACK=1",
+        "DISABLE_TELEMETRY=1",
+        "DISABLE_ERROR_REPORTING=1",
+        "HOMEBREW_NO_ANALYTICS=1",
+        "NEXT_TELEMETRY_DISABLED=1",
+        "TURBO_TELEMETRY_DISABLED=1",
+        "GH_TELEMETRY=false",
+        "npm_config_update_notifier=false",
+      ]) {
+        expect(text, pair).toContain(`-e ${pair}`);
+      }
+    });
+  }
+
   it("keeps Traefik's version check and anonymous usage stats off in the self-host compose file", () => {
     const compose = read("ops/deploy/docker-compose.yml");
     expect(compose).toContain('"--global.checkNewVersion=false"');
