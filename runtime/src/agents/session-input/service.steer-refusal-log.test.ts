@@ -32,6 +32,7 @@ describe("session-input steer refusal logging", () => {
         return false;
       },
       runTurn,
+      appendFailureNotice: vi.fn(async () => {}),
       pollMs: 25,
     });
     service.start();
@@ -82,6 +83,7 @@ describe("session-input steer refusal logging", () => {
         return true;
       },
       runTurn: vi.fn(async () => undefined),
+      appendFailureNotice: vi.fn(async () => {}),
       pollMs: 25,
     });
     service.start();

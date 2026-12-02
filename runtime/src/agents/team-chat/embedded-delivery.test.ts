@@ -107,7 +107,7 @@ describe("embeddedDeliveryOutlook", () => {
   });
 
   it("returns origin_mismatch when an inside send hits an outside-held running turn (T-7e2c9a14b5f3)", () => {
-    holdOrigin(RUN_ID, { origin: "webhook", passedOn: false });
+    holdOrigin(RUN_ID, { origin: "hook", passedOn: false });
     setActiveEmbeddedRun(SESSION_ID, activeHandle(), SESSION_KEY, "daedalus");
 
     expect(

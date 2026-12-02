@@ -305,7 +305,7 @@ describe("the steer refusal diagnostic, from the drain that raised it", () => {
     ).toEqual([expect.objectContaining({ level: "debug" })]);
 
     // 2. origin_mismatch (inside input into outside turn) logs at info on first refusal, debug on repeat for same delivery.
-    const release = holdRunTurnOrigin("run-outside-webhook", { origin: "webhook", passedOn: false });
+    const release = holdRunTurnOrigin("run-outside-webhook", { origin: "hook", passedOn: false });
     try {
       setActiveEmbeddedRun(
         SESSION_ID,

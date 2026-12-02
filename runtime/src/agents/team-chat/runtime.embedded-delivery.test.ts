@@ -124,7 +124,7 @@ async function sendViaRuntime() {
 
 describe("a teammate send to an embedded session", () => {
   it("reports queuedBehindTurn + origin_mismatch when the target runs an outside-origin turn", async () => {
-    holdOrigin(TARGET_RUN_ID, { origin: "webhook", passedOn: false });
+    holdOrigin(TARGET_RUN_ID, { origin: "hook", passedOn: false });
     setActiveEmbeddedRun(TARGET_SESSION_ID, activeHandle(), TARGET, "daedalus");
 
     const answer = await sendViaRuntime();
