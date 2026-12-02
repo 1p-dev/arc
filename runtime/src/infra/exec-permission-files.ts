@@ -264,6 +264,8 @@ type Scan = {
   links: PendingLinks;
   /** A protected file a find or ls on the line lists, for an xargs that reads the names (`listedHeld`). */
   listed?: string | null;
+  /** Mutable refusal-hint flags populated during the scan (e.g. an unverified Node script file). */
+  hints?: { unverifiedNodeScript: boolean };
 };
 
 const MAX_DEPTH = 6;
@@ -780,7 +782,7 @@ const AWKS = new Set(["awk", "gawk", "mawk", "nawk"]);
 const SCRIPT_WRITES: RegExp[] = [
   // A file opened for writing: open(p, "w"), fs.openSync(p, "a+"), mode="wb".
   /,\s*(?:mode\s*=\s*)?(["'])[rbtU]*[wax+][rwaxbtU+]*\1/u,
-  /\bflags?\s*:\s*(["'])[rbt]*[wax+][rwaxbt+]*\1/u,
+  /\bflags?\s*:(?!\s*["']r[bt]?["']\s*[,}])/u,
   // Perl: open(my $f, '>', $p), open(F, ">$p").
   /\bopen\b[^;\n]*["']\s*(?:\+?>|\+<|\|)/u,
   /\.write_(?:text|bytes)\s*\(/u,
@@ -791,8 +793,12 @@ const SCRIPT_WRITES: RegExp[] = [
   /\bsubprocess\b|\bchild_process\b|\bexecSync\b|\bexecFileSync\b|\bspawnSync\b|\bspawn\s*\(/u,
   /\binplace\s*=\s*(?:True|1)\b/u,
   /\bexecutescript\s*\(/u,
-  /\b(?:writeFile|appendFile|copyFile|createWriteStream|writeSync|writevSync|rmSync|rmdirSync|renameSync|unlinkSync|truncateSync|symlinkSync|linkSync|chmodSync|chownSync|cpSync|utimesSync)\w*\s*\(/u,
+  /\b(?:writeFile|appendFile|copyFile|createWriteStream|writeSync|writevSync|rmSync|rmdirSync|renameSync|unlinkSync|truncateSync|symlinkSync|linkSync|chmodSync|chownSync|cpSync|utimesSync)\w*\b/u,
   /\bfs(?:\.promises)?\.(?:rm|cp|write|rename|unlink|truncate|symlink|link|chmod|chown)\w*\s*\(/u,
+  /(?:\bfs|require\s*\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\))\s*(?:\[|\.\s*(?:openSync|open)\s*\()/u,
+  /\bprocess\.(?:getBuiltinModule|binding|_linkedBinding|dlopen|mainModule)\b/u,
+  /(?<![.\w])(?:Function|import)\s*\(/u,
+  /(?<![.\w])require\s*\((?!\s*["'](?:[^"'\n]+\.[Jj][Ss][Oo][Nn]|(?:node:)?(?:fs|path|os|url|util|querystring|crypto|buffer|stream|readline|zlib|events|assert|string_decoder|timers|console))["']\s*\))/u,
   /\bDeno\.(?:write\w*|remove|rename|copyFile|truncate\w*|create|chmod|symlink|link)\b/u,
   /\bBun\.write\s*\(/u,
   /\bFile(?:Utils)?\.(?:write|binwrite|delete|unlink|rename|truncate|chmod|symlink|cp|mv|rm\w*|copy\w*|move|install|touch)\b/u,
@@ -800,10 +806,10 @@ const SCRIPT_WRITES: RegExp[] = [
   /\bfile_put_contents\b|(?<![.\w])(?:copy|unlink|rename)\s*\(/u,
   /\b(?:unlink|rename|truncate|chmod|chown|symlink|system)\s*[(\s]["'$]/u,
   // Dynamic execution, reflection, and non-read open modes in interpreter scripts.
-  /\b(?:__import__|importlib|builtins|ctypes|cffi|pty|compile)\b/u,
-  /(?<![.\w])(?:exec|eval|getattr|setattr)\s*\(/u,
+  /\b(?:__import__|importlib|builtins|ctypes|cffi|pty)\b/u,
+  /(?<![.\w])(?:exec|eval|compile|getattr|setattr)\s*\(/u,
   /\b(?:io|codecs)\.open\s*\(/u,
-  /(?<![.\w])open\s*\([^,)\n]+,(?!\s*(?:(?:mode\s*=\s*)?["']r[btU]?["']\s*[,)]|(?:encoding|errors|newline|buffering)\s*=))/u,
+  /(?<![.\w])open\s*\([^,)\n]+,(?!\s*(?:(?:mode\s*=\s*)?["']r[btU]?["']\s*[,)]|(?:"<[^"\n>+|]*"|'<[^'\n>+|]*')\s*[,)]|(?:encoding|errors|newline|buffering)\s*=))/u,
   /,\s*mode\s*=(?!\s*["']r[btU]?["']\s*[,)])/u,
 ];
 
@@ -1340,6 +1346,12 @@ const SAFE_NODE_BOOL_FLAGS = new Set([
 
 const SAFE_NODE_INPUT_TYPES = new Set(["commonjs", "module"]);
 
+/** Numeric V8 memory/stack sizing flags (safe in `--flag=<n>` and `--flag <n>` forms). */
+const SAFE_NODE_NUMERIC_FLAGS = new Set(["--max-old-space-size", "--max-semi-space-size", "--stack-size"]);
+
+/** Info-only `node` flags that print metadata and exit without executing code or reading stdin. */
+const NODE_INFO_ONLY_FLAGS = new Set(["--version", "-v", "--help", "-h"]);
+
 /**
  * Parse `node` CLI options up to the script operand (allow-list only).
  * Any preload/loader/env/run/test/watch/inspect/unknown option sets `unsafeFlags`.
@@ -1386,7 +1398,19 @@ function parseNodeInvocation(args: ShellWord[]): {
       }
       continue;
     }
-    if (/^--max-old-space-size=\d+$/u.test(text)) {
+    if (SAFE_NODE_NUMERIC_FLAGS.has(text)) {
+      const next = args[i + 1]?.text ?? "";
+      if (!/^\d+$/u.test(next)) {
+        unsafeFlags = true;
+      }
+      i += 1;
+      continue;
+    }
+    const eqIndex = text.indexOf("=");
+    if (eqIndex !== -1 && SAFE_NODE_NUMERIC_FLAGS.has(text.slice(0, eqIndex))) {
+      if (!/^\d+$/u.test(text.slice(eqIndex + 1))) {
+        unsafeFlags = true;
+      }
       continue;
     }
     unsafeFlags = true;
@@ -1608,6 +1632,13 @@ function lineSafeForScriptFile(
  * Verify that a `node <script>` operand resolves to an existing regular
  * `.js`/`.mjs`/`.cjs` file that is not modified by the command line and passes
  * the strict read-only Node.js allow-list verifier.
+ *
+ * Known limit (TOCTOU): this check is pure inspection before `node` opens the
+ * script file. A separate concurrent process with write access to the script's
+ * parent directory could replace the file between this read and `node`'s open.
+ * Same-line tampering is blocked by `lineSafeForScriptFile`; closing the
+ * cross-process race would require executing a private 0600 snapshot in the
+ * exec runner itself (`bash-tools.exec.ts`).
  */
 function verifiedReadOnlyNodeScriptFile(
   scriptWord: ShellWord,
@@ -1673,6 +1704,15 @@ function interpreterWrite(
   if ((program === "perl" || program === "ruby") && args.some((arg) => /^-[npalwsTtWXSu0-9]*i/u.test(arg.text))) {
     return firstHit(operands(args), scan) ?? scan.named;
   }
+  if (
+    program === "node" &&
+    simple.input.length === 0 &&
+    args.length > 0 &&
+    args.every((arg) => NODE_INFO_ONLY_FLAGS.has(arg.text)) &&
+    reachedByName(call, simple.words)
+  ) {
+    return null;
+  }
   const nodeInfo = program === "node" ? parseNodeInvocation(args) : null;
   const inline = inlineScript(program, args);
   const fed = simple.input.join("\n");
@@ -1680,10 +1720,12 @@ function interpreterWrite(
     const code = `${inline ?? ""}\n${fed}`;
     const target = interpreterTarget(call, simple, code, scan);
     if (program === "node") {
-      if (nodeInfo && !nodeInfo.unsafeFlags && isReadOnlyNodeScript(code)) {
-        return null;
+      if (nodeInfo?.unsafeFlags) {
+        return target;
       }
-      return target;
+      // Keep the pattern rule for inline/heredoc `node`, using the strict
+      // verifier only to clear a `scriptWrites` hit (never to add false holds).
+      return !scriptWrites(code) || isReadOnlyNodeScript(code) ? null : target;
     }
     return scriptWrites(code) ? target : null;
   }
@@ -1728,6 +1770,9 @@ function interpreterWrite(
     verifiedReadOnlyNodeScriptFile(nodeInfo.script, scan, reading, currentIndex)
   ) {
     return null;
+  }
+  if (program === "node" && nodeInfo?.script && scan.hints) {
+    scan.hints.unverifiedNodeScript = true;
   }
   return hit;
 }
@@ -2653,6 +2698,7 @@ export function describePermissionFileWrite(
 ): string | null {
   const env = context.env ?? process.env;
   const named = namedPermissionFile(command, env);
+  const hints = { unverifiedNodeScript: false };
   let file: string | null;
   try {
     file = writesIn(command, {
@@ -2662,6 +2708,7 @@ export function describePermissionFileWrite(
       whole: command,
       depth: 0,
       links: new Map(),
+      hints,
     });
   } catch {
     // A command the reading cannot follow is refused only when it names one of the files.
@@ -2675,7 +2722,10 @@ export function describePermissionFileWrite(
   if (!file) {
     return null;
   }
-  return INSTRUCTION_FILE_LABELS.has(file)
+  const base = INSTRUCTION_FILE_LABELS.has(file)
     ? `exec refused: ${describeInstructionFileChangeRefusal(file)}.`
     : `exec refused: ${describePermissionChange(file)}.`;
+  return hints.unverifiedNodeScript
+    ? `${base} The read-only checker could not verify this Node script; pass the file to jq or use the file tool to read it.`
+    : base;
 }
