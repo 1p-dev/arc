@@ -31,7 +31,6 @@
  * would carry the notes to them.
  */
 
-import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
 import {
   OPERATOR_AGENT_NOTES_MAX_BYTES,
   OperatorCardFieldRefusal,
@@ -43,7 +42,7 @@ import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { readOperatorLanguageHint } from "../../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { checkSpeechLanguage, speechLanguageName } from "../../infra/speech-language.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { checkOperatorCardToolAccess } from "./operator/card-tool-access.js";
 
 export const OPERATOR_NOTES_TOOL_NAME = "operator_notes";
 
@@ -279,14 +278,13 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
     async execute(_id: string, params: Record<string, unknown>, ctx?: { agentId?: unknown; sessionKey?: unknown }) {
       const agentId = (typeof ctx?.agentId === "string" && ctx.agentId) || registrationCtx?.agentId || "";
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationCtx?.sessionKey || "";
-      if (!agentId || isAgentJailed(agentId)) {
-        return refuse("access_denied", "The operator's notes are not available to a sandboxed agent.");
-      }
-      if (sessionKey && resolveA2aHostedTurn(sessionKey)) {
-        return refuse(
-          "access_denied",
-          "The operator's notes are not available in a chat somebody on another instance started. Use them only in the operator's own chats.",
-        );
+      const access = checkOperatorCardToolAccess({
+        agentId,
+        sessionKey,
+        subject: "The operator's notes",
+      });
+      if (!access.ok) {
+        return refuse("access_denied", access.message);
       }
       const action = params.action;
       if (action === "read") {

@@ -469,6 +469,9 @@ export const TOOLS_ANY_ACTIVE = [
   // SANDBOX_BUILTINS: a customer-facing agent gets the operator's name only,
   // and the tool refuses a jailed caller and a chat another instance started.
   "operator_notes",
+  // Read and switch notification modes on the operator's contact card (D2, D3, D8, N-09).
+  // Available to non-sandboxed active agents; withheld from sandboxed/support agents.
+  "notification_modes",
   // How the operator's chats draw messages between agents (show, compact,
   // hide), on the operator's card. Owner-only: loaded on demand by any agent
   // the operator asks. Also in SUPPORT_TOOLS and SANDBOX_BUILTINS, because
