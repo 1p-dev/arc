@@ -108,6 +108,8 @@ interface BackoffEntry {
    * refused (#881).
    */
   needsKey: boolean;
+  /** True when the last failure was an auth refusal (401/403), with or without a credential. */
+  authRefused: boolean;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -132,12 +134,14 @@ function recordDiscoveryFailure(params: {
   const failures = (previous?.failures ?? 0) + 1;
   const waitMs = Math.min(UNCACHED_RETRY_MS * 2 ** (failures - 1), DISCOVERY_BACKOFF_MAX_MS);
   const needsKey = params.failure.kind === "auth" && !params.credentialSent;
+  const authRefused = params.failure.kind === "auth";
   const entry: BackoffEntry = {
     failures,
     nextAttemptAt: params.now + waitMs,
     notified: previous?.notified ?? false,
     needsKeyReported: previous?.needsKeyReported ?? false,
     needsKey,
+    authRefused,
   };
   backoff.set(params.providerId, entry);
   if (needsKey) {
@@ -634,6 +638,94 @@ export function maybeRefreshProviderDiscovery(now: number = Date.now()): void {
  *  no discoverable providers, e.g. curated-only instances). */
 export function startProviderDiscovery(): void {
   void refreshProviderDiscovery().catch(() => {});
+}
+
+/** Enabled discoverable providers paired with their current cached model count (sync, fail-open). */
+export function listDiscoverableProviderSnapshots(): Array<{
+  id: string;
+  type: string;
+  baseUrl?: string;
+  enabled: boolean;
+  discovery: boolean;
+  discoveredModelCount: number;
+}> {
+  return discoverableProviders().map((rec) => ({
+    id: rec.id,
+    type: rec.type,
+    ...(rec.baseUrl ? { baseUrl: rec.baseUrl } : {}),
+    enabled: rec.enabled,
+    discovery: rec.discovery,
+    discoveredModelCount: getDiscoveredModels(rec.id).length,
+  }));
+}
+
+/**
+ * Clear non-auth (transient) backoff for targeted provider(s) and await a fresh
+ * discovery pass restricted to those providers when `providerIds` is given.
+ * Auth-refusal backoffs (401/403) are never cleared here so a wrong or missing
+ * client key stays backed off until the operator updates the credential.
+ * Never throws.
+ */
+export async function refreshProviderDiscoveryNow(opts?: {
+  providerIds?: string[];
+  discover?: DiscoverFns;
+  providers?: ProviderRecord[];
+  resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
+  readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
+  now?: number;
+}): Promise<void> {
+  const targets = opts?.providerIds?.map((id) => id.trim()).filter(Boolean);
+  const clearTransientTargets = () => {
+    if (targets && targets.length > 0) {
+      for (const id of targets) {
+        const entry = backoff.get(id);
+        if (entry && !entry.authRefused) {
+          backoff.delete(id);
+        }
+      }
+    } else {
+      for (const [id, entry] of backoff.entries()) {
+        if (!entry.authRefused) {
+          backoff.delete(id);
+        }
+      }
+    }
+  };
+
+  try {
+    const stamp = opts?.now ?? Date.now();
+    clearTransientTargets();
+    const allProviders = opts?.providers ?? discoverableProviders();
+    const selectedProviders =
+      targets && targets.length > 0 ? allProviders.filter((p) => targets.includes(p.id)) : allProviders;
+    if (selectedProviders.length === 0) {
+      return;
+    }
+    if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+      return;
+    }
+    if (refreshInFlight) {
+      await refreshInFlight.catch(() => {});
+      if (targets && targets.length > 0 && targets.every((id) => getDiscoveredModels(id).length > 0)) {
+        return;
+      }
+      clearTransientTargets();
+      if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+        return;
+      }
+    }
+    await refreshProviderDiscovery({
+      discover: opts?.discover,
+      providers: selectedProviders,
+      resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
+      readManagement: opts?.readManagement,
+      syncDerived: opts?.syncDerived,
+      now: stamp,
+    });
+  } catch {
+    // Fail-open: callers never crash on a discovery refresh fault.
+  }
 }
 
 /** Test hook: clear the cache + refresh state. */

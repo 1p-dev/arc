@@ -180,6 +180,12 @@ export interface GatewaySnapshot {
    *  (vs a transient websocket drop). Absent on older runtimes. */
   bootedAtMs?: number;
   authMode?: string;
+  /** Onboarding gate readiness sent on authorized operator hello-ok frames so
+   *  OnboardingGate and BootstrapGate do not serialize cold-cache RPCs. */
+  onboarding?: {
+    hasCredentials: boolean;
+    onboarded: boolean;
+  };
   sessionDefaults?: {
     defaultAgentId: string;
     mainKey: string;

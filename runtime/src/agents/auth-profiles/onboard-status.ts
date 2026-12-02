@@ -445,8 +445,9 @@ export type ProviderInfo = {
   /** The router address of such a provider, as scheme, host and path only (`displayableRouterAddress`). */
   baseUrl?: string;
   /**
-   * Such a router has its management key linked (`meta.routerPanel`), so changing its address also sends that key to
-   * the new host: the address card says so before it saves. Present only then; never the key or its Vault id.
+   * Such a router has its management key linked (`meta.routerPanel`), so changing its address unlinks that key instead
+   * of sending it to the new host: the address card says so before it saves. Present only then; never the key or its
+   * Vault id.
    */
   routerKeyLinked?: true;
   /**

@@ -117,6 +117,38 @@ async function withResponsivePage<T>(
   }
 }
 
+const SCREENSHOT_PAINT_SETTLE_EXPRESSION = `new Promise((resolve) => {
+  const done = () => resolve(true);
+  const timer = setTimeout(done, 250);
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        done();
+      });
+    });
+  } else {
+    clearTimeout(timer);
+    done();
+  }
+})`;
+
+async function settleScreenshotPaint(send: CdpSendFn): Promise<void> {
+  try {
+    await send("Runtime.evaluate", {
+      expression: SCREENSHOT_PAINT_SETTLE_EXPRESSION,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+  } catch (err) {
+    if (err instanceof CdpCommandTimeoutError) {
+      throw err;
+    }
+    // Best-effort settle: a navigation or restricted context can reject eval
+    // even though the surface is still capturable.
+  }
+}
+
 export async function captureScreenshot(
   opts: {
     wsUrl: string;
@@ -127,9 +159,14 @@ export async function captureScreenshot(
 ): Promise<Buffer> {
   return await withResponsivePage(opts.wsUrl, opts, async (send) => {
     await send("Page.enable");
+    // Backgrounded headless tabs can stall Page.captureScreenshot or return a
+    // stale compositor surface until foregrounded and given a paint turn.
+    await send("Page.bringToFront");
+    await settleScreenshotPaint(send);
 
+    const fullPage = Boolean(opts.fullPage);
     let clip: { x: number; y: number; width: number; height: number; scale: number } | undefined;
-    if (opts.fullPage) {
+    if (fullPage) {
       const metrics = (await send("Page.getLayoutMetrics")) as {
         cssContentSize?: { width?: number; height?: number };
         contentSize?: { width?: number; height?: number };
@@ -149,7 +186,7 @@ export async function captureScreenshot(
       format,
       ...(quality !== undefined ? { quality } : {}),
       fromSurface: true,
-      captureBeyondViewport: true,
+      captureBeyondViewport: fullPage,
       ...(clip ? { clip } : {}),
     })) as { data?: string };
 

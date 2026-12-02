@@ -146,15 +146,22 @@ const LINKED_ROUTER_OPERATOR_ONLY_MESSAGE =
 function routerProviderSecurityChange(
   existing: ReturnType<typeof getProvider>,
   next: { baseUrl?: string; type: string; enabled: boolean },
-): { endpointOrTypeChanged: boolean; enabledChanged: boolean; disabled: boolean } {
+): { endpointOrTypeChanged: boolean; rootOrTypeChanged: boolean; enabledChanged: boolean; disabled: boolean } {
   if (!existing) {
-    return { endpointOrTypeChanged: false, enabledChanged: false, disabled: !next.enabled };
+    return {
+      endpointOrTypeChanged: false,
+      rootOrTypeChanged: false,
+      enabledChanged: false,
+      disabled: !next.enabled,
+    };
   }
   const existingRoot = normalizeRouterUpstreamRootUrl(existing.baseUrl);
   const nextRoot = normalizeRouterUpstreamRootUrl(next.baseUrl);
   const rawBaseChanged = (existing.baseUrl?.trim() || undefined) !== (next.baseUrl?.trim() || undefined);
+  const rootOrTypeChanged = nextRoot !== existingRoot || next.type !== existing.type;
   return {
-    endpointOrTypeChanged: nextRoot !== existingRoot || rawBaseChanged || next.type !== existing.type,
+    endpointOrTypeChanged: rootOrTypeChanged || rawBaseChanged,
+    rootOrTypeChanged,
     enabledChanged: next.enabled !== existing.enabled,
     disabled: !next.enabled,
   };
@@ -797,7 +804,9 @@ export const providersHandlers: GatewayRequestHandlers = {
           enabled: nextEnabled,
           discovery,
           meta: mergePreservingPlanCheckMeta(
-            mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta),
+            mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
+              rootOrTypeChanged: change.rootOrTypeChanged,
+            }),
             existing?.meta,
           ),
         },
@@ -1531,7 +1540,9 @@ export const providersHandlers: GatewayRequestHandlers = {
           enabled: nextEnabled,
           discovery,
           meta: mergePreservingPlanCheckMeta(
-            mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta),
+            mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
+              rootOrTypeChanged: change.rootOrTypeChanged,
+            }),
             existing?.meta,
           ),
         },

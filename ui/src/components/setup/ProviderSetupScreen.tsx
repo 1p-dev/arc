@@ -378,13 +378,14 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
 
   const needsUserBaseUrl = Boolean(selected?.baseUrlField);
   const validUserBaseUrl = !needsUserBaseUrl || isValidRouterAddress(endpointBaseUrl);
-  // A new address moves the router's other accounts and its management key with it: asked once, before Save.
+  // A new address sends the router's other accounts' keys to the new address and unlinks its management key: asked once, before Save.
   const [movesConfirmed, setMovesConfirmed] = useState(false);
+  const addressMasked = isMaskedAddress(initialBaseUrl);
   const addressMoves =
     needsUserBaseUrl &&
     addressAlsoMoves &&
     (addressAlsoMoves.accounts.length > 0 || addressAlsoMoves.managementKey) &&
-    (isMaskedAddress(initialBaseUrl) || comparableAddress(endpointBaseUrl) !== comparableAddress(initialBaseUrl))
+    (addressMasked || comparableAddress(endpointBaseUrl) !== comparableAddress(initialBaseUrl))
       ? addressAlsoMoves
       : undefined;
   const canSaveKey =
@@ -1236,6 +1237,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         {addressMoves ? (
           <AddressMoveConfirm
             moves={addressMoves}
+            maskedAddress={addressMasked}
             checked={movesConfirmed}
             onChange={setMovesConfirmed}
             disabled={projectGuard.disabled}

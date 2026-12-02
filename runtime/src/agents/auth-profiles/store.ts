@@ -11,6 +11,7 @@ import { coerceSecretRef, isValidEnvSecretRefId } from "../../config/types.secre
 import { fileChangeStamp } from "../../infra/file-change-stamp.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { COPILOT_MODELS_METADATA_KEY } from "../providers/github-copilot-api.js";
 import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
 import {
@@ -172,7 +173,23 @@ export function replaceRuntimeAuthProfileStoreSnapshots(
   }
 }
 
+const AUTH_PROFILE_STORE_GENERATION_KEY = Symbol.for("player-one.auth-profiles.store-generation");
+const authProfileStoreGeneration = resolveGlobalSingleton<{ generation: number }>(
+  AUTH_PROFILE_STORE_GENERATION_KEY,
+  () => ({ generation: 0 }),
+);
+
+/**
+ * Process-wide monotonic counter bumped on every in-process auth-profile store
+ * write or cache clear. Held on a `Symbol.for` slot so plugin and gateway
+ * module graphs share the same counter.
+ */
+export function getAuthProfileStoreGeneration(): number {
+  return authProfileStoreGeneration.generation;
+}
+
 export function clearRuntimeAuthProfileStoreSnapshots(): void {
+  authProfileStoreGeneration.generation += 1;
   runtimeAuthStoreSnapshots.clear();
   loadedAuthStoreCache.clear();
   freshAvailabilityCache.clear();
@@ -1467,6 +1484,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
   writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);
+  authProfileStoreGeneration.generation += 1;
   // A save inside an open read scope: later readers in it load the saved store, never the one held before it.
   readScope?.stores.clear();
 }

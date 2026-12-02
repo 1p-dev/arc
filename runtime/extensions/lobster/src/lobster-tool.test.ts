@@ -43,6 +43,7 @@ function fakeApi(overrides: Partial<PlayerOnePluginApi> = {}): PlayerOnePluginAp
     registerGatewayMethod() {},
     registerCli() {},
     registerService() {},
+    registerPreListenTask() {},
     registerProvider() {},
     registerProviderAttachment() {},
     registerSpeechProvider() {},

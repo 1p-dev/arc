@@ -238,7 +238,17 @@ export class GatewayClient {
   private lastSeq = new Map<string, number>();
   private connectNonce: string | null = null;
   private deviceIdentity: DeviceIdentity | null = null;
+  private deviceIdentityPromise: Promise<DeviceIdentity> | null = null;
   private _silentRetry = false;
+  // Monotonic token incremented on connect/disconnect/force-login so async
+  // continuations (e.g. awaiting an in-flight auth refresh before bootstrap
+  // fallback) never revive a connection that has already been torn down.
+  private connectGeneration = 0;
+  // Monotonic counter incremented whenever this device is revoked, so an
+  // in-flight parallel auth refresh or periodic renewal can detect the revoke
+  // and discard (and log out) the freshly minted session instead of restoring it.
+  private _revokeEpoch = 0;
+  private awaitBootstrapConfig: (() => Promise<GatewayConfig | null>) | null = null;
   // Credential degradation latches. On a rejected credential we advance to the
   // next one in priority order -- deviceToken -> bootstrapToken -> shared token
   // -- rather than jumping straight to shared (which, under device auth, would
@@ -251,8 +261,13 @@ export class GatewayClient {
 
   // -- lifecycle ------------------------------------------------------------
 
-  connect(config: GatewayConfig): void {
+  connect(
+    config: GatewayConfig,
+    options?: { awaitBootstrapConfig?: () => Promise<GatewayConfig | null> },
+  ): void {
     // Tear down any existing connection first
+    this.connectGeneration += 1;
+    this.awaitBootstrapConfig = options?.awaitBootstrapConfig ?? null;
     this._silentRetry = false;
     this._skipDevice = false;
     this.teardown();
@@ -268,6 +283,49 @@ export class GatewayClient {
     this.openSocket(config);
   }
 
+  /** Monotonic counter bumped every time `forceLoginAfterRevoke()` runs. */
+  get revokeEpoch(): number {
+    return this._revokeEpoch;
+  }
+
+  /** Monotonic connection generation bumped on connect/disconnect/force-login. */
+  get connectionGeneration(): number {
+    return this.connectGeneration;
+  }
+
+  /**
+   * Update the stored connection config in place (for example when a parallel
+   * startup auth refresh returns a fresh bootstrapToken and session token).
+   * Keeps an active connection untouched unless the gateway URL itself changed.
+   * Refuses to adopt a config or reopen a socket after disconnect, revoke, or
+   * any generation change since the originating `connect()`.
+   */
+  updateConfig(
+    config: GatewayConfig,
+    options?: { generation?: number; revokeEpoch?: number },
+  ): void {
+    if (
+      !this.config ||
+      this._status === "disconnected" ||
+      this._status === "pairing-required"
+    ) {
+      return;
+    }
+    if (options?.generation !== undefined && this.connectGeneration !== options.generation) {
+      return;
+    }
+    if (options?.revokeEpoch !== undefined && this._revokeEpoch !== options.revokeEpoch) {
+      return;
+    }
+    const urlChanged = this.config.url !== config.url;
+    this.config = config;
+    if (urlChanged) {
+      this.teardown();
+      this.setStatus("connecting");
+      this.openSocket(config);
+    }
+  }
+
   /**
    * Silently retry connection while staying in pairing-required state.
    * Only updates status if the outcome changes (connected, error, etc.).
@@ -281,6 +339,8 @@ export class GatewayClient {
   }
 
   disconnect(): void {
+    this.connectGeneration += 1;
+    this.awaitBootstrapConfig = null;
     this.wasConnected = false; // prevent auto-reconnect
     this._silentRetry = false;
     this.teardown();
@@ -345,6 +405,22 @@ export class GatewayClient {
     const ws = new WebSocket(config.url);
     this.ws = ws;
     this.armHandshakeDeadline(ws);
+
+    // Pre-warm device identity while TCP/TLS and connect.challenge are in flight
+    // so sendConnectRequest() signs immediately when the nonce arrives.
+    if (!this.deviceIdentity && !this.deviceIdentityPromise) {
+      this.deviceIdentityPromise = loadOrCreateDeviceIdentity().then(
+        (id) => {
+          this.deviceIdentity = id;
+          return id;
+        },
+        (err) => {
+          this.deviceIdentityPromise = null;
+          throw err;
+        },
+      );
+      this.deviceIdentityPromise.catch(() => {});
+    }
 
     ws.onopen = () => {
       this.setStatus("challenge");
@@ -504,7 +580,8 @@ export class GatewayClient {
   }
 
   private async sendConnectRequest(): Promise<void> {
-    if (!this.ws || !this.config || !this.connectNonce) return;
+    const ws = this.ws;
+    if (!ws || !this.config || !this.connectNonce) return;
 
     this.setStatus("authenticating");
 
@@ -538,7 +615,8 @@ export class GatewayClient {
       signingAttempt += 1;
       try {
         if (!identity) {
-          identity = await loadOrCreateDeviceIdentity();
+          identity = await (this.deviceIdentityPromise ?? loadOrCreateDeviceIdentity());
+          if (this.ws !== ws || !this.config || !this.connectNonce) return;
         }
         const deviceToken = this._skipDevice ? null : loadDeviceToken(identity.deviceId);
         let signingToken: string | null;
@@ -568,9 +646,11 @@ export class GatewayClient {
           nonce: this.connectNonce,
         });
         signature = await signDevicePayload(identity.privateKey, payload);
+        if (this.ws !== ws) return;
         this.deviceIdentity = identity;
         break;
       } catch (err) {
+        if (this.ws !== ws) return;
         if (signingAttempt >= 2) {
           this.setStatus(
             "error",
@@ -591,6 +671,7 @@ export class GatewayClient {
         } catch { /* localStorage unavailable */ }
         identity = null;
         this.deviceIdentity = null;
+        this.deviceIdentityPromise = null;
         // loop back, will mint a fresh identity above
       }
     }
@@ -635,15 +716,28 @@ export class GatewayClient {
    * "device revoked/removed" socket close (the runtime's immediate force-close).
    */
   private forceLoginAfterRevoke(): void {
+    this.connectGeneration += 1;
+    this._revokeEpoch += 1;
+    this.awaitBootstrapConfig = null;
+    this.config = null;
     clearAllDeviceTokens();
     clearDeviceIdentity();
     try {
       const cfg = loadConfig();
-      saveConfig({ ...cfg, token: "", bootstrapToken: "", sidecarToken: "" });
+      saveConfig({
+        ...cfg,
+        url: "",
+        token: "",
+        bootstrapToken: "",
+        sidecarToken: "",
+        sidecarIssuedAtMs: undefined,
+        sidecarExpiresAtMs: undefined,
+      });
     } catch {
       /* ignore storage errors */
     }
     this.deviceIdentity = null;
+    this.deviceIdentityPromise = null;
     this._skipDevice = false;
     this.teardown();
     this.setStatus("pairing-required");
@@ -663,6 +757,8 @@ export class GatewayClient {
    * what moves SetupGate off the retrying ConnectingScreen and onto SetupForm.
    */
   private forceLoginNoCredential(): void {
+    this.connectGeneration += 1;
+    this.awaitBootstrapConfig = null;
     try {
       const cfg = loadConfig();
       saveConfig({ ...cfg, token: "", bootstrapToken: "", sidecarToken: "" });
@@ -686,6 +782,7 @@ export class GatewayClient {
       this._policy = hello.policy;
       this._features = hello.features ?? null;
       this.wasConnected = true;
+      this.awaitBootstrapConfig = null;
       this.reconnectAttempt = 0;
       this.lastSeq.clear();
 
@@ -725,11 +822,30 @@ export class GatewayClient {
       if (res.error.code !== "NOT_PAIRED" && this.config) {
         if (this._lastAuthKind === "device" && !this._skipDevice) {
           // Stale/invalid device token (cleared just above). Retry falls through
-          // to the bootstrap token.
+          // to the bootstrap token. If a parallel startup auth refresh is still
+          // minting a fresh bootstrapToken, wait for it instead of retrying
+          // with the previous load's already-spent token.
           this._skipDevice = true;
           this.teardown();
           this.setStatus("connecting");
-          this.openSocket(this.config);
+          const pendingBootstrap = this.awaitBootstrapConfig;
+          this.awaitBootstrapConfig = null;
+          if (pendingBootstrap) {
+            const gen = this.connectGeneration;
+            void pendingBootstrap()
+              .then((freshConfig) => {
+                if (this.connectGeneration !== gen) return;
+                if (!freshConfig) return;
+                this.config = freshConfig;
+                this.openSocket(freshConfig);
+              })
+              .catch(() => {
+                if (this.connectGeneration !== gen || !this.config) return;
+                this.openSocket(this.config);
+              });
+          } else {
+            this.openSocket(this.config);
+          }
           return;
         }
       }
