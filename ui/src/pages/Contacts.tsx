@@ -961,7 +961,9 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
             <div key={ch.id} className="flex items-center gap-1.5 text-xs text-muted-foreground" data-channel-row={ch.id}>
               <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
               <span className="truncate" title={shown}>{shown}</span>
-              <VerifiedTick channel={ch} className="w-3 h-3" />
+              {(!contact.operatorCard || (ch.verified && ch.verifiedBy === "operator")) && (
+                <VerifiedTick channel={ch} className="w-3 h-3" />
+              )}
             </div>
           );
         })}
@@ -1323,7 +1325,6 @@ function ContactEditor({
             account: (ch.account ?? "").trim() || null,
             ...(built?.targetMetadata ? { targetMetadata: built.targetMetadata } : {}),
             priority: desiredPriority,
-            urgencies: ch.urgencies ?? [],
             // Recorded as the operator's by the runtime (`verifiedBy`).
             verified: ch.verified,
           }),
@@ -1353,7 +1354,6 @@ function ContactEditor({
             account: (ch.account ?? "").trim() || null,
             ...(built?.targetMetadata ? { targetMetadata: built.targetMetadata } : {}),
             priority: desiredPriority,
-            urgencies: ch.urgencies ?? [],
             // Only a change or explicit operator promotion: the runtime checks the caller is the operator.
             ...(verifiedChanged ? { verified: ch.verified } : {}),
           }),
@@ -1629,7 +1629,7 @@ function ContactEditor({
 
           {channels.length > 1 && (
             <p className="text-xs text-muted-foreground">
-              Drag to reorder. Higher in the list = higher priority.
+              Drag to reorder. Modes try channels in this order.
             </p>
           )}
 
@@ -1845,6 +1845,7 @@ function ChannelEditor({
   const isNew = draft._state === "new";
   const isDirty = draft._state === "dirty";
   const needsOperatorPromotion = operatorCard && !isNew && draft.verified && draft.verifiedBy == null;
+  const isEffectivelyVerified = operatorCard ? draft.verified && draft.verifiedBy === "operator" : draft.verified;
   const Icon = CHANNEL_ICON[draft.channel] ?? Globe;
   // A connection's channel: its address is an internal key, never shown or edited.
   const remote = isNew ? undefined : remoteChannelLabel(draft, metadata);
@@ -1927,7 +1928,16 @@ function ChannelEditor({
           </span>
         )}
 
-        {draft.verified && !isNew && draft._state !== "dirty" && <VerifiedTick channel={draft} className="w-4 h-4" />}
+        {isEffectivelyVerified && !isNew && draft._state !== "dirty" && <VerifiedTick channel={draft} className="w-4 h-4" />}
+        {operatorCard && !isNew && !isEffectivelyVerified && (
+          <span
+            data-testid={`channel-unverified-${draft.id}`}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-[hsl(var(--status-warn))]"
+          >
+            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+            Not verified
+          </span>
+        )}
         <Button
           type="button"
           variant="outline"
@@ -1942,7 +1952,7 @@ function ChannelEditor({
                 })
           }
         >
-          {draft.verified && !needsOperatorPromotion ? "Unverify" : "Verify"}
+          {isEffectivelyVerified ? "Unverify" : "Verify"}
         </Button>
         {canTestRow && (
           <Button
@@ -1986,37 +1996,27 @@ function ChannelEditor({
         </p>
       ) : null}
 
-      <div className="grid gap-2 sm:grid-cols-2">
-        {remote ? null : (<>
-        <div className="grid gap-1 sm:col-span-2">
-          <Label className="text-xs">Address</Label>
-          <Input
-            data-channel-address="1"
-            value={draft.address}
-            onChange={(e) => onChange({ address: e.target.value })}
-            placeholder={draft.channel === "email" ? "alice@example.com" : "chat id / handle / number"}
-          />
+      {remote ? null : (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-1 sm:col-span-2">
+            <Label className="text-xs">Address</Label>
+            <Input
+              data-channel-address="1"
+              value={draft.address}
+              onChange={(e) => onChange({ address: e.target.value })}
+              placeholder={draft.channel === "email" ? "alice@example.com" : "chat id / handle / number"}
+            />
+          </div>
+          <div className="grid gap-1 sm:col-span-2">
+            <Label className="text-xs">Account (optional)</Label>
+            <Input
+              value={draft.account ?? ""}
+              onChange={(e) => onChange({ account: e.target.value })}
+              placeholder="provider account id"
+            />
+          </div>
         </div>
-        <div className="grid gap-1 sm:col-span-2">
-          <Label className="text-xs">Account (optional)</Label>
-          <Input
-            value={draft.account ?? ""}
-            onChange={(e) => onChange({ account: e.target.value })}
-            placeholder="provider account id"
-          />
-        </div>
-        </>)}
-        <div className="grid gap-1 sm:col-span-2">
-          <Label className="text-xs">Urgencies</Label>
-          <Input
-            value={(draft.urgencies ?? []).join(", ")}
-            onChange={(e) =>
-              onChange({ urgencies: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })
-            }
-            placeholder="Comma separated (e.g. high, urgent)"
-          />
-        </div>
-      </div>
+      )}
 
       {testResult && (
         <p

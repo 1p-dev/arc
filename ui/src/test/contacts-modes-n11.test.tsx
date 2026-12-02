@@ -121,7 +121,7 @@ const OPERATOR_CARD = {
       address: "backup@example.com",
       urgencies: [],
       priority: 1,
-      verified: false,
+      verified: true,
       verifiedBy: null,
       verifiedAt: null,
       notifyVia: null,
@@ -245,8 +245,13 @@ describe("Contacts operator card active mode, self-registered rows, and per-row 
     expect(pushRow).toHaveTextContent("Phone");
     expect(pushRow).toHaveTextContent(/No phone registered/i);
 
-    // Per-row Test on saved Telegram row -> passes
+    // D10: per-row Urgencies input is gone; reorder copy explains mode order
+    expect(within(editor).queryByText("Urgencies")).toBeNull();
+    expect(editor).toHaveTextContent("Drag to reorder. Modes try channels in this order.");
+
+    // Operator-verified Telegram row shows green checkmark; legacy verified:true/verifiedBy:null Email row shows Not verified (no green checkmark)
     const tgRow = editor.querySelector('[data-channel-id="row_tg"]') as HTMLElement;
+    expect(within(tgRow).getByRole("img", { name: /Verified by operator/i })).toBeInTheDocument();
     const tgTest = within(tgRow).getByRole("button", { name: /^Test$/i });
     expect(tgTest).not.toBeDisabled();
     fireEvent.click(tgTest);
@@ -255,8 +260,10 @@ describe("Contacts operator card active mode, self-registered rows, and per-row 
     );
     await waitFor(() => expect(tgRow).toHaveTextContent(/Test sent/i));
 
-    // Per-row Test on saved unverified Email row -> fails with exact reason
+    // Per-row Test on saved unverified Email row -> fails with exact reason, and shows Not verified without green checkmark
     const emailRow = editor.querySelector('[data-channel-id="row_email"]') as HTMLElement;
+    expect(within(emailRow).queryByRole("img", { name: /Verified/i })).toBeNull();
+    expect(within(emailRow).getByTestId("channel-unverified-row_email")).toHaveTextContent("Not verified");
     const emailTest = within(emailRow).getByRole("button", { name: /^Test$/i });
     fireEvent.click(emailTest);
     await waitFor(() => expect(emailRow).toHaveTextContent(/smtp_timeout/i));
