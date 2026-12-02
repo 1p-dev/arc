@@ -19,6 +19,7 @@ import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { hasVaultCutoverForProvider } from "../agents/model-auth.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { describeProviderIssue } from "../agents/providers/provider-issue.js";
+import { deriveRouterAccounts, getRouterManagementView } from "../agents/providers/router-management-view.js";
 import { hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
@@ -69,8 +70,19 @@ export type ProviderAuth = {
   /**
    * `"router-management"` reads only: `token` is the router's management key, which goes only to the usage fetch of
    * the bundled plugin named here, and only to `routerRoot`, the root of the provider row the key was linked on.
+   * When `account` is present, the read targets that one derived sign-in account behind the router (`cliproxy:aN`)
+   * on its own profile schedule rather than the router's unscoped credentials tile.
    */
-  routerManagement?: { pluginId: string; routerRoot: string };
+  routerManagement?: {
+    pluginId: string;
+    routerRoot: string;
+    account?: {
+      ref: string;
+      type: "claude" | "codex" | "antigravity" | "kimi" | "xai";
+      prefix: string;
+      plan?: string;
+    };
+  };
 };
 
 type AuthStore = ReturnType<typeof ensureAuthProfileStore>;
@@ -387,49 +399,130 @@ async function resolveProviderUsageAuthViaPlugin(params: {
   };
 }
 
+type RouterVendorUsageType = "claude" | "codex" | "antigravity" | "kimi" | "xai";
+
+const ROUTER_VENDOR_USAGE_LABELS: Readonly<Record<RouterVendorUsageType, string>> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  antigravity: "Antigravity",
+  kimi: "Kimi Code",
+  xai: "Grok",
+};
+
+function resolveRouterVendorUsageType(type: string): RouterVendorUsageType | undefined {
+  const normalized = type.trim().toLowerCase();
+  if (normalized === "grok") {
+    return "xai";
+  }
+  if (normalized === "kimi-ai" || normalized === "kimi-code" || normalized === "kimi-coding") {
+    return "kimi";
+  }
+  if (
+    normalized === "claude" ||
+    normalized === "codex" ||
+    normalized === "antigravity" ||
+    normalized === "kimi" ||
+    normalized === "xai"
+  ) {
+    return normalized;
+  }
+  return undefined;
+}
+
 /**
  * A router whose usage only its management API reports (CLIProxyAPI): the management key the router panel linked on
  * the provider's row, never the chat client key in the auth store (no client-key route reports usage). Nothing when
  * the router has no linked key, so it shows no usage tile; an account that explains itself when the key can't be read.
  * The key goes only to the bundled owner's usage fetch (`resolveRouterManagementUsageOwner`).
+ *
+ * Beside the router's unscoped credentials read, each derived Claude, Codex, Antigravity, Kimi, or Grok/xAI sign-in
+ * account (`cliproxy:aN`) joins the orchestrator as its own per-profile account so its windows, 10-minute cadence,
+ * 429 backoff, Signed out, Blocked and stale marking flow through the exact same usage path as a direct account.
  */
-async function resolveRouterManagementUsageAuth(params: {
+async function resolveRouterManagementUsageAuths(params: {
   state: UsageAuthState;
   provider: UsageProviderId;
-}): Promise<ProviderAuth | null> {
+  skipScopedKeys?: ReadonlySet<string>;
+}): Promise<ProviderAuth[]> {
   const pluginId = resolveRouterManagementUsageOwner({
     provider: params.provider,
     config: params.state.cfg,
     env: params.state.env,
   });
   if (!pluginId) {
-    return null;
+    return [];
   }
   const key = await resolveRouterManagementUsageKey(params.provider);
   if (key.ok) {
-    return {
-      provider: params.provider,
-      token: key.secret,
-      routerManagement: { pluginId, routerRoot: key.routerRoot },
-    };
+    const auths: ProviderAuth[] = [
+      {
+        provider: params.provider,
+        token: key.secret,
+        routerManagement: { pluginId, routerRoot: key.routerRoot },
+      },
+    ];
+    const view = getRouterManagementView(params.provider);
+    if (view) {
+      const viewByRef = new Map(view.accounts.map((account) => [account.ref, account]));
+      const derived = deriveRouterAccounts(params.provider, view, {
+        storedProfiles: params.state.store.profiles,
+      });
+      for (const account of derived) {
+        if (params.skipScopedKeys?.has(`${params.provider}\u0000${account.profileId}`)) {
+          continue;
+        }
+        const meta = viewByRef.get(account.ref);
+        const vendorType = resolveRouterVendorUsageType(account.type);
+        if (!meta?.signIn || account.disabledInRouter || meta.disabled || !vendorType) {
+          continue;
+        }
+        const storedCred = params.state.store.profiles[account.profileId];
+        const displayName = storedCred ? authProfileDisplayName(storedCred) : undefined;
+        const planLabel = ROUTER_VENDOR_USAGE_LABELS[vendorType];
+        auths.push({
+          provider: params.provider,
+          token: key.secret,
+          profileId: account.profileId,
+          ...(displayName ? { displayName } : {}),
+          account: {
+            // Plan and prefix, never the router's email label (#706 keeps emails operator-only).
+            name: `${planLabel} ${account.prefix}`,
+            planLabel,
+          },
+          routerManagement: {
+            pluginId,
+            routerRoot: key.routerRoot,
+            account: {
+              ref: account.ref,
+              type: vendorType,
+              prefix: account.prefix,
+              ...(account.plan ? { plan: account.plan } : {}),
+            },
+          },
+        });
+      }
+    }
+    return auths;
   }
   if (!key.linked) {
-    return null;
+    return [];
   }
-  return {
-    provider: params.provider,
-    token: "",
-    resolutionIssue: {
-      reason: "auth",
-      severity: "warning",
-      title: "Management key unavailable",
-      message: `The router's management key can't be read: ${key.message}`,
-      action: "retry",
-      actionLabel: "Retry",
-      detail: "Management key unavailable",
-      attention: true,
+  return [
+    {
+      provider: params.provider,
+      token: "",
+      resolutionIssue: {
+        reason: "auth",
+        severity: "warning",
+        title: "Management key unavailable",
+        message: `The router's management key can't be read: ${key.message}`,
+        action: "retry",
+        actionLabel: "Retry",
+        detail: "Management key unavailable",
+        attention: true,
+      },
     },
-  };
+  ];
 }
 
 /**
@@ -552,10 +645,12 @@ async function resolveProviderAuthsForState(params: {
       continue;
     }
     if (usageMeta?.authMode === "router-management") {
-      const routerAuth = await resolveRouterManagementUsageAuth({ state: params.state, provider });
-      if (routerAuth) {
-        auths.push(routerAuth);
-      }
+      const routerAuths = await resolveRouterManagementUsageAuths({
+        state: params.state,
+        provider,
+        skipScopedKeys: params.skipScopedKeys,
+      });
+      auths.push(...routerAuths);
       continue;
     }
     if (usageMeta?.authMode === "api-key") {

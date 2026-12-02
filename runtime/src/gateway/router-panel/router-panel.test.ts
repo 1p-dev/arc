@@ -23,6 +23,7 @@ import { ADMIN_SCOPE, isAdminOnlyMethod, resolveRequiredOperatorScopeForMethod }
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { providersHandlers } from "../server-methods/providers.js";
 import type { GatewayClient } from "../server-methods/types.js";
+import type { RouterAccountsView } from "./accounts.js";
 import {
   injectRouterPanelBootstrap,
   isAllowedPanelSha256,
@@ -354,6 +355,176 @@ describe("routers.panel.* RPCs & scopes", () => {
     const cleared = await call("routers.panel.clearManagementKey", { instanceId: "cliproxy" });
     expect(cleared.ok).toBe(true);
     expect((cleared.payload as RouterPanelStatusResponse).managementKeyLinked).toBe(false);
+  });
+
+  it("exposes needsAutoNamingConsent on routers.panel.status only for linked routers with unnamed accounts and no saved or carried consent", async () => {
+    const unnamedAccountsView: RouterAccountsView = {
+      usageDays: 30,
+      upstreams: [
+        {
+          id: "claude-code",
+          company: "anthropic",
+          kind: "subscription",
+          label: "Claude Code",
+          source: "management",
+          modelCount: 2,
+          accounts: [
+            {
+              ref: "r1",
+              label: "claude-1",
+              status: "active",
+              nameState: "unnamed",
+            },
+          ],
+        },
+      ],
+    };
+    const namedAccountsView: RouterAccountsView = {
+      usageDays: 30,
+      upstreams: [
+        {
+          id: "claude-code",
+          company: "anthropic",
+          kind: "subscription",
+          label: "Claude Code",
+          source: "management",
+          modelCount: 2,
+          accounts: [
+            {
+              ref: "r1",
+              label: "claude-1",
+              status: "active",
+              profileId: "cliproxy:a1",
+            },
+          ],
+        },
+      ],
+    };
+
+    let record: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } },
+    };
+    let accountsView: RouterAccountsView | undefined = unnamedAccountsView;
+    let vaultLocked = false;
+
+    const handlers = createRouterPanelRpcHandlers({
+      resolveRouterOrigin: () => undefined,
+      getProvider: (id) => (id === "cliproxy" ? record : undefined),
+      upsertProvider: (rec) => {
+        record = { ...record, ...rec, enabled: rec.enabled ?? true, discovery: rec.discovery ?? false };
+        return record;
+      },
+      readAccounts: () => accountsView,
+      validateVaultItem: async (itemId) =>
+        vaultLocked
+          ? { ok: false, code: "locked", message: "Vault locked" }
+          : itemId === VAULT_ITEM_ID || itemId === "vault-item-2"
+            ? { ok: true, item: { id: itemId, name: "cliproxy-mgmt", title: "CLIProxy Management Key" } }
+            : { ok: false, code: "unsafe_provenance", message: "unsafe" },
+    });
+
+    const getStatus = async () => {
+      let payload: RouterPanelStatusResponse | undefined;
+      await handlers["routers.panel.status"]({
+        params: { instanceId: "cliproxy" },
+        respond: (_ok: boolean, res?: unknown) => {
+          payload = res as RouterPanelStatusResponse;
+        },
+        client: makeOperatorClient(),
+        req: { type: "req", id: "1", method: "routers.panel.status" },
+      } as never);
+      return payload!;
+    };
+
+    // Pre-existing never-named router with linked key & unnamed accounts (even without PLAYER_ONE_ROUTER_URL) -> true.
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+
+    // No unnamed accounts -> falsy.
+    accountsView = namedAccountsView;
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+    accountsView = unnamedAccountsView;
+
+    // Vault locked -> falsy.
+    vaultLocked = true;
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+    vaultLocked = false;
+
+    // Disabled router -> falsy.
+    record = { ...record, enabled: false };
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+    record = { ...record, enabled: true };
+
+    // Carried consent via nextAccountNumber > 1 (mai shape) -> falsy.
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 7 } } };
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+
+    // Customer's own `a1` prefix with no Arc-advanced counter (nextAccountNumber unset or 1) -> still true!
+    const customerA1AndUnnamedView: RouterAccountsView = {
+      usageDays: 30,
+      upstreams: [
+        {
+          id: "claude-code",
+          company: "anthropic",
+          kind: "subscription",
+          label: "Claude Code",
+          source: "management",
+          modelCount: 2,
+          accounts: [
+            {
+              ref: "acc-1",
+              label: "claude-1",
+              status: "active",
+              profileId: "cliproxy:a1",
+            },
+            { ref: "acc-2", nameState: "unnamed", label: "claude-2", status: "active" },
+          ],
+        },
+      ],
+    };
+    accountsView = customerA1AndUnnamedView;
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } } };
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 1 } } };
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+    accountsView = unnamedAccountsView;
+
+    // After clearManagementKey + unconfirmed setManagementKey (even with counter > 1) -> true!
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 7 } } };
+    await handlers["routers.panel.clearManagementKey"]({
+      params: { instanceId: "cliproxy" },
+      respond: () => {},
+      client: makeOperatorClient(),
+      req: { type: "req", id: "2", method: "routers.panel.clearManagementKey" },
+    } as never);
+    // Unlinked -> falsy.
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+
+    await handlers["routers.panel.setManagementKey"]({
+      params: { instanceId: "cliproxy", vaultItemId: "vault-item-2" },
+      respond: () => {},
+      client: makeOperatorClient(),
+      req: { type: "req", id: "3", method: "routers.panel.setManagementKey" },
+    } as never);
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+
+    // Explicit saved consent for the active root + key -> falsy.
+    record = {
+      ...record,
+      meta: {
+        routerPanel: {
+          managementKeyVaultItemId: "vault-item-2",
+          nextAccountNumber: 7,
+          namingConsent: { routerRoot: "http://127.0.0.1:8317", managementKeyVaultItemId: "vault-item-2" },
+        },
+      },
+    };
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
   });
 });
 
@@ -895,7 +1066,7 @@ describe("router-panel P1 provider RPC protections, revocation & authoritative o
     expect(moveEndpoint.ok).toBe(true);
     expect(getProvider("cliproxy")?.meta).toEqual({
       customNote: "moved-note",
-      routerPanel: { nextAccountNumber: 4 },
+      routerPanel: { nextAccountNumber: 4, namingConsentRevoked: true },
     });
     expect(resolveEnabledRouterTarget("cliproxy", getProvider)).toBeNull();
     expect(resolveRouterSession(cookie2, binding, true, 6_000)).toBeNull();

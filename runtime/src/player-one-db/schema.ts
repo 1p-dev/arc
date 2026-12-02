@@ -258,7 +258,16 @@ const AGENT_MCP_SERVERS_SCHEMA_VERSION = AGENT_HARNESS_SCHEMA_VERSION + 1;
  * Chained after agent MCP servers, never a literal.
  */
 const MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION;
+/**
+ * Compaction report attribution (T-8c41f6a3e0b9): adds the nullable
+ * `startedBy` column (`operator`, `agent`, `trigger`, `idle`, `overflow`) to
+ * `compaction_reports` in `ensureCompactionReportColumns`. Additive column only
+ * with no boot backfill; the version moves so `1p.db` is copied before the
+ * migration on first boot (D-687ad6f74548). Chained after memory accounts vault
+ * index, never a literal.
+ */
+const COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -1114,6 +1123,13 @@ function ensureSessionReportRepairColumns(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_session_locator_state_report_pruning
       ON session_locator_state(sessionKey) WHERE reportState = 'pruning'
   `);
+}
+
+function ensureCompactionReportColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(compaction_reports)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "startedBy")) {
+    db.exec("ALTER TABLE compaction_reports ADD COLUMN startedBy TEXT");
+  }
 }
 
 function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
@@ -2233,6 +2249,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       toTs              INTEGER,
       report            TEXT,
       createdAt         TEXT,
+      startedBy         TEXT,
       PRIMARY KEY (sessionKey, operationId)
     );
 
@@ -2792,6 +2809,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureMemoryCopiesSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
+  ensureCompactionReportColumns(db);
   ensureSessionIndexMetadataColumns(db);
   rebuildChatFolderAssignments(db);
   ensureFoldSourceIdentityColumns(db);

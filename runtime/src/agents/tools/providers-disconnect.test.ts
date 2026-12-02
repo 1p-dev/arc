@@ -217,4 +217,24 @@ describe("providers action=disconnect on Player One Provider's plan accounts", (
       confirmPlayerOnePlanRemove: true,
     });
   });
+
+  it("reports routerClientKeyLeftovers clearly when disconnect could not remove the minted key from CLIProxyAPI", async () => {
+    const gw = gateway(() => ({
+      ok: true,
+      routerClientKeyLeftovers: [
+        { label: "default", message: "the router answered HTTP 500 when Arc tried to read the client keys" },
+      ],
+    }));
+    const done = (await executeDisconnect({ action: "disconnect", provider: "cliproxy" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(done.status).toBe("ok");
+    expect(done.routerClientKeyLeftovers).toEqual([
+      { label: "default", message: "the router answered HTTP 500 when Arc tried to read the client keys" },
+    ]);
+    expect(String(done.note)).toContain("could not be removed from CLIProxyAPI");
+    expect(String(done.note)).toContain("cliproxy:default");
+    expect(String(done.note)).toContain("remove the unused key in CLIProxyAPI's panel");
+  });
 });

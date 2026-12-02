@@ -1144,7 +1144,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `isOperatorCaller(client)` inside the handlers so loopback agent tools and non-owner apps are refused.
     "providers.setBilling",
     "providers.setModelBilling",
-    "providers.setRouterBilling",
     // Isolated CLIProxyAPI Management UI (A-1128-06 Step 4): operator-only
     // Vault management-key binding and one-time sign-in handoff. Each handler
     // also enforces `isOperatorCaller(client)` so tools over loopback are refused.

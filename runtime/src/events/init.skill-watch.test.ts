@@ -6,34 +6,49 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 /**
  * The skill watchers start after the boot.
  *
- * A chokidar watch walks its whole tree on the main thread before it watches
- * anything, and these trees are every bundled and synced skill. Started at the
- * plugin load, the walk ran alongside the boot steps the readiness marker
- * waits for (#878's boot, where chokidar and readdirp headed the boot CPU
- * profiler's whole-window line), and the boot's own skill sync then fired
- * change events at it. A reload or a dispose during the wait must not let the
- * old start run.
+ * Skill roots share `watchDirectory` (`@parcel/watcher` with bounded fallback),
+ * started once the boot window has cleared so the boot's own skill sync does
+ * not fire change events at it. A reload or a dispose during the wait must not
+ * let the old start run.
  */
 
 const fakes = vi.hoisted(() => ({
   watched: [] as string[],
   releases: [] as Array<() => void>,
-  readyHandlers: [] as Array<() => void>,
+  readyResolvers: [] as Array<() => void>,
+  onBatches: [] as Array<
+    (events: Array<{ type: "create" | "update" | "delete"; path: string; isDirectory?: boolean }>) => void
+  >,
+  skillsUpdated: [] as unknown[],
 }));
 
-vi.mock("chokidar", () => ({
-  default: {
-    watch: (root: string) => {
-      fakes.watched.push(root);
-      return {
-        on: vi.fn((event: string, handler: () => void) => {
-          if (event === "ready") {
-            fakes.readyHandlers.push(handler);
-          }
-        }),
-        close: vi.fn(async () => undefined),
-      };
-    },
+vi.mock("./native-dir-watcher.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./native-dir-watcher.js")>()),
+  watchDirectory: (opts: {
+    root: string;
+    onBatch: (events: Array<{ type: "create" | "update" | "delete"; path: string; isDirectory?: boolean }>) => void;
+  }) => {
+    fakes.watched.push(opts.root);
+    fakes.onBatches.push(opts.onBatch);
+    let resolveReady: (() => void) | null = null;
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    fakes.readyResolvers.push(() => resolveReady?.());
+    return {
+      backend: "parcel-watcher" as const,
+      degraded: false,
+      overflowCount: 0,
+      ready,
+      close: vi.fn(async () => undefined),
+    };
+  },
+}));
+
+vi.mock("../infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/domain-events/publishers.js")>()),
+  emitSkillsUpdated: (payload: unknown) => {
+    fakes.skillsUpdated.push(payload);
   },
 }));
 
@@ -94,7 +109,9 @@ let savedProfiler: unknown;
 beforeEach(() => {
   fakes.watched.length = 0;
   fakes.releases.length = 0;
-  fakes.readyHandlers.length = 0;
+  fakes.readyResolvers.length = 0;
+  fakes.onBatches.length = 0;
+  fakes.skillsUpdated.length = 0;
   const g = globalThis as Record<string, unknown>;
   savedProfiler = g.__playerOneBootProfiler;
   delete g.__playerOneBootProfiler;
@@ -129,14 +146,14 @@ describe("the skill watchers", () => {
     expect(skillWatches()).toEqual([]);
   });
 
-  it("hold a named late boot step from the watch to its ready event (#64)", async () => {
+  it("hold a named late boot step from the watch to its ready promise (#64)", async () => {
     initializePluginEvents(api);
     await releaseAll();
     expect(skillWatches()).toEqual([skillsRoot]);
     expect(openLateBootStepNames()).toContain(SKILLS_WATCH_SCAN_STEP);
 
-    for (const ready of fakes.readyHandlers) {
-      ready();
+    for (const resolveReady of fakes.readyResolvers) {
+      resolveReady();
     }
     await vi.waitFor(() => expect(openLateBootStepNames()).not.toContain(SKILLS_WATCH_SCAN_STEP));
   });
@@ -157,5 +174,40 @@ describe("the skill watchers", () => {
 
     await releaseAll();
     expect(skillWatches()).toEqual([skillsRoot]);
+  });
+
+  it("emits skills.updated only for SKILL.md changes inside the watched root", async () => {
+    vi.useFakeTimers();
+    try {
+      initializePluginEvents(api);
+      await releaseAll();
+      const idx = fakes.watched.indexOf(skillsRoot);
+      expect(idx).toBeGreaterThanOrEqual(0);
+      const onBatch = fakes.onBatches[idx];
+
+      onBatch([{ type: "update", path: path.join(skillsRoot, "my-skill", "notes.md") }]);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(fakes.skillsUpdated).toEqual([]);
+
+      onBatch([{ type: "update", path: path.join(skillsRoot, "my-skill", "SKILL.md") }]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fakes.skillsUpdated).toContainEqual({
+        action: "file_change",
+        root: skillsRoot,
+        filename: path.join("my-skill", "SKILL.md"),
+      });
+
+      // Moving/creating or deleting a skill folder also triggers skills.updated.
+      fakes.skillsUpdated.length = 0;
+      onBatch([{ type: "create", path: path.join(skillsRoot, "moved-in-skill"), isDirectory: true }]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fakes.skillsUpdated).toContainEqual({
+        action: "file_change",
+        root: skillsRoot,
+        filename: "moved-in-skill",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -12,7 +12,39 @@ import { unescapeGlob } from "./shell-words.js";
  */
 
 function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\/-]/gu, "\\$&");
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+/**
+ * Convert a bash `[...]` body into regex character-class members, or null when
+ * it uses a POSIX class or an expression RegExp `/u` cannot parse (the caller
+ * widens null to `[^/]`, which matches more, never less, than bash would).
+ */
+function bracketMembers(body: string): string | null {
+  if (body.includes("[:")) {
+    return null;
+  }
+  let out = "";
+  for (let index = 0; index < body.length; index += 1) {
+    const ch = body[index] ?? "";
+    if (ch === "\\") {
+      const next = body[index + 1] ?? "";
+      out += /[\\\]^[-]/u.test(next) ? `\\${next}` : next;
+      index += 1;
+    } else if (ch === "-" && (index === 0 || index === body.length - 1)) {
+      out += "\\-";
+    } else if (/[\\\]^[]/u.test(ch)) {
+      out += `\\${ch}`;
+    } else {
+      out += ch;
+    }
+  }
+  try {
+    new RegExp(`[${out}]`, "su");
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 /** One escaped segment as a regular expression, or null when it holds no active pattern character. */
@@ -43,6 +75,16 @@ export function globSegmentRegExp(segment: string): RegExp | null {
         end += 1;
       }
       while (end < segment.length && segment[end] !== "]") {
+        if (
+          segment[end] === "[" &&
+          (segment[end + 1] === ":" || segment[end + 1] === "." || segment[end + 1] === "=")
+        ) {
+          const close = segment.indexOf(`${segment[end + 1]}]`, end + 2);
+          if (close >= 0) {
+            end = close + 2;
+            continue;
+          }
+        }
         end += segment[end] === "\\" ? 2 : 1;
       }
       if (end >= segment.length) {
@@ -53,10 +95,8 @@ export function globSegmentRegExp(segment: string): RegExp | null {
         if (negated) {
           body = body.slice(1);
         }
-        // A POSIX class (`[[:alpha:]]`) is read as "any character", which
-        // matches more, never less, than bash would.
-        const members = body.includes("[:") ? "\\s\\S" : body.replace(/\\(.)/gsu, "$1").replace(/[\\\]^[]/gu, "\\$&");
-        source += negated ? `[^/${members}]` : `[${members}]`;
+        const members = bracketMembers(body);
+        source += members === null ? "[^/]" : negated ? `[^/${members}]` : `[${members}]`;
         active = true;
         index = end + 1;
         continue;

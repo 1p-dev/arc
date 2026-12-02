@@ -213,6 +213,20 @@ describe("probeProviderAccount on a derived router account", () => {
     expect(routerRoute).toHaveBeenCalledWith(expect.objectContaining({ provider: "zai", modelId: MODEL.id }));
     expect(await sent(undefined)).toBe(MODEL.id);
   });
+
+  it("reports the prefixed model id in the probe result when a derived route is active", async () => {
+    routerRoute.mockReset().mockReturnValue({ route: { profileId: "zai:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" });
+    const okResult = await probe({ profileId: "zai:a1" });
+    expect(okResult.model).toBe(`a1/${MODEL.id}`);
+
+    completeSimple.mockResolvedValueOnce({ stopReason: "error", errorMessage: "rate limited", content: [] });
+    const failResult = await probe({ profileId: "zai:a1" });
+    expect(failResult.model).toBe(`a1/${MODEL.id}`);
+
+    routerRoute.mockReset().mockReturnValue(undefined);
+    const poolResult = await probe({ profileId: "zai:default" });
+    expect(poolResult.model).toBe(`zai/${MODEL.id}`);
+  });
 });
 
 describe("probeProviderAccount uses the live providers-store address over stale models.json", () => {

@@ -6,12 +6,12 @@ import { isPythonDataBody } from "./python-data-body.js";
 /**
  * The parts of a line that are only data to the shell, blanked so that the
  * recursive-delete scans do not read them as code (T-8048b4f2041e, 20 to 23
- * Nov 2026). Until then the text scan dropped every quote, so `grep -rn "rm
- * -rf" src` read as `grep -rn rm -rf src`, and the loose scan read a
- * here-document fed to python as shell, so a script that only wrote "rm -rf
- * build" into a JSON file was a recursive forced delete.
+ * Nov 2026; T-5e1f0c7a9b24, 2 Dec 2026). Until then the text scan dropped
+ * every quote, so `grep -rn "rm -rf" src` read as `grep -rn rm -rf src`, and
+ * the loose scan read a here-document fed to python or `cat > file <<'EOF'` as
+ * shell, so prose mentioning `rm -rf` was held as a recursive forced delete.
  *
- * Two kinds of region are data, and only on a line that runs no other code:
+ * Three kinds of region are data, and only through strict allow-lists:
  *
  * - A quoted argument of grep, egrep, fgrep or rg (without `--pre`): the
  *   pattern is matched, never run. The whole word must be one single-quoted
@@ -22,15 +22,19 @@ import { isPythonDataBody } from "./python-data-body.js";
  *   of ways to run one missed), and, for an unquoted delimiter, no `$`,
  *   backquote or backslash-newline. No other language: node, perl, ruby, php
  *   and lua bodies are read as code, as before.
+ * - The body of a quoted, closed here-document (`<<'EOF'`, `<<"EOF"`,
+ *   `<<-'EOF'`) fed to unpiped `cat` or `tee` with allow-listed flags, writing
+ *   only to stdout or static prose/data files (`.md`, `.txt`, `.rst`, `.adoc`
+ *   outside `.git`, `*.git`, `..`, `/etc`, `~`), either on a line whose other
+ *   commands are all `INERT_PROGRAMS`, or alongside only `cd` (to a safe
+ *   static directory), other allow-listed `cat`/`tee` prose writers, and
+ *   strictly allow-listed `git` record-keeping commands (`add`, `commit` with
+ *   `-m`/`--no-edit`, `push` without `::`/remote-helpers, `status`, `log`,
+ *   `rev-parse`; only `-C <safe-dir>` and `--no-pager`).
  *
- * The line runs no other code when every other simple command runs only
- * programs that read, filter or print (`INERT_PROGRAMS`), none of them built
- * at run time; it defines no function or alias and sets no `PATH`; and, for a
- * here-document, nothing is piped and the interpreter takes no argument but
- * `-`, so it runs the body itself rather than handing it to `-c` code or a
- * script. Any `$(...)`, backquote or process
- * substitution outside the regions leaves the whole line as it is, since the
- * shell's reading of what follows is then too hard to follow here.
+ * Any `$(...)`, backquote or process substitution outside the regions, or any
+ * `alias`/`function`/`enable`/`hash`/`PATH` redefinition outside bodies, leaves
+ * the whole line as it is.
  *
  * Blanking keeps the length and every newline and quote, so a segment's raw
  * text is found at the same place, and the scans see a quoted string or an
@@ -39,6 +43,8 @@ import { isPythonDataBody } from "./python-data-body.js";
  */
 
 const GREP_PROGRAMS = new Set(["grep", "egrep", "fgrep", "rg"]);
+/** Programs that only copy their stdin here-document verbatim to stdout or files. */
+const DATA_WRITER_PROGRAMS = new Set(["cat", "tee"]);
 /**
  * The only programs another command on the line may run for its data to be
  * blanked: they read, filter or print, and run nothing they are handed. An
@@ -53,6 +59,7 @@ const INERT_PROGRAMS = new Set([
   "wc",
   "cut",
   "cat",
+  "tee",
   "tac",
   "tr",
   "nl",
@@ -75,6 +82,68 @@ const OPTION_RUNS_A_PROGRAM: Readonly<Record<string, RegExp>> = { sort: /^--co/u
 const REDEFINES = /\b(?:alias|function|enable|hash)\b|\w\s*\(\s*\)|\bPATH\b/u;
 /** A quoted grep argument, with an option glued in front (`--regexp='rm -rf'`). */
 const QUOTED_ARGUMENT = /^(-[\w-]*=)?('[^']*'|"[^"$`\\]*")$/u;
+const BARE_OUTPUT_REDIRECT = /^\d*(?:>>?|>\||&>>?)$/u;
+const ATTACHED_OUTPUT_REDIRECT = /^\d*(?:>>?|>\||&>>?)(.+)$/u;
+const HARMLESS_FD_REDIRECT = /^[12]>&[12]$/u;
+const DEV_NULL_REDIRECT = /^[12]?>\/dev\/null$/u;
+const GIT_ADD_FLAGS = new Set([
+  "-A",
+  "--all",
+  "-u",
+  "--update",
+  "-N",
+  "--intent-to-add",
+  "-v",
+  "--verbose",
+  "-f",
+  "--force",
+  "-n",
+  "--dry-run",
+]);
+const GIT_COMMIT_FLAGS = new Set([
+  "-a",
+  "--all",
+  "--amend",
+  "--no-edit",
+  "--no-verify",
+  "-s",
+  "--signoff",
+  "-q",
+  "--quiet",
+  "-v",
+  "--verbose",
+  "--allow-empty",
+  "--only",
+  "-o",
+]);
+const GIT_PUSH_FLAGS = new Set([
+  "-u",
+  "--set-upstream",
+  "-q",
+  "--quiet",
+  "-v",
+  "--verbose",
+  "--no-verify",
+  "-n",
+  "--dry-run",
+  "--force-with-lease",
+]);
+const GIT_STATUS_FLAGS = new Set([
+  "-s",
+  "--short",
+  "-b",
+  "--branch",
+  "-sb",
+  "-bs",
+  "--porcelain",
+  "-u",
+  "-uno",
+  "-unormal",
+  "-uall",
+  "--untracked-files",
+]);
+const GIT_LOG_FLAGS = new Set(["--oneline", "--stat", "--name-only", "--no-merges"]);
+const GIT_REV_PARSE_FLAGS = new Set(["--short", "--abbrev-ref", "--verify", "--show-toplevel"]);
 
 /** The names of the programs a simple command runs, past launchers and `find -exec`. */
 function programsOf(piece: Piece): { name: string; dynamic: boolean; index: number }[] {
@@ -166,7 +235,7 @@ function grepDataRanges(piece: Piece): [number, number][] {
   return ranges;
 }
 
-function heredocDataRanges(text: string, piece: Piece): [number, number][] {
+function pythonHeredocDataRanges(text: string, piece: Piece): [number, number][] {
   const program = programsOf(piece)[0];
   if (
     !program ||
@@ -180,11 +249,329 @@ function heredocDataRanges(text: string, piece: Piece): [number, number][] {
     return [];
   }
   return piece.heredocs
-    .filter(({ heredoc, body }) => {
+    .filter(({ heredoc, body, closed }) => {
+      if (!closed) {
+        return false;
+      }
       const content = text.slice(body[0], body[1]);
       return isPythonDataBody(content) && (heredoc.quoted || !/[$`]|\\\n/u.test(content));
     })
     .map(({ body }) => body);
+}
+
+/**
+ * Verify a `cat` or `tee` command only reads its here-document as plain data
+ * (allow-listed options and redirections) and collect every path it writes to.
+ * Null when any option, redirect or positional argument falls outside the allow-list.
+ */
+function extractWriterTargets(piece: Piece, programName: string): string[] | null {
+  const words = piece.words.slice(1).map((word) => word.text);
+  const targets: string[] = [];
+  let afterDoubleDash = false;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index] ?? "";
+    if (word === "<<" || word === "<<-") {
+      index += 1;
+      continue;
+    }
+    if (HARMLESS_FD_REDIRECT.test(word) || DEV_NULL_REDIRECT.test(word)) {
+      continue;
+    }
+    if (BARE_OUTPUT_REDIRECT.test(word)) {
+      const target = words[index + 1];
+      if (!target) {
+        return null;
+      }
+      targets.push(target);
+      index += 1;
+      continue;
+    }
+    const attached = ATTACHED_OUTPUT_REDIRECT.exec(word);
+    if (attached) {
+      targets.push(attached[1] ?? "");
+      continue;
+    }
+    if (BARE_REDIRECT.test(word) || ATTACHED_REDIRECT.test(word)) {
+      return null;
+    }
+    const plain = bare(word);
+    if (programName === "cat") {
+      if (plain === "-" || plain === "--" || /^-[AbeEnstTuv]+$/u.test(plain)) {
+        continue;
+      }
+      return null;
+    }
+    if (!afterDoubleDash && plain === "--") {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (!afterDoubleDash && plain.startsWith("-")) {
+      if (plain === "--append" || plain === "--ignore-interrupts" || /^-[aip]+$/u.test(plain)) {
+        continue;
+      }
+      return null;
+    }
+    targets.push(word);
+  }
+  return targets;
+}
+
+/** Prose/data file extensions that no git hook or shell interpreter executes. */
+const DATA_FILE_EXTENSION = /\.(?:md|txt|rst|adoc)$/iu;
+
+/**
+ * A static path outside `.git`, `*.git` bare repos, `.gitattributes`,
+ * `.gitmodules`, `.gitconfig`, `git/config`, `git/hooks`, `/etc`, `~`, `..`,
+ * and free of expansions, globs or control characters.
+ */
+function isSafeStaticPath(raw: string): boolean {
+  if (raw.includes("\0") || /[$`*?[\r\n]/u.test(raw)) {
+    return false;
+  }
+  const plain = bare(raw);
+  if (plain === "" || plain.startsWith("-") || plain.startsWith("~") || plain === "/etc" || plain.startsWith("/etc/")) {
+    return false;
+  }
+  const segments = plain.split("/").filter((segment) => segment !== "");
+  for (let index = 0; index < segments.length; index += 1) {
+    const seg = segments[index] ?? "";
+    if (seg === ".." || /\.git$/iu.test(seg) || /^\.git(?:attributes|modules|ignore|config)$/iu.test(seg)) {
+      return false;
+    }
+    const prev = segments[index - 1] ?? "";
+    if (prev.toLowerCase() === "git" && /^(?:config|hooks|attributes|ignore)$/iu.test(seg)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Strict allow-list for `cat`/`tee` write targets: a safe static path ending in a prose/data extension. */
+function isAllowedDataWritePath(raw: string): boolean {
+  return isSafeStaticPath(raw) && DATA_FILE_EXTENSION.test(bare(raw));
+}
+
+/** Quoted, properly closed here-document bodies of an unpiped `cat` or `tee` prose writer. */
+function writerHeredocData(piece: Piece): [number, number][] {
+  const programs = programsOf(piece);
+  const program = programs[0];
+  if (
+    programs.length !== 1 ||
+    !program ||
+    program.dynamic ||
+    program.index !== 0 ||
+    !DATA_WRITER_PROGRAMS.has(program.name) ||
+    piece.pipedTo ||
+    piece.pipedFrom ||
+    piece.heredocs.length === 0
+  ) {
+    return [];
+  }
+  const targets = extractWriterTargets(piece, program.name);
+  if (
+    targets === null ||
+    !targets.every(isAllowedDataWritePath) ||
+    !piece.heredocs.every(({ heredoc, closed }) => heredoc.quoted && closed)
+  ) {
+    return [];
+  }
+  return piece.heredocs.map(({ body }) => body);
+}
+
+/** True when `cd` moves to a single static non-git directory (never `cd -`, bare `cd`, or `cd .git/...`). */
+function isSafeCdPiece(piece: Piece): boolean {
+  if (piece.heredocs.length > 0) {
+    return false;
+  }
+  const words = piece.words.slice(1).map((word) => word.text);
+  let target: string | null = null;
+  let afterDoubleDash = false;
+  for (const word of words) {
+    if (HARMLESS_FD_REDIRECT.test(word) || DEV_NULL_REDIRECT.test(word)) {
+      continue;
+    }
+    if (BARE_REDIRECT.test(word) || ATTACHED_REDIRECT.test(word)) {
+      return false;
+    }
+    const plain = bare(word);
+    if (!afterDoubleDash && plain === "--") {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (!afterDoubleDash && plain.startsWith("-")) {
+      return false;
+    }
+    if (target !== null) {
+      return false;
+    }
+    target = word;
+  }
+  return target !== null && isSafeStaticPath(target);
+}
+
+/**
+ * Strict allow-list for routine `git` record-keeping commands on the same line
+ * as a quoted `cat`/`tee` here-document: `add`, `commit` (with `-m`/`--no-edit`),
+ * `push`, `status`, `log`, `rev-parse`, with `-C <safe-dir>` and `--no-pager` as
+ * the only global options (rejecting `-c`, `--config-env`, `--exec-path`,
+ * `--git-dir`, `--work-tree`, `--receive-pack`, `--upload-pack`, editors, etc.).
+ */
+function isSafeGitPiece(piece: Piece): boolean {
+  const programs = programsOf(piece);
+  const program = programs[0];
+  if (
+    programs.length !== 1 ||
+    !program ||
+    program.dynamic ||
+    program.index !== 0 ||
+    program.name !== "git" ||
+    piece.pipedFrom ||
+    piece.heredocs.length > 0
+  ) {
+    return false;
+  }
+  const rawWords = piece.words.slice(1).map((word) => word.text);
+  const words: string[] = [];
+  for (let index = 0; index < rawWords.length; index += 1) {
+    const word = rawWords[index] ?? "";
+    if (HARMLESS_FD_REDIRECT.test(word) || DEV_NULL_REDIRECT.test(word)) {
+      continue;
+    }
+    if (BARE_OUTPUT_REDIRECT.test(word) && bare(rawWords[index + 1] ?? "") === "/dev/null") {
+      index += 1;
+      continue;
+    }
+    if (BARE_REDIRECT.test(word) || ATTACHED_REDIRECT.test(word)) {
+      return false;
+    }
+    words.push(word);
+  }
+  let at = 0;
+  while (at < words.length) {
+    const plain = bare(words[at] ?? "");
+    if (plain === "-C") {
+      const dir = words[at + 1];
+      if (!dir || !isSafeStaticPath(dir)) {
+        return false;
+      }
+      at += 2;
+      continue;
+    }
+    if (plain === "--no-pager") {
+      at += 1;
+      continue;
+    }
+    if (plain.startsWith("-")) {
+      return false;
+    }
+    break;
+  }
+  const subcommand = bare(words[at] ?? "");
+  const rest = words.slice(at + 1);
+  let afterDoubleDash = false;
+  let hasCommitMessage = false;
+  for (let index = 0; index < rest.length; index += 1) {
+    const plain = bare(rest[index] ?? "");
+    if (!afterDoubleDash && plain === "--") {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (afterDoubleDash || !plain.startsWith("-")) {
+      // Reject remote-helper specs like `ext::sh -c ...` or spaces in `git push` targets.
+      if (subcommand === "push" && (plain.includes("::") || !/^[A-Za-z0-9._/@:+-]+$/u.test(plain))) {
+        return false;
+      }
+      continue;
+    }
+    if (subcommand === "add") {
+      if (!GIT_ADD_FLAGS.has(plain)) {
+        return false;
+      }
+    } else if (subcommand === "commit") {
+      if (plain === "-m" || plain === "-am" || plain === "--message") {
+        if (rest[index + 1] === undefined) {
+          return false;
+        }
+        hasCommitMessage = true;
+        index += 1;
+      } else if (plain.startsWith("--message=")) {
+        hasCommitMessage = true;
+      } else if (plain === "--no-edit") {
+        hasCommitMessage = true;
+      } else if (!GIT_COMMIT_FLAGS.has(plain)) {
+        return false;
+      }
+    } else if (subcommand === "push") {
+      if (!GIT_PUSH_FLAGS.has(plain)) {
+        return false;
+      }
+    } else if (subcommand === "status") {
+      if (!GIT_STATUS_FLAGS.has(plain)) {
+        return false;
+      }
+    } else if (subcommand === "log") {
+      if (plain === "-n") {
+        if (!/^\d+$/u.test(bare(rest[index + 1] ?? ""))) {
+          return false;
+        }
+        index += 1;
+      } else if (!GIT_LOG_FLAGS.has(plain) && !/^-\d+$/u.test(plain) && !/^--(?:format|pretty)=[^\s]*$/u.test(plain)) {
+        return false;
+      }
+    } else if (subcommand === "rev-parse") {
+      if (!GIT_REV_PARSE_FLAGS.has(plain)) {
+        return false;
+      }
+    } else {
+      return false;
+    }
+  }
+  if (subcommand === "commit") {
+    return hasCommitMessage;
+  }
+  return (
+    subcommand === "add" ||
+    subcommand === "push" ||
+    subcommand === "status" ||
+    subcommand === "log" ||
+    subcommand === "rev-parse"
+  );
+}
+
+/**
+ * True when a quoted `cat`/`tee` prose here-document shares a line only with
+ * allow-listed `git` record-keeping commands, safe `cd`, or other allow-listed
+ * `cat`/`tee` prose writers (no general inert commands such as `sort -o`,
+ * `uniq`, `printf -v`, and no bare variable assignments).
+ */
+function canBlankWriterAlongsideGit(others: readonly Piece[]): boolean {
+  let sawGit = false;
+  for (const other of others) {
+    if (isSafeGitPiece(other)) {
+      sawGit = true;
+      continue;
+    }
+    const programs = programsOf(other);
+    const program = programs[0];
+    if (programs.length !== 1 || !program || program.dynamic || program.index !== 0) {
+      return false;
+    }
+    if (program.name === "cd") {
+      if (!isSafeCdPiece(other)) {
+        return false;
+      }
+      continue;
+    }
+    if (DATA_WRITER_PROGRAMS.has(program.name) && !other.pipedTo && !other.pipedFrom) {
+      const otherTargets = extractWriterTargets(other, program.name);
+      if (otherTargets === null || !otherTargets.every(isAllowedDataWritePath)) {
+        return false;
+      }
+      continue;
+    }
+    return false;
+  }
+  return sawGit;
 }
 
 /** `text` with each `[start, end)` range turned to spaces, newlines kept; by UTF-16 unit, so the length stays. */
@@ -214,10 +601,12 @@ export function blankShellData(command: string): string {
   const ranges: [number, number][] = [];
   for (const [index, piece] of pieces.entries()) {
     const others = pieces.filter((_, at) => at !== index);
-    if (others.some(runsOtherCode)) {
-      continue;
+    const writerRanges = writerHeredocData(piece);
+    if (!others.some(runsOtherCode)) {
+      ranges.push(...grepDataRanges(piece), ...pythonHeredocDataRanges(command, piece), ...writerRanges);
+    } else if (writerRanges.length > 0 && canBlankWriterAlongsideGit(others)) {
+      ranges.push(...writerRanges);
     }
-    ranges.push(...grepDataRanges(piece), ...heredocDataRanges(command, piece));
   }
   if (ranges.length === 0) {
     return command;

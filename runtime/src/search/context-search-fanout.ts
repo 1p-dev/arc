@@ -181,6 +181,26 @@ export function operatorReadableFoldSource(
   return { source, root, ...(spaceRef ? { spaceRef } : {}) };
 }
 
+function foldRootsForIds(
+  ids: readonly string[],
+  registeredSources: readonly ContextSource[],
+  memoryProvenanceByFoldSlug: ContextSourceResourceSnapshot["memoryProvenanceByFoldSlug"],
+): Map<string, FoldRootLocation> {
+  const sources = ids.flatMap((id) => registeredSources.filter((source) => source.id === id && source.type === "fold"));
+  const bySlug = foldRootLocations(
+    sources.map((source) => ({ slug: foldSourceSlug(source), config: source.config })),
+    memoryProvenanceByFoldSlug,
+  );
+  const roots = new Map<string, FoldRootLocation>();
+  for (const source of sources) {
+    const location = bySlug.get(foldSourceSlug(source));
+    if (location) {
+      roots.set(source.id, location);
+    }
+  }
+  return roots;
+}
+
 /**
  * What a search from this chat reaches: the caller's own Spaces and its
  * automatic sources, in that order, and where each one's files are on this
@@ -201,17 +221,37 @@ export function chatSearchableFoldSources(
     resourceSnapshot,
   );
   const ids = [...new Set([...own, ...automatic.allowedSourceIds])];
-  const sources = ids.flatMap((id) => registeredSources.filter((source) => source.id === id && source.type === "fold"));
-  const bySlug = foldRootLocations(
-    sources.map((source) => ({ slug: foldSourceSlug(source), config: source.config })),
-    resourceSnapshot.memoryProvenanceByFoldSlug,
+  return {
+    ids,
+    roots: foldRootsForIds(ids, registeredSources, resourceSnapshot.memoryProvenanceByFoldSlug),
+  };
+}
+
+/**
+ * Every local/Fold root this chat is allowed to search — its own Spaces,
+ * automatic sources, and named-only sources permitted by an explicit search —
+ * used when `read` is given a hit's absolute path with no `source`.
+ */
+export function chatReadableFoldRoots(agentId: string, projectId?: string): Map<string, FoldRootLocation> {
+  const { registeredSources, projectScope, resourceSnapshot, own } = chatSearchScope(agentId, projectId);
+  const automatic = resolveContextSearchSources(
+    agentId,
+    registeredSources,
+    projectScope,
+    { kind: "automatic" },
+    resourceSnapshot,
   );
-  const roots = new Map<string, FoldRootLocation>();
-  for (const source of sources) {
-    const location = bySlug.get(foldSourceSlug(source));
-    if (location) {
-      roots.set(source.id, location);
-    }
-  }
-  return { ids, roots };
+  const namedOnly = automatic.namedOnlySourceIds ?? [];
+  const allowedNamedOnly =
+    namedOnly.length > 0
+      ? resolveContextSearchSources(
+          agentId,
+          registeredSources,
+          projectScope,
+          { kind: "explicit", sourceIds: namedOnly },
+          resourceSnapshot,
+        ).allowedSourceIds
+      : [];
+  const ids = [...new Set([...own, ...automatic.allowedSourceIds, ...allowedNamedOnly])];
+  return foldRootsForIds(ids, registeredSources, resourceSnapshot.memoryProvenanceByFoldSlug);
 }
