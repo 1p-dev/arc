@@ -1,7 +1,13 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
-import { isWithin, relativeWithin } from "../canon/paths.js";
+import {
+  createContainingPathIndex,
+  isWithin,
+  relativeWithin,
+  resolveCanonicalPathSync,
+  type ContainingPathIndex,
+} from "../canon/paths.js";
 import { bootOpenLateStep } from "../infra/boot-profiler.js";
 import type { BootWindowWait } from "../infra/boot-window.js";
 import { subscribeDomainEvents } from "../infra/domain-events/bus.js";
@@ -212,33 +218,38 @@ function isSkipped(resolved: string): boolean {
 }
 
 /**
- * The workspace this event belongs to, AND the event's path within it.
+ * Canonicalise a path emitted by a `followSymlinks: false` chokidar watch root.
  *
- * Both halves come from one `relativeWithin` call, and that is the whole
- * point. `entry.localPath` is a PERSISTED `workspaces.localPath` while
- * `changedPath` is a chokidar event spelled by whichever root the watcher was
- * started on, which may reach the same tree through a symlink. Measuring the
- * remainder apart from the match could let it climb out as `../../...` and be
- * emitted, sent to Fold and used as a plan.md basePath. So the callers take
- * the remainder from here rather than computing their own.
+ * Because chokidar never descends through symlinks below `watchRoot`, every
+ * ancestor directory between `watchRoot` and `path.dirname(changed)` is a real
+ * directory. For unlinks the leaf itself is already gone, so its canonical path
+ * is `canonicalWatchRoot + relFromRoot` with zero syscalls. For live add/change
+ * events only the leaf can be a symlink, checked by one `lstatSync` instead of
+ * an O(N) `realpathSync` loop per registered workspace and memory system.
  */
-function matchWorkspace(
-  changedPath: string,
-  entries: WorkspaceEntry[],
-): { entry: WorkspaceEntry; relative: string } | null {
-  let best: { entry: WorkspaceEntry; relative: string } | null = null;
-  let bestLen = 0;
-  for (const entry of entries) {
-    const relative = relativeWithin(entry.localPath, changedPath);
-    if (relative === null) {
-      continue;
-    }
-    if (!best || entry.localPath.length > bestLen) {
-      best = { entry, relative };
-      bestLen = entry.localPath.length;
-    }
+function resolveWatcherCandidateCanonical(
+  watchRoot: string,
+  canonicalWatchRoot: string,
+  changed: string,
+  eventType: string,
+): string {
+  const relFromRoot = relativeWithin(watchRoot, changed, { realpath: false });
+  if (relFromRoot === null) {
+    return resolveCanonicalPathSync(changed);
   }
-  return best;
+  const projected = relFromRoot === "" ? canonicalWatchRoot : nodePath.join(canonicalWatchRoot, relFromRoot);
+  if (eventType === "unlink" || eventType === "unlinkDir") {
+    return projected;
+  }
+  try {
+    if (fs.lstatSync(changed).isSymbolicLink()) {
+      return resolveCanonicalPathSync(changed);
+    }
+    return projected;
+  } catch {
+    // Path vanished between chokidar's event and lstat (raced delete).
+    return projected;
+  }
 }
 
 export type WorkspaceWatcherStats = {
@@ -295,13 +306,29 @@ export function startWorkspaceWatcher(
   const scanEnds = new Map<string, () => void>();
   const watchBudgets = new Map<string, WatchBudget>();
   const watcherEntries = new Map<string, WorkspaceEntry[]>();
+  const watcherIndexes = new Map<string, ContainingPathIndex<WorkspaceEntry>>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const pendingPaths = new Map<string, { paths: Set<string>; truncated: boolean }>();
   const workspaceBase = nodePath.resolve(resolveWorkspaceBase());
   const foldNotifier: FoldChangeNotifier = createFoldChangeNotifier(logger);
 
+  function rebuildWatcherIndex(root: string): void {
+    const entries = watcherEntries.get(root);
+    if (!entries) {
+      watcherIndexes.delete(root);
+      return;
+    }
+    watcherIndexes.set(
+      root,
+      createContainingPathIndex(entries, (entry) => entry.localPath),
+    );
+  }
+
   // -- Memory-system root cache ---------------------------------------------
-  let msEntries: MemorySystemEntry[] = [];
+  let msIndex: ContainingPathIndex<MemorySystemEntry> = createContainingPathIndex<MemorySystemEntry>(
+    [],
+    (entry) => entry.indexedRoot,
+  );
   let msLoadedAt = 0;
   let msRefreshing = false;
 
@@ -315,11 +342,12 @@ export function startWorkspaceWatcher(
     msRefreshing = true;
     import("../knowledge/memory-systems.js")
       .then((mod) => {
-        msEntries = mod.listMemorySystems().map((r) => ({
+        const nextEntries: MemorySystemEntry[] = mod.listMemorySystems().map((r) => ({
           slug: r.slug,
           indexedRoot: nodePath.resolve(mod.foldIndexedRoot(r.system_root)),
           foldProjectId: r.fold_project_id ?? null,
         }));
+        msIndex = createContainingPathIndex(nextEntries, (entry) => entry.indexedRoot);
         msLoadedAt = Date.now();
       })
       .catch((err) => {
@@ -330,21 +358,6 @@ export function startWorkspaceWatcher(
       .finally(() => {
         msRefreshing = false;
       });
-  }
-
-  /** As `matchWorkspace`, for a memory system's indexed root (also persisted). */
-  function matchMemorySystem(changedPath: string): MemorySystemEntry | null {
-    let best: MemorySystemEntry | null = null;
-    for (const entry of msEntries) {
-      const relative = relativeWithin(entry.indexedRoot, changedPath);
-      if (relative === null || relative === "") {
-        continue;
-      }
-      if (!best || entry.indexedRoot.length > best.indexedRoot.length) {
-        best = entry;
-      }
-    }
-    return best;
   }
 
   function scheduleDebounce(workspace: WorkspaceEntry, matchedRelative: string): void {
@@ -405,6 +418,7 @@ export function startWorkspaceWatcher(
         },
       });
       const budget = ignored.budget;
+      const canonicalRoot = resolveCanonicalPathSync(root);
       const scanStartedAt = Date.now();
       const watcher = chokidar.watch(root, workspaceWatchOptions(ignored));
       scanEnds.set(root, endScan);
@@ -425,8 +439,8 @@ export function startWorkspaceWatcher(
           budget?.release(changedPath);
         }
         const changed = nodePath.resolve(changedPath);
-        const allEntries = watcherEntries.get(root);
-        if (!allEntries) {
+        const wsIndex = watcherIndexes.get(root);
+        if (!wsIndex) {
           return;
         }
 
@@ -436,13 +450,15 @@ export function startWorkspaceWatcher(
         const isFileRemoval = eventType === "unlink";
         const isDirEvent = eventType === "addDir" || eventType === "unlinkDir";
 
+        const canonicalChanged = resolveWatcherCandidateCanonical(root, canonicalRoot, changed, eventType);
+
         // Memory-system fold bindings: matched on the system's indexed root,
         // independent of any workspace match — a system registered at an
         // explicit path may not correspond to a workspaces row at all.
         refreshMemorySystems();
-        const ms = matchMemorySystem(changed);
+        const ms = msIndex.match(changed, { excludeSelf: true, canonicalCandidate: canonicalChanged })?.entry ?? null;
 
-        const matched = matchWorkspace(changed, allEntries);
+        const matched = wsIndex.match(changed, { canonicalCandidate: canonicalChanged });
         const ws = matched?.entry ?? null;
         // The one remainder, measured against the spelling that matched.
         const relFromWs = matched ? matched.relative.replace(/\\/g, "/") : "";
@@ -527,6 +543,7 @@ export function startWorkspaceWatcher(
         watchBudgets.set(root, budget);
       }
       watcherEntries.set(root, entries);
+      rebuildWatcherIndex(root);
       logger?.info?.(`[workspace-watcher] watching root=${root} (${entries.length} workspaces)`);
     } catch (err) {
       endScan();
@@ -555,6 +572,7 @@ export function startWorkspaceWatcher(
     }
     watchBudgets.delete(root);
     watcherEntries.delete(root);
+    watcherIndexes.delete(root);
   }
 
   function setupWatchers(workspaces: WorkspaceEntry[]): void {
@@ -633,6 +651,8 @@ export function startWorkspaceWatcher(
       entries.length = kept;
       if (kept === 0 && root !== workspaceBase) {
         emptied.push(root);
+      } else {
+        rebuildWatcherIndex(root);
       }
     }
     // stopWatcher() deletes from watcherEntries, so collect before mutating.
@@ -648,9 +668,9 @@ export function startWorkspaceWatcher(
     // runs on every `workspace.updated` event, and a scheduled workspace sync
     // emits one every 60s whether or not it moved a file -- so pushing
     // unconditionally grew the root's array by one entry per minute for the
-    // life of the process. That array is scanned by matchWorkspace() on every
-    // filesystem event, so the duplicates cost CPU per event as well as memory.
-    // Forgetting first also lets a workspace move between roots when its
+    // life of the process. That array is indexed for O(depth) matching on every
+    // filesystem event, so dropping duplicates keeps both the index and memory
+    // bounded. Forgetting first also lets a workspace move between roots when its
     // localPath changes -- including a move onto a skipped path, which must
     // drop the old registration rather than leave it pointing at the old tree.
     forgetWorkspace(ws.id);
@@ -663,6 +683,7 @@ export function startWorkspaceWatcher(
     for (const [root, entries] of watcherEntries) {
       if (isWithin(root, resolved)) {
         entries.push(entry);
+        rebuildWatcherIndex(root);
         return;
       }
     }

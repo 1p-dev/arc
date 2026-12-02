@@ -409,3 +409,222 @@ export function findContaining(
   }
   return best;
 }
+
+/**
+ * Canonicalise a path through its nearest existing ancestor, synchronously.
+ * Exported for hot callers (such as filesystem watchers) that resolve a root
+ * once at setup so per-event lookups can stay inside `ContainingPathIndex`
+ * without repeating `existsSync`/`realpathSync` per registered root.
+ */
+export function resolveCanonicalPathSync(targetPath: string): string {
+  return resolvePathViaExistingAncestorSync(targetPath);
+}
+
+export type ContainingPathMatch<T> = {
+  entry: T;
+  root: string;
+  relative: string;
+};
+
+export type ContainingPathIndexOptions = {
+  /** Consult the filesystem for symlink aliases (default true). */
+  realpath?: boolean;
+  /**
+   * Tie/longest-root metric when multiple roots contain `candidate`:
+   * - `"raw"` (default): longer raw `root.length` wins (preserves watcher longest-match order).
+   * - `"comparable"`: longer `comparablePath(root).length` wins (matches `findContaining`).
+   */
+  rankBy?: "raw" | "comparable";
+};
+
+export type ContainingPathMatchOptions = {
+  /** Exclude exact root matches (`relative === ""`). Default false. */
+  excludeSelf?: boolean;
+  /**
+   * Pre-canonicalised form of `candidate` when the caller already knows it
+   * (e.g. an unlink under a `followSymlinks: false` watch root whose own
+   * canonical path was resolved once). Avoids per-event filesystem syscalls.
+   */
+  canonicalCandidate?: string;
+};
+
+export type ContainingPathIndex<T> = {
+  readonly size: number;
+  readonly hasCanonicalAlias: boolean;
+  match(candidate: string, options?: ContainingPathMatchOptions): ContainingPathMatch<T> | null;
+};
+
+type IndexedContainingEntry<T> = {
+  entry: T;
+  root: string;
+  lexicalKey: string;
+  canonicalKey: string;
+  rankLen: number;
+  order: number;
+};
+
+function parentComparableDir(value: string): string {
+  if (comparingOnWindows) {
+    return path.win32.dirname(value);
+  }
+  if (value === "/") {
+    return "/";
+  }
+  const idx = value.lastIndexOf("/");
+  return idx <= 0 ? "/" : value.slice(0, idx);
+}
+
+function isBetterIndexedMatch<T>(
+  candidate: IndexedContainingEntry<T>,
+  current: IndexedContainingEntry<T> | null,
+): boolean {
+  if (!current) {
+    return true;
+  }
+  if (candidate.rankLen !== current.rankLen) {
+    return candidate.rankLen > current.rankLen;
+  }
+  return candidate.order < current.order;
+}
+
+function lookupBestPrefix<T>(
+  map: Map<string, IndexedContainingEntry<T>>,
+  pathKey: string,
+  excludeSelf: boolean,
+): IndexedContainingEntry<T> | null {
+  let cursor: string | null = pathKey;
+  if (excludeSelf) {
+    const parent = parentComparableDir(cursor);
+    cursor = parent === cursor ? null : parent;
+  }
+  let best: IndexedContainingEntry<T> | null = null;
+  while (cursor !== null) {
+    const hit = map.get(cursor);
+    if (hit && isBetterIndexedMatch(hit, best)) {
+      best = hit;
+    }
+    const parent = parentComparableDir(cursor);
+    if (parent === cursor) {
+      break;
+    }
+    cursor = parent;
+  }
+  return best;
+}
+
+/**
+ * Pre-indexed longest-containing-root matcher over a set of roots.
+ *
+ * Semantically identical to looping `relativeWithin(getRoot(entry), candidate)`
+ * and keeping the longest matching root (first entry wins exact ties), including
+ * symlink aliases and paths under deleted trees, while replacing O(N) per-lookup
+ * `existsSync`/`realpathSync` calls with O(path depth) Map lookups:
+ * - each root is canonicalised once when the index is built;
+ * - each lookup walks `candidate`'s ancestor segments in the lexical and
+ *   canonical maps, canonicalising `candidate` at most once (or zero times when
+ *   `canonicalCandidate` is supplied or no higher-ranked canonical match exists).
+ */
+export function createContainingPathIndex<T>(
+  entries: readonly T[],
+  getRoot: (entry: T) => string,
+  options: ContainingPathIndexOptions = {},
+): ContainingPathIndex<T> {
+  const useRealpath = options.realpath !== false;
+  const rankBy = options.rankBy ?? "raw";
+  const lexicalMap = new Map<string, IndexedContainingEntry<T>>();
+  const canonicalMap = new Map<string, IndexedContainingEntry<T>>();
+  let hasCanonicalAlias = false;
+  let maxRankLen = -1;
+  let minOrderAtMaxRank = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const root = getRoot(entry);
+    const lexicalKey = comparablePath(root);
+    const canonicalKey = useRealpath ? comparablePath(resolvePathViaExistingAncestorSync(root)) : lexicalKey;
+    if (canonicalKey !== lexicalKey) {
+      hasCanonicalAlias = true;
+    }
+    const rankLen = rankBy === "comparable" ? lexicalKey.length : root.length;
+    if (rankLen > maxRankLen) {
+      maxRankLen = rankLen;
+      minOrderAtMaxRank = i;
+    } else if (rankLen === maxRankLen && i < minOrderAtMaxRank) {
+      minOrderAtMaxRank = i;
+    }
+    const indexed: IndexedContainingEntry<T> = {
+      entry,
+      root,
+      lexicalKey,
+      canonicalKey,
+      rankLen,
+      order: i,
+    };
+    const existingLex = lexicalMap.get(lexicalKey);
+    if (isBetterIndexedMatch(indexed, existingLex ?? null)) {
+      lexicalMap.set(lexicalKey, indexed);
+    }
+    if (useRealpath) {
+      const existingCanon = canonicalMap.get(canonicalKey);
+      if (isBetterIndexedMatch(indexed, existingCanon ?? null)) {
+        canonicalMap.set(canonicalKey, indexed);
+      }
+    }
+  }
+
+  return {
+    size: entries.length,
+    hasCanonicalAlias,
+    match(candidate: string, matchOptions: ContainingPathMatchOptions = {}): ContainingPathMatch<T> | null {
+      if (entries.length === 0) {
+        return null;
+      }
+      const excludeSelf = matchOptions.excludeSelf === true;
+      const candidateKey = comparablePath(candidate);
+      const lexicalHit = lookupBestPrefix(lexicalMap, candidateKey, excludeSelf);
+
+      if (!useRealpath) {
+        if (!lexicalHit) {
+          return null;
+        }
+        const relative = lexicalRelative(lexicalHit.lexicalKey, candidateKey);
+        return relative === null ? null : { entry: lexicalHit.entry, root: lexicalHit.root, relative };
+      }
+
+      // If the lexical hit already holds the global maximum rank (and earliest
+      // tie-break order), no canonical-only entry can beat it, and its own
+      // `relativeWithin` always takes the lexical branch first.
+      if (lexicalHit && lexicalHit.rankLen === maxRankLen && lexicalHit.order === minOrderAtMaxRank) {
+        const relative = lexicalRelative(lexicalHit.lexicalKey, candidateKey);
+        return relative === null ? null : { entry: lexicalHit.entry, root: lexicalHit.root, relative };
+      }
+
+      const canonicalCandidateKey =
+        matchOptions.canonicalCandidate !== undefined
+          ? matchOptions.canonicalCandidate === candidate
+            ? candidateKey
+            : comparablePath(matchOptions.canonicalCandidate)
+          : comparablePath(resolvePathViaExistingAncestorSync(candidate));
+      const canonicalHit =
+        canonicalCandidateKey === candidateKey && !hasCanonicalAlias
+          ? lexicalHit
+          : lookupBestPrefix(canonicalMap, canonicalCandidateKey, excludeSelf);
+
+      const winner = canonicalHit && isBetterIndexedMatch(canonicalHit, lexicalHit) ? canonicalHit : lexicalHit;
+      if (!winner) {
+        return null;
+      }
+      // Match `relativeWithin`: prefer the lexical remainder whenever the
+      // winning entry also contains `candidate` lexically.
+      const directRelative = lexicalRelative(winner.lexicalKey, candidateKey);
+      if (directRelative !== null && (!excludeSelf || directRelative !== "")) {
+        return { entry: winner.entry, root: winner.root, relative: directRelative };
+      }
+      const canonicalRelative = lexicalRelative(winner.canonicalKey, canonicalCandidateKey);
+      if (canonicalRelative === null || (excludeSelf && canonicalRelative === "")) {
+        return null;
+      }
+      return { entry: winner.entry, root: winner.root, relative: canonicalRelative };
+    },
+  };
+}
