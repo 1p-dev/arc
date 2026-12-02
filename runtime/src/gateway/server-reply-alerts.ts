@@ -120,6 +120,7 @@ export function startGatewayReplyAlerts(params: GatewayReplyAlertsParams): Reply
     outbox: createPushOutbox({ log, gateKey: "reply-alert-outbox" }),
     chatFacts: readReplyChatFacts,
     chatViewers: (sessionKey) => listChatViewers(params, sessionKey),
+    enabled: () => loadConfig().gateway?.notifications?.replyAlerts?.enabled !== false,
     now: Date.now,
     log,
   });

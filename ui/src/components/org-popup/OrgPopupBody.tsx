@@ -36,7 +36,7 @@ const isField = (target: EventTarget | null): boolean => target instanceof HTMLI
  * while a box has focus its leaving waits too, so the box being typed in never moves.
  */
 export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { sessionKey: string; onClose: () => void; sheet?: boolean }) {
-  const { snapshot, failed } = useOrgSnapshot(sessionKey, true);
+  const { snapshot, failed, refreshFailed, retry } = useOrgSnapshot(sessionKey, true);
   const { status } = useGatewayStatus();
   const agents = useAgentList();
   const actions = useOrgActions(onClose);
@@ -159,13 +159,34 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
         onPointerLeave={() => setOver(false)}
       >
         {!shown ? (
-          <p role="status" className="px-2 py-8 text-center text-[13px] text-muted-foreground">
-            {failed ? "The organisation could not be read. Close this and try again." : "Reading the organisation…"}
-          </p>
+          <div role="status" className="px-2 py-8 text-center text-[13px] text-muted-foreground space-y-2">
+            <p>{failed ? "The organisation could not be read. Close this and try again." : "Reading the organisation…"}</p>
+            {failed && retry ? (
+              <Button type="button" variant="outline" size="sm" onClick={retry}>
+                Retry
+              </Button>
+            ) : null}
+          </div>
         ) : results ? (
           <OrgSearchResults query={q} result={results} now={now} agentOf={agentOf} onOpen={actions.open} />
         ) : (
           <>
+            {refreshFailed && retry ? (
+              <div
+                role="alert"
+                data-testid="org-popup-refresh-error"
+                className="mx-1 flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+              >
+                <span>Couldn&rsquo;t refresh organisation status.</span>
+                <button
+                  type="button"
+                  onClick={retry}
+                  className="shrink-0 rounded-full border border-destructive/40 bg-card px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-accent cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
             {/* Kept once something was answered here, so the last card leaves by its own exit. */}
             {needs.length > 0 || answered.size > 0 ? (
               <section aria-label="Needs you">

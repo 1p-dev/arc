@@ -720,6 +720,24 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "no_project_workspace",
   "not_allowed",
   "coding_profile",
+  // ── Shared confirm-token flow (`agents/confirm/facts-confirm.ts`) and
+  // `notification_modes` (`agents/tools/operator/notification-modes.ts`, N-09):
+  // deliberate refusals naming the confirm token or the invalid mode/input.
+  "confirm_required",
+  "confirm_reason_required",
+  "contact_not_found",
+  "mode_not_found",
+  "mode_name_required",
+  "mode_name_too_long",
+  "mode_name_exists",
+  "mode_instructions_too_long",
+  "invalid_mode_channel_ref",
+  "invalid_mode_strategy",
+  "invalid_mode_routing",
+  "mode_is_active",
+  "invalid_ends_at",
+  "invalid_mode_switch",
+  "invalid_mode_actor",
 ]);
 
 /**
@@ -745,6 +763,8 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "trash_failed",
   // `instructions`: a read or an ask failed with no code of its own.
   "instructions_failed",
+  // `notification_modes`: an unexpected failure with no coded ContactModeError.
+  "notification_modes_failed",
   // The installation does not know its own public address, so nothing elsewhere has an address to call.
   "no_public_address",
   "no_agent",

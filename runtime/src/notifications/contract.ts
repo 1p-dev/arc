@@ -351,6 +351,8 @@ export type NotificationDeliveryInput = {
   readonly senderAgentId?: string;
   /** Primary text (question, notice, or reply prose). Channels with pointer payloads gate or omit this. */
   readonly text: string;
+  /** Optional subject line for channels that carry one (e.g. email). */
+  readonly subject?: string;
   readonly context?: string;
   /** Source chat session key, when raised from a chat. */
   readonly chatId?: string;

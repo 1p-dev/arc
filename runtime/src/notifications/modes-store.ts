@@ -624,6 +624,40 @@ function expireContactModeIfDue(contactId: string, nowMs: number): ActiveContact
 }
 
 /**
+ * Read the active mode for a contact without seeding or writing to SQLite.
+ * Used by pure read paths such as prompt construction (`readOperatorCardFactsFromStore`).
+ * If a timed mode has already elapsed (`endsAt <= now`), returns the previous mode
+ * (if resolvable) without mutating the store.
+ */
+export function peekActiveContactMode(contactId: string, now: number = Date.now()): ActiveContactMode | null {
+  const active = readActiveModeRow(contactId);
+  if (!active) {
+    return null;
+  }
+  if (active.endsAt) {
+    const endMs = Date.parse(active.endsAt);
+    if (Number.isFinite(endMs) && endMs <= now) {
+      if (active.previousModeId) {
+        const previous = readModeRow(contactId, active.previousModeId);
+        if (previous) {
+          return {
+            contactId,
+            modeId: previous.id,
+            modeName: previous.name,
+            setBy: EXPIRY_ACTOR,
+            setAt: active.endsAt,
+            ...(active.previousEndsAt ? { endsAt: active.previousEndsAt } : {}),
+            ...(previous.instructions ? { overrideInstructions: previous.instructions } : {}),
+          };
+        }
+      }
+      return null;
+    }
+  }
+  return active;
+}
+
+/**
  * Read the active mode for a contact, seeding the operator's starting set on first read
  * and applying any due timed expiry synchronously before returning (A4).
  */
