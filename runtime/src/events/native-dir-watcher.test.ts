@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  snapshotPathForRoot,
   watchDirectory,
   type DirWatchEvent,
   type DirWatcherHandle,
@@ -273,5 +274,125 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     const file = path.join(root, "main", "fallback-check.md");
     fs.writeFileSync(file, "works");
     await waitForEvent(events, (e) => e.path === file);
+  });
+
+  it("persists a restart snapshot and replays offline create/update/delete via getEventsSince", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-snapshot-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, ".1p", "workspaces");
+    const snapDir = path.join(outer, "state", "watcher-snapshots");
+    fs.mkdirSync(path.join(root, "main"), { recursive: true });
+    fs.mkdirSync(path.join(root, "daedalus", "tmp"), { recursive: true });
+
+    const existingFile = path.join(root, "main", "existing.md");
+    const removedFile = path.join(root, "main", "to-delete.md");
+    fs.writeFileSync(existingFile, "v1");
+    fs.writeFileSync(removedFile, "bye");
+
+    // Boot 1: establishes baseline snapshot on disk.
+    const boot1 = watchDirectory({
+      root,
+      snapshot: { dir: snapDir, refreshIntervalMs: 0 },
+      onBatch: () => {},
+    });
+    openHandles.push(boot1);
+    await boot1.ready;
+    expect(boot1.state().catchup?.status).toBe("baseline");
+    const snapFile = snapshotPathForRoot(snapDir, root);
+    expect(fs.existsSync(snapFile)).toBe(true);
+    await boot1.close();
+
+    // Offline mutations while watcher is stopped (including an ignored tmp/ write):
+    const createdFile = path.join(root, "main", "offline-created.md");
+    fs.writeFileSync(createdFile, "created while stopped");
+    fs.writeFileSync(existingFile, "v2 updated while stopped");
+    fs.unlinkSync(removedFile);
+    fs.writeFileSync(path.join(root, "daedalus", "tmp", "ignored-offline.txt"), "skip me");
+
+    // Boot 2: replays offline changes via getEventsSince without dropping them.
+    const replayed: DirWatchEvent[] = [];
+    const boot2 = watchDirectory({
+      root,
+      snapshot: { dir: snapDir, refreshIntervalMs: 0 },
+      onBatch: (batch) => replayed.push(...batch),
+    });
+    openHandles.push(boot2);
+    await boot2.ready;
+
+    expect(boot2.state().catchup?.status).toBe("replayed");
+    expect(boot2.state().catchup?.eventCount).toBe(3);
+    expect(replayed.some((e) => e.path === createdFile && e.type === "create")).toBe(true);
+    expect(replayed.some((e) => e.path === existingFile && e.type === "update")).toBe(true);
+    expect(replayed.some((e) => e.path === removedFile && e.type === "delete")).toBe(true);
+    expect(replayed.some((e) => e.path.includes("ignored-offline.txt"))).toBe(false);
+  });
+
+  it("queues incremental Fold reindex above replay cap and only advances snapshot if queueing succeeds", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-cap-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const snapDir = path.join(outer, "snapshots");
+    fs.mkdirSync(root, { recursive: true });
+    fs.mkdirSync(snapDir, { recursive: true });
+    const snapFile = snapshotPathForRoot(snapDir, root);
+    fs.writeFileSync(snapFile, "old-snapshot-bytes");
+
+    let writeSnapshotCalls = 0;
+    const hugeDiff: ParcelWatcherEvent[] = Array.from({ length: 12 }, (_, i) => ({
+      type: "update",
+      path: path.join(root, "ws", `f-${i}.md`),
+    }));
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async () => ({ unsubscribe: async () => {} }),
+      getEventsSince: async () => hugeDiff,
+      writeSnapshot: async (_dir, target) => {
+        writeSnapshotCalls += 1;
+        fs.writeFileSync(target, "new-snapshot-bytes");
+        return target;
+      },
+    };
+
+    // Case 1: onReplayCapExceeded returns false -> snapshot MUST NOT be overwritten, degraded=true.
+    const failedEvents: DirWatchEvent[] = [];
+    const failHandle = watchDirectory({
+      root,
+      parcelLoader: async () => fakeParcel,
+      snapshot: {
+        dir: snapDir,
+        maxReplayEvents: 10,
+        refreshIntervalMs: 0,
+        onReplayCapExceeded: async () => false,
+      },
+      onBatch: (batch) => failedEvents.push(...batch),
+    });
+    openHandles.push(failHandle);
+    await failHandle.ready;
+
+    expect(failHandle.state().catchup?.status).toBe("reindex-failed");
+    expect(failHandle.state().degraded).toBe(true);
+    expect(writeSnapshotCalls).toBe(0);
+    expect(fs.readFileSync(snapFile, "utf8")).toBe("old-snapshot-bytes");
+    expect(failedEvents).toHaveLength(0);
+    await failHandle.close();
+
+    // Case 2: onReplayCapExceeded returns true -> health reports reindex-queued and snapshot advances.
+    const okHandle = watchDirectory({
+      root,
+      parcelLoader: async () => fakeParcel,
+      snapshot: {
+        dir: snapDir,
+        maxReplayEvents: 10,
+        refreshIntervalMs: 0,
+        onReplayCapExceeded: async () => true,
+      },
+      onBatch: () => {},
+    });
+    openHandles.push(okHandle);
+    await okHandle.ready;
+
+    expect(okHandle.state().catchup?.status).toBe("reindex-queued");
+    expect(okHandle.state().degraded).toBe(false);
+    expect(writeSnapshotCalls).toBe(1);
+    expect(fs.readFileSync(snapFile, "utf8")).toBe("new-snapshot-bytes");
   });
 });

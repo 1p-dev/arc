@@ -6,6 +6,7 @@ import {
   isWithin,
   relativeWithin,
   resolveCanonicalPathSync,
+  resolvePlayerOneStateDir,
   type ContainingPathIndex,
 } from "../canon/paths.js";
 import { bootOpenLateStep } from "../infra/boot-profiler.js";
@@ -27,6 +28,7 @@ import {
   type DirWatchEvent,
   type DirWatcherBackend,
   type DirWatcherBackendPreference,
+  type DirWatcherCatchupInfo,
   type DirWatcherHandle,
   type ParcelWatcherModule,
 } from "./native-dir-watcher.js";
@@ -264,6 +266,8 @@ export type WorkspaceWatcherStats = {
   overflowCount?: number;
   /** Non-empty when one or more roots fell back from `@parcel/watcher`. */
   fallbackReasons?: string[];
+  /** Startup snapshot catch-up outcomes per root (present when any root queued or failed an incremental Fold reindex, or replayed offline changes). */
+  catchup?: Array<{ root: string } & DirWatcherCatchupInfo>;
   /** `entries` is what the watch holds (0 on directory-only native watch);
    *  `refused` counts lookups of new paths turned away by the fallback budget. */
   roots: Array<{ root: string; workspaces: number; entries?: number; refused?: number }>;
@@ -274,8 +278,12 @@ export type WorkspaceWatcherDeps = {
   waitForBootWindow?: () => Promise<BootWindowWait>;
   /** Override watcher backend (`"auto"` defaults to `@parcel/watcher` with bounded `chokidar` fallback). */
   backend?: DirWatcherBackendPreference;
+  /** Override restart snapshot directory (`null` disables snapshots, e.g. in isolated unit tests). */
+  snapshotDir?: string | null;
   /** Injectable `@parcel/watcher` loader (tests). */
   parcelLoader?: () => Promise<ParcelWatcherModule>;
+  /** Injectable incremental Fold reindex trigger when startup catch-up exceeds the 10k replay cap (tests). */
+  queueIncrementalFoldReindex?: (root: string, projectIds: readonly string[]) => Promise<boolean>;
 };
 
 /**
@@ -328,7 +336,77 @@ export function startWorkspaceWatcher(
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const pendingPaths = new Map<string, { paths: Set<string>; truncated: boolean }>();
   const workspaceBase = nodePath.resolve(resolveWorkspaceBase());
+  const snapshotDir =
+    deps.snapshotDir === null
+      ? null
+      : (deps.snapshotDir ?? nodePath.join(resolvePlayerOneStateDir(), "watcher-snapshots"));
   const foldNotifier: FoldChangeNotifier = createFoldChangeNotifier(logger);
+
+  /**
+   * Queue one bounded incremental (`force: false`) Fold reindex per Fold
+   * project under `root` when startup `getEventsSince` exceeds the 10k event
+   * replay cap (`D-1202-watcher-plan-yes`). Runs off the main thread in async
+   * slices of 2 projects at a time and never passes `force: true`.
+   */
+  async function queueCatchupIncrementalReindex(root: string): Promise<boolean> {
+    const projectIds = new Set<string>();
+    for (const ws of watcherEntries.get(root) ?? []) {
+      if (ws.foldProjectId) {
+        projectIds.add(ws.foldProjectId);
+      }
+    }
+    try {
+      const mod = await import("../knowledge/memory-systems.js");
+      for (const row of mod.listMemorySystems()) {
+        if (!row.fold_project_id) {
+          continue;
+        }
+        const indexedRoot = nodePath.resolve(mod.foldIndexedRoot(row.system_root));
+        if (isWithin(root, indexedRoot)) {
+          projectIds.add(row.fold_project_id);
+        }
+      }
+    } catch {
+      // Best-effort memory-system discovery; workspace bindings still collected.
+    }
+
+    const ids = [...projectIds];
+    if (ids.length === 0) {
+      return true;
+    }
+    if (deps.queueIncrementalFoldReindex) {
+      return deps.queueIncrementalFoldReindex(root, ids);
+    }
+
+    const { getFoldClient, isFoldConfigured } = await import("../knowledge/fold-client.js");
+    if (!isFoldConfigured()) {
+      return true;
+    }
+    const client = await getFoldClient();
+    if (!client) {
+      return true;
+    }
+    const { reindexFoldProject } = await import("../knowledge/fold-runtime/reindex.js");
+
+    let allQueued = true;
+    const CONCURRENCY = 2;
+    for (let i = 0; i < ids.length; i += CONCURRENCY) {
+      const slice = ids.slice(i, i + CONCURRENCY);
+      const results = await Promise.allSettled(
+        slice.map((projectId) => reindexFoldProject(client, projectId, { force: false })),
+      );
+      for (let j = 0; j < results.length; j++) {
+        const res = results[j];
+        if (res.status === "rejected") {
+          allQueued = false;
+          logger?.warn?.(
+            `[workspace-watcher] catch-up incremental reindex failed for project=${slice[j]}: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+          );
+        }
+      }
+    }
+    return allQueued;
+  }
 
   function rebuildWatcherIndex(root: string): void {
     const entries = watcherEntries.get(root);
@@ -540,6 +618,14 @@ export function startWorkspaceWatcher(
         canonicalRoot,
         backend: deps.backend,
         parcelLoader: deps.parcelLoader,
+        ...(snapshotDir
+          ? {
+              snapshot: {
+                dir: snapshotDir,
+                onReplayCapExceeded: () => queueCatchupIncrementalReindex(root),
+              },
+            }
+          : {}),
         logger,
         onBatch: (batch) => {
           for (const ev of batch) {
@@ -865,6 +951,7 @@ export function startWorkspaceWatcher(
       let degraded = false;
       let overflowCount = 0;
       const fallbackReasons: string[] = [];
+      const catchup: Array<{ root: string } & DirWatcherCatchupInfo> = [];
       const roots = [...watcherEntries.entries()].map(([root, entries]) => {
         const st = watchers.get(root)?.state();
         if (st) {
@@ -875,6 +962,9 @@ export function startWorkspaceWatcher(
           overflowCount += st.overflowCount;
           if (st.fallbackReason) {
             fallbackReasons.push(`${root}: ${st.fallbackReason}`);
+          }
+          if (st.catchup) {
+            catchup.push({ root, ...st.catchup });
           }
         }
         return {
@@ -893,6 +983,7 @@ export function startWorkspaceWatcher(
         degraded,
         overflowCount,
         ...(fallbackReasons.length > 0 ? { fallbackReasons } : {}),
+        ...(catchup.length > 0 ? { catchup } : {}),
         roots,
         foldNotifier: foldNotifier.stats(),
       };

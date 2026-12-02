@@ -153,7 +153,7 @@ describe("workspace-watcher delete storm reproduction (mai shape: 359 ws + 98 ms
       debug: () => {},
     };
 
-    const handle = startWorkspaceWatcher(logger);
+    const handle = startWorkspaceWatcher(logger, { snapshotDir: path.join(rootDir, "snapshots") });
     try {
       await scanReady;
       const beforeStats = handle.stats();
