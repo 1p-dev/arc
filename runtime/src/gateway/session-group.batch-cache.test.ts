@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
-import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
@@ -190,9 +190,7 @@ describe("session_group.get depth-batched BFS, coalescing, and invalidation (T-1
 
         // 2. Five concurrent cooperative calls (5-tab burst) coalesce into ONE traversal.
         sqliteSpy.reset();
-        const concurrent = await Promise.all(
-          Array.from({ length: 5 }, () => loadSessionGroupCooperatively(rootKey)),
-        );
+        const concurrent = await Promise.all(Array.from({ length: 5 }, () => loadSessionGroupCooperatively(rootKey)));
         for (const res of concurrent) {
           expect(res?.members).toHaveLength(414);
           expect(res?.rootKey).toBe(rootKey);

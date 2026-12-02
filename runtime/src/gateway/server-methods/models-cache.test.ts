@@ -118,7 +118,8 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
     setRoutingDbPathForTests(path.join(root, "routing.db"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
     // Mirror the live gateway: one runtime config snapshot held in memory.
-    setRuntimeConfigSnapshot(loadConfig());
+    // Disable plugin discovery so tests do not jiti-compile bundled extensions from source.
+    setRuntimeConfigSnapshot({ ...loadConfig(), plugins: { enabled: false } });
   });
 
   afterEach(async () => {
@@ -164,9 +165,9 @@ describe("models.purposes and models.list revision-keyed caches (T-1202 Step 3)"
     upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false }, "operator");
     const afterDisable = callModelsPurposes();
     expect(counters.hasStaticProviderAuth).toBeGreaterThan(afterRouting);
-    expect(
-      afterDisable.purposes["image-description"].providers.find((p) => p.provider === "openai")?.reason,
-    ).toBe("switched-off");
+    expect(afterDisable.purposes["image-description"].providers.find((p) => p.provider === "openai")?.reason).toBe(
+      "switched-off",
+    );
     const afterProvider = counters.hasStaticProviderAuth;
 
     // 3. Auth-profile store mutation invalidates immediately.
