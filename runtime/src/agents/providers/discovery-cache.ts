@@ -668,6 +668,8 @@ export function listDiscoverableProviderSnapshots(): Array<{
  */
 export async function refreshProviderDiscoveryNow(opts?: {
   providerIds?: string[];
+  /** Bypass the post-wait cached-models early return (e.g. right after linking a router management key). */
+  force?: boolean;
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
@@ -707,7 +709,7 @@ export async function refreshProviderDiscoveryNow(opts?: {
     }
     if (refreshInFlight) {
       await refreshInFlight.catch(() => {});
-      if (targets && targets.length > 0 && targets.every((id) => getDiscoveredModels(id).length > 0)) {
+      if (!opts?.force && targets && targets.length > 0 && targets.every((id) => getDiscoveredModels(id).length > 0)) {
         return;
       }
       clearTransientTargets();

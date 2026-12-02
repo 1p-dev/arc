@@ -20,7 +20,7 @@ import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
-import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import {
   DECISIONS_API_META_KEY,
   DECISIONS_ENDPOINT_TYPE,
@@ -52,7 +52,16 @@ import { withoutAccountEmails } from "./providers-sandbox-emails.js";
 import { executeSetBilling } from "./providers-set-billing.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
 import { executeUseFor } from "./providers-use-for.js";
+import {
+  type AccountUsedFor,
+  askUsedFor,
+  connectedUsesNote,
+  PROVIDERS_PAGE,
+  readUsedFor,
+} from "./providers-used-for.js";
 import { CALL_CONFIRM_PROPERTIES } from "./registry/tool-schemas.js";
+
+export type { AccountUsedFor };
 
 const NativeVaultRefSchema = {
   type: "object",
@@ -263,106 +272,6 @@ export function withBillingWords(row: Record<string, unknown>): Record<string, u
   return out;
 }
 
-/** Where the operator finishes adding an account and switches a use on: the Accounts page, each account's Used for. */
-const PROVIDERS_PAGE = "/admin/accounts";
-
-/** One row of `providers.usedFor`, as the runtime answers it. */
-type UsedForRow = {
-  kind: string;
-  place: string;
-  routable: boolean;
-  phrase: string;
-  canBill: boolean;
-  proposed?: string;
-  held?: true;
-  reason?: string;
-  /** The models of this provider the operator turned off for the kind, on the kind's page: they serve nothing there. */
-  turnedOff?: string[];
-  /** Why a use is off: held by the last step, needs_ok (it bills and waits for the operator's yes), plan_covers, placed_off. */
-  why?: string;
-  /** The operator's yes to this use, when recorded: who, when (ms), from where and how it billed then. */
-  allowed?: { by: string; at: number; via: string; phrase: string };
-};
-
-/** An account's Used for answer, as the Accounts page draws it. */
-export type AccountUsedFor = {
-  profileId: string;
-  /** The last step of adding the account is open: its uses that can bill are held off until the operator confirms them. */
-  stepOpen: boolean;
-  rows: Array<Omit<UsedForRow, "allowed"> & { label: string; billing: string; allowed?: AllowedAnswer }>;
-};
-
-/** The operator's yes as an agent reads it: who said it, on which day, and from where. */
-type AllowedAnswer = { by: string; on: string; via: string };
-
-function allowedAnswer(allowed: UsedForRow["allowed"]): AllowedAnswer | undefined {
-  return allowed && Number.isFinite(allowed.at)
-    ? { by: allowed.by, on: new Date(allowed.at).toISOString(), via: allowed.via }
-    : undefined;
-}
-
-/**
- * What an account is used for, kind by kind: the runtime's own rows
- * (`providers.usedFor`, the answer the Accounts page draws), each with the
- * page's words for its kind and for how it bills. Nothing is derived here.
- * `failed` carries the runtime's refusal or error, word for word.
- */
-async function askUsedFor(
-  client: LoopbackGatewayClient,
-  profileId: string,
-): Promise<AccountUsedFor | { failed: string }> {
-  try {
-    const answer = await client.request<{ stepOpen?: boolean; rows?: UsedForRow[] }>("providers.usedFor", {
-      profileId,
-    });
-    return {
-      profileId,
-      stepOpen: answer?.stepOpen === true,
-      rows: (answer?.rows ?? []).map(({ allowed, ...row }) => {
-        const yes = allowedAnswer(allowed);
-        return {
-          ...row,
-          label: isRoutingKind(row.kind) ? ROUTING_KIND_LABELS[row.kind] : row.kind,
-          billing: isBillingPhrase(row.phrase) ? BILLING_PHRASE_LABELS[row.phrase] : row.phrase,
-          ...(yes ? { allowed: yes } : {}),
-        };
-      }),
-    };
-  } catch (error) {
-    return { failed: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-/** The same, for an answer that reads well without it (a list, a connect): undefined when the runtime could not say. */
-async function readUsedFor(client: LoopbackGatewayClient, profileId: string): Promise<AccountUsedFor | undefined> {
-  const answer = await askUsedFor(client, profileId);
-  return "failed" in answer ? undefined : answer;
-}
-
-/** One line on what a just-connected account does now, from its Used for rows. */
-function connectedUsesNote(usedFor: AccountUsedFor | undefined): string {
-  if (!usedFor) {
-    return `What it is used for could not be read just now: ask providers(action=used_for) before telling the operator. A new account's uses that can bill start off until the operator says yes, on the card providers(action=use_for) raises in this chat or in the last step on its row on the Accounts page (${PROVIDERS_PAGE}).`;
-  }
-  const named = (rows: AccountUsedFor["rows"]) => rows.map((row) => `${row.label} (${row.billing})`).join(", ");
-  const on = usedFor.rows.filter((row) => row.routable);
-  const held = usedFor.rows.filter((row) => !row.routable && row.held === true);
-  const off = usedFor.rows.filter((row) => !row.routable && row.held !== true);
-  const parts = [on.length > 0 ? `Used automatically now: ${named(on)}.` : "Nothing of it is used automatically yet."];
-  if (held.length > 0) {
-    parts.push(`Held off until the operator confirms them, because they can bill: ${named(held)}.`);
-  }
-  if (off.length > 0) {
-    parts.push(`Only when picked: ${named(off)}.`);
-  }
-  if (held.length > 0 || off.length > 0) {
-    parts.push(
-      `When the operator wants it used for these, call providers(action=use_for, profileId, kinds): a use that cannot bill is switched on at once, and one that can bill raises a card in this chat with its terms, Allow and Not now. Offer that rather than sending them to the Accounts page (${PROVIDERS_PAGE}), where the same last step is offered on the account's row. Never switch on a use that can bill any other way.`,
-    );
-  }
-  return parts.join(" ");
-}
-
 /**
  * Connect a decisions endpoint (judge/decisions-endpoints.ts): a provider of
  * the decisions type, with its model ids, its wire and its rank in meta and the
@@ -472,7 +381,7 @@ export function createProvidersTool(ctx?: {
     name: "providers",
     label: "Connect AI providers (discover models + link a Vault key)",
     description:
-      "Connect and manage AI providers using a native Vault reference (`credentialRef` from a secret form field or `oc_vault` search). Linking reads no secret value; never accept, request, resolve, or forward a raw key or legacy `vault:` token. Existing keys bind only to their own provider's endpoints; custom endpoints need a key captured for them. Load the `models-providers` skill for data-terms consent, Used-for billing rules, and GitHub Copilot sign-in steps. Actions: `list` (default) returns connected providers, accounts, usage windows, failover order, active router issues, skipped models, `usedFor` rows, and `turnedOff` models. `used_for` returns an account's per-kind rows alone (answer what a key is used for from it). `available` lists installed provider types plus custom OpenAI-compatible and Ollama options. `discover` fetches live models from a custom `baseUrl` (`apiType='decisions'` connects a custom decisions server; see `decision-provider-setup`). With `provider: 'player-one-provider'`, `discover` instead checks which Player One AI plans this install has (Player One Cloud only), with or without a `baseUrl`, and never lists that endpoint's models; a plan's model shows as Player One AI. `connect` links a Vault key (`provider` for a known provider, `name` and `baseUrl` for custom; distinct `label` adds another account, same `label` replaces its key and keeps places; new accounts hold billing uses). `use_for` enables automatic kinds in chat (raises an approval card for any kind that can bill). `set_order` sets per-provider account failover priority. `set_place` moves one account down to `not_routable` for a kind, or up via `use_for` or the chat notice grant. `disconnect` removes a provider (confirms with counts when still in use, and when it holds Player One AI's plan accounts, since Player One AI may be the only AI). `test` runs a live account check (may cost a fraction of a cent). `cooldowns` and `clear_cooldown` inspect or lift account cooldowns. `sign_in` and `sign_in_status` run GitHub Copilot device sign-in from the operator's chat only. `agent_use` (main or owner only) toggles a sign-in account's \"Let my agents use it\" switch. `retarget` moves references onto another connection (run `dryRun: true` first, then apply with confirm). `link_router_key` links a Vault management key to a CLIProxyAPI router (confirms first). `connect_router` (`baseUrl`, `managementKey` Vault ref, optional `provider` defaulting to `cliproxy`) connects a remote CLIProxyAPI router by minting an endpoint-bound client key in the Vault, adding it to the router, connecting it, and linking the management key without exposing the key (asks to confirm once, naming the management key and host, unless already connected there with that key); that confirm also has Arc name each account behind the router that has no name yet (a1, a2…), which other apps on the router see too. `name_router_accounts` (optional `provider`, default `cliproxy`) names them later, after its own confirm; accounts that already have a name keep it. `set_billing` sets how a router or custom account bills (`flat_rate` and `free` raise an approval card; `pay_per_use` and `not_set` confirm). Safety stop: you can see a `disabled` account on `list` but CANNOT change it (only the operator can switch accounts on or off on Admin → Accounts). Never pick an outside-routing or paying use without operator approval.",
+      "Connect and manage AI providers using a native Vault reference (`credentialRef` from a secret form field or `oc_vault` search). Linking reads no secret value; never accept, request, resolve, or forward a raw key or legacy `vault:` token. Existing keys bind only to their own provider's endpoints; custom endpoints need a key captured for them. Load the `models-providers` skill for data-terms consent, Used-for billing rules, and GitHub Copilot sign-in steps. Actions: `list` (default) returns connected providers, accounts, usage windows, failover order, active router issues, skipped models, `usedFor` rows, and `turnedOff` models. `used_for` returns an account's per-kind rows alone (answer what a key is used for from it). `available` lists installed provider types plus custom OpenAI-compatible and Ollama options. `discover` fetches live models from a custom `baseUrl` (`apiType='decisions'` connects a custom decisions server; see `decision-provider-setup`). With `provider: 'player-one-provider'`, `discover` instead checks which Player One AI plans this install has (Player One Cloud only), with or without a `baseUrl`, and never lists that endpoint's models; a plan's model shows as Player One AI. `connect` links a Vault key (`provider` for a known provider, `name` and `baseUrl` for custom; distinct `label` adds another account, same `label` replaces its key and keeps places; new accounts hold billing uses). `use_for` enables automatic kinds in chat (raises an approval card for any kind that can bill). `set_order` sets per-provider account failover priority. `set_place` moves one account down to `not_routable` for a kind, or up via `use_for` or the chat notice grant. `disconnect` removes a provider (confirms with counts when still in use, and when it holds Player One AI's plan accounts, since Player One AI may be the only AI). `test` runs a live account check (may cost a fraction of a cent). `cooldowns` and `clear_cooldown` inspect or lift account cooldowns. `sign_in` and `sign_in_status` run GitHub Copilot device sign-in from the operator's chat only. `agent_use` (main or owner only) toggles a sign-in account's \"Let my agents use it\" switch. `retarget` moves references onto another connection (run `dryRun: true` first, then apply with confirm). `link_router_key` links a Vault management key to a CLIProxyAPI router (confirms first). `connect_router` (`baseUrl`, `managementKey` Vault ref, optional `provider` defaulting to `cliproxy`) connects a remote CLIProxyAPI router by minting an endpoint-bound client key in the Vault, adding it to the router, connecting it, and linking the management key without exposing the key (asks to confirm once, naming the management key and host, unless already connected there with that key); that confirm also has Arc name each account behind the router that has no name yet (a1, a2…), which other apps on the router see too. Pass `rotate: true` to replace an existing Arc-minted client key in place on the same router without resetting places or billing. `name_router_accounts` (optional `provider`, default `cliproxy`) names them later, after its own confirm; accounts that already have a name keep it. `set_billing` sets how a router or custom account bills (`flat_rate` and `free` raise an approval card; `pay_per_use` and `not_set` confirm). Safety stop: you can see a `disabled` account on `list` but CANNOT change it (only the operator can switch accounts on or off on Admin → Accounts). Never pick an outside-routing or paying use without operator approval.",
     parameters: {
       type: "object",
       properties: {
@@ -558,6 +467,11 @@ export function createProvidersTool(ctx?: {
           ...NativeVaultRefSchema,
           description:
             "connect_router: the Vault item holding the router's management key, as oc_vault search returns its `ref`.",
+        },
+        rotate: {
+          type: "boolean",
+          description:
+            "connect_router (optional): replace an existing Arc-minted client key in place on the same router without disconnecting or resetting places/billing.",
         },
         dryRun: { type: "boolean", description: "retarget: list the references only." },
         confirm: CALL_CONFIRM_PROPERTIES.confirm,
