@@ -33,6 +33,7 @@ import { FailoverError } from "./failover-error.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId } from "./model-selection.js";
+import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
 import { derivedProfilesNotServingModel } from "./providers/router-derived-models.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import {
@@ -593,6 +594,13 @@ export async function getApiKeyForModel(params: {
   routableFor?: RoutableKind;
   use?: AccountUse;
 }): Promise<ResolvedProviderAuth> {
+  // The Player One AI row runs on its plan's account alone, even when a caller names another (a pin, a probe): it is
+  // priced at $0, and an operator's own key of the provider bills per use. Without the plan's account, the row fails.
+  if (params.profileId && !mayServePlanRow(params.model.provider, params.profileId)) {
+    throw new Error(
+      `Player One AI runs only on its Player One plan's account, not on "${params.profileId}". Use Check again on the Player One Provider card, or pick another model.`,
+    );
+  }
   const auth = await resolveApiKeyForProvider({
     provider: params.model.provider,
     modelId: params.model.id,
