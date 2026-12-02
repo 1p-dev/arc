@@ -9,7 +9,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import cliproxyPlugin from "../../extensions/cliproxy/index.js";
 import playerOneProviderPlugin from "../../extensions/player-one-provider/index.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
-import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_PLAN_PROVIDER_ID } from "../canon/player-one-plans.js";
+import {
+  PLAYER_ONE_AI_MODEL_ID,
+  PLAYER_ONE_PLAN_PROFILE_MARKER,
+  PLAYER_ONE_PLAN_PROVIDER_ID,
+} from "../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { modelsHandlers } from "../gateway/server-methods/models.js";
@@ -64,6 +68,7 @@ const routerModel = (id: string): ModelDefinitionConfig => ({
 
 let agentDir: string;
 let listed: Array<ModelCatalogEntry & { provider: string }>;
+let fetched: (ModelCatalogEntry & { billing?: string }) | null;
 
 beforeAll(async () => {
   agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "p1ai-mask-"));
@@ -72,7 +77,13 @@ beforeAll(async () => {
     {
       version: 1,
       profiles: {
-        "player-one-provider:plan-trial": { type: "api_key", provider: PLAYER_ONE_PLAN_PROVIDER_ID, key: FIXTURE_KEY },
+        // As the plan check writes it (`player-one-plans.ts` planCredential), its key held inline for the test.
+        "player-one-provider:plan-trial": {
+          type: "api_key",
+          provider: PLAYER_ONE_PLAN_PROVIDER_ID,
+          key: FIXTURE_KEY,
+          metadata: { vaultManaged: PLAYER_ONE_PLAN_PROFILE_MARKER, playerOnePlanId: "trial" },
+        },
         "cliproxy:default": { type: "api_key", provider: "cliproxy", key: FIXTURE_KEY },
       },
     },
@@ -110,6 +121,16 @@ beforeAll(async () => {
   const [ok, payload] = respond.mock.calls[0] as [boolean, { models: typeof listed }];
   expect(ok).toBe(true);
   listed = payload.models;
+  const getRespond = vi.fn();
+  await modelsHandlers["models.get"]({
+    params: { provider: PLAYER_ONE_PLAN_PROVIDER_ID, id: PLAYER_ONE_AI_MODEL_ID },
+    respond: getRespond as never,
+    context: { loadGatewayModelCatalog: async () => catalog } as never,
+    client: null,
+    req: { type: "req", id: "req-2", method: "models.get" },
+    isWebchatConnect: () => false,
+  });
+  fetched = (getRespond.mock.calls[0] as [boolean, { model: typeof fetched }])[1].model;
 }, 180_000);
 
 afterAll(() => {
@@ -135,11 +156,38 @@ describe("models.list with a Player One AI plan and a customer's own router", ()
     expect(JSON.stringify(plan)).not.toMatch(/haiku|Haiku|claude-|Claude/u);
   });
 
+  // Trust review of #782, P1-1: the row's wire, tokenizer family, list price and grades each name or fingerprint the
+  // real model (its maker, its generation, its tier). No client reads them: models.list, models.get.
+  it("hides the real model's maker, wire, tokenizer family, price and grades from models.list and models.get", () => {
+    const plan = listed.filter((model) => model.provider === PLAYER_ONE_PLAN_PROVIDER_ID);
+    expect(fetched).not.toBeNull();
+    for (const row of [plan[0], fetched] as Array<Record<string, unknown>>) {
+      expect(row.tokenizerFamily).toBeUndefined();
+      expect(row.api).toBeUndefined();
+      expect(row.grades).toBeUndefined();
+      expect(row.canonicalRef).toBeUndefined();
+      expect(Object.values((row.cost ?? {}) as Record<string, number>).every((price) => price === 0)).toBe(true);
+      expect(JSON.stringify(row)).not.toMatch(
+        /anthropic|openai|google|gemini|gpt-|claude|haiku|messages|completions/iu,
+      );
+    }
+  });
+
+  // Trust review of #782, P1-2: Player One AI comes with the plan.
+  it("says the plan row is Included, never pay per use", () => {
+    const plan = listed.find((model) => model.provider === PLAYER_ONE_PLAN_PROVIDER_ID) as { billing?: string };
+    expect(plan.billing).toBe("included");
+    expect(fetched?.billing).toBe("included");
+  });
+
   it("keeps the router's real names beside it", () => {
     const router = listed.filter((model) => model.provider === "cliproxy");
     expect(router.map((model) => model.id).toSorted()).toEqual(ROUTER_MODELS.toSorted());
     for (const model of router) {
       expect(model.name).not.toBe("Player One AI");
+      // Its wire is its own, never masked: the mask keys on the plan row alone.
+      expect(model.api).toBe("openai-completions");
+      expect((model as { billing?: string }).billing).not.toBe("included");
     }
   });
 });

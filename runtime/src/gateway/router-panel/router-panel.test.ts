@@ -29,7 +29,11 @@ import {
   obfuscateManagementCenterAuth,
   sha256Hex,
 } from "./bootstrap-html.js";
-import { DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256, normalizeRouterUpstreamRootUrl } from "./config.js";
+import {
+  DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
+  normalizeRouterUpstreamRootUrl,
+  resolveEnabledRouterTarget,
+} from "./config.js";
 import { createRouterPanelHttpHandler, hasUnsafeRawPath, ROUTER_PANEL_CSP } from "./proxy.js";
 import { createRouterPanelRpcHandlers, isAuthoritativeRouterOperator, type RouterPanelStatusResponse } from "./rpc.js";
 import {
@@ -824,10 +828,52 @@ describe("router-panel P1 provider RPC protections, revocation & authoritative o
     expect(getProvider("cliproxy")?.meta?.routerPanel).toEqual(linkedMeta.routerPanel);
     expect(resolveRouterSession(cookieHeader, binding, true, 3_000)).toBeNull();
 
-    // 5. Re-enable and open a new session; operator endpoint change revokes it and preserves meta.routerPanel.
+    // 5a. A raw spelling change that keeps the same router root (bare root -> /v1) preserves the linked key and pin.
     expect((await callProviderRpc("providers.setEnabled", { id: "cliproxy", enabled: true }, operatorClient)).ok).toBe(
       true,
     );
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: trustedRoot,
+        enabled: true,
+        discovery: true,
+        meta: {
+          customNote: "updated-note",
+          routerPanel: {
+            managementKeyVaultItemId: VAULT_ITEM_ID,
+            pinnedSha256: FIXTURE_SHA256,
+            nextAccountNumber: 4,
+          },
+        },
+      },
+      "operator",
+    );
+    const sameRootSet = await callProviderRpc(
+      "providers.set",
+      {
+        provider: {
+          id: "cliproxy",
+          type: "cliproxy",
+          baseUrl: trustedBase,
+          meta: { customNote: "same-root-note" },
+        },
+      },
+      operatorClient,
+    );
+    expect(sameRootSet.ok).toBe(true);
+    expect(getProvider("cliproxy")?.meta).toEqual({
+      customNote: "same-root-note",
+      routerPanel: {
+        managementKeyVaultItemId: VAULT_ITEM_ID,
+        pinnedSha256: FIXTURE_SHA256,
+        nextAccountNumber: 4,
+      },
+    });
+
+    // 5b. Open a new session; operator endpoint change to a different root revokes it and unlinks the old management
+    // key (G29) so the old router's key is never sent to the new address.
     const { code: code2 } = mintRouterSigninCode(binding, 4_000);
     const redeemed2 = redeemRouterSigninCode(code2, binding, 5_000);
     if (!redeemed2) {
@@ -841,12 +887,17 @@ describe("router-panel P1 provider RPC protections, revocation & authoritative o
           id: "cliproxy",
           type: "cliproxy",
           baseUrl: "http://127.0.0.1:8318/v1",
+          meta: { customNote: "moved-note" },
         },
       },
       operatorClient,
     );
     expect(moveEndpoint.ok).toBe(true);
-    expect(getProvider("cliproxy")?.meta?.routerPanel).toEqual(linkedMeta.routerPanel);
+    expect(getProvider("cliproxy")?.meta).toEqual({
+      customNote: "moved-note",
+      routerPanel: { nextAccountNumber: 4 },
+    });
+    expect(resolveEnabledRouterTarget("cliproxy", getProvider)).toBeNull();
     expect(resolveRouterSession(cookie2, binding, true, 6_000)).toBeNull();
   });
 });

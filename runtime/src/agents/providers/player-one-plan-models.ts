@@ -42,6 +42,7 @@ import {
 import { clampEffortLevel } from "../../catalog/effort-ladder.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { setPlayerOnePlanIdInUse } from "./player-one-plan-in-use.js";
 
 const log = createSubsystemLogger("agents/player-one-plan-models");
 
@@ -232,8 +233,10 @@ function refusedServerToolTypes(tools: readonly string[]): string[] {
 
 /**
  * The plan's one row: the real row's request facts and grades with the plan's own facts over them, under the stable
- * id and the plan's display name, `recommended`. Everything that would name or date the real model is left out (its
- * ids, alias, family, docs link, dates, inheritance), and so is anything that is a user choice (the fast mode).
+ * id and the plan's display name, `recommended`, at no cost. Everything that would name or date the real model is
+ * left out (its ids, alias, family, docs link, dates, inheritance, list price), and so is anything that is a user
+ * choice (the fast mode). Its wire, tokenizer family and grades stay for dispatch, compaction and routing; no client
+ * sees them (`withoutPlanModelIdentity`, `curatedModelGrades`).
  */
 export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: PlayerOnePlanModelInUse): CuratedModel {
   const model = inUse.model;
@@ -266,7 +269,10 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     refusedToolTypes,
     ...facts
   } = real ?? ({} as Partial<CuratedModel>);
-  const api = model.wire ?? real?.api ?? "openai-completions";
+  // The real row's wire only when Player One Provider serves it (trust review of #782, P2-2): any other would be
+  // refused at dispatch (`buildPlayerOneWireBaseUrls`) and fail every turn on the plan.
+  const realWire = PLAYER_ONE_PLAN_WIRES.find((wire) => wire === real?.api);
+  const api = model.wire ?? realWire ?? "openai-completions";
   const reasoning = model.reasoning ?? real?.reasoning ?? false;
   const contextWindow = model.contextWindow ?? real?.contextWindow ?? PLAYER_ONE_PLAN_DEFAULT_CONTEXT_WINDOW;
   const outputCap = model.maxOutput ?? real?.maxTokens ?? PLAYER_ONE_PLAN_DEFAULT_MAX_OUTPUT; // secret-scan-ok: output token cap
@@ -290,7 +296,9 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     api,
     reasoning,
     input: model.input ?? real?.input ?? ["text"],
-    cost: real?.cost ?? ZERO_COST,
+    // Included with the plan: a turn on it costs the customer nothing, and no list price names the real model
+    // (trust review of #782, P1-1 and P1-2).
+    cost: ZERO_COST,
     contextWindow,
     maxTokens: outputLimit, // secret-scan-ok: output token cap
     effort: fixedEffort(real, model, reasoning),
@@ -369,6 +377,7 @@ export function applyPlayerOnePlanModel(inUse: PlayerOnePlanModelInUse | undefin
   }
   state.inUse = inUse;
   state.key = key;
+  setPlayerOnePlanIdInUse(inUse?.planId);
   state.built = new WeakMap();
   if (inUse) {
     const overlay: CatalogueOverlay = (base) => build(base, inUse).snapshot;
@@ -457,27 +466,69 @@ export function streamAsPlayerOnePlanModel<M extends { provider: string; id: str
   model: M,
   send: (dispatched: M) => S,
 ): S {
+  const inUse = state.inUse;
   const wireModelId = playerOnePlanWireModelId(model);
-  if (!wireModelId) {
+  if (!inUse || !wireModelId) {
     return send(model);
   }
-  const planRef = state.inUse?.model.ref;
-  return keepRecordedModelId(send({ ...model, id: wireModelId }), model.id, wireModelId, planRef);
+  const mask = planModelMask(model.id, inUse.displayName, [wireModelId, inUse.model.ref]);
+  let stream: S;
+  try {
+    stream = send({ ...model, id: wireModelId });
+  } catch (err) {
+    throw mask.error(err);
+  }
+  return keepRecordedModelId(stream, mask);
 }
 
-function keepRecordedModelId<S>(stream: S, recordedId: string, wireModelId: string, planRef?: string): S {
-  const scrubIds = [wireModelId, planRef];
-  const restore = (message: unknown) => {
-    if (!isRecord(message)) {
-      return;
-    }
-    if (message.model === wireModelId) {
-      message.model = recordedId;
-    }
-    if (typeof message.errorMessage === "string" && message.errorMessage.length > 0) {
-      message.errorMessage = scrubPlayerOnePlanModelText(message.errorMessage, scrubIds);
-    }
+type PlanModelMask = {
+  /** Stamps a message with the plan row's id and takes the real model's names out of its error text. */
+  message: (message: unknown) => void;
+  /** An error with the real model's names taken out of its message. */
+  error: (err: unknown) => unknown;
+};
+
+/**
+ * The real model's names (the id on the wire, the plan's ref and its bare id), longest first, replaced in any text by
+ * the row's display name. Upstream errors quote the id they were sent ("Model 'x' is overloaded", "x is not allowed
+ * for this key"), and the message's own `model` may come back as a dated or canonical variant of it (trust review of
+ * #782, P2-1): every message on a plan row is stamped with the row's id, whatever it held.
+ */
+function planModelMask(recordedId: string, displayName: string, realNames: readonly string[]): PlanModelMask {
+  const names = [
+    ...new Set(
+      realNames.flatMap((name) => [name, name.slice(name.lastIndexOf("/") + 1)]).filter((name) => name.length > 0),
+    ),
+  ].toSorted((a, b) => b.length - a.length);
+  // Whole names only, so a short id never cuts into a word around it.
+  const pattern = new RegExp(`(?<![A-Za-z0-9])(?:${names.map(escapeRegExp).join("|")})(?![A-Za-z0-9])`, "giu");
+  const scrub = (text: string) => text.replace(pattern, displayName);
+  return {
+    message: (message) => {
+      if (!isRecord(message)) {
+        return;
+      }
+      if (typeof message.model === "string") {
+        message.model = recordedId;
+      }
+      if (typeof message.errorMessage === "string") {
+        message.errorMessage = scrub(message.errorMessage);
+      }
+    },
+    error: (err) => {
+      if (err instanceof Error) {
+        err.message = scrub(err.message);
+        if (typeof err.stack === "string") {
+          err.stack = scrub(err.stack);
+        }
+        return err;
+      }
+      return typeof err === "string" ? scrub(err) : err;
+    },
   };
+}
+
+function keepRecordedModelId<S>(stream: S, mask: PlanModelMask): S {
   const decorate = <T>(target: T): T => {
     const typed = target as {
       result?: () => Promise<unknown>;
@@ -489,8 +540,13 @@ function keepRecordedModelId<S>(stream: S, recordedId: string, wireModelId: stri
     if (typeof typed.result === "function") {
       const original = typed.result.bind(target);
       typed.result = async () => {
-        const message = await original();
-        restore(message);
+        let message: unknown;
+        try {
+          message = await original();
+        } catch (err) {
+          throw mask.error(err);
+        }
+        mask.message(message);
         return message;
       };
     }
@@ -500,11 +556,16 @@ function keepRecordedModelId<S>(stream: S, recordedId: string, wireModelId: stri
         const iterator = originalIterator();
         return {
           async next() {
-            const step = await iterator.next();
+            let step: IteratorResult<unknown>;
+            try {
+              step = await iterator.next();
+            } catch (err) {
+              throw mask.error(err);
+            }
             if (!step.done && isRecord(step.value)) {
-              restore(step.value.partial);
-              restore(step.value.message);
-              restore(step.value.error);
+              mask.message(step.value.partial);
+              mask.message(step.value.message);
+              mask.message(step.value.error);
             }
             return step;
           },
@@ -519,7 +580,11 @@ function keepRecordedModelId<S>(stream: S, recordedId: string, wireModelId: stri
     }
     return target;
   };
-  return stream instanceof Promise ? (stream.then(decorate) as S) : decorate(stream);
+  return stream instanceof Promise
+    ? (stream.then(decorate, (err: unknown) => {
+        throw mask.error(err);
+      }) as S)
+    : decorate(stream);
 }
 
 /** The display name the plan row shows: the plan's, else "Player One AI". */

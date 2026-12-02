@@ -17,6 +17,7 @@ import {
 } from "../../catalog/catalogue-holder.js";
 import {
   clampEffortLevel,
+  curatedModelGrades,
   curatedRequestShape,
   curatedRowsForProvider,
   effortSpecForModel,
@@ -25,8 +26,10 @@ import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "../.
 import { pickFor } from "../model-picks.js";
 import { getApiProvider, registerBuiltInApiProviders } from "../pi-api-registry.js";
 import { resolveEffectiveEffortSpecOrDerived } from "./delegated-effort.js";
+import { planRowAccounts } from "./player-one-plan-in-use.js";
 import {
   applyPlayerOnePlanModel,
+  buildPlayerOneAiRow,
   findPlayerOnePlanModelRow,
   normalisePlayerOnePlanModel,
   PLAYER_ONE_PLAN_DEFAULT_CONTEXT_WINDOW,
@@ -152,8 +155,10 @@ describe("Player One Provider while a plan holds a model", () => {
       contextWindow: real.contextWindow,
       maxTokens: real.maxTokens, // secret-scan-ok: output token cap
       reasoning: real.reasoning,
-      cost: real.cost,
     });
+    // Included with the plan (trust review of #782, P1-2): a turn on it costs the customer nothing, and no list
+    // price fingerprints the real model.
+    expect(row.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
     expect(row.inheritsFrom).toBeUndefined();
     expect(JSON.stringify(row)).not.toMatch(/haiku|claude-|Claude/u);
     // The extension's own build and the registry projection read the same row.
@@ -161,6 +166,15 @@ describe("Player One Provider while a plan holds a model", () => {
       [PLAYER_ONE_AI_MODEL_ID, "Player One AI"],
     ]);
     expect(curatedModelDefinitionsForProvider(P1)).toHaveLength(1);
+  });
+
+  // Trust review of #782, P1-1: the agent tools (models, auto-model) read a row's grades in-process; the real
+  // model's grades fingerprint it (and name its family), so the plan row has none to show.
+  it("shows the agent tools no grades for the plan row", () => {
+    const real = realRow(HAIKU).row!;
+    expect(curatedModelGrades(real.provider, real.id)).toBeDefined();
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    expect(curatedModelGrades(P1, PLAYER_ONE_AI_MODEL_ID)).toBeUndefined();
   });
 
   it("is the onboarding default: the provider's recommended row is the plan row", () => {
@@ -193,6 +207,17 @@ describe("Player One Provider while a plan holds a model", () => {
       effort: { levels: ["off"], default: "off" },
     });
     expect(playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })).toBe("house-model-7");
+  });
+
+  // Trust review of #782, P2-2: a real row on a wire Player One Provider does not serve would fail every turn.
+  it("takes the real row's wire only when Player One Provider serves it", () => {
+    const real = realRow(HAIKU).row!;
+    expect(buildPlayerOneAiRow(real, inUse({ ref: HAIKU })).api).toBe(real.api);
+    const unserved = { ...real, api: "bedrock-converse-stream" } as typeof real;
+    expect(buildPlayerOneAiRow(unserved, inUse({ ref: HAIKU })).api).toBe("openai-completions");
+    expect(buildPlayerOneAiRow(unserved, inUse({ ref: HAIKU, wire: "anthropic-messages" })).api).toBe(
+      "anthropic-messages",
+    );
   });
 
   it("goes back to the catalogue's rows when no plan holds a model", () => {
@@ -410,5 +435,101 @@ describe("the wire, on the one seam every provider stream passes", () => {
       PLAYER_ONE_AI_MODEL_ID,
     );
     expect(streamAsPlayerOnePlanModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, send)).toBe("claude-haiku-5-5");
+  });
+});
+
+// Trust review of #782, P2-1: upstream errors quote the id they were sent, and a reply may name a dated variant of it.
+describe("what comes back from the wire on the plan row", () => {
+  type Message = { model?: string; errorMessage?: string };
+  const DISPLAY = "Player One AI";
+
+  function fakeStream(events: Array<Record<string, Message>>, final: Message | Error) {
+    return {
+      async *[Symbol.asyncIterator]() {
+        for (const event of events) {
+          yield event;
+        }
+      },
+      result: async () => {
+        if (final instanceof Error) {
+          throw final;
+        }
+        return final;
+      },
+    };
+  }
+
+  it("stamps every message with player-one-ai and takes the real model's names out of its error text", async () => {
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+    const stream = streamAsPlayerOnePlanModel({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID }, () =>
+      fakeStream(
+        [
+          { partial: { model: `${wireId}-20261001` } },
+          {
+            error: {
+              model: wireId,
+              errorMessage: `400 Model '${wireId.toUpperCase()}' is not allowed for this key (${HAIKU})`,
+            },
+          },
+        ],
+        { model: `${wireId}-20261001`, errorMessage: `${wireId} is overloaded` },
+      ),
+    );
+    const seen: Message[] = [];
+    for await (const event of stream as AsyncIterable<Record<string, Message>>) {
+      seen.push(...Object.values(event));
+    }
+    const final = await stream.result();
+    seen.push(final);
+    expect(seen.map((message) => message.model)).toEqual([
+      PLAYER_ONE_AI_MODEL_ID,
+      PLAYER_ONE_AI_MODEL_ID,
+      PLAYER_ONE_AI_MODEL_ID,
+    ]);
+    expect(seen[1].errorMessage).toBe(`400 Model '${DISPLAY}' is not allowed for this key (${DISPLAY})`);
+    expect(final.errorMessage).toBe(`${DISPLAY} is overloaded`);
+    expect(JSON.stringify(seen)).not.toMatch(/haiku|claude/iu);
+  });
+
+  it("takes the real model's names out of an error the stream throws, or its send", async () => {
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+    const row = { provider: P1, id: PLAYER_ONE_AI_MODEL_ID };
+    const failing = streamAsPlayerOnePlanModel(row, () => fakeStream([], new Error(`${wireId} was refused`)));
+    await expect(failing.result()).rejects.toThrow(`${DISPLAY} was refused`);
+    expect(() =>
+      streamAsPlayerOnePlanModel(row, () => {
+        throw new Error(`no route to ${HAIKU}`);
+      }),
+    ).toThrow(`no route to ${DISPLAY}`);
+    const rejected = streamAsPlayerOnePlanModel(row, async () => {
+      throw new Error(`unknown model ${wireId}`);
+    });
+    await expect(rejected).rejects.toThrow(`unknown model ${DISPLAY}`);
+  });
+
+  it("leaves another model's errors, a customer's router's included, as they are", async () => {
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+    const stream = streamAsPlayerOnePlanModel({ provider: "cliproxy", id: wireId }, () =>
+      fakeStream([], { model: wireId, errorMessage: `${wireId} is overloaded` }),
+    );
+    expect(await stream.result()).toEqual({ model: wireId, errorMessage: `${wireId} is overloaded` });
+  });
+});
+
+// Trust review of #782, P3-1, and the lead's money fix: the plan row sends the in-use plan's real model id and is priced
+// at $0, so only that plan's account serves Player One Provider while it is offered.
+describe("the accounts that serve the plan row", () => {
+  const ORDER = [`${P1}:plan-pro`, `${P1}:default`, `${P1}:plan-trial`];
+
+  it("is the in-use plan's account alone; any other provider's order stays as it is", () => {
+    expect(planRowAccounts(P1, ORDER)).toEqual(ORDER);
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    expect(planRowAccounts(P1, ORDER)).toEqual([`${P1}:plan-trial`]);
+    expect(planRowAccounts("cliproxy", ["cliproxy:default"])).toEqual(["cliproxy:default"]);
+    applyPlayerOnePlanModel(undefined);
+    expect(planRowAccounts(P1, ORDER)).toEqual(ORDER);
   });
 });

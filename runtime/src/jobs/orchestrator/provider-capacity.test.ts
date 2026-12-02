@@ -13,7 +13,8 @@ const sdk = {
   loadConfig: vi.fn(() => ({}) as unknown),
 };
 
-vi.mock("../../agents/auth-profiles/store.js", () => ({
+vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
   loadAuthProfileStore: (...args: unknown[]) => sdk.load(...(args as [])),
 }));
 vi.mock("../../agents/auth-profiles/availability.js", () => ({

@@ -29,7 +29,7 @@ import { modelKey } from "./model-key.js";
 export { modelKey };
 import { compareServingProviders, preferredSubscription } from "../canon/provider-preference.js";
 import { evaluateStoredCredentialEligibility } from "./auth-profiles/credential-state.js";
-import { listProfilesForProvider } from "./auth-profiles/profiles.js";
+import { listProfilesForProvider } from "./auth-profiles/provider-profiles.js";
 import { profileRoutabilityOfKind } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
