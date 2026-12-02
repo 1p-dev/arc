@@ -13,6 +13,7 @@ import {
   ANTIGRAVITY_HARNESS,
   CLAUDE_HARNESS,
   type HarnessDefinition,
+  KIMI_HARNESS,
 } from "../../canon/harnesses/index.js";
 import { playerOneConfigHomePath, playerOneWorkspaceDir } from "../../canon/paths.js";
 import { clearConfigCache, type PlayerOneConfig } from "../../config/config.js";
@@ -37,9 +38,9 @@ const SHIPPED_ARC_WORKER = path.resolve(
 
 const LEAD_KEY = "agent:arc-manager:subagent:a2a-11111111-1111-4111-8111-111111111111";
 const DIVISION = "arc-000000000000";
-const AGY_KEY = "agent:agy-pc:acp:22222222-2222-4222-8222-222222222222";
+const FIRST_PROMPT_KEY = "agent:first-prompt-coder:acp:22222222-2222-4222-8222-222222222222";
 const CLAUDE_KEY = "agent:arc-coder:acp:33333333-3333-4333-8333-333333333333";
-const PLAIN_KEY = "agent:agy-pc:acp:44444444-4444-4444-8444-444444444444";
+const PLAIN_KEY = "agent:first-prompt-coder:acp:44444444-4444-4444-8444-444444444444";
 
 const cfg: PlayerOneConfig = {
   acp: { enabled: true, backend: "arc", dispatch: { enabled: true } },
@@ -84,14 +85,11 @@ function createManager(): AcpSessionManager {
     requireRuntimeBackend: () => ({ id: "arc", runtime }),
     isInArc: vi.fn(async () => false),
     loadArcWorkerSkill: vi.fn(async () => undefined),
-    harnessAgentRouting: vi.fn(async (sessionKey: string) =>
-      sessionKey.startsWith("agent:agy-pc:") ? { machine: "host.example.com-wsl" } : undefined,
-    ),
+    harnessAgentRouting: vi.fn(async () => undefined),
     harnessEndpoint: {
       routingAccount: vi.fn(async () => "routes" as const),
       wasRouted: vi.fn(async () => true),
       servedModels: vi.fn(async () => ({ main: "claude-opus-5-5", served: [] })),
-      ownSignInAccount: vi.fn(async () => undefined),
       ensureKey: vi.fn(async ({ sessionKey, harness }: { sessionKey: string; harness: string }) => {
         holdHarnessSessionKey({
           keyId: `k-${sessionKey}`,
@@ -146,9 +144,9 @@ beforeEach(async () => {
   fs.mkdirSync(path.dirname(installedSkill), { recursive: true });
   fs.copyFileSync(SHIPPED_ARC_WORKER, installedSkill);
 
-  await setAgentHarness(defaultAgentHarnessRow("agy-pc", "antigravity"));
+  await setAgentHarness(defaultAgentHarnessRow("first-prompt-coder", "kimi"));
   await setAgentHarness(defaultAgentHarnessRow("arc-coder", "claude"));
-  fs.mkdirSync(playerOneWorkspaceDir("agy-pc"), { recursive: true });
+  fs.mkdirSync(playerOneWorkspaceDir("first-prompt-coder"), { recursive: true });
   fs.mkdirSync(playerOneWorkspaceDir("arc-coder"), { recursive: true });
 
   await seedSessionRow("arc-manager", LEAD_KEY, {
@@ -164,12 +162,12 @@ beforeEach(async () => {
     ...CLAUDE_HARNESS,
     acp: { ...CLAUDE_HARNESS.acp, command: `${process.execPath} ${FAKE_AGENT} --log ${logPath}` },
   };
-  const agyDef: HarnessDefinition = {
-    ...ANTIGRAVITY_HARNESS,
-    acp: { ...ANTIGRAVITY_HARNESS.acp, command: `${process.execPath} ${FAKE_AGENT} --log ${logPath}` },
+  const firstPromptDef: HarnessDefinition = {
+    ...KIMI_HARNESS,
+    acp: { ...KIMI_HARNESS.acp, command: `${process.execPath} ${FAKE_AGENT} --log ${logPath}` },
   };
   runtime = new ArcHarnessRuntime({
-    definitionOf: (agent) => (agent === "claude" ? claudeDef : agent === "antigravity" ? agyDef : undefined),
+    definitionOf: (agent) => (agent === "claude" ? claudeDef : agent === "kimi" ? firstPromptDef : undefined),
     sharedProcessCwd: () => scratch,
   });
 
@@ -202,25 +200,28 @@ afterEach(async () => {
 });
 
 describe("teammate-started harness workers in an arc", () => {
-  it("delivers manager lines and arc-worker on Turn 1 for Antigravity (via=first-prompt) and logs once", async () => {
-    await seedSessionRow("agy-pc", AGY_KEY, {
-      sessionId: "agy-1",
+  it("delivers manager lines and arc-worker on Turn 1 for first-prompt harnesses (Antigravity path, via=first-prompt) and logs once", async () => {
+    expect(ANTIGRAVITY_HARNESS.systemPrompt).toEqual({ via: "first-prompt" });
+    expect(KIMI_HARNESS.systemPrompt).toEqual({ via: "first-prompt" });
+
+    await seedSessionRow("first-prompt-coder", FIRST_PROMPT_KEY, {
+      sessionId: "fp-1",
       updatedAt: Date.now(),
       spawnedBy: LEAD_KEY,
     });
-    expect(await writeArcTeam({ sessionKey: AGY_KEY, team: DIVISION, role: "worker" })).toBe(true);
+    expect(await writeArcTeam({ sessionKey: FIRST_PROMPT_KEY, team: DIVISION, role: "worker" })).toBe(true);
 
     const manager = createManager();
     const init = await manager.initializeSession({
       cfg,
-      sessionKey: AGY_KEY,
-      agent: "antigravity",
+      sessionKey: FIRST_PROMPT_KEY,
+      agent: "kimi",
       mode: "persistent",
     });
     expect(init.meta.handOverPending).toBe(true);
     expect(handOverLogs()).toHaveLength(0);
 
-    await runTurn(manager, AGY_KEY, "diagnose-task");
+    await runTurn(manager, FIRST_PROMPT_KEY, "diagnose-task");
 
     expect(loggedAcp("session/new")[0]?.params.systemPrompt).toBeUndefined();
     const firstPrompt = JSON.stringify(loggedAcp("session/prompt")[0]?.params.prompt);
@@ -229,18 +230,18 @@ describe("teammate-started harness workers in an arc", () => {
     expect(firstPrompt).toContain("# Working in an arc");
     expect(firstPrompt.indexOf("<arc-worker skill>")).toBeLessThan(firstPrompt.indexOf("diagnose-task"));
 
-    const hash = readAcpSessionEntry({ cfg, sessionKey: AGY_KEY })?.acp?.handOverHash;
+    const hash = readAcpSessionEntry({ cfg, sessionKey: FIRST_PROMPT_KEY })?.acp?.handOverHash;
     expect(hash).toMatch(/^[a-f0-9]{32}$/);
     expect(handOverLogs()).toHaveLength(1);
     const line = handOverLogs()[0] ?? "";
     expect(line).toContain("evt=harness_hand_over");
-    expect(line).toContain(`session=${AGY_KEY}`);
+    expect(line).toContain(`session=${FIRST_PROMPT_KEY}`);
     expect(line).toContain("via=first-prompt");
     expect(line).toContain(`hash=${hash}`);
     expect(line).toContain("inArc=true");
     expect(line).toContain("arcSkill=true");
 
-    await runTurn(manager, AGY_KEY, "second-turn");
+    await runTurn(manager, FIRST_PROMPT_KEY, "second-turn");
     expect(handOverLogs()).toHaveLength(1);
     const secondPrompt = JSON.stringify(loggedAcp("session/prompt")[1]?.params.prompt);
     expect(secondPrompt).not.toContain("<arc-worker skill>");
@@ -287,8 +288,8 @@ describe("teammate-started harness workers in an arc", () => {
   });
 
   it("logs inArc=false and arcSkill=false for a harness chat outside any arc", async () => {
-    await seedSessionRow("agy-pc", PLAIN_KEY, {
-      sessionId: "agy-plain",
+    await seedSessionRow("first-prompt-coder", PLAIN_KEY, {
+      sessionId: "fp-plain",
       updatedAt: Date.now(),
     });
 
@@ -296,7 +297,7 @@ describe("teammate-started harness workers in an arc", () => {
     await manager.initializeSession({
       cfg,
       sessionKey: PLAIN_KEY,
-      agent: "antigravity",
+      agent: "kimi",
       mode: "persistent",
     });
     await runTurn(manager, PLAIN_KEY, "plain-question");
