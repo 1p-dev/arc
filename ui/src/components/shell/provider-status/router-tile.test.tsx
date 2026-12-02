@@ -702,4 +702,39 @@ describe("unified per-profile header tiles for derived router accounts (Step 4b)
     expect(container.textContent).toContain("Last known figures: the latest refresh did not get through (Signed out).");
     expect(container.querySelectorAll('[role="meter"]').length).toBe(2);
   });
+
+  it("falls back to usageSnapshot.plan for a router Claude account's tier in the header pop-up when routerAccount.plan is absent", async () => {
+    const accounts = await accountsFromOnboard([
+      routerConnectionRow,
+      {
+        id: "cliproxy:a3",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        customName: "Claude Three",
+        routerAccount: { prefix: "a3", ref: REF.a3, type: "claude", label: "claude-three", from: "cliproxy:default" },
+      },
+    ]);
+    const tabs = buildHeaderStatusTabs(
+      chipsFor(
+        [
+          {
+            provider: "cliproxy",
+            displayName: "CLIProxyAPI",
+            profileId: "cliproxy:a3",
+            plan: "Claude Max 20x",
+            routerAccountStatus: "active",
+            windows: [{ label: "5h", usedPercent: 12, resetAt: NOW + 3 * HOUR }],
+            observedAt: NOW - MINUTE,
+            lastSuccessAt: NOW - MINUTE,
+          },
+        ],
+        accounts,
+      ),
+    );
+    const a3Tab = tabs.find((tab) => tab.chip.key === "cliproxy:a3")!;
+    expect(a3Tab.chip.routerAccount?.planName).toBe("Claude Max 20x");
+    renderDetail(a3Tab);
+    expect(screen.getByText("Claude Max 20x")).toBeTruthy();
+  });
 });

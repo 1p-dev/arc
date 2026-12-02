@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import { routerAccountLogoId, routerAccountSubtitle } from "@/lib/routerDerivedAccount";
+import { routerAccountLogoId, routerAccountSubtitle, routerPlanName } from "@/lib/routerDerivedAccount";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
@@ -243,7 +243,6 @@ export function ProviderDetailModal({
   const facts = accountWindowFacts(account, effectiveCredential, effectiveAddress, routerAccount);
   const effectiveUses = uses ?? usedFor?.answer.rows;
   const lines = billingLines(effectiveUses);
-  const badge = planBadge(account, planTier);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
   const statusUrl = providerStatusUrl(providerId, catalogueLinks);
   const pageLinks = PROVIDER_PANEL_LINKS.flatMap(({ key, label }) => {
@@ -293,6 +292,8 @@ export function ProviderDetailModal({
     : [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
+    const resolvedPlanTier = planTier ?? (routerAccount ? routerPlanName(routerAccount.type, usage?.plan) : undefined);
+    const badge = planBadge(account, resolvedPlanTier);
     const hasLeftColumn =
       Boolean(usage) ||
       hasInteractiveUsedFor ||

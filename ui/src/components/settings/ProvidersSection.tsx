@@ -363,11 +363,11 @@ function routerCardKey(info: Pick<ProviderInfo, "id" | "provider" | "canonicalPr
  * (a grouped row has the provider on its group's header), then the plan. The
  * email is the title's, never repeated here.
  */
-function accountIdentity(info: ProviderInfo, grouped: boolean): string | undefined {
+function accountIdentity(info: ProviderInfo, grouped: boolean, usagePlan?: string): string | undefined {
   const providerName = providerDisplayName(info.provider);
   const parts = [
     grouped || accountName(info) === providerName ? undefined : providerName,
-    info.account?.planLabel ?? routerPlanName(info.routerAccount?.type, info.routerAccount?.plan),
+    info.account?.planLabel ?? routerPlanName(info.routerAccount?.type, info.routerAccount?.plan ?? usagePlan),
   ].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -807,6 +807,9 @@ export function ProvidersSection({
     const machineUsage = machine
       ? machineSignInUsage(providerUsage?.providers, { profileId: row.id, nodeId: machine.nodeId })
       : undefined;
+    const usagePlan = row.routerAccount
+      ? providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.plan
+      : undefined;
     const subtitle = machine
       ? [
           machine.plan ?? machineUsage?.plan,
@@ -814,7 +817,7 @@ export function ProvidersSection({
         ]
           .filter((part): part is string => Boolean(part))
           .join(" · ") || undefined
-      : accountIdentity(row, group !== undefined);
+      : accountIdentity(row, group !== undefined, usagePlan);
     const cardKey = group ? undefined : routerCardKey(row);
     return {
       id: row.id,
@@ -1944,7 +1947,12 @@ export function ProvidersSection({
           }
         : undefined;
 
-    return { p, providerName, routerName, statusBadge, actions, usedForProp };
+    const usagePlan = p.routerAccount
+      ? providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.plan
+      : undefined;
+    const planTier = p.routerAccount ? routerPlanName(p.routerAccount.type, p.routerAccount.plan ?? usagePlan) : undefined;
+
+    return { p, providerName, routerName, planTier, statusBadge, actions, usedForProp };
   })();
 
   return (
@@ -2133,6 +2141,7 @@ export function ProvidersSection({
           title={detailModalProps.providerName}
           defaultName={accountName({ ...detailModalProps.p, customName: undefined })}
           account={detailModalProps.p.account ?? null}
+          planTier={detailModalProps.planTier}
           customName={detailModalProps.p.customName}
           catalogueAccount={detailModalProps.p.catalogueAccount}
           catalogueLinks={detailModalProps.p.catalogueLinks}
