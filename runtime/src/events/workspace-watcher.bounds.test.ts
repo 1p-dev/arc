@@ -390,9 +390,11 @@ describe("workspace watch options against real trees", () => {
     const candidates = ignored.budget?.drainRefused(10) ?? [];
     expect(candidates).toContain(lateFile);
     watcher.add(candidates);
-    await vi.waitFor(() => expect(seen.some(([evt, p]) => evt === "add" && p === lateFile)).toBe(true));
+    // chokidar's `add()` honors `ignoreInitial: true` (suppressing an initial
+    // `add` event), so verify the path enters the watched set and then catches
+    // subsequent edits.
+    await vi.waitFor(() => expect(watchedPaths(watcher, root)).toContain(lateFile));
 
-    // Subsequent edits to the re-admitted file are now observed.
     fs.writeFileSync(lateFile, "v2");
     await vi.waitFor(() => expect(seen.some(([evt, p]) => evt === "change" && p === lateFile)).toBe(true));
   });

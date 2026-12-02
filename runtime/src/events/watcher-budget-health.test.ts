@@ -23,7 +23,11 @@ function makeStats(overrides: Partial<WorkspaceWatcherStats> = {}): WorkspaceWat
         pendingReadmit: 0,
       },
     ],
-    foldNotifier: {},
+    foldNotifier: {
+      pendingWorkspaces: 0,
+      totalPendingFiles: 0,
+      flushCount: 0,
+    },
     ...overrides,
   };
 }
