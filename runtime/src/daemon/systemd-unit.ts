@@ -106,9 +106,11 @@ export function buildSystemdUnit({
     "TimeoutStopSec=30",
     "TimeoutStartSec=30",
     "SuccessExitStatus=0 143",
-    // Keep service children in the same lifecycle so restarts do not leave
-    // orphan ACP/runtime workers behind.
-    "KillMode=control-group",
+    // Send SIGTERM only to the main gateway process so supervised hosted apps
+    // (such as a local router) stay alive through the turn drain and are torn
+    // down cleanly in server-close.ts; systemd still SIGKILLs any remaining
+    // cgroup children once the main process exits or TimeoutStopSec expires.
+    "KillMode=mixed",
     // One cgroup limit for the service and every command it runs (#814).
     `MemoryHigh=${GATEWAY_SYSTEMD_MEMORY_HIGH}`,
     `MemoryMax=${GATEWAY_SYSTEMD_MEMORY_MAX}`,

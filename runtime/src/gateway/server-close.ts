@@ -75,6 +75,8 @@ export function createGatewayCloseHandler(params: {
   clients: Set<{ socket: { close: (code: number, reason: string) => void } }>;
   configReloader: { stop: () => Promise<void> };
   browserControl: { stop: () => Promise<void> } | null;
+  /** Stop supervised permanent host apps on full gateway shutdown (never on in-process restart). */
+  hostAppsStop?: (() => Promise<void>) | null;
   wss: WebSocketServer;
   httpServer: HttpServer;
   httpServers?: HttpServer[];
@@ -358,6 +360,13 @@ export function createGatewayCloseHandler(params: {
       const browserControl = params.browserControl;
       if (browserControl) {
         await boundedCloseStep("browser control stop", browserBudgetMs, () => browserControl.stop());
+      }
+      // Tear down supervised host apps (including any local router) only on
+      // full gateway shutdown, AFTER the run-loop drain and session-input stop
+      // have completed. In-process SIGUSR1 reloads keep hosted apps alive.
+      if (restartExpectedMs === null && params.hostAppsStop) {
+        const hostAppsStop = params.hostAppsStop;
+        await boundedCloseStep("host apps stop", timing.stepBudgetMs, () => hostAppsStop());
       }
     } finally {
       // Listener teardown must run no matter what failed above: the socket

@@ -746,8 +746,9 @@ describe("host-app supervisor", () => {
 
     await launchApp(mount, h.deps);
     first.emit("exit", 1, null);
-    await Promise.resolve();
-    await Promise.resolve();
+    for (let i = 0; i < 10 && !appRuntime(mount.id).awaitingRespawn; i += 1) {
+      await Promise.resolve();
+    }
     expect(appRuntime(mount.id).awaitingRespawn).toBe(true);
 
     await stopAllHostAppsForGatewayShutdown({ graceMs: 200, killGraceMs: 100 });
