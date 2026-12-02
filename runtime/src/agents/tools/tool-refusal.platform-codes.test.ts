@@ -257,6 +257,13 @@ describe("guard B: the producers are found by reading the tree", () => {
     // (`knowledge/memory-space-contract-write.ts`), registered. The register's slug refusal cannot reach it, since
     // the edit names a space already registered.
     "refusal.code": "knowledge/memory-system-manage.ts",
+    // `notification_modes` forwards `resolveEndsAt` (`invalid_ends_at`), `validateModeRoutingTable` and
+    // `ContactModeError` (`ContactModeErrorCode` in `notifications/modes-store.ts`), and `factsConfirm`
+    // (`confirm_required` / `confirm_reason_required` in `agents/confirm/facts-confirm.ts`), all registered.
+    "endsRes.error": "agents/tools/operator/notification-modes.ts",
+    "validated.error": "notifications/modes-contract.ts",
+    "verdict.error": "agents/confirm/facts-confirm.ts",
+    "err.code": "notifications/modes-store.ts",
   };
 
   it("resolves every code a producer passes indirectly", () => {

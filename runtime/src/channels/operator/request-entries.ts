@@ -165,7 +165,10 @@ export function operatorChannelHasButtons(channel: string, accountId?: string): 
  * in-app inbox renders markdown and has its own reply box. A channel nothing
  * is known about gets plain text and no reply mark, the safe reading.
  */
-export function operatorChannelFormatting(channel: string): { markdown: boolean; nativeReply: boolean } {
+export function operatorChannelFormatting(channel: string): {
+  markdown: boolean;
+  nativeReply: boolean;
+} {
   const id = channel.trim().toLowerCase();
   if (id === "in-app") {
     return { markdown: true, nativeReply: false };
@@ -228,6 +231,10 @@ function describeSource(source: OperatorRequestSource, bridge: OperatorChatBridg
       return `webhook ${source.webhookId}`;
     case "harness":
       return `${source.displayName} (MCP)`;
+    case "contact":
+      return source.displayName?.trim() || source.contactId;
+    case "system":
+      return source.label?.trim() || source.id?.trim() || "System";
   }
 }
 
@@ -251,7 +258,10 @@ function chatLabelForUi(source: OperatorRequestSource, bridge: OperatorChatBridg
 function answerer(request: OperatorRequest): { model: string; ui: string } {
   if (request.answeredVia === MCP_CHANNEL_ID) {
     const name = request.answeredFrom?.displayName?.trim() || "A connected coding tool";
-    return { model: `${name} (a coding tool connected over MCP, answering for the operator)`, ui: name };
+    return {
+      model: `${name} (a coding tool connected over MCP, answering for the operator)`,
+      ui: name,
+    };
   }
   return { model: "The operator", ui: "The operator" };
 }
@@ -646,7 +656,12 @@ export function operatorRequestClosedMark(request: OperatorRequest | null, answe
 export function settleOperatorRequestMessages(params: {
   request: OperatorRequest;
   outcome: "answered" | "expired";
-  deliveries: Array<{ channel: string; accountId?: string; conversationId: string; messageId: string }>;
+  deliveries: Array<{
+    channel: string;
+    accountId?: string;
+    conversationId: string;
+    messageId: string;
+  }>;
   /** The question as it was sent on a channel, without the reply mark. */
   textFor: (channel: string) => string;
 }): void {

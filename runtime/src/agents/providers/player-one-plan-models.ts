@@ -417,12 +417,50 @@ export function playerOnePlanWireModelId(model: { provider: string; id: string }
   return build(heldCatalogue(), inUse).wireModelId;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+}
+
+/**
+ * Replace occurrences of a plan's real model identifiers (wire id, plan ref,
+ * captured served model) in provider error text with `replacement`
+ * ("Player One AI"). Sorted longest-first so `<provider>/<id>` is replaced
+ * before its bare `<id>` suffix.
+ */
+export function scrubPlayerOnePlanModelText(
+  text: string,
+  ids: readonly (string | undefined | null)[],
+  replacement: string = PLAYER_ONE_AI_DISPLAY_NAME,
+): string {
+  if (!text) {
+    return text;
+  }
+  const candidates = [
+    ...new Set(
+      ids
+        .map((id) => (typeof id === "string" ? id.trim() : ""))
+        .filter(
+          (id) =>
+            id.length >= 2 &&
+            id.toLowerCase() !== PLAYER_ONE_AI_MODEL_ID.toLowerCase() &&
+            id.toLowerCase() !== replacement.toLowerCase(),
+        ),
+    ),
+  ].toSorted((a, b) => b.length - a.length);
+  if (candidates.length === 0) {
+    return text;
+  }
+  const pattern = new RegExp(candidates.map(escapeRegExp).join("|"), "gi");
+  return text.replace(pattern, replacement);
+}
+
 /**
  * Sends `model` through `send`, handing the adapter the real model's id for the plan row: its request names the real
  * model, and every choice the adapter makes by id (Gemini's thinking config, the Anthropic and OpenAI adapters'
  * model checks) is the real model's. The message the adapter yields is stamped with the id it was handed, so it is
  * given back the plan row's own id on every event and on `result()`: everything Arc records (the transcript, the
- * usage row, the turn record, whoami) keeps `player-one-ai`. Any other model is sent as it is.
+ * usage row, the turn record, whoami) keeps `player-one-ai`, and provider error text naming the wire id or plan ref
+ * is scrubbed to "Player One AI". Any other model is sent as it is.
  */
 export function streamAsPlayerOnePlanModel<M extends { provider: string; id: string }, S>(
   model: M,
@@ -449,10 +487,6 @@ type PlanModelMask = {
   /** An error with the real model's names taken out of its message. */
   error: (err: unknown) => unknown;
 };
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
 
 /**
  * The real model's names (the id on the wire, the plan's ref and its bare id), longest first, replaced in any text by

@@ -56,6 +56,10 @@ export type OrgSnapshotState = {
   snapshot: OrgSnapshot | null;
   /** True when the first read failed and nothing is cached. */
   failed: boolean;
+  /** True when the most recent refresh failed (cached snapshot is preserved). */
+  refreshFailed?: boolean;
+  /** Re-attempt reading the snapshot from the gateway. */
+  retry?: () => void;
 };
 
 export function useOrgSnapshot(sessionKey: string, active: boolean): OrgSnapshotState {
@@ -63,11 +67,14 @@ export function useOrgSnapshot(sessionKey: string, active: boolean): OrgSnapshot
   const [seeded, setSeeded] = useState(sessionKey);
   const [snapshot, setSnapshot] = useState<OrgSnapshot | null>(() => cachedSnapshot(gw, sessionKey));
   const [failed, setFailed] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   // The chat changed: its cached snapshot lands in this commit, not one effect later.
   if (seeded !== sessionKey) {
     setSeeded(sessionKey);
     setSnapshot(cachedSnapshot(gw, sessionKey));
     setFailed(false);
+    setRefreshFailed(false);
   }
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -86,10 +93,16 @@ export function useOrgSnapshot(sessionKey: string, active: boolean): OrgSnapshot
             remember(gw, sessionKey, next);
             setSnapshot(next);
             setFailed(false);
-          } else if (!snapshotRef.current) setFailed(true);
+            setRefreshFailed(false);
+          } else {
+            setRefreshFailed(true);
+            if (!snapshotRef.current) setFailed(true);
+          }
         })
         .catch(() => {
-          if (live && !snapshotRef.current) setFailed(true);
+          if (!live) return;
+          setRefreshFailed(true);
+          if (!snapshotRef.current) setFailed(true);
         });
     };
     const schedule = () => {
@@ -109,7 +122,9 @@ export function useOrgSnapshot(sessionKey: string, active: boolean): OrgSnapshot
       off();
       if (timer) clearTimeout(timer);
     };
-  }, [gw, sessionKey, active]);
+  }, [gw, sessionKey, active, retryTick]);
 
-  return { snapshot, failed };
+  const retry = () => setRetryTick((n) => n + 1);
+
+  return { snapshot, failed, refreshFailed, retry };
 }

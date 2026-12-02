@@ -21,6 +21,7 @@ import {
   type NotificationDeliveryInput,
   type ReplyAlertFacts,
   type ReplyChatFacts,
+  type RouteNotificationResult,
   type WebUiAlertPayload,
 } from "./index.js";
 
@@ -495,5 +496,65 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
 
     expect(telegramSent).toHaveLength(1);
     expect(telegramSent[0]?.chatId).toBe("agent:ready:aa:8f0c7d1e");
+  });
+
+  it("silences reply alerts synchronously when the emergency replyAlerts.enabled switch is false (T-2b616525581c)", async () => {
+    const routed: unknown[] = [];
+    const pending: Array<Promise<void>> = [];
+    let enabled = false;
+    const service = createReplyAlertService({
+      outbox: {
+        submit: (_key, task) => {
+          pending.push(task(new AbortController().signal));
+          return true;
+        },
+      },
+      enabled: () => enabled,
+      chatFacts: () => ({
+        chatKind: "chat",
+        agentId: "main",
+        agentName: "Mai",
+        onChannel: false,
+        startedElsewhere: false,
+        voiceCallLive: false,
+      }),
+      chatViewers: () => [],
+      log: { warn: () => {} },
+      route: async (params) => {
+        routed.push(params);
+        return {
+          modeId: "current",
+          modeName: "Current",
+          strategy: "all-at-once",
+          level: "normal",
+          notifiedChannels: ["in-app"],
+          failedChannels: [],
+          skippedChannels: [],
+          hasMoreSteps: false,
+          nextStepIndex: null,
+          stepWaitMs: 600_000,
+          deliveries: [],
+        } as unknown as RouteNotificationResult;
+      },
+    });
+
+    service.replyFinished({
+      sessionKey: "agent:main:aa:operator-chat",
+      runId: "run-off",
+      text: "Hello while disabled",
+      aborted: false,
+    });
+    await Promise.all(pending);
+    expect(routed).toEqual([]);
+
+    enabled = true;
+    service.replyFinished({
+      sessionKey: "agent:main:aa:operator-chat",
+      runId: "run-on",
+      text: "Hello while enabled",
+      aborted: false,
+    });
+    await Promise.all(pending);
+    expect(routed).toHaveLength(1);
   });
 });
