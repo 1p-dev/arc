@@ -165,7 +165,7 @@ const TEAM: SessionTeam = {
       key: MAI,
       agentId: "main",
       childKeys: [ARCM],
-      role: "parent",
+      role: "root",
       depth: 0,
       rootKey: MAI,
       lastActiveAt: new Date(NOW).toISOString(),
