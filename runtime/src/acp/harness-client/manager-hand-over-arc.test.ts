@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAgentHarnessRow, setAgentHarness } from "../../agents/agent-harness/store.js";
 import {
   ANTIGRAVITY_HARNESS,
@@ -53,11 +53,27 @@ const cfg: PlayerOneConfig = {
 type LoggedAcp = { pid: number; method: string; params: Record<string, unknown> };
 
 let scratch = "";
+let logDir = "";
 let logPath = "";
 let runtime: ArcHarnessRuntime;
 let logRecords: string[] = [];
 let unregisterLog: (() => void) | undefined;
 const savedEnv: Record<string, string | undefined> = {};
+
+beforeAll(() => {
+  logDir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-hand-over-arc-log-"));
+  setLoggerOverride({ level: "info", file: path.join(logDir, "gateway.log") });
+  unregisterLog = registerLogTransport((record) => {
+    logRecords.push(JSON.stringify(record));
+  });
+});
+
+afterAll(() => {
+  unregisterLog?.();
+  unregisterLog = undefined;
+  resetLogger();
+  fs.rmSync(logDir, { recursive: true, force: true });
+});
 
 function loggedAcp(method: string): LoggedAcp[] {
   if (!fs.existsSync(logPath)) {
@@ -179,16 +195,9 @@ beforeEach(async () => {
   });
 
   logRecords = [];
-  setLoggerOverride({ level: "info", file: path.join(scratch, "gateway.log") });
-  unregisterLog = registerLogTransport((record) => {
-    logRecords.push(JSON.stringify(record));
-  });
 });
 
 afterEach(async () => {
-  unregisterLog?.();
-  unregisterLog = undefined;
-  resetLogger();
   await runtime.stop();
   resetHarnessSessionCredentialsForTests();
   resetHarnessSessionKeysForTests();
