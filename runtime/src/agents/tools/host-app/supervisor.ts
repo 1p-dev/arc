@@ -464,9 +464,13 @@ async function handleExit(
     deps.log?.(
       `[host-app] ${entry.id}: duplicate launch exited (code=${String(code)} signal=${String(signal)}); original process still serving, preserving running state`,
     );
+    const originalStartTime =
+      mount.appState?.pidStartTime ??
+      (dup.liveOriginalPid !== undefined ? readProcessStartTime(dup.liveOriginalPid) : undefined);
     await deps.persistAppState(entry.id, {
       status: "running",
       ...(dup.liveOriginalPid !== undefined ? { pid: dup.liveOriginalPid } : {}),
+      pidStartTime: originalStartTime,
       restartsInWindow: entry.restartsInWindow,
       windowStartedAtMs: entry.windowStartedAtMs,
       lastError: undefined,

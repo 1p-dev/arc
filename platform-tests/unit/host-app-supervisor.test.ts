@@ -320,7 +320,7 @@ describe("host-app supervisor", () => {
         autostart: true,
         respawn: { maxRetries: 3, windowMs: 600_000 },
       },
-      appState: { status: "running" },
+      appState: { status: "running", pid: 7001, pidStartTime: "12345678" },
     });
 
     await launchApp(mount, h.deps);
@@ -332,6 +332,7 @@ describe("host-app supervisor", () => {
     expect(h.notifies).toHaveLength(0);
     expect(h.states.some((s) => s.status === "failed")).toBe(false);
     expect(h.states.at(-1)?.status).toBe("running");
+    expect(h.states.at(-1)?.pidStartTime).toBe("12345678");
   });
 
   it("waits for an async-exiting child to exit before restartApp spawns the replacement", async () => {
