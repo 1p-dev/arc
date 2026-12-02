@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   injectMessageIntoSession: vi.fn(),
   claimConversationForRun: vi.fn(),
   emitProviderEvent: vi.fn(),
-  isEmailSenderAllowed: vi.fn(() => true),
+  isEmailSenderAllowed: vi.fn<(...args: unknown[]) => boolean>(() => true),
 }));
 
 vi.mock("../../../channels/runtime-channel-send.js", async (importOriginal) => ({
@@ -750,7 +750,7 @@ describe("N-14: flow asks and notices to other contacts through the one inbox", 
     })) as { delivered?: Array<{ channel: string; ok: boolean }>; error?: string };
 
     expect(workUrgentNotify.error).toBeUndefined();
-    expect(capturedSends.map((s) => `${s.channel}:${s.to}`).sort()).toEqual([
+    expect(capturedSends.map((s) => `${s.channel}:${s.to}`).toSorted()).toEqual([
       "email:operator-primary@example.test", // pii-ok
       "telegram:tg-operator-01",
     ]);
@@ -861,7 +861,8 @@ describe("N-14: flow asks and notices to other contacts through the one inbox", 
     })) as { correlationId?: string };
 
     const openAsk = getAskByCorrelationId(askedForDispatcher.correlationId!)!;
-    const linkedReqId = (openAsk.metadata as { operatorRequestId?: string } | null)?.operatorRequestId!;
+    const linkedReqId = (openAsk.metadata as { operatorRequestId?: string } | null)?.operatorRequestId ?? "";
+    expect(linkedReqId).toBeTruthy();
     expect(getOperatorRequest(linkedReqId)?.status).toBe("pending");
 
     const completedEvents: Array<{ correlationId?: string }> = [];

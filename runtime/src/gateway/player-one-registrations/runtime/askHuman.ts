@@ -454,11 +454,8 @@ async function askHuman(
     ...(urgentReason ? { reason: urgentReason } : {}),
   };
   const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
-  const subject =
-    typeof (askMetadata as { subject?: unknown }).subject === "string" &&
-    (askMetadata as { subject: string }).subject.trim()
-      ? (askMetadata as { subject: string }).subject.trim()
-      : undefined;
+  const rawSubject = (askMetadata as { subject?: unknown }).subject;
+  const subject = typeof rawSubject === "string" && rawSubject.trim() ? rawSubject.trim() : undefined;
 
   // Unified inbox path (N-14, D1/D5/D10/D13): every one-shot flow ask addressed
   // to any contact (primary operator, teammate, or customer) enters the one inbox
