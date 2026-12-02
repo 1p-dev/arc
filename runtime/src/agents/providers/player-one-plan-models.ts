@@ -42,6 +42,7 @@ import {
 import { clampEffortLevel } from "../../catalog/effort-ladder.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { setPlayerOnePlanIdInUse } from "./player-one-plan-in-use.js";
 
 const log = createSubsystemLogger("agents/player-one-plan-models");
 
@@ -376,6 +377,7 @@ export function applyPlayerOnePlanModel(inUse: PlayerOnePlanModelInUse | undefin
   }
   state.inUse = inUse;
   state.key = key;
+  setPlayerOnePlanIdInUse(inUse?.planId);
   state.built = new WeakMap();
   if (inUse) {
     const overlay: CatalogueOverlay = (base) => build(base, inUse).snapshot;

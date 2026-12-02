@@ -1,6 +1,7 @@
 import type { RoutableKind } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { withoutOtherPlanAccounts } from "../providers/player-one-plan-in-use.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
@@ -201,7 +202,9 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
     filtered = storeProfiles.filter(isValidProfile);
   }
 
-  const deduped = dedupeProfileIds(filtered);
+  // While a plan's model is offered, only that plan's account serves Player One Provider: the plan row sends its
+  // real model id, which another plan's key may not hold (trust review of #782, P3-1).
+  const deduped = withoutOtherPlanAccounts(dedupeProfileIds(filtered));
 
   // If user specified explicit order (store override or config), respect it
   // exactly, but still apply cooldown sorting to avoid repeatedly selecting

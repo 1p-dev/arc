@@ -26,6 +26,7 @@ import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "../.
 import { pickFor } from "../model-picks.js";
 import { getApiProvider, registerBuiltInApiProviders } from "../pi-api-registry.js";
 import { resolveEffectiveEffortSpecOrDerived } from "./delegated-effort.js";
+import { withoutOtherPlanAccounts } from "./player-one-plan-in-use.js";
 import {
   applyPlayerOnePlanModel,
   buildPlayerOneAiRow,
@@ -515,5 +516,18 @@ describe("what comes back from the wire on the plan row", () => {
       fakeStream([], { model: wireId, errorMessage: `${wireId} is overloaded` }),
     );
     expect(await stream.result()).toEqual({ model: wireId, errorMessage: `${wireId} is overloaded` });
+  });
+});
+
+// Trust review of #782, P3-1: the plan row sends the in-use plan's real model id; another plan's key may hold another.
+describe("the accounts that serve the plan row", () => {
+  const ORDER = [`${P1}:plan-pro`, `${P1}:default`, `${P1}:plan-trial`, "cliproxy:default"];
+
+  it("is the in-use plan's account alone among the plan accounts; every other account stays", () => {
+    expect(withoutOtherPlanAccounts(ORDER)).toEqual(ORDER);
+    applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
+    expect(withoutOtherPlanAccounts(ORDER)).toEqual([`${P1}:default`, `${P1}:plan-trial`, "cliproxy:default"]);
+    applyPlayerOnePlanModel(undefined);
+    expect(withoutOtherPlanAccounts(ORDER)).toEqual(ORDER);
   });
 });
