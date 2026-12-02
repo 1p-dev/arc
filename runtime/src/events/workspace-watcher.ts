@@ -321,9 +321,7 @@ export type WorkspaceWatcherStats = {
     root: string;
     workspaces: number;
     entries?: number;
-    maxEntries?: number;
     refused?: number;
-    pendingReadmit?: number;
   }>;
   foldNotifier?: FoldChangeNotifierStats;
 };
@@ -1038,9 +1036,7 @@ export function startWorkspaceWatcher(
           root,
           workspaces: entries.length,
           entries: budget?.size,
-          maxEntries: budget?.maxEntries,
           refused: budget?.refused,
-          pendingReadmit: budget?.pendingReadmit,
         };
       });
       return {

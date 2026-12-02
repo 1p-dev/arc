@@ -18,9 +18,7 @@ function makeStats(overrides: Partial<WorkspaceWatcherStats> = {}): WorkspaceWat
         root: "/srv/workspaces",
         workspaces: 2,
         entries: 120,
-        maxEntries: 50_000,
         refused: 0,
-        pendingReadmit: 0,
       },
     ],
     foldNotifier: {
