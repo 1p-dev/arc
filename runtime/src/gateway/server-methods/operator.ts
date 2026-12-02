@@ -1,5 +1,14 @@
 import { appAnswerer } from "../../apps/permissions/index.js";
 import {
+  classifyInboxItem,
+  isInboxListPresetId,
+  isInboxView,
+  mergeNotificationTagFilters,
+  queryInboxView,
+  resolveInboxPresetTagFilter,
+  type InboxItemKind,
+} from "../../channels/operator/inbox-query.js";
+import {
   askOperator,
   cancelOperatorRequest,
   claimOperatorRequestAction,
@@ -106,13 +115,16 @@ function withProjectId<
 }
 
 /**
- * A request as the inbox reads it: its project, and `explainable: true` when
- * "Explain more" can reach a chat (`operatorRequestExplainable`), worked out
- * here on every read and never stored. Absent otherwise.
+ * A request as the inbox reads it: its canonical `inboxKind`, its project, and
+ * `explainable: true` when "Explain more" can reach a chat (`operatorRequestExplainable`),
+ * worked out here on every read and never stored.
  */
-function forTheInbox(request: OperatorRequest): OperatorRequest & { projectId?: string; explainable?: true } {
+function forTheInbox(
+  request: OperatorRequest,
+): OperatorRequest & { inboxKind: InboxItemKind; projectId?: string; explainable?: true } {
   return {
     ...withProjectId(request),
+    inboxKind: classifyInboxItem(request),
     ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}),
   };
 }
@@ -327,6 +339,25 @@ export const operatorHandlers: GatewayRequestHandlers = {
         message: "after must be { createdAt, id } from a request this method returned.",
       });
     }
+    const before = readRequestCursor(params?.before);
+    if (before === null) {
+      return respond(false, {
+        error: "invalid_before",
+        message: "before must be { createdAt, id } from a request this method returned.",
+      });
+    }
+    if (params?.view !== undefined && !isInboxView(params.view)) {
+      return respond(false, {
+        error: "invalid_view",
+        message: "view must be one of 'bell', 'needs-you', 'org-popup', 'alerts-waiting', or 'alerts-history'.",
+      });
+    }
+    if (params?.preset !== undefined && !isInboxListPresetId(params.preset)) {
+      return respond(false, {
+        error: "invalid_preset",
+        message: "preset must be one of 'all', 'questions', 'notices', 'flows', or 'agents'.",
+      });
+    }
     const parsedTagFilter = normalizeNotificationTagFilter(params?.tags ?? params?.tag);
     if (!parsedTagFilter.ok) {
       return respond(false, {
@@ -342,11 +373,32 @@ export const operatorHandlers: GatewayRequestHandlers = {
       });
     }
     try {
+      if (params?.view !== undefined) {
+        const result = queryInboxView({
+          view: params.view,
+          preset: params.preset,
+          ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
+          recipient: parsedRecipient.recipient,
+          limit: typeof params?.limit === "number" ? params.limit : undefined,
+          ...(before ? { before } : {}),
+          includeCounts: params?.includeCounts === true,
+        });
+        return respond(true, {
+          requests: result.requests.map(forTheInbox),
+          hasMore: result.hasMore,
+          nextCursor: result.nextCursor,
+          ...(result.counts ? { counts: result.counts } : {}),
+        });
+      }
+      const combinedTags = mergeNotificationTagFilters(
+        resolveInboxPresetTagFilter(params?.preset),
+        parsedTagFilter.filter,
+      );
       const requests = listOperatorRequests({
         status: params?.status,
         limit: typeof params?.limit === "number" ? params.limit : undefined,
         ...(after ? { after } : {}),
-        ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
+        ...(combinedTags ? { tags: combinedTags } : {}),
         recipient: parsedRecipient.recipient,
         // The notices the bell still shows (#880); they are closed rows, so no
         // status finds them.

@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => {
     jobsApi,
     listOperatorRequests,
     cancelRequest,
-    tabRoute: { tab: "routing" as "routing" | "channels" | "history" | "others", setTab: vi.fn() },
+    tabRoute: { tab: "modes" as "modes" | "channels" | "history" | "others", setTab: vi.fn() },
     ownerRequests: [] as OperatorRequest[],
     ownerNotices: [] as OperatorRequest[],
   };
@@ -215,7 +215,7 @@ describe("Waiting on others UI view (N-13)", () => {
     mocks.gatewayRequest.mockReset();
     mocks.listOperatorRequests.mockReset();
     mocks.cancelRequest.mockClear();
-    mocks.tabRoute.tab = "routing";
+    mocks.tabRoute.tab = "modes";
     mocks.tabRoute.setTab.mockReset();
     mocks.ownerRequests = [];
     mocks.ownerNotices = [];
@@ -223,8 +223,14 @@ describe("Waiting on others UI view (N-13)", () => {
 
   it("hides Waiting on others tab on Alerts page for single-person installs with no third-party items", async () => {
     mocks.gatewayRequest.mockImplementation(async (method: string) => {
-      if (method === "operator.getConfig") {
-        return { ok: true, payload: { channels: {}, routing: {} } };
+      if (method === "notifications.channels.list") {
+        return { ok: true, payload: { declarations: [] } };
+      }
+      if (method === "contacts.modes.get") {
+        return { ok: true, payload: { contactId: "c_op", active: null, modes: [] } };
+      }
+      if (method === "contacts.operator.get") {
+        return { ok: true, payload: { contact: { id: "c_op", channels: [] }, cardChannels: [] } };
       }
       if (method === "operator.listRequests") {
         return { ok: true, payload: { requests: [] } };
@@ -238,7 +244,7 @@ describe("Waiting on others UI view (N-13)", () => {
       </MemoryRouter>,
     );
 
-    await screen.findByRole("heading", { name: "What to send where" });
+    await screen.findByRole("heading", { name: "Modes & routing" });
     await waitFor(() => {
       expect(mocks.gatewayRequest).toHaveBeenCalledWith("operator.listRequests", {
         recipient: "others",
@@ -251,8 +257,14 @@ describe("Waiting on others UI view (N-13)", () => {
   it("renders empty state when viewing Alerts Waiting on others tab with no third-party items", async () => {
     mocks.tabRoute.tab = "others";
     mocks.gatewayRequest.mockImplementation(async (method: string) => {
-      if (method === "operator.getConfig") {
-        return { ok: true, payload: { channels: {}, routing: {} } };
+      if (method === "notifications.channels.list") {
+        return { ok: true, payload: { declarations: [] } };
+      }
+      if (method === "contacts.modes.get") {
+        return { ok: true, payload: { contactId: "c_op", active: null, modes: [] } };
+      }
+      if (method === "contacts.operator.get") {
+        return { ok: true, payload: { contact: { id: "c_op", channels: [] }, cardChannels: [] } };
       }
       if (method === "operator.listRequests") {
         return { ok: true, payload: { requests: [] } };
@@ -272,8 +284,14 @@ describe("Waiting on others UI view (N-13)", () => {
   it("renders pending, answered, timed-out, and cancelled items on Alerts Waiting on others tab", async () => {
     mocks.tabRoute.tab = "others";
     mocks.gatewayRequest.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
-      if (method === "operator.getConfig") {
-        return { ok: true, payload: { channels: {}, routing: {} } };
+      if (method === "notifications.channels.list") {
+        return { ok: true, payload: { declarations: [] } };
+      }
+      if (method === "contacts.modes.get") {
+        return { ok: true, payload: { contactId: "c_op", active: null, modes: [] } };
+      }
+      if (method === "contacts.operator.get") {
+        return { ok: true, payload: { contact: { id: "c_op", channels: [] }, cardChannels: [] } };
       }
       if (method === "operator.listRequests") {
         if (params?.recipient === "others") {

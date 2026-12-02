@@ -2862,6 +2862,62 @@ export type ListOperatorRequestsParams = {
   recipient?: OperatorRequestRecipientFilter;
 };
 
+export function buildOperatorRequestRecipientFilterSql(
+  rawRecipient: OperatorRequestRecipientFilter | undefined,
+  options: {
+    tableAlias?: string;
+    hasLeadingTagIn?: boolean;
+    primaryOperatorContactId?: string | null;
+  } = {},
+): { clause: string; params: unknown[] } {
+  const parsedRecipient = normalizeOperatorRequestRecipientFilter(rawRecipient);
+  const recipient = parsedRecipient.ok ? parsedRecipient.recipient : "mine";
+  const prefix = options.tableAlias ? `${options.tableAlias}.` : "";
+  const idColumn = options.tableAlias ? `${options.tableAlias}.id` : "operator_requests.id";
+
+  if (recipient === "all") {
+    return { clause: "", params: [] };
+  }
+  if (recipient === "others") {
+    if (options.hasLeadingTagIn) {
+      return {
+        clause: ` AND EXISTS (SELECT 1 FROM operator_request_tags rt WHERE rt.tag = ? AND rt.requestId = ${idColumn})`,
+        params: ["recipient:other"],
+      };
+    }
+    return {
+      clause: ` AND ${idColumn} IN (SELECT requestId FROM operator_request_tags WHERE tag = ?)`,
+      params: ["recipient:other"],
+    };
+  }
+  if (recipient === "mine") {
+    const resolvedPrimaryId =
+      options.primaryOperatorContactId !== undefined
+        ? options.primaryOperatorContactId
+        : (() => {
+            try {
+              return getPrimaryContact({ listId: MAIN_LIST_ID }, "operator")?.id ?? null;
+            } catch {
+              return null;
+            }
+          })();
+    if (resolvedPrimaryId) {
+      return {
+        clause: ` AND (${prefix}recipientContactId = ? OR ${prefix}recipientContactId IS NULL)`,
+        params: [resolvedPrimaryId],
+      };
+    }
+    return {
+      clause: ` AND ${prefix}recipientContactId IS NULL`,
+      params: [],
+    };
+  }
+  return {
+    clause: ` AND ${prefix}recipientContactId = ?`,
+    params: [recipient],
+  };
+}
+
 /**
  * Build the exact SQL and bound parameters executed by `listOperatorRequests`.
  * Exported so EXPLAIN QUERY PLAN tests verify the real production query shape.
@@ -2875,46 +2931,17 @@ export function buildListOperatorRequestsQuery(
   // The pretend ones were stamped when they were made, so the operator's lists leave them out in the query itself: a
   // page is still a page, and no project or config is read here.
   const own = params.includePretend ? "" : " AND pretend IS NULL";
-  const parsedRecipient = normalizeOperatorRequestRecipientFilter(params.recipient);
-  const recipient = parsedRecipient.ok ? parsedRecipient.recipient : "mine";
   const tagFilter = buildOperatorRequestTagFilterSql(params.tags);
   const hasLeadingTagIn = Boolean(
     (params.tags?.all && params.tags.all.length > 0) || (params.tags?.any && params.tags.any.length > 0),
   );
 
-  let recipientClause = "";
-  const recipientParams: unknown[] = [];
-  if (recipient === "all") {
-    // No recipient restriction.
-  } else if (recipient === "others") {
-    if (hasLeadingTagIn) {
-      recipientClause =
-        " AND EXISTS (SELECT 1 FROM operator_request_tags rt WHERE rt.tag = ? AND rt.requestId = operator_requests.id)";
-    } else {
-      recipientClause = " AND operator_requests.id IN (SELECT requestId FROM operator_request_tags WHERE tag = ?)";
-    }
-    recipientParams.push("recipient:other");
-  } else if (recipient === "mine") {
-    const resolvedPrimaryId =
-      primaryOperatorContactId !== undefined
-        ? primaryOperatorContactId
-        : (() => {
-            try {
-              return getPrimaryContact({ listId: MAIN_LIST_ID }, "operator")?.id ?? null;
-            } catch {
-              return null;
-            }
-          })();
-    if (resolvedPrimaryId) {
-      recipientClause = " AND (recipientContactId = ? OR recipientContactId IS NULL)";
-      recipientParams.push(resolvedPrimaryId);
-    } else {
-      recipientClause = " AND recipientContactId IS NULL";
-    }
-  } else {
-    recipientClause = " AND recipientContactId = ?";
-    recipientParams.push(recipient);
-  }
+  const recipientFilter = buildOperatorRequestRecipientFilterSql(params.recipient, {
+    hasLeadingTagIn,
+    primaryOperatorContactId,
+  });
+  const recipientClause = recipientFilter.clause;
+  const recipientParams = recipientFilter.params;
 
   if (params.unreadNotices) {
     return {
@@ -2956,6 +2983,11 @@ export function buildListOperatorRequestsQuery(
     sql: `SELECT * FROM operator_requests WHERE 1 = 1${own}${recipientClause}${tagFilter.clause} ORDER BY createdAt DESC, id DESC LIMIT ?`,
     params: [...recipientParams, ...tagFilter.params, limit],
   };
+}
+
+/** Map raw SQLite `operator_requests` rows into canonical `OperatorRequest` records. */
+export function mapOperatorRequestRows(rows: readonly unknown[]): OperatorRequest[] {
+  return hydrateRows(getDb(), rows as Row[]);
 }
 
 export function listOperatorRequests(params: ListOperatorRequestsParams = {}): OperatorRequest[] {
