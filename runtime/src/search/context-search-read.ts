@@ -20,12 +20,13 @@
  * shows a Space's file at its absolute path on this host, and an agent that
  * knows a Space's layout names the file from the Space's own folder
  * (`memory/inbox/<file>`), so a read takes all of those forms across both
- * spellings of a symlinked config home (`.openclaw` and `.1p`). When the
- * source's indexed folder exists on this host, reads go directly to disk under
- * that root through the safe descriptor walk (O_NOFOLLOW + `LOCAL_READ_MAX_BYTES`),
- * so edited or newly written notes do not fail Fold's indexed-hash check, and a
+ * spellings of a symlinked config home (`.openclaw` and `.1p`). When a Memory
+ * Space's indexed folder exists on this host (and is not itself a symlink),
+ * reads go directly to disk under that root through the safe descriptor walk
+ * (O_NOFOLLOW + `LOCAL_READ_MAX_BYTES`), refusing binary files (NUL bytes), so
+ * edited or newly written notes do not fail Fold's indexed-hash check, and a
  * note moved or deleted after indexing says so plainly (v0.3.282 shakedown,
- * T-5a19c7e3d2f8).
+ * T-5a19c7e3d2f8). Other local roots keep Fold's read path.
  */
 
 import fs from "node:fs/promises";
@@ -370,7 +371,7 @@ export async function handleFoldRead(
       `${ref} isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as \`fold:<slug> <path>\`. ${searchableHere(reach.ids)}`,
     );
   }
-  const { source, root } = readable;
+  const { source, root, memorySpace } = readable;
   const localRoot = root?.kind === "local" ? root.path : undefined;
   let candidates: string[];
   if (absolute) {
@@ -385,13 +386,14 @@ export async function handleFoldRead(
     candidates = rootRelativeCandidates(filePath!, localRoot);
   }
   const spaceRef = spaceRefsBySource([source]).get(source.id);
-  if (localRoot && root) {
+  const isMemorySpace = memorySpace === true;
+  if (isMemorySpace && localRoot && root) {
     const local = await readFromLocalRoot(localRoot, ref, candidates, range, root, spaceRef);
     if (local !== null) {
       return local;
     }
   }
-  return await readFromSource(source, ref, candidates, range, root, spaceRef);
+  return await readFromSource(source, ref, candidates, range, root, spaceRef, isMemorySpace);
 }
 
 const LOCAL_READ_UNSAFE = "context_search_local_read_unsafe";
@@ -407,8 +409,13 @@ function errorCauseCode(error: unknown): string | undefined {
   return cause?.code;
 }
 
-function formatMissingFile(ref: string, missingPath: string, root: FoldRootLocation | undefined): string {
-  if (root?.kind === "local") {
+function formatMissingFile(
+  ref: string,
+  missingPath: string,
+  root: FoldRootLocation | undefined,
+  isMemorySpace: boolean,
+): string {
+  if (isMemorySpace && root?.kind === "local") {
     return formatError(
       `${missingPath} is not in ${ref}. If a search returned it, the note was moved or deleted after it was indexed: search again for its new place. ${pathBase(ref, root)}`,
     );
@@ -417,11 +424,12 @@ function formatMissingFile(ref: string, missingPath: string, root: FoldRootLocat
 }
 
 /**
- * Reads the first of `candidates` directly from `localRoot` on disk when the
- * root exists on this host, through the Memory Space descriptor walk
- * (`readSafeExistingFileBytesAsync`, O_NOFOLLOW + `LOCAL_READ_MAX_BYTES`).
- * Returns null only when `localRoot` itself does not exist on this host so
- * remote or unmounted roots can still fall back to the Fold backend.
+ * Reads the first of `candidates` directly from a Memory Space's `localRoot`
+ * on disk when the root exists on this host and is not itself a symlink,
+ * through the Memory Space descriptor walk (`readSafeExistingFileBytesAsync`,
+ * O_NOFOLLOW + `LOCAL_READ_MAX_BYTES`). Returns null when `localRoot` does not
+ * exist or is a symlink so remote, unmounted or linked roots fall back to the
+ * Fold backend.
  */
 async function readFromLocalRoot(
   localRoot: string,
@@ -431,14 +439,18 @@ async function readFromLocalRoot(
   root: FoldRootLocation,
   spaceRef: string | undefined,
 ): Promise<string | null> {
+  let rootStat;
   try {
-    await fs.lstat(localRoot);
+    rootStat = await fs.lstat(localRoot);
   } catch (error) {
     if (isMissingRootError(error)) {
       return null;
     }
     const message = error instanceof Error ? error.message : String(error);
     return formatError(`${ref} ${candidates[0]} could not be read: ${message}`);
+  }
+  if (rootStat.isSymbolicLink()) {
+    return null;
   }
 
   for (const candidate of candidates) {
@@ -469,10 +481,15 @@ async function readFromLocalRoot(
     if (bytes === null) {
       continue;
     }
+    if (bytes.includes(0)) {
+      return formatError(
+        `${ref} ${candidate} is not a text file, so it was not read. Open it with the read tool instead.`,
+      );
+    }
     const text = new TextDecoder().decode(bytes);
     return renderFoldRead({ source: ref, path: candidate, text, range, ...(spaceRef ? { spaceRef } : {}) });
   }
-  return formatMissingFile(ref, candidates[0], root);
+  return formatMissingFile(ref, candidates[0], root, true);
 }
 
 /** Reads the first of `candidates` the source holds, through its provider, under the header its ref gives. */
@@ -483,6 +500,7 @@ async function readFromSource(
   range: ReadRange,
   root: FoldRootLocation | undefined,
   spaceRef: string | undefined,
+  isMemorySpace = false,
 ): Promise<string> {
   const opened = await providerFor(source).open(source);
   if ("unavailable" in opened) {
@@ -501,7 +519,7 @@ async function readFromSource(
     }
     return renderFoldRead({ source: ref, path: candidate, text, range, ...(spaceRef ? { spaceRef } : {}) });
   }
-  return formatMissingFile(ref, candidates[0], root);
+  return formatMissingFile(ref, candidates[0], root, isMemorySpace);
 }
 
 /**

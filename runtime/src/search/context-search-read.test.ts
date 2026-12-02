@@ -12,6 +12,7 @@ const stubs = vi.hoisted(() => ({
   files: new Map<string, string>(),
   reads: [] as Array<{ project: string; path: string }>,
   provenance: new Map<string, { slug: string; indexedRoot: string }>(),
+  extraSources: [] as Array<ReturnType<typeof foldSource>>,
 }));
 
 vi.mock("../projects/store.js", async (importOriginal) => ({
@@ -20,8 +21,8 @@ vi.mock("../projects/store.js", async (importOriginal) => ({
 }));
 vi.mock("../context-sources/service.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../context-sources/service.js")>()),
-  listSources: () => SOURCES,
-  getSource: (id: string) => SOURCES.find((source) => source.id === id),
+  listSources: () => [...SOURCES, ...stubs.extraSources],
+  getSource: (id: string) => [...SOURCES, ...stubs.extraSources].find((source) => source.id === id),
   getContextSourceResourceSnapshot: () => ({
     memories: [],
     workspaces: [],
@@ -66,13 +67,13 @@ import {
 } from "./context-search-read.js";
 import { createContextSearchTool } from "./context-search.js";
 
-function foldSource(id: string, slug: string) {
+function foldSource(id: string, slug: string, extraConfig: Record<string, unknown> = {}) {
   return {
     id,
     type: "fold" as const,
     name: slug,
     description: null,
-    config: { slug, projectId: `project-${slug}` },
+    config: { slug, projectId: `project-${slug}`, ...extraConfig },
     createdAt: "2026-09-01T00:00:00.000Z",
     updatedAt: "2026-09-01T00:00:00.000Z",
   };
@@ -104,6 +105,7 @@ beforeEach(() => {
   ]);
   stubs.reads = [];
   stubs.provenance = new Map();
+  stubs.extraSources = [];
 });
 
 describe("the path stays inside the Fold project", () => {
@@ -478,6 +480,7 @@ describe("a local Memory Space reads from disk across layouts and root spellings
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     const fs = await import("node:fs");
     if (tmpBase) {
       fs.rmSync(tmpBase, { recursive: true, force: true });
@@ -601,7 +604,7 @@ describe("a local Memory Space reads from disk across layouts and root spellings
     expect(stubs.reads).toEqual([]);
   });
 
-  it("refuses escaping symlinks, symlinked directories, symlinked roots, directories and oversized files", async () => {
+  it("refuses escaping symlinks, symlinked directories, directories and oversized files", async () => {
     const fs = await import("node:fs");
     const nodePath = await import("node:path");
     const { SEARCH_FILE_MAX_BYTES } = await import("./read-limits.js");
@@ -626,17 +629,79 @@ describe("a local Memory Space reads from disk across layouts and root spellings
     expect(await read({ source: "fold:zz-mem", path: "inbox/huge.md" })).toBe(
       `context_search: error | fold:zz-mem inbox/huge.md could not be read: it is larger than the ${SEARCH_FILE_MAX_BYTES}-byte read limit.`,
     );
+    expect(stubs.reads).toEqual([]);
+  });
 
-    // Root itself is a symlink to outside: refused without reading outside.
+  it("refuses a binary local file that holds NUL bytes without asking Fold", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const indexedRoot = nodePath.join(tmpBase, "bin-space", "memory");
+    fs.mkdirSync(nodePath.join(indexedRoot, "inbox"), { recursive: true });
+    fs.writeFileSync(
+      nodePath.join(indexedRoot, "inbox", "blob.bin"),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x1b, 0x5b, 0x33, 0x31, 0x6d]),
+    );
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot }]]);
+
+    expect(await read({ source: "fold:zz-mem", path: "inbox/blob.bin" })).toBe(
+      "context_search: error | fold:zz-mem inbox/blob.bin is not a text file, so it was not read. Open it with the read tool instead.",
+    );
+    expect(await read({ source: "fold:zz-mem", path: "memory/inbox/blob.bin" })).toBe(
+      "context_search: error | fold:zz-mem inbox/blob.bin is not a text file, so it was not read. Open it with the read tool instead.",
+    );
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("falls back to Fold when the root itself is a symlink, without reading its target from disk", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const outside = nodePath.join(tmpBase, "outside");
     const symlinkedRoot = nodePath.join(tmpBase, "symlinked-root");
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(nodePath.join(outside, "secret.md"), "top-secret\n");
     fs.symlinkSync(outside, symlinkedRoot);
     stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: symlinkedRoot }]]);
-    const outRootLink = await read({ source: "fold:zz-mem", path: "secret.md" });
-    expect(outRootLink).toBe(
+    stubs.files.set("project-zz-mem/inbox/from-fold.md", "from fold copy\n");
+
+    expect(await read({ source: "fold:zz-mem", path: "inbox/from-fold.md" })).toBe(
+      ["fold:zz-mem inbox/from-fold.md:1-1 (1 lines)", "1  from fold copy"].join("\n"),
+    );
+
+    const outSecret = await read({ source: "fold:zz-mem", path: "secret.md" });
+    expect(outSecret).toBe(
       `context_search: error | secret.md is not in fold:zz-mem. If a search returned it, the note was moved or deleted after it was indexed: search again for its new place. fold:zz-mem paths are relative to ${symlinkedRoot}, the folder it indexes (an absolute path inside that folder works too).`,
     );
-    expect(outRootLink).not.toContain("top-secret");
-    expect(stubs.reads).toEqual([]);
+    expect(outSecret).not.toContain("top-secret");
+    expect(stubs.reads).toEqual([
+      { project: "project-zz-mem", path: "inbox/from-fold.md" },
+      { project: "project-zz-mem", path: "secret.md" },
+    ]);
+  });
+
+  it("keeps the Fold path for a non-Memory-Space local directory source", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const plainDir = nodePath.join(tmpBase, "plain-dir");
+    fs.mkdirSync(plainDir, { recursive: true });
+    fs.writeFileSync(nodePath.join(plainDir, "disk-only.md"), "unindexed on disk\n");
+    fs.writeFileSync(nodePath.join(plainDir, "indexed.md"), "newer on disk\n");
+    vi.stubEnv("WORKSPACE_BASE_PATH", tmpBase);
+    vi.stubEnv("FOLD_WORKSPACE_PREFIX", "");
+    stubs.extraSources = [foldSource("fold:plain-dir", "plain-dir", { rootPath: plainDir })];
+    stubs.allowed = new Set(["fold:plain-dir"]);
+    stubs.provenance = new Map();
+    stubs.files.set("project-plain-dir/indexed.md", "from fold\n");
+
+    expect(await read({ source: "fold:plain-dir", path: "indexed.md" })).toBe(
+      ["fold:plain-dir indexed.md:1-1 (1 lines)", "1  from fold"].join("\n"),
+    );
+    expect(await read({ source: "fold:plain-dir", path: "disk-only.md" })).toBe(
+      `context_search: error | fold:plain-dir has no file disk-only.md. fold:plain-dir paths are relative to ${plainDir}, the folder it indexes (an absolute path inside that folder works too).`,
+    );
+    expect(stubs.reads).toEqual([
+      { project: "project-plain-dir", path: "indexed.md" },
+      { project: "project-plain-dir", path: "disk-only.md" },
+    ]);
   });
 });
 
