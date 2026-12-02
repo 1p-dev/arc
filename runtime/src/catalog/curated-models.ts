@@ -715,7 +715,7 @@ interface CuratedRowIndex {
   byName: ReadonlyMap<string, CuratedModel>;
   /** A provider's rows in group order. */
   byProvider: ReadonlyMap<string, readonly CuratedModel[]>;
-  /** Lowercased alias -> `{ provider, id }`, first row in group order. */
+  /** Alias as written in the catalogue -> `{ provider, id }`, first row in group order. */
   byAlias: ReadonlyMap<string, { readonly provider: string; readonly id: string }>;
 }
 

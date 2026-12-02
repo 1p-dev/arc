@@ -69,7 +69,7 @@ describe("curated-models snapshot derived indexes", () => {
     const original = currentCatalogue();
     const provider = original.providers.find((entry) => entry.models.length > 0);
     expect(provider).toBeDefined();
-    const sampleRow = provider!.models[0]!;
+    const sampleRow = provider!.models[0];
 
     // Prime caches on the original snapshot.
     const originalProviders = curatedProviderIds();
