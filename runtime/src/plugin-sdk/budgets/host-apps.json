@@ -1,0 +1,7 @@
+{
+  "subpath": "host-apps",
+  "modules": 3,
+  "note": [
+    "Leaf operator-only host-apps seam: delegates to the Symbol.for runtime bridge (plugins/host-apps-bridge.ts + shared/global-singleton.ts) installed by gateway HTTP routes, exposing the single host-app supervisor, registry, provider discovery refresh, and operator notice helper with zero channel or runtime fan-out."
+  ]
+}

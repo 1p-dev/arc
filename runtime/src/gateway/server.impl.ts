@@ -23,6 +23,7 @@ import { deliverSystemSessionInput } from "../agents/session-input/system-delive
 import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
+import { reconcileHostApps } from "../agents/tools/host-site.js";
 import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
@@ -127,6 +128,7 @@ import {
   enforceRequiredOperatorExtensions,
   enforceRequiredOperatorPluginLoads,
 } from "../plugins/operator-extensions/required.js";
+import { runPreListenTasks } from "../plugins/pre-listen.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { pinGatewayPluginToolRegistry } from "../plugins/runtime.js";
 import {
@@ -1226,6 +1228,29 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       preferSetupRuntimeForChannelPlugins: deferredConfiguredChannelPluginIds.length > 0,
     }));
     enforceRequiredOperatorPluginLoads(pluginRegistry.plugins);
+    const preListenResult = await runPreListenTasks({
+      registry: pluginRegistry,
+      config: cfgAtStart,
+      workspaceDir: defaultWorkspaceDir,
+      logger: log,
+    });
+    // Default boot autostart for permanent host-apps. Skipped when a trusted
+    // operator extension claimed host-app orchestration in its pre-listen task
+    // (for example hosted router-first boot in `player-one-cloud`). Guarded so
+    // an in-process SIGUSR1 restart does not double-run.
+    const bootGlobal = globalThis as Record<string, unknown>;
+    if (!preListenResult.claimedHostAppReconcile && !bootGlobal.__hostAppReconcilerStarted) {
+      bootGlobal.__hostAppReconcilerStarted = true;
+      void reconcileHostApps()
+        .then((r) => {
+          if (r.total > 0) {
+            log.info(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
+          }
+        })
+        .catch((err) =>
+          log.warn(`[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`),
+        );
+    }
   } else {
     baseMethods = listGatewayMethods();
     baseGatewayMethods = baseMethods;
