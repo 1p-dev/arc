@@ -141,7 +141,8 @@ function buildLocalRouterIssue(store: AuthProfileStore, check: LocalRouterHealth
   } else if (check.appStatus === "failed" || check.appStatus === "crashed") {
     title = `${providerLabel} local router is down`;
     message = `The local router at ${endpoint} stopped responding (${check.appStatus}). Check its logs in Hosting, or restart it.`;
-    detail = sanitisedLastError || `Local router ${appName} is ${check.appStatus} (port ${check.port} is not listening).`;
+    detail =
+      sanitisedLastError || `Local router ${appName} is ${check.appStatus} (port ${check.port} is not listening).`;
     stateReason = check.appStatus === "failed" ? "local_router_failed" : "local_router_crashed";
   } else {
     title = `${providerLabel} local router is unreachable`;
@@ -228,7 +229,9 @@ export async function collectLocalRouterHealth(): Promise<LocalRouterHealthCheck
     const portSet = new Set([entry.port]);
     const matchedApp =
       hostApps.find((app) => app.app.port === entry.port) ??
-      hostApps.find((app) => isLoopbackRouterMount({ kind: "app", permanent: app.permanent, app: app.app, appState: app.appState }, portSet));
+      hostApps.find((app) =>
+        isLoopbackRouterMount({ kind: "app", permanent: app.permanent, app: app.app, appState: app.appState }, portSet),
+      );
     return {
       providerId: entry.providerId,
       baseUrl: entry.baseUrl,

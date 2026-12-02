@@ -40,7 +40,10 @@ function makeModel(baseUrl?: string): Model<"openai-completions"> {
   };
 }
 
-function makeAssistantMessage(model: Model<"openai-completions">, overrides: Partial<AssistantMessage> = {}): AssistantMessage {
+function makeAssistantMessage(
+  model: Model<"openai-completions">,
+  overrides: Partial<AssistantMessage> = {},
+): AssistantMessage {
   return {
     role: "assistant",
     content: [],
@@ -135,7 +138,9 @@ describe("isLoopbackBaseUrl", () => {
 describe("isConnectionRefusedError", () => {
   it("detects direct ECONNREFUSED text, nested cause codes, and AggregateError entries", () => {
     expect(isConnectionRefusedError({ message: "connect ECONNREFUSED 127.0.0.1:8317" })).toBe(true);
-    expect(isConnectionRefusedError({ message: "LLM request failed: connection refused by the provider endpoint." })).toBe(true);
+    expect(
+      isConnectionRefusedError({ message: "LLM request failed: connection refused by the provider endpoint." }),
+    ).toBe(true);
     expect(
       isConnectionRefusedError({
         error: new TypeError("fetch failed", {

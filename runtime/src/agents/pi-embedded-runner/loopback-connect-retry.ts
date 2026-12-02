@@ -203,7 +203,8 @@ export function wrapStreamFnLoopbackConnectRetry(
   const now = opts.now ?? Date.now;
   const sleep = opts.sleep ?? sleepWithAbort;
   const isPortListening =
-    opts.isPortListening ?? ((host: string, port: number) => isLoopbackPortOccupied(port, LOOPBACK_PROBE_TIMEOUT_MS, host));
+    opts.isPortListening ??
+    ((host: string, port: number) => isLoopbackPortOccupied(port, LOOPBACK_PROBE_TIMEOUT_MS, host));
 
   const notifySafely = (fn: (() => void) | undefined) => {
     if (!fn) {

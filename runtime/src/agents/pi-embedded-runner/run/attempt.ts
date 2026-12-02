@@ -192,12 +192,12 @@ import { logToolSchemasForGoogle, sanitizeSessionHistory, sanitizeToolsForGoogle
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";
 import { log } from "../logger.js";
+import { wrapStreamFnLoopbackConnectRetry } from "../loopback-connect-retry.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
 import { withoutKnownContextWindow, wrapStreamFnOutputAllowanceGuard } from "../output-allowance-guard.js";
 import { preparePinnedFiles } from "../pinned-files-context.js";
-import { wrapStreamFnLoopbackConnectRetry } from "../loopback-connect-retry.js";
 import {
   attachRetryBudgetRestore,
   createAttemptRetryBudgetCoordinator,

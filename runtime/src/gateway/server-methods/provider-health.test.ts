@@ -1,7 +1,7 @@
 import net from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { ROUTER_DERIVED_FROM_KEY, ROUTER_DERIVED_PREFIX_KEY } from "../../agents/auth-profiles/router-derived.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { buildProviderHealthSnapshot, providerHealthHandlers, type LocalRouterHealthCheck } from "./provider-health.js";
 
 const mocks = vi.hoisted(() => ({
@@ -562,7 +562,8 @@ describe("local router health projection", () => {
       attention: true,
       stateReason: "local_router_failed",
       title: "Cliproxy local router is down",
-      message: "The local router at 127.0.0.1:8317 stopped responding (failed). Check its logs in Hosting, or restart it.",
+      message:
+        "The local router at 127.0.0.1:8317 stopped responding (failed). Check its logs in Hosting, or restart it.",
       detail: "gave up after 5 rapid crashes within the window",
     });
 
@@ -579,7 +580,8 @@ describe("local router health projection", () => {
     expect(crashedSnap.issues[0]).toMatchObject({
       stateReason: "local_router_crashed",
       title: "Cliproxy local router is down",
-      message: "The local router at 127.0.0.1:8317 stopped responding (crashed). Check its logs in Hosting, or restart it.",
+      message:
+        "The local router at 127.0.0.1:8317 stopped responding (crashed). Check its logs in Hosting, or restart it.",
       detail: "Local router cliproxyapi-local is crashed (port 8317 is not listening).",
     });
   });

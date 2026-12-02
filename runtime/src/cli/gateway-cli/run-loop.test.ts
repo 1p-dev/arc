@@ -889,9 +889,8 @@ describe("hosted-app shutdown ordering around drain", () => {
         }),
     );
 
-    const { registerHostAppsShutdownHandlers, resetHostAppsGatewayShuttingDownForTests } = await import(
-      "../../agents/tools/host-app/shutdown-state.js"
-    );
+    const { registerHostAppsShutdownHandlers, resetHostAppsGatewayShuttingDownForTests } =
+      await import("../../agents/tools/host-app/shutdown-state.js");
     resetHostAppsGatewayShuttingDownForTests();
     const stopAll = vi.fn(async () => {
       events.push("host-apps-stop");
@@ -934,9 +933,8 @@ describe("hosted-app shutdown ordering around drain", () => {
 
   it("stops hosted apps after drain on full-process SIGUSR1 respawn, but leaves them running on in-process SIGUSR1", async () => {
     vi.clearAllMocks();
-    const { registerHostAppsShutdownHandlers, resetHostAppsGatewayShuttingDownForTests } = await import(
-      "../../agents/tools/host-app/shutdown-state.js"
-    );
+    const { registerHostAppsShutdownHandlers, resetHostAppsGatewayShuttingDownForTests } =
+      await import("../../agents/tools/host-app/shutdown-state.js");
     resetHostAppsGatewayShuttingDownForTests();
     const stopAll = vi.fn(async () => {});
     const signalAllSync = vi.fn();
@@ -997,9 +995,8 @@ describe("hosted-app shutdown ordering around drain", () => {
   it("signals hosted apps synchronously before force-exit if shutdown times out", async () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
-    const { registerHostAppsShutdownHandlers, resetHostAppsGatewayShuttingDownForTests } = await import(
-      "../../agents/tools/host-app/shutdown-state.js"
-    );
+    const { registerHostAppsShutdownHandlers, resetHostAppsGatewayShuttingDownForTests } =
+      await import("../../agents/tools/host-app/shutdown-state.js");
     resetHostAppsGatewayShuttingDownForTests();
     const signalAllSync = vi.fn();
     registerHostAppsShutdownHandlers({ stopAll: async () => {}, signalAllSync });
