@@ -2296,8 +2296,6 @@ export type OperatorRequest = {
   recipientContactId?: string;
   /** Target contact display name (live from contacts or denormalized snapshot). */
   recipientDisplayName?: string;
-  /** Fixed system tags plus free-form tags. */
-  tags?: string[];
   urgency: NotificationLevel | "critical" | "fyi";
   /** One-line reason why an Urgent item needs the person now (D7, N-08). */
   reason?: string;
