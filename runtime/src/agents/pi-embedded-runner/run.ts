@@ -1839,123 +1839,130 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   !checkedPostCompactionHoldThisRun &&
                   !params.compactOnly &&
                   !params.promptDryRun &&
+                  !params.telephonyTurn &&
                   !turnPersisted &&
                   params.inputSystemEntry?.type !== "post-compaction-check"
                 ) {
                   checkedPostCompactionHoldThisRun = true;
-                  const checkPreTurns = await runPostCompactionCheckPreTurns({
-                    cfg: params.config,
-                    sessionKey: params.sessionKey,
-                    agentId: workspaceResolution.agentId,
-                    abortSignal: params.abortSignal,
-                    runCheckAttempt: async ({ inputSystemEntry, attempt: checkAttemptIndex }) => {
-                      const checkRunId = `${params.runId}:post-compaction-check:${checkAttemptIndex}`;
-                      const releaseCheckTurnOrigin = holdRunTurnOrigin(checkRunId, turnOrigin, params.sessionKey);
-                      const parentRunContext = params.runId ? getAgentRunContext(params.runId) : undefined;
-                      registerAgentRunContext(checkRunId, {
-                        ...parentRunContext,
-                        sessionKey: parentRunContext?.sessionKey ?? params.sessionKey,
-                        inputSystemEntry,
-                        isControlUiVisible: false,
-                        activeProvider: provider,
-                        activeModel: modelId,
-                      });
-                      try {
-                        const checkAttempt = await runEmbeddedAttempt({
-                          sessionId: params.sessionId,
-                          sessionKey: params.sessionKey,
-                          trigger: params.trigger,
-                          messageChannel: params.messageChannel,
-                          messageProvider: params.messageProvider,
-                          agentAccountId: params.agentAccountId,
-                          messageTo: params.messageTo,
-                          messageThreadId: params.messageThreadId,
-                          groupId: params.groupId,
-                          groupChannel: params.groupChannel,
-                          groupSpace: params.groupSpace,
-                          spawnedBy: params.spawnedBy,
-                          senderId: params.senderId,
-                          senderName: params.senderName,
-                          senderUsername: params.senderUsername,
-                          senderE164: params.senderE164,
-                          senderIsOwner: params.senderIsOwner,
-                          ownerAuthoritySource: params.ownerAuthoritySource,
-                          closedToSteering: "compaction",
-                          telephonyTurn: params.telephonyTurn,
-                          isFallbackRetry: false,
-                          resumeFailedTurn: false,
-                          acceptsModelSwitch: false,
-                          beforeSessionAccess: params.beforeSessionAccess,
-                          currentChannelId: params.currentChannelId,
-                          currentThreadTs: params.currentThreadTs,
-                          currentMessageId: params.currentMessageId,
-                          replyToMode: params.replyToMode,
-                          hasRepliedRef: undefined,
-                          disableMessageTool: true,
-                          sessionFile: params.sessionFile,
-                          workspaceDir: resolvedWorkspace,
-                          agentDir,
-                          config: params.config,
-                          allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
-                          contextEngine,
-                          contextTokenBudget: ctxInfo.tokens,
-                          ...(ctxInfo.estimated ? { contextWindowEstimated: true } : {}),
-                          skillsSnapshot: params.skillsSnapshot,
-                          prompt: "",
+                  let checkPreTurns: Awaited<ReturnType<typeof runPostCompactionCheckPreTurns>> | undefined;
+                  try {
+                    checkPreTurns = await runPostCompactionCheckPreTurns({
+                      cfg: params.config,
+                      sessionKey: params.sessionKey,
+                      agentId: workspaceResolution.agentId,
+                      abortSignal: params.abortSignal,
+                      runCheckAttempt: async ({ inputSystemEntry, attempt: checkAttemptIndex }) => {
+                        const checkRunId = `${params.runId}:post-compaction-check:${checkAttemptIndex}`;
+                        const releaseCheckTurnOrigin = holdRunTurnOrigin(checkRunId, turnOrigin, params.sessionKey);
+                        const parentRunContext = params.runId ? getAgentRunContext(params.runId) : undefined;
+                        registerAgentRunContext(checkRunId, {
+                          ...parentRunContext,
+                          sessionKey: parentRunContext?.sessionKey ?? params.sessionKey,
                           inputSystemEntry,
-                          suppressAssistantDisplay: true,
-                          clientTools: params.clientTools,
-                          disableTools: false,
-                          provider,
-                          modelId,
-                          model: applyAccountPlanCost(
-                            applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo),
-                            apiKeyInfo,
-                            { store: authStore },
-                          ),
-                          listedModelCost: effectiveModel.cost,
-                          authProfileId: lastProfileId,
-                          credentialType,
-                          authProfileIdSource:
-                            preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
-                          authStorage,
-                          modelRegistry,
-                          agentId: workspaceResolution.agentId,
-                          legacyBeforeAgentStartResult,
-                          thinkLevel,
-                          fastMode: params.fastMode,
-                          verboseLevel: params.verboseLevel,
-                          reasoningLevel: params.reasoningLevel,
-                          toolResultFormat: resolvedToolResultFormat,
-                          execOverrides: params.execOverrides,
-                          bashElevated: params.bashElevated,
-                          attended: params.attended,
-                          timeoutMs: params.timeoutMs,
-                          runId: checkRunId,
-                          abortSignal: params.abortSignal,
-                          deferAttemptTimeoutLifecycle: false,
-                          extraSystemPrompt: params.extraSystemPrompt,
-                          streamParams: params.streamParams,
-                          ownerNumbers: params.ownerNumbers,
-                          enforceFinalTag: params.enforceFinalTag,
-                          bootstrapPromptWarningSignaturesSeen,
-                          bootstrapPromptWarningSignature:
-                            bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
+                          isControlUiVisible: false,
+                          activeProvider: provider,
+                          activeModel: modelId,
                         });
-                        const checkUsage =
-                          checkAttempt.attemptUsage ?? normalizeUsage(checkAttempt.lastAssistant?.usage as UsageLike);
-                        mergeUsageIntoAccumulator(usageAccumulator, checkUsage);
-                        return {
-                          aborted: checkAttempt.aborted,
-                          promptError: checkAttempt.promptError,
-                        };
-                      } finally {
-                        releaseCheckTurnOrigin();
-                        clearAgentRunContext(checkRunId);
-                      }
-                    },
-                  });
-                  if (checkPreTurns.outcome === "aborted") {
+                        try {
+                          const checkAttempt = await runEmbeddedAttempt({
+                            sessionId: params.sessionId,
+                            sessionKey: params.sessionKey,
+                            trigger: params.trigger,
+                            messageChannel: params.messageChannel,
+                            messageProvider: params.messageProvider,
+                            agentAccountId: params.agentAccountId,
+                            messageTo: params.messageTo,
+                            messageThreadId: params.messageThreadId,
+                            groupId: params.groupId,
+                            groupChannel: params.groupChannel,
+                            groupSpace: params.groupSpace,
+                            spawnedBy: params.spawnedBy,
+                            senderId: params.senderId,
+                            senderName: params.senderName,
+                            senderUsername: params.senderUsername,
+                            senderE164: params.senderE164,
+                            senderIsOwner: params.senderIsOwner,
+                            ownerAuthoritySource: params.ownerAuthoritySource,
+                            closedToSteering: "compaction",
+                            telephonyTurn: params.telephonyTurn,
+                            isFallbackRetry: false,
+                            resumeFailedTurn: false,
+                            acceptsModelSwitch: false,
+                            beforeSessionAccess: params.beforeSessionAccess,
+                            currentChannelId: params.currentChannelId,
+                            currentThreadTs: params.currentThreadTs,
+                            currentMessageId: params.currentMessageId,
+                            replyToMode: params.replyToMode,
+                            hasRepliedRef: undefined,
+                            disableMessageTool: true,
+                            sessionFile: params.sessionFile,
+                            workspaceDir: resolvedWorkspace,
+                            agentDir,
+                            config: params.config,
+                            allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+                            contextEngine,
+                            contextTokenBudget: ctxInfo.tokens,
+                            ...(ctxInfo.estimated ? { contextWindowEstimated: true } : {}),
+                            skillsSnapshot: params.skillsSnapshot,
+                            prompt: "",
+                            inputSystemEntry,
+                            suppressAssistantDisplay: true,
+                            suppressLifecycleEvents: true,
+                            clientTools: undefined,
+                            disableTools: false,
+                            provider,
+                            modelId,
+                            model: applyAccountPlanCost(
+                              applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo),
+                              apiKeyInfo,
+                              { store: authStore },
+                            ),
+                            listedModelCost: effectiveModel.cost,
+                            authProfileId: lastProfileId,
+                            credentialType,
+                            authProfileIdSource:
+                              preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
+                            authStorage,
+                            modelRegistry,
+                            agentId: workspaceResolution.agentId,
+                            legacyBeforeAgentStartResult,
+                            thinkLevel,
+                            fastMode: params.fastMode,
+                            verboseLevel: params.verboseLevel,
+                            reasoningLevel: params.reasoningLevel,
+                            toolResultFormat: resolvedToolResultFormat,
+                            execOverrides: params.execOverrides,
+                            bashElevated: params.bashElevated,
+                            attended: params.attended,
+                            timeoutMs: params.timeoutMs,
+                            runId: checkRunId,
+                            abortSignal: params.abortSignal,
+                            deferAttemptTimeoutLifecycle: false,
+                            extraSystemPrompt: params.extraSystemPrompt,
+                            streamParams: params.streamParams,
+                            ownerNumbers: params.ownerNumbers,
+                            enforceFinalTag: params.enforceFinalTag,
+                            bootstrapPromptWarningSignaturesSeen,
+                            bootstrapPromptWarningSignature:
+                              bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
+                          });
+                          const checkUsage =
+                            checkAttempt.attemptUsage ?? normalizeUsage(checkAttempt.lastAssistant?.usage as UsageLike);
+                          mergeUsageIntoAccumulator(usageAccumulator, checkUsage);
+                          return {
+                            aborted: checkAttempt.aborted,
+                            promptError: checkAttempt.promptError,
+                          };
+                        } finally {
+                          releaseCheckTurnOrigin();
+                          clearAgentRunContext(checkRunId);
+                        }
+                      },
+                    });
+                  } catch (error) {
+                    log.warn(`post-compaction check threw; delivering message: ${describeUnknownError(error)}`);
+                  }
+                  if (checkPreTurns?.outcome === "aborted") {
                     return {
                       payloads: [],
                       meta: {

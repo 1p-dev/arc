@@ -264,7 +264,9 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
   if (params.state === "completed") {
     void forgetHydratedRecord(params.sessionKey);
     forgetRepoRulesTold(params.sessionKey);
-    void armPostCompactionHold({ sessionKey: params.sessionKey, operationId: params.operationId });
+    void armPostCompactionHold({ sessionKey: params.sessionKey, operationId: params.operationId }).catch(
+      () => undefined,
+    );
   }
   if (params.signalRunId && params.state !== "requested") {
     // Named for the chat, so its tab hears the frame whatever run carries it.

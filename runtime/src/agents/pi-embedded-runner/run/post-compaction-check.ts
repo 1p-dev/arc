@@ -57,11 +57,15 @@ export async function runPostCompactionCheckPreTurns(
     return { ranTurns: 0, outcome: "not_held" };
   }
   let ranTurns = 0;
-  while (active && active.hold.checkTurns < MAX_POST_COMPACTION_CHECK_TURNS) {
+  while (
+    active &&
+    ranTurns < MAX_POST_COMPACTION_CHECK_TURNS &&
+    active.hold.checkTurns < MAX_POST_COMPACTION_CHECK_TURNS
+  ) {
     if (params.abortSignal?.aborted) {
       return { ranTurns, outcome: "aborted" };
     }
-    const attempt = active.hold.checkTurns + 1;
+    const attempt = Math.max(ranTurns, active.hold.checkTurns) + 1;
     const operationId = active.hold.operationId;
     const pinsToolLoaded = active.loadedTools.includes(PINS_TOOL_NAME);
     const text = formatPostCompactionCheckPrompt({

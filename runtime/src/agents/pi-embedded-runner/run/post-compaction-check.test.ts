@@ -151,6 +151,33 @@ describe("runPostCompactionCheckPreTurns", () => {
     expect(row(MAIN)?.postCompactionHold).toBeUndefined();
   });
 
+  it("caps check turns per waiting message even if compaction re-arms inside a check turn", async () => {
+    await seedWithPostCompactionPin();
+    await armPostCompactionHold({ cfg, sessionKey: MAIN, operationId: "op-initial" });
+
+    let rearmIndex = 0;
+    const runCheckAttempt = vi.fn(async () => {
+      rearmIndex += 1;
+      await armPostCompactionHold({
+        cfg,
+        sessionKey: MAIN,
+        operationId: `op-rearmed-${rearmIndex}`,
+      });
+      return { aborted: false };
+    });
+
+    const res = await runPostCompactionCheckPreTurns({
+      cfg,
+      sessionKey: MAIN,
+      agentId: "main",
+      runCheckAttempt,
+    });
+
+    expect(res).toEqual({ ranTurns: 2, outcome: "escaped_cap" });
+    expect(runCheckAttempt).toHaveBeenCalledTimes(2);
+    expect(row(MAIN)?.postCompactionHold).toBeUndefined();
+  });
+
   it("propagates abortSignal without clearing the hold or delivering the waiting message", async () => {
     await seedWithPostCompactionPin();
     await armPostCompactionHold({ cfg, sessionKey: MAIN, operationId: "op-abort" });

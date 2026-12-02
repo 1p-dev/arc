@@ -19,7 +19,9 @@ import type { PostCompactionHold, SessionEntry } from "../../config/sessions/typ
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { readTriggeredPins, type SessionPin } from "../../sessions/session-pins.js";
+import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { formatPinPreview, formatPreCompactionPinsList } from "./pre-compaction-pins-format.js";
 
 const log = createSubsystemLogger("agents/post-compaction-hold");
@@ -79,8 +81,38 @@ function resolveHoldTarget(params: {
   };
 }
 
-function isSkippedSession(canonicalKey: string, agentId: string, entry: SessionEntry | undefined): boolean {
-  return isEngramAgentId(agentId) || isAcpSessionKey(canonicalKey) || Boolean(entry?.acp);
+function resolveConfigForHold(cfg?: PlayerOneConfig): PlayerOneConfig | undefined {
+  if (cfg) {
+    return cfg;
+  }
+  try {
+    return loadConfig();
+  } catch {
+    return undefined;
+  }
+}
+
+function isSandboxedHoldSession(cfg: PlayerOneConfig | undefined, canonicalKey: string): boolean {
+  try {
+    return resolveSandboxRuntimeStatus({ cfg: resolveConfigForHold(cfg), sessionKey: canonicalKey }).sandboxed;
+  } catch {
+    return false;
+  }
+}
+
+function isSkippedSession(
+  canonicalKey: string,
+  agentId: string,
+  entry: SessionEntry | undefined,
+  cfg?: PlayerOneConfig,
+): boolean {
+  return (
+    isEngramAgentId(agentId) ||
+    isAcpSessionKey(canonicalKey) ||
+    isA2aSessionKeyShape(canonicalKey) ||
+    Boolean(entry?.acp) ||
+    isSandboxedHoldSession(cfg, canonicalKey)
+  );
 }
 
 /** Read a session's active `post-compaction` pins fresh from the session store. */
@@ -90,7 +122,7 @@ export function readPostCompactionPinsForSession(sessionKey: string, cfg?: Playe
     return [];
   }
   const entry = SessionStore.get(target.storePath, target.canonicalKey);
-  if (!entry || isSkippedSession(target.canonicalKey, target.agentId, entry)) {
+  if (!entry || isSkippedSession(target.canonicalKey, target.agentId, entry, cfg)) {
     return [];
   }
   return readTriggeredPins(entry, "post-compaction");
@@ -100,51 +132,47 @@ export function readPostCompactionPinsForSession(sessionKey: string, cfg?: Playe
  * Arm `postCompactionHold` after a compaction completes, if and only if the
  * session has at least one active `post-compaction` pin. Idempotent by
  * `operationId`; clears any stale hold when zero `post-compaction` pins exist.
+ * Never rejects: failures are logged and any stale hold is best-effort cleared.
  */
 export async function armPostCompactionHold(params: {
   cfg?: PlayerOneConfig;
   sessionKey: string | undefined;
   operationId: string;
 }): Promise<PostCompactionHold | undefined> {
-  const operationId = params.operationId.trim();
-  if (!operationId) {
-    return undefined;
-  }
-  const target = resolveHoldTarget({ cfg: params.cfg, sessionKey: params.sessionKey });
-  if (!target) {
-    return undefined;
-  }
-  let entry: SessionEntry | undefined;
   try {
-    entry = SessionStore.get(target.storePath, target.canonicalKey);
-  } catch {
-    return undefined;
-  }
-  if (!entry || isSkippedSession(target.canonicalKey, target.agentId, entry)) {
-    return undefined;
-  }
-  if (entry.postCompactionHold?.operationId === operationId) {
-    return entry.postCompactionHold;
-  }
-  const pins = readTriggeredPins(entry, "post-compaction");
-  if (pins.length === 0) {
-    if (entry.postCompactionHold) {
-      await clearPostCompactionHold({
-        cfg: params.cfg,
-        sessionKey: target.canonicalKey,
-        reason: "pruned",
-      });
+    const operationId = params.operationId.trim();
+    if (!operationId) {
+      return undefined;
     }
-    return undefined;
-  }
-  const hold: PostCompactionHold = {
-    operationId,
-    armedAt: Date.now(),
-    pinIds: pins.map((pin) => pin.id),
-    checkTurns: 0,
-  };
-  let stored: PostCompactionHold | undefined = hold;
-  try {
+    const target = resolveHoldTarget({ cfg: params.cfg, sessionKey: params.sessionKey });
+    if (!target) {
+      return undefined;
+    }
+    const entry = SessionStore.get(target.storePath, target.canonicalKey);
+    if (!entry || isSkippedSession(target.canonicalKey, target.agentId, entry, params.cfg)) {
+      return undefined;
+    }
+    if (entry.postCompactionHold?.operationId === operationId) {
+      return entry.postCompactionHold;
+    }
+    const pins = readTriggeredPins(entry, "post-compaction");
+    if (pins.length === 0) {
+      if (entry.postCompactionHold) {
+        await clearPostCompactionHold({
+          cfg: params.cfg,
+          sessionKey: target.canonicalKey,
+          reason: "pruned",
+        });
+      }
+      return undefined;
+    }
+    const hold: PostCompactionHold = {
+      operationId,
+      armedAt: Date.now(),
+      pinIds: pins.map((pin) => pin.id),
+      checkTurns: 0,
+    };
+    let stored: PostCompactionHold | undefined = hold;
     await SessionStore.update(target.storePath, target.canonicalKey, async (existing) => {
       if (existing.postCompactionHold?.operationId === operationId) {
         stored = existing.postCompactionHold;
@@ -164,24 +192,35 @@ export async function armPostCompactionHold(params: {
       stored = next;
       return { postCompactionHold: next };
     });
+    if (stored && stored.operationId === operationId && stored.checkTurns === 0) {
+      log.info("armed post-compaction hold", {
+        evt: "post-compaction-hold-armed",
+        session: target.canonicalKey,
+        operationId,
+        pins: stored.pinIds.length,
+      });
+    }
+    return stored;
   } catch (error) {
-    log.warn("failed to arm post-compaction hold", {
+    log.warn("failed to arm post-compaction hold; clearing hold so next message delivers", {
       evt: "post-compaction-hold-arm-failed",
-      session: target.canonicalKey,
-      operationId,
+      session: params.sessionKey?.trim().toLowerCase(),
+      operationId: params.operationId.trim(),
       error: error instanceof Error ? error.message : String(error),
     });
+    if (params.sessionKey?.trim()) {
+      try {
+        await clearPostCompactionHold({
+          cfg: params.cfg,
+          sessionKey: params.sessionKey,
+          reason: "arm_failed",
+        });
+      } catch {
+        // Best-effort clear; never propagate an unhandled rejection from arming.
+      }
+    }
     return undefined;
   }
-  if (stored && stored.operationId === operationId && stored.checkTurns === 0) {
-    log.info("armed post-compaction hold", {
-      evt: "post-compaction-hold-armed",
-      session: target.canonicalKey,
-      operationId,
-      pins: stored.pinIds.length,
-    });
-  }
-  return stored;
 }
 
 /**
@@ -204,7 +243,7 @@ export async function readActivePostCompactionHold(params: {
     return undefined;
   }
   const hold = entry?.postCompactionHold;
-  if (!entry || !hold || isSkippedSession(target.canonicalKey, target.agentId, entry)) {
+  if (!entry || !hold || isSkippedSession(target.canonicalKey, target.agentId, entry, params.cfg)) {
     return undefined;
   }
   const livePins = readTriggeredPins(entry, "post-compaction");
@@ -252,7 +291,7 @@ export async function incrementPostCompactionCheckTurns(params: {
 export async function clearPostCompactionHold(params: {
   cfg?: PlayerOneConfig;
   sessionKey: string;
-  reason: "confirmed" | "check_turn_cap" | "pruned";
+  reason: "confirmed" | "check_turn_cap" | "pruned" | "arm_failed";
 }): Promise<boolean> {
   const target = resolveHoldTarget({ cfg: params.cfg, sessionKey: params.sessionKey });
   if (!target) {

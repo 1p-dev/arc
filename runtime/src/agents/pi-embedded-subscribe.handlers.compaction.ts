@@ -138,7 +138,7 @@ export function handleAutoCompactionEnd(
     void armPostCompactionHold({
       sessionKey: ctx.params.sessionKey,
       operationId: operationId ?? `pi-auto:${Date.now()}`,
-    });
+    }).catch(() => undefined);
   }
   if (willRetry) {
     ctx.noteCompactionRetry();

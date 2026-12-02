@@ -334,4 +334,88 @@ describe("post-compaction hold lifecycle", () => {
       clearConfigCache();
     }
   });
+
+  it("never rejects when arming or clearing a stale hold fails, and clears any stale hold", async () => {
+    await seed(MAIN, {
+      postCompactionHold: {
+        operationId: "op-stale",
+        armedAt: 1,
+        pinIds: ["text:gone"],
+        checkTurns: 0,
+      },
+    });
+    const spy = vi.spyOn(SessionStore, "update").mockRejectedValueOnce(new Error("SQLITE_BUSY"));
+    try {
+      await expect(armPostCompactionHold({ cfg, sessionKey: MAIN, operationId: "op-zero-fail" })).resolves.toBe(
+        undefined,
+      );
+      expect(row(MAIN)?.postCompactionHold).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+
+    await seed(MAIN, {
+      pins: [
+        {
+          id: "text:eeee5555",
+          kind: "text",
+          value: "Check after compaction.",
+          triggers: ["post-compaction"],
+          by: { sessionKey: MAIN },
+          at: 1,
+        },
+      ],
+    });
+    const armSpy = vi.spyOn(SessionStore, "update").mockRejectedValue(new Error("SQLITE_BUSY"));
+    try {
+      await expect(armPostCompactionHold({ cfg, sessionKey: MAIN, operationId: "op-arm-fail" })).resolves.toBe(
+        undefined,
+      );
+    } finally {
+      armSpy.mockRestore();
+    }
+  });
+
+  it("skips sandboxed sessions and hosted a2a chats", async () => {
+    const sandboxCfg = {
+      ...cfg,
+      agents: {
+        ...cfg.agents,
+        defaults: {
+          ...cfg.agents?.defaults,
+          sandbox: { mode: "all" },
+        },
+      },
+    } as PlayerOneConfig;
+    await seed(MAIN, {
+      pins: [
+        {
+          id: "text:ffff6666",
+          kind: "text",
+          value: "Sandboxed pin.",
+          triggers: ["post-compaction"],
+          by: { sessionKey: MAIN },
+          at: 1,
+        },
+      ],
+    });
+    expect(await armPostCompactionHold({ cfg: sandboxCfg, sessionKey: MAIN, operationId: "op-sbx" })).toBeUndefined();
+    expect(row(MAIN)?.postCompactionHold).toBeUndefined();
+
+    const a2aKey = "agent:main:a2a:peer-chat";
+    await seed(a2aKey, {
+      pins: [
+        {
+          id: "text:ffff7777",
+          kind: "text",
+          value: "A2A pin.",
+          triggers: ["post-compaction"],
+          by: { sessionKey: a2aKey },
+          at: 1,
+        },
+      ],
+    });
+    expect(await armPostCompactionHold({ cfg, sessionKey: a2aKey, operationId: "op-a2a" })).toBeUndefined();
+    expect(row(a2aKey)?.postCompactionHold).toBeUndefined();
+  });
 });
