@@ -162,6 +162,19 @@ function TeamRow({
           </span>
         ) : null}
       </span>
+      {row.status === "paused" ? (
+        <span
+          data-testid="team-row-paused"
+          className={cn(
+            "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none [corner-shape:round]",
+            current
+              ? "bg-sidebar-primary-foreground/15 text-sidebar-primary-foreground"
+              : "bg-[color-mix(in_srgb,hsl(var(--tone-warning))_16%,hsl(var(--card)))] text-[hsl(var(--tone-warning-fg))]",
+          )}
+        >
+          {row.pauseReason ? `paused: ${row.pauseReason}` : "paused"}
+        </span>
+      ) : null}
       {harnessId ? <HarnessBadge name={acpHarnessDisplayName(harnessId)} active={current} /> : null}
     </button>
   );

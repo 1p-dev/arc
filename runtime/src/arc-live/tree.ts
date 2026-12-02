@@ -1,4 +1,5 @@
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
+import type { TurnPauseReason } from "../process/turn-budget.js";
 import {
   humaniseDivisionId,
   placeRows,
@@ -28,8 +29,10 @@ export type ArcTreeSession = {
   description: string | null;
   /** The first line of its first message, trimmed and capped (FIRST_LINE_CHARS); null before it spoke. */
   firstLine: string | null;
-  /** Its run's state (`running`, `done`, `failed`, `killed`, `timeout`); null before it ran. */
+  /** Its run's state (`running`, `paused`, `done`, `failed`, `killed`, `timeout`); null before it ran. */
   state: string | null;
+  /** Why a queued turn is paused (`disk` or `operator`); null when not paused. */
+  pauseReason: TurnPauseReason | null;
   /** A manager's stop halted it. */
   halted: boolean;
   /** Its role as stored, free text ("manager", "worker", ...); null when it has none. */
@@ -101,6 +104,7 @@ export function buildArcTree(params: {
       description: row.description?.trim() || null,
       firstLine: firstLineOf(row.firstText),
       state: row.status ?? null,
+      pauseReason: row.pauseReason ?? null,
       halted: typeof row.haltedAt === "number",
       role: row.sessionRole ?? null,
       divisionId,

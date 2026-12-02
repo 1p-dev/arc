@@ -21,6 +21,7 @@ import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
 import { getGatewayDrainCause } from "../process/command-queue.js";
+import { getTurnHoldForSession, isSessionWaitingInTurnBudget } from "../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
@@ -672,7 +673,9 @@ export function createAgentEventHandler({
   // lane, or on a busy global lane (a run records that itself, queued-runs.ts),
   // so a turn waiting on `main` reads as queued rather than idle.
   const hasQueuedTurn = (sessionKey: string) =>
-    getQueuedCommandCount(resolveSessionLane(sessionKey)) > 0 || isSessionRunQueued({ sessionKey });
+    getQueuedCommandCount(resolveSessionLane(sessionKey)) > 0 ||
+    isSessionRunQueued({ sessionKey }) ||
+    isSessionWaitingInTurnBudget(sessionKey);
 
   // An inbound channel message marks its session the moment it is accepted,
   // before its files are read or its voice note transcribed, and the web chat
@@ -756,6 +759,7 @@ export function createAgentEventHandler({
       acceptPending,
       autoContinuationPending,
       status,
+      hold: getTurnHoldForSession(sessionKey) ?? null,
     });
     return {
       session: snapshotSource,

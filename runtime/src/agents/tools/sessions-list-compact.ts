@@ -1,3 +1,4 @@
+import { getTurnHoldForSession, isSessionWaitingInTurnBudget } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { sessionTreeKind, sessionTreeState, type SessionTreeNode } from "../../sessions/session-subtree.js";
 import { isSessionRunQueued } from "../pi-embedded-runner/queued-runs.js";
@@ -55,6 +56,8 @@ export function compactSessionRow(params: {
   node?: SessionTreeNode;
 }): CompactSessionRow {
   const { node } = params;
+  const runActive = Boolean(params.sessionId && isEmbeddedPiRunActive(params.sessionId));
+  const hold = !node && !runActive ? getTurnHoldForSession(params.internalKey) : undefined;
   const base: SessionTreeNode = node
     ? { ...node, key: params.key, parentKey: params.parentKey }
     : {
@@ -65,9 +68,13 @@ export function compactSessionRow(params: {
         kind: sessionTreeKind({ key: params.internalKey, hasAcp: false }),
         state: sessionTreeState({
           status: params.status,
-          runActive: Boolean(params.sessionId && isEmbeddedPiRunActive(params.sessionId)),
-          runQueued: isSessionRunQueued({ sessionKey: params.internalKey, sessionId: params.sessionId }),
+          runActive,
+          runQueued:
+            isSessionRunQueued({ sessionKey: params.internalKey, sessionId: params.sessionId }) ||
+            isSessionWaitingInTurnBudget(params.internalKey),
+          ...(hold ? { pauseReason: hold.pauseReason } : {}),
         }),
+        ...(hold ? { pauseReason: hold.pauseReason } : {}),
       };
   const compact: CompactSessionRow = { ...base };
   delete compact.label;

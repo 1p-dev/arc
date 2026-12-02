@@ -1,4 +1,5 @@
 import { LONGEST_REQUESTED_COMPACTION_MS } from "../agents/compaction-deadlines.js";
+import type { SessionTurnHold } from "../process/turn-budget.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { AutoContinuationPending } from "./auto-continuation.js";
 
@@ -61,6 +62,12 @@ export interface SessionActivity {
    * turn itself is left alone.
    */
   stuck?: SessionActivityStuck;
+  /**
+   * A queued background turn for this session is currently paused by a
+   * turn-budget hold (e.g. `disk-critical`). Carried alongside `state: "queued"`
+   * so existing state-machine consumers stay untouched.
+   */
+  hold?: SessionTurnHold;
   awaitingUser: boolean;
   source: SessionActivitySource;
   activeRunId?: string;
@@ -230,6 +237,8 @@ export interface ResolveSessionActivityParams {
   now?: number;
   /** The stuck-turn notice standing for this chat (`getStuckTurnNotice`), if any. */
   stuck?: SessionActivityStuck | null;
+  /** Active turn-budget hold pausing this session's queued background turn, if any. */
+  hold?: SessionTurnHold | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -367,12 +376,13 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
     };
   }
 
-  if (queuedRunPending) {
+  if (queuedRunPending || params.hold) {
     return {
       ...base,
       state: "queued",
       active: true,
       ...compaction,
+      ...(params.hold ? { hold: params.hold } : {}),
       awaitingUser: false,
       source: "queue",
       queuedRunPending: true,

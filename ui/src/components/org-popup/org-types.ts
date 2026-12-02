@@ -25,8 +25,9 @@ export type OrgSession = {
   description: string | null;
   /** The first line of its first message, trimmed and capped by the server; null before it spoke. */
   firstLine: string | null;
-  /** The run's state (`running`, `done`, `failed`, `killed`, `timeout`); null before it ran. */
+  /** The run's state (`running`, `paused`, `done`, `failed`, `killed`, `timeout`); null before it ran. */
   state: string | null;
+  pauseReason?: "disk" | "operator" | null;
   halted: boolean;
   role: string | null;
   divisionId: string | null;
