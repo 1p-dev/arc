@@ -36,7 +36,11 @@ function extractEnsureGatewayKillMode(): string {
   return script.slice(start, fnEnd + 3);
 }
 
-function runEnsureKillModeWithStub(params: { unitContent: string; existingDropIns?: Record<string, string> }): {
+function runEnsureKillModeWithStub(params: {
+  unitContent: string;
+  existingDropIns?: Record<string, string>;
+  externalKillModeOverride?: string;
+}): {
   stdout: string;
   dropInDir: string;
   daemonReloadCount: number;
@@ -58,6 +62,7 @@ function runEnsureKillModeWithStub(params: { unitContent: string; existingDropIn
   const binDir = path.join(root, "bin");
   fs.mkdirSync(binDir, { recursive: true });
   const fakeSystemctl = path.join(binDir, "systemctl");
+  const overrideValue = params.externalKillModeOverride ?? "";
   fs.writeFileSync(
     fakeSystemctl,
     `#!/usr/bin/env bash
@@ -69,10 +74,31 @@ if [ "\${1:-}" = "--user" ] && [ "\${2:-}" = "cat" ]; then
       [ -f "$f" ] && cat "$f"
     done
   fi
+  if [ -n "${overrideValue}" ]; then
+    printf '[Service]\\nKillMode=%s\\n' "${overrideValue}"
+  fi
   exit 0
 fi
 if [ "\${1:-}" = "--user" ] && [ "\${2:-}" = "daemon-reload" ]; then
   echo reload >> "${reloadLog}"
+  exit 0
+fi
+if [ "\${1:-}" = "--user" ] && [ "\${2:-}" = "show" ]; then
+  if [ -n "${overrideValue}" ]; then
+    printf '%s\\n' "${overrideValue}"
+    exit 0
+  fi
+  effective="$(
+    {
+      cat "${unitFile}"
+      if [ -d "${dropInDir}" ]; then
+        for f in "${dropInDir}"/*.conf; do
+          [ -f "$f" ] && cat "$f"
+        done
+      fi
+    } | awk -F= '/^[[:space:]]*KillMode[[:space:]]*=/{v=$2; gsub(/[[:space:]]/, "", v)} END{print v}'
+  )"
+  printf '%s\\n' "\${effective:-control-group}"
   exit 0
 fi
 exit 1
@@ -141,5 +167,15 @@ describe("the gateway unit's KillMode", () => {
     expect(fs.existsSync(path.join(res.dropInDir, "60-killmode-mixed.conf"))).toBe(false);
     expect(res.daemonReloadCount).toBe(0);
     expect(res.stdout).toContain("drop-in already sets KillMode");
+  });
+
+  it("removes its drop-in and reports cleanly if a higher-priority drop-in outside the user dir still wins", () => {
+    const res = runEnsureKillModeWithStub({
+      unitContent: "[Service]\nExecStart=/usr/bin/node entry.js\nKillMode=control-group\n",
+      externalKillModeOverride: "control-group",
+    });
+    expect(fs.existsSync(path.join(res.dropInDir, "60-killmode-mixed.conf"))).toBe(false);
+    expect(res.stdout).toContain("left as it is: another drop-in sets KillMode=control-group");
+    expect(res.stdout).not.toContain("applied KillMode=mixed");
   });
 });
