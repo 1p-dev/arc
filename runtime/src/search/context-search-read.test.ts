@@ -689,7 +689,7 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
     fs.writeFileSync(nodePath.join(stateDir, "1p.json"), '{"gateway":{"auth":{"token":"top-secret-config"}}}\n');
     fs.writeFileSync(
       nodePath.join(stateDir, "exec-approvals.json"),
-      '{"version":1,"defaults":{"secret":"approvals"}}\n',
+      '{"version":1,"defaults":{"secret":"top-secret-approvals"}}\n',
     );
     fs.writeFileSync(nodePath.join(stateDir, "SUGGESTIONS.md"), "visitor-private-suggestion\n");
     fs.writeFileSync(nodePath.join(stateDir, "notes", "ok.md"), "safe note\n");
@@ -710,7 +710,7 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
       const out = await read({ source: "fold:zz-mem", path: protectedFile });
       expect(out, protectedFile).toMatch(/^context_search: error \| fold:zz-mem has no file /);
       expect(out).not.toContain("top-secret-config");
-      expect(out).not.toContain("approvals");
+      expect(out).not.toContain("top-secret-approvals");
       expect(out).not.toContain("visitor-private-suggestion");
       expect(out).not.toContain("should-not-read");
     }

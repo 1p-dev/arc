@@ -97,19 +97,24 @@ vi.mock("./context-search-scope.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./context-search-scope.js")>();
   return {
     ...actual,
-    resolveProjectContextSearchScope: () => ({
+    buildProjectContextSearchScope: () => ({
       projectId: stubs.projectLinks.projectId,
-      projectName: "Sandbox Project",
+      agents: new Set<string>(["sandbox-bot"]),
+      workspaces: new Set<string>(),
+      jobs: new Set<string>(),
+      sessions: new Set<string>(),
+      flows: new Set<string>(),
+      memories: new Set<string>(["mem-denied", "mem-granted"]),
       directFoldSourceIds: stubs.projectLinks.directFoldSourceIds,
       projectSourceBindings: stubs.projectLinks.projectSourceBindings,
+      memoryRelations: new Map(),
+      memoryPolicies: new Map(),
+      workspaceRelations: new Map(),
+      workspaceConnections: new Map(),
+      ownedWorkspaceIds: new Set<string>(),
+      memoryInheritedDepths: new Map<string, number>(),
+      workspaceInheritedDepths: new Map<string, number>(),
       namedOnly: stubs.projectLinks.namedOnly,
-      memoryIds: new Set<string>(),
-      workspaceIds: new Set<string>(),
-      flows: new Set<string>(),
-      inheritedMemoryDepths: new Map<string, number>(),
-      inheritedWorkspaceDepths: new Map<string, number>(),
-      inheritedMemoryIds: new Set<string>(),
-      inheritedWorkspaceIds: new Set<string>(),
     }),
   };
 });
