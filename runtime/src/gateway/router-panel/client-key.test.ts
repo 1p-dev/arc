@@ -210,9 +210,12 @@ describe("router client key live verification", () => {
 describe("router client key rotation and disconnect cleanup", () => {
   afterEach(() => resetRouterManagementHoldsForTests());
 
-  it("replaces an existing client key with PATCH {old, new} in exact order and redirect: manual", async () => {
+  it("replaces an existing client key after GETting the list, with PATCH {old, new} in exact order and redirect: manual", async () => {
     const NEW_KEY = "new-rotated-client-key"; // secret-scan-ok: test fake
-    const { calls, fetchFn } = stubRouter([{ status: 200, body: { status: "ok" } }]);
+    const { calls, fetchFn } = stubRouter([
+      { status: 200, body: { "api-keys": [FAKE_CLIENT] } },
+      { status: 200, body: { status: "ok" } },
+    ]);
     const result = await replaceRouterClientKey({
       provider: "cliproxy",
       routerRoot: "https://router.example.test",
@@ -222,8 +225,15 @@ describe("router client key rotation and disconnect cleanup", () => {
       newClientKey: NEW_KEY,
       fetchFn,
     });
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, oldKeyPresent: true });
     expect(calls).toEqual([
+      {
+        url: "https://router.example.test/v0/management/api-keys",
+        method: "GET",
+        body: undefined,
+        auth: `Bearer ${FAKE_MGMT}`,
+        redirect: "manual",
+      },
       {
         url: "https://router.example.test/v0/management/api-keys",
         method: "PATCH",
@@ -232,6 +242,22 @@ describe("router client key rotation and disconnect cleanup", () => {
         redirect: "manual",
       },
     ]);
+
+    // When the operator already removed the old key from CLIProxyAPI, oldKeyPresent is false.
+    const absent = stubRouter([
+      { status: 200, body: { "api-keys": ["other-app-key"] } },
+      { status: 200, body: { status: "ok" } },
+    ]);
+    const absentResult = await replaceRouterClientKey({
+      provider: "cliproxy",
+      routerRoot: "https://router.example.test",
+      managementKeyItemId: "mgmt-1",
+      readManagementKey: async () => ({ ok: true as const, secret: FAKE_MGMT }),
+      oldClientKey: FAKE_CLIENT,
+      newClientKey: NEW_KEY,
+      fetchFn: absent.fetchFn,
+    });
+    expect(absentResult).toEqual({ ok: true, oldKeyPresent: false });
   });
 
   it("holds management key on 401 with zero retries during replaceRouterClientKey and never leaks keys", async () => {

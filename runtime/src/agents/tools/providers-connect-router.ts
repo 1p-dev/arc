@@ -537,6 +537,7 @@ async function rotateExistingRouterClientKey(params: {
     return err("refused", "Nothing was rotated: the newly generated client key matched the existing key.");
   }
   const replaceRouterKey = deps.replaceKey ?? replaceRouterClientKey;
+  const removeRouterKey = deps.removeKey ?? removeRouterClientKey;
   const replaceStoredKey = deps.replaceStoredKey ?? replaceRouterMintedClientKey;
   const flushCaches = deps.flushCaches ?? flushCachesThroughGateway;
   const routerReplaceBase = {
@@ -553,6 +554,31 @@ async function rotateExistingRouterClientKey(params: {
   if (!replacedOnRouter.ok) {
     return err("router_refused", `Nothing was rotated: ${replacedOnRouter.message}.`);
   }
+  // If the operator had already removed the old (e.g. leaked) key in CLIProxyAPI's panel, CLIProxyAPI's PATCH
+  // appended `newClientKey`. A rollback must remove `newClientKey` rather than patching `old` back (review-829 P2-2).
+  const oldKeyWasOnRouter = replacedOnRouter.oldKeyPresent !== false;
+  const rollbackRouter = async (): Promise<{ ok: boolean; line: string }> => {
+    if (!oldKeyWasOnRouter) {
+      const removedNew = await removeRouterKey({ ...routerReplaceBase, clientKey: newClientKey });
+      return removedNew.ok
+        ? {
+            ok: true,
+            line: "The old key was already gone from the router, so the new key was removed instead of restoring the old one.",
+          }
+        : {
+            ok: false,
+            line: `The old key was already gone from the router, and the new key could not be removed (${removedNew.message})`,
+          };
+    }
+    const revertedRouter = await replaceRouterKey({
+      ...routerReplaceBase,
+      oldClientKey: newClientKey,
+      newClientKey: existingMinted.value,
+    });
+    return revertedRouter.ok
+      ? { ok: true, line: "The previous client key was restored on the router." }
+      : { ok: false, line: `The previous client key could not be restored on the router (${revertedRouter.message})` };
+  };
   let updated: StoredProviderVaultCredential;
   try {
     updated = await replaceStoredKey({
@@ -563,14 +589,10 @@ async function rotateExistingRouterClientKey(params: {
       projectId,
     });
   } catch (error) {
-    const revertedRouter = await replaceRouterKey({
-      ...routerReplaceBase,
-      oldClientKey: newClientKey,
-      newClientKey: existingMinted.value,
-    });
-    const rollbackLine = revertedRouter.ok
-      ? "The previous client key was restored on the router."
-      : `The previous client key could not be restored on the router (${revertedRouter.message}).`;
+    const reverted = await rollbackRouter();
+    const rollbackLine = reverted.ok
+      ? reverted.line
+      : `${reverted.line}; rotate again to repair the account, and remove the extra client key in CLIProxyAPI's panel.`;
     return err(
       "vault_replace_failed",
       `Rotation failed while updating the Vault item (${error instanceof Error ? error.message : String(error)}). ${rollbackLine}`,
@@ -584,11 +606,23 @@ async function rotateExistingRouterClientKey(params: {
     expectedRouterRoot: routerRoot,
   });
   if (!verified.ok) {
-    const revertedRouter = await replaceRouterKey({
-      ...routerReplaceBase,
-      oldClientKey: newClientKey,
-      newClientKey: existingMinted.value,
-    });
+    // If the old key was already absent on the router (e.g. operator removed a leaked key), NEVER re-add it:
+    // keep the new key in both router and Vault and report clearly (review-829 P2-2).
+    if (!oldKeyWasOnRouter) {
+      return err(
+        "client_key_not_live",
+        `Rotated, live check failed: ${verified.message}. The old key was already gone from the router, so the new key stays in both places instead of restoring the old one.`,
+      );
+    }
+    const reverted = await rollbackRouter();
+    // Restore the Vault to the old key ONLY if the router revert succeeded (review-829 P2-1). Otherwise the
+    // router still holds the new key, so keep the Vault on the new key so the account recovers once the router is back.
+    if (!reverted.ok) {
+      return err(
+        "client_key_not_live",
+        `Rotated, live check failed: ${verified.message}. ${reverted.line}, so the new key stays in both places.`,
+      );
+    }
     let vaultRestoreProblem: string | undefined;
     try {
       await replaceStoredKey({
@@ -602,15 +636,10 @@ async function rotateExistingRouterClientKey(params: {
       vaultRestoreProblem = error instanceof Error ? error.message : String(error);
     }
     await flushCaches();
-    const cleanup = [
-      revertedRouter.ok
-        ? "The previous client key was restored on the router."
-        : `The previous client key could not be restored on the router (${revertedRouter.message}).`,
-      vaultRestoreProblem
-        ? `The Vault item could not be restored to the previous key (${vaultRestoreProblem}); its item is ${updated.ref.id}.`
-        : "The Vault item was restored to the previous key.",
-    ].join(" ");
-    return err("client_key_not_live", `Rotation failed: ${verified.message}. ${cleanup}`);
+    const vaultLine = vaultRestoreProblem
+      ? `The Vault item could not be restored to the previous key (${vaultRestoreProblem}); its item is ${updated.ref.id}.`
+      : "The Vault item was restored to the previous key.";
+    return err("client_key_not_live", `Rotation failed: ${verified.message}. ${reverted.line} ${vaultLine}`);
   }
   verdict.recordConfirmed();
   const record = getProvider(provider);

@@ -48,7 +48,7 @@ export type RouterClientKeyParams = {
 
 async function managementKeyOf(
   params: Pick<RouterClientKeyParams, "managementKeyItemId" | "readManagementKey">,
-): Promise<string | RouterClientKeyResult> {
+): Promise<string | { ok: false; message: string }> {
   const read = await (
     params.readManagementKey ??
     ((itemId: string) => readRouterManagementKeySecret(itemId, { purpose: CLIENT_KEY_WRITE_READ_PURPOSE }))
@@ -161,8 +161,17 @@ export type ReplaceRouterClientKeyParams = Omit<RouterClientKeyParams, "clientKe
   newClientKey: string;
 };
 
-/** Replace `oldClientKey` with `newClientKey` in place (`PATCH {"old", "new"}`, T-ca59d142d96f). */
-export async function replaceRouterClientKey(params: ReplaceRouterClientKeyParams): Promise<RouterClientKeyResult> {
+export type ReplaceRouterClientKeyResult = { ok: true; oldKeyPresent: boolean } | { ok: false; message: string };
+
+/**
+ * Replace `oldClientKey` with `newClientKey` in place (`PATCH {"old", "new"}`, T-ca59d142d96f).
+ * Reads the current client-key list first (`GET`) so callers know whether `oldClientKey` was present before the PATCH:
+ * CLIProxyAPI's `patchStringList` appends `new` when `old` is absent, so a rollback when `oldKeyPresent === false`
+ * must remove `new` rather than patching an already-removed leaked `old` key back onto the router (review-829 P2-2).
+ */
+export async function replaceRouterClientKey(
+  params: ReplaceRouterClientKeyParams,
+): Promise<ReplaceRouterClientKeyResult> {
   if (!routerManagementWriteRoot(params.routerRoot)) {
     return { ok: false, message: ROOT_REFUSED };
   }
@@ -175,6 +184,19 @@ export async function replaceRouterClientKey(params: ReplaceRouterClientKeyParam
   if (typeof managementKey !== "string") {
     return managementKey;
   }
+  const listed = await managementRequest(params, managementKey, { method: "GET" });
+  if (typeof listed === "string") {
+    return { ok: false, message: listed };
+  }
+  if (!listed.ok) {
+    return { ok: false, message: refusal(listed, "read the client keys") };
+  }
+  const listBody = (await listed.json().catch(() => undefined)) as { "api-keys"?: unknown } | undefined;
+  const keys = Array.isArray(listBody?.["api-keys"]) ? listBody["api-keys"] : undefined;
+  if (!keys) {
+    return { ok: false, message: "the router's client-key list was not in the form Arc reads" };
+  }
+  const oldKeyPresent = keys.some((entry) => typeof entry === "string" && entry.trim() === oldKey);
   const res = await managementRequest(params, managementKey, {
     method: "PATCH",
     body: { old: oldKey, new: newKey },
@@ -185,7 +207,7 @@ export async function replaceRouterClientKey(params: ReplaceRouterClientKeyParam
   if (!res.ok) {
     return { ok: false, message: refusal(res, "replace the client key") };
   }
-  return { ok: true };
+  return { ok: true, oldKeyPresent };
 }
 
 export type RouterClientKeyLeftover = {
