@@ -26,7 +26,7 @@ import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "../.
 import { pickFor } from "../model-picks.js";
 import { getApiProvider, registerBuiltInApiProviders } from "../pi-api-registry.js";
 import { resolveEffectiveEffortSpecOrDerived } from "./delegated-effort.js";
-import { withoutOtherPlanAccounts } from "./player-one-plan-in-use.js";
+import { planRowAccounts } from "./player-one-plan-in-use.js";
 import {
   applyPlayerOnePlanModel,
   buildPlayerOneAiRow,
@@ -519,15 +519,17 @@ describe("what comes back from the wire on the plan row", () => {
   });
 });
 
-// Trust review of #782, P3-1: the plan row sends the in-use plan's real model id; another plan's key may hold another.
+// Trust review of #782, P3-1, and the lead's money fix: the plan row sends the in-use plan's real model id and is priced
+// at $0, so only that plan's account serves Player One Provider while it is offered.
 describe("the accounts that serve the plan row", () => {
-  const ORDER = [`${P1}:plan-pro`, `${P1}:default`, `${P1}:plan-trial`, "cliproxy:default"];
+  const ORDER = [`${P1}:plan-pro`, `${P1}:default`, `${P1}:plan-trial`];
 
-  it("is the in-use plan's account alone among the plan accounts; every other account stays", () => {
-    expect(withoutOtherPlanAccounts(ORDER)).toEqual(ORDER);
+  it("is the in-use plan's account alone; any other provider's order stays as it is", () => {
+    expect(planRowAccounts(P1, ORDER)).toEqual(ORDER);
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
-    expect(withoutOtherPlanAccounts(ORDER)).toEqual([`${P1}:default`, `${P1}:plan-trial`, "cliproxy:default"]);
+    expect(planRowAccounts(P1, ORDER)).toEqual([`${P1}:plan-trial`]);
+    expect(planRowAccounts("cliproxy", ["cliproxy:default"])).toEqual(["cliproxy:default"]);
     applyPlayerOnePlanModel(undefined);
-    expect(withoutOtherPlanAccounts(ORDER)).toEqual(ORDER);
+    expect(planRowAccounts(P1, ORDER)).toEqual(ORDER);
   });
 });

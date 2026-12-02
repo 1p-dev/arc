@@ -3,10 +3,12 @@
  * auth order (`auth-profiles/order.ts`) can read it without the catalogue's import graph; written only by
  * `applyPlayerOnePlanModel` (`player-one-plan-models.ts`).
  *
- * The plan row sends that plan's real model id on the wire, so only that plan's account may serve it: another plan's
- * key may hold another model, or none (trust review of #782, P3-1).
+ * While a plan's model is on offer, the plan row is Player One Provider's only row (the catalogue overlay replaces the
+ * curated rows), and only that plan's account may serve it: it sends that plan's real model id, which another plan's
+ * key may not hold (trust review of #782, P3-1), and it is priced at $0, which an operator's own key of the provider
+ * is not (it bills per use). So every other account of the provider leaves the order.
  */
-import { playerOnePlanIdOfProfile } from "../../canon/player-one-plans.js";
+import { PLAYER_ONE_PLAN_PROVIDER_ID, playerOnePlanProfileId } from "../../canon/player-one-plans.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 const held = resolveGlobalSingleton<{ planId: string | undefined }>(
@@ -22,17 +24,25 @@ export function playerOnePlanIdInUse(): string | undefined {
   return held.planId;
 }
 
+/** The account that alone serves Player One Provider now: the in-use plan's, or undefined with no plan model on offer. */
+export function playerOnePlanRowAccount(provider: string): string | undefined {
+  const planId = held.planId;
+  return planId && provider.trim().toLowerCase() === PLAYER_ONE_PLAN_PROVIDER_ID
+    ? playerOnePlanProfileId(planId)
+    : undefined;
+}
+
 /**
- * The profile ids without the plan accounts of plans other than the one in use, in their order. Every other profile,
- * an operator's own Player One Provider key included, is kept; with no plan model in use, all are.
+ * A provider's account order as the plan row allows it: for Player One Provider while a plan's model is on offer, the
+ * in-use plan's account alone (or none, so the row fails like any row with no usable account); otherwise as it is.
  */
-export function withoutOtherPlanAccounts(profileIds: readonly string[]): string[] {
-  const inUse = held.planId;
-  if (!inUse) {
-    return [...profileIds];
-  }
-  return profileIds.filter((profileId) => {
-    const planId = playerOnePlanIdOfProfile(profileId);
-    return planId === undefined || planId === inUse;
-  });
+export function planRowAccounts(provider: string, profileIds: readonly string[]): string[] {
+  const only = playerOnePlanRowAccount(provider);
+  return only ? profileIds.filter((profileId) => profileId === only) : [...profileIds];
+}
+
+/** True when `profileId` may serve `provider` now: always, but for Player One Provider's plan row (`planRowAccounts`). */
+export function mayServePlanRow(provider: string, profileId: string): boolean {
+  const only = playerOnePlanRowAccount(provider);
+  return !only || profileId === only;
 }
