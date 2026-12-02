@@ -395,10 +395,14 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
   const [heldNotices, setHeldNotices] = useState<OperatorRequest[]>(NO_NOTICES);
   const shownNotices = useMemo(() => {
     const byId = new Map<string, OperatorRequest>();
-    for (const notice of heldNotices) byId.set(notice.id, notice);
+    for (const notice of heldNotices) {
+      if (activePreset === "all" || matchesInboxPresetFallback(notice, activePreset)) {
+        byId.set(notice.id, notice);
+      }
+    }
     for (const notice of unreadNotices) byId.set(notice.id, notice);
     return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [heldNotices, unreadNotices]);
+  }, [activePreset, heldNotices, unreadNotices]);
   const readNotices = useCallback(
     (ids: string[]) => {
       if (ids.length === 0 || !markNoticesRead) return;
@@ -592,17 +596,23 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
   // A notice is news, not a demand: it counts as good news unless it was
   // sent as critical.
   const criticalNoticeCount = unreadNotices.filter((notice) => isUrgentNotificationLevel(notice.urgency)).length;
+  // Switching to a narrow tag filter (e.g. "From flows") must not zero out the
+  // bell badge when unfiltered items are still waiting on the server.
+  const useUnfilteredCounts = activePreset !== "all" && serverFiltered && serverCounts != null;
+  const badgeNegativeRequests = useUnfilteredCounts
+    ? serverCounts.presets.questions
+    : replyRequests.length + siteAssistRequests.length + criticalNoticeCount;
+  const badgePositiveRequests = useUnfilteredCounts
+    ? Math.max(0, serverCounts.total - serverCounts.presets.questions)
+    : nudgeRequests.length + (unreadNotices.length - criticalNoticeCount);
   const positiveUnreadCount =
     activeMessages.length -
     negativeUnreadMessages.length +
-    nudgeRequests.length +
-    (unreadNotices.length - criticalNoticeCount) +
+    badgePositiveRequests +
     replyAlerts.length;
   const negativeUnread =
     negativeUnreadMessages.length +
-    replyRequests.length +
-    siteAssistRequests.length +
-    criticalNoticeCount +
+    badgeNegativeRequests +
     execApprovals.length +
     shareJoinRequests.length;
   const notificationKeys = [

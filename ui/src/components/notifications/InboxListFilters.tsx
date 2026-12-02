@@ -49,8 +49,8 @@ export function InboxListFilters({
       aria-label="Filter inbox items"
       data-testid={testId}
       className={cn(
-        "flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-        compact ? "px-3 py-2 border-b border-border bg-muted/10" : "flex-wrap",
+        "flex flex-wrap items-center gap-1.5",
+        compact ? "px-3 py-2 border-b border-border bg-muted/10" : "",
         className,
       )}
     >
