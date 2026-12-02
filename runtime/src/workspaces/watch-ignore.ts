@@ -223,7 +223,7 @@ export function isWorkspaceIgnoredRelativePath(
     }
   }
   if (customIgnore) {
-    const matcher = Array.isArray(customIgnore) ? compileCustomWatchIgnore(customIgnore) : customIgnore;
+    const matcher = "matchesSegments" in customIgnore ? customIgnore : compileCustomWatchIgnore(customIgnore);
     if (matcher.matchesSegments(segments)) {
       return true;
     }
