@@ -520,7 +520,12 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
       "# Session group cost\nEdited after Fold indexed it.\n",
     );
     fs.writeFileSync(
-      nodePath.join(root, "providers", "router-providers", "cliproxyapi-management-api-and-cpa-key-billing-contracts.md"),
+      nodePath.join(
+        root,
+        "providers",
+        "router-providers",
+        "cliproxyapi-management-api-and-cpa-key-billing-contracts.md",
+      ),
       "# Cliproxy contracts\nFresh bytes on disk.\n",
     );
     fs.writeFileSync(nodePath.join(spaceDir, "system", "settings.json"), '{"secret":"system-only"}\n');
@@ -682,7 +687,10 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
     const stateDir = nodePath.join(fakeHome, ".1p");
     fs.mkdirSync(nodePath.join(stateDir, "notes"), { recursive: true });
     fs.writeFileSync(nodePath.join(stateDir, "1p.json"), '{"gateway":{"auth":{"token":"top-secret-config"}}}\n');
-    fs.writeFileSync(nodePath.join(stateDir, "exec-approvals.json"), '{"version":1,"defaults":{"secret":"approvals"}}\n');
+    fs.writeFileSync(
+      nodePath.join(stateDir, "exec-approvals.json"),
+      '{"version":1,"defaults":{"secret":"approvals"}}\n',
+    );
     fs.writeFileSync(nodePath.join(stateDir, "SUGGESTIONS.md"), "visitor-private-suggestion\n");
     fs.writeFileSync(nodePath.join(stateDir, "notes", "ok.md"), "safe note\n");
 
