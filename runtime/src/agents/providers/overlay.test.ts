@@ -182,4 +182,27 @@ describe("applyProvidersOverlay", () => {
     expect(block).not.toHaveProperty("judgementFallbackRank");
     expect(block).not.toHaveProperty("api");
   });
+
+  it("lets a cliproxy store row's baseUrl win over a stale config block", () => {
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "connect",
+    );
+    const cfg = cfgWith({
+      cliproxy: {
+        baseUrl: "https://providers.1p.dev/v1",
+        api: "openai-completions",
+        models: [],
+      },
+    });
+    const merged = applyProvidersOverlay(cfg).models?.providers?.cliproxy as Record<string, unknown>;
+    expect(merged.baseUrl).toBe("http://127.0.0.1:8317/v1");
+  });
 });

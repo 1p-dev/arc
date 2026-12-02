@@ -381,6 +381,7 @@ export async function createGatewayRuntimeState(params: {
       const server = createPlayerOneCompatibilityHttpServer({
         handlePlayerOneRequest: options.internal ? handlePlayerOneInternalRequest : handlePlayerOnePublicRequest,
         handlePluginRequest: options.internal ? handlePluginRequest : undefined,
+        allowPushGatewayKey: !options.internal,
       });
       await listenGatewayHttpServer({
         httpServer: server,

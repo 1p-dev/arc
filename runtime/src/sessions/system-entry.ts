@@ -92,6 +92,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "harness-model",
   "compaction", // history compacted
   "compaction-warning", // context is approaching the platform-managed compaction trigger
+  // Hidden pre-turn prompting the session to run its `post-compaction` pinned
+  // checks and call `pins(action="confirm")` before the waiting message enters
+  // the context (`agents/pi-embedded-runner/run/post-compaction-check.ts`).
+  "post-compaction-check",
   // The context first passed 60%, 80% or 90% of where compaction starts in this
   // generation (`agents/context-notices.ts`): the figures and the steps for that
   // mark. Never starts a turn: steered into a turn that goes on anyway, else
@@ -410,6 +414,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   // The branch scan counts the marks a session was given from these entries,
   // so a forged one would silence the real ones (re-check R7).
   "context-notice",
+  // Hidden pre-turn for the after-compaction check hold; only the runner writes it.
+  "post-compaction-check",
   "chat-import",
   // Says a worker was cancelled and its task tools refuse it; only the cancel writes it.
   "worker-cancelled",
@@ -716,6 +722,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "gateway-restart-released": "omit",
   compaction: "omit",
   "compaction-warning": "omit",
+  "post-compaction-check": "omit",
   "context-notice": "omit",
   "tool-guard": "omit",
   "tool-call-recovery": "omit",

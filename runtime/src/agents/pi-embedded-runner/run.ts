@@ -12,7 +12,12 @@ import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
 import { restAccountAtLimit } from "../../gateway/harness-pool/resting.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
-import { emitAgentEvent, getAgentRunContext } from "../../infra/agent-events.js";
+import {
+  clearAgentRunContext,
+  emitAgentEvent,
+  getAgentRunContext,
+  registerAgentRunContext,
+} from "../../infra/agent-events.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
@@ -156,6 +161,7 @@ import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
+import { runPostCompactionCheckPreTurns } from "./run/post-compaction-check.js";
 import {
   persistSessionAccountMove,
   persistSessionLastTurn,
@@ -1716,6 +1722,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               // happen after the embedded session exists but before prompt submission,
               // so merely returning from an attempt is not evidence that a turn exists.
               let turnPersisted = params.resumeFailedTurn === true;
+              let checkedPostCompactionHoldThisRun = false;
               const markTurnPersisted = () => {
                 if (turnPersisted) {
                   return;
@@ -1866,6 +1873,149 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   runId: params.runId,
                   aborted: params.abortSignal?.aborted === true,
                 });
+                if (
+                  !checkedPostCompactionHoldThisRun &&
+                  !params.compactOnly &&
+                  !params.promptDryRun &&
+                  !params.telephonyTurn &&
+                  !turnPersisted &&
+                  params.inputSystemEntry?.type !== "post-compaction-check"
+                ) {
+                  checkedPostCompactionHoldThisRun = true;
+                  let checkPreTurns: Awaited<ReturnType<typeof runPostCompactionCheckPreTurns>> | undefined;
+                  try {
+                    checkPreTurns = await runPostCompactionCheckPreTurns({
+                      cfg: params.config,
+                      sessionKey: params.sessionKey,
+                      agentId: workspaceResolution.agentId,
+                      abortSignal: params.abortSignal,
+                      runCheckAttempt: async ({ inputSystemEntry, attempt: checkAttemptIndex }) => {
+                        const checkRunId = `${params.runId}:post-compaction-check:${checkAttemptIndex}`;
+                        const releaseCheckTurnOrigin = holdRunTurnOrigin(checkRunId, turnOrigin, params.sessionKey);
+                        const parentRunContext = params.runId ? getAgentRunContext(params.runId) : undefined;
+                        registerAgentRunContext(checkRunId, {
+                          ...parentRunContext,
+                          sessionKey: parentRunContext?.sessionKey ?? params.sessionKey,
+                          inputSystemEntry,
+                          isControlUiVisible: false,
+                          activeProvider: provider,
+                          activeModel: modelId,
+                        });
+                        try {
+                          const checkAttempt = await runEmbeddedAttempt({
+                            sessionId: params.sessionId,
+                            sessionKey: params.sessionKey,
+                            trigger: params.trigger,
+                            messageChannel: params.messageChannel,
+                            messageProvider: params.messageProvider,
+                            agentAccountId: params.agentAccountId,
+                            messageTo: params.messageTo,
+                            messageThreadId: params.messageThreadId,
+                            groupId: params.groupId,
+                            groupChannel: params.groupChannel,
+                            groupSpace: params.groupSpace,
+                            spawnedBy: params.spawnedBy,
+                            senderId: params.senderId,
+                            senderName: params.senderName,
+                            senderUsername: params.senderUsername,
+                            senderE164: params.senderE164,
+                            senderIsOwner: params.senderIsOwner,
+                            ownerAuthoritySource: params.ownerAuthoritySource,
+                            closedToSteering: "compaction",
+                            telephonyTurn: params.telephonyTurn,
+                            isFallbackRetry: false,
+                            resumeFailedTurn: false,
+                            acceptsModelSwitch: false,
+                            beforeSessionAccess: params.beforeSessionAccess,
+                            currentChannelId: params.currentChannelId,
+                            currentThreadTs: params.currentThreadTs,
+                            currentMessageId: params.currentMessageId,
+                            replyToMode: params.replyToMode,
+                            hasRepliedRef: undefined,
+                            disableMessageTool: true,
+                            sessionFile: params.sessionFile,
+                            workspaceDir: resolvedWorkspace,
+                            agentDir,
+                            config: params.config,
+                            allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+                            contextEngine,
+                            contextTokenBudget: ctxInfo.tokens,
+                            ...(ctxInfo.estimated ? { contextWindowEstimated: true } : {}),
+                            skillsSnapshot: params.skillsSnapshot,
+                            prompt: "",
+                            inputSystemEntry,
+                            suppressAssistantDisplay: true,
+                            suppressLifecycleEvents: true,
+                            clientTools: undefined,
+                            disableTools: false,
+                            provider,
+                            modelId,
+                            model: applyAccountPlanCost(
+                              applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo),
+                              apiKeyInfo,
+                              { store: authStore },
+                            ),
+                            listedModelCost: effectiveModel.cost,
+                            authProfileId: lastProfileId,
+                            credentialType,
+                            authProfileIdSource:
+                              preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
+                            authStorage,
+                            modelRegistry,
+                            agentId: workspaceResolution.agentId,
+                            legacyBeforeAgentStartResult,
+                            thinkLevel,
+                            fastMode: params.fastMode,
+                            verboseLevel: params.verboseLevel,
+                            reasoningLevel: params.reasoningLevel,
+                            toolResultFormat: resolvedToolResultFormat,
+                            execOverrides: params.execOverrides,
+                            bashElevated: params.bashElevated,
+                            attended: params.attended,
+                            timeoutMs: params.timeoutMs,
+                            runId: checkRunId,
+                            abortSignal: params.abortSignal,
+                            deferAttemptTimeoutLifecycle: false,
+                            extraSystemPrompt: params.extraSystemPrompt,
+                            streamParams: params.streamParams,
+                            ownerNumbers: params.ownerNumbers,
+                            enforceFinalTag: params.enforceFinalTag,
+                            bootstrapPromptWarningSignaturesSeen,
+                            bootstrapPromptWarningSignature:
+                              bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
+                          });
+                          const checkUsage =
+                            checkAttempt.attemptUsage ?? normalizeUsage(checkAttempt.lastAssistant?.usage as UsageLike);
+                          mergeUsageIntoAccumulator(usageAccumulator, checkUsage);
+                          return {
+                            aborted: checkAttempt.aborted,
+                            promptError: checkAttempt.promptError,
+                          };
+                        } finally {
+                          releaseCheckTurnOrigin();
+                          clearAgentRunContext(checkRunId);
+                        }
+                      },
+                    });
+                  } catch (error) {
+                    log.warn(`post-compaction check threw; delivering message: ${describeUnknownError(error)}`);
+                  }
+                  if (checkPreTurns?.outcome === "aborted") {
+                    return {
+                      payloads: [],
+                      meta: {
+                        durationMs: Date.now() - started,
+                        agentMeta: {
+                          sessionId: params.sessionId,
+                          provider,
+                          model: modelId,
+                          usage: toNormalizedUsage(usageAccumulator),
+                        },
+                        aborted: true,
+                      },
+                    };
+                  }
+                }
                 const attempt = await runEmbeddedAttempt({
                   sessionId: params.sessionId,
                   sessionKey: params.sessionKey,
