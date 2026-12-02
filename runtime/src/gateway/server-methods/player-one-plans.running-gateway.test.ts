@@ -1,0 +1,179 @@
+// Player One AI (A-1201-11) on a running gateway: the plan account the platform's nudge writes is seen at once, and a
+// removed one is gone at once, with no restart. Live check pass 1 on host.example.com (2 Dec 2026): the install booted
+// with no accounts, so the secrets runtime froze an empty accounts snapshot; the nudge then wrote the plan account
+// to disk, and providers.usedFor ("unknown provider account"), models.list (no Player One AI) and every run kept
+// reading the empty snapshot until a restart. This drives that sequence with the real plan check, the real locked
+// accounts writer, a real Vault and the real handlers, against a temp home; only the plan source is a fake.
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { playerOnePlanProfileId } from "../../canon/player-one-plans.js";
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  ensureAuthProfileStore,
+  replaceRuntimeAuthProfileStoreSnapshots,
+  updateAuthProfileStoreWithLock,
+} from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import { applyPlayerOnePlanModel } from "../../agents/providers/player-one-plan-models.js";
+import { runNudgedPlayerOnePlanCheck } from "../../agents/providers/player-one-plans.js";
+import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { clearConfigCache } from "../../config/config.js";
+import type { PlayerOnePlanCheck, PlayerOnePlanSource } from "../../plugin-sdk/player-one-plans.js";
+import { createTempHomeEnv } from "../../test-utils/temp-home.js";
+import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
+import { VaultService } from "../../vault/service.js";
+import { VaultStore } from "../../vault/store.js";
+import { modelsHandlers } from "./models.js";
+import { providerPlacesHandlers } from "./providers-places.js";
+
+// secret-scan-ok: a fake plan key the fake source hands out
+const TRIAL_KEY = "p1-trial-key-running-0001";
+// secret-scan-ok: a fake key only the frozen snapshot holds
+const SNAPSHOT_KEY = "sk-snapshot-only-0001";
+const PROFILE_ID = playerOnePlanProfileId("free-trial");
+
+const CATALOG: ModelCatalogEntry[] = [{ id: "player-one-ai", name: "Player One AI", provider: "player-one-provider" }];
+
+type Respond = [boolean, unknown?, { code: string | number; message: string }?];
+
+async function usedFor(profileId: string): Promise<Respond> {
+  const respond = vi.fn();
+  await providerPlacesHandlers["providers.usedFor"]({
+    params: { profileId },
+    respond: respond as never,
+    context: {} as never,
+    client: null,
+    req: { type: "req", id: "req-used-for", method: "providers.usedFor" },
+    isWebchatConnect: () => false,
+  });
+  return respond.mock.calls[0] as Respond;
+}
+
+async function listedPlanModels(): Promise<ModelCatalogEntry[]> {
+  const respond = vi.fn();
+  await modelsHandlers["models.list"]({
+    params: {},
+    respond: respond as never,
+    context: { loadGatewayModelCatalog: async () => CATALOG } as never,
+    client: null,
+    req: { type: "req", id: "req-models", method: "models.list" },
+    isWebchatConnect: () => false,
+  });
+  const [ok, payload] = respond.mock.calls[0] as [boolean, { models: ModelCatalogEntry[] }?];
+  expect(ok).toBe(true);
+  return (payload?.models ?? []).filter((model) => model.provider === "player-one-provider");
+}
+
+describe("Player One AI plan accounts on a running gateway (live check pass 1)", () => {
+  let root: string;
+  let tempHome: Awaited<ReturnType<typeof createTempHomeEnv>>;
+  let vaultStore: VaultStore;
+  let service: VaultService;
+  let answer: PlayerOnePlanCheck;
+  let source: PlayerOnePlanSource;
+
+  beforeEach(async () => {
+    tempHome = await createTempHomeEnv("p1ai-running-gateway-");
+    clearConfigCache();
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "p1ai-running-gateway-db-"));
+    setRoutingDbPathForTests(path.join(root, "routing.db"));
+    setProvidersDbPathForTests(path.join(root, "providers.db"));
+    vaultStore = new VaultStore({
+      dbPath: path.join(root, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "test-key",
+        keys: { "test-key": Buffer.alloc(32, 7) },
+        protection: "memory",
+      }),
+    });
+    service = new VaultService({ store: vaultStore });
+    await service.initialize();
+    answer = {
+      status: "ok",
+      plans: [
+        {
+          id: "free-trial",
+          name: "Free trial",
+          status: "active",
+          key: TRIAL_KEY,
+          model: { ref: "anthropic/claude-haiku-5-5" },
+        },
+      ],
+    };
+    source = { id: "fake-cloud", check: vi.fn(async () => answer) };
+    // Boot of an install with no AI: the secrets runtime takes its snapshot of every agent's (empty) accounts.
+    const empty: AuthProfileStore = { version: 1, profiles: {} };
+    replaceRuntimeAuthProfileStoreSnapshots([{ store: empty }, { agentDir: resolvePlayerOneCodingAgentDir(), store: empty }]);
+  });
+
+  afterEach(async () => {
+    applyPlayerOnePlanModel(undefined);
+    clearRuntimeAuthProfileStoreSnapshots();
+    vaultStore.close();
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+    closeProvidersStore();
+    setProvidersDbPathForTests(null);
+    clearConfigCache();
+    await tempHome.restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const nudge = async (revision: number) =>
+    await runNudgedPlayerOnePlanCheck(
+      { id: `nudge-${revision}`, revision },
+      { getSource: () => source, getVaultService: async () => service, emitCatalogChanged: () => {}, timeoutMs: 2_000 },
+    );
+
+  it("sees the plan account the nudge writes, and drops it when the platform takes the plan away, with no restart", async () => {
+    // Before the nudge: no AI anywhere, as on the fresh install.
+    expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toBeUndefined();
+    expect((await usedFor(PROFILE_ID))[2]?.message).toBe(`unknown provider account: ${PROFILE_ID}`);
+    expect(await listedPlanModels()).toEqual([]);
+
+    // The platform's nudge at claim (POST /platform/ai-plans/check): one plan with its key.
+    expect(await nudge(1)).toMatchObject({ status: "ok" });
+
+    // The running gateway sees it at once: the store every reader takes, the Accounts page's uses, the model list.
+    expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toMatchObject({ provider: "player-one-provider" });
+    expect(ensureAuthProfileStore(resolvePlayerOneCodingAgentDir()).profiles[PROFILE_ID]).toBeDefined();
+    const [ok, payload] = await usedFor(PROFILE_ID);
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({ ok: true, profileId: PROFILE_ID });
+    expect((await listedPlanModels()).map((model) => model.id)).toEqual(["player-one-ai"]);
+    // The key reaches no reader's answer: the account holds only its Vault reference.
+    expect(JSON.stringify(ensureAuthProfileStore().profiles[PROFILE_ID])).not.toContain(TRIAL_KEY);
+
+    // The platform takes the plan away: the next nudge removes the account, and the running gateway stops serving it.
+    answer = { status: "ok", plans: [] };
+    expect(await nudge(2)).toMatchObject({ status: "ok" });
+    expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toBeUndefined();
+    expect((await usedFor(PROFILE_ID))[2]?.message).toBe(`unknown provider account: ${PROFILE_ID}`);
+    expect(await listedPlanModels()).toEqual([]);
+  });
+
+  it("keeps the frozen snapshot through a write that changes no account (usage, order)", async () => {
+    // A frozen snapshot holding an account the disk does not: only the snapshot can answer for it.
+    const frozen: AuthProfileStore = {
+      version: 1,
+      profiles: { "anthropic:snap": { type: "api_key", provider: "anthropic", key: SNAPSHOT_KEY } },
+    };
+    replaceRuntimeAuthProfileStoreSnapshots([{ store: frozen }]);
+    expect(ensureAuthProfileStore().profiles["anthropic:snap"]).toBeDefined();
+
+    const written = await updateAuthProfileStoreWithLock({
+      updater: (store) => {
+        store.usageStats = { ...store.usageStats, "anthropic:snap": { lastUsed: 1 } };
+        return true;
+      },
+    });
+    expect(written).not.toBeNull();
+    // Still the snapshot answering: a usage write is per turn and must not drop the runtime's resolved accounts.
+    expect(ensureAuthProfileStore().profiles["anthropic:snap"]).toBeDefined();
+  });
+});
