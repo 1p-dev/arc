@@ -161,8 +161,8 @@ describe("journal.db schema v9 and stale-wait indexing", () => {
       waitKind: "task",
       waitRef: "T-other",
     });
-    // Fresh (< 4h): skipped
-    insertRow({
+    // Fresh (< 4h): skipped at NOW, then becomes eligible once clock advances +5h
+    const fresh = insertRow({
       at: NOW - 2 * HOUR,
       sessionKey: "agent:agy-pc:acp:w3",
       status: "waiting",
@@ -256,7 +256,7 @@ describe("journal.db schema v9 and stale-wait indexing", () => {
         maxAgeMs: 7 * DAY,
         limit: 50,
       }).map((row) => row.entryId),
-    ).toEqual([rewritten]);
+    ).toEqual([rewritten, fresh]);
   });
 
   it("counts distinct non-runtime task ids for a single session", () => {
