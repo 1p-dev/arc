@@ -68,7 +68,7 @@ Outcome: whoever is using the system (agent, flow, cron, webhook) has one functi
 **Read this skill when:**
 
 - You need the operator's input from a place they may not be watching
-- The operator says "send my notifications to Telegram / Slack / ..." or "stop sending me critical alerts over Slack"
+- The operator says "send my notifications to Telegram / Slack / ..." or "send everything to my phone while I'm travelling"
 - You're debugging "the flow is stuck waiting for operator" or "why didn't I get that alert"
 - You want to know what the UI actually does so you can point the operator there
 
@@ -242,8 +242,8 @@ It is Admin > Communications > Connections. It shows one card per registered mes
 **When to send them to the UI** vs running the tool yourself:
 
 - The operator says "I'll set it up" -> point them at `/admin/connections` and stop. They don't want an agent asking for their chat id one field at a time.
-- The operator says "configure it for me" / "set my Telegram chat to X" / "route critical alerts to Slack" -> use `operator_channel_config` directly.
-- Routing and urgency remain managed through `operator_channel_config`; the Connections page is the connection surface.
+- The operator says "configure it for me" / "set my Telegram chat to X" / "send urgent things to Slack" -> change their card with `notification_modes` directly.
+- Modes are on Admin > Alerts; the Connections page is the connection surface.
 
 ---
 
