@@ -12,6 +12,7 @@ import { __testing, createAgentChatRuntime } from "./runtime.js";
 import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-store.js";
 
 const SENDER = "agent:main:main";
+const SANDBOXED_CHILD = "agent:researcher:subagent:sandboxed-child";
 const TARGET = "agent:researcher:main";
 const RUN_ORDINARY = "run-send-ordinary";
 const RUN_REMOTE_PEER = "run-send-remote-peer";
@@ -132,7 +133,7 @@ describe("teammate send targetQueue reach guard", () => {
 
   it("omits targetQueue for a sandboxed sender, a remote_peer turn, or a caller without runId (while keeping the send accepted)", async () => {
     const sandboxed = createAgentChatRuntime({
-      agentSessionKey: SENDER,
+      agentSessionKey: SANDBOXED_CHILD,
       sandboxed: true,
       runId: RUN_ORDINARY,
       config,
@@ -141,7 +142,7 @@ describe("teammate send targetQueue reach guard", () => {
     const sandboxedRes = await sandboxed({
       action: "send",
       sessionKey: TARGET,
-      message: "From sandbox",
+      message: "From sandbox to lead",
       __deliveryIdempotencyKey: "teammate:sandbox-1",
     });
     expect(sandboxedRes.details).toMatchObject({ status: "accepted" });
