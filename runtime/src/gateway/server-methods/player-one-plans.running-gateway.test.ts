@@ -18,6 +18,7 @@ import {
   updateAuthProfileStoreWithLock,
 } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { upsertAuthProfileWithLock as upsertStandalone } from "../../agents/auth-profiles/upsert-with-lock.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { applyPlayerOnePlanModel } from "../../agents/providers/player-one-plan-models.js";
 import { runNudgedPlayerOnePlanCheck } from "../../agents/providers/player-one-plans.js";
@@ -70,8 +71,14 @@ vi.mock("../../agents/providers/account-test/address.js", async (importOriginal)
 
 // secret-scan-ok: a fake plan key the fake source hands out
 const TRIAL_KEY = "p1-trial-key-running-0001";
+// secret-scan-ok: the plan's key after the platform rotates it under the same Vault item
+const ROTATED_KEY = "p1-trial-key-running-0002";
 // secret-scan-ok: a fake key only the frozen snapshot holds
 const SNAPSHOT_KEY = "sk-snapshot-only-0001";
+// secret-scan-ok: the marker a local model's account carries instead of a key
+const OLLAMA_MARKER = "ollama-local";
+// secret-scan-ok: a fake legacy OAuth sign-in
+const LEGACY_OAUTH = { access: "access-token", refresh: "refresh-token", expires: Date.now() + 60_000, accountId: "acct_1" };
 const PROFILE_ID = playerOnePlanProfileId("free-trial");
 
 const CATALOG: ModelCatalogEntry[] = [{ id: "player-one-ai", name: "Player One AI", provider: "player-one-provider" }];
@@ -226,6 +233,49 @@ describe("Player One AI plan accounts on a running gateway (live check pass 1)",
       expect.objectContaining({ modelProvider: "player-one-provider", model: "player-one-ai", profileId: PROFILE_ID }),
     );
     expect(accountTest.address).not.toHaveBeenCalled();
+  });
+
+  it("drops the old key when the platform rotates the plan's key in place (same account, same Vault item)", async () => {
+    expect(await nudge(1)).toMatchObject({ status: "checked", outcome: "ok" });
+    // A restart after the claim: the secrets runtime resolves the plan's key into the snapshot it freezes.
+    const booted = structuredClone(ensureAuthProfileStore());
+    const stored = booted.profiles[PROFILE_ID];
+    expect(stored).toMatchObject({ type: "api_key", keyRef: expect.anything() });
+    booted.profiles[PROFILE_ID] = { ...stored, key: TRIAL_KEY } as AuthProfileStore["profiles"][string];
+    replaceRuntimeAuthProfileStoreSnapshots([{ store: booted }, { agentDir: resolvePlayerOneCodingAgentDir(), store: booted }]);
+    expect(JSON.stringify(ensureAuthProfileStore().profiles[PROFILE_ID])).toContain(TRIAL_KEY);
+
+    // The platform rotates the key: the account and its Vault reference read the same, only the key behind it moved.
+    answer = { status: "ok", plans: [{ ...answer.plans[0], key: ROTATED_KEY }] } as PlayerOnePlanCheck;
+    expect(await nudge(2)).toMatchObject({ status: "checked", outcome: "ok" });
+    // The running gateway no longer hands out the old key: readers take the account from disk and its key from the Vault.
+    expect(JSON.stringify(ensureAuthProfileStore().profiles[PROFILE_ID])).not.toContain(TRIAL_KEY);
+    expect(ensureAuthProfileStore().profiles[PROFILE_ID]).toMatchObject({ keyRef: (stored as { keyRef?: unknown }).keyRef });
+  });
+
+  it("sees an account the standalone upsert writes (plugin sign-ins, local model setup)", async () => {
+    expect(ensureAuthProfileStore().profiles["ollama:default"]).toBeUndefined();
+    const written = await upsertStandalone({
+      profileId: "ollama:default",
+      credential: { type: "api_key", provider: "ollama", key: OLLAMA_MARKER },
+    });
+    expect(written).not.toBeNull();
+    expect(ensureAuthProfileStore().profiles["ollama:default"]).toMatchObject({ provider: "ollama" });
+  });
+
+  it("sees accounts a locked write's load brings in, even when the write itself changes only usage", async () => {
+    // A legacy OAuth file the store has not taken in yet: the next locked write's load merges it and saves it.
+    const oauthDir = path.join(process.env.PLAYER_ONE_STATE_DIR ?? "", "credentials");
+    fs.mkdirSync(oauthDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(
+      path.join(oauthDir, "oauth.json"),
+      `${JSON.stringify({ "openai-codex": LEGACY_OAUTH }, null, 2)}\n`,
+      "utf8",
+    );
+    expect(ensureAuthProfileStore().profiles["openai-codex:default"]).toBeUndefined();
+
+    await updateAuthProfileStoreWithLock({ updater: () => false });
+    expect(ensureAuthProfileStore().profiles["openai-codex:default"]).toMatchObject({ provider: "openai-codex" });
   });
 
   it("keeps the frozen snapshot through a write that changes no account (usage, order)", async () => {
