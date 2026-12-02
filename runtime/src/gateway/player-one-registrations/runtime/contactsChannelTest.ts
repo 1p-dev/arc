@@ -251,10 +251,10 @@ export async function runContactChannelTest(args: {
     {
       kind: "test",
       tags: buildNotificationTags({
-        source: "system",
+        sourceKind: "system",
         kind: "test",
-        recipient: recipientRoleForContact(contact),
-        channel: channelId,
+        recipientRole: recipientRoleForContact(contact),
+        channels: [channelId],
       }),
       senderName: "Arc",
       text: `Test notification from Arc at ${ts}`,
