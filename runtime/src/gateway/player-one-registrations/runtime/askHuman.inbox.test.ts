@@ -467,6 +467,7 @@ describe("N-14: flow asks and notices to other contacts through the one inbox", 
       channel: "email",
       to: "alice.customer@example.test", // pii-ok
       accountId: "assistant",
+      subject: "Confirm your delivery slot [FL2483]",
     });
 
     // Must create an inbox item in operator_requests addressed to Alice with full flow + recipient tags.
@@ -500,6 +501,16 @@ describe("N-14: flow asks and notices to other contacts through the one inbox", 
       ]),
     );
     expect(inboxItem?.tags).not.toContain("recipient:operator");
+
+    // Visible under both "Waiting on others" (recipient: "others") and "From flows" (source:flow),
+    // and NOT mixed into the operator's own inbox (recipient: "mine").
+    expect(listOperatorRequests({ recipient: "others" }).some((r) => r.id === operatorRequestId)).toBe(true);
+    expect(listOperatorRequests({ recipient: "mine" }).some((r) => r.id === operatorRequestId)).toBe(false);
+    expect(
+      listOperatorRequests({ recipient: "all", tags: { all: ["source:flow", "flow:booking-confirmation"] } }).some(
+        (r) => r.id === operatorRequestId,
+      ),
+    ).toBe(true);
 
     // Delivery is recorded in operator_request_deliveries for reply correlation.
     const deliveries = listOperatorRequestDeliveries(operatorRequestId!);
@@ -610,9 +621,10 @@ describe("N-14: flow asks and notices to other contacts through the one inbox", 
     expect(capturedSends[0]).toMatchObject({
       channel: "email",
       to: "alice.customer@example.test", // pii-ok
+      subject: "Booking confirmed",
     });
 
-    const allRows = listOperatorRequests({ limit: 50 }) as ExtendedRequest[];
+    const allRows = listOperatorRequests({ recipient: "all", limit: 50 }) as ExtendedRequest[];
     const noticeRow = allRows.find((r) => r.question.includes("Your booking is confirmed for Tuesday 15:00."));
     expect(noticeRow).toBeDefined();
     expect(noticeRow).toMatchObject({
@@ -800,7 +812,7 @@ describe("N-14: flow asks and notices to other contacts through the one inbox", 
     });
     expect(notifyRes).toMatchObject({ ok: false, payload: { error: "notify_no_destination" } });
 
-    expect(listOperatorRequests({ limit: 50 })).toHaveLength(0);
+    expect(listOperatorRequests({ recipient: "all", limit: 50 })).toHaveLength(0);
   });
 
   it("synchronizes flow cancellation, failure, timeout, and dispatcher-side completion with the linked inbox item", async () => {
@@ -909,7 +921,7 @@ describe("N-14: flow asks and notices to other contacts through the one inbox", 
     expect(injected.error).toBeUndefined();
     expect(injected.correlationId).toEqual(expect.any(String));
     expect(mocks.injectMessageIntoSession).toHaveBeenCalledTimes(1);
-    expect(listOperatorRequests({ limit: 50 })).toHaveLength(0);
+    expect(listOperatorRequests({ recipient: "all", limit: 50 })).toHaveLength(0);
 
     // 2. Build acceptance smoke run -> suppresses external sends and creates ZERO inbox items.
     const smokeRun = makeFlowRun({
@@ -924,7 +936,7 @@ describe("N-14: flow asks and notices to other contacts through the one inbox", 
 
     expect(smokeAsk.error).toBeUndefined();
     expect(capturedSends).toHaveLength(0);
-    expect(listOperatorRequests({ limit: 50 })).toHaveLength(0);
+    expect(listOperatorRequests({ recipient: "all", limit: 50 })).toHaveLength(0);
 
     // 3. Multi-turn flow conversation (lock: true + in_conversation + touchIdleDeadline):
     //    only the initial ask creates one inbox item; conversation lock & ongoing turns stay in flows.
@@ -944,11 +956,11 @@ describe("N-14: flow asks and notices to other contacts through the one inbox", 
         runId: run.id,
       }),
     );
-    expect(listOperatorRequests({ limit: 50 })).toHaveLength(1);
+    expect(listOperatorRequests({ recipient: "all", limit: 50 })).toHaveLength(1);
 
     setStatus(lockedAsk.correlationId!, "in_conversation");
     touchIdleDeadline(lockedAsk.correlationId!);
-    expect(listOperatorRequests({ limit: 50 })).toHaveLength(1);
+    expect(listOperatorRequests({ recipient: "all", limit: 50 })).toHaveLength(1);
   });
 
   it("ships approved N-15 skill text K4 and F3 verbatim", () => {

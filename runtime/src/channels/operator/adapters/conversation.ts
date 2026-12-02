@@ -91,10 +91,6 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
         return { matched: false };
       }
 
-      if (!isOperatorTarget) {
-        return { matched: false };
-      }
-
       if (event.requireNativeReply) {
         return { matched: false };
       }

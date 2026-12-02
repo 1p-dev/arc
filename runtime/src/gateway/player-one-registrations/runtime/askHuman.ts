@@ -70,16 +70,6 @@ import { resolveAskTarget } from "./targetResolver.js";
 const DEFAULT_IDLE_MS = 5 * 60_000;
 const DEFAULT_HARD_MS = 24 * 3600_000;
 
-type FlowInboxRecipientParams = {
-  recipientContactId?: string;
-  recipientDisplayName?: string;
-  flowName?: string;
-  subject?: string;
-};
-
-type AskOperatorFlowParams = AskOperatorParams & FlowInboxRecipientParams;
-type NotifyOperatorFlowParams = NotifyOperatorParams & FlowInboxRecipientParams;
-
 type DeliveredDestination = {
   channel: string;
   accountId?: string;
@@ -490,7 +480,7 @@ async function askHuman(
     const plainQuestion = renderQuestionMessage({ goal, schema });
     let posted: Awaited<ReturnType<typeof askOperatorRegistry>>;
     try {
-      const registryParams: AskOperatorFlowParams = {
+      const registryParams: AskOperatorParams = {
         question: plainQuestion,
         source: {
           kind: "flow",
@@ -806,7 +796,7 @@ async function notifyHuman(
         : `notify_${randomUUID().replace(/-/g, "")}`;
 
     try {
-      const registryParams: NotifyOperatorFlowParams = {
+      const registryParams: NotifyOperatorParams = {
         message,
         source: { kind: "flow", runId, dispatchId, stepName },
         urgency,

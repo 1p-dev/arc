@@ -14,7 +14,14 @@
 
 import { NOTIFICATION_KINDS, type NotificationKind } from "./contract.js";
 
-export const RESERVED_NOTIFICATION_TAG_PREFIXES = ["source:", "kind:", "recipient:", "channel:", "project:"] as const;
+export const RESERVED_NOTIFICATION_TAG_PREFIXES = [
+  "source:",
+  "kind:",
+  "recipient:",
+  "channel:",
+  "flow:",
+  "project:",
+] as const;
 
 export type ReservedNotificationTagPrefix = (typeof RESERVED_NOTIFICATION_TAG_PREFIXES)[number];
 
@@ -152,6 +159,8 @@ export type BuildNotificationTagsParams = {
   /** When targeting a non-operator contact, also emits `recipient:contact:<id>`. */
   recipientContactId?: string;
   channels?: readonly string[];
+  /** Flow name for flow-sourced items; emits `flow:<name>` when valid. */
+  flowName?: string;
   projectId?: string;
   customTags?: readonly string[];
 };
@@ -187,6 +196,10 @@ export function buildNotificationTags(params: BuildNotificationTagsParams): stri
     if (id && CHANNEL_ID_TAG_PATTERN.test(id)) {
       push(`channel:${id}`);
     }
+  }
+  const flowName = normalizeTagToken(params.flowName);
+  if (flowName && FREE_FORM_TAG_PATTERN.test(flowName)) {
+    push(`flow:${flowName}`);
   }
   const projectId = params.projectId?.trim();
   if (projectId) {

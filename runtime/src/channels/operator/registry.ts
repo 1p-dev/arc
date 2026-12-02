@@ -33,6 +33,7 @@ import {
   MAIN_LIST_ID,
 } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
+import { getRun } from "../../flowdown/store/runs.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -1313,6 +1314,40 @@ function deriveRequestProjectId(
   }
 }
 
+function deriveRequestFlowName(
+  source: OperatorRequestSource,
+  explicitFlowName?: string,
+  existingTags?: readonly string[],
+): string | undefined {
+  const explicit = explicitFlowName?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  if (existingTags) {
+    const fromTag = existingTags.find((tag) => typeof tag === "string" && tag.startsWith("flow:"));
+    if (fromTag) {
+      const value = fromTag.slice("flow:".length).trim();
+      if (value) {
+        return value;
+      }
+    }
+  }
+  if (source.kind === "flow") {
+    const runId = source.runId?.trim();
+    if (runId) {
+      try {
+        const flowName = getRun(runId)?.flowName?.trim();
+        if (flowName) {
+          return flowName;
+        }
+      } catch {
+        // Advisory lookup only.
+      }
+    }
+  }
+  return undefined;
+}
+
 function deriveRequestNotificationKind(params: {
   expectReply?: boolean;
   action?: OperatorRequestAction;
@@ -1545,6 +1580,10 @@ export type AskOperatorParams = {
   recipientContactId?: string;
   /** Display name snapshot for the recipient (resolved from `contacts` when omitted). */
   recipientDisplayName?: string;
+  /** Flow name for flow-sourced items; emits `flow:<name>` in tags and `operator_request_tags`. */
+  flowName?: string;
+  /** Optional subject line forwarded to channels that support one (e.g. email). */
+  subject?: string;
 };
 
 /**
@@ -1602,6 +1641,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   });
   const initialChannels = pretend ? [WEB_UI_NOTIFICATION_CHANNEL_ID] : [];
   const projectId = deriveRequestProjectId(params.source, params.action);
+  const flowName = deriveRequestFlowName(params.source, params.flowName);
+  const subject = params.subject?.trim() || undefined;
   const recipient = resolveAskRecipient({
     recipientContactId: params.recipientContactId,
     recipientDisplayName: params.recipientDisplayName,
@@ -1613,6 +1654,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     recipientRole,
     ...(recipient.recipientContactId ? { recipientContactId: recipient.recipientContactId } : {}),
     channels: initialChannels,
+    flowName,
     projectId,
     customTags: params.tags,
   });
@@ -1747,6 +1789,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         senderName,
         ...(request.source.kind === "agent" ? { senderAgentId: request.source.agentId } : {}),
         text: request.question,
+        ...(subject ? { subject } : {}),
         ...(request.context ? { context: request.context } : {}),
         ...(sourceChat ? { chatId: sourceChat } : {}),
         expectReply,
@@ -1783,6 +1826,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     recipientRole,
     ...(recipient.recipientContactId ? { recipientContactId: recipient.recipientContactId } : {}),
     channels: notified,
+    flowName,
     projectId,
     customTags: params.tags,
   });
@@ -1859,6 +1903,10 @@ export type NotifyOperatorParams = {
   recipientContactId?: string;
   /** Display name snapshot for the recipient (resolved from `contacts` when omitted). */
   recipientDisplayName?: string;
+  /** Flow name for flow-sourced items; emits `flow:<name>` in tags and `operator_request_tags`. */
+  flowName?: string;
+  /** Optional subject line forwarded to channels that support one (e.g. email). */
+  subject?: string;
 };
 
 export type NotifyOperatorResult = {
@@ -1897,6 +1945,8 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
     ...(params.tags ? { tags: params.tags } : {}),
     ...(params.recipientContactId !== undefined ? { recipientContactId: params.recipientContactId } : {}),
     ...(params.recipientDisplayName !== undefined ? { recipientDisplayName: params.recipientDisplayName } : {}),
+    ...(params.flowName !== undefined ? { flowName: params.flowName } : {}),
+    ...(params.subject !== undefined ? { subject: params.subject } : {}),
     expectReply: false,
   });
   await cancelOperatorRequest({ requestId, reason: params.cancelReason ?? "notify_only" });
@@ -3180,13 +3230,17 @@ export function findSolePendingForChannelTarget(params: {
   if (!channel || !conversationId) {
     return null;
   }
-  if (!isConfiguredOperatorChannelTarget({ ...params, channel, conversationId })) {
-    return null;
-  }
+  const isOperatorTarget = isConfiguredOperatorChannelTarget({ ...params, channel, conversationId });
 
   const ageCutoff = Date.now() - (params.maxAgeMs ?? 60 * 60 * 1000);
   const accountId = params.accountId?.trim().toLowerCase() ?? "";
   const db = getDb();
+  // Non-operator senders may only match non-operator (`recipient:other`) items
+  // explicitly delivered to their `(channel, accountId, conversationId)` row;
+  // operator-addressed items still require `isConfiguredOperatorChannelTarget`.
+  const recipientGuard = isOperatorTarget
+    ? ""
+    : "AND EXISTS (SELECT 1 FROM operator_request_tags t WHERE t.requestId = r.id AND t.tag = 'recipient:other')";
   const rows = db
     .prepare(
       `SELECT DISTINCT r.*
@@ -3199,6 +3253,7 @@ export function findSolePendingForChannelTarget(params: {
          AND ${R_BEFORE_DEADLINE}
          AND COALESCE(r.expectsReply, 1) = 1
          AND r.createdAt >= ?
+         ${recipientGuard}
        ORDER BY r.createdAt DESC
        LIMIT 50`,
     )
@@ -3446,6 +3501,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
         recipientRole: existingIsPrimaryOperator ? "operator" : "other",
         ...(existing.recipientContactId ? { recipientContactId: existing.recipientContactId } : {}),
         channels: mergedChannels,
+        flowName: deriveRequestFlowName(existing.source, undefined, existing.tags),
         projectId: deriveRequestProjectId(existing.source, existing.action),
         customTags: extractFreeFormNotificationTags(existing.tags),
       });
