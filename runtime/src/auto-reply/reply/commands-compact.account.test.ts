@@ -302,7 +302,7 @@ describe("handleCompactCommand account selection", () => {
           promptTokens: 5,
         },
       };
-      await SessionStore.update(storePath, SESSION_KEY, async () => ({
+      await SessionStore.upsert(storePath, SESSION_KEY, {
         sessionId: "session-1",
         sessionFile,
         updatedAt: 1,
@@ -310,7 +310,7 @@ describe("handleCompactCommand account selection", () => {
         model: "claude-x",
         lastTurn: localLastTurn,
         pins: [pin],
-      }));
+      });
       const cfg = {
         commands: { text: true },
         session: { store: storePath },

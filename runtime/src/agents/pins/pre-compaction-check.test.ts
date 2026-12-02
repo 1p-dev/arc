@@ -56,11 +56,11 @@ describe("pre-compaction check", () => {
   });
 
   async function seedSession(sessionKey: string, extra: Record<string, unknown> = {}) {
-    await SessionStore.update(storePath, sessionKey, async () => ({
+    await SessionStore.upsert(storePath, sessionKey, {
       sessionId: "sess-1",
       updatedAt: Date.now(),
       ...extra,
-    }));
+    });
   }
 
   it("uses a single check turn capped at 60 seconds", () => {
