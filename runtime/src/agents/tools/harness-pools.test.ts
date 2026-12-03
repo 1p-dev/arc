@@ -239,4 +239,71 @@ describe("the harness_pools tool's settings", () => {
     expect(added.note).toContain("matching codex model");
     expect(added.note).not.toContain("cliproxy's models");
   });
+
+  it("re-reads harnesses.pool.get after add, remove, and order so returned rows carry real served and state", async () => {
+    const rawEditList = [
+      { profileId: "anthropic:work", provider: "anthropic", phrase: "in_your_plan", canBill: false, family: true },
+      { profileId: "openai:key", provider: "openai", phrase: "pay_per_use", canBill: true, family: false },
+    ];
+    const refreshedView = {
+      harness: "claude",
+      pools: [{ provider: "anthropic" }],
+      list: [
+        {
+          profileId: "anthropic:work",
+          provider: "anthropic",
+          label: "Work",
+          phrase: "in_your_plan",
+          canBill: false,
+          family: true,
+          served: true,
+          state: "ready",
+        },
+        {
+          profileId: "openai:key",
+          provider: "openai",
+          label: "OpenAI",
+          phrase: "pay_per_use",
+          canBill: true,
+          family: false,
+          served: false,
+          state: "ready",
+        },
+      ],
+      addable: [
+        {
+          profileId: "anthropic:home",
+          provider: "anthropic",
+          label: "Home",
+          phrase: "in_your_plan",
+          canBill: false,
+          served: true,
+        },
+      ],
+    };
+    mocks.request.mockImplementation(async (method: string) =>
+      method === "harnesses.pool.get" ? refreshedView : { changed: true, list: rawEditList },
+    );
+
+    const removed = (await run({ action: "remove", harness: "claude", profileId: "cliproxy:a1" })) as {
+      list: Array<Record<string, unknown>>;
+    };
+    expect(removed.list[0]).toMatchObject({ profileId: "anthropic:work", state: "ready" });
+    expect(removed.list[0]).not.toHaveProperty("served");
+    expect(removed.list[1]).toMatchObject({ profileId: "openai:key", served: false, state: "ready" });
+
+    const ordered = (await run({
+      action: "order",
+      harness: "claude",
+      order: ["anthropic:work", "openai:key"],
+    })) as { list: Array<Record<string, unknown>> };
+    expect(ordered.list[0]).not.toHaveProperty("served");
+    expect(ordered.list[1]).toMatchObject({ profileId: "openai:key", served: false });
+
+    const added = (await run({ action: "add", harness: "claude", profileId: "anthropic:home" })) as {
+      list: Array<Record<string, unknown>>;
+    };
+    expect(added.list[0]).toMatchObject({ profileId: "anthropic:work", state: "ready" });
+    expect(added.list[0]).not.toHaveProperty("served");
+  });
 });

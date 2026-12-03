@@ -3,7 +3,7 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { clearRouterManagementViews, setRouterManagementView } from "../../agents/providers/router-management-view.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
-import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
+import { harnessPoolList, usableListedAccounts, type HarnessPoolRecord } from "./list.js";
 import {
   clearRouterConnectionHealthForTests,
   isRouterConnectionUnreachable,
@@ -519,5 +519,115 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
       deps({ store: routerStore, isRouterDown: defaultDeps.isRouterDown }),
     );
     expect(recoveredView.list.find((e) => e.profileId === "cliproxy:a1")?.routerAccount?.routerDown).toBeUndefined();
+  });
+
+  it("auto-joins an unstored Codex router subscription identically in view.ts and usableListedAccounts", async () => {
+    setRouterManagementView("cliproxy", {
+      observedAt: NOW,
+      accounts: [
+        {
+          ref: "r-codex",
+          prefix: "a6",
+          type: "codex",
+          signIn: true,
+          label: "SENT",
+          plan: "plus",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [{ id: "gpt-6.2-sol" }],
+        },
+      ],
+    });
+    const codexStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          "openai-codex:default": {
+            type: "oauth",
+            provider: "openai-codex",
+            access: "tok-codex", // secret-scan-ok: test fixture
+            refresh: "r",
+            expires: NOW + HOUR,
+            metadata: { displayName: "SENT" },
+          },
+          "cliproxy:default": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { displayName: "CLIProxyAPI" },
+          },
+          "cliproxy:a6": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a6", displayName: "SENT" },
+          },
+        },
+        ownerBilling: {
+          "cliproxy:default": { default: { mode: "flat_rate", setAt: NOW - HOUR } },
+        },
+      }) as unknown as AuthProfileStore;
+    const codexRule: RoutingRule = {
+      id: "harness-codex",
+      when: [{ provider: "scope", value: "harness:codex" }],
+      use: { models: ["openai-codex/gpt-6.2-sol"] },
+      onLimit: "fallover",
+    };
+    record = { accounts: [{ profileId: "openai-codex:default" }] };
+    const readList = (harness: string, s: AuthProfileStore) =>
+      harnessPoolList({
+        harness,
+        record,
+        store: s,
+        familyHarnessesOf: (p) => (p === "openai-codex" ? ["codex"] : []),
+      });
+
+    const view = await readHarnessPoolView("codex", deps({ store: codexStore, findRule: () => codexRule, readList }));
+    expect(view.list.map((e) => e.profileId)).toEqual(["openai-codex:default", "cliproxy:a6"]);
+    expect(view.list.find((e) => e.profileId === "cliproxy:a6")).toMatchObject({
+      served: true,
+      family: true,
+      routerAccount: { prefix: "a6", type: "codex", plan: "plus", routerLabel: "CLIProxyAPI" },
+    });
+    expect(view.addable.some((e) => e.profileId === "cliproxy:a6")).toBe(false);
+    expect(usableListedAccounts(readList("codex", codexStore()), "openai-codex", codexStore())).toEqual([
+      "openai-codex:default",
+      "cliproxy:a6",
+    ]);
+
+    // When a6 reports zero models, view.ts and usableListedAccounts both agree it cannot serve.
+    setRouterManagementView("cliproxy", {
+      observedAt: NOW,
+      accounts: [
+        {
+          ref: "r-codex",
+          prefix: "a6",
+          type: "codex",
+          signIn: true,
+          label: "SENT",
+          plan: "plus",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [],
+        },
+      ],
+    });
+    const emptyView = await readHarnessPoolView(
+      "codex",
+      deps({ store: codexStore, findRule: () => codexRule, readList }),
+    );
+    expect(emptyView.list.find((e) => e.profileId === "cliproxy:a6")).toMatchObject({
+      served: false,
+      routerAccount: { prefix: "a6", notServing: true },
+    });
+    expect(usableListedAccounts(readList("codex", codexStore()), "openai-codex", codexStore())).toEqual([
+      "openai-codex:default",
+    ]);
   });
 });

@@ -133,8 +133,14 @@ function row(account: ListEntry | Addable) {
           ...(account.reason ? { reason: account.reason } : {}),
         }
       : {}),
-    ...(account.served ? {} : { served: false }),
+    ...(account.served === false ? { served: false } : {}),
   };
+}
+
+/** Re-read the harness's pool view after an edit so returned rows carry real served, state, label and routerAccount. */
+async function refreshedList(harness: string, fallback: ListEntry[] | undefined) {
+  const view = await rpc<View>("harnesses.pool.get", { harness });
+  return (view.list ?? fallback ?? []).map(row);
 }
 
 function providersOf(view: View): string {
@@ -260,7 +266,7 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
     harness,
     profileId,
     changed: added.changed,
-    list: added.list.map(row),
+    list: await refreshedList(harness, added.list),
     note: `${added.changed ? `${account.label ?? profileId} is in ${name}'s accounts now` : `${account.label ?? profileId} was already there`}; it ${account.canBill ? `bills (${bills(account.phrase)}), with the operator's yes` : "cannot bill"}. It applies from ${name}'s next request.${elsewhere}`,
   });
 }
@@ -323,7 +329,7 @@ async function run(
         harness,
         profileId,
         changed: removed.changed,
-        list: removed.list.map(row),
+        list: await refreshedList(harness, removed.list),
         note: removed.changed
           ? `${profileId} is out of ${harnessDisplayName(harness)}'s accounts, and stays out until it is added again. A session on it moves to the next account at its next request.`
           : `${profileId} was not in ${harnessDisplayName(harness)}'s accounts. Nothing changed.`,
@@ -340,7 +346,7 @@ async function run(
         );
       }
       const ordered = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.order", { harness, order });
-      return ok({ harness, changed: ordered.changed, list: ordered.list.map(row) });
+      return ok({ harness, changed: ordered.changed, list: await refreshedList(harness, ordered.list) });
     }
     case "set":
       return await set(ctx, harness, params);

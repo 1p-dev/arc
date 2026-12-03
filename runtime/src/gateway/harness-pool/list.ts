@@ -219,19 +219,17 @@ export function usableListedAccounts(
   store?: Pick<AuthProfileStore, "profiles">,
 ): string[] {
   const key = normalizeProviderIdForAuth(provider);
+  const storedProfiles = store?.profiles as Record<string, unknown> | undefined;
   return list
     .filter((account) => {
       if (account.needsOk) {
         return false;
       }
-      if (normalizeProviderIdForAuth(account.provider) === key) {
-        return true;
+      if (storedProfiles && isRouterDerivedProfile(storedProfiles, account.profileId)) {
+        const info = resolveRouterAccountFamily(store, account.profileId);
+        return info !== undefined && info.models.length > 0 && routerAccountServesProvider(info, key);
       }
-      if (!store) {
-        return false;
-      }
-      const info = resolveRouterAccountFamily(store, account.profileId);
-      return info !== undefined && routerAccountServesProvider(info, key);
+      return normalizeProviderIdForAuth(account.provider) === key;
     })
     .map((account) => account.profileId);
 }
