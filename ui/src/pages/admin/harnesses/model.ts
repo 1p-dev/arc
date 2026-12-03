@@ -4,12 +4,15 @@ import { cooldownSentence } from "@/lib/cooldown-copy";
 import { formatTimeUntil } from "@/lib/duration";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { providerDisplayName } from "@/lib/provider-display";
+import { routerAccountFamilyLabel, routerAccountLogoId, routerPlanName } from "@/lib/routerDerivedAccount";
+import type { ProviderAccount } from "@/gateway/providerAccounts";
 import {
   HARNESS_NAME,
   type HarnessOnLimit,
   type HarnessPoolAccount,
   type HarnessPoolEntryState,
   type HarnessPoolListEntry,
+  type HarnessPoolRouterAccount,
   type HarnessPoolSession,
   type HarnessPoolView,
 } from "@/gateway/harnessPool";
@@ -73,9 +76,144 @@ export function plural(count: number, one: string, many: string = `${one}s`): st
 
 // ── Accounts ────────────────────────────────────────────────────────────────
 
-/** The account as Admin > Accounts names it: its own name, else the provider's. */
-export function poolAccountName(account: Pick<HarnessPoolAccount, "label">, provider: string): string {
+export type PoolAccountIdentity = {
+  provider?: string;
+  label?: string;
+  email?: string;
+  planLabel?: string;
+  routerAccount?: HarnessPoolRouterAccount;
+};
+
+/** True for a router's own pooled connection (`cliproxy:default`), as opposed to a derived per-account entry. */
+export function isPooledRouterConnection(account: Pick<PoolAccountIdentity, "routerAccount">, provider: string): boolean {
+  return !account.routerAccount && provider.trim().toLowerCase() === "cliproxy";
+}
+
+/** Display name of the router behind a router-derived account ("CLIProxyAPI"). */
+export function poolRouterName(account: Pick<PoolAccountIdentity, "routerAccount">, provider: string): string {
+  return account.routerAccount?.routerLabel?.trim() || providerDisplayName(provider);
+}
+
+/** Logo provider id for an account row or picker item: upstream service logo for router accounts, else provider id. */
+export function poolAccountLogoId(account: Pick<PoolAccountIdentity, "routerAccount">, provider: string): string {
+  return routerAccountLogoId(account.routerAccount?.type) ?? provider;
+}
+
+/** The account as Admin > Accounts names it: its own name, else email, else "<Service> a1" or the provider's name. */
+export function poolAccountName(account: PoolAccountIdentity, provider: string): string {
+  const custom = account.label?.trim();
+  if (custom) return custom;
+  const email = (account.email ?? account.routerAccount?.email)?.trim();
+  if (email) return email;
+  if (account.routerAccount) {
+    const service = routerAccountFamilyLabel(account.routerAccount.type);
+    const base = service ?? poolRouterName(account, provider);
+    return `${base} ${account.routerAccount.prefix}`;
+  }
+  if (isPooledRouterConnection(account, provider)) {
+    return `${providerDisplayName(provider)} (pool)`;
+  }
   return accountDisplayName({ accountName: account.label, providerName: providerDisplayName(provider) });
+}
+
+/** Marketed plan name for an account when known (reusing onboard.status `row.account.planLabel` & `routerPlanName`). */
+export function poolAccountPlanLabel(account: Pick<PoolAccountIdentity, "planLabel" | "routerAccount">): string | undefined {
+  const direct = account.planLabel?.trim();
+  if (direct) return direct;
+  if (account.routerAccount) {
+    return routerPlanName(account.routerAccount.type, account.routerAccount.plan);
+  }
+  return undefined;
+}
+
+/** Subtitle line under an account's title: `<Service> · via CLIProxyAPI [· <Plan>] [· <email>]` for router accounts. */
+export function poolAccountSubtitle(account: PoolAccountIdentity, provider: string): string | undefined {
+  const title = poolAccountName(account, provider);
+  const email = (account.email ?? account.routerAccount?.email)?.trim();
+  const distinctEmail = email && email.toLowerCase() !== title.toLowerCase() ? email : undefined;
+  const plan = poolAccountPlanLabel(account);
+
+  if (account.routerAccount) {
+    const service = routerAccountFamilyLabel(account.routerAccount.type);
+    const routerName = poolRouterName(account, provider);
+    const parts = [service, `via ${routerName}`, plan, distinctEmail].filter((part): part is string => Boolean(part));
+    return parts.length > 0 ? parts.join(" · ") : undefined;
+  }
+  if (isPooledRouterConnection(account, provider)) {
+    return account.label?.trim() ? `${providerDisplayName(provider)} (pool)` : undefined;
+  }
+  const providerName = providerDisplayName(provider);
+  const parts = [
+    account.label?.trim() && title !== providerName ? providerName : undefined,
+    plan,
+    distinctEmail,
+  ].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+/** Who bills, for BillingConfirmDialog and agent permission cards: `<Service> via CLIProxyAPI` or provider name. */
+export function poolAccountBiller(account: Pick<PoolAccountIdentity, "routerAccount">, provider: string): string {
+  if (account.routerAccount) {
+    const service = routerAccountFamilyLabel(account.routerAccount.type);
+    const routerName = poolRouterName(account, provider);
+    return service ? `${service} via ${routerName}` : routerName;
+  }
+  return providerDisplayName(provider);
+}
+
+/** How the `!served` hint names the account's source service. */
+export function poolNotServedSubject(account: Pick<PoolAccountIdentity, "routerAccount">, provider: string): string {
+  if (account.routerAccount) {
+    const service = routerAccountFamilyLabel(account.routerAccount.type);
+    const routerName = poolRouterName(account, provider);
+    return service ? `${service} (via ${routerName})` : routerName;
+  }
+  return providerDisplayName(provider);
+}
+
+/**
+ * Enrich a pool entry or addable candidate with cached `onboard.status` account facts (`row.account` email/planLabel
+ * and `row.routerAccount.plan`/type from T-1203 display parity) without clobbering fresher `harnesses.pool.get` state.
+ */
+export function enrichPoolAccount<
+  T extends { profileId: string; email?: string; planLabel?: string; routerAccount?: HarnessPoolRouterAccount },
+>(item: T, byProfile: Readonly<Record<string, ProviderAccount>> | undefined): T {
+  const row = byProfile?.[item.profileId];
+  if (!row) return item;
+  const email = item.email ?? item.routerAccount?.email ?? row.email;
+  const planLabel = item.planLabel ?? row.planLabel;
+  const routerPlan = item.routerAccount?.plan ?? row.routerAccount?.plan ?? row.plan;
+  const routerType = item.routerAccount?.type ?? row.routerAccount?.type;
+  const routerAccount: HarnessPoolRouterAccount | undefined = item.routerAccount
+    ? {
+        ...item.routerAccount,
+        ...(routerType ? { type: routerType } : {}),
+        ...(routerPlan ? { plan: routerPlan } : {}),
+        ...(email ? { email } : {}),
+      }
+    : row.routerAccount
+      ? {
+          prefix: row.routerAccount.prefix,
+          ...(routerType ? { type: routerType } : {}),
+          ...(routerPlan ? { plan: routerPlan } : {}),
+          ...(email ? { email } : {}),
+          ...(row.routerAccount.disabledInRouter ? { disabledInRouter: true as const } : {}),
+          ...(row.routerAccount.notServing ? { notServing: true as const } : {}),
+        }
+      : undefined;
+  if (
+    email === item.email &&
+    planLabel === item.planLabel &&
+    routerAccount === item.routerAccount
+  ) {
+    return item;
+  }
+  return {
+    ...item,
+    ...(email ? { email } : {}),
+    ...(planLabel ? { planLabel } : {}),
+    ...(routerAccount ? { routerAccount } : {}),
+  };
 }
 
 /**
@@ -86,18 +224,30 @@ export function isCooling(account: Pick<HarnessPoolAccount, "restingUntil">, now
   return typeof account.restingUntil === "number" && account.restingUntil > now;
 }
 
+export type EffectivePoolStanding =
+  | HarnessPoolEntryState
+  | "disabled-in-router"
+  | "router-down"
+  | "not-serving";
+
 /**
- * Where a listed account stands now. The runtime says `cooling` while it holds a `restingUntil`, and fires no event when
- * it passes, so a cooldown whose time has gone reads Ready here until the next read (ui-design).
+ * Where a listed account stands now. Operator billing gates and disables win over router states; router states
+ * (`disabledInRouter`, `routerDown`, `notServing`) win over a stale ready/cooling standing; an expired cooldown reads
+ * Ready until the next read (ui-design).
  */
-export function standingOf(entry: HarnessPoolListEntry, now: number): HarnessPoolEntryState {
+export function standingOf(entry: HarnessPoolListEntry, now: number): EffectivePoolStanding {
+  if (entry.state === "needs-ok") return "needs-ok";
+  if (entry.state === "parked") return "parked";
+  if (entry.routerAccount?.disabledInRouter) return "disabled-in-router";
+  if (entry.routerAccount?.routerDown) return "router-down";
+  if (entry.routerAccount?.notServing) return "not-serving";
   if (entry.state !== "cooling") return entry.state;
   return isCooling(entry, now) ? "cooling" : "ready";
 }
 
 /** How many of the list's accounts are cooling now. */
 export function coolingCount(view: HarnessPoolView, now: number): number {
-  return view.list.filter((entry) => isCooling(entry, now)).length;
+  return view.list.filter((entry) => standingOf(entry, now) === "cooling").length;
 }
 
 export function accountCount(view: HarnessPoolView): number {

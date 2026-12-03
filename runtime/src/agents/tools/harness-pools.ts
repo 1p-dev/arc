@@ -21,6 +21,15 @@ const SETTINGS = ["reporting", "connectors"] as const;
 const SETTING_VALUES = ["on", "off", "default"] as const;
 type Action = (typeof ACTIONS)[number];
 
+type RouterAccount = {
+  prefix: string;
+  type?: string;
+  plan?: string;
+  routerLabel?: string;
+  disabledInRouter?: true;
+  notServing?: true;
+  routerDown?: true;
+};
 type ListEntry = {
   profileId: string;
   provider: string;
@@ -33,6 +42,7 @@ type ListEntry = {
   restingUntil?: number;
   reason?: string;
   fingerprint?: string;
+  routerAccount?: RouterAccount;
 };
 type Addable = {
   profileId: string;
@@ -42,6 +52,7 @@ type Addable = {
   canBill: boolean;
   served: boolean;
   fingerprint?: string;
+  routerAccount?: RouterAccount;
 };
 type SettingView = { on: boolean; source: string; choice?: string };
 type SettingsView = {
@@ -188,6 +199,8 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
         ...(position !== undefined ? { position } : {}),
         // The key it holds now: another one under the same id by the time of Allow is asked again.
         ...(account.fingerprint ? { fingerprint: account.fingerprint } : {}),
+        ...(account.routerAccount?.type ? { routerType: account.routerAccount.type } : {}),
+        ...(account.routerAccount?.routerLabel ? { routerLabel: account.routerAccount.routerLabel } : {}),
       },
       reason,
       sessionKey,

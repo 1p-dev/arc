@@ -30,6 +30,7 @@ import { readHarnessPoolList, readHarnessPoolRecord } from "./list-store.js";
 import { type HarnessListedAccount, type HarnessPoolRecord, usableListedAccounts } from "./list.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
 import { harnessSettingsView, type HarnessSettingsView } from "./reporting.js";
+import { resolveRouterAccountFamily, routerAccountServesProvider } from "./router-family.js";
 import { readPoolStanding, type PoolAccount } from "./standing.js";
 import { stickyAccountOf } from "./sticky.js";
 import { addableAccounts, listEntry, type HarnessPoolAddable, type HarnessPoolListEntry } from "./view-list.js";
@@ -103,6 +104,8 @@ export type HarnessPoolViewDeps = {
   readList: (harness: string, store: AuthProfileStore) => HarnessListedAccount[];
   /** The harness's stored record, for its settings (`list-store.ts`); none stored when absent. */
   readRecord?: (harness: string) => HarnessPoolRecord | undefined;
+  /** True while a router connection profile (`cliproxy:default`) is in unreachable backoff. */
+  isRouterDown?: (from: string) => boolean;
 };
 
 export function defaultHarnessPoolViewDeps(
@@ -137,8 +140,21 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
   const providers = harnessPoolProviders(harness, rule, deps);
   const store = readOr("accounts", harness, undefined, () => deps.store());
   const listed = store ? readOr("list", harness, [], () => deps.readList(harness, store)) : [];
-  const served = (provider: string) =>
+  const servedByProvider = (provider: string) =>
     providers.some((one) => normalizeProviderIdForAuth(one) === normalizeProviderIdForAuth(provider));
+  const served = (provider: string, profileId: string): boolean => {
+    if (!store) {
+      return servedByProvider(provider);
+    }
+    const info = resolveRouterAccountFamily(store, profileId);
+    if (!info) {
+      return servedByProvider(provider);
+    }
+    if (info.models.length === 0) {
+      return false;
+    }
+    return providers.some((one) => routerAccountServesProvider(info, one));
+  };
   const pools = providers.map((provider) => ({
     provider,
     accounts: store
@@ -148,7 +164,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
             provider,
             cfg: deps.cfg,
             now: deps.now,
-            listed: usableListedAccounts(listed, provider),
+            listed: usableListedAccounts(listed, provider, store),
           }).accounts.map((account) => {
             const label = authProfileDisplayName(store.profiles[account.profileId]);
             return label ? { ...account, label } : account;
@@ -158,6 +174,11 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
   }));
   // A listed account of a provider no model of the harness names stands as its provider's pool would read it.
   const standing = new Map<string, PoolAccount>();
+  for (const pool of pools) {
+    for (const account of pool.accounts) {
+      standing.set(account.profileId, account);
+    }
+  }
   for (const provider of new Set(listed.map((account) => account.provider))) {
     const pool = pools.find((one) => normalizeProviderIdForAuth(one.provider) === normalizeProviderIdForAuth(provider));
     const accounts =
@@ -173,7 +194,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
                 provider,
                 cfg: deps.cfg,
                 now: deps.now,
-                listed: usableListedAccounts(listed, provider),
+                listed: usableListedAccounts(listed, provider, store),
               }).accounts,
           )
         : []);
@@ -182,9 +203,11 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     }
   }
   const list = store
-    ? listed.map((account) => listEntry(account, standing, store, served(account.provider), deps.now))
+    ? listed.map((account) =>
+        listEntry(account, standing, store, served(account.provider, account.profileId), deps.now, deps.isRouterDown),
+      )
     : [];
-  const addable = store ? addableAccounts(store, listed, served) : [];
+  const addable = store ? addableAccounts(store, listed, served, deps.isRouterDown) : [];
   const rows = (await deps.sessions()).filter(({ acp }) => acp.agent?.trim().toLowerCase() === harness);
   const sessions = rows
     .map(({ sessionKey, entry, acp }): HarnessPoolSession => {

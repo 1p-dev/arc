@@ -5,13 +5,17 @@ import {
   coolingChipText,
   coolingCount,
   coolingLine,
+  enrichPoolAccount,
   harnessFromPath,
   harnessPath,
   harnessTabs,
   inOrder,
   isCooling,
   nextDeadline,
+  poolAccountBiller,
+  poolAccountLogoId,
   poolAccountName,
+  poolAccountSubtitle,
   ruleUseLine,
   sessionAccountNames,
   sessionStanding,
@@ -174,5 +178,106 @@ describe("a rule the page does not edit", () => {
     expect(ruleUseLine({ list: "main" })).toBe("takes its models from the list “main”");
     expect(ruleUseLine({ role: "coding" })).toBe("chooses its model by the role “coding”");
     expect(ruleUseLine({ need: "fast" })).toBe("chooses its model as a fast pick");
+  });
+});
+
+describe("router-derived accounts in harness pool model", () => {
+  it("resolves upstream logo, <Service> · via CLIProxyAPI subtitle with plan and email, biller, and pooled fallback", () => {
+    const claudeRouter = {
+      provider: "cliproxy",
+      label: "Frank",
+      email: "frank@example.com",
+      routerAccount: { prefix: "a1", type: "claude", plan: "max", routerLabel: "CLIProxyAPI" },
+    };
+    expect(poolAccountLogoId(claudeRouter, "cliproxy")).toBe("anthropic");
+    expect(poolAccountName(claudeRouter, "cliproxy")).toBe("Frank");
+    expect(poolAccountSubtitle(claudeRouter, "cliproxy")).toMatch(
+      /^(Claude|Claude Code) · via CLIProxyAPI · Claude Max · frank@example\.test$/,
+    );
+    expect(poolAccountBiller(claudeRouter, "cliproxy")).toMatch(/^(Claude|Claude Code) via CLIProxyAPI$/);
+
+    // Email is not duplicated in subtitle when it is already the title.
+    const emailTitle = {
+      provider: "cliproxy",
+      email: "sent@example.com",
+      routerAccount: { prefix: "a6", type: "codex", plan: "plus", email: "sent@example.com", routerLabel: "CLIProxyAPI" },
+    };
+    expect(poolAccountName(emailTitle, "cliproxy")).toBe("sent@example.com");
+    expect(poolAccountSubtitle(emailTitle, "cliproxy")).toMatch(/^(ChatGPT|Codex) · via CLIProxyAPI · ChatGPT Plus$/);
+
+    // Pooled connection cliproxy:default renders as "CLIProxyAPI (pool)".
+    expect(poolAccountName({}, "cliproxy")).toBe("CLIProxyAPI (pool)");
+    expect(poolAccountLogoId({}, "cliproxy")).toBe("cliproxy");
+    expect(poolAccountBiller({}, "cliproxy")).toBe("CLIProxyAPI");
+  });
+
+  it("enriches pool accounts from onboard.status row.account and row.routerAccount.plan without overwriting fresher state", () => {
+    const base = entry("cliproxy:a1", {
+      provider: "cliproxy",
+      label: "Frank",
+      routerAccount: { prefix: "a1", type: "claude", routerLabel: "CLIProxyAPI" },
+    });
+    const enriched = enrichPoolAccount(base, {
+      "cliproxy:a1": {
+        provider: "cliproxy",
+        profileId: "cliproxy:a1",
+        profileSource: "oauth",
+        email: "frank@example.com",
+        planLabel: "Claude Max",
+        fetchedAt: NOW,
+        routerAccount: { prefix: "a1", type: "claude", plan: "max" },
+      },
+    });
+    expect(enriched.email).toBe("frank@example.com");
+    expect(enriched.planLabel).toBe("Claude Max");
+    expect(enriched.routerAccount?.plan).toBe("max");
+  });
+
+  it("orders router states behind operator billing/parked gates and ahead of ready/cooling", () => {
+    expect(
+      standingOf(
+        entry("cliproxy:a1", {
+          state: "needs-ok",
+          routerAccount: { prefix: "a1", disabledInRouter: true },
+        }),
+        NOW,
+      ),
+    ).toBe("needs-ok");
+    expect(
+      standingOf(
+        entry("cliproxy:a1", {
+          state: "parked",
+          routerAccount: { prefix: "a1", disabledInRouter: true },
+        }),
+        NOW,
+      ),
+    ).toBe("parked");
+    expect(
+      standingOf(
+        entry("cliproxy:a1", {
+          state: "ready",
+          routerAccount: { prefix: "a1", disabledInRouter: true, notServing: true },
+        }),
+        NOW,
+      ),
+    ).toBe("disabled-in-router");
+    expect(
+      standingOf(
+        entry("cliproxy:a1", {
+          state: "ready",
+          routerAccount: { prefix: "a1", routerDown: true, notServing: true },
+        }),
+        NOW,
+      ),
+    ).toBe("router-down");
+    expect(
+      standingOf(
+        entry("cliproxy:a1", {
+          state: "ready",
+          routerAccount: { prefix: "a1", notServing: true },
+        }),
+        NOW,
+      ),
+    ).toBe("not-serving");
   });
 });
