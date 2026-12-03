@@ -674,8 +674,8 @@ describe("the session the compactor call is made for", () => {
       __testing.setRunPlayerOneCompactorCallForTest();
     }
 
-    expect(seenSystemPrompt).toContain("Aim for approximately 20,000 tokens");
-    expect(seenSystemPrompt).not.toContain("Aim for approximately 10,000 tokens");
+    expect(seenSystemPrompt).toContain("Use approximately 20,000 tokens");
+    expect(seenSystemPrompt).not.toContain("Use approximately 10,000 tokens");
   });
 
   it("tells the compactor the carrier-clamped target on a small window", async () => {
@@ -701,8 +701,8 @@ describe("the session the compactor call is made for", () => {
 
     expect(seenAllowance).toBeDefined();
     expect(seenAllowance!).toBeLessThan(10_000);
-    expect(seenSystemPrompt).toContain(`Aim for approximately ${seenAllowance!.toLocaleString("en-US")} tokens`);
-    expect(seenSystemPrompt).not.toContain("Aim for approximately 10,000 tokens");
-    expect(seenSystemPrompt).not.toContain("Aim for approximately 20,000 tokens");
+    expect(seenSystemPrompt).toContain(`Use approximately ${seenAllowance!.toLocaleString("en-US")} tokens`);
+    expect(seenSystemPrompt).not.toContain("Use approximately 10,000 tokens");
+    expect(seenSystemPrompt).not.toContain("Use approximately 20,000 tokens");
   });
 });
