@@ -539,10 +539,13 @@ export async function summarizeInStagesV2(params: {
     params.contextWindow && params.contextWindow > 0
       ? Math.floor(params.contextWindow)
       : resolveContextWindowTokens(params.model);
-  const chunkInstructions = renderCanonicalCompactionSystemInstruction({
+  const requestedTargetTokens =
+    params.checkpointOutputAllowanceTokens ?? PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS; // secret-scan-ok -- token target
+  const initialInstructions = renderCanonicalCompactionSystemInstruction({
     variant,
     reportInstructions: params.reportInstructions,
     additionalInstructions: instructionBlocks,
+    targetTokens: requestedTargetTokens, // secret-scan-ok -- token target
   });
   // What every request carries besides the instructions and the source. The
   // retained trail lives here and can be tens of thousands of tokens, so the
@@ -564,14 +567,23 @@ export async function summarizeInStagesV2(params: {
     contextWindowTokens, // secret-scan-ok -- token budget
     providerMaxOutputTokens: params.model.maxTokens, // secret-scan-ok -- token budget
     fixedInputTokens: /* secret-scan-ok -- token estimate */ estimateTextTokens(
-      [chunkInstructions, fixedEnvelope].join("\n\n"),
+      [initialInstructions, fixedEnvelope].join("\n\n"),
       charsPerToken,
     ),
     checkpointOutputAllowanceTokens: params.checkpointOutputAllowanceTokens, // secret-scan-ok -- token budget
   });
   const targetTokens = carrierBudget.ok // secret-scan-ok -- token budget
     ? carrierBudget.checkpointOutputAllowanceTokens
-    : (params.checkpointOutputAllowanceTokens ?? PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS);
+    : requestedTargetTokens;
+  const chunkInstructions =
+    targetTokens === requestedTargetTokens
+      ? initialInstructions
+      : renderCanonicalCompactionSystemInstruction({
+          variant,
+          reportInstructions: params.reportInstructions,
+          additionalInstructions: instructionBlocks,
+          targetTokens, // secret-scan-ok -- token target
+        });
 
   // Everything needed to explain an overflow after the fact. A compaction that
   // dies on a size refusal is the failure that strands a session, and the

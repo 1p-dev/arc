@@ -45,6 +45,55 @@ const READMIT_SLICE_SIZE = 250;
 const EXHAUSTED_WARN_COOLDOWN_MS = 60_000;
 const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 
+/** Linux sysctl controlling the kernel inotify per-instance event queue depth. */
+export const INOTIFY_MAX_QUEUED_EVENTS_PATH = "/proc/sys/fs/inotify/max_queued_events";
+/** Recommended minimum `fs.inotify.max_queued_events` to avoid silent `IN_Q_OVERFLOW` drops. */
+export const RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS = 65_536;
+
+export type WatcherInotifyQueueLimitWarning = {
+  /** Current kernel limit read from `/proc/sys/fs/inotify/max_queued_events`. */
+  current: number;
+  /** Recommended minimum (`65536`) to avoid silent inotify queue overflows. */
+  recommended: number;
+  /** Plain-English explanation of the risk. */
+  reason: string;
+};
+
+/**
+ * Read Linux's `/proc/sys/fs/inotify/max_queued_events` once at watcher start.
+ * Returns `null` on non-Linux hosts or whenever the procfs file is unreadable
+ * or unparseable (sandboxed containers, etc.) so callers stay quiet.
+ */
+export function readLinuxInotifyQueueLimit(options?: { platform?: NodeJS.Platform; filePath?: string }): number | null {
+  if ((options?.platform ?? process.platform) !== "linux") {
+    return null;
+  }
+  try {
+    const raw = fs.readFileSync(options?.filePath ?? INOTIFY_MAX_QUEUED_EVENTS_PATH, "utf8").trim();
+    if (!/^\d+$/.test(raw)) {
+      return null;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Build the low inotify queue warning object when `limit` is below 65,536. */
+export function checkInotifyQueueLimitWarning(limit: number | null): WatcherInotifyQueueLimitWarning | undefined {
+  if (limit === null || limit >= RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS) {
+    return undefined;
+  }
+  return {
+    current: limit,
+    recommended: RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS,
+    reason:
+      `fs.inotify.max_queued_events is ${limit} (recommended >= ${RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS}); ` +
+      `file changes during large bursts can be missed until a restart.`,
+  };
+}
+
 // Recursive watching with the kernel inotify API consumes one watch per
 // subdirectory. Every tenant pod's workspaces include full git checkouts of
 // the player-one / player-one-admin repos (~5K dirs each), and the host's
@@ -401,6 +450,8 @@ export type WorkspaceWatcherStats = {
   pendingReadmit?: number;
   /** Refusals dropped once the bounded re-admission queue filled (restart required). */
   readmitOverflow?: number;
+  /** Present on Linux when `/proc/sys/fs/inotify/max_queued_events` was below 65,536 at watcher start. */
+  inotifyQueueLimitLow?: WatcherInotifyQueueLimitWarning;
   /** `entries` is what the watch holds (0 on directory-only native watch);
    *  `refused` counts lookups of new paths turned away by the fallback budget. */
   roots: Array<{ root: string; workspaces: number; entries?: number; refused?: number }>;
@@ -432,6 +483,8 @@ export type WorkspaceWatcherDeps = {
   debounceMaxWaitMs?: number;
   /** Override re-admission debounce in ms (tests). */
   readmitDebounceMs?: number;
+  /** Injectable reader for `/proc/sys/fs/inotify/max_queued_events` (tests). */
+  readInotifyMaxQueuedEvents?: () => number | null;
   /** Additional relative folder/path patterns skipped by the watcher (`workspaces.watchIgnore`). */
   watchIgnore?: readonly string[];
 };
@@ -469,6 +522,15 @@ export function startWorkspaceWatcher(
   const debounceMs = deps.debounceMs ?? DEBOUNCE_MS;
   const debounceMaxWaitMs = deps.debounceMaxWaitMs ?? DEBOUNCE_MAX_WAIT_MS;
   const readmitDebounceMs = deps.readmitDebounceMs ?? READMIT_DEBOUNCE_MS;
+  const inotifyQueueLimitLow = checkInotifyQueueLimitWarning(
+    deps.readInotifyMaxQueuedEvents ? deps.readInotifyMaxQueuedEvents() : readLinuxInotifyQueueLimit(),
+  );
+  if (inotifyQueueLimitLow) {
+    logger?.warn?.(
+      `[workspace-watcher] ${inotifyQueueLimitLow.reason} ` +
+        `Raise it with: sysctl -w fs.inotify.max_queued_events=${inotifyQueueLimitLow.recommended}`,
+    );
+  }
   const customWatchIgnore = deps.watchIgnore?.length ? compileCustomWatchIgnore(deps.watchIgnore) : null;
   if (customWatchIgnore) {
     for (const { pattern, reason } of customWatchIgnore.rejected) {
@@ -1452,6 +1514,7 @@ export function startWorkspaceWatcher(
               readmitOverflow: totalReadmitOverflow,
             }
           : {}),
+        ...(inotifyQueueLimitLow ? { inotifyQueueLimitLow } : {}),
         roots,
         ...(customWatchIgnore && customWatchIgnore.patterns.length > 0
           ? {

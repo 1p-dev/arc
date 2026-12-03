@@ -300,7 +300,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
               <AccountStatusDetail
                 tab={tab}
                 state={tileStates[tab.chip.key] ?? { kind: "idle" }}
-                cooled={chipCooldown(cooldowns, tab.chip)}
+                cooled={chipCooldown(cooldowns, tab.chip, nowTick)}
                 healthIssue={
                   tab.chip.profileId ? (healthIssues[tab.chip.profileId] ?? null) : null
                 }
@@ -422,7 +422,7 @@ export function ProviderStatusDetails({ status }: { status: ProviderStatus }) {
       title={title}
       planTier={planTier}
       fallbackUses={usesFor(detailsChip.profileId)}
-      cooldown={chipCooldown(cooldowns, detailsChip)}
+      cooldown={chipCooldown(cooldowns, detailsChip, nowTick)}
       healthIssue={healthIssues[profileId] ?? null}
       nowMs={nowTick}
       onChanged={refreshLocalProviderStatus}

@@ -98,6 +98,18 @@ export type HarnessContextFill = {
   memorySearchAt?: number;
   /** Arc's turns that ended on it: above zero, the session has history. */
   turns: number;
+  /** Cumulative assistant steps (tool calls and reply segments) recorded for periodic drift checks. */
+  steps?: number;
+  /** Highest 200-step drift bucket already nudged (`acp/harness-nudge/drift.ts`). */
+  driftNudgeBucket?: number;
+};
+
+/** One-shot marks recording when a worker's lead was nudged about task count or size (`gateway/worker-overload-check.ts`). */
+export type WorkerOverloadNudged = {
+  /** Epoch ms when the lead was nudged that this worker reached the task-count threshold. */
+  tasksAt?: number;
+  /** Epoch ms when the lead was nudged that this worker reached the very-large context/compaction threshold. */
+  sizeAt?: number;
 };
 
 export type SessionAcpMeta = {
@@ -633,6 +645,11 @@ export type SessionEntry = {
    * (`acp/harness-nudges.ts`). Absent for any other session, and for a harness session that has had no turn since.
    */
   harnessContextFill?: HarnessContextFill;
+  /**
+   * Once-per-threshold marks for proactive worker-overload nudges to the worker's lead
+   * (`gateway/worker-overload-check.ts`), so each threshold fires at most once per worker session.
+   */
+  workerOverloadNudged?: WorkerOverloadNudged;
   /**
    * Until when (ms) a connected instance may tell this chat that a late reply
    * is ready. Passive: nothing fires at expiry, it is only compared with now

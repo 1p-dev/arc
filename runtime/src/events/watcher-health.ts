@@ -1,6 +1,12 @@
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { DirWatcherBackend, DirWatcherCatchupInfo } from "./native-dir-watcher.js";
-import type { WatchIgnoreOverlap, WorkspaceWatcherStats } from "./workspace-watcher.js";
+import type {
+  WatcherInotifyQueueLimitWarning,
+  WatchIgnoreOverlap,
+  WorkspaceWatcherStats,
+} from "./workspace-watcher.js";
+
+export type { WatcherInotifyQueueLimitWarning };
 
 /**
  * Compact O(1) summary of active `workspaces.watchIgnore` rules and any
@@ -40,6 +46,7 @@ export type WatcherHealthSummary = {
   fallbackReasons?: string[];
   catchup?: Array<{ root: string } & DirWatcherCatchupInfo>;
   budget?: WatcherBudgetHealthSummary;
+  inotifyQueueLimitLow?: WatcherInotifyQueueLimitWarning;
   ignore?: WatcherIgnoreHealthSummary;
 };
 
@@ -95,6 +102,7 @@ export function buildWatcherHealthSummary(stats: WorkspaceWatcherStats | null): 
     ...(stats.fallbackReasons && stats.fallbackReasons.length > 0 ? { fallbackReasons: stats.fallbackReasons } : {}),
     ...(stats.catchup && stats.catchup.length > 0 ? { catchup: stats.catchup } : {}),
     ...(budget ? { budget } : {}),
+    ...(stats.inotifyQueueLimitLow ? { inotifyQueueLimitLow: stats.inotifyQueueLimitLow } : {}),
     ...(ignore ? { ignore } : {}),
   };
 }

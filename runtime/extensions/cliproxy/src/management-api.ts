@@ -92,6 +92,17 @@ export const CLIPROXY_VENDOR_USAGE_TARGETS = Object.freeze({
       "anthropic-beta": "oauth-2025-04-20",
     }),
   }),
+  claudeProfile: Object.freeze({
+    method: "GET",
+    url: "https://api.anthropic.com/api/oauth/profile",
+    bodyKind: "none",
+    headers: Object.freeze({
+      Authorization: "Bearer $TOKEN$",
+      "User-Agent": "player-one",
+      Accept: "application/json",
+      "anthropic-version": "2023-06-01",
+    }),
+  }),
   codex: Object.freeze({
     method: "GET",
     url: "https://chatgpt.com/backend-api/wham/usage",

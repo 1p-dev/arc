@@ -106,6 +106,31 @@ describe("reading a row's fill", () => {
       at: 5,
       turns: 1,
     });
+    expect(
+      readHarnessContextFill({
+        harnessContextFill: { at: 5, turns: 2, steps: 205, driftNudgeBucket: 1 },
+      }),
+    ).toEqual({
+      at: 5,
+      turns: 2,
+      steps: 205,
+      driftNudgeBucket: 1,
+    });
+  });
+
+  it("persists and restores drift step count and bucket on the session row", async () => {
+    const { rec, writes } = recorder({ at: 1, turns: 2, steps: 150, driftNudgeBucket: 0 });
+    expect(rec.readDriftState()).toEqual({ steps: 150, bucket: 0 });
+
+    rec.recordDriftState({ steps: 200, bucket: 1 }, { flush: true });
+    await Promise.resolve();
+    expect(writes).toEqual([{ at: 1_000, turns: 2, steps: 200, driftNudgeBucket: 1 }]);
+
+    rec.recordDriftState({ steps: 215, bucket: 1 }, { flush: false });
+    expect(writes).toHaveLength(1);
+    await rec.turnEnded();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toEqual({ at: 1_000, turns: 3, steps: 215, driftNudgeBucket: 1 });
   });
 });
 

@@ -13,6 +13,7 @@ import {
 import {
   buildHeaderChips,
   buildHeaderStatusTabs,
+  chipCooldown,
   cooldownForChip,
   formatRemaining,
   headerChipAlertStateKey,
@@ -1360,5 +1361,95 @@ describe("a switched-off account leaves the header even when a sibling stays", (
     });
 
     expect(chips.map((chip) => chip.profileId)).toEqual(["openai-codex:one"]);
+  });
+});
+
+describe("router-derived header chips reflect CLIProxyAPI unavailable cooldown", () => {
+  it("shows Paused with retryAt when onboard.status marks a derived account unavailable with a future retryAt", () => {
+    const now = 1_796_240_000_000;
+    const retryAt = now + 11 * 3600_000 + 58 * 60_000;
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "cliproxy:a7": {
+          provider: "cliproxy",
+          profileId: "cliproxy:a7",
+          profileSource: "api_key",
+          customName: "D4",
+          fetchedAt: 0,
+          routerAccount: {
+            prefix: "a7",
+            type: "claude",
+            label: "d4@example.com",
+            unavailable: true,
+            retryAt,
+            from: "cliproxy:default",
+          },
+        },
+      },
+      profiles: {
+        "cliproxy:a7": {
+          id: "cliproxy:a7",
+          provider: "cliproxy",
+          type: "api_key",
+          customName: "D4",
+          routerAccount: {
+            prefix: "a7",
+            type: "claude",
+            label: "d4@example.com",
+            unavailable: true,
+            retryAt,
+            from: "cliproxy:default",
+          },
+        },
+      },
+      usageKinds: {
+        cliproxy: { usageKind: "router-accounts", displayName: "CLIProxyAPI" },
+      },
+      providerIds: ["cliproxy"],
+    };
+
+    const providers: ProviderUsageSnapshot[] = [
+      {
+        provider: "cliproxy",
+        displayName: "CLIProxyAPI",
+        profileId: "cliproxy:a7",
+        routerAccountStatus: "active",
+        windows: [
+          { label: "5h", usedPercent: 1 },
+          { label: "Week", usedPercent: 82 },
+          { label: "Fable 5", usedPercent: 7 },
+        ],
+      },
+    ];
+
+    const [chip] = buildHeaderChips({
+      providers,
+      accounts,
+      ollamaTokens: null,
+      grokTokens: null,
+      now,
+    });
+    expect(chip).toBeDefined();
+    const cooled = chipCooldown({}, chip!, now);
+    expect(cooled).toEqual(
+      expect.objectContaining({
+        profileId: "",
+        until: retryAt,
+        reason: "router_unavailable",
+      }),
+    );
+    const state = headerChipTileState(chip!, cooled);
+    expect(state).toEqual({ kind: "paused", until: retryAt });
+    expect(tileValueText(state)).toBe("Paused");
+    expect(tileCaptionText(state, now)).toBe("back in 11h 58m");
+
+    // Once retryAt expires, do not show a stale Paused state; if still marked unavailable, surface the error.
+    const expiredCooled = chipCooldown({}, chip!, retryAt + 1_000);
+    expect(expiredCooled).toBeNull();
+    expect(resolveHeaderProviderAlert(chip!, expiredCooled)).toEqual({
+      kind: "error",
+      error: "Unavailable in CLIProxyAPI",
+    });
   });
 });

@@ -576,4 +576,56 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
     );
     expect(mockedResolveFailoverStatus).toHaveBeenCalledWith("rate_limit");
   });
+
+  it("escapes context overflow during a pre-compaction-check run without triggering overflow compaction or truncation", async () => {
+    const overflowErr = makeOverflowError();
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(makeAttemptResult({ promptError: overflowErr }));
+    mockedSessionLikelyHasOversizedToolResults.mockReturnValue(true);
+
+    const result = await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      inputSystemEntry: {
+        type: "pre-compaction-check",
+        text: "Run pre-compaction pinned saves.",
+        idempotencyKey: "pre-compaction-check:cmp-overflow",
+      },
+    });
+
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(1);
+    expect(mockedCompactDirect).not.toHaveBeenCalled();
+    expect(mockedTruncateOversizedToolResultsInSession).not.toHaveBeenCalled();
+    expect(result.meta.error?.kind).toBe("context_overflow");
+  });
+
+  it("fires onRunStarted only after acquiring lanes and never when withdrawn before start", async () => {
+    const events: string[] = [];
+    const enqueue = async <T>(task: () => Promise<T> | T): Promise<T> => {
+      events.push("lane-acquired");
+      return await task();
+    };
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+
+    await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      enqueue,
+      onRunStarted: () => {
+        events.push("run-started");
+      },
+    });
+
+    expect(events).toEqual(["lane-acquired", "lane-acquired", "run-started"]);
+
+    const withdrawn = new AbortController();
+    withdrawn.abort(new Error("withdrawn"));
+    const onRunStartedWithdrawn = vi.fn();
+    await expect(
+      runEmbeddedPiAgent({
+        ...overflowBaseRunParams,
+        enqueue,
+        withdrawSignal: withdrawn.signal,
+        onRunStarted: onRunStartedWithdrawn,
+      }),
+    ).rejects.toThrow();
+    expect(onRunStartedWithdrawn).not.toHaveBeenCalled();
+  });
 });

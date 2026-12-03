@@ -19,7 +19,10 @@ vi.mock("./device-identity", () => ({
   signDevicePayload: vi.fn(async () => "sig-1"),
   buildDeviceAuthPayload: vi.fn(() => "payload-1"),
   loadDeviceToken: vi.fn(() => identityMocks.deviceToken),
-  saveDeviceTokenStore: identityMocks.saveDeviceTokenStore,
+  saveDeviceTokenStore: (params: { deviceId: string; token: string; role: string; scopes: string[] }) => {
+    identityMocks.saveDeviceTokenStore(params);
+    identityMocks.deviceToken = params.token; // secret-scan-ok: mock helper copies parameter
+  },
   clearDeviceTokenStore: (id: string) => {
     identityMocks.clearDeviceTokenStore(id);
     identityMocks.deviceToken = null;
@@ -244,5 +247,67 @@ describe("GatewayClient parallel device-token connect and bootstrap fallback", (
     client.updateConfig({ ...FRESH_CONFIG, url: "wss://other.example.test/ws" });
     expect(FakeSocket.all).toHaveLength(2);
     expect(FakeSocket.all[1].url).toBe("wss://other.example.test/ws");
+  });
+
+  it("resets _skipDevice on hello-ok so a later reconnect uses the newly saved device token instead of the spent bootstrap token", async () => {
+    const client = new GatewayClient();
+    clients.push(client);
+    client.connect(FRESH_CONFIG);
+
+    // 1. Stale device token rejected -> falls back to bootstrap token (latches _skipDevice).
+    const firstSocket = FakeSocket.all[0];
+    const firstConnect = await challenge(firstSocket);
+    expect(firstConnect.params.auth).toEqual({ deviceToken: "dev-tok-1" });
+    firstSocket.receive({
+      type: "res",
+      id: firstConnect.id,
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "device token mismatch" },
+    });
+
+    // 2. Bootstrap connect succeeds and saves fresh deviceToken `dev-tok-2`.
+    expect(FakeSocket.all).toHaveLength(2);
+    const secondSocket = FakeSocket.all[1];
+    const secondConnect = await challenge(secondSocket);
+    expect(secondConnect.params.auth).toEqual({ bootstrapToken: "fresh-bootstrap-1" }); // secret-scan-ok: test fixture
+    secondSocket.receive({ type: "res", id: secondConnect.id, ok: true, payload: HELLO_OK });
+    expect(client.status).toBe("connected");
+    expect(identityMocks.deviceToken).toBe("dev-tok-2");
+
+    // 3. Gateway restarts later without page reload -> reconnect must present dev-tok-2, not the spent bootstrap token.
+    secondSocket.readyState = FakeSocket.CLOSED;
+    secondSocket.onclose?.({ code: 1006, reason: "" });
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(FakeSocket.all).toHaveLength(3);
+    const thirdSocket = FakeSocket.all[2];
+    const thirdConnect = await challenge(thirdSocket);
+    expect(thirdConnect.params.auth).toEqual({ deviceToken: "dev-tok-2" });
+  });
+
+  it("clears the stale device token while keeping device identity on 1008 platform sign-in ended so re-login uses the fresh bootstrap token", async () => {
+    const client = new GatewayClient();
+    clients.push(client);
+    client.connect(STALE_CONFIG);
+
+    const firstSocket = FakeSocket.all[0];
+    const firstConnect = await challenge(firstSocket);
+    firstSocket.receive({ type: "res", id: firstConnect.id, ok: true, payload: HELLO_OK });
+    expect(client.status).toBe("connected");
+    expect(identityMocks.deviceToken).toBe("dev-tok-2");
+
+    // Server ends the platform session, rotating the operator device token and closing with 1008.
+    firstSocket.readyState = FakeSocket.CLOSED;
+    firstSocket.onclose?.({ code: 1008, reason: "token expired: platform sign-in ended" });
+
+    expect(identityMocks.clearAllDeviceTokens).toHaveBeenCalledTimes(1);
+    expect(identityMocks.clearDeviceIdentity).not.toHaveBeenCalled();
+    expect(identityMocks.deviceToken).toBeNull();
+
+    // After OIDC re-sign-in mints a fresh bootstrap token, the first connect must send bootstrapToken, not the rotated device token.
+    client.connect(FRESH_CONFIG);
+    const secondSocket = FakeSocket.all[1];
+    const secondConnect = await challenge(secondSocket);
+    expect(secondConnect.params.auth).toEqual({ bootstrapToken: "fresh-bootstrap-1" }); // secret-scan-ok: test fixture
   });
 });

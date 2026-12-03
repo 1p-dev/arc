@@ -113,20 +113,20 @@ describe("session input queue view", () => {
       expect(detail.oldestSentAt).toBe("2026-12-02T10:34:11.520Z");
       expect(detail.oldestAgeMs).toBe(NOW_1404 - SENT_1134);
       expect(detail.oldestAge).toBe("2 h 30 min");
-      expect(detail.origins).toEqual({ none: 2, operator: 1 });
+      expect(detail.origins).toEqual({ agent: 3 });
       expect(detail.truncated).toBe(false);
       expect(detail.items).toHaveLength(3);
       expect(detail.items[0]).toMatchObject({
         deliveryId: "del-1134",
         kind: "user",
-        origin: "none",
+        origin: "agent",
         state: "processing",
         fromSessionKey: OPS_LEAD,
       });
       expect(detail.items[2]).toMatchObject({
         deliveryId: "del-1400",
         kind: "user",
-        origin: "operator",
+        origin: "agent",
         state: "waiting",
         fromSessionKey: ARC_LEAD,
       });
@@ -139,12 +139,12 @@ describe("session input queue view", () => {
         oldestAgeMs: NOW_1404 - SENT_1134,
         oldestAge: "2 h 30 min",
         oldestSentAt: "2026-12-02T10:34:11.520Z",
-        origins: { none: 2, operator: 1 },
+        origins: { agent: 3 },
       });
       if (!summary) {
         throw new Error("expected summary");
       }
-      expect(formatQueueSummaryPhrase(summary)).toBe("3 queued (oldest 2 h 30 min, origins: none=2, operator=1)");
+      expect(formatQueueSummaryPhrase(summary)).toBe("3 queued (oldest 2 h 30 min, origins: agent=3)");
 
       const batch = readSessionInputQueueSummaries(db, [ROLLER, ARC_LEAD], { now: NOW_1404 });
       expect(batch.size).toBe(1);
@@ -200,11 +200,178 @@ describe("session input queue view", () => {
       expect(senderDetail.items).toHaveLength(1);
       expect(senderDetail.items[0]).toMatchObject({
         deliveryId: "del-arc-56",
-        origin: "operator",
+        origin: "agent",
         fromSessionKey: ARC_LEAD,
       });
       expect(JSON.stringify(senderDetail)).not.toContain(OPS_LEAD);
       expect(JSON.stringify(senderDetail)).not.toContain("BODY");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("counts agent team-chat sends carrying inherited operator trust origin as agent, direct operator sends as operator, and system rows as system", () => {
+    const db = freshDb();
+    try {
+      const store = createSessionInputQueueStore(db);
+      // Agent-to-agent team-chat send from an inside turn (carries inherited origin: "operator" for trust).
+      store.enqueue(
+        {
+          sessionKey: ROLLER,
+          idempotencyKey: "teammate:agent-inside",
+          steerMode: "interrupt",
+          input: {
+            kind: "user",
+            text: "Agent order",
+            inputProvenance: {
+              kind: "inter_session",
+              sourceSessionKey: ARC_LEAD,
+              sourceTool: "teammate",
+              origin: "operator",
+            },
+          },
+        },
+        { now: SENT_1134, deliveryId: "del-agent-inside" },
+      );
+      // Direct human operator send via dashboard/channel.
+      store.enqueue(
+        {
+          sessionKey: ROLLER,
+          idempotencyKey: "chat:operator-direct",
+          steerMode: "interrupt",
+          input: {
+            kind: "user",
+            text: "Operator message",
+            inputProvenance: {
+              kind: "external_user",
+              sourceChannel: "webchat",
+              origin: "operator",
+            },
+          },
+        },
+        { now: SENT_1135, deliveryId: "del-operator-direct" },
+      );
+      // Hosted-chat owner send (A2A_HOSTED_OWNER_PROVENANCE carries localAuthor.kind: "owner").
+      store.enqueue(
+        {
+          sessionKey: ROLLER,
+          idempotencyKey: "chat:hosted-owner",
+          steerMode: "interrupt",
+          input: {
+            kind: "user",
+            text: "Owner private message",
+            inputProvenance: {
+              kind: "external_user",
+              sourceChannel: "webchat",
+              localAuthor: { kind: "owner" },
+            },
+          },
+        },
+        { now: SENT_1135 + 1_000, deliveryId: "del-hosted-owner" },
+      );
+      // External direct contact send.
+      store.enqueue(
+        {
+          sessionKey: ROLLER,
+          idempotencyKey: "channel:direct-contact",
+          steerMode: "defer",
+          input: {
+            kind: "user",
+            text: "Contact message",
+            inputProvenance: {
+              kind: "external_user",
+              sourceChannel: "telegram",
+              origin: "direct",
+            },
+          },
+        },
+        { now: SENT_1135 + 2_000, deliveryId: "del-contact" },
+      );
+      // Remote A2A peer send.
+      store.enqueue(
+        {
+          sessionKey: ROLLER,
+          idempotencyKey: "a2a:peer",
+          steerMode: "defer",
+          input: {
+            kind: "user",
+            text: "Peer message",
+            inputProvenance: {
+              kind: "remote_peer",
+              origin: "remote",
+            },
+          },
+        },
+        { now: SENT_1135 + 3_000, deliveryId: "del-remote" },
+      );
+      // System timer callback inheriting operator trust origin.
+      store.enqueue(
+        {
+          sessionKey: ROLLER,
+          idempotencyKey: "timer:1",
+          steerMode: "defer",
+          input: {
+            kind: "system",
+            type: "timer-callback",
+            text: "Timer fired",
+            origin: "operator",
+          },
+        },
+        { now: SENT_1135 + 4_000, deliveryId: "del-timer" },
+      );
+      // Scheduled cron system event keeps "cron".
+      store.enqueue(
+        {
+          sessionKey: ROLLER,
+          idempotencyKey: "cron:1",
+          steerMode: "defer",
+          input: {
+            kind: "system",
+            type: "timer-callback",
+            text: "Cron fired",
+            origin: "cron",
+          },
+        },
+        { now: SENT_1135 + 5_000, deliveryId: "del-cron" },
+      );
+      // Unstamped external_user row falls back to "none".
+      store.enqueue(
+        {
+          sessionKey: ROLLER,
+          idempotencyKey: "chat:unstamped",
+          steerMode: "defer",
+          input: {
+            kind: "user",
+            text: "Unstamped message",
+            inputProvenance: {
+              kind: "external_user",
+              sourceChannel: "webchat",
+            },
+          },
+        },
+        { now: SENT_1400, deliveryId: "del-unstamped" },
+      );
+
+      const detail = readSessionInputQueue(db, ROLLER, { now: NOW_1404 });
+      expect(detail.origins).toEqual({
+        agent: 1,
+        operator: 2,
+        direct: 1,
+        remote: 1,
+        system: 1,
+        cron: 1,
+        none: 1,
+      });
+      expect(detail.items.map((item) => [item.deliveryId, item.origin])).toEqual([
+        ["del-agent-inside", "agent"],
+        ["del-operator-direct", "operator"],
+        ["del-hosted-owner", "operator"],
+        ["del-contact", "direct"],
+        ["del-remote", "remote"],
+        ["del-timer", "system"],
+        ["del-cron", "cron"],
+        ["del-unstamped", "none"],
+      ]);
     } finally {
       db.close();
     }

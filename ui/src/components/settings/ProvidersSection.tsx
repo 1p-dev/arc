@@ -62,6 +62,7 @@ import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
 import { computerOf, machineSignInUsage, machineWeekWindow, parseMachineSignInRow, type MachineSignInRow } from "@/lib/machineSignIn";
+import { accountRowUsageWindow } from "@/lib/accountRowUsageWindow";
 import {
   MachineSignInIdentity,
   MachineSignInStatusChip,
@@ -345,15 +346,29 @@ function accountGroups(ordered: readonly ProviderInfo[]) {
 }
 
 /**
+ * Visual card key for a router connection and its derived rows so they sit in
+ * their own standalone card without joining a linked group or locking drag.
+ */
+function routerCardKey(info: Pick<ProviderInfo, "id" | "provider" | "canonicalProvider" | "routerType" | "routerAccount">): string | undefined {
+  if (info.routerAccount) {
+    return `router:${info.routerAccount.from ?? `${info.provider.toLowerCase()}:default`}`;
+  }
+  if (info.routerType === "cliproxy" || isCliProxyRouterProviderId(info.canonicalProvider ?? info.provider)) {
+    return `router:${info.id}`;
+  }
+  return undefined;
+}
+
+/**
  * The row's second line: the provider when the title is not already the provider
  * (a grouped row has the provider on its group's header), then the plan. The
  * email is the title's, never repeated here.
  */
-function accountIdentity(info: ProviderInfo, grouped: boolean): string | undefined {
+function accountIdentity(info: ProviderInfo, grouped: boolean, usagePlan?: string): string | undefined {
   const providerName = providerDisplayName(info.provider);
   const parts = [
     grouped || accountName(info) === providerName ? undefined : providerName,
-    info.account?.planLabel ?? routerPlanName(info.routerAccount?.type, info.routerAccount?.plan),
+    info.account?.planLabel ?? routerPlanName(info.routerAccount?.type, info.routerAccount?.plan ?? usagePlan),
   ].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -793,6 +808,9 @@ export function ProvidersSection({
     const machineUsage = machine
       ? machineSignInUsage(providerUsage?.providers, { profileId: row.id, nodeId: machine.nodeId })
       : undefined;
+    const usagePlan = row.routerAccount
+      ? providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.plan
+      : undefined;
     const subtitle = machine
       ? [
           machine.plan ?? machineUsage?.plan,
@@ -800,7 +818,8 @@ export function ProvidersSection({
         ]
           .filter((part): part is string => Boolean(part))
           .join(" · ") || undefined
-      : accountIdentity(row, group !== undefined);
+      : accountIdentity(row, group !== undefined, usagePlan);
+    const cardKey = group ? undefined : routerCardKey(row);
     return {
       id: row.id,
       place: "routable" as const,
@@ -811,6 +830,7 @@ export function ProvidersSection({
       // A group's kind is on its header; a lone row carries its own.
       ...(group ? {} : { accountKind: row.accountKind }),
       ...(group ? { group: group.position } : {}),
+      ...(cardKey ? { cardKey } : {}),
       ...(row.migratable ? { note: "Legacy env key" } : {}),
       // A whole provider switched off wears the heavier grey; it informs and blocks nothing.
       ...(row.providerSwitchedOff ? { surfaceClassName: GROUP_SWITCHED_OFF_ROW_CLASSES } : {}),
@@ -1561,9 +1581,7 @@ export function ProvidersSection({
       return Boolean(mUsage && machineWeekWindow(mUsage.windows ?? []));
     }
     return Boolean(
-      providerUsage?.providers
-        ?.find((snap) => snap.profileId === row.id)
-        ?.windows?.find((w) => w.label === "Week"),
+      accountRowUsageWindow(providerUsage?.providers?.find((snap) => snap.profileId === row.id)?.windows),
     );
   });
 
@@ -1649,9 +1667,7 @@ export function ProvidersSection({
     const machineWeek = machineUsage ? machineWeekWindow(machineUsage.windows ?? []) : undefined;
     const weekWindow = machine
       ? undefined
-      : providerUsage?.providers
-          ?.find((snap) => snap.profileId === p.id)
-          ?.windows?.find((w) => w.label === "Week");
+      : accountRowUsageWindow(providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.windows);
 
     const header = isGroupHead && group ? (
       <div data-group-header>
@@ -1763,12 +1779,12 @@ export function ProvidersSection({
             </span>
             <span
               className="hidden w-[6.25rem] shrink-0 items-center justify-end gap-2 sm:inline-flex"
-              title={`Week: ${Math.round(weekWindow.usedPercent)}% used`}
+              title={`${weekWindow.label}: ${Math.round(weekWindow.usedPercent)}% used`}
             >
               <span
                 className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted dark:bg-input"
                 role="meter"
-                aria-label={`Week usage: ${Math.round(weekWindow.usedPercent)}% used`}
+                aria-label={`${weekWindow.label} usage: ${Math.round(weekWindow.usedPercent)}% used`}
                 aria-valuenow={Math.round(weekWindow.usedPercent)}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -1923,12 +1939,18 @@ export function ProvidersSection({
             accountName: name,
             biller: providerName,
             nameOf: nameOfAccount,
+            ...(p.routerAccount ? { routerName } : {}),
             onSwitch: answer && answer.rows.length > 0 ? (kind: RoutingKind, place: AccountPlace) => switchUse(p, kind, place) : undefined,
             machineContent,
           }
         : undefined;
 
-    return { p, providerName, routerName, statusBadge, actions, usedForProp };
+    const usagePlan = p.routerAccount
+      ? providerUsage?.providers?.find((snap) => snap.profileId === p.id)?.plan
+      : undefined;
+    const planTier = p.routerAccount ? routerPlanName(p.routerAccount.type, p.routerAccount.plan ?? usagePlan) : undefined;
+
+    return { p, providerName, routerName, planTier, statusBadge, actions, usedForProp };
   })();
 
   return (
@@ -2117,6 +2139,7 @@ export function ProvidersSection({
           title={detailModalProps.providerName}
           defaultName={accountName({ ...detailModalProps.p, customName: undefined })}
           account={detailModalProps.p.account ?? null}
+          planTier={detailModalProps.p.account?.planLabel ?? detailModalProps.planTier}
           customName={detailModalProps.p.customName}
           catalogueAccount={detailModalProps.p.catalogueAccount}
           catalogueLinks={detailModalProps.p.catalogueLinks}
