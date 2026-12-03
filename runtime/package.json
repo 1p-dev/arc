@@ -632,6 +632,10 @@
       "types": "./dist/plugin-sdk/vault.d.ts",
       "default": "./dist/plugin-sdk/vault.js"
     },
+    "./plugin-sdk/virtual-account-adapter": {
+      "types": "./dist/plugin-sdk/virtual-account-adapter.d.ts",
+      "default": "./dist/plugin-sdk/virtual-account-adapter.js"
+    },
     "./plugin-sdk/voice-call": {
       "types": "./dist/plugin-sdk/voice-call.d.ts",
       "default": "./dist/plugin-sdk/voice-call.js"
