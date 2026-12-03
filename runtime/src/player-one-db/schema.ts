@@ -267,7 +267,17 @@ const MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERS
  * index, never a literal.
  */
 const COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION;
+/**
+ * Per-(target session, sender session) latest-delivered watermark for queued
+ * inter-session messages (T-7e2c9a14b5f3): adds `session_input_sender_watermarks`
+ * so delayed queued messages overtaken by a newer delivery from the same sender
+ * can be flagged `"superseded by <time> message"` in O(1) without scanning
+ * receipts or transcripts. Additive table only; the version moves so `1p.db`
+ * is copied before the migration on first boot (D-687ad6f74548). Chained after
+ * compaction report attribution, never a literal.
+ */
+const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2289,6 +2299,14 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_session_input_receipts_completed
       ON session_input_receipts(completed_at);
+
+    CREATE TABLE IF NOT EXISTS session_input_sender_watermarks (
+      session_key TEXT NOT NULL,
+      source_session_key TEXT NOT NULL,
+      latest_created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (session_key, source_session_key)
+    );
 
     CREATE TABLE IF NOT EXISTS media_audio_transcript_checkpoints (
       delivery_id        TEXT NOT NULL,
