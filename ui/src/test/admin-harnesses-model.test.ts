@@ -192,7 +192,7 @@ describe("router-derived accounts in harness pool model", () => {
     expect(poolAccountLogoId(claudeRouter, "cliproxy")).toBe("anthropic");
     expect(poolAccountName(claudeRouter, "cliproxy")).toBe("Frank");
     expect(poolAccountSubtitle(claudeRouter, "cliproxy")).toMatch(
-      /^(Claude|Claude Code) · via CLIProxyAPI · Claude Max · frank@example\.test$/,
+      /^(Claude|Claude Code) · via CLIProxyAPI · Claude Max · frank@example\.com$/,
     );
     expect(poolAccountBiller(claudeRouter, "cliproxy")).toMatch(/^(Claude|Claude Code) via CLIProxyAPI$/);
 

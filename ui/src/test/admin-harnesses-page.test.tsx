@@ -906,7 +906,7 @@ describe("Router-derived accounts in Harnesses list and Add account picker", () 
 
     // Clicking the billable router account opens BillingConfirmDialog with "<Service> via CLIProxyAPI".
     fireEvent.click(buttons[2]);
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toMatch(/(Claude Code|Claude) via CLIProxyAPI bills for this\./);
   });
 });

@@ -66,7 +66,10 @@ function routerAccountFacts(
   if (!info) {
     return undefined;
   }
-  const routerLabel = authProfileDisplayName(store.profiles[info.from]) ?? providerDisplayName(info.routerProvider);
+  const knownRouterName = providerDisplayName(info.routerProvider);
+  const routerLabel =
+    authProfileDisplayName(store.profiles[info.from]) ??
+    (knownRouterName.toLowerCase() !== info.routerProvider.toLowerCase() ? knownRouterName : undefined);
   const routerDown = isRouterDown?.(info.from) === true;
   const disabledInRouter = info.disabledInRouter === true;
   const notServing = !disabledInRouter && info.models.length === 0;

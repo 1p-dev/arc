@@ -306,7 +306,12 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
         version: 1,
         profiles: {
           ...store().profiles,
-          "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k-router" }, // secret-scan-ok: test fixture
+          "cliproxy:default": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { displayName: "CLIProxyAPI" },
+          },
           "cliproxy:a1": {
             type: "api_key",
             provider: "cliproxy",
@@ -333,7 +338,7 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
           },
         },
         ownerBilling: {
-          "cliproxy:default": { mode: "flat_rate", setAt: NOW - HOUR },
+          "cliproxy:default": { default: { mode: "flat_rate", setAt: NOW - HOUR } },
         },
       }) as unknown as AuthProfileStore;
 
