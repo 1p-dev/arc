@@ -69,7 +69,10 @@ export function harnessAdapterLaunch(params: {
       : withUserLocalBinOnPath(
           withoutHarnessOptOuts(
             params.definition,
-            buildAgentRuntimeBaseEnv({ sourceEnv: params.sourceEnv ?? process.env, installationProfile: "vault-native" }),
+            buildAgentRuntimeBaseEnv({
+              sourceEnv: params.sourceEnv ?? process.env,
+              installationProfile: "vault-native",
+            }),
           ),
         )),
     ...HARNESS_SHELL_ENV,

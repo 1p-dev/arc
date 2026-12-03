@@ -126,10 +126,13 @@ describe("a POSIX place's home", () => {
 describe("a POSIX place's launchEnv", () => {
   it("learns PATH once per Sidekick connection, refreshes on reconnect, and fails open on errors", async () => {
     let connection = "conn-1";
-    const { place, launches } = placeOn(["PATH=/home/sam/.local/bin:/usr/bin", "PATH=/home/sam2/.local/bin:/usr/bin"], () => ({
-      connected: true,
-      connection,
-    }));
+    const { place, launches } = placeOn(
+      ["PATH=/home/sam/.local/bin:/usr/bin", "PATH=/home/sam2/.local/bin:/usr/bin"],
+      () => ({
+        connected: true,
+        connection,
+      }),
+    );
     expect(await place.launchEnv()).toEqual({ PATH: "/home/sam/.local/bin:/usr/bin" });
     expect(await place.launchEnv()).toEqual({ PATH: "/home/sam/.local/bin:/usr/bin" });
     expect(launches).toHaveLength(1);
