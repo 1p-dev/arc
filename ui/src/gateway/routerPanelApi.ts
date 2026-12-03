@@ -183,3 +183,15 @@ export async function nameRouterPanelAccounts(
     { instanceId },
   );
 }
+
+/** Forces a fresh router discovery and management read for `instanceId` (operator-only, T-1203). */
+export async function syncRouterPanel(
+  gateway: RouterPanelGateway,
+  instanceId: string,
+): Promise<{ ok: true; instanceId: string; read?: "ok" | "failed"; status: RouterPanelStatus }> {
+  return requestOrThrow<{ ok: true; instanceId: string; read?: "ok" | "failed"; status: RouterPanelStatus }>(
+    gateway,
+    "routers.panel.sync",
+    { instanceId },
+  );
+}
