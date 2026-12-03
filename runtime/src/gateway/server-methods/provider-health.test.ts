@@ -1,10 +1,33 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import net from "node:net";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ROUTER_DERIVED_FROM_KEY, ROUTER_DERIVED_PREFIX_KEY } from "../../agents/auth-profiles/router-derived.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { buildProviderHealthSnapshot, providerHealthHandlers } from "./provider-health.js";
+import { buildProviderHealthSnapshot, providerHealthHandlers, type LocalRouterHealthCheck } from "./provider-health.js";
 
 const mocks = vi.hoisted(() => ({
   loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(),
   probeProviderAccount: vi.fn(),
+  listDiscoverableProviderSnapshots: vi.fn<
+    () => Array<{
+      id: string;
+      type: string;
+      baseUrl?: string;
+      enabled: boolean;
+      discovery: boolean;
+      discoveredModelCount: number;
+    }>
+  >(() => []),
+  listHostApps: vi.fn<
+    () => Promise<
+      Array<{
+        id: string;
+        name?: string;
+        permanent: boolean;
+        app: { argv: string[]; port?: number; autostart: boolean };
+        appState?: { status: "starting" | "running" | "crashed" | "failed" | "stopped"; lastError?: string };
+      }>
+    >
+  >(async () => []),
 }));
 
 vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
@@ -15,6 +38,16 @@ vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
 vi.mock("../../agents/providers/account-probe.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/providers/account-probe.js")>()),
   probeProviderAccount: mocks.probeProviderAccount,
+}));
+
+vi.mock("../../agents/providers/discovery-cache.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/providers/discovery-cache.js")>()),
+  listDiscoverableProviderSnapshots: () => mocks.listDiscoverableProviderSnapshots(),
+}));
+
+vi.mock("../../agents/tools/host-site.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/tools/host-site.js")>()),
+  listHostApps: () => mocks.listHostApps(),
 }));
 
 const NOW = Date.now();
@@ -78,6 +111,8 @@ async function invoke(method: "providers.health" | "providers.probe", params = {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store());
+  mocks.listDiscoverableProviderSnapshots.mockReturnValue([]);
+  mocks.listHostApps.mockResolvedValue([]);
 });
 
 describe("provider health RPC", () => {
@@ -426,5 +461,206 @@ describe("fault injection on the health surface", () => {
   it("keeps the snapshot shape stable when no faults are passed", () => {
     const snapshot = buildProviderHealthSnapshot(store(), NOW);
     expect(snapshot.faults).toEqual([]);
+  });
+});
+
+describe("local router health projection", () => {
+  const openServers: net.Server[] = [];
+
+  afterEach(async () => {
+    while (openServers.length > 0) {
+      const srv = openServers.pop()!;
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  function routerStore(): AuthProfileStore {
+    return {
+      version: 1,
+      profiles: {
+        "cliproxy:a1": {
+          type: "api_key",
+          provider: "cliproxy",
+          key: "derived-key",
+          metadata: {
+            [ROUTER_DERIVED_FROM_KEY]: "cliproxy:default",
+            [ROUTER_DERIVED_PREFIX_KEY]: "a1",
+          },
+        },
+        "cliproxy:default": {
+          type: "api_key",
+          provider: "cliproxy",
+          key: "router-key",
+        },
+      },
+      usageStats: {},
+    };
+  }
+
+  it("emits no issue when the local router is reachable", () => {
+    const checks: LocalRouterHealthCheck[] = [
+      {
+        providerId: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        port: 8317,
+        reachable: true,
+      },
+    ];
+    const snapshot = buildProviderHealthSnapshot(routerStore(), NOW, [], checks);
+    expect(snapshot.issues).toEqual([]);
+  });
+
+  it("emits byte-exact stopped copy attached to the primary router profile, skipping derived accounts", () => {
+    const checks: LocalRouterHealthCheck[] = [
+      {
+        providerId: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        port: 8317,
+        reachable: false,
+        appId: "app-1",
+        appName: "cliproxyapi-local",
+        appStatus: "stopped",
+      },
+    ];
+    const snapshot = buildProviderHealthSnapshot(routerStore(), NOW, [], checks);
+    expect(snapshot.issues).toHaveLength(1);
+    expect(snapshot.issues[0]).toMatchObject({
+      profileId: "cliproxy:default",
+      provider: "cliproxy",
+      source: "local_router",
+      reason: "timeout",
+      severity: "error",
+      action: "review_setup",
+      actionLabel: "Review provider setup",
+      attention: true,
+      stateReason: "local_router_stopped",
+      title: "Cliproxy local router is stopped",
+      message: "The local router at 127.0.0.1:8317 is stopped. Start it again from Hosting, or check its setup.",
+      detail: "Local router cliproxyapi-local is stopped (port 8317 is not listening).",
+    });
+  });
+
+  it("emits byte-exact failed and crashed copy with lastError fallback", () => {
+    const failedWithError: LocalRouterHealthCheck = {
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      port: 8317,
+      reachable: false,
+      appId: "app-1",
+      appName: "cliproxyapi-local",
+      appStatus: "failed",
+      lastError: "gave up after 5 rapid crashes within the window",
+    };
+    const failedSnap = buildProviderHealthSnapshot(routerStore(), NOW, [], [failedWithError]);
+    expect(failedSnap.issues[0]).toMatchObject({
+      profileId: "cliproxy:default",
+      source: "local_router",
+      reason: "timeout",
+      severity: "error",
+      action: "review_setup",
+      actionLabel: "Review provider setup",
+      attention: true,
+      stateReason: "local_router_failed",
+      title: "Cliproxy local router is down",
+      message:
+        "The local router at 127.0.0.1:8317 stopped responding (failed). Check its logs in Hosting, or restart it.",
+      detail: "gave up after 5 rapid crashes within the window",
+    });
+
+    const crashedNoError: LocalRouterHealthCheck = {
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      port: 8317,
+      reachable: false,
+      appId: "app-1",
+      appName: "cliproxyapi-local",
+      appStatus: "crashed",
+    };
+    const crashedSnap = buildProviderHealthSnapshot(routerStore(), NOW, [], [crashedNoError]);
+    expect(crashedSnap.issues[0]).toMatchObject({
+      stateReason: "local_router_crashed",
+      title: "Cliproxy local router is down",
+      message:
+        "The local router at 127.0.0.1:8317 stopped responding (crashed). Check its logs in Hosting, or restart it.",
+      detail: "Local router cliproxyapi-local is crashed (port 8317 is not listening).",
+    });
+  });
+
+  it("emits byte-exact unreachable copy for unmanaged or keyless local routers", () => {
+    const emptyStore: AuthProfileStore = { version: 1, profiles: {}, usageStats: {} };
+    const checks: LocalRouterHealthCheck[] = [
+      {
+        providerId: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        port: 8317,
+        reachable: false,
+      },
+    ];
+    const snapshot = buildProviderHealthSnapshot(emptyStore, NOW, [], checks);
+    expect(snapshot.issues).toHaveLength(1);
+    expect(snapshot.issues[0]).toMatchObject({
+      profileId: "cliproxy:router",
+      provider: "cliproxy",
+      source: "local_router",
+      reason: "timeout",
+      severity: "error",
+      action: "review_setup",
+      actionLabel: "Review provider setup",
+      attention: true,
+      stateReason: "local_router_unreachable",
+      title: "Cliproxy local router is unreachable",
+      message: "Could not connect to the local router at 127.0.0.1:8317. Check that it is running.",
+      detail: "Connection refused on 127.0.0.1:8317.",
+    });
+  });
+
+  it("checks live loopback reachability in providers.health RPC and reports closed vs open ports", async () => {
+    const closedSrv = net.createServer();
+    await new Promise<void>((resolve) => closedSrv.listen(0, "127.0.0.1", resolve));
+    const closedPort = (closedSrv.address() as net.AddressInfo).port;
+    await new Promise<void>((resolve) => closedSrv.close(() => resolve()));
+
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(routerStore());
+    mocks.listDiscoverableProviderSnapshots.mockReturnValue([
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: `http://127.0.0.1:${closedPort}/v1`,
+        enabled: true,
+        discovery: true,
+        discoveredModelCount: 0,
+      },
+    ]);
+    mocks.listHostApps.mockResolvedValue([
+      {
+        id: "router-mount",
+        name: "cliproxyapi-local",
+        permanent: true,
+        app: { argv: ["/opt/bin/cli-proxy-api", "-config", "config.yaml"], autostart: true },
+        appState: { status: "failed", lastError: "gave up after 5 rapid crashes within the window" },
+      },
+    ]);
+
+    const downRes = await invoke("providers.health");
+    expect(downRes.ok).toBe(true);
+    const downIssues = (downRes.payload as { issues: Array<Record<string, unknown>> }).issues;
+    expect(downIssues).toHaveLength(1);
+    expect(downIssues[0]).toMatchObject({
+      profileId: "cliproxy:default",
+      source: "local_router",
+      stateReason: "local_router_failed",
+      title: "Cliproxy local router is down",
+    });
+
+    // Now bind the port: providers.health must report zero issues and skip listHostApps.
+    mocks.listHostApps.mockClear();
+    const openSrv = net.createServer();
+    await new Promise<void>((resolve) => openSrv.listen(closedPort, "127.0.0.1", resolve));
+    openServers.push(openSrv);
+
+    const upRes = await invoke("providers.health");
+    expect(upRes.ok).toBe(true);
+    expect((upRes.payload as { issues: unknown[] }).issues).toEqual([]);
+    expect(mocks.listHostApps).not.toHaveBeenCalled();
   });
 });

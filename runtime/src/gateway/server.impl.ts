@@ -23,6 +23,7 @@ import { deliverSystemSessionInput } from "../agents/session-input/system-delive
 import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
+import { stopRegisteredHostAppsForGatewayShutdown } from "../agents/tools/host-app/shutdown-state.js";
 import { startHostAppsAutostartOnce } from "../agents/tools/host-site.js";
 import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
@@ -3179,6 +3180,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     clients,
     configReloader,
     browserControl,
+    hostAppsStop: () => stopRegisteredHostAppsForGatewayShutdown(),
     wss,
     httpServer,
     httpServers,

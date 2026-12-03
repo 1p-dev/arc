@@ -193,6 +193,7 @@ import { logToolSchemasForGoogle, sanitizeSessionHistory, sanitizeToolsForGoogle
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";
 import { log } from "../logger.js";
+import { wrapStreamFnLoopbackConnectRetry } from "../loopback-connect-retry.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
@@ -3574,8 +3575,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction,
         params.sessionKey,
       );
+      let loopbackRetryBudget: ReturnType<typeof createAttemptRetryBudgetCoordinator> | undefined;
       if (!params.compactOnly) {
         const retryBudget = createAttemptRetryBudgetCoordinator(settingsManager);
+        loopbackRetryBudget = retryBudget;
         restoreRetryBudget = () => retryBudget.restore();
         retryBudgetCleanup = attachRetryBudgetRestore(activeSession, retryBudget);
         activeSession.agent.streamFunction = wrapStreamFnPreContentTimeoutRetry(activeSession.agent.streamFunction, {
@@ -3608,6 +3611,22 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           },
         });
       }
+      activeSession.agent.streamFunction = wrapStreamFnLoopbackConnectRetry(activeSession.agent.streamFunction, {
+        runAbortSignal: runAbortController.signal,
+        onRetry: ({ provider, model, attempt, maxRetries, delayMs }) => {
+          log.warn(
+            `evt=loopback_connect_retry runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} attempt=${attempt}/${maxRetries} delayMs=${delayMs}`,
+          );
+        },
+        onRetryExhausted: ({ provider, model, retriesUsed, maxRetries }) => {
+          loopbackRetryBudget?.suppressPiRetryForCurrentCall();
+          log.warn(
+            `evt=loopback_connect_retry_exhausted runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} retriesUsed=${retriesUsed}/${maxRetries}`,
+          );
+        },
+      });
       activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFunction, {
         timeoutMs: resolveProviderFirstContentTimeoutMs(),
         ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
