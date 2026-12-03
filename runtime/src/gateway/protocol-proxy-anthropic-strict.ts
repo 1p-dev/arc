@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
-import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
 import { providerNeedsDispatchSeam } from "../agents/providers/provider-dispatch.js";
 import { isPlayerOneAiModel } from "../canon/player-one-plans.js";
@@ -29,7 +28,11 @@ import { createAccountWalk } from "./protocol-proxy-account-walk.js";
 import { holdSwappedAnthropicBody } from "./protocol-proxy-anthropic-swap.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
-import { createRouterProxyTargetCache, type RouterProxyTarget } from "./protocol-proxy-router-target.js";
+import {
+  createRouterProxyTargetCache,
+  priceProtocolProxyModel,
+  type RouterProxyTarget,
+} from "./protocol-proxy-router-target.js";
 import {
   createIdleAbortScope,
   DEFAULT_MAX_BODY_BYTES,
@@ -574,6 +577,7 @@ function bodyForAccount(params: {
 type ServedAnthropicAttempt = {
   response: Response;
   model: Model<Api>;
+  unpricedCost?: Model<Api>["cost"];
   forward?: ProviderMessagesForward;
 };
 
@@ -587,6 +591,8 @@ async function tryAnthropicAccounts(params: {
   scope: ReturnType<typeof createForwardScope>;
   url: string;
   model: Model<Api>;
+  resolvedProfileId?: string;
+  unpricedCost?: Model<Api>["cost"];
   raw: string;
   edited: Record<string, unknown>;
   rewritten: boolean;
@@ -642,6 +648,7 @@ async function tryAnthropicAccounts(params: {
       const attemptProvider = normalizeProviderId(account.provider ?? provider);
       const isRouterAttempt = routerRoute !== undefined || attemptProvider !== normalizeProviderId(provider);
       let attemptModel = params.model;
+      let attemptUnpricedCost = params.unpricedCost;
       let attemptForward = params.forward;
       let attemptUrl = params.url;
       let attemptEdited = params.edited;
@@ -655,6 +662,7 @@ async function tryAnthropicAccounts(params: {
         }
         if (cached) {
           attemptModel = cached.resolved.model;
+          attemptUnpricedCost = cached.resolved.unpricedCost;
           attemptForward = resolveMessagesForward(attemptModel, params.route, params.cfg);
           const baseDefaultUrl = `${attemptModel.baseUrl.replace(/\/+$/, "")}${path}`;
           attemptUrl = attemptForward?.upstreamUrl
@@ -698,7 +706,14 @@ async function tryAnthropicAccounts(params: {
       });
       params.scope.touch();
       if (response.ok) {
-        return { served: { response, model: attemptModel, forward: attemptForward } };
+        return {
+          served: {
+            response,
+            model: attemptModel,
+            ...(attemptUnpricedCost ? { unpricedCost: attemptUnpricedCost } : {}),
+            forward: attemptForward,
+          },
+        };
       }
       // An error reply is a small JSON document, never a stream, so reading it whole costs nothing and is the only
       // way to classify it.
@@ -707,11 +722,13 @@ async function tryAnthropicAccounts(params: {
   });
   if ("served" in result) {
     const servedModel =
-      result.profileId && result.served.model.provider !== params.model.provider
-        ? applyAccountPlanCost(
+      result.profileId &&
+      (result.profileId !== params.resolvedProfileId || result.served.model.provider !== params.model.provider)
+        ? priceProtocolProxyModel(
             result.served.model,
-            { profileId: result.profileId },
+            result.profileId,
             { agentDir: walk.agentDir, loadStore: () => walk.store },
+            result.served.unpricedCost,
           )
         : result.served.model;
     return {
@@ -797,6 +814,8 @@ async function forwardToUpstream(
       scope,
       url,
       model: target.resolved.model,
+      ...(target.resolved.profileId ? { resolvedProfileId: target.resolved.profileId } : {}),
+      ...(target.resolved.unpricedCost ? { unpricedCost: target.resolved.unpricedCost } : {}),
       raw,
       edited,
       rewritten: target.rewritten,

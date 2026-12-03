@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -20,7 +19,11 @@ import {
   scopedResponsesSession,
   upstreamResponsesBody,
 } from "./protocol-proxy-responses-wire.js";
-import { createRouterProxyTargetCache, type RouterProxyTarget } from "./protocol-proxy-router-target.js";
+import {
+  createRouterProxyTargetCache,
+  priceProtocolProxyModel,
+  type RouterProxyTarget,
+} from "./protocol-proxy-router-target.js";
 import { pinKey, pinProfile } from "./protocol-proxy-session-pin.js";
 import {
   isObject,
@@ -121,6 +124,7 @@ export async function forwardResponsesToOpenAi(params: {
   type ForwardedResponsesResult = ResponsesServed & {
     forward: ProviderResponsesForward;
     model: Model<Api>;
+    unpricedCost?: Model<Api>["cost"];
     dropped: string[];
   };
 
@@ -179,6 +183,7 @@ export async function forwardResponsesToOpenAi(params: {
           ...outcome.served,
           forward: attemptForward,
           model: attemptResolved.model,
+          ...(attemptResolved.unpricedCost ? { unpricedCost: attemptResolved.unpricedCost } : {}),
           dropped: attemptBody.dropped,
         },
       };
@@ -229,11 +234,14 @@ export async function forwardResponsesToOpenAi(params: {
 
   const scanner = new ResponsesReplyScanner();
   const servedModel =
-    "served" in result && result.profileId && result.served.model.provider !== resolved.model.provider
-      ? applyAccountPlanCost(
+    "served" in result &&
+    result.profileId &&
+    (result.profileId !== resolved.profileId || result.served.model.provider !== resolved.model.provider)
+      ? priceProtocolProxyModel(
           result.served.model,
-          { profileId: result.profileId },
+          result.profileId,
           { agentDir: walk.agentDir, loadStore: () => walk.store },
+          result.served.unpricedCost,
         )
       : "served" in result
         ? result.served.model

@@ -39,6 +39,12 @@ const log = createSubsystemLogger("gateway/protocol-proxy-inference");
 export type ProtocolProxyModel = {
   id: string;
   model: Model<Api>;
+  /**
+   * The wire row's pre-plan cost before `applyAccountPlanCost` zeroed it for the initially
+   * resolved account, so a walk that lands on another account (e.g. a billable router key or
+   * direct API key with an operator yes) can restore real pricing rather than booking $0.
+   */
+  unpricedCost?: Model<Api>["cost"];
   apiKey: string;
   /** The account that serves the call, when the runtime's selector named one. */
   profileId?: string;
@@ -177,12 +183,14 @@ async function resolveEligibleModel(params: {
   if (!auth?.apiKey || !(await preparedForDispatch(params.model, auth, params.agentDir))) {
     return undefined;
   }
-  const model = applyAccountPlanCost(applyLocalNoAuthHeaderOverride(params.model, auth), auth, {
+  const wireModel = applyLocalNoAuthHeaderOverride(params.model, auth);
+  const model = applyAccountPlanCost(wireModel, auth, {
     agentDir: params.agentDir,
   });
   return {
     id: `${model.provider}/${model.id}`,
     model,
+    ...(model !== wireModel ? { unpricedCost: wireModel.cost } : {}),
     apiKey: auth.apiKey,
     ...(auth.profileId ? { profileId: auth.profileId } : {}),
     stream: provider.stream,
@@ -286,13 +294,15 @@ export async function listProtocolProxyModels(
     if (!auth?.apiKey || !provider) {
       continue;
     }
-    const resolvedModel = applyAccountPlanCost(applyLocalNoAuthHeaderOverride(model, auth), auth, {
+    const wireModel = applyLocalNoAuthHeaderOverride(model, auth);
+    const resolvedModel = applyAccountPlanCost(wireModel, auth, {
       agentDir,
       loadStore: loadPlanStore,
     });
     eligible.push({
       id,
       model: resolvedModel,
+      ...(resolvedModel !== wireModel ? { unpricedCost: wireModel.cost } : {}),
       apiKey: auth.apiKey,
       stream: provider.stream,
     });
