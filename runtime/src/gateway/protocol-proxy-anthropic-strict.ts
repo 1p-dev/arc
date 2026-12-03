@@ -35,6 +35,11 @@ import {
   type RouterProxyTarget,
 } from "./protocol-proxy-router-target.js";
 import {
+  buildVirtualAnthropicHeaders,
+  buildVirtualAnthropicUrl,
+  virtualTransportNetworkRefusal,
+} from "./protocol-proxy-virtual-transport.js";
+import {
   createIdleAbortScope,
   DEFAULT_MAX_BODY_BYTES,
   isObject,
@@ -620,6 +625,7 @@ async function tryAnthropicAccounts(params: {
     // Each account goes to this row's URL: a sign-in only where it may (sign-in-destination.ts).
     model: params.model,
     modelId: params.model.id,
+    api: "anthropic-messages",
     cfg: params.cfg,
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,
@@ -640,11 +646,53 @@ async function tryAnthropicAccounts(params: {
   const path = params.route === "messages" ? "/v1/messages" : "/v1/messages/count_tokens";
   const result = await attemptAccounts<ServedAnthropicAttempt>({
     provider,
+    modelId: params.model.id,
     cfg: params.cfg,
     pool,
     walk,
     modelCall: params.route === "messages",
     attempt: async (account) => {
+      if (account.virtualTransport) {
+        const vt = account.virtualTransport;
+        const virtualUrl = buildVirtualAnthropicUrl(vt.baseUrl, params.route);
+        if (!virtualUrl) {
+          return {
+            refusal: {
+              status: 503,
+              headers: new Headers({ "content-type": "application/json" }),
+              body: JSON.stringify(anthropicErrorBody(503, "Virtual account Anthropic URL could not be built.")),
+            },
+          };
+        }
+        const virtualBody = JSON.stringify({ ...params.edited, model: vt.wireModelId });
+        let response: Response;
+        try {
+          response = await fetch(virtualUrl, {
+            method: "POST",
+            headers: buildVirtualAnthropicHeaders(params.req, vt),
+            body: virtualBody,
+            signal: params.scope.signal,
+          });
+        } catch (error) {
+          if (!params.scope.signal.aborted) {
+            return { refusal: virtualTransportNetworkRefusal(error) };
+          }
+          throw error;
+        }
+        params.scope.touch();
+        if (response.ok) {
+          return {
+            served: {
+              response,
+              model: { ...params.model, baseUrl: vt.baseUrl },
+              ...(params.unpricedCost ? { unpricedCost: params.unpricedCost } : {}),
+              forward: params.forward,
+            },
+          };
+        }
+        return { refusal: { status: response.status, headers: response.headers, body: await response.text() } };
+      }
+
       const routerRoute = account.routerRoute;
       const attemptProvider = normalizeProviderId(account.provider ?? provider);
       const isRouterAttempt = routerRoute !== undefined || attemptProvider !== normalizeProviderId(provider);

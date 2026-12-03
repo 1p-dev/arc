@@ -1,13 +1,16 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { isProfileModelInCooldown } from "../agents/auth-profiles/model-cooldowns.js";
 import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../agents/auth-profiles/usage.js";
+import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import {
   resolveRouterAccountRoute,
   type RouterDerivedAccountsReader,
@@ -21,6 +24,7 @@ import {
 } from "../canon/availability.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import type { ModelApi } from "../config/types.models.js";
 import {
   hasMixedListedProviders,
   resolveMixedListedProfileOrder,
@@ -77,6 +81,8 @@ export type AccountAttempt = {
   isProbe: boolean;
   /** Present only for a verified router-derived account serving this request's model. */
   routerRoute?: AccountAttemptRouterRoute;
+  /** Present for a real-upstream `profile.via` virtual account resolved via `resolveOutboundTransport`. */
+  virtualTransport?: ResolvedVirtualTransport;
 };
 
 export type RouterTargetResolution = {
@@ -170,6 +176,10 @@ export function createAccountWalk(
     readDerivedAccounts?: RouterDerivedAccountsReader;
     /** Optional resolver mapping a canonical-provider request onto a router account's model row + id. */
     resolveRouterTarget?: RouterTargetResolver;
+    /** Preferred wire API for `profile.via` virtual accounts (e.g. `"anthropic-messages"`, `"openai-responses"`, `"google-generative-ai"`). */
+    api?: ModelApi;
+    /** Optional clock override for deterministic tests. */
+    now?: () => number;
   } & AccountWalkPreferences,
 ): AccountWalk {
   const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
@@ -204,7 +214,7 @@ export function createAccountWalk(
   const hasUntriedDirectFallback = (now: number): boolean => {
     const storedProfiles = store.profiles as Record<string, unknown>;
     const isUsableDirect = (id: string): boolean => {
-      if (tried.has(id) || isRouterDerivedProfile(storedProfiles, id)) {
+      if (tried.has(id) || isRouterDerivedProfile(storedProfiles, id) || isVirtualAccountCredential(store.profiles[id])) {
         return false;
       }
       if (!store.profiles[id]) {
@@ -311,7 +321,92 @@ export function createAccountWalk(
       const storedCred = store.profiles[selection.profileId];
       const accountProvider = normalizeProviderId(storedCred?.provider ?? params.provider);
       const storedProfiles = store.profiles as Record<string, unknown>;
-      const isDerived = isRouterDerivedProfile(storedProfiles, selection.profileId);
+      const isVirtual = isVirtualAccountCredential(storedCred);
+      const isDerived = !isVirtual && isRouterDerivedProfile(storedProfiles, selection.profileId);
+
+      // Real-upstream virtual accounts (`profile.via`, D-1203 §3): resolve through the single
+      // `resolveOutboundTransport` seam, honouring per-model cooldowns and 20 s connectionHealth holds.
+      if (isVirtual) {
+        if (!requestedModelId) {
+          release();
+          continue;
+        }
+        const now = params.now?.() ?? Date.now();
+        if (unreachableRouters.has(storedCred.via.connectionProfileId)) {
+          skippedUnreachableRouter = true;
+          release();
+          continue;
+        }
+        if (isProfileModelInCooldown(store, selection.profileId, requestedModelId, now)) {
+          release();
+          continue;
+        }
+        if (storedCred.servedModels.length > 0 && !storedCred.servedModels.includes(requestedModelId)) {
+          release();
+          continue;
+        }
+        let clientApiKey: string | undefined;
+        try {
+          const auth = await resolveApiKeyForProvider({
+            provider: accountProvider,
+            cfg: params.cfg,
+            profileId: selection.profileId,
+            store,
+            agentDir,
+            allowProviderPlugins: false,
+            apiKeyOnly: true,
+          });
+          const trimmedKey = auth.apiKey?.trim();
+          clientApiKey = trimmedKey && !isNonSecretApiKeyMarker(trimmedKey) ? trimmedKey : undefined; // secret-scan-ok: resolved runtime credential
+        } catch {
+          clientApiKey = undefined;
+        }
+        if (!clientApiKey) {
+          release();
+          continue;
+        }
+        const transport = resolveOutboundTransport(
+          store,
+          selection.profileId,
+          `${accountProvider}/${requestedModelId}`,
+          "chat",
+          {
+            api: params.api ?? (params.model.api as ModelApi | undefined),
+            clientToken: clientApiKey, // secret-scan-ok: resolved runtime credential
+            cfg: params.cfg,
+            now: () => now,
+          },
+        );
+        if (!transport.ok) {
+          if (transport.reason === "connection_unhealthy") {
+            skippedUnreachableRouter = true;
+            unreachableRouters.add(storedCred.via.connectionProfileId);
+          }
+          release();
+          continue;
+        }
+        if (transport.mode === "virtual") {
+          if (selection.allInCooldown) {
+            if (
+              params.probeStatedRest === false &&
+              isProviderStatedUsageCooldownActive(store.usageStats?.[selection.profileId], now)
+            ) {
+              endedByPool = true;
+              continue;
+            }
+            probeSpent = true;
+            done = true;
+          }
+          handedOut += 1;
+          return {
+            profileId: selection.profileId,
+            provider: accountProvider,
+            apiKey: transport.token, // secret-scan-ok: resolved runtime credential
+            isProbe: selection.allInCooldown,
+            virtualTransport: transport,
+          };
+        }
+      }
 
       // Verify router-derived accounts BEFORE spending the single cooldown probe so a non-serving or
       // router-disabled account never burns the probe or receives an unserved `aN/<model>` call.

@@ -25,6 +25,7 @@ import {
   priceProtocolProxyModel,
   type RouterProxyTarget,
 } from "./protocol-proxy-router-target.js";
+import { buildVirtualResponsesHeaders, buildVirtualResponsesUrl } from "./protocol-proxy-virtual-transport.js";
 import { pinKey, pinProfile } from "./protocol-proxy-session-pin.js";
 import {
   isObject,
@@ -130,6 +131,47 @@ export async function forwardResponsesToOpenAi(params: {
   };
 
   const send = async (account: AccountAttempt): Promise<AttemptOutcome<ForwardedResponsesResult>> => {
+    if (account.virtualTransport) {
+      const vt = account.virtualTransport;
+      const virtualUrl = buildVirtualResponsesUrl(vt.baseUrl);
+      if (!virtualUrl) {
+        return {
+          refusal: {
+            status: 503,
+            headers: new Headers({ "content-type": "application/json" }),
+            body: JSON.stringify({ error: { message: "Virtual account Responses URL could not be built." } }),
+          },
+        };
+      }
+      const virtualBody = upstreamResponsesBody(body, resolved.model, callingKey, forward, vt.wireModelId);
+      const outcome = await sendResponsesAttempt({
+        req,
+        url: virtualUrl,
+        body: virtualBody,
+        resolved,
+        forward,
+        apiKey: vt.token, // secret-scan-ok: resolved runtime credential
+        signal: abort.signal,
+        cfg: params.cfg,
+        limitProvider: provider,
+        isVirtualAttempt: true,
+        virtualHeaders: buildVirtualResponsesHeaders(virtualBody.streaming, vt),
+        onChunk: out.onUpstreamEvent,
+      });
+      if ("served" in outcome) {
+        return {
+          served: {
+            ...outcome.served,
+            forward,
+            model: { ...resolved.model, baseUrl: vt.baseUrl },
+            ...(resolved.unpricedCost ? { unpricedCost: resolved.unpricedCost } : {}),
+            dropped: virtualBody.dropped,
+          },
+        };
+      }
+      return outcome;
+    }
+
     const routerRoute = account.routerRoute;
     const attemptProvider = normalizeProviderId(account.provider ?? provider);
     const isRouterAttempt = routerRoute !== undefined || attemptProvider !== normalizeProviderId(provider);
@@ -200,6 +242,7 @@ export async function forwardResponsesToOpenAi(params: {
     provider,
     model: resolved.model,
     modelId: resolved.model.id,
+    api: "openai-responses",
     cfg: params.cfg,
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,
@@ -223,6 +266,7 @@ export async function forwardResponsesToOpenAi(params: {
   const attempts = (on: AccountWalk) =>
     attemptAccounts<ForwardedResponsesResult>({
       provider,
+      modelId: resolved.model.id,
       cfg: params.cfg,
       pool,
       walk: on,
