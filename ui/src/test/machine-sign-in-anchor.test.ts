@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
+  isMachineSignInAccountRow,
+  isVirtualAccountProfileId,
   MACHINE_SIGN_IN_STATUSES,
   machineSignInUsage,
   machineUsageGroups,
@@ -66,5 +68,15 @@ describe("reading a machine sign-in row", () => {
     expect(machineSignInUsage([byNode], { profileId: "google-antigravity:n1", nodeId: "n1" })).toBe(byNode);
     expect(machineSignInUsage([byNode, byId], { profileId: "google-antigravity:n1", nodeId: "n1" })).toBe(byId);
     expect(machineSignInUsage([byNode], { profileId: "google-antigravity:n9", nodeId: "n9" })).toBeUndefined();
+    expect(machineSignInUsage([byNode], { profileId: "google-antigravity:via:cliproxy:a8", nodeId: "n1" })).toBeUndefined();
+  });
+
+  it("gates machine-only rows on row.machineSignIn rather than provider === google-antigravity and detects :via: ids", () => {
+    expect(isMachineSignInAccountRow({ machineSignIn: { nodeId: "n1", status: "signed-in", statusAt: 1 } })).toBe(true);
+    expect(isMachineSignInAccountRow({ machineSignIn: undefined })).toBe(false);
+    expect(isMachineSignInAccountRow(undefined)).toBe(false);
+    expect(isVirtualAccountProfileId("google-antigravity:via:cliproxy:a8")).toBe(true);
+    expect(isVirtualAccountProfileId("anthropic:via:cliproxy:a1")).toBe(true);
+    expect(isVirtualAccountProfileId("google-antigravity:n1")).toBe(false);
   });
 });

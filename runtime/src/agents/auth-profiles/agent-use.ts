@@ -17,6 +17,7 @@ import {
   type AgentUseState,
   resolveAgentUse,
 } from "../../canon/agent-use.js";
+import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveProviderAgentUseSwitchWithPlugin } from "../../plugins/provider-runtime.js";
@@ -85,7 +86,28 @@ function routerDerivedAgentUseLookup(
   return undefined;
 }
 
-/** Whether this account is a sign-in (direct or router-derived subscription, or cold-view/stored-setting derived profile), which carries the switch. */
+type VirtualAccountAgentUseMeta = {
+  accountKind?: "api" | "subscription" | "included";
+};
+
+/**
+ * Reads optional virtual-account transport fields carried on a routed credential (`via` + canon `accountKind`)
+ * without coupling this module to the adapter seam.
+ */
+function readVirtualAccountAgentUseMeta(entry: AuthProfileCredential | undefined): VirtualAccountAgentUseMeta | undefined {
+  if (!entry || typeof entry !== "object") {
+    return undefined;
+  }
+  const raw = entry as AuthProfileCredential & { via?: unknown; accountKind?: unknown };
+  if (!raw.via || typeof raw.via !== "object" || Array.isArray(raw.via)) {
+    return undefined;
+  }
+  const kind = raw.accountKind;
+  const accountKind = kind === "api" || kind === "subscription" || kind === "included" ? kind : undefined;
+  return { ...(accountKind ? { accountKind } : {}) };
+}
+
+/** Whether this account is a sign-in (direct, routed virtual subscription/included, or legacy router-derived subscription), which carries the switch. */
 export function carriesAgentUseSwitch(
   entry: AuthProfileCredential | undefined,
   store?: Pick<AuthProfileStore, "profiles" | "agentUse">,
@@ -93,6 +115,13 @@ export function carriesAgentUseSwitch(
 ): boolean {
   if (entry?.type === "oauth" || entry?.type === "token" || entry?.type === "machine") {
     return true;
+  }
+  const virtualMeta = readVirtualAccountAgentUseMeta(entry);
+  if (virtualMeta) {
+    if (virtualMeta.accountKind === "subscription" || virtualMeta.accountKind === "included") {
+      return true;
+    }
+    return Boolean(profileId && store?.agentUse?.[profileId] !== undefined);
   }
   return Boolean(entry && routerDerivedAgentUseLookup(store, profileId));
 }
@@ -142,14 +171,26 @@ export function accountAgentUse(store: AuthProfileStore, profileId: string): Age
   if (!entry) {
     return undefined;
   }
-  if (carriesAgentUseSwitch(entry)) {
+  if (entry.type === "oauth" || entry.type === "token" || entry.type === "machine") {
     return agentUseOfProvider(entry.provider, store.agentUse?.[profileId]);
+  }
+  const setting = store.agentUse?.[profileId];
+  const virtualMeta = readVirtualAccountAgentUseMeta(entry);
+  if (virtualMeta) {
+    if (virtualMeta.accountKind !== "subscription" && virtualMeta.accountKind !== "included" && !setting) {
+      return undefined;
+    }
+    // A machine-sign-in provider's off-by-default switch is scoped strictly to `type: "machine"` credentials;
+    // routed virtual accounts follow standard `accountKind` and operator settings.
+    if (isMachineSignInProvider(entry.provider)) {
+      return resolveAgentUse({ ...(setting ? { setting } : {}) });
+    }
+    return agentUseOfProvider(entry.provider, setting);
   }
   const routerLookup = routerDerivedAgentUseLookup(store, profileId);
   if (!routerLookup) {
     return undefined;
   }
-  const setting = store.agentUse?.[profileId];
   if (routerLookup.kind === "cold") {
     return resolveAgentUse({ ...(setting ? { setting } : {}), provider: { default: "off" } });
   }
