@@ -255,8 +255,7 @@ describe("check-landing", () => {
   }, 120_000);
 });
 
-const REPO_TOP_DIRS =
-  "(?:\\.github|scripts|ops|runtime|platform-tests|fixtures|packages|ui|services)";
+const REPO_TOP_DIRS = "(?:\\.github|scripts|ops|runtime|platform-tests|fixtures|packages|ui|services)";
 
 function parseCiTestConfig(scriptText: string): {
   ciTests: string[];
@@ -349,8 +348,7 @@ function extractCiPathReads(source: string, testRelPath: string): ReadRef[] {
     const rel = literalSegments.join("/");
     const fullPath = resolve(ROOT, rel);
     const isDir =
-      /\b(?:readdirSync|readdir)\(\s*$/.test(before) ||
-      (existsSync(fullPath) && statSync(fullPath).isDirectory());
+      /\b(?:readdirSync|readdir)\(\s*$/.test(before) || (existsSync(fullPath) && statSync(fullPath).isDirectory());
     add(rel, isDir);
   }
 
@@ -377,10 +375,9 @@ function extractCiPathReads(source: string, testRelPath: string): ReadRef[] {
   }
 
   // 5. Direct fs / glob calls taking a repo-relative string literal or glob.
-  const directRe = new RegExp(
-    `\\b(readFileSync|readFile|readdirSync|readdir|existsSync|statSync|lstatSync|accessSync|openSync|cpSync|globSync|glob)\\(\\s*["'\`](${REPO_TOP_DIRS}/[^"'\`$]+)["'\`]`,
-    "g",
-  );
+  const directFns =
+    "readFileSync|readFile|readdirSync|readdir|existsSync|statSync|lstatSync|accessSync|openSync|cpSync|globSync|glob";
+  const directRe = new RegExp(`\\b(${directFns})\\(\\s*["'\`](${REPO_TOP_DIRS}/[^"'\`$]+)["'\`]`, "g");
   for (const m of code.matchAll(directRe)) {
     const fn = m[1]!;
     const raw = m[2]!;
@@ -393,7 +390,9 @@ function extractCiPathReads(source: string, testRelPath: string): ReadRef[] {
 function isReadCovered(ref: ReadRef, patterns: string[]): boolean {
   if (ref.path.includes("*") || ref.path.includes("?")) {
     // A glob read (e.g. globSync("scripts/runners/*.sh")) must be matched by a pattern covering its literal base or identical glob.
-    return patterns.some((p) => p === ref.path || (p.endsWith("/**") && globToRegExp(p).test(ref.path.replace(/\*+/g, "x"))));
+    return patterns.some(
+      (p) => p === ref.path || (p.endsWith("/**") && globToRegExp(p).test(ref.path.replace(/\*+/g, "x"))),
+    );
   }
   if (ref.isDir) {
     // A directory scan requires a wildcard glob inside or above that directory, not merely one sibling file.
