@@ -266,6 +266,8 @@ import {
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
 } from "./attempt-prompt-isolation.js";
+import { createOutboundTransportStreamWrapper } from "../../providers/outbound-transport.js";
+import type { VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
 import { routerAccountForAttempt } from "./attempt-router-account.js";
 import {
   assembleAttemptContextEngine,
@@ -3356,6 +3358,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // A derived router account (cliproxy:a1) sends its own prefix (full-integration S5).
         routerAccountForAttempt(params, agentDir),
       );
+      let virtualAccountFailureTrace: VirtualAccountFailureTrace | undefined;
+      if (params.authProfileId) {
+        activeSession.agent.streamFunction = createOutboundTransportStreamWrapper(activeSession.agent.streamFunction, {
+          agentDir,
+          profileId: params.authProfileId,
+          kind: "chat",
+          cfg: params.config,
+          onFailureTrace: (trace) => {
+            virtualAccountFailureTrace = trace;
+          },
+        });
+      }
+
       // The cache-break warning reads the route's own cache lifetime: a longer gap expired it, and a route that caches
       // nothing never breaks (agents/cache-break-monitor.ts). A diagnostic never fails the run.
       try {
@@ -5216,6 +5231,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           ? { modelSwitchRequest: modelSwitchPending }
           : {}),
         ...(promptDryRun ? { promptDryRun: promptDryRun.result() } : {}),
+        ...(virtualAccountFailureTrace ? { virtualAccountFailureTrace } : {}),
       };
     } finally {
       // Always tear down the session (and release the lock) before we leave this attempt.

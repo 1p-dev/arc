@@ -5,9 +5,11 @@ import { extractPdfContent, type PdfExtractedContent } from "../../media/pdf-ext
 import { loadWebMediaRaw } from "../../media/web-media.js";
 import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relative-path.js";
 import { resolveUserPath } from "../../utils.js";
+import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { decideOneCallModel } from "../one-call-model.js";
 import { complete } from "../pi-api-registry.js";
 import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
+import { resolveOutboundTransport, withStreamRoutingKind } from "../providers/outbound-transport.js";
 import { withRouterAccountPrefix } from "../providers/router-account-prefix.js";
 import { resolveRouterAccountRouteForAgent } from "../providers/router-account-route.js";
 import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
@@ -200,25 +202,48 @@ async function runPdfPrompt(params: {
         if (!apiKey) {
           throw new Error(`No API key resolved for native PDF provider ${provider}.`);
         }
+        const pdfAuthStore = profileId
+          ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false })
+          : undefined;
+        const pdfTransport = resolveOutboundTransport(
+          pdfAuthStore,
+          profileId,
+          `${provider}/${modelId}`,
+          "pdf-reading",
+          {
+            api: provider === "anthropic" ? "anthropic-messages" : "google-generative-ai",
+            clientToken: apiKey, // secret-scan-ok: resolved runtime credential
+            cfg: params.config,
+          },
+        );
+        if (!pdfTransport.ok) {
+          throw new Error(pdfTransport.message);
+        }
         if (provider === "anthropic") {
           const text = await anthropicAnalyzePdf({
-            apiKey,
-            modelId,
+            apiKey: pdfTransport.mode === "virtual" ? pdfTransport.token : apiKey, // secret-scan-ok: runtime credential
+            modelId: pdfTransport.mode === "virtual" ? pdfTransport.wireModelId : modelId,
             prompt: params.prompt,
             pdfs,
             maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
-            baseUrl: model.baseUrl,
+            baseUrl: pdfTransport.mode === "virtual" ? pdfTransport.baseUrl : model.baseUrl,
+            ...(pdfTransport.mode === "virtual"
+              ? { fetchFn: pdfTransport.fetch, virtualTransport: true }
+              : {}),
           });
           return { text, provider, model: modelId, native: true };
         }
 
         if (provider === "google") {
           const text = await geminiAnalyzePdf({
-            apiKey,
-            modelId,
+            apiKey: pdfTransport.mode === "virtual" ? pdfTransport.token : apiKey, // secret-scan-ok: runtime credential
+            modelId: pdfTransport.mode === "virtual" ? pdfTransport.wireModelId : modelId,
             prompt: params.prompt,
             pdfs,
-            baseUrl: model.baseUrl,
+            baseUrl: pdfTransport.mode === "virtual" ? pdfTransport.baseUrl : model.baseUrl,
+            ...(pdfTransport.mode === "virtual"
+              ? { fetchFn: pdfTransport.fetch, virtualTransport: true }
+              : {}),
           });
           return { text, provider, model: modelId, native: true };
         }
@@ -230,13 +255,16 @@ async function runPdfPrompt(params: {
         modelId: model.id,
         agentDir: params.agentDir,
       });
-      const completeOptions = withStreamAuthProfileId(
-        {
-          apiKey,
-          maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
-          ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
-        },
-        profileId,
+      const completeOptions = withStreamRoutingKind(
+        withStreamAuthProfileId(
+          {
+            apiKey,
+            maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
+            ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
+          },
+          profileId,
+        ),
+        "pdf-reading",
       );
 
       const extractions = await getExtractions();
