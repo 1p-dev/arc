@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import {
-  clearRouterManagementViewsForTests,
-  recordRouterManagementView,
+  clearRouterManagementViews,
+  setRouterManagementView,
 } from "../../agents/providers/router-management-view.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
@@ -99,7 +99,7 @@ function deps(over: Partial<HarnessPoolViewDeps> = {}): HarnessPoolViewDeps {
 
 afterEach(() => {
   forgetStickyAccountsForTests();
-  clearRouterManagementViewsForTests();
+  clearRouterManagementViews();
   record = undefined;
 });
 
@@ -242,7 +242,7 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
   });
 
   it("attaches routerAccount facts, computes accurate served flags, and pins live sessions to router-derived accounts", async () => {
-    recordRouterManagementView("cliproxy", {
+    setRouterManagementView("cliproxy", {
       observedAt: NOW,
       accounts: [
         {
