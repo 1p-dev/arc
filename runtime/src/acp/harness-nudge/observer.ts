@@ -22,8 +22,8 @@ function count(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
 }
 
-/** Calls with no memory search after which a hunting call is worth a nudge (R1; the analysis's figure). */
-export const HUNT_AFTER_CALLS = 40;
+/** Calls with no memory search after which a hunting call is worth a nudge (R1; raised from 40 to 60, Frank 2 Dec 2026). */
+export const HUNT_AFTER_CALLS = 60;
 
 /** Below this many tokens a fall in `used` is too small to read as a compaction. */
 const COMPACTION_FALL_FLOOR = 20_000;

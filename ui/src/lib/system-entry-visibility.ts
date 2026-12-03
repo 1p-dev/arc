@@ -85,6 +85,7 @@ export const ENTRY_TYPES_WITH_NO_CARD: ReadonlySet<string> = new Set([
   // A Memory Space's copy ended or was cut off: the agent's reply is the report.
   "memory-copy",
   "notification-event",
+  "pre-compaction-check",
   "prepared-agent-attachment",
   "prepared-agent-result",
   "prepared-agent-task",
