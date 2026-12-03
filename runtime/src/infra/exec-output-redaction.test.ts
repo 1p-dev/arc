@@ -24,6 +24,9 @@ describe("credential-shaped environment names", () => {
       "DEPLOY_PRIVATE_KEY",
       "GOOGLE_CREDENTIALS",
       "SOME_SERVICE_CREDENTIAL",
+      "GOG_KEYRING_PASSWORD",
+      "GROQ_API_KEY",
+      "FOLD_TOKEN",
       "secret",
       "token",
     ]) {
@@ -31,14 +34,77 @@ describe("credential-shaped environment names", () => {
     }
   });
 
-  it("leaves ordinary variables alone", () => {
+  it("recognises compound and alternate-separator secret names by shape", () => {
+    for (const name of [
+      "SIDECAR__SEEDPASSWORD",
+      "SIDECAR__ADMININSTANCETOKEN",
+      "SIDECAR__INTERNALSECRET",
+      "FOO__SEEDPASSWORD",
+      "A__B__TOKEN",
+      "A__B__PASSWORD",
+      "A__B__PASS",
+      "A__B__SECRET",
+      "A__B__KEY",
+      "A__B__CREDENTIAL",
+      "x.y.password",
+      "x.y.pass",
+      "x.y.secret",
+      "x.y.token",
+      "x.y.key",
+      "x.y.credential",
+      "service-db-password",
+      "service-db-pass",
+      "service-secret",
+      "service-token",
+      "service-signing-key",
+      "service-credential",
+      "DBPASS",
+      "SEEDPASS",
+      "APPSECRET",
+      "AUTHTOKEN",
+      "SIGNINGKEY",
+      "MASTERKEY",
+      "CLIENTCREDENTIAL",
+      "MY_PASSPHRASE",
+      "PIN_PASSCODE",
+    ]) {
+      expect(isCredentialShapedEnvironmentKey(name), name).toBe(true);
+    }
+  });
+
+  it("leaves ordinary variables and plain words alone", () => {
     for (const name of [
       "PATH",
       "HOME",
       "SSH_AUTH_SOCK",
       "TOKENIZER",
+      "TOKENIZER_MODEL",
+      "MAX_TOKENS",
+      "PROMPT_TOKENS",
       "PLAYER_ONE_PUBLIC_URL",
+      "SECRETARY",
       "SECRETARY_NAME",
+      "KEYBOARD",
+      "KEYBOARD_LAYOUT",
+      "MY_KEYBOARD",
+      "KEYNOTE",
+      "KEYMAP",
+      "KEYWORD",
+      "KEY_ID",
+      "KEY_PATH",
+      "MONKEY",
+      "CHAOS_MONKEY",
+      "DONKEY",
+      "TURKEY",
+      "HOCKEY",
+      "TURNKEY",
+      "PASSIVE",
+      "FTP_PASSIVE",
+      "PASSENGER",
+      "BYPASS",
+      "AUTH_BYPASS",
+      "COMPASS",
+      "TESTS_PASSED",
       "NODE_ENV",
     ]) {
       expect(isCredentialShapedEnvironmentKey(name), name).toBe(false);

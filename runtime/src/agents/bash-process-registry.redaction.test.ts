@@ -60,4 +60,55 @@ describe("exec output redaction in the process registry", () => {
     expect(s.aggregated).toBe("error: bad key [REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY]");
     expect(drainSession(s).stderr).toBe("error: bad key [REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY]");
   });
+
+  it("redacts secret-named Environment= and KEY=value lines even when not in process.env", () => {
+    const s = session();
+    const lines = [
+      "[Service]",
+      "Environment=SIDECAR__SEEDPASSWORD=fake-seed-pw-value-99", // secret-scan-ok -- fixture
+      'Environment="A__B__TOKEN=fake-double-under-tok-99"', // secret-scan-ok -- fixture
+      "Environment=x.y.password=fake-dot-pw-value-99", // secret-scan-ok -- fixture
+      "Environment=my-app-pass=fake-dash-pass-value-99", // secret-scan-ok -- fixture
+      "Environment=GOG_KEYRING_PASSWORD=fake-gog-pw-value-99", // secret-scan-ok -- fixture
+      "Environment=KEYBOARD=us",
+      "Environment=MONKEY=banana",
+      "Environment=PASSIVE=true",
+      "Environment=TOKENIZER_MODEL=cl100k_base",
+      "export APP_SECRET=fake-export-secret-99", // secret-scan-ok -- fixture
+      "OPENAI_API_KEY=vault:{item-123}",
+      "DB_PASSWORD=${DB_PASSWORD}",
+      "EMPTY_PASSWORD=",
+    ].join("\n");
+    appendOutput(s, "stdout", `${lines}\n`);
+    expect(s.aggregated).not.toContain("fake-seed-pw-value-99");
+    expect(s.aggregated).not.toContain("fake-double-under-tok-99");
+    expect(s.aggregated).not.toContain("fake-dot-pw-value-99");
+    expect(s.aggregated).not.toContain("fake-dash-pass-value-99");
+    expect(s.aggregated).not.toContain("fake-gog-pw-value-99");
+    expect(s.aggregated).not.toContain("fake-export-secret-99");
+    expect(s.aggregated).toContain("Environment=SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]");
+    expect(s.aggregated).toContain('Environment="A__B__TOKEN=[REDACTED:A__B__TOKEN]"');
+    expect(s.aggregated).toContain("Environment=x.y.password=[REDACTED:x.y.password]");
+    expect(s.aggregated).toContain("Environment=my-app-pass=[REDACTED:my-app-pass]");
+    expect(s.aggregated).toContain("Environment=GOG_KEYRING_PASSWORD=[REDACTED:GOG_KEYRING_PASSWORD]");
+    expect(s.aggregated).toContain("export APP_SECRET=[REDACTED:APP_SECRET]");
+    expect(s.aggregated).toContain("Environment=KEYBOARD=us");
+    expect(s.aggregated).toContain("Environment=MONKEY=banana");
+    expect(s.aggregated).toContain("Environment=PASSIVE=true");
+    expect(s.aggregated).toContain("Environment=TOKENIZER_MODEL=cl100k_base");
+    expect(s.aggregated).toContain("OPENAI_API_KEY=vault:{item-123}");
+    expect(s.aggregated).toContain("DB_PASSWORD=${DB_PASSWORD}");
+    expect(s.aggregated).toContain("EMPTY_PASSWORD=");
+    expect(drainSession(s).stdout).not.toContain("fake-seed-pw-value-99");
+  });
+
+  it("redacts a secret-named assignment value split across two chunks", () => {
+    const s = session();
+    appendOutput(s, "stdout", "Environment=SIDECAR__SEEDPASSWORD=fake-split-first"); // secret-scan-ok -- fixture
+    appendOutput(s, "stdout", "-second-half-99\nEnvironment=KEYBOARD=us\n");
+    expect(s.aggregated).not.toContain("fake-split-first");
+    expect(s.aggregated).not.toContain("-second-half-99");
+    expect(s.aggregated).toContain("Environment=SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]\n");
+    expect(s.aggregated).toContain("Environment=KEYBOARD=us\n");
+  });
 });
