@@ -136,8 +136,7 @@ function createPoolLookup(params: {
     try {
       const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
       const list = (
-        params.readList ??
-        ((harness, s, cfg) => readHarnessPoolList({ harness, store: s, ...(cfg ? { cfg } : {}) }))
+        params.readList ?? ((harness, s, cfg) => readHarnessPoolList({ harness, store: s, ...(cfg ? { cfg } : {}) }))
       )(params.harness, store, params.cfg);
       const familyHarnessesOf = params.familyHarnessesOf ?? pluginFamilyReader(params.cfg);
       state = { store, list, familyHarnessesOf, now: Date.now() };

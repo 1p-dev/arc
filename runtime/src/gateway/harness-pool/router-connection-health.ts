@@ -1,16 +1,23 @@
 /**
  * Short in-memory connection-level health backoff for router connections (e.g. `cliproxy:default`).
  *
- * When the router process itself is down, restarting, or rejecting the shared client key,
- * Arc skips remaining sibling `cliproxy:a*` profiles immediately and fails over to direct accounts
- * without writing individual cooldowns onto healthy `cliproxy:a1..a8` profiles in `auth-profiles.json`.
- * When a harness list has ONLY router accounts, one probe per backoff window is allowed so recovery
- * is detected promptly.
+ * When the router process itself is down (transport failure) or rejecting the shared client key
+ * (`401 invalid_credential` / `no_credentials`), Arc skips remaining sibling `cliproxy:a*` profiles
+ * immediately and fails over to direct accounts without writing individual cooldowns onto healthy
+ * `cliproxy:a1..a8` profiles in `auth-profiles.json`.
+ *
+ * Per-account 502/503/504 responses from CLIProxyAPI (including `auth_unavailable`, `auth_not_found`,
+ * and `model_cooldown`) are NOT router-down outages: they rotate to the next account (honouring
+ * `Retry-After` on the hitting account alone when present).
+ *
+ * When a harness list has ONLY router accounts (or every direct fallback is cooling/disabled), one
+ * probe per backoff window is allowed so recovery is detected promptly.
  */
 
 import type { Refusal } from "./limit-signal.js";
 
 export const ROUTER_CONNECTION_BACKOFF_MS = 20_000;
+const MAX_RETRY_AFTER_MS = 32 * 24 * 60 * 60 * 1000;
 
 type BackoffEntry = {
   unreachableUntil: number;
@@ -104,32 +111,6 @@ export function routerUnreachableRefusal(): Refusal {
   };
 }
 
-const UPSTREAM_PROVIDER_HEADERS = [
-  "request-id",
-  "x-request-id",
-  "cf-ray",
-  "openai-organization",
-  "openai-processing-ms",
-  "openai-version",
-];
-
-const UPSTREAM_PROVIDER_HEADER_PREFIXES = ["anthropic-", "x-codex-", "x-goog-"];
-
-function hasUpstreamProviderHeaders(headers: Headers): boolean {
-  for (const name of UPSTREAM_PROVIDER_HEADERS) {
-    if (headers.get(name)) {
-      return true;
-    }
-  }
-  for (const [key] of headers.entries()) {
-    const lower = key.toLowerCase();
-    if (UPSTREAM_PROVIDER_HEADER_PREFIXES.some((prefix) => lower.startsWith(prefix))) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function isSharedRouterAuthFailure(body: string): boolean {
   try {
     const parsed = JSON.parse(body) as unknown;
@@ -152,24 +133,92 @@ function isSharedRouterAuthFailure(body: string): boolean {
 }
 
 /**
- * True when a refusal on a router-derived attempt reflects a shared router connection failure
- * (transport unreachable, shared router client-key rejection, or router 502/503/504 with no
- * upstream provider headers) rather than an individual upstream account failure.
+ * True ONLY when a refusal on a router-derived attempt proves a shared router connection failure:
+ * a pre-response transport error (`routerUnreachable: true`), or the router's own shared client-key
+ * `401` (`invalid_credential` / `no_credentials`).
+ *
+ * HTTP 502/503/504 responses (including CLIProxyAPI's per-auth `503 auth_unavailable`,
+ * `auth_not_found`, and `model_cooldown`) are NOT shared router failures.
  */
 export function isSharedRouterConnectionRefusal(refusal: Refusal): boolean {
   if (refusal.routerUnreachable === true) {
     return true;
   }
-  if (refusal.status === 401 && isSharedRouterAuthFailure(refusal.body)) {
-    return true;
+  return refusal.status === 401 && isSharedRouterAuthFailure(refusal.body);
+}
+
+function parseRetryAfterMs(headers: Headers, body: string, now: number): number | undefined {
+  const headerVal = headers.get("retry-after")?.trim();
+  if (headerVal) {
+    const asNumber = Number(headerVal);
+    if (Number.isFinite(asNumber) && asNumber > 0) {
+      const ms = Math.round(asNumber * 1000);
+      if (ms <= MAX_RETRY_AFTER_MS) {
+        return ms;
+      }
+    } else {
+      const parsedDate = Date.parse(headerVal);
+      if (Number.isFinite(parsedDate)) {
+        const delta = parsedDate - now;
+        if (delta > 0 && delta <= MAX_RETRY_AFTER_MS) {
+          return delta;
+        }
+      }
+    }
   }
-  if (
-    (refusal.status === 502 || refusal.status === 503 || refusal.status === 504) &&
-    !hasUpstreamProviderHeaders(refusal.headers)
-  ) {
-    return true;
+  try {
+    const parsed = JSON.parse(body) as unknown;
+    if (parsed && typeof parsed === "object") {
+      const err = (parsed as { error?: unknown }).error;
+      const obj =
+        err && typeof err === "object" ? (err as Record<string, unknown>) : (parsed as Record<string, unknown>);
+      const retryAfterMs = Number(obj.retry_after_ms);
+      if (Number.isFinite(retryAfterMs) && retryAfterMs > 0 && retryAfterMs <= MAX_RETRY_AFTER_MS) {
+        return Math.round(retryAfterMs);
+      }
+      const retryAfterSec = Number(obj.retry_after);
+      if (Number.isFinite(retryAfterSec) && retryAfterSec > 0 && retryAfterSec * 1000 <= MAX_RETRY_AFTER_MS) {
+        return Math.round(retryAfterSec * 1000);
+      }
+    }
+  } catch {
+    // Non-JSON error body carries no structured retry_after.
   }
-  return false;
+  return undefined;
+}
+
+export type RouterPerAccountRefusal = {
+  /** Rotate to the next account in the harness pool rather than stopping on this single router account. */
+  rotate: true;
+  /** When the router stated a Retry-After window for this single account, cool only this account until then. */
+  restUntil?: number;
+  reason?: string;
+};
+
+/**
+ * Classifies a per-account 502/503/504 refusal on a router-derived profile (including CLIProxyAPI's
+ * `auth_unavailable`, `auth_not_found`, and `model_cooldown`): rotates to the next account and
+ * honours `Retry-After` / `retry_after_ms` on the hitting account alone when present.
+ */
+export function readRouterPerAccountRefusal(
+  refusal: Refusal,
+  now: number = Date.now(),
+): RouterPerAccountRefusal | undefined {
+  if (refusal.status !== 502 && refusal.status !== 503 && refusal.status !== 504) {
+    return undefined;
+  }
+  const retryAfterMs = parseRetryAfterMs(refusal.headers, refusal.body, now);
+  return retryAfterMs !== undefined
+    ? { rotate: true, restUntil: now + retryAfterMs, reason: "router-cooldown" }
+    : { rotate: true };
+}
+
+const ROUTER_TRANSPORT_ERROR_RE =
+  /\b(?:econnrefused|econnreset|etimedout|enotfound|ehostunreach|econnaborted|epipe|fetch failed|socket hang up|connection refused|invalid_credential|no_credentials)\b/i;
+
+/** True when a translated stream error message indicates the router connection itself is unreachable or rejected the shared key. */
+export function isRouterTransportErrorMessage(message: string | undefined): boolean {
+  return typeof message === "string" && ROUTER_TRANSPORT_ERROR_RE.test(message);
 }
 
 /** Clears all router connection backoff state (tests only). */

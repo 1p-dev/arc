@@ -8,6 +8,7 @@ import {
   isSharedRouterConnectionRefusal,
   markRouterConnectionHealthy,
   markRouterConnectionUnreachable,
+  readRouterPerAccountRefusal,
   routerUnreachableRefusal,
 } from "./harness-pool/router-connection-health.js";
 import { resolveRouterServiceFamily } from "./harness-pool/router-family.js";
@@ -116,13 +117,24 @@ export async function attemptAccounts<T>(params: {
       walk.liftRestriction();
       lastNonLimitRefusal = refusal;
       lastWasLimit = false;
-      log.debug?.(`router ${account.routerRoute.from} unreachable (${refusal.status}), skipping sibling router accounts`);
+      log.debug?.(
+        `router ${account.routerRoute.from} unreachable (${refusal.status}), skipping sibling router accounts`,
+      );
       continue;
     }
+    const now = Date.now();
     const limitProvider = account.routerRoute
       ? (resolveRouterServiceFamily(account.routerRoute.upstreamFamily).canonicalProvider ?? provider)
       : (account.provider ?? provider);
-    const stated = readAccountLimit({ provider: limitProvider, refusal, cfg, now: Date.now() });
+    const perAccountRouter = account.routerRoute ? readRouterPerAccountRefusal(refusal, now) : undefined;
+    let stated = readAccountLimit({ provider: limitProvider, refusal, cfg, now });
+    if (stated.kind === "none" && perAccountRouter?.restUntil) {
+      stated = {
+        kind: "account",
+        until: perAccountRouter.restUntil,
+        reason: perAccountRouter.reason ?? "router-cooldown",
+      };
+    }
     lastWasLimit = stated.kind !== "none";
     const rests = modelCall && (pool.caller !== undefined || stated.kind === "account");
     const rest =
@@ -134,14 +146,15 @@ export async function attemptAccounts<T>(params: {
             store: walk.store,
             agentDir: walk.agentDir,
             cfg,
-            now: Date.now(),
+            now,
           })
         : undefined;
     const stay = account.profileId && lastWasLimit ? pool.limitMet(account.profileId, rest) : undefined;
     if (stay) {
       return await answer(stay.answer);
     }
-    if (!shouldTryNextAccount(refusal.status, refusal.body) || (params.boundToAccount && lastWasLimit && !rest)) {
+    const rotate = shouldTryNextAccount(refusal.status, refusal.body) || perAccountRouter?.rotate === true;
+    if (!rotate || (params.boundToAccount && lastWasLimit && !rest)) {
       return { refusal };
     }
     if (account.profileId && !lastWasLimit) {

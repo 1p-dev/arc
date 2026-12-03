@@ -31,10 +31,15 @@ import { isRouterSubscriptionAccount } from "./owner-billing-read.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 
-function routerDerivedSubscriptionService(
-  store: Pick<AuthProfileStore, "profiles"> | undefined,
+type RouterDerivedAgentUseLookup =
+  | { kind: "subscription"; canonicalProvider?: string }
+  | { kind: "cold" }
+  | { kind: "stored-setting"; canonicalProvider?: string };
+
+function routerDerivedAgentUseLookup(
+  store: Pick<AuthProfileStore, "profiles" | "agentUse"> | undefined,
   profileId: string | undefined,
-): { canonicalProvider?: string } | undefined {
+): RouterDerivedAgentUseLookup | undefined {
   if (!store?.profiles || !profileId) {
     return undefined;
   }
@@ -50,32 +55,46 @@ function routerDerivedSubscriptionService(
   if (!routerProvider) {
     return undefined;
   }
+  const hasStoredSetting = store.agentUse?.[profileId] !== undefined;
+  const view = getRouterManagementView(routerProvider);
+  if (!view) {
+    // Management view is cold (e.g. right after gateway startup): treat derived profiles as carrying the
+    // switch so `agentsMayUseAccount` fails closed (default off) rather than silently allowing Kimi/off accounts.
+    return { kind: "cold" };
+  }
   const account = getRouterDerivedAccounts(routerProvider, { storedProfiles }).find(
     (candidate) => candidate.profileId === profileId,
   );
   if (!account) {
-    return undefined;
+    return hasStoredSetting ? { kind: "stored-setting" } : { kind: "cold" };
   }
-  const mgmtAccount = getRouterManagementView(routerProvider)?.accounts.find(
-    (candidate) => candidate.ref === account.ref,
-  );
-  if (!isRouterSubscriptionAccount(mgmtAccount)) {
-    return undefined;
-  }
+  const mgmtAccount = view.accounts.find((candidate) => candidate.ref === account.ref);
   const family = resolveRouterServiceFamily(account.type);
-  return family.canonicalProvider ? { canonicalProvider: family.canonicalProvider } : {};
+  if (isRouterSubscriptionAccount(mgmtAccount)) {
+    return {
+      kind: "subscription",
+      ...(family.canonicalProvider ? { canonicalProvider: family.canonicalProvider } : {}),
+    };
+  }
+  if (hasStoredSetting) {
+    return {
+      kind: "stored-setting",
+      ...(family.canonicalProvider ? { canonicalProvider: family.canonicalProvider } : {}),
+    };
+  }
+  return undefined;
 }
 
-/** Whether this account is a sign-in (direct or router-derived subscription), which carries the switch. */
+/** Whether this account is a sign-in (direct or router-derived subscription, or cold-view/stored-setting derived profile), which carries the switch. */
 export function carriesAgentUseSwitch(
   entry: AuthProfileCredential | undefined,
-  store?: Pick<AuthProfileStore, "profiles">,
+  store?: Pick<AuthProfileStore, "profiles" | "agentUse">,
   profileId?: string,
 ): boolean {
   if (entry?.type === "oauth" || entry?.type === "token" || entry?.type === "machine") {
     return true;
   }
-  return Boolean(entry && routerDerivedSubscriptionService(store, profileId));
+  return Boolean(entry && routerDerivedAgentUseLookup(store, profileId));
 }
 
 /**
@@ -126,11 +145,15 @@ export function accountAgentUse(store: AuthProfileStore, profileId: string): Age
   if (carriesAgentUseSwitch(entry)) {
     return agentUseOfProvider(entry.provider, store.agentUse?.[profileId]);
   }
-  const routerSub = routerDerivedSubscriptionService(store, profileId);
-  if (!routerSub) {
+  const routerLookup = routerDerivedAgentUseLookup(store, profileId);
+  if (!routerLookup) {
     return undefined;
   }
-  return agentUseOfProvider(routerSub.canonicalProvider ?? entry.provider, store.agentUse?.[profileId]);
+  const setting = store.agentUse?.[profileId];
+  if (routerLookup.kind === "cold") {
+    return resolveAgentUse({ ...(setting ? { setting } : {}), provider: { default: "off" } });
+  }
+  return agentUseOfProvider(routerLookup.canonicalProvider ?? entry.provider, setting);
 }
 
 /** Whether agents may use this account: yes for one with no switch (a key), else what its switch says. */
