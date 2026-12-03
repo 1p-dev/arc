@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetKnownCredentialsForTests } from "../infra/exec-output-redaction.js";
-import { appendOutput, drainSession, markExited, type ProcessSession } from "./bash-process-registry.js";
+import {
+  appendOutput,
+  drainSession,
+  flushPendingOutput,
+  markExited,
+  type ProcessSession,
+} from "./bash-process-registry.js";
 
 /**
  * local-ai #7: a credential the gateway holds never reaches a transcript
@@ -183,5 +189,20 @@ describe("exec output redaction in the process registry", () => {
     appendOutput(s, "stdout", chunk);
     appendOutput(s, "stdout", chunk);
     expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  it("flushes short held output before outcome read and never slices a non-secret key like COMPASS into PASS", () => {
+    const s1 = session();
+    appendOutput(s1, "stdout", "x TOKEN=abc");
+    flushPendingOutput(s1);
+    expect(s1.aggregated).toBe("x TOKEN=abc");
+    expect(drainSession(s1).stdout).toBe("x TOKEN=abc");
+
+    const s2 = session();
+    const prefix = `${"x".repeat(253)} COMPASS`;
+    appendOutput(s2, "stdout", prefix);
+    appendOutput(s2, "stdout", "=north-direction\n");
+    expect(s2.aggregated).toBe(`${prefix}=north-direction\n`);
+    expect(drainSession(s2).stdout).toBe(`${prefix}=north-direction\n`);
   });
 });

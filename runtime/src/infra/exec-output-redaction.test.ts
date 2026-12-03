@@ -28,6 +28,9 @@ describe("credential-shaped environment names", () => {
       "GOG_KEYRING_PASSWORD",
       "GROQ_API_KEY",
       "FOLD_TOKEN",
+      "AZURE_STORAGE_KEY",
+      "SESSION_KEY",
+      "S3_BUCKET_KEY",
       "secret",
       "token",
     ]) {
@@ -214,6 +217,11 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       "https://example.test/cb?token=fake-query-tok-99&api_key=fake-amp-key-99", // secret-scan-ok -- fixture
       'DB_PASSWORD="fake\\"quoted-secret-99"', // secret-scan-ok -- fixture
       "DB_PASSWORD=fake-semi-pw-99;echo ok", // secret-scan-ok -- fixture
+      "AZURE_STORAGE_KEY=fake-az-storage-key-99", // secret-scan-ok -- fixture
+      "SESSION_KEY=fake-signing-session-key-99", // secret-scan-ok -- fixture
+      "SECRET=/xY3ab/cd45/ef67base64", // secret-scan-ok -- fixture
+      "TOKEN=${x}fake-suffix-secret-99", // secret-scan-ok -- fixture
+      "TOKEN=$ABCDEF99", // secret-scan-ok -- fixture
     ].join("\n");
 
     const redacted = redactCredentialAssignments(output).text;
@@ -228,6 +236,11 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       "fake-amp-key-99",
       "quoted-secret-99",
       "fake-semi-pw-99",
+      "fake-az-storage-key-99",
+      "fake-signing-session-key-99",
+      "xY3ab/cd45/ef67base64",
+      "fake-suffix-secret-99",
+      "ABCDEF99",
     ]) {
       expect(redacted, secret).not.toContain(secret);
     }
@@ -240,6 +253,10 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
     expect(redacted).toContain("?token=[REDACTED:token]&api_key=[REDACTED:api_key]");
     expect(redacted).toContain('DB_PASSWORD="[REDACTED:DB_PASSWORD]"');
     expect(redacted).toContain("DB_PASSWORD=[REDACTED:DB_PASSWORD];echo ok");
+    expect(redacted).toContain("AZURE_STORAGE_KEY=[REDACTED:AZURE_STORAGE_KEY]");
+    expect(redacted).toContain("SESSION_KEY=[REDACTED:SESSION_KEY]");
+    expect(redacted).toContain("SECRET=[REDACTED:SECRET]");
+    expect(redacted).toContain("TOKEN=[REDACTED:TOKEN]");
   });
 
   it("leaves source code, kwargs, test labels, shell expansions, and file paths readable", () => {

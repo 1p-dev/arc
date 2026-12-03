@@ -293,7 +293,19 @@ function redactStreamChunk(
     const maxTail = Math.max(MIN_STREAM_LINE_TAIL, longestKnownCredentialLength(credentials));
     const lastNl = assigned.text.lastIndexOf("\n");
     const lineTail = lastNl >= 0 ? assigned.text.slice(lastNl + 1) : assigned.text;
-    state.lineTail = lineTail.length > maxTail ? lineTail.slice(-maxTail) : lineTail;
+    if (lineTail.length <= maxTail) {
+      state.lineTail = lineTail;
+    } else {
+      let cut = lineTail.length - maxTail;
+      // Never start lineTail mid-identifier, or a non-secret name such as
+      // `COMPASS` could be truncated into `PASS` on the next chunk.
+      if (cut > 0 && /[A-Za-z0-9_.-]/u.test(lineTail[cut - 1])) {
+        while (cut < lineTail.length && /[A-Za-z0-9_.-]/u.test(lineTail[cut])) {
+          cut += 1;
+        }
+      }
+      state.lineTail = lineTail.slice(cut);
+    }
   }
 
   return { emit, removedPrior };
@@ -361,6 +373,10 @@ function applyRedactedStreamOutput(
   session.truncated = session.truncated || aggregated.length < joined.length;
   session.aggregated = aggregated;
   session.tail = tail(session.aggregated, 2000);
+}
+
+export function flushPendingOutput(session: ProcessSession) {
+  flushHeldStreamRedaction(session);
 }
 
 function flushHeldStreamRedaction(session: ProcessSession) {

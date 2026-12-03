@@ -100,9 +100,10 @@ const UNQUOTED_VALUE_STOP = /[\s"'`,;)&|]/u;
 const MIN_ASSIGNMENT_SECRET_LENGTH = 4;
 const VAULT_REF_VALUE =
   /^vault:(?:\{[^{}\r\n]{1,200}\}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/iu;
-const SHELL_VAR_EXPANSION_VALUE = /^\$(?:\{[^}\r\n]+\}|\(|(?:env:)?[A-Z_][A-Z0-9_]*$)/u;
+const SHELL_VAR_EXPANSION_VALUE = /^\$(?:\{[^}\r\n]+\}$|\(|env:[A-Za-z_][A-Za-z0-9_]*$|[A-Z][A-Z0-9]*_[A-Z0-9_]+$)/u;
 const SESSION_KEY_VALUE = /^agent:[A-Za-z0-9_-]+:/u;
-const FILESYSTEM_PATH_VALUE = /^(?:\.\.?\/|~\/|\/(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+)$/u;
+const FILESYSTEM_PATH_VALUE =
+  /^(?:\.\.?\/|~\/|\/(?:etc|usr|var|opt|home|root|tmp|run|srv|mnt|media|lib|bin|sbin|dev|proc|sys|app|data|Users|Library|Applications|System|nix)\/[A-Za-z0-9._/-]+)$/u;
 const CODE_EXPRESSION_VALUE =
   /^(?:(?:process\.env|import\.meta\.env|os\.environ|this|self|ctx|req|res|cfg|config|opts|options|params|args|env)\.[A-Za-z0-9_.$[\]()]+|[A-Za-z_$][A-Za-z0-9_$.]*\()$/u;
 const NON_SECRET_LITERALS = new Set([
