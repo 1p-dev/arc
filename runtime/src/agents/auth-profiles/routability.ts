@@ -44,7 +44,9 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
-import { isRouterDerivedProfile } from "../providers/router-management-view.js";
+import { derivedProfilesNotServingModel } from "../providers/router-derived-models.js";
+import { getRouterManagementView, isRouterDerivedProfile } from "../providers/router-management-view.js";
+import { servedKindsForRouterProfile } from "../providers/router-media-models.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
@@ -141,12 +143,18 @@ export function isPlaceStepOpen(store: AuthProfileStore, profileId: string): boo
 export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: string): RoutableKind[] {
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   // A sign-in held on a computer serves no kind of Arc's: only its own harness's agents use it.
-  return credential && credential.type !== "machine"
-    ? kindsServedByAccount({
-        provider: credential.provider,
-        signIn: credential.type === "oauth" || credential.type === "token",
-      })
-    : [];
+  if (!credential || credential.type === "machine") {
+    return [];
+  }
+  const signIn = credential.type === "oauth" || credential.type === "token";
+  const routerKinds = servedKindsForRouterProfile(store, profileId, { signIn });
+  if (routerKinds) {
+    return routerKinds;
+  }
+  return kindsServedByAccount({
+    provider: credential.provider,
+    signIn,
+  });
 }
 
 /** The accounts a provider has in the store, in store order. */
@@ -400,10 +408,33 @@ export function providerRoutability(params: {
     // Keep main's "serves the kind" filter: judge an unserved non-machine profile
     // only when it already has an explicit "routable" place for this kind, never
     // merely because ownerBilling exists or an unserved not_routable place was recorded.
+    // Derived router accounts skip this escape hatch: when a derived account stops
+    // serving a kind (e.g. an Antigravity twin that previously had a stale
+    // image-generation place), its hidden stored place must not keep the provider
+    // routable for that kind.
     const hasExplicitRoutablePlace =
-      entry?.type !== "machine" && storedAccountPlace(params.store, profileId, use) === "routable";
+      entry?.type !== "machine" &&
+      !isRouterDerivedProfile(params.store.profiles, profileId) &&
+      storedAccountPlace(params.store, profileId, use) === "routable";
     if (!servesKind && !hasExplicitRoutablePlace) {
       verdicts.delete(profileId);
+    }
+  }
+  if (params.modelId && verdicts.size > 0 && getRouterManagementView(params.provider) !== undefined) {
+    const nonServing = derivedProfilesNotServingModel({
+      provider: params.provider,
+      modelId: params.modelId,
+      profileIds: [...verdicts.keys()],
+      storedProfiles: params.store.profiles as Record<string, unknown>,
+    });
+    for (const profileId of nonServing) {
+      verdicts.delete(profileId);
+    }
+    // Every remaining profile on this router was filtered out because it does not serve `modelId`;
+    // fail closed (`canBill: true`) so neither the keyless `{ routable: true }` branch nor an
+    // operator `allowed` model switch can lift a model no profile on the router serves.
+    if (nonServing.length > 0 && verdicts.size === 0) {
+      return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true };
     }
   }
   if (verdicts.size === 0) {

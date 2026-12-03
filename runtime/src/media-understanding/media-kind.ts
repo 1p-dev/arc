@@ -4,6 +4,7 @@ import { withAuthProfileStoreReadScope } from "../agents/auth-profiles/store.js"
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import { modelKey } from "../agents/model-key.js";
 import { isProviderSwitchedOff, providerAccessStatus } from "../agents/providers/provider-access.js";
+import { listRouterMediaCapabilities, type RouterMediaModelFact } from "../agents/providers/router-media-models.js";
 import {
   resolveKindOrder,
   type KindOrder,
@@ -142,7 +143,81 @@ function planRows(
       }
     }
   }
+  if (kind === "image-description") {
+    plan.push(...orderRouterImageRows(providers, registry));
+  }
   return plan;
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Orders router image-description facts inside the image-description row builder:
+ * one leading row per represented canonical upstream family on each router
+ * (preferring that upstream's image-description default, then catalogue order,
+ * then exact canonical spelling), with remaining rows offered.
+ */
+function orderRouterImageRows(
+  curatedProviders: ReadonlySet<string>,
+  registry: Map<string, MediaUnderstandingProvider>,
+): RowPlan[] {
+  const byRouterAndUpstream = new Map<string, Map<string, RouterMediaModelFact[]>>();
+  for (const fact of listRouterMediaCapabilities("image-description")) {
+    const provider = normalizeMediaProviderId(fact.provider);
+    if (
+      curatedProviders.has(provider) ||
+      !has(getMediaUnderstandingProvider(provider, registry), "image-description")
+    ) {
+      continue;
+    }
+    let upstreams = byRouterAndUpstream.get(provider);
+    if (!upstreams) {
+      upstreams = new Map();
+      byRouterAndUpstream.set(provider, upstreams);
+    }
+    let group = upstreams.get(fact.canonicalProvider);
+    if (!group) {
+      group = [];
+      upstreams.set(fact.canonicalProvider, group);
+    }
+    group.push(fact);
+  }
+
+  const out: RowPlan[] = [];
+  for (const provider of [...byRouterAndUpstream.keys()].toSorted(compareText)) {
+    const upstreams = byRouterAndUpstream.get(provider)!;
+    for (const canonicalProvider of [...upstreams.keys()].toSorted(compareText)) {
+      const preferredId = defaultImageModelFor(canonicalProvider);
+      const curatedIds = curatedRowsForProvider(canonicalProvider).map((row) => row.id);
+      const curatedIndexOf = (id: string) => {
+        const index = curatedIds.indexOf(id);
+        return index >= 0 ? index : Number.MAX_SAFE_INTEGER;
+      };
+      const ordered = [...upstreams.get(canonicalProvider)!].toSorted((a, b) => {
+        const aPreferred = preferredId !== undefined && a.canonicalModelId === preferredId ? 0 : 1;
+        const bPreferred = preferredId !== undefined && b.canonicalModelId === preferredId ? 0 : 1;
+        if (aPreferred !== bPreferred) {
+          return aPreferred - bPreferred;
+        }
+        const indexDiff = curatedIndexOf(a.canonicalModelId) - curatedIndexOf(b.canonicalModelId);
+        if (indexDiff !== 0) {
+          return indexDiff;
+        }
+        const aExact = a.model.trim().toLowerCase() === a.canonicalModelId.trim().toLowerCase() ? 0 : 1;
+        const bExact = b.model.trim().toLowerCase() === b.canonicalModelId.trim().toLowerCase() ? 0 : 1;
+        if (aExact !== bExact) {
+          return aExact - bExact;
+        }
+        return compareText(a.model.toLowerCase(), b.model.toLowerCase());
+      });
+      ordered.forEach((fact, index) => {
+        out.push({ provider, model: fact.model, leading: index === 0, tier: 0 });
+      });
+    }
+  }
+  return out;
 }
 
 /** The stored transcription keys a hand-written row may come from: none that names a live-call transcriber only. */

@@ -32,7 +32,7 @@ import {
   curatedProviderBillingFacts,
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
-import { curatedProviderOffers } from "../../catalog/provider-offers.js";
+import { curatedProviderOffers, routerAccountCatalogueProviderId } from "../../catalog/provider-offers.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
@@ -68,44 +68,12 @@ const SLOW_STATUS_MS = 500;
  * is then the only answer, "API" for an API key (a keyless config row, marked
  * `keyless`, holds none) and no kind for a sign-in or a token.
  */
-/** Map a router-derived account's credential type to its curated catalogue provider id (display links/terms only). */
-function routerCatalogueProviderId(type: string | undefined): string | undefined {
-  const kind = type?.trim().toLowerCase();
-  if (!kind) {
-    return undefined;
-  }
-  if (kind === "claude" || kind.startsWith("claude-") || kind === "anthropic" || kind.startsWith("anthropic-")) {
-    return "anthropic";
-  }
-  if (kind === "codex" || kind.startsWith("codex-") || kind === "openai-codex") {
-    return "openai-codex";
-  }
-  if (
-    kind === "antigravity" ||
-    kind === "gemini" ||
-    kind.startsWith("gemini-") ||
-    kind === "vertex" ||
-    kind.startsWith("vertex-") ||
-    kind === "google" ||
-    kind.startsWith("google-")
-  ) {
-    return "google";
-  }
-  if (kind === "xai" || kind.startsWith("xai-") || kind === "grok" || kind.startsWith("grok-")) {
-    return "xai";
-  }
-  if (kind === "kimi" || kind.startsWith("kimi-") || kind.startsWith("kimi_")) {
-    return "kimi-coding";
-  }
-  return undefined;
-}
-
 export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
   return {
     ...status,
     providers: status.providers.map((row) => {
       if (row.routerAccount) {
-        const upstream = routerCatalogueProviderId(row.routerAccount.type);
+        const upstream = routerAccountCatalogueProviderId(row.routerAccount.type);
         if (!upstream) {
           return row;
         }

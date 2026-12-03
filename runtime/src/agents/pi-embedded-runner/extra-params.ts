@@ -430,7 +430,7 @@ export function applyExtraParamsToAgent(
   );
   if (fastMode) {
     log.debug(`applying catalogue fast mode for ${provider}/${modelId}`);
-    agent.streamFn = createCatalogueFastModeWrapper(agent.streamFn, true);
+    agent.streamFn = createCatalogueFastModeWrapper(agent.streamFn, true, { cfg, routerAccount });
   }
 
   const openAIServiceTier = resolveOpenAIServiceTier(effectiveExtraParams);
