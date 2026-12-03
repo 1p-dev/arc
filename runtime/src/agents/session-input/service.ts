@@ -4,6 +4,7 @@ import { formatValidationErrors, validateSessionOverrides } from "../../gateway/
 import { isSidekickStreamLimitError } from "../../infra/node-process-stream-call.js";
 import { queueEnqueued, queueFinished, queueStarted, registerQueueDepthProvider } from "../../infra/queue-metrics.js";
 import { withTimeout } from "../../infra/timeout.js";
+import { withoutPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
 import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
@@ -1323,38 +1324,40 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     const chainedAt = now();
     let workerStartedAt = chainedAt;
     queueEnqueued(SESSION_INPUT_INTERRUPT_SERIES);
-    const task = (previous ?? Promise.resolve())
-      .then(() => {
-        workerStartedAt = now();
-        queueStarted(SESSION_INPUT_INTERRUPT_SERIES, workerStartedAt - chainedAt);
-        return processInterrupt(deliveryId, () => releaseChain());
-      })
-      .catch((error) => {
-        deps.logger.warn(
-          `session input interrupt worker failed unexpectedly: deliveryId=${deliveryId} ${errorText(error)}`,
-        );
-        const released = deps.store.releaseClaim({
-          deliveryId,
-          owner,
-          now: now(),
-        });
-        if (released) {
-          kick();
-        }
-      })
-      .finally(() => {
-        queueFinished(SESSION_INPUT_INTERRUPT_SERIES, now() - workerStartedAt);
-        // A worker that never pushed (refused, armed then expired, cancelled,
-        // stopped) releases its link here instead.
-        releaseChain();
-        inFlightInterrupts.delete(deliveryId);
-        // Only the tail clears the chain: an earlier link finishing must not
-        // drop the entry a later one is queued behind.
-        if (interruptChainTails.get(sessionKey) === deliveryId) {
-          interruptChainTails.delete(sessionKey);
-          interruptChains.delete(sessionKey);
-        }
-      });
+    const task = withoutPluginRuntimeGatewayRequestScope(() =>
+      (previous ?? Promise.resolve())
+        .then(() => {
+          workerStartedAt = now();
+          queueStarted(SESSION_INPUT_INTERRUPT_SERIES, workerStartedAt - chainedAt);
+          return processInterrupt(deliveryId, () => releaseChain());
+        })
+        .catch((error) => {
+          deps.logger.warn(
+            `session input interrupt worker failed unexpectedly: deliveryId=${deliveryId} ${errorText(error)}`,
+          );
+          const released = deps.store.releaseClaim({
+            deliveryId,
+            owner,
+            now: now(),
+          });
+          if (released) {
+            kick();
+          }
+        })
+        .finally(() => {
+          queueFinished(SESSION_INPUT_INTERRUPT_SERIES, now() - workerStartedAt);
+          // A worker that never pushed (refused, armed then expired, cancelled,
+          // stopped) releases its link here instead.
+          releaseChain();
+          inFlightInterrupts.delete(deliveryId);
+          // Only the tail clears the chain: an earlier link finishing must not
+          // drop the entry a later one is queued behind.
+          if (interruptChainTails.get(sessionKey) === deliveryId) {
+            interruptChainTails.delete(sessionKey);
+            interruptChains.delete(sessionKey);
+          }
+        }),
+    );
     interruptChains.set(sessionKey, chainLink);
     // `waitForIdle` and shutdown still await the WHOLE worker, not the link.
     inFlightInterrupts.set(deliveryId, task);
@@ -1364,10 +1367,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (!started || stopped || kickHandle) {
       return;
     }
-    kickHandle = setImmediate(() => {
-      kickHandle = undefined;
-      void drainNow();
-    });
+    kickHandle = withoutPluginRuntimeGatewayRequestScope(() =>
+      setImmediate(() => {
+        kickHandle = undefined;
+        void drainNow();
+      }),
+    );
     kickHandle.unref?.();
   };
 
@@ -1558,7 +1563,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       // windows are (once a minute, and per system.queues.status).
       unregisterDepthProvider?.();
       unregisterDepthProvider = registerQueueDepthProvider(SESSION_INPUT_QUEUE_SERIES, () => deps.store.countQueued());
-      pollTimer = setInterval(() => void drainNow(), pollMs);
+      pollTimer = withoutPluginRuntimeGatewayRequestScope(() => setInterval(() => void drainNow(), pollMs));
       pollTimer.unref?.();
       // The prune is maintenance, not dispatch: a job on the gateway's
       // maintenance scheduler, first run at its start and then daily, so its
@@ -1611,7 +1616,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
     /** Deterministic test/diagnostic seam; ordinary callers only use deliver(). */
     async drainNow(): Promise<void> {
-      await drainNow();
+      await withoutPluginRuntimeGatewayRequestScope(() => drainNow());
     },
 
     async waitForIdle(): Promise<void> {
