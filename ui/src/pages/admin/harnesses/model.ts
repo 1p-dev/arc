@@ -126,17 +126,21 @@ export function poolAccountPlanLabel(account: Pick<PoolAccountIdentity, "planLab
   return undefined;
 }
 
-/** Subtitle line under an account's title: `<Service> · via CLIProxyAPI [· <Plan>] [· <email>]` for router accounts. */
-export function poolAccountSubtitle(account: PoolAccountIdentity, provider: string): string | undefined {
+/** Distinct sign-in email for an account when it differs from the title. */
+export function poolAccountDistinctEmail(account: PoolAccountIdentity, provider: string): string | undefined {
   const title = poolAccountName(account, provider);
   const email = (account.email ?? account.routerAccount?.email)?.trim();
-  const distinctEmail = email && email.toLowerCase() !== title.toLowerCase() ? email : undefined;
-  const plan = poolAccountPlanLabel(account);
+  return email && email.toLowerCase() !== title.toLowerCase() ? email : undefined;
+}
 
+/** Service, router and plan line without email (used when email renders on its own line in compact pickers). */
+export function poolAccountServiceLine(account: PoolAccountIdentity, provider: string): string | undefined {
+  const title = poolAccountName(account, provider);
+  const plan = poolAccountPlanLabel(account);
   if (account.routerAccount) {
     const service = routerAccountFamilyLabel(account.routerAccount.type);
     const routerName = poolRouterName(account, provider);
-    const parts = [service, `via ${routerName}`, plan, distinctEmail].filter((part): part is string => Boolean(part));
+    const parts = [service, `via ${routerName}`, plan].filter((part): part is string => Boolean(part));
     return parts.length > 0 ? parts.join(" · ") : undefined;
   }
   if (isPooledRouterConnection(account, provider)) {
@@ -146,7 +150,15 @@ export function poolAccountSubtitle(account: PoolAccountIdentity, provider: stri
   const parts = [
     account.label?.trim() && title !== providerName ? providerName : undefined,
     plan,
-    distinctEmail,
+  ].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+/** Subtitle line under an account's title: `<Service> · via CLIProxyAPI [· <Plan>] [· <email>]` for router accounts. */
+export function poolAccountSubtitle(account: PoolAccountIdentity, provider: string): string | undefined {
+  const parts = [
+    poolAccountServiceLine(account, provider),
+    poolAccountDistinctEmail(account, provider),
   ].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }

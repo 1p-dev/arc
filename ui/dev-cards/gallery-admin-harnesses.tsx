@@ -400,6 +400,16 @@ const SESSIONS =
 const choices: { reporting?: "on" | "off"; connectors?: "on" | "off" } = params.get("reporting") === "on" ? { reporting: "on" } : {};
 const setting = (choice: "on" | "off" | undefined) => ({ on: choice === "on", source: choice ? ("chosen" as const) : ("default" as const), ...(choice ? { choice } : {}) });
 function settingsOf(): HarnessPoolView["settings"] {
+  if (harness === "gemini") {
+    return {
+      maker: "Google",
+      reporting: {
+        ...setting(choices.reporting),
+        switches: "telemetry.enabled = false in settings.json",
+        sources: ["https://geminicli.com/docs/"],
+      },
+    };
+  }
   if (harness === "opencode") return { maker: "OpenCode", noReporting: "OpenCode sends no usage reports of its own." };
   if (harness === "codex") {
     return {
@@ -486,6 +496,7 @@ const MODELS = [
   model("anthropic", "claude-opus-5", "Claude Opus"),
   model("anthropic", "claude-sonnet-5", "Claude Sonnet"),
   model("openai-codex", "gpt-5-codex", "GPT-5 Codex"),
+  model("google", "gemini-3.5-pro", "Gemini 3.5 Pro"),
 ];
 const PLAN = { perToken: false, plan: true };
 const PROVIDERS = [
