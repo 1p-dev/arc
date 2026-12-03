@@ -195,7 +195,7 @@ import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
-import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { isReceivedSessionMessage, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
@@ -1617,12 +1617,18 @@ async function agentCommandInternalAdmitted(
         // A turn that ends with nothing to read, and was not stopped on purpose,
         // is a failure the chat says so: a blank turn left the operator's next
         // messages looking dead (Codex chat on mai, 2026-11-13).
+        // Input from another session (team-chat info messages, session sends,
+        // harness reports) is exempt: Arc's team-chat guidance tells the harness
+        // to stay silent when no reply is needed, so an empty turn is a normal
+        // quiet end rather than a failed run (T-1203).
         if (
           stopReason !== "cancelled" &&
           !turnCancelled &&
           !turnSkipped &&
           opts.abortSignal?.aborted !== true &&
           !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
+          !isReceivedSessionMessage(opts.inputProvenance) &&
+          opts.teamChat?.record.direction !== "incoming" &&
           !turnTranscript.hasOutput()
         ) {
           throw new AcpRuntimeError(
