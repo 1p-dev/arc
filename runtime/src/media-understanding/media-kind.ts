@@ -4,6 +4,7 @@ import { withAuthProfileStoreReadScope } from "../agents/auth-profiles/store.js"
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import { modelKey } from "../agents/model-key.js";
 import { isProviderSwitchedOff, providerAccessStatus } from "../agents/providers/provider-access.js";
+import { routerMediaKindRows } from "../agents/providers/router-media-models.js";
 import {
   resolveKindOrder,
   type KindOrder,
@@ -140,6 +141,15 @@ function planRows(
           plan.push({ provider, model: row.id, leading: false, tier });
         }
       }
+    }
+  }
+  if (kind === "image-description") {
+    for (const row of routerMediaKindRows("image-description")) {
+      const normalized = normalizeMediaProviderId(row.provider);
+      if (providers.has(normalized) || !has(getMediaUnderstandingProvider(normalized, registry), kind)) {
+        continue;
+      }
+      plan.push({ provider: normalized, model: row.model, leading: row.leading, tier: row.tier });
     }
   }
   return plan;

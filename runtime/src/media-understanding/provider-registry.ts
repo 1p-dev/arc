@@ -1,3 +1,4 @@
+import { isKnownRouterProvider } from "../agents/providers/router-media-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey } from "../plugins/runtime.js";
@@ -65,5 +66,6 @@ export function getMediaUnderstandingProvider(
   id: string,
   registry: Map<string, MediaUnderstandingProvider>,
 ): MediaUnderstandingProvider | undefined {
-  return registry.get(normalizeMediaProviderId(id));
+  const normalized = normalizeMediaProviderId(id);
+  return registry.get(normalized) ?? (isKnownRouterProvider(normalized) ? registry.get("cliproxy") : undefined);
 }

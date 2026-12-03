@@ -47,6 +47,7 @@ import { fileChangeStamp } from "../infra/file-change-stamp.js";
 import { accountKindForCredential } from "./account-plan-predicate.js";
 import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
+import { servedKindsForRouterProfile } from "./providers/router-media-models.js";
 
 type StoredCredentialShape = { type?: unknown; provider?: unknown; key?: unknown; metadata?: Record<string, unknown> };
 type ParsedDisplayAuthStore = {
@@ -141,6 +142,21 @@ function isSignInEntry(entry: StoredCredentialShape): boolean {
   return entry.type === "oauth" || entry.type === "token";
 }
 
+function servedKindsOfDisplayProfile(
+  store: ParsedDisplayAuthStore,
+  profileId: string,
+  credential: StoredCredentialShape,
+  fallbackProvider: string,
+): readonly RoutingKind[] {
+  return (
+    servedKindsForRouterProfile(store, profileId) ??
+    kindsServedByAccount({
+      provider: typeof credential.provider === "string" && credential.provider ? credential.provider : fallbackProvider,
+      signIn: isSignInEntry(credential),
+    })
+  );
+}
+
 /**
  * The provider's account kind on this instance ("api", "subscription" or
  * "included", canon/account-kind.ts), from its catalogue file, stored accounts,
@@ -181,11 +197,8 @@ export function accountKindServingKind(provider: string, kind: RoutingKind, mode
     return accountKindServed(provider, modelId);
   }
   const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
-  const serving = stored.filter(([, credential]) =>
-    kindsServedByAccount({
-      provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-      signIn: isSignInEntry(credential),
-    }).includes(kind),
+  const serving = stored.filter(([profileId, credential]) =>
+    servedKindsOfDisplayProfile(store, profileId, credential, provider).includes(kind),
   );
   return serving.length > 0
     ? aggregateAccountKinds(
@@ -238,11 +251,8 @@ export function ownerBillingPhraseOfProvider(
   }
   const store = readDisplayAuthStore();
   const stored = storedProfilesFrom(store, provider);
-  const serving = stored.filter(([, credential]) =>
-    kindsServedByAccount({
-      provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-      signIn: isSignInEntry(credential),
-    }).includes(kind),
+  const serving = stored.filter(([profileId, credential]) =>
+    servedKindsOfDisplayProfile(store, profileId, credential, provider).includes(kind),
   );
   const explicitPhrases: BillingPhrase[] = [];
   for (const [profileId] of serving) {
@@ -267,12 +277,10 @@ export function ownerBillingPhraseOfProvider(
  * account (security review of lane O, finding 6).
  */
 export function providerDrawsPaidExtra(provider: string, kind: RoutingKind): boolean {
-  return storedProfilesOf(provider).some(
-    ([, credential]) =>
-      kindsServedByAccount({
-        provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-        signIn: isSignInEntry(credential),
-      }).includes(kind) &&
+  const store = readDisplayAuthStore();
+  return storedProfilesFrom(store, provider).some(
+    ([profileId, credential]) =>
+      servedKindsOfDisplayProfile(store, profileId, credential, provider).includes(kind) &&
       credentialDrawsPaidExtra({
         provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
         ...(credential.metadata ? { metadata: credential.metadata } : {}),

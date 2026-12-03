@@ -9,6 +9,7 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { hasStaticProviderAuth } from "../model-auth.js";
 import { modelKey } from "../model-key.js";
 import { isProviderSwitchedOff } from "../providers/provider-access.js";
+import { routerMediaKindRows, routerProviderHasMediaRows } from "../providers/router-media-models.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../routing/kind-resolver.js";
 import {
   kindAccountFacts,
@@ -95,6 +96,14 @@ function pdfRows(cfg: PlayerOneConfig): KindRow[] {
       }
     }
   }
+  for (const row of routerMediaKindRows("pdf-reading")) {
+    push({
+      key: modelKey(row.provider, row.model),
+      provider: row.provider,
+      tier: row.tier,
+      ...(row.leading ? {} : { offeredOnly: true }),
+    });
+  }
   return rows;
 }
 
@@ -106,7 +115,7 @@ export function pdfReadingKindOrder(params: { cfg: PlayerOneConfig } & PdfKindDe
     const ignored = sources.ignored();
     // A row the operator placed by hand on a provider that has readers (a model the catalogue does not list) is a row.
     const rows = withHandWrittenRows(pdfRows(cfg), stored, (provider) =>
-      readerIds(provider).length > 0 ? provider : undefined,
+      readerIds(provider).length > 0 || routerProviderHasMediaRows(provider, "pdf-reading") ? provider : undefined,
     );
     const rawBlockOf =
       params.blockOf ??

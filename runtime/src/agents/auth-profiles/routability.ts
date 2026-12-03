@@ -44,7 +44,9 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
-import { isRouterDerivedProfile } from "../providers/router-management-view.js";
+import { derivedProfilesNotServingModel } from "../providers/router-derived-models.js";
+import { getRouterManagementView, isRouterDerivedProfile } from "../providers/router-management-view.js";
+import { servedKindsForRouterProfile } from "../providers/router-media-models.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
@@ -141,12 +143,17 @@ export function isPlaceStepOpen(store: AuthProfileStore, profileId: string): boo
 export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: string): RoutableKind[] {
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   // A sign-in held on a computer serves no kind of Arc's: only its own harness's agents use it.
-  return credential && credential.type !== "machine"
-    ? kindsServedByAccount({
-        provider: credential.provider,
-        signIn: credential.type === "oauth" || credential.type === "token",
-      })
-    : [];
+  if (!credential || credential.type === "machine") {
+    return [];
+  }
+  const routerKinds = servedKindsForRouterProfile(store, profileId);
+  if (routerKinds) {
+    return routerKinds;
+  }
+  return kindsServedByAccount({
+    provider: credential.provider,
+    signIn: credential.type === "oauth" || credential.type === "token",
+  });
 }
 
 /** The accounts a provider has in the store, in store order. */
@@ -404,6 +411,22 @@ export function providerRoutability(params: {
       entry?.type !== "machine" && storedAccountPlace(params.store, profileId, use) === "routable";
     if (!servesKind && !hasExplicitRoutablePlace) {
       verdicts.delete(profileId);
+    }
+  }
+  if (params.modelId && verdicts.size > 0 && getRouterManagementView(params.provider) !== undefined) {
+    const nonServing = derivedProfilesNotServingModel({
+      provider: params.provider,
+      modelId: params.modelId,
+      profileIds: [...verdicts.keys()],
+      storedProfiles: params.store.profiles as Record<string, unknown>,
+    });
+    for (const profileId of nonServing) {
+      verdicts.delete(profileId);
+    }
+    // Every remaining profile on this router was filtered out because it does not serve `modelId`;
+    // never fall through to the keyless `{ routable: true }` branch.
+    if (nonServing.length > 0 && verdicts.size === 0) {
+      return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: false };
     }
   }
   if (verdicts.size === 0) {
