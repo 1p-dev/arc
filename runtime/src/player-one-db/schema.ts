@@ -1057,6 +1057,16 @@ function ensureProjectDefaultWorkspaceColumn(db: DatabaseSync): void {
   }
 }
 
+function ensureProjectPoolColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "allowed_pools_json")) {
+    db.exec("ALTER TABLE projects ADD COLUMN allowed_pools_json TEXT");
+  }
+  if (!columns.some((column) => column.name === "default_pool_id")) {
+    db.exec("ALTER TABLE projects ADD COLUMN default_pool_id TEXT");
+  }
+}
+
 function ensureProjectLinkAccessColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(project_links)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "access")) {
@@ -1712,6 +1722,8 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       avatar_value TEXT,
       is_pinned   INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1)),
       default_workspace_id TEXT,
+      allowed_pools_json TEXT,
+      default_pool_id TEXT,
       created_at  TEXT NOT NULL,
       updated_at  TEXT NOT NULL
     );
@@ -2814,6 +2826,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);
+  ensureProjectPoolColumns(db);
   ensureProjectLinkAccessColumn(db);
   ensureProjectParentsSchema(db);
   ensureAgentProfilesSchema(db);
