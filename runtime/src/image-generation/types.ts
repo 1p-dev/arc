@@ -1,5 +1,6 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
+import type { RouterAccountRoute } from "../agents/providers/router-provider.types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 
 export type GeneratedImageAsset = {
@@ -25,7 +26,12 @@ export type ImageGenerationSourceImage = {
  * `baseUrl` is the connection's own endpoint, else the known-providers
  * registry's; an adapter sends the key there and nowhere else.
  */
-export type ImageGenerationConnection = { apiKey: string; baseUrl?: string };
+export type ImageGenerationConnection = {
+  apiKey: string;
+  baseUrl?: string;
+  /** Resolved derived router account route (`a6` -> send `a6/<model>` on the wire). */
+  routerAccount?: RouterAccountRoute;
+};
 
 export type ImageGenerationRequest = {
   provider: string;

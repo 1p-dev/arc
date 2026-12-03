@@ -10,6 +10,10 @@ import {
   resolveProviderAccess,
   rowUse,
 } from "../agents/providers/provider-access.js";
+import {
+  resolveRouterAccountRoute,
+  resolveRouterAccountRouteForAgent,
+} from "../agents/providers/router-account-route.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import { describeKindDrop, isTurnedOff, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { productionKindSources } from "../agents/routing/kind-sources.js";
@@ -75,7 +79,30 @@ async function resolveAdapterConnection(params: {
   if (!access.ok) {
     return { ok: false, error: describeConnectionUnavailable(access.provider, access.reason) };
   }
-  return { ok: true, connection: { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) } }; // secret-scan-ok: the connection's key passed on
+  const routerAccount =
+    params.modelId && access.profileId
+      ? params.authStore
+        ? resolveRouterAccountRoute({
+            provider: params.provider.id,
+            profileId: access.profileId,
+            modelId: params.modelId,
+            storedProfiles: params.authStore.profiles as Record<string, unknown>,
+          })
+        : resolveRouterAccountRouteForAgent({
+            provider: params.provider.id,
+            profileId: access.profileId,
+            modelId: params.modelId,
+            agentDir: params.agentDir,
+          })
+      : undefined;
+  return {
+    ok: true,
+    connection: {
+      apiKey: access.apiKey, // secret-scan-ok: the connection's key passed on
+      ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}),
+      ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
+    },
+  };
 }
 
 export type GenerateImageParams = {

@@ -6,6 +6,7 @@ import {
   providerAccessDepsForStore,
   resolveProviderAccess,
 } from "../agents/providers/provider-access.js";
+import { prefixRouterModelId } from "../agents/providers/router-account-prefix.js";
 import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { GeneratedImageAsset, ImageGenerationProvider, ImageGenerationResult } from "./types.js";
@@ -271,8 +272,12 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
           ? setTimeout(() => controller.abort(), timeoutMs)
           : undefined;
 
+      const wireModel = req.connection?.routerAccount
+        ? prefixRouterModelId(model, req.connection.routerAccount)
+        : model;
+
       const body: Record<string, unknown> = {
-        model,
+        model: wireModel,
         prompt: req.prompt,
         n: Math.min(req.count ?? 1, 4),
         response_format: "b64_json",

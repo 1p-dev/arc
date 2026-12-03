@@ -15,6 +15,7 @@ import {
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { connectionReasonOf, providerAccessStatus } from "../../agents/providers/provider-access.js";
+import { resolveRouterImageGenerationCuratedRow } from "../../agents/providers/router-media-models.js";
 import { getProvider, providersStoreRevision } from "../../agents/providers/store.js";
 import type { KindOrder, ListedKind } from "../../agents/routing/kind-resolver.js";
 import type { KindSources } from "../../agents/routing/kind-sources.js";
@@ -998,8 +999,9 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
       const base: PurposeProvider = {
         provider,
         rows: rows.map((id) => {
-          const row = known.find((candidate) => candidate.id === id);
-          return row ? chatRow(row) : { id, name: id };
+          const row =
+            known.find((candidate) => candidate.id === id) ?? resolveRouterImageGenerationCuratedRow(provider, id)?.row;
+          return row ? { ...chatRow(row), id } : { id, name: id };
         }),
         ...(fallback ? { default: fallback } : {}),
         usable: access.ok,
