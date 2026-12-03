@@ -202,7 +202,6 @@ export function redactCredentialAssignments(
       continue;
     }
     if (shouldPreserveAssignmentValue(value)) {
-      cursor = valueEnd;
       KEY_EQUALS_RE.lastIndex = valueEnd;
       continue;
     }
