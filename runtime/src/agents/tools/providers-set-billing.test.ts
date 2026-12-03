@@ -506,6 +506,6 @@ describe("set_billing: Flat rate and Free, on the operator's card", () => {
       "Google Antigravity (a8) · via CLIProxyAPI",
     );
     expect(formatSetBillingAccountName("anthropic:via:cliproxy:a1", "anthropic")).not.toContain("via:cliproxy:a1");
-    expect(formatSetBillingAccountName("cliproxy:default", "cliproxy")).toBe("CLIProxyAPI");
+    expect(formatSetBillingAccountName("cliproxy:default", "cliproxy")).toBe("Cliproxy");
   });
 });

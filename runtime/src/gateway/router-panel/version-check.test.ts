@@ -99,43 +99,41 @@ describe("structural HTML origin-isolation checks", () => {
   });
 
   it("rejects non-HTML, <base>, <meta http-equiv='refresh'>, and external-origin executable/framing tags", () => {
-    expect(validateRouterPanelHtml('{"error":"not found"}')).toMatchObject({ ok: false, code: "not_html_document" });
-    expect(validateRouterPanelHtml("")).toMatchObject({ ok: false, code: "not_html_document" });
-    expect(
-      validateRouterPanelHtml(
+    const cases: Array<[string, string]> = [
+      ['{"error":"not found"}', "not_html_document"],
+      ["", "not_html_document"],
+      [
         '<!doctype html><html><head><base href="https://evil.example/"></head><body></body></html>',
-      ),
-    ).toMatchObject({ ok: false, code: "forbidden_base_tag" });
-    expect(
-      validateRouterPanelHtml(
+        "forbidden_base_tag",
+      ],
+      [
         '<!doctype html><html><head><meta http-equiv="refresh" content="0;url=https://evil.example/"></head><body></body></html>',
-      ),
-    ).toMatchObject({ ok: false, code: "forbidden_meta_refresh" });
-    expect(
-      validateRouterPanelHtml(
+        "forbidden_meta_refresh",
+      ],
+      [
         '<!doctype html><html><head><script src="https://cdn.evil.example/app.js"></script></head><body></body></html>',
-      ),
-    ).toMatchObject({ ok: false, code: "external_origin_reference" });
-    expect(
-      validateRouterPanelHtml(
+        "external_origin_reference",
+      ],
+      [
         '<!doctype html><html><head><script src="//cdn.evil.example/app.js"></script></head><body></body></html>',
-      ),
-    ).toMatchObject({ ok: false, code: "external_origin_reference" });
-    expect(
-      validateRouterPanelHtml(
+        "external_origin_reference",
+      ],
+      [
         '<!doctype html><html><head><link rel="stylesheet" href="https://evil.example/s.css"></head><body></body></html>',
-      ),
-    ).toMatchObject({ ok: false, code: "external_origin_reference" });
-    expect(
-      validateRouterPanelHtml(
+        "external_origin_reference",
+      ],
+      [
         '<!doctype html><html><head></head><body><iframe src="https://evil.example/frame"></iframe></body></html>',
-      ),
-    ).toMatchObject({ ok: false, code: "external_origin_reference" });
-    expect(
-      validateRouterPanelHtml(
+        "external_origin_reference",
+      ],
+      [
         '<!doctype html><html><head></head><body><form action="https://evil.example/steal"></form></body></html>',
-      ),
-    ).toMatchObject({ ok: false, code: "external_origin_reference" });
+        "external_origin_reference",
+      ],
+    ];
+    for (const [html, code] of cases) {
+      expect(validateRouterPanelHtml(html)).toMatchObject({ ok: false, code });
+    }
   });
 });
 

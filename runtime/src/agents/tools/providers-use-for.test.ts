@@ -17,7 +17,7 @@ describe("formatUseForAccountName (:via: virtual account display)", () => {
   });
 
   it("preserves direct account labels", () => {
-    expect(formatUseForAccountName("openai:default", "openai")).toBe("OpenAI");
-    expect(formatUseForAccountName("openai:work", "openai")).toBe("OpenAI (work)");
+    expect(formatUseForAccountName("openai:default", "openai")).toBe("ChatGPT");
+    expect(formatUseForAccountName("openai:work", "openai")).toBe("ChatGPT (work)");
   });
 });

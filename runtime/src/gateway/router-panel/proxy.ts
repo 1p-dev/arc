@@ -355,9 +355,7 @@ function isAcceptableHtmlContentType(contentType: string | null): boolean {
 async function resolveVerifiedManagementKey(
   instanceId: string,
   managementKeyVaultItemId: string,
-  readKey: (
-    itemId: string,
-  ) => Promise<{ ok: true; secret: string } | { ok: false; code?: RouterVaultFailureCode; message: string }>,
+  readKey: NonNullable<RouterPanelProxyDeps["readManagementKey"]>,
 ): Promise<{ ok: true; managementKey: string } | { ok: false; status: number; body: string }> {
   let secretResult: { ok: true; secret: string } | { ok: false; code?: RouterVaultFailureCode; message: string };
   try {
@@ -557,8 +555,9 @@ export function createRouterPanelHttpHandler(
           now: nowFn,
         });
         if (!versionCheck.ok) {
+          const versionSuffix = versionCheck.observedVersion ? ` version=${versionCheck.observedVersion}` : "";
           log.warn(
-            `evt=router_panel_version_incompatible instanceId=${instanceId} code=${versionCheck.code}${versionCheck.observedVersion ? ` version=${versionCheck.observedVersion}` : ""}`,
+            `evt=router_panel_version_incompatible instanceId=${instanceId} code=${versionCheck.code}${versionSuffix}`,
           );
           sendText(res, 502, versionCheck.message);
           return;
