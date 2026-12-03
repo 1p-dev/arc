@@ -1902,8 +1902,10 @@ export async function compactEmbeddedPiSessionDirect(
         }
 
         const compactStartedAt = Date.now();
-        // Resolve the model's chars/token once from tokenizer-calibration.ts so
-        // source, replacement, and post-compaction sizes share one matched scale.
+        // Resolve the model's chars/token once from tokenizer-calibration.ts for
+        // the matched reductiveness pair and report figure. `tokensAfter` and
+        // `fullSessionTokensBefore` keep Pi's `estimateTokens` so the sanity cut
+        // and scheduler trigger comparisons stay unchanged.
         const compactionCharsPerToken = resolveCompactionCharsPerToken({ provider, id: modelId }); // secret-scan-ok -- chars-per-token ratio
         const estimateModelTokens = createModelMessageTokenEstimator(compactionCharsPerToken); // secret-scan-ok -- token estimator
         // Measure compactedCount from the original pre-limiting transcript so compaction
@@ -1915,7 +1917,7 @@ export async function compactEmbeddedPiSessionDirect(
         // history subset, not the full session.
         let fullSessionTokensBefore = 0;
         try {
-          fullSessionTokensBefore = limited.reduce((sum, msg) => sum + estimateModelTokens(msg), 0);
+          fullSessionTokensBefore = limited.reduce((sum, msg) => sum + estimateTokens(msg), 0);
         } catch {
           // If token estimation throws on a malformed message, fall back to 0 so
           // the sanity check below becomes a no-op instead of crashing compaction.
@@ -2007,7 +2009,7 @@ export async function compactEmbeddedPiSessionDirect(
         let tokensAfter: number | undefined;
         let messageCountAfter = 0;
         let compactedCount = 0;
-        const rawTranscriptTokensAfter = estimateTokenCountSafe(session.messages, estimateModelTokens);
+        const rawTranscriptTokensAfter = estimateTokenCountSafe(session.messages, estimateTokens);
         // Estimate tokens after compaction by summing token estimates for remaining messages.
         tokensAfter = estimateTokensAfterCompaction({
           messagesAfter: session.messages,
@@ -2018,7 +2020,7 @@ export async function compactEmbeddedPiSessionDirect(
           immutablePromptTokens, // secret-scan-ok -- token count
           observedTokenCount,
           fullSessionTokensBefore,
-          estimateTokensFn: estimateModelTokens,
+          estimateTokensFn: estimateTokens,
         });
         const wholePromptTokensBefore = resolveWholePromptTokensBefore({
           observedTokenCount,
