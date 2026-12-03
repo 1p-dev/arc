@@ -1,7 +1,7 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
-import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import { catalogGrades, type ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet } from "../../agents/model-selection.js";
 import { checkProviderAddress } from "../../agents/providers/account-test/address.js";
 import { accountProviderFamily, testChatAccount } from "../../agents/providers/account-test/chat.js";
@@ -17,10 +17,17 @@ import {
 } from "../../agents/providers/provider-access.js";
 import { setCachedRouterCapabilities } from "../../agents/providers/router-capabilities.js";
 import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../../agents/providers/router-management-view.js";
+import { splitCanonicalRef } from "../../agents/providers/router-model-map.js";
 import { filterSameOriginWireBaseUrls } from "../../agents/providers/router-origin-guard.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
-import { selectProviderTestModel } from "../../canon/test-model.js";
-import { curatedProviderFileId } from "../../catalog/curated-models.js";
+import { selectProviderTestModel, type TestModelCandidate } from "../../canon/test-model.js";
+import type { CuratedModel } from "../../catalog/catalogue-format.js";
+import {
+  curatedProviderFileId,
+  curatedRowIdForSpelling,
+  curatedRowsForProvider,
+  gradesOf,
+} from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -60,6 +67,62 @@ function chatModelFor(catalog: ModelCatalogEntry[], provider: string): { provide
   return undefined;
 }
 
+/** Resolve a router catalog entry's canonicalRef to an active curated model row (Display/Test only). */
+function canonicalCuratedRowFor(entry: ModelCatalogEntry): CuratedModel | undefined {
+  if (!entry.canonicalRef) {
+    return undefined;
+  }
+  const parsed = splitCanonicalRef(entry.canonicalRef);
+  if (!parsed) {
+    return undefined;
+  }
+  const rows = curatedRowsForProvider(parsed.provider);
+  if (rows.length === 0) {
+    return undefined;
+  }
+  const canonicalId = curatedRowIdForSpelling(parsed.provider, parsed.modelId) ?? parsed.modelId;
+  const target = canonicalId.trim().toLowerCase();
+  return rows.find((row) => row.id.toLowerCase() === target);
+}
+
+/**
+ * Pick one test model from a derived router account's own served entries: prefer rows mapped to a current curated
+ * canonical model (supplying the canonical model's known cost and grades for ranking only, never mutating catalog
+ * rows) so retired unmapped router rows like `claude-3-5-haiku-20241022` never beat active cheapest models such as
+ * `claude-haiku-5-5` or `gpt-6-luna`. Falls back to all served rows when nothing maps to the curated catalogue.
+ */
+function selectDerivedRouterTestModel(
+  entries: ModelCatalogEntry[],
+  served: ReadonlySet<string>,
+  provider: string,
+): { provider: string; model: string } | undefined {
+  const servedEntries = entries.filter((entry) => served.has(entry.id));
+  if (servedEntries.length === 0) {
+    return undefined;
+  }
+  const curatedCandidates: TestModelCandidate[] = [];
+  for (const entry of servedEntries) {
+    const curated = canonicalCuratedRowFor(entry);
+    if (!curated) {
+      continue;
+    }
+    const canonicalGrades = catalogGrades(gradesOf(curated));
+    curatedCandidates.push({
+      ...entry,
+      ...((entry.costUnknown || !entry.cost) && curated.cost ? { cost: curated.cost, costUnknown: false } : {}),
+      ...(!entry.grades && canonicalGrades ? { grades: canonicalGrades } : {}),
+    });
+  }
+  if (curatedCandidates.length > 0) {
+    const pick = selectProviderTestModel(curatedCandidates, provider);
+    if (pick) {
+      return { provider: pick.provider, model: pick.id };
+    }
+  }
+  const fallback = selectProviderTestModel(servedEntries, provider);
+  return fallback ? { provider: fallback.provider, model: fallback.id } : undefined;
+}
+
 /**
  * The cheapest chat row served by one derived router account (`cliproxy:a1`), never another account's model.
  * Filtering to the account's own router model list guarantees `resolveRouterAccountRoute` prefixes the call (`a1/<id>`)
@@ -79,18 +142,10 @@ function chatModelForDerivedRouterAccount(params: {
     return undefined;
   }
   const served = new Set(derived.models);
-  const fromListed = selectProviderTestModel(
-    params.listed.filter((entry) => served.has(entry.id)),
-    params.provider,
+  return (
+    selectDerivedRouterTestModel(params.listed, served, params.provider) ??
+    selectDerivedRouterTestModel(params.catalog, served, params.provider)
   );
-  if (fromListed) {
-    return { provider: fromListed.provider, model: fromListed.id };
-  }
-  const fromCatalog = selectProviderTestModel(
-    params.catalog.filter((entry) => served.has(entry.id)),
-    params.provider,
-  );
-  return fromCatalog ? { provider: fromCatalog.provider, model: fromCatalog.id } : undefined;
 }
 
 /** One line per test, for the journal: never a key, never the provider's words. */

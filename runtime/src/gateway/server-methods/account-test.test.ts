@@ -59,6 +59,12 @@ function store(): AuthProfileStore {
         key: "fixture-router-key",
         metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1" },
       },
+      "cliproxy:a2": {
+        type: "api_key",
+        provider: "cliproxy",
+        key: "fixture-router-key",
+        metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a2" },
+      },
       "cliproxy:a6": {
         type: "api_key",
         provider: "cliproxy",
@@ -373,6 +379,256 @@ describe("providers.testAccount", () => {
         via: "chat",
         model: "cliproxy/claude-haiku-4-5",
       });
+    });
+
+    it("picks the cheapest current curated Claude model (claude-haiku-5-5), never retired unmapped claude-3-5-haiku-20241022", async () => {
+      // A sample CLIProxyAPI Claude model list: all router rows carry costUnknown: true,
+      // legacy retired rows are unmapped with reasoning: false, and current curated rows carry canonicalRef + reasoning: true.
+      const sampleRouterCatalog = [
+        {
+          provider: "cliproxy",
+          id: "claude-3-5-haiku-20241022",
+          name: "claude-3-5-haiku-20241022",
+          reasoning: false,
+          costUnknown: true,
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-3-7-sonnet-20250219",
+          name: "Claude 3.7 Sonnet",
+          reasoning: false,
+          costUnknown: true,
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-haiku-4-5-20251001",
+          name: "Claude 4.5 Haiku",
+          reasoning: false,
+          costUnknown: true,
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          canonicalRef: "anthropic/claude-opus-5-5",
+          capabilities: { agentic: "native", coding: "native", reasoning: "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-sonnet-5-5",
+          name: "Claude Sonnet 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          canonicalRef: "anthropic/claude-sonnet-5-5",
+          capabilities: { agentic: "native", coding: "native", reasoning: "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-haiku-5-5",
+          name: "Claude Haiku 5.5",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          canonicalRef: "anthropic/claude-haiku-5-5",
+          capabilities: { agentic: "native", reasoning: "limited", chat: "native", passthrough: "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "claude-opus-4-6",
+          name: "Claude Opus 4.6",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          canonicalRef: "anthropic/claude-opus-4-6",
+          capabilities: { agentic: "native", coding: "native", reasoning: "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "codex-auto-review",
+          name: "codex-auto-review",
+          reasoning: false,
+          costUnknown: true,
+        },
+        { provider: "cliproxy", id: "gpt-image-1.5", name: "gpt-image-1.5", reasoning: false, costUnknown: true },
+        {
+          provider: "cliproxy",
+          id: "gpt-6-luna",
+          name: "GPT-6 Luna",
+          reasoning: true,
+          contextWindow: 1_050_000,
+          costUnknown: true,
+          canonicalRef: "openai/gpt-6-luna",
+          capabilities: { agentic: "native", coding: "native", judgement: "limited" },
+        },
+        {
+          provider: "cliproxy",
+          id: "gpt-6.2-sol",
+          name: "GPT-6.2 Sol",
+          reasoning: true,
+          contextWindow: 1_050_000,
+          costUnknown: true,
+          canonicalRef: "openai/gpt-6.2-sol",
+          capabilities: { agentic: "native", coding: "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "gemini-3.1-flash-image",
+          name: "Gemini 3.1 Flash Image",
+          reasoning: true,
+          contextWindow: 131_072,
+          costUnknown: true,
+          canonicalRef: "google/gemini-3.1-flash-image",
+          capabilities: { agentic: "limited", image: "native", chat: "unsupported", "tool-use": "unsupported" },
+        },
+        {
+          provider: "cliproxy",
+          id: "gemini-3-flash",
+          name: "Gemini 3 Flash",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          canonicalRef: "google/gemini-3-flash-preview",
+          capabilities: { agentic: "limited", chat: "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "gemini-3.8-flash-tiered",
+          name: "Gemini 3.8 Flash",
+          reasoning: true,
+          contextWindow: 1_000_000,
+          costUnknown: true,
+          canonicalRef: "google/gemini-3.8-flash",
+          capabilities: { agentic: "native", coding: "native", "tool-use": "native" },
+        },
+        {
+          provider: "cliproxy",
+          id: "gemini-4-neon-xhigh",
+          name: "Gemini 4 Neon",
+          reasoning: true,
+          contextWindow: 1_048_576,
+          costUnknown: true,
+          canonicalRef: "google/gemini-4-neon",
+          capabilities: { agentic: "native", coding: "native", "tool-use": "native" },
+        },
+      ];
+
+      setRouterManagementView("cliproxy", {
+        observedAt: 1,
+        accounts: [
+          {
+            ref: "ref-a1",
+            type: "claude",
+            signIn: true,
+            label: "frank@example.com",
+            disabled: false,
+            unavailable: false,
+            requiresSignIn: false,
+            quotaBlocked: false,
+            cooldowns: [],
+            prefix: "a1",
+            models: [
+              { id: "claude-3-5-haiku-20241022" },
+              { id: "a1/claude-3-5-haiku-20241022" },
+              { id: "claude-3-7-sonnet-20250219" },
+              { id: "a1/claude-3-7-sonnet-20250219" },
+              { id: "claude-haiku-4-5-20251001" },
+              { id: "a1/claude-haiku-4-5-20251001" },
+              { id: "claude-opus-4-6" },
+              { id: "a1/claude-opus-4-6" },
+              { id: "claude-opus-5-5" },
+              { id: "a1/claude-opus-5-5" },
+              { id: "claude-sonnet-5-5" },
+              { id: "a1/claude-sonnet-5-5" },
+              { id: "claude-haiku-5-5" },
+              { id: "a1/claude-haiku-5-5" },
+            ],
+          },
+          {
+            ref: "ref-a2",
+            type: "antigravity",
+            signIn: true,
+            label: "d1@example.com",
+            disabled: false,
+            unavailable: false,
+            requiresSignIn: false,
+            quotaBlocked: false,
+            cooldowns: [],
+            prefix: "a2",
+            models: [
+              { id: "gemini-3.1-flash-image" },
+              { id: "a2/gemini-3.1-flash-image" },
+              { id: "gemini-3-flash" },
+              { id: "a2/gemini-3-flash" },
+              { id: "gemini-3.8-flash-tiered" },
+              { id: "a2/gemini-3.8-flash-tiered" },
+              { id: "gemini-4-neon-xhigh" },
+              { id: "a2/gemini-4-neon-xhigh" },
+            ],
+          },
+          {
+            ref: "ref-a6",
+            type: "codex",
+            signIn: true,
+            label: "sent@example.com",
+            disabled: false,
+            unavailable: false,
+            requiresSignIn: false,
+            quotaBlocked: false,
+            cooldowns: [],
+            prefix: "a6",
+            models: [
+              { id: "codex-auto-review" },
+              { id: "a6/codex-auto-review" },
+              { id: "gpt-image-1.5" },
+              { id: "a6/gpt-image-1.5" },
+              { id: "gpt-6-luna" },
+              { id: "a6/gpt-6-luna" },
+              { id: "gpt-6.2-sol" },
+              { id: "a6/gpt-6.2-sol" },
+            ],
+          },
+        ],
+      });
+
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "cliproxy",
+        model: "a1/claude-haiku-5-5",
+        profileId: "cliproxy:a1",
+        status: "ok",
+        latencyMs: 120,
+      });
+      await invoke({ provider: "cliproxy", account: "cliproxy:a1" }, sampleRouterCatalog);
+      expect(mocks.probeProviderAccount).toHaveBeenLastCalledWith(
+        expect.objectContaining({ provider: "cliproxy", model: "claude-haiku-5-5", profileId: "cliproxy:a1" }),
+      );
+
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "cliproxy",
+        model: "a6/gpt-6-luna",
+        profileId: "cliproxy:a6",
+        status: "ok",
+        latencyMs: 120,
+      });
+      await invoke({ provider: "cliproxy", account: "cliproxy:a6" }, sampleRouterCatalog);
+      expect(mocks.probeProviderAccount).toHaveBeenLastCalledWith(
+        expect.objectContaining({ provider: "cliproxy", model: "gpt-6-luna", profileId: "cliproxy:a6" }),
+      );
+
+      mocks.probeProviderAccount.mockResolvedValue({
+        provider: "cliproxy",
+        model: "a2/gemini-3.8-flash-tiered",
+        profileId: "cliproxy:a2",
+        status: "ok",
+        latencyMs: 120,
+      });
+      await invoke({ provider: "cliproxy", account: "cliproxy:a2" }, sampleRouterCatalog);
+      expect(mocks.probeProviderAccount).toHaveBeenLastCalledWith(
+        expect.objectContaining({ provider: "cliproxy", model: "gemini-3.8-flash-tiered", profileId: "cliproxy:a2" }),
+      );
     });
   });
 });
