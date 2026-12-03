@@ -41,7 +41,7 @@ Where an item has a state worth recording, begin it with a short status label in
 Choose the word that fits -- done, fixed, answered, open, blocked, ignored, superseded and the like. There is no fixed list, and an item that is simply a fact, such as an identifier or a reference, does not need one. Label a deliberate non-action too: recording that something was considered and left alone is what stops the next agent reopening a settled question.
 
 Use the conversation's primary language. Keep the headings unchanged.
-Use approximately {CHECKPOINT_TARGET_TOKENS} tokens when the history is rich; write less only when there is little to keep, and keep critical state rather than dropping it to fit. Spend the budget on reasons, evidence, decisions and exact identifiers, never repetition or filler.
+Use approximately {CHECKPOINT_TARGET_TOKENS} tokens when the history is rich; write less only when there is little to keep, and keep critical state rather than dropping it to fit. Spend the budget on intent, reasons, evidence, decisions and exact identifiers, never repetition or filler.
 
 Operator-owned summary focus (subordinate to the platform structure, citation and source rules above):
 {SUMMARY_FOCUS}
