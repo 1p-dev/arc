@@ -222,7 +222,7 @@ describe("catalogue fast mode: router models via canonicalRef (sample shapes)", 
           requiresSignIn: false,
           quotaBlocked: false,
           cooldowns: [],
-          models: [{ id: CODEX_SOL }, { id: `a6/${CODEX_SOL}` }],
+          models: [{ id: API_SOL }, { id: `a6/${API_SOL}` }],
         },
         ...(extraAccounts as never[]),
       ],
@@ -231,11 +231,12 @@ describe("catalogue fast mode: router models via canonicalRef (sample shapes)", 
 
   it("sends service_tier=priority on a router Codex Responses model and skips non-Responses / unmapped rows", () => {
     seedSampleRouterView();
-    setDiscoveredModelMetadata("cliproxy", CODEX_SOL, { canonicalRef: `openai-codex/${CODEX_SOL}` });
+    // A CLIProxyAPI mapping (`gpt-6.2-sol` -> `openai/gpt-6.2-sol`).
+    setDiscoveredModelMetadata("cliproxy", API_SOL, { canonicalRef: `openai/${API_SOL}` });
 
     const routed = send({
       provider: "cliproxy",
-      id: CODEX_SOL,
+      id: API_SOL,
       api: "openai-responses",
       baseUrl: "http://127.0.0.1:8317/v1",
       enabled: true,
@@ -248,7 +249,7 @@ describe("catalogue fast mode: router models via canonicalRef (sample shapes)", 
     expect(
       send({
         provider: "cliproxy",
-        id: CODEX_SOL,
+        id: API_SOL,
         api: "openai-responses",
         enabled: true,
         payload: { service_tier: "flex" },
@@ -257,7 +258,7 @@ describe("catalogue fast mode: router models via canonicalRef (sample shapes)", 
     expect(
       send({
         provider: "cliproxy",
-        id: CODEX_SOL,
+        id: API_SOL,
         api: "openai-responses",
         enabled: false,
       }).payload,
@@ -267,7 +268,7 @@ describe("catalogue fast mode: router models via canonicalRef (sample shapes)", 
     expect(
       send({
         provider: "cliproxy",
-        id: CODEX_SOL,
+        id: API_SOL,
         api: "openai-completions",
         enabled: true,
       }).payload,
@@ -390,7 +391,7 @@ describe("catalogue fast mode: router models via canonicalRef (sample shapes)", 
 
   it("leaves direct openai-codex, openai, and anthropic fast-mode behavior unchanged when router state is present", () => {
     seedSampleRouterView();
-    setDiscoveredModelMetadata("cliproxy", CODEX_SOL, { canonicalRef: `openai-codex/${CODEX_SOL}` });
+    setDiscoveredModelMetadata("cliproxy", API_SOL, { canonicalRef: `openai/${API_SOL}` });
     setDiscoveredModelMetadata("cliproxy", anthropicSpeedRow.id, {
       canonicalRef: `${anthropicSpeedRow.provider}/${anthropicSpeedRow.id}`,
     });

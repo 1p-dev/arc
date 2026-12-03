@@ -407,8 +407,14 @@ export function providerRoutability(params: {
     // Keep main's "serves the kind" filter: judge an unserved non-machine profile
     // only when it already has an explicit "routable" place for this kind, never
     // merely because ownerBilling exists or an unserved not_routable place was recorded.
+    // Derived router accounts skip this escape hatch: when a derived account stops
+    // serving a kind (e.g. an Antigravity twin that previously had a stale
+    // image-generation place), its hidden stored place must not keep the provider
+    // routable for that kind.
     const hasExplicitRoutablePlace =
-      entry?.type !== "machine" && storedAccountPlace(params.store, profileId, use) === "routable";
+      entry?.type !== "machine" &&
+      !isRouterDerivedProfile(params.store.profiles, profileId) &&
+      storedAccountPlace(params.store, profileId, use) === "routable";
     if (!servesKind && !hasExplicitRoutablePlace) {
       verdicts.delete(profileId);
     }
@@ -424,9 +430,10 @@ export function providerRoutability(params: {
       verdicts.delete(profileId);
     }
     // Every remaining profile on this router was filtered out because it does not serve `modelId`;
-    // never fall through to the keyless `{ routable: true }` branch.
+    // fail closed (`canBill: true`) so neither the keyless `{ routable: true }` branch nor an
+    // operator `allowed` model switch can lift a model no profile on the router serves.
     if (nonServing.length > 0 && verdicts.size === 0) {
-      return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: false };
+      return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true };
     }
   }
   if (verdicts.size === 0) {

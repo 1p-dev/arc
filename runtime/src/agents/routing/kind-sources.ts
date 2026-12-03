@@ -168,7 +168,10 @@ export function kindAccountFacts(params: {
       if (!accountsServeModel(readStore(), row.provider, model)) {
         return "the account's plan does not serve this model";
       }
-      if (!routerServesMediaModel(row.provider, model)) {
+      if (
+        (params.kind === "image-description" || params.kind === "pdf-reading") &&
+        !routerServesMediaModel(row.provider, model)
+      ) {
         return "no active router account serves this model";
       }
       return undefined;
