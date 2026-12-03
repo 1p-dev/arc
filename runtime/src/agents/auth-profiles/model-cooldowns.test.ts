@@ -118,7 +118,8 @@ describe("auth-profiles virtual-account schema validation", () => {
 describe("ProfileUsageStats.modelCooldowns", () => {
   it("records, reads, extends, and prunes expired per-model cooldowns on read and write", async () => {
     const agentDir = makeTempAgentDir();
-    const now = 1_700_000_000_000;
+    // Disk-persisted saves prune expired entries against Date.now(), so anchor the window to the current clock.
+    const now = Date.now();
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -180,6 +181,7 @@ describe("ProfileUsageStats.modelCooldowns", () => {
     expect(pruned[`model-${MAX_MODEL_COOLDOWNS_PER_PROFILE + 9}`]).toBeDefined();
 
     const agentDir = makeTempAgentDir();
+    const liveNow = Date.now();
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -188,15 +190,15 @@ describe("ProfileUsageStats.modelCooldowns", () => {
       usageStats: {
         "anthropic:via:cliproxy:a1": {
           modelCooldowns: {
-            "model-a": { until: now + 10_000, reason: "rate_limit" },
-            "model-b": { until: now + 90_000, reason: "auth_unavailable" },
+            "model-a": { until: liveNow + 10_000, reason: "rate_limit" },
+            "model-b": { until: liveNow + 90_000, reason: "auth_unavailable" },
           },
         },
       },
     };
     saveAuthProfileStore(store, agentDir);
 
-    expect(clearExpiredCooldowns(store, now + 20_000)).toBe(true);
+    expect(clearExpiredCooldowns(store, liveNow + 20_000)).toBe(true);
     expect(Object.keys(store.usageStats!["anthropic:via:cliproxy:a1"].modelCooldowns!)).toEqual(["model-b"]);
 
     await clearProfileModelCooldown({
@@ -211,9 +213,9 @@ describe("ProfileUsageStats.modelCooldowns", () => {
       store,
       profileId: "anthropic:via:cliproxy:a1",
       modelId: "model-c",
-      until: now + 30_000,
+      until: liveNow + 30_000,
       reason: "model_cooldown",
-      now,
+      now: liveNow,
       agentDir,
     });
     await clearAuthProfileCooldown({ store, profileId: "anthropic:via:cliproxy:a1", agentDir });
