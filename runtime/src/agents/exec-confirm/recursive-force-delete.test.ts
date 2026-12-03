@@ -218,7 +218,6 @@ const MUST_FLAG = [
   "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f /tmp/.sk-*.md",
   // Standing-decision and splitting/option traps stay held alongside safe non-flag operands (T-1202).
   "rm -f $VAR",
-  "rm -f ~/x",
   "rm -f ~/boh-$$.sh",
   "rm -f /tmp/$X",
   'rm -f "/tmp/x-$(id).sh"',
@@ -545,6 +544,10 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
 
   it.each(DECIDED_TO_ASK)("still flags %j (operator decisions, 2026-10-30)", (command) => {
     expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it("keeps `rm -f ~/x` held on the refused path as before (T-1202)", () => {
+    expect(judged("rm -f ~/x")).toEqual({ parsed: false, refused: true });
   });
 });
 
