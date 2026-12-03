@@ -11,7 +11,8 @@ import { resolveRouterServiceFamily } from "./harness-pool/router-family.js";
 import { attemptAccounts, type AttemptOutcome } from "./protocol-proxy-account-attempts.js";
 import { createAccountWalk, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "./protocol-proxy-carried-credentials.js";
-import { priceProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
 import { relayRefusal, sendLimit } from "./protocol-proxy-responses-answers.js";
 import { sendResponsesAttempt, type ResponsesServed } from "./protocol-proxy-responses-attempt.js";
 import {

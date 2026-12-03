@@ -28,11 +28,8 @@ import { attemptAccounts } from "./protocol-proxy-account-attempts.js";
 import { createAccountWalk } from "./protocol-proxy-account-walk.js";
 import { holdSwappedAnthropicBody } from "./protocol-proxy-anthropic-swap.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
-import {
-  listProtocolProxyModels,
-  priceProtocolProxyModel,
-  type ProtocolProxyModel,
-} from "./protocol-proxy-inference.js";
+import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
 import { createRouterProxyTargetCache, type RouterProxyTarget } from "./protocol-proxy-router-target.js";
 import {
   createIdleAbortScope,
