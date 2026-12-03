@@ -23,6 +23,7 @@ import {
 } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { hasMixedListedProviders, resolveMixedListedProfileOrder } from "./mixed-order.js";
+import { resolveRouterAccountFamily } from "./router-family.js";
 
 export type PoolAccount = {
   profileId: string;
@@ -72,7 +73,8 @@ export function readPoolStanding(params: {
     const unusable = isProfileInCooldown(store, profileId, now);
     if (
       isOperatorDisableActive(store.operatorDisabled?.[profileId], now) ||
-      (unusable && hasTerminalOAuthRefreshEvidence(stats?.oauthRefreshFailure))
+      (unusable && hasTerminalOAuthRefreshEvidence(stats?.oauthRefreshFailure)) ||
+      resolveRouterAccountFamily(store, profileId)?.disabledInRouter === true
     ) {
       continue;
     }

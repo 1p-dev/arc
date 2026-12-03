@@ -29,6 +29,11 @@ import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import {
+  isRouterTransportErrorMessage,
+  markRouterConnectionHealthy,
+  markRouterConnectionUnreachable,
+} from "./harness-pool/router-connection-health.js";
 import { carriesNonApiKeyCredential, usesCodexWire } from "./protocol-proxy-carried-credentials.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
@@ -50,6 +55,8 @@ export type ProtocolProxyModel = {
   profileId?: string;
   /** Verified router-derived pinning route (`aN/<model>`), applied on the outbound wire only. */
   routerRoute?: RouterAccountRoute;
+  /** Connection profile id (`cliproxy:default`) for router-down backoff bookkeeping on translated routes. */
+  routerConnectionFrom?: string;
   stream: (model: Model<Api>, context: Context, options?: ProviderStreamOptions) => AssistantMessageEventStream;
 };
 
@@ -414,14 +421,59 @@ export function runProtocolProxyModel(params: {
     delete options.headers;
   }
   const routerRoute = params.resolved.routerRoute;
+  const routerConnectionFrom = params.resolved.routerConnectionFrom;
+  const callerSignal = (params.options as { signal?: AbortSignal } | undefined)?.signal;
   const transport: ProtocolProxyModel["stream"] = (model, context, streamOptions) => {
     const prepared = withStreamAuthProfileId(withRequestContract(model, streamOptions), params.resolved.profileId);
     const routedOptions = routerRoute ? withRouterAccountPrefix(prepared, routerRoute) : prepared;
-    const stream = params.resolved.stream(model, context, routedOptions);
-    if (!routerRoute) {
+    let stream: AssistantMessageEventStream;
+    try {
+      stream = params.resolved.stream(model, context, routedOptions);
+    } catch (error) {
+      if (
+        routerConnectionFrom &&
+        !callerSignal?.aborted &&
+        isRouterTransportErrorMessage(error instanceof Error ? error.message : String(error))
+      ) {
+        markRouterConnectionUnreachable(routerConnectionFrom);
+      }
+      throw error;
+    }
+    if (!routerRoute && !routerConnectionFrom) {
       return stream;
     }
     const originalResult = stream.result.bind(stream);
+    if (routerConnectionFrom) {
+      void originalResult().then(
+        (message) => {
+          const msg = message as { stopReason?: unknown; errorMessage?: unknown } | undefined;
+          if (!msg) {
+            return;
+          }
+          if (msg.stopReason === "error") {
+            if (
+              !callerSignal?.aborted &&
+              isRouterTransportErrorMessage(typeof msg.errorMessage === "string" ? msg.errorMessage : undefined)
+            ) {
+              markRouterConnectionUnreachable(routerConnectionFrom);
+            }
+          } else if (msg.stopReason !== "aborted") {
+            markRouterConnectionHealthy(routerConnectionFrom);
+          }
+        },
+        (error) => {
+          if (
+            !callerSignal?.aborted &&
+            isRouterTransportErrorMessage(error instanceof Error ? error.message : String(error))
+          ) {
+            markRouterConnectionUnreachable(routerConnectionFrom);
+          }
+        },
+      );
+    }
+    if (!routerRoute) {
+      return stream;
+    }
     stream.result = async () => {
       const message = await originalResult();
       const typed = message as { responseModel?: unknown } | undefined;

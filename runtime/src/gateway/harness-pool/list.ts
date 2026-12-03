@@ -26,6 +26,7 @@ import {
   normalizeProviderId,
   normalizeProviderIdForAuth,
 } from "../../agents/provider-id.js";
+import { isRouterDerivedProfile } from "../../agents/providers/router-management-view.js";
 import { type BillingPhrase, isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { credentialIdentity } from "./credential-identity.js";
@@ -146,8 +147,9 @@ export function harnessPoolList(params: {
   familyHarnessesOf: HarnessFamilyReader;
 }): HarnessListedAccount[] {
   const { harness, record, store, cfg } = params;
+  const storedProfiles = store.profiles as Record<string, unknown>;
   const families = new Map<string, boolean>();
-  const inFamily = (provider: string): boolean => {
+  const providerInFamily = (provider: string): boolean => {
     const key = normalizeProviderIdForAuth(provider);
     let known = families.get(key);
     if (known === undefined) {
@@ -155,6 +157,13 @@ export function harnessPoolList(params: {
       families.set(key, known);
     }
     return known;
+  };
+  const profileInFamily = (profileId: string, provider: string): boolean => {
+    if (isRouterDerivedProfile(storedProfiles, profileId)) {
+      const info = resolveRouterAccountFamily(store, profileId);
+      return info !== undefined && info.signIn && info.familyHarnesses.includes(harness);
+    }
+    return providerInFamily(provider);
   };
   const describe = (profileId: string, yes?: HarnessPoolYes): HarnessListedAccount => {
     const provider = normalizeProviderId(store.profiles[profileId]?.provider ?? "");
@@ -166,7 +175,7 @@ export function harnessPoolList(params: {
       provider,
       phrase,
       canBill,
-      family: !canBill && inFamily(provider),
+      family: !canBill && profileInFamily(profileId, provider),
       ...(yes ? { yes } : {}),
       // A yes is for how the account billed when it was given, and for the credential it held: billing another way
       // now, or holding another key under the same id, it is asked again.
@@ -182,12 +191,18 @@ export function harnessPoolList(params: {
   const providers = [
     ...new Set(Object.values(store.profiles).map((cred) => normalizeProviderIdForAuth(cred.provider))),
   ];
-  const joining = providers
-    .filter((provider) => inFamily(provider))
+  const directJoining = providers
+    .filter((provider) => providerInFamily(provider))
     .flatMap((provider) => accountOrder(store, cfg, provider))
-    .filter((id) => !listed.has(id) && !out.has(id))
+    .filter((id) => !listed.has(id) && !out.has(id) && !isRouterDerivedProfile(storedProfiles, id))
     .map((id) => describe(id))
     .filter((account) => account.family);
+  const routerJoining = providers
+    .flatMap((provider) => accountOrder(store, cfg, provider))
+    .filter((id) => !listed.has(id) && !out.has(id) && isRouterDerivedProfile(storedProfiles, id))
+    .map((id) => describe(id))
+    .filter((account) => account.family);
+  const joining = [...directJoining, ...routerJoining];
   const firstBilling = stored.findIndex((account) => account.canBill);
   const at = firstBilling < 0 ? stored.length : firstBilling;
   return [...stored.slice(0, at), ...joining, ...stored.slice(at)];

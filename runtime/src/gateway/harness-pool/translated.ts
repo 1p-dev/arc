@@ -159,7 +159,10 @@ export async function servedFromHarnessList(params: {
     apiKey: account.apiKey, // secret-scan-ok -- the walk's credential going into the call, never logged
     profileId: account.profileId,
     ...(account.routerRoute
-      ? { routerRoute: { profileId: account.profileId, prefix: account.routerRoute.prefix } }
+      ? {
+          routerRoute: { profileId: account.profileId, prefix: account.routerRoute.prefix },
+          routerConnectionFrom: account.routerRoute.from,
+        }
       : {}),
   };
 }

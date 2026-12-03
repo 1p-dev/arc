@@ -17,6 +17,7 @@ import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
 import { logHarnessModelMapped } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
+import { routerUnreachableRefusal } from "./harness-pool/router-connection-health.js";
 import {
   outsideProfileRefusal,
   profiledSessionOfKey,
@@ -682,28 +683,36 @@ async function tryAnthropicAccounts(params: {
         }
       }
 
-      const response = await fetch(attemptUrl, {
-        method: "POST",
-        headers: upstreamHeadersFor({
-          req: params.req,
-          model: attemptModel,
-          apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
-          route: params.route,
-          cfg: params.cfg,
-          forward: attemptForward,
-        }),
-        body: bodyForAccount({
-          raw: params.raw,
-          edited: attemptEdited,
-          rewritten: attemptRewritten,
-          ...(wireModelId ? { wireModelId } : {}),
-          apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
-          model: attemptModel,
-          route: params.route,
-          forward: attemptForward,
-        }),
-        signal: params.scope.signal,
-      });
+      let response: Response;
+      try {
+        response = await fetch(attemptUrl, {
+          method: "POST",
+          headers: upstreamHeadersFor({
+            req: params.req,
+            model: attemptModel,
+            apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
+            route: params.route,
+            cfg: params.cfg,
+            forward: attemptForward,
+          }),
+          body: bodyForAccount({
+            raw: params.raw,
+            edited: attemptEdited,
+            rewritten: attemptRewritten,
+            ...(wireModelId ? { wireModelId } : {}),
+            apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
+            model: attemptModel,
+            route: params.route,
+            forward: attemptForward,
+          }),
+          signal: params.scope.signal,
+        });
+      } catch (error) {
+        if (routerRoute && !params.scope.signal.aborted) {
+          return { refusal: routerUnreachableRefusal() };
+        }
+        throw error;
+      }
       params.scope.touch();
       if (response.ok) {
         return {

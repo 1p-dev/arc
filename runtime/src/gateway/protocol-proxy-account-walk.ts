@@ -3,6 +3,7 @@ import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
+import { isProfileInCooldown } from "../agents/auth-profiles/usage.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
@@ -13,7 +14,11 @@ import {
 } from "../agents/providers/router-account-route.js";
 import { isRouterDerivedProfile } from "../agents/providers/router-management-view.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
-import { isProviderStatedUsageCooldownActive } from "../canon/availability.js";
+import {
+  hasTerminalOAuthRefreshEvidence,
+  isOperatorDisableActive,
+  isProviderStatedUsageCooldownActive,
+} from "../canon/availability.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import {
@@ -21,6 +26,7 @@ import {
   resolveMixedListedProfileOrder,
   selectMixedListedProfile,
 } from "./harness-pool/mixed-order.js";
+import { claimRouterConnectionProbe, isRouterConnectionUnreachable } from "./harness-pool/router-connection-health.js";
 import {
   resolveRouterAccountFamily,
   routerAccountServesProvider,
@@ -97,6 +103,10 @@ export type AccountWalk = {
   agentDir: string;
   /** Stop holding the walk to one account (`restrictTo`): what it held back may be offered after all. */
   liftRestriction: () => void;
+  /** Skip all remaining router-derived profiles sharing router connection `from` for the rest of this walk. */
+  skipRouterConnection?: (from: string) => void;
+  /** True when the walk skipped at least one router-derived profile because its router connection was backed off. */
+  routerUnreachable?: () => boolean;
 };
 
 /** What a harness's pool asks of the walk (`harness-pool/pool.ts`); an ordinary caller passes none and gets the plain walk. */
@@ -181,6 +191,8 @@ export function createAccountWalk(
   let probeSpent = false;
   let ladderTried = false;
   let done = false;
+  const unreachableRouters = new Set<string>();
+  let skippedUnreachableRouter = false;
   // The accounts a restricted walk holds back: every account of the order but the one it is held to.
   let held: Set<string> | undefined;
   let narrowed = false;
@@ -188,6 +200,35 @@ export function createAccountWalk(
   // account), not because no account exists: the environment ladder below is for the second case only, and would hand
   // a resting account back. A harness's list is the whole pool: nothing outside it is offered.
   let endedByPool = params.listed !== undefined;
+
+  const hasUntriedDirectFallback = (now: number): boolean => {
+    const storedProfiles = store.profiles as Record<string, unknown>;
+    const isUsableDirect = (id: string): boolean => {
+      if (tried.has(id) || isRouterDerivedProfile(storedProfiles, id)) {
+        return false;
+      }
+      if (!store.profiles[id]) {
+        return false;
+      }
+      if (isOperatorDisableActive(store.operatorDisabled?.[id], now)) {
+        return false;
+      }
+      if (isProfileInCooldown(store, id, now)) {
+        return false;
+      }
+      if (hasTerminalOAuthRefreshEvidence(store.usageStats?.[id]?.oauthRefreshFailure)) {
+        return false;
+      }
+      return true;
+    };
+    if (params.listed) {
+      return params.listed.some(isUsableDirect);
+    }
+    const targetProvider = normalizeProviderIdForAuth(params.provider);
+    return Object.keys(store.profiles).some(
+      (id) => isUsableDirect(id) && normalizeProviderIdForAuth(store.profiles[id]?.provider ?? "") === targetProvider,
+    );
+  };
 
   const narrow = (): void => {
     if (narrowed) {
@@ -289,6 +330,27 @@ export function createAccountWalk(
         if (!info || info.disabledInRouter) {
           release();
           continue;
+        }
+        if (unreachableRouters.has(info.from)) {
+          skippedUnreachableRouter = true;
+          release();
+          continue;
+        }
+        const now = Date.now();
+        if (isRouterConnectionUnreachable(info.from, now)) {
+          if (hasUntriedDirectFallback(now)) {
+            skippedUnreachableRouter = true;
+            unreachableRouters.add(info.from);
+            release();
+            continue;
+          }
+          if (!claimRouterConnectionProbe(info.from, now)) {
+            skippedUnreachableRouter = true;
+            unreachableRouters.add(info.from);
+            endedByPool = true;
+            release();
+            continue;
+          }
         }
         let routerModelId: string | undefined;
         if (params.resolveRouterTarget) {
@@ -406,7 +468,24 @@ export function createAccountWalk(
     }
   };
 
-  return { next, attempts: () => handedOut, store, agentDir, liftRestriction: release };
+  const skipRouterConnection = (from: string): void => {
+    const key = from.trim();
+    if (!key) {
+      return;
+    }
+    unreachableRouters.add(key);
+    release();
+  };
+
+  return {
+    next,
+    attempts: () => handedOut,
+    store,
+    agentDir,
+    liftRestriction: release,
+    skipRouterConnection,
+    routerUnreachable: () => skippedUnreachableRouter,
+  };
 }
 
 /**

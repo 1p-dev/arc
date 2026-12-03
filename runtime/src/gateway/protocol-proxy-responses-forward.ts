@@ -7,6 +7,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
+import { resolveRouterServiceFamily } from "./harness-pool/router-family.js";
 import { attemptAccounts, type AttemptOutcome } from "./protocol-proxy-account-attempts.js";
 import { createAccountWalk, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "./protocol-proxy-carried-credentials.js";
@@ -166,6 +167,9 @@ export async function forwardResponsesToOpenAi(params: {
       attemptBody = upstreamResponsesBody(body, attemptResolved.model, callingKey, attemptForward, modelOverride);
     }
 
+    const limitProvider = routerRoute
+      ? (resolveRouterServiceFamily(routerRoute.upstreamFamily).canonicalProvider ?? provider)
+      : attemptResolved.model.provider;
     const outcome = await sendResponsesAttempt({
       req,
       url: attemptUrl,
@@ -175,6 +179,8 @@ export async function forwardResponsesToOpenAi(params: {
       apiKey: account.apiKey, // secret-scan-ok: the account's credential going into the upstream call, never logged
       signal: abort.signal,
       cfg: params.cfg,
+      limitProvider,
+      isRouterAttempt: routerRoute !== undefined,
       onChunk: out.onUpstreamEvent,
     });
     if ("served" in outcome) {
