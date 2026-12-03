@@ -782,6 +782,12 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "connection_oauth_intents", { owner: "leave" }, "OAuth connection attempts, in flight."),
   table("1p.db", "session_input_queue", { owner: "leave" }, "The session input queue, in flight."),
   table("1p.db", "session_input_receipts", { owner: "leave" }, "Session input receipts, in flight."),
+  table(
+    "1p.db",
+    "session_input_sender_watermarks",
+    { owner: "leave" },
+    "Per-sender send watermarks for in-flight session input queue lateness.",
+  ),
   table("1p.db", "chat_history_index", { owner: "rebuild" }, "The chat search index."),
   table("1p.db", "chat_history_offsets", { owner: "rebuild" }, "Chat history offsets."),
   table("1p.db", "compaction_reports", { owner: "rebuild" }, "Compaction reports."),

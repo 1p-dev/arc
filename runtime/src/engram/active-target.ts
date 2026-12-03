@@ -4,6 +4,7 @@ import {
   type MemorySpaceSnapshot,
 } from "../memory-spaces/provider.js";
 import { getEngramCoordinator } from "./coordinator.js";
+import type { EngramFoldNotifyFn } from "./fold-notify.js";
 import { assertEngramTargetBinding } from "./target-binding.js";
 import type { EngramTargetBinding } from "./types.js";
 
@@ -25,6 +26,8 @@ export type NativeEngramTargetDependencies = {
     "beginOperation" | "assertOperationActive" | "endOperation"
   >;
   getProvider?: () => MemorySpaceProvider;
+  /** Optional override for direct Fold change notifications (tests). */
+  notifyFold?: EngramFoldNotifyFn;
 };
 
 export type ActiveNativeEngramTarget = {

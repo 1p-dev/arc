@@ -11,6 +11,7 @@ import type { KeyThatCouldServe } from "./model-fallback-routable.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
+import { isPlayerOnePlanUsedUpError, playerOnePlanUsedUpCard } from "./player-one-plan-used-up.js";
 import { presentProviderIssue, providerDisplayName } from "./providers/provider-issue.js";
 
 const AUTH_REASONS = new Set<FailoverReason>(["auth", "auth_permanent", "session_expired"]);
@@ -35,6 +36,11 @@ export type TerminalModelFailurePresentation = {
   title: string;
   message: string;
   action: TerminalModelFailureAction;
+  /**
+   * Further ways on beside `action`, each an https page outside Arc or an Arc path. Only the Player One AI used-up
+   * card has them today ("Buy a plan", `player-one-plan-used-up.ts`); the UI draws them with the action.
+   */
+  links?: Array<{ label: string; href: string }>;
   attempts: FallbackAttempt[];
   availableProviders: AvailableFallbackProvider[];
   /**
@@ -263,12 +269,19 @@ function availabilityHint(providers: readonly AvailableFallbackProvider[]): stri
  * Said in the card's own sentence, so a reader of the entry as text (a
  * harness's `chat_read`) learns when to try again without opening the trace.
  */
+const MAX_RESET_DISPLAY_SPAN_MS = 366 * 24 * 60 * 60 * 1_000;
+
 function formatSoonestLimitReset(attempts: readonly FallbackAttempt[], now: number): string | undefined {
   const soonest = attempts
     .map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
-    // A value no clock can show (Infinity, past the Date range) is no time.
+    // A value no clock can show (Infinity, past the Date range, or a multi-year sentinel
+    // such as a 285-year one-off trial window) is not a real reset clock.
     .filter(
-      (until): until is number => typeof until === "number" && until > now && !Number.isNaN(new Date(until).getTime()),
+      (until): until is number =>
+        typeof until === "number" &&
+        until > now &&
+        until - now <= MAX_RESET_DISPLAY_SPAN_MS &&
+        !Number.isNaN(new Date(until).getTime()),
     )
     .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined);
   if (soonest === undefined) {
@@ -726,9 +739,11 @@ export function createModelFallbackFailureError(params: {
     keysThatCouldServe: params.keysThatCouldServe,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
+  // A Player One AI plan whose allowance is used up ended the walk: its own card, with its two ways on (A3).
+  const usedUp = isPlayerOnePlanUsedUpError(params.lastError) ? params.lastError : undefined;
   return new ModelFallbackFailureError(params.message, {
     attempts: params.attempts,
-    presentation,
+    presentation: usedUp ? { ...presentation, ...playerOnePlanUsedUpCard(usedUp.buyUrl, usedUp.tier) } : presentation,
     profileId,
     retryAfterMs: params.retryAfterMs,
     cause: params.lastError,
@@ -787,6 +802,7 @@ export function formatTerminalModelFailureForUser(error: ModelFallbackFailureErr
 export function serializeTerminalModelFailure(error: ModelFallbackFailureError): TerminalModelFailurePresentation {
   return {
     ...error.presentation,
+    ...(error.presentation.links ? { links: error.presentation.links.map((link) => ({ ...link })) } : {}),
     attempts: error.presentation.attempts.map((attempt) => ({ ...attempt })),
     availableProviders: error.presentation.availableProviders.map((provider) => ({
       ...provider,

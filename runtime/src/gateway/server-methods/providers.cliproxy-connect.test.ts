@@ -620,7 +620,7 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
       );
       expect(moveOk).toBe(true);
       expect(getProvider("cliproxy")?.baseUrl).toBe(`${routerB.baseUrl}/v1`);
-      expect(getProvider("cliproxy")?.meta?.routerPanel).toEqual({ nextAccountNumber: 3 });
+      expect(getProvider("cliproxy")?.meta?.routerPanel).toEqual({ nextAccountNumber: 3, namingConsentRevoked: true });
     } finally {
       await routerB.close();
     }

@@ -88,6 +88,15 @@ describe("canonical compaction prompt", () => {
     expect(prompt).toContain("This is a soft target");
   });
 
+  it("names the target token size the caller asks for", () => {
+    const prompt = renderCanonicalCompactionSystemInstruction({
+      variant: "initial",
+      targetTokens: 20_000, // secret-scan-ok -- token target
+    });
+    expect(prompt).toContain("Aim for approximately 20,000 tokens");
+    expect(prompt).not.toContain("Aim for approximately 10,000 tokens");
+  });
+
   it("keeps operator summary focus subordinate to the fixed contract", () => {
     const prompt = renderCanonicalCompactionSystemInstruction({
       variant: "initial",

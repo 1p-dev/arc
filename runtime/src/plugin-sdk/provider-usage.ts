@@ -20,4 +20,10 @@ export {
   parseFiniteNumber,
   resolveUsageRetryAt,
 } from "../infra/provider-usage.fetch.shared.js";
+export {
+  parseClaudeUsagePayload,
+  parseCodexUsagePayload,
+  type ParsedClaudeUsagePayload,
+  type ParsedCodexUsagePayload,
+} from "../infra/provider-usage.parsers.js";
 export { withTimeout } from "../infra/timeout.js";

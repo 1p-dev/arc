@@ -50,6 +50,7 @@ import {
   dbListCombinedEntriesChunk,
   dbReadEntriesByLabel,
   dbReadEntriesByParent,
+  dbReadEntriesByParents,
   dbReadChildKeysByParents,
   dbReadEntriesBySessionFile,
   dbReadEntriesBySessionId,
@@ -905,6 +906,50 @@ export function findSessionEntriesByParent(
         ]
       : [];
   });
+}
+
+/**
+ * Reverse-query child entries for many parents in batched SQL queries. Ensures
+ * store migration ONCE per target list (not once per parent node) and groups
+ * matching rows by trimmed parent key.
+ */
+export function findSessionEntriesByParents(
+  targets: readonly SessionParentLookupTarget[],
+  parentSessionKeys: readonly string[],
+): Map<string, SessionParentLookupEntry[]> {
+  const out = new Map<string, SessionParentLookupEntry[]>();
+  const parents = [...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean))];
+  if (parents.length === 0 || targets.length === 0) {
+    return out;
+  }
+  const targetByNamespace = new Map<string, SessionParentLookupTarget>();
+  for (const target of targets) {
+    ensureSessionStoreMigrated(target.storePath);
+    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
+  }
+  const rows = dbReadEntriesByParents(
+    [...targetByNamespace.values()].map((target) => target.storePath),
+    parents,
+  );
+  for (const row of rows) {
+    const target = targetByNamespace.get(row.namespace);
+    if (!target) {
+      continue;
+    }
+    const item: SessionParentLookupEntry = {
+      agentId: target.agentId,
+      storePath: target.storePath,
+      sessionKey: row.sessionKey,
+      entry: row.entry,
+    };
+    const bucket = out.get(row.parentKey);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      out.set(row.parentKey, [item]);
+    }
+  }
+  return out;
 }
 
 /** Reverse lookups over the v5 expression indexes, shaped like the parent one. */

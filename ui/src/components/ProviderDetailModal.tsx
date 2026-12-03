@@ -2,8 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import { RouterAccountStatusLine } from "@/components/provider-detail/RouterAccountStatusLine";
-import { routerAccountLogoId } from "@/lib/routerDerivedAccount";
+import {
+  routerAccountFamilyLabel,
+  routerAccountLogoId,
+  routerAccountSubtitle,
+  routerPlanName,
+} from "@/lib/routerDerivedAccount";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
@@ -87,12 +91,29 @@ function CloseButton() {
   );
 }
 
-/** The window's facts: a sign-in's account facts, else the credential's, each with a router's Address when given. */
+/** The window's facts: a sign-in's account facts, else the credential's, each with a router's Address when given.
+ *  A derived account behind a router shows only a read-only "Through <router>" fact, never the router's address or key. */
 function accountWindowFacts(
   account: ProviderAccount | null | undefined,
   credential: { authType?: string; keyPreview?: string; source?: string } | undefined,
   address: AddressFact | undefined,
+  routerAccount: { type?: string; routerName?: string } | undefined,
 ): AccountFacts {
+  if (routerAccount) {
+    const built = account ? buildAccountFacts(account) : { billing: [], groups: [] };
+    if (!routerAccount.routerName) return built;
+    return {
+      ...built,
+      groups: [
+        ...built.groups,
+        {
+          title: "Connection",
+          description: "How Player One reaches this account.",
+          facts: [{ label: "Through", value: routerAccount.routerName }],
+        },
+      ],
+    };
+  }
   if (!account) return { billing: [], groups: buildCredentialFacts(credential, address) };
   const built = buildAccountFacts(account);
   if (!address) return built;
@@ -145,7 +166,6 @@ export function ProviderDetailModal({
   onClearModelOwnerBilling,
   settingOwnerBilling,
   settingOwnerBillingModel,
-  routerBilling,
   showRouterPanelControls,
   routerType,
   address,
@@ -202,8 +222,6 @@ export function ProviderDetailModal({
   onClearModelOwnerBilling?: () => void;
   settingOwnerBilling?: boolean;
   settingOwnerBillingModel?: string | null;
-  /** The router connection's own account: the billing offered for the accounts behind it, under its own billing. */
-  routerBilling?: ReactNode;
   /** True on Admin -> Accounts so CLIProxyAPI routers expose their operator-only management panel controls. */
   showRouterPanelControls?: boolean;
   /** The account is a CLIProxyAPI router's under another id (a named instance, `cliproxy-2`), by its stored type. */
@@ -212,8 +230,8 @@ export function ProviderDetailModal({
   address?: AddressFact;
   /** Active abnormal status pill (Cooling, Off until ..., Signed out, Needs address, issue) shown in the subtitle. */
   statusBadge?: ReactNode;
-  /** An account behind a router (`cliproxy:a1`): its credential type picks the logo, and its router ref its state. */
-  routerAccount?: { type?: string; ref?: string };
+  /** An account behind a router (`cliproxy:a1`): its credential type picks the logo and service subtitle, label adds the router label for custom-named accounts, and routerName its read-only Through fact and "via <Router>" subtitle. */
+  routerAccount?: { type?: string; routerName?: string; label?: string };
   /** Unified header action strip (Clear cooldown, Turn back on, Sign in again, Migrate, Test, Refresh, Turn off, Remove). */
   actions?: AccountDetailActions;
   /** Interactive Used for section inside the modal; replaces the read-only CapabilitiesSection when present. */
@@ -224,17 +242,20 @@ export function ProviderDetailModal({
   const [editingName, setEditingName] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const resolvedCustomName = customName ?? account?.customName;
-  const facts = accountWindowFacts(account, credential, address);
+  const effectiveCredential = routerAccount ? undefined : credential;
+  const effectiveAddress = routerAccount ? undefined : address;
+  const effectiveOwnerBilling = routerAccount ? undefined : ownerBilling;
+  const facts = accountWindowFacts(account, effectiveCredential, effectiveAddress, routerAccount);
   const effectiveUses = uses ?? usedFor?.answer.rows;
   const lines = billingLines(effectiveUses);
-  const badge = planBadge(account, planTier);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
   const statusUrl = providerStatusUrl(providerId, catalogueLinks);
   const pageLinks = PROVIDER_PANEL_LINKS.flatMap(({ key, label }) => {
     const href = safeExternalUrl(catalogueLinks?.[key]);
     return href ? [{ key, label, href }] : [];
   });
-  const planAnswer = catalogueAccount?.accountPlan && onPlan !== undefined ? onPlan : undefined;
+  const planAnswer =
+    accountKind !== "included" && catalogueAccount?.accountPlan && onPlan !== undefined ? onPlan : undefined;
   const hasBilling =
     lines.length > 0 || Boolean(catalogueAccount?.billingNote) || planAnswer !== undefined || facts.billing.length > 0;
   const hasInteractiveUsedFor = Boolean(
@@ -257,22 +278,37 @@ export function ProviderDetailModal({
   // never repeats the title: the email follows a name, the provider follows an email, and a key's preview follows the provider.
   const titleIsName = Boolean(resolvedCustomName);
   const titleIsEmail = !titleIsName && Boolean(account?.email);
-  const identity = titleIsName ? (account?.email ?? (credential?.keyPreview || undefined)) : titleIsEmail ? undefined : credential?.keyPreview || undefined;
+  const identity = titleIsName
+    ? (account?.email ?? (effectiveCredential?.keyPreview || undefined))
+    : titleIsEmail
+      ? undefined
+      : effectiveCredential?.keyPreview || undefined;
+  const displayName = resolvedCustomName ?? defaultName ?? title;
   const hasAbout = Boolean(statusUrl) || pageLinks.length > 0 || Boolean(catalogueAccount?.termsNote);
   const nothingToSay = facts.groups.length === 0 && !hasAbout;
-  const subtitle = [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
+  const subtitle = routerAccount
+    ? routerAccountSubtitle({
+        type: routerAccount.type,
+        routerLabel: routerAccount.routerName?.trim() || title,
+        accountLabel: routerAccount.label,
+        displayName,
+        named: titleIsName,
+      })
+    : [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
+    const resolvedPlanTier = planTier ?? (routerAccount ? routerPlanName(routerAccount.type, usage?.plan) : undefined);
+    const badge = planBadge(account, resolvedPlanTier);
     const hasLeftColumn =
       Boolean(usage) ||
       hasInteractiveUsedFor ||
       Boolean(agentUse && profileId) ||
-      Boolean(ownerBilling && profileId) ||
+      Boolean(effectiveOwnerBilling && profileId) ||
       (!hasInteractiveUsedFor && hasBilling);
     const twoColumns = hasLeftColumn;
     const noDetails = nothingToSay && !twoColumns && !hasBilling;
     const routerPanelEligible =
-      Boolean(showRouterPanelControls) && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
+      Boolean(showRouterPanelControls) && !routerAccount && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
     const billingNode = (
       <BillingSection
         lines={lines}
@@ -294,11 +330,12 @@ export function ProviderDetailModal({
           ) : null}
         </div>
       ) : null;
+    const aboutProviderName = routerAccount ? (routerAccountFamilyLabel(routerAccount.type) ?? title) : title;
     const aboutRow =
       hasAbout || synced ? (
         <div className={cn(COLUMN, "col-span-full")} data-provider-detail-row="about">
           <ProviderAbout
-            providerName={title}
+            providerName={aboutProviderName}
             termsNote={catalogueAccount?.termsNote}
             statusUrl={statusUrl}
             links={pageLinks}
@@ -344,9 +381,8 @@ export function ProviderDetailModal({
               <AccountKindLabel kind={accountKind} />
               <PlanTag plan={badge} />
               {statusBadge}
-              {routerAccount?.ref ? <RouterAccountStatusLine provider={providerId} accountRef={routerAccount.ref} /> : null}
               {subtitle.length === 0 && !accountKind && !badge && !statusBadge ? (
-                <span>{credential?.authType ?? "Provider details"}</span>
+                <span>{effectiveCredential?.authType ?? "Provider details"}</span>
               ) : null}
             </DialogDescription>
             {profileId && !actions ? (
@@ -370,15 +406,19 @@ export function ProviderDetailModal({
               <div className={COLUMN} data-provider-detail-column="use">
                 {usage ? <AccountUsageSection snapshot={usage} refresh={refresh} /> : null}
                 {hasInteractiveUsedFor && usedFor ? (
-                  <UsedForSection {...usedFor} highlighted={focusSection === "used-for"} />
+                  <UsedForSection
+                    {...usedFor}
+                    routerName={usedFor.routerName ?? (routerAccount ? routerAccount.routerName?.trim() || title : undefined)}
+                    highlighted={focusSection === "used-for"}
+                  />
                 ) : null}
                 {!hasInteractiveUsedFor ? billingNode : null}
-                {ownerBilling && profileId ? (
+                {effectiveOwnerBilling && profileId ? (
                   <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-owner-billing>
                     <AccountOwnerBilling
                       profileId={profileId}
                       accountName={resolvedCustomName ?? defaultName ?? title}
-                      ownerBilling={ownerBilling}
+                      ownerBilling={effectiveOwnerBilling}
                       models={providerModels}
                       busy={settingOwnerBilling}
                       busyModel={settingOwnerBillingModel}
@@ -386,7 +426,6 @@ export function ProviderDetailModal({
                       {...(onSetModelOwnerBilling ? { onSetModel: onSetModelOwnerBilling } : {})}
                       {...(onClearModelOwnerBilling ? { onClearModelOverrides: onClearModelOwnerBilling } : {})}
                     />
-                    {routerBilling}
                   </div>
                 ) : null}
                 {!hasInteractiveUsedFor ? (

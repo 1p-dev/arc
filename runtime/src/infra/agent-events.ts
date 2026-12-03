@@ -58,6 +58,13 @@ export type AgentRunContext = {
    * with the run's context, so the next run asks for its own clip.
    */
   speakBackSpoken?: boolean;
+  /**
+   * The gateway connection id of the live chat UI (browser or Sidekick phone)
+   * that started or steered this turn. Used by reply alerts so an operator who
+   * is actively running a turn from a live chat client is not alerted for its
+   * own reply while that connection remains live.
+   */
+  initiatorConnId?: string;
 };
 
 type AgentEventState = {
@@ -111,6 +118,22 @@ export function registerAgentRunContext(runId: string, context: AgentRunContext)
   }
   if (context.teamChat) {
     existing.teamChat = context.teamChat;
+  }
+  if (context.initiatorConnId) {
+    existing.initiatorConnId = context.initiatorConnId;
+  }
+}
+
+export function attachChatUiConnToSessionRuns(sessionKey: string, connId: string) {
+  const normalizedSessionKey = sessionKey.trim().toLowerCase();
+  const normalizedConnId = connId.trim();
+  if (!normalizedSessionKey || !normalizedConnId) {
+    return;
+  }
+  for (const ctx of state.runContextById.values()) {
+    if (ctx.sessionKey?.trim().toLowerCase() === normalizedSessionKey) {
+      ctx.initiatorConnId = normalizedConnId;
+    }
   }
 }
 

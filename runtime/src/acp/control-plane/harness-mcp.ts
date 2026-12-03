@@ -214,6 +214,14 @@ export function arcWorkerBrief(skill: string): string {
 }
 
 /**
+ * The worker section of `arc-coding`, carried beside `arc-worker` for every harness worker in an arc so coding rules
+ * travel with the session and refresh on resume through `handOverHash`.
+ */
+export function arcCodingBrief(skill: string): string {
+  return `<arc-coding skill>\n${skill.trim()}\n</arc-coding skill>`;
+}
+
+/**
  * The keys a harness was started with, said once on its first prompt: each is
  * a file, named by the environment variable that holds its path, never by its
  * value, which the prompt does not have. The files last for the session, across
@@ -273,6 +281,8 @@ export function withHarnessFirstPromptBrief(
     keys?: readonly HarnessKeyRef[];
     /** The `arc-worker` skill with its notes, for a harness in an arc (`loadArcWorkerSkill`). */
     arcSkill?: string;
+    /** The worker section of `arc-coding` with any attached notes, for a harness in an arc (`loadArcCodingWorkerSkill`). */
+    arcCodingSkill?: string;
     /** Optional paired teammate set by `teammate(action="start", pairWith=...)` for this job. */
     pairedPartner?: HarnessPairedPartner;
   },
@@ -284,6 +294,7 @@ export function withHarnessFirstPromptBrief(
     ? `${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}`
     : undefined;
   const arcSkill = params.arcSkill?.trim() || undefined;
+  const arcCodingSkill = params.arcCodingSkill?.trim() || undefined;
   const reportBrief = params.connected
     ? params.pairedPartner
       ? pairedPartnerBrief(params.pairedPartner)
@@ -297,6 +308,7 @@ export function withHarnessFirstPromptBrief(
         memory,
         // Last, as the longest: the lines a harness acts on first stay at the top.
         arcSkill ? arcWorkerBrief(arcSkill) : undefined,
+        arcCodingSkill ? arcCodingBrief(arcCodingSkill) : undefined,
       ]
     : // No manager: a chat opened with the agent directly. A turn is still its whole run.
       [HARNESS_TURN_ENDS_BRIEF, keys, params.connected ? NO_MANAGER_MCP_BRIEF : NO_PLAYER_ONE_MCP_BRIEF, memory];

@@ -43,6 +43,7 @@ import {
  * and a correspondingly smaller retained trail.
  */
 // secret-scan-ok -- token allowance
+import { type CompactionStartedBy, upsertCompactionReportFromEntry } from "../../gateway/compaction-reports-store.js";
 import { markSessionCompacting } from "../../gateway/session-activity.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
@@ -178,20 +179,15 @@ function readCompactionContextMessages(
   }
 }
 
-function readPersistedCompactionProjection(params: {
-  sessionManager: Pick<SessionManager, "getBranch" | "getEntries">;
+function findPersistedCompactionEntry(params: {
+  sessionManager: Pick<SessionManager, "getBranch">;
   operationId: string;
   summary: string;
   firstKeptEntryId: string;
-}):
-  | {
-      contextMessages: AgentMessage[];
-      checkpointMessages: AgentMessage[];
-    }
-  | undefined {
+}) {
   try {
     const branch = params.sessionManager.getBranch();
-    let compactionEntry = branch.findLast((entry) => {
+    const byOperationId = branch.findLast((entry) => {
       if (entry.type !== "compaction") {
         return false;
       }
@@ -203,12 +199,34 @@ function readPersistedCompactionProjection(params: {
         (details as { operationId?: unknown }).operationId === params.operationId
       );
     });
-    compactionEntry ??= branch.findLast(
-      (entry) =>
-        entry.type === "compaction" &&
-        entry.summary === params.summary &&
-        entry.firstKeptEntryId === params.firstKeptEntryId,
+    return (
+      byOperationId ??
+      branch.findLast(
+        (entry) =>
+          entry.type === "compaction" &&
+          entry.summary === params.summary &&
+          entry.firstKeptEntryId === params.firstKeptEntryId,
+      )
     );
+  } catch {
+    return undefined;
+  }
+}
+
+function readPersistedCompactionProjection(params: {
+  sessionManager: Pick<SessionManager, "getBranch" | "getEntries">;
+  operationId: string;
+  summary: string;
+  firstKeptEntryId: string;
+}):
+  | {
+      entry: ReturnType<typeof findPersistedCompactionEntry>;
+      contextMessages: AgentMessage[];
+      checkpointMessages: AgentMessage[];
+    }
+  | undefined {
+  try {
+    const compactionEntry = findPersistedCompactionEntry(params);
     if (!compactionEntry) {
       return undefined;
     }
@@ -218,12 +236,33 @@ function readPersistedCompactionProjection(params: {
     }
     const entries = params.sessionManager.getEntries();
     return {
+      entry: compactionEntry,
       contextMessages: buildSessionContext(entries, compactionEntry.id).messages,
       checkpointMessages,
     };
   } catch {
     return undefined;
   }
+}
+
+/** What started a compaction, persisted alongside the write-through report row. */
+function resolveCompactionStartedBy(
+  origin: ReturnType<typeof requestOrigin>,
+  trigger: NonNullable<CompactEmbeddedPiSessionParams["trigger"]>,
+): CompactionStartedBy | undefined {
+  if (origin.requestSource === "user") {
+    return "operator";
+  }
+  if (origin.requestSource === "agent") {
+    return "agent";
+  }
+  if (origin.autoCause) {
+    return origin.autoCause;
+  }
+  if (trigger === "overflow" || trigger === "overflow_recovery") {
+    return "overflow";
+  }
+  return trigger === "local_player_one" ? "trigger" : undefined;
 }
 
 /**
@@ -879,6 +918,7 @@ export async function compactEmbeddedPiSessionDirect(
   const diagId = params.diagId?.trim() || createCompactionDiagId();
   const trigger = params.trigger ?? "manual";
   const mechanism = resolveCompactionMechanism(trigger);
+  const diagTrigger = requestOrigin(params, trigger).autoCause === "idle" ? "idle" : trigger;
   const attempt = params.attempt ?? 1;
   const maxAttempts = params.maxAttempts ?? 1;
   const runId = params.runId ?? params.sessionId;
@@ -924,7 +964,7 @@ export async function compactEmbeddedPiSessionDirect(
   const fail = (reason: string): EmbeddedPiCompactResult => {
     log.warn(
       `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
-        `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
+        `diagId=${diagId} trigger=${diagTrigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
         `attempt=${attempt} maxAttempts=${maxAttempts} outcome=failed reason=${classifyCompactionReason(reason)} ` +
         `durationMs=${Date.now() - startedAt}`,
     );
@@ -1585,7 +1625,7 @@ export async function compactEmbeddedPiSessionDirect(
         if (diagEnabled && preMetrics) {
           log.debug(
             `[compaction-diag] start runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
-              `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
+              `diagId=${diagId} trigger=${diagTrigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
               `attempt=${attempt} maxAttempts=${maxAttempts} ` +
               `pre.messages=${preMetrics.messages} pre.historyTextChars=${preMetrics.historyTextChars} ` +
               `pre.toolResultChars=${preMetrics.toolResultChars} pre.estTokens=${preMetrics.estTokens ?? "unknown"}`,
@@ -2006,6 +2046,23 @@ export async function compactEmbeddedPiSessionDirect(
             ...(compactBoundaries.suppression ? { suppression: compactBoundaries.suppression } : {}),
           });
         }
+        const persistedCompactionEntry =
+          persistedCompactionProjection?.entry ??
+          findPersistedCompactionEntry({
+            sessionManager,
+            operationId: compactionOperationId,
+            summary: result.summary,
+            firstKeptEntryId: result.firstKeptEntryId,
+          });
+        const reportSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey?.trim());
+        if (reportSessionKey && persistedCompactionEntry) {
+          const startedBy = resolveCompactionStartedBy(requestOrigin(params, trigger), trigger);
+          upsertCompactionReportFromEntry(
+            reportSessionKey,
+            persistedCompactionEntry,
+            startedBy ? { startedBy } : undefined,
+          );
+        }
         await runPostCompactionSideEffects({
           config: params.config,
           sessionAgentId,
@@ -2020,7 +2077,7 @@ export async function compactEmbeddedPiSessionDirect(
         if (diagEnabled && preMetrics && postMetrics) {
           log.debug(
             `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
-              `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
+              `diagId=${diagId} trigger=${diagTrigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
               `attempt=${attempt} maxAttempts=${maxAttempts} outcome=compacted reason=none ` +
               `durationMs=${Date.now() - compactStartedAt} retrying=false ` +
               `post.messages=${postMetrics.messages} post.historyTextChars=${postMetrics.historyTextChars} ` +

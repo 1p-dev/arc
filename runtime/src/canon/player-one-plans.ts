@@ -82,10 +82,17 @@ export function withoutPlanModelIdentity<T extends { provider: string; id: strin
  * confirm instead). The removal holds: nothing adds the plan back by itself.
  */
 export const PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT =
-  "Player One AI is your only AI; removing it leaves no AI until you connect one, or use Check again on the Player One Provider card.";
+  "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.";
 
 /** The error code of a removal that waits on that confirm (`providers.delete`, `onboard.auth.remove`). */
 export const PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE = "player_one_plan_remove_confirm";
+
+/**
+ * The one line the operator sees when connecting their own AI removed the plan accounts (Frank, 1 Dec 17:13: "Own
+ * provider connected: Player One AI is removed"). No confirm and no refusal: the removal is automatic, and the card's
+ * "Use this plan" brings a plan back.
+ */
+export const PLAYER_ONE_PLANS_REMOVED_TEXT = "Player One AI removed: you're using your own AI now.";
 
 /** A plan id the platform may send: letters, digits, `-` and `_`, up to 64 characters. */
 const PLAN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -153,6 +160,41 @@ export function isPlayerOnePlanCredential(
 export function playerOnePlanAccountName(planName: string): string {
   return `Player One · ${planName}`;
 }
+
+/**
+ * The cooldown store's name for a plan whose allowance is used up (A3): the provider stated the window, so the name
+ * ends in `-limit` (`canon/availability.ts`). Spelled again in the provider's reader
+ * (`extensions/player-one-provider/refusal.ts`, `PLAYER_ONE_PLAN_LIMIT_REASON`), which cannot import canon.
+ */
+export const PLAYER_ONE_PLAN_REST_REASON = "plan-limit";
+
+/** The failover code of a turn refused because the plan's allowance is used up: the chat shows the used-up card. */
+export const PLAYER_ONE_PLAN_USED_UP_CODE = "player_one_plan_used_up";
+
+/** The failover code of a turn whose model the plan's key refused again after the one plan check. */
+export const PLAYER_ONE_PLAN_MODEL_REFUSED_CODE = "player_one_plan_model_refused";
+
+/** The used-up card's title for the free trial (and plans with no tier; plan section 5). */
+export const PLAYER_ONE_PLAN_USED_UP_TITLE = "Your free Player One AI is used up";
+
+/** The used-up card's title for an explicit paid plan (`tier: "paid"`). */
+export const PLAYER_ONE_PLAN_PAID_USED_UP_TITLE = "Your Player One AI allowance is used up";
+
+/** The used-up card's line under the title (free trial, or a paid plan with no buy page). */
+export const PLAYER_ONE_PLAN_USED_UP_MESSAGE = "Connect your own AI to carry on now, or buy a plan.";
+
+/** The used-up card's line under the title for a paid plan with its own upgrade/buy page. */
+export const PLAYER_ONE_PLAN_PAID_UPGRADE_MESSAGE = "Connect your own AI to carry on now, or upgrade your plan.";
+
+/** Allowed plan tiers; any other value counts as absent and is never stored or displayed. */
+export type PlayerOnePlanTier = "free-trial" | "paid";
+
+export function parsePlayerOnePlanTier(value: unknown): PlayerOnePlanTier | undefined {
+  return value === "free-trial" || value === "paid" ? value : undefined;
+}
+
+/** The share of the tightest usage window at which the chat is told the plan is running low, when the plan gives none. */
+export const PLAYER_ONE_PLAN_DEFAULT_WARN_PERCENT = 80;
 
 /** The providers.db `meta` key of the plan check's marker (`agents/providers/player-one-plans.ts`): server-owned. */
 export const PLAYER_ONE_PLAN_META_KEY = "planCheck";

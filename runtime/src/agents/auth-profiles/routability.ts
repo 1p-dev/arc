@@ -44,6 +44,7 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
+import { isRouterDerivedProfile } from "../providers/router-management-view.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
@@ -421,6 +422,29 @@ export function providerRoutability(params: {
 }
 
 /**
+ * Router parent connections (`cliproxy:default`) that have derived accounts in
+ * the store (`metadata.routerDerivedFrom` pointing at them). Used only to keep
+ * the parent router connection out of `accountUsedFor`'s display `coveredBy`
+ * list once derived accounts represent the sign-ins behind it; `planCoverage`
+ * itself keeps the parent so add-time placement stays conservative during a
+ * restart window or when no derived sign-in inherits flat rate.
+ */
+function routerParentProfileIds(profiles: Readonly<Record<string, unknown>>): Set<string> {
+  const parents = new Set<string>();
+  for (const [id, entry] of Object.entries(profiles)) {
+    if (!isRouterDerivedProfile(profiles, id)) {
+      continue;
+    }
+    const metadata = (entry as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
+    const from = typeof metadata?.routerDerivedFrom === "string" ? metadata.routerDerivedFrom.trim() : "";
+    if (from) {
+      parents.add(from);
+    }
+  }
+  return parents;
+}
+
+/**
  * The plan accounts that cover each kind: a subscription or included account,
  * other than `excludeProfileId`, that serves the kind, is eligible or lapsed (a
  * sign-in that needs reconnecting is still the account the operator chose) and
@@ -687,6 +711,7 @@ export function accountUsedFor(params: {
     ? new Map(newAccountPlacements({ store, profileId, now: params.now }).map((entry) => [entry.kind, entry.proposed]))
     : undefined;
   const coverage = planCoverage({ store, excludeProfileId: profileId, now: params.now });
+  const routerParents = routerParentProfileIds(store.profiles ?? {});
   return servedKindsOfStoredProfile(store, profileId).map((kind) => {
     const place = readAccountPlace(store, profileId, kind) ?? "routable";
     const verdict = resolveAccountRoutability({ kind, place });
@@ -702,9 +727,13 @@ export function accountUsedFor(params: {
       modelKey: profileId,
       accountReason: verdict.routable ? undefined : verdict.reason,
     }).decidedBy as Extract<DecidingLevel, "account" | "nothing">;
-    // A plan account the operator switched off for this kind covers nothing of it here.
+    // A plan account the operator switched off for this kind covers nothing of it here; never list the account itself
+    // or a parent router connection whose derived accounts represent the sign-ins behind it.
     const coveredBy = (coverage.get(kind) ?? []).filter(
-      (planProfileId) => readAccountPlace(store, planProfileId, kind) !== "not_routable",
+      (planProfileId) =>
+        planProfileId !== profileId &&
+        !routerParents.has(planProfileId) &&
+        readAccountPlace(store, planProfileId, kind) !== "not_routable",
     );
     const why: UsedForWhy | undefined = verdict.routable
       ? undefined

@@ -62,6 +62,8 @@ vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
 vi.mock("../../sessions/turn-start-transcript.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/turn-start-transcript.js")>()),
   readSessionTurnStartIsLatest: (sessionKey: string) => sessionKey === OPERATOR_CHAT,
+  readSessionTurnStartCheck: (sessionKey: string) =>
+    sessionKey === OPERATOR_CHAT ? { status: "matched" as const } : { status: "mismatched" as const },
 }));
 vi.mock("../../jobs/store/job-origin.js", () => ({
   readJobOriginForSession: () => undefined,

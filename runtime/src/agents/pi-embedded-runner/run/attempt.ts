@@ -26,6 +26,7 @@ import {
   resolveGenericPluginHookRunner,
   shouldAppendMidTurnPrompt,
 } from "../../../engram/runtime-policy.js";
+import { FALLBACK_AGENT_ID } from "../../../gateway/http-utils.js";
 import { promptSuppressSections } from "../../../infra/boot-state.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
@@ -209,6 +210,7 @@ import {
   resolveProviderFirstContentTimeoutMs,
   wrapStreamFnFirstContentTimeout,
 } from "../provider-first-content-timeout.js";
+import { appliesAnthropicRunToolPlan } from "../proxy-stream-wrappers.js";
 import { isRunToolPlanActive, runToolPlanDriftFields, withSessionLoads } from "../run-tool-plan.js";
 import { clearActiveEmbeddedRun, setActiveEmbeddedRun, updateActiveEmbeddedRunSnapshot } from "../runs.js";
 import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
@@ -1787,13 +1789,30 @@ function summarizeSessionContext(messages: AgentMessage[]): {
 }
 
 /**
- * Deferred tool search (`defer_loading`) on Amazon Bedrock requires
- * InvokeModel, not the Converse API (`bedrock-converse-stream`). Guard the
- * catalogue flag against Bedrock Converse routes even if a custom model row
- * sets `compat.supportsDeferredToolUniverse: true`.
+ * Whether a turn may declare a deferred tool universe (`RunToolPlan`).
+ *
+ * Requires `api === "anthropic-messages"`, the row's `compat.supportsDeferredToolUniverse: true`,
+ * and the shared wire-wrapper gate (`appliesAnthropicRunToolPlan`) so no plan, Vertex, Bedrock,
+ * router or self-hosted route can append deferred schemas unless `applyRunToolPlanToAnthropicTools`
+ * will actually mark them `defer_loading: true` on the wire (T-1202, A-1125-72).
  */
-export function modelSupportsDeferredToolUniverse(model: { api?: string; compat?: ModelCompatConfig }): boolean {
-  return !isBedrockConverseApi(model.api) && model.compat?.supportsDeferredToolUniverse === true;
+export function modelSupportsDeferredToolUniverse(model: {
+  provider?: string;
+  id?: string;
+  api?: string;
+  compat?: ModelCompatConfig;
+}): boolean {
+  if (
+    isBedrockConverseApi(model.api) ||
+    model.api !== "anthropic-messages" ||
+    model.compat?.supportsDeferredToolUniverse !== true
+  ) {
+    return false;
+  }
+  if (!model.provider || !model.id) {
+    return false;
+  }
+  return appliesAnthropicRunToolPlan(model.provider, model.id, model.api);
 }
 
 export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Promise<EmbeddedRunAttemptResult> {
@@ -1975,7 +1994,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let agentCompactionCleanup: (() => void) | undefined;
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
-    const toolsRaw = params.disableTools
+    // Passthrough is a bare LLM relay with no built-in coding or host bundle tools
+    // (OpenAI proxy clientTools still pass through below).
+    const isPassthroughAgent = sessionAgentId === FALLBACK_AGENT_ID;
+    const skipCodingTools = params.disableTools || isPassthroughAgent;
+    const toolsRaw = skipCodingTools
       ? []
       : createPlayerOneCodingTools({
           agentId: sessionAgentId,
@@ -2056,7 +2079,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // neither; an operator who wants such a tool for a jailed agent has the
     // owner-authored `sandbox_` path.
     const bundleMcpRuntime =
-      toolsEnabled && !engramPromptBuild && !sandbox?.enabled
+      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled
         ? await createBundleMcpToolRuntime({
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,
@@ -2069,7 +2092,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           })
         : undefined;
     const bundleLspRuntime =
-      toolsEnabled && !engramPromptBuild && !sandbox?.enabled
+      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled
         ? await createBundleLspToolRuntime({
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,
@@ -2115,6 +2138,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // would put a loaded tool in the kernel and in the deferred block at once.
     const turnToolUniverseOptions: TurnToolUniverseOptions = {
       supportsDeferredToolUniverse: modelSupportsDeferredToolUniverse({
+        provider: params.provider,
+        id: params.modelId,
         api: params.model.api,
         compat: params.model.compat as ModelCompatConfig | undefined,
       }),
@@ -2963,6 +2988,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         agentCompactionCleanup = registerRunAgentCompaction(
           [params.sessionKey, sandboxSessionKey],
           (cause, confirmedPins) => {
+            if (params.onPreCompactionConfirmed) {
+              if (cause !== "agent_requested") {
+                return { accepted: false, reason: "unavailable" };
+              }
+              params.onPreCompactionConfirmed(confirmedPins ?? []);
+              log.info(`pre-compaction check confirmed: pins=${confirmedPins?.length ?? 0} runId=${params.runId}`);
+              return { accepted: true };
+            }
             const offer = requestAgentCompaction({
               switchPending: modelSwitchPending !== undefined,
               scheduler: playerOneCompactionScheduler,
@@ -4246,8 +4279,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             (warningRuntime.scan.latestCompactionNonReductive ||
               (warningRuntime.scan.latestCompactionTokensAfter !== undefined &&
                 warningRuntime.scan.latestCompactionTokensAfter >= boundaries.compactionTriggerTokens));
+          const isPreCompactionCheck = params.inputSystemEntry?.type === "pre-compaction-check";
           playerOneCompactionScheduler =
-            managedCompactionSession && !preflightImpossibleFitReason
+            managedCompactionSession && !preflightImpossibleFitReason && !isPreCompactionCheck
               ? createPlayerOneCompactionScheduler({
                   boundaries,
                   measuredTrigger: compactionSettings.trigger !== "full",
