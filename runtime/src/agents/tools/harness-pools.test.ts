@@ -285,7 +285,7 @@ describe("the harness_pools tool's settings", () => {
       method === "harnesses.pool.get" ? refreshedView : { changed: true, list: rawEditList },
     );
 
-    const removed = (await run({ action: "remove", harness: "claude", profileId: "cliproxy:a1" })) as {
+    const removed = (await run({ action: "remove", harness: "claude", profileId: "cliproxy:a1" })) as unknown as {
       list: Array<Record<string, unknown>>;
     };
     expect(removed.list[0]).toMatchObject({ profileId: "anthropic:work", state: "ready" });
@@ -296,11 +296,11 @@ describe("the harness_pools tool's settings", () => {
       action: "order",
       harness: "claude",
       order: ["anthropic:work", "openai:key"],
-    })) as { list: Array<Record<string, unknown>> };
+    })) as unknown as { list: Array<Record<string, unknown>> };
     expect(ordered.list[0]).not.toHaveProperty("served");
     expect(ordered.list[1]).toMatchObject({ profileId: "openai:key", served: false });
 
-    const added = (await run({ action: "add", harness: "claude", profileId: "anthropic:home" })) as {
+    const added = (await run({ action: "add", harness: "claude", profileId: "anthropic:home" })) as unknown as {
       list: Array<Record<string, unknown>>;
     };
     expect(added.list[0]).toMatchObject({ profileId: "anthropic:work", state: "ready" });
