@@ -34,10 +34,6 @@ import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 import { errorClass, logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 
-import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
-
-export { priceProtocolProxyModel };
-
 const log = createSubsystemLogger("gateway/protocol-proxy-inference");
 
 export type ProtocolProxyModel = {

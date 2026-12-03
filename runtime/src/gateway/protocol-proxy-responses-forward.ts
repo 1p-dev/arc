@@ -12,7 +12,6 @@ import { attemptAccounts, type AttemptOutcome } from "./protocol-proxy-account-a
 import { createAccountWalk, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "./protocol-proxy-carried-credentials.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
-import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
 import { relayRefusal, sendLimit } from "./protocol-proxy-responses-answers.js";
 import { sendResponsesAttempt, type ResponsesServed } from "./protocol-proxy-responses-attempt.js";
 import {
@@ -21,7 +20,11 @@ import {
   scopedResponsesSession,
   upstreamResponsesBody,
 } from "./protocol-proxy-responses-wire.js";
-import { createRouterProxyTargetCache, type RouterProxyTarget } from "./protocol-proxy-router-target.js";
+import {
+  createRouterProxyTargetCache,
+  priceProtocolProxyModel,
+  type RouterProxyTarget,
+} from "./protocol-proxy-router-target.js";
 import { pinKey, pinProfile } from "./protocol-proxy-session-pin.js";
 import {
   isObject,

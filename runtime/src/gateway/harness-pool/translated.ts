@@ -29,8 +29,12 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "../protocol-proxy-carried-credentials.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
-import { priceProtocolProxyModel, type ProtocolProxyModel } from "../protocol-proxy-inference.js";
-import { createRouterProxyTargetCache, type RouterProxyTarget } from "../protocol-proxy-router-target.js";
+import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
+import {
+  createRouterProxyTargetCache,
+  priceProtocolProxyModel,
+  type RouterProxyTarget,
+} from "../protocol-proxy-router-target.js";
 import type { HarnessCaller } from "./caller.js";
 import type { HarnessRequestView } from "./conversation.js";
 import { openHarnessPool, type HarnessPool } from "./pool.js";
