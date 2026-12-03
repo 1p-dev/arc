@@ -1635,11 +1635,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Shared by the agent frames and the transcript listener below: a durable
   // row flushes its session's held text so the text reaches the wire first.
   const agentTextCoalescer = createAgentTextCoalescer();
-  // The Sidekick phone apps' notification channel (`server-push.ts`, N-04):
-  // registers the `push` channel in the unified notification registry.
-  if (!minimalTestGateway) {
-    startGatewayPush();
-  }
+  // The Sidekick phone apps' notification channel and run status (`server-push.ts`, N-04):
+  // registers the `push` channel in the unified notification registry and drives Live Activities / Android run status.
+  const push = minimalTestGateway
+    ? null
+    : startGatewayPush({
+        connections: () => clients,
+        messageSubscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+      });
   // The web UI bell as a notification channel (`notifications/web-ui.ts`, N-03):
   // live browser presence + targeted alert fan-out separate from the inbox record.
   const webUiNotificationsUnsub = minimalTestGateway
@@ -1661,6 +1664,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     : onAgentEvent(
         createAgentEventHandler({
           onChatReplyFinal: (reply) => replyAlertService?.replyFinished(reply),
+          onRunProgress: (event) => push?.runs.progress(event),
           broadcast,
           broadcastToConnIds,
           nodeSendToSession,

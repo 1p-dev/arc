@@ -43,6 +43,7 @@ import { appendSystemEntry, appendSystemEntryInSessionLane, type AppendSystemEnt
 import { normalizeMalformedToolCallLifecycleData, type MalformedToolCallLifecycleData } from "./tool-call-recovery.js";
 
 const chatLifecycleLog = createSubsystemLogger("chat-lifecycle");
+import type { RunPushEvent } from "../push/run-push.js";
 import { resolveSessionActivity } from "./session-activity.js";
 import {
   deriveGatewaySessionLifecycleSnapshot,
@@ -661,6 +662,13 @@ export type AgentEventHandlerOptions = {
     aborted: boolean;
     initiatorConnId?: string;
   }) => void;
+  /**
+   * A chat's run started, started a tool, wrote more of its reply, or ended:
+   * the run status on a phone whose app is not running (`push/run-push.ts`).
+   * Same rules as `onChatReplyFinal`: called after the frames went, returns
+   * at once, and a listener that throws costs the run nothing.
+   */
+  onRunProgress?: (event: RunPushEvent) => void;
 };
 
 export function createAgentEventHandler({
@@ -677,7 +685,18 @@ export function createAgentEventHandler({
   onTeamChatTerminalFailure,
   onMalformedToolCallFailure,
   onChatReplyFinal,
+  onRunProgress,
 }: AgentEventHandlerOptions) {
+  const tellRunProgress = (event: RunPushEvent) => {
+    if (!onRunProgress) {
+      return;
+    }
+    try {
+      onRunProgress(event);
+    } catch (err) {
+      chatLifecycleLog.warn(`run-progress listener threw: runId=${event.runId} error=${formatForLog(err)}`);
+    }
+  };
   const lifecycleSnapshots = new Map<string, ReturnType<typeof deriveGatewaySessionLifecycleSnapshot>>();
   // One coalescer per gateway (agentTextCoalescer above). Its state is per run
   // and is dropped at the run's terminal frame, or one idle window after the
@@ -1249,6 +1268,21 @@ export function createAgentEventHandler({
     // outcome. Generic aborted ends are intentionally excluded: tool loading,
     // yielding and steering reuse that shape without ending the conversation.
     const autoContinuationPending = sessionKey ? Boolean(peekAutoContinuationPending(sessionKey)) : false;
+    // The run status a phone shows outside the app: a chat's runs only, never infrastructure.
+    const followsRunProgress = Boolean(onRunProgress && sessionKey && isControlUiVisible && !isInternalPassthroughRun);
+    if (followsRunProgress && sessionKey) {
+      if (lifecyclePhase === "start") {
+        const startedAt = evt.data?.startedAt;
+        tellRunProgress({
+          type: "start",
+          chatId: sessionKey,
+          runId: clientRunId,
+          startedAtMs: typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : evt.ts,
+        });
+      } else if (isToolEvent && evt.data?.phase === "start" && typeof evt.data?.name === "string") {
+        tellRunProgress({ type: "tool", chatId: sessionKey, runId: clientRunId, toolName: evt.data.name });
+      }
+    }
     const stopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
     const structuredAbortReason = readAbortReason(evt.data?.abortReason);
     const malformedToolCall =
@@ -1265,6 +1299,21 @@ export function createAgentEventHandler({
       } catch (error) {
         chatLifecycleLog.warn(`tool-call recovery queue failed: runId=${evt.runId} error=${formatForLog(error)}`);
       }
+    }
+    if (
+      followsRunProgress &&
+      sessionKey &&
+      (lifecyclePhase === "end" || lifecyclePhase === "error") &&
+      !autoContinuationPending &&
+      !malformedToolCallRecoveryQueued
+    ) {
+      // A turn that goes on in a continuation run, or in the recovery of a malformed tool call, has not ended for the person.
+      tellRunProgress({
+        type: "end",
+        chatId: sessionKey,
+        runId: clientRunId,
+        outcome: runWasAborted ? "stopped" : lifecyclePhase === "error" ? "failed" : "done",
+      });
     }
     const terminalFailureOutcome = (() => {
       if (autoContinuationPending) {
@@ -1387,6 +1436,10 @@ export function createAgentEventHandler({
       }
       if (!isAborted && evt.stream === "assistant" && typeof evt.data?.text === "string") {
         emitChatDelta(sessionKey, clientRunId, evt.runId, evt.seq, evt.data.text, evt.data.delta);
+        const replySoFar = chatRunState.buffers.get(clientRunId);
+        if (followsRunProgress && replySoFar) {
+          tellRunProgress({ type: "text", chatId: sessionKey, runId: clientRunId, text: replySoFar });
+        }
       } else if (!isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
         const evtStopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
         if (chatLink) {
