@@ -198,13 +198,23 @@ describe("ProfileUsageStats.modelCooldowns", () => {
     };
     saveAuthProfileStore(store, agentDir);
 
+    // clearExpiredCooldowns mutates the in-memory store; on disk model-a is still active at liveNow.
     expect(clearExpiredCooldowns(store, liveNow + 20_000)).toBe(true);
     expect(Object.keys(store.usageStats!["anthropic:via:cliproxy:a1"].modelCooldowns!)).toEqual(["model-b"]);
 
+    // Clearing one model reloads fresh disk state, removing only model-b while keeping still-active model-a.
     await clearProfileModelCooldown({
       store,
       profileId: "anthropic:via:cliproxy:a1",
       modelId: "model-b",
+      agentDir,
+    });
+    expect(Object.keys(store.usageStats!["anthropic:via:cliproxy:a1"].modelCooldowns!)).toEqual(["model-a"]);
+
+    // Clearing without modelId removes all remaining modelCooldowns on the profile.
+    await clearProfileModelCooldown({
+      store,
+      profileId: "anthropic:via:cliproxy:a1",
       agentDir,
     });
     expect(store.usageStats?.["anthropic:via:cliproxy:a1"]?.modelCooldowns).toBeUndefined();
