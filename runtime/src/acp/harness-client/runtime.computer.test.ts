@@ -30,6 +30,7 @@ import {
   resetHarnessSessionKeysForTests,
 } from "../../seat-keys/harness-session-registry.js";
 import { hasHarnessKeyFileSink, resetHarnessKeyFileSinksForTests } from "../../vault/harness-key-files-remote.js";
+import { __testing as startupTesting, holdAcpBackendsForStartup } from "../runtime/backend-startup.js";
 import type { AcpRuntimeComputer, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 import type { ArcMcpRelayDeps } from "./arc-mcp-relay.js";
 import { ArcHarnessRuntime } from "./runtime.js";
@@ -48,6 +49,9 @@ let logPath: string;
 let home: string;
 let runtime: ArcHarnessRuntime;
 let facts: HarnessComputerFacts;
+let waitForConnectedMock:
+  | ((nodeId: string, opts: { timeoutMs: number; signal?: AbortSignal }) => Promise<boolean>)
+  | undefined;
 let computerLaunchEnv: Record<string, string>;
 const launches: Array<{ where: "computer" | "here"; launch: AcpLaunch }> = [];
 const relaySockets: Array<ReturnType<typeof createServer>> = [];
@@ -179,6 +183,7 @@ beforeEach(() => {
   launches.length = 0;
   relay.mockClear();
   facts = { connected: true, platform: "linux", displayName: "Sam's server", relay: true };
+  waitForConnectedMock = undefined;
   computerLaunchEnv = {};
   answeredAs.length = 0;
   resetHarnessSessionKeysForTests();
@@ -201,6 +206,8 @@ beforeEach(() => {
     computer: {
       transport: () => recording("computer", local, keys),
       facts: () => facts,
+      waitForConnected: (nodeId, opts) =>
+        waitForConnectedMock ? waitForConnectedMock(nodeId, opts) : Promise.resolve(facts.connected),
       publicEndpoints: () => PUBLIC,
       ensureHome: async () => home,
       // Arc's folders for harnesses on the computer, beside the agents' own.
@@ -220,6 +227,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  startupTesting.resetAcpBackendStartupForTests();
   await runtime.stop();
   if (savedStateDir === undefined) {
     delete process.env.PLAYER_ONE_STATE_DIR;
@@ -471,5 +479,118 @@ describe("a session the runtime no longer holds", () => {
     await runtime.close({ handle, reason: "test" });
     await expect(turn(handle, "hello")).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED" });
     expect(launches).toEqual([]);
+  });
+});
+
+describe("boot resume waits for a Sidekick node to reconnect", () => {
+  it("waits inside the boot startup window until the node connects, then resumes the stored session", async () => {
+    const sessionKey = "agent:robin:acp:boot-resume";
+    keyFor(sessionKey, "claude");
+    // After restart, Sidekick is not yet connected when the held resume runs.
+    facts = { connected: false };
+    holdAcpBackendsForStartup({ computerMaxWaitMs: 5_000 });
+    let waitedNode: string | undefined;
+    let waitedTimeoutMs: number | undefined;
+    waitForConnectedMock = async (nodeId, opts) => {
+      waitedNode = nodeId;
+      waitedTimeoutMs = opts.timeoutMs;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      facts = { connected: true, platform: "linux", displayName: "Sam's server", relay: true };
+      return true;
+    };
+
+    const resumed = await runtime.ensureSession({
+      sessionKey,
+      agent: "claude",
+      mode: "persistent",
+      resumeSessionId: "stored-1",
+      computer: SAMS,
+      waitForComputer: {},
+    });
+    expect(waitedNode).toBe(SAMS.nodeId);
+    expect(waitedTimeoutMs).toBeGreaterThan(0);
+    expect(resumed.backendSessionId).toBe("stored-1");
+    expect(logged("session/resume").map((entry) => entry.params.sessionId)).toEqual(["stored-1"]);
+    expect((await turn(resumed, "after restart")).at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+  });
+
+  it("fails clearly with ACP_SESSION_INIT_FAILED when the node never reconnects within the bound", async () => {
+    const sessionKey = "agent:robin:acp:boot-timeout";
+    keyFor(sessionKey, "claude");
+    facts = { connected: false };
+    holdAcpBackendsForStartup({ computerMaxWaitMs: 5_000 });
+    const waitSpy = vi.fn(async (_nodeId: string, opts: { timeoutMs: number }) => {
+      expect(opts.timeoutMs).toBeGreaterThan(0);
+      expect(opts.timeoutMs).toBeLessThanOrEqual(5_000);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return false;
+    });
+    waitForConnectedMock = waitSpy;
+
+    await expect(
+      runtime.ensureSession({
+        sessionKey,
+        agent: "claude",
+        mode: "persistent",
+        computer: SAMS,
+        waitForComputer: {},
+      }),
+    ).rejects.toMatchObject({
+      code: "ACP_SESSION_INIT_FAILED",
+      message: expect.stringMatching(/sams-server did not reconnect within \d+s after gateway startup/u),
+    });
+    expect(waitSpy).toHaveBeenCalledTimes(1);
+    expect(launches).toEqual([]);
+  });
+
+  it("stops waiting immediately with ACP_TURN_FAILED when aborted mid-wait", async () => {
+    const sessionKey = "agent:robin:acp:boot-abort";
+    keyFor(sessionKey, "claude");
+    facts = { connected: false };
+    holdAcpBackendsForStartup({ computerMaxWaitMs: 5_000 });
+    const controller = new AbortController();
+    waitForConnectedMock = (_nodeId, opts) =>
+      new Promise<boolean>((resolve) => {
+        opts.signal?.addEventListener("abort", () => resolve(false), { once: true });
+      });
+
+    const pending = runtime.ensureSession({
+      sessionKey,
+      agent: "claude",
+      mode: "persistent",
+      computer: SAMS,
+      waitForComputer: { signal: controller.signal },
+    });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({
+      code: "ACP_TURN_FAILED",
+      message: "ACP operation aborted.",
+    });
+    expect(launches).toEqual([]);
+  });
+
+  it("does not wait outside a boot window or on non-turn ensures", async () => {
+    const sessionKey = "agent:robin:acp:no-wait";
+    keyFor(sessionKey, "claude");
+    facts = { connected: false };
+    const waitSpy = vi.fn(async () => true);
+    waitForConnectedMock = waitSpy;
+
+    // Outside a boot window, even with waitForComputer set, nothing waits.
+    await expect(
+      runtime.ensureSession({
+        sessionKey,
+        agent: "claude",
+        mode: "persistent",
+        computer: SAMS,
+        waitForComputer: {},
+      }),
+    ).rejects.toThrow(/not connected now/u);
+    expect(waitSpy).not.toHaveBeenCalled();
+
+    // Even during a boot window, an interactive start (no waitForComputer) fails fast.
+    holdAcpBackendsForStartup({ computerMaxWaitMs: 5_000 });
+    await expect(onComputer("agent:robin:acp:interactive-start")).rejects.toThrow(/not connected now/u);
+    expect(waitSpy).not.toHaveBeenCalled();
   });
 });

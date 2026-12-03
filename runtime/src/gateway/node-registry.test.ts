@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { NodeRegistry } from "./node-registry.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 
@@ -121,5 +122,56 @@ describe("NodeRegistry device labels", () => {
     // reads it from there.
     const registry = new NodeRegistry();
     expect(registry.setNodeLabel("never-connected", "Studio PC")).toBe(false);
+  });
+});
+
+describe("NodeRegistry waitForNode", () => {
+  it("resolves immediately when the node is already connected", async () => {
+    const registry = new NodeRegistry();
+    registry.register(nodeClient({ connId: "conn-1", deviceId: "host.example.com" }), {});
+
+    await expect(registry.waitForNode("host.example.com", { timeoutMs: 5_000 })).resolves.toBe(true);
+  });
+
+  it("wakes all waiters for that node as soon as it registers, ignoring other nodes", async () => {
+    const registry = new NodeRegistry();
+    const w1 = registry.waitForNode("host.example.com", { timeoutMs: 5_000 });
+    const w2 = registry.waitForNode("host.example.com", { timeoutMs: 5_000 });
+    const other = registry.waitForNode("franks-mac", { timeoutMs: 40 });
+
+    registry.register(nodeClient({ connId: "conn-1", deviceId: "host.example.com" }), {});
+
+    await expect(Promise.all([w1, w2])).resolves.toEqual([true, true]);
+    await expect(other).resolves.toBe(false);
+  });
+
+  it("resolves false on timeout and on abort without leaking waiters", async () => {
+    const registry = new NodeRegistry();
+    await expect(registry.waitForNode("offline-node", { timeoutMs: 15 })).resolves.toBe(false);
+
+    const controller = new AbortController();
+    const pending = registry.waitForNode("offline-node", { timeoutMs: 5_000, signal: controller.signal });
+    controller.abort();
+    await expect(pending).resolves.toBe(false);
+
+    const alreadyAborted = new AbortController();
+    alreadyAborted.abort();
+    await expect(
+      registry.waitForNode("offline-node", { timeoutMs: 5_000, signal: alreadyAborted.signal }),
+    ).resolves.toBe(false);
+    await expect(registry.waitForNode("offline-node", { timeoutMs: 0 })).resolves.toBe(false);
+  });
+
+  it("wires waitForConnected through harnessComputerDeps to NodeRegistry.waitForNode", async () => {
+    const registry = new NodeRegistry();
+    const deps = harnessComputerDeps(registry);
+    expect(deps.facts("host.example.com").connected).toBe(false);
+    expect(deps.waitForConnected).toBeTypeOf("function");
+
+    const waiting = deps.waitForConnected?.("host.example.com", { timeoutMs: 5_000 });
+    registry.register(nodeClient({ connId: "conn-1", deviceId: "host.example.com" }), { label: "WSL PC" });
+
+    await expect(waiting).resolves.toBe(true);
+    expect(deps.facts("host.example.com")).toMatchObject({ connected: true, displayName: "WSL PC" });
   });
 });
