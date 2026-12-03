@@ -4,7 +4,7 @@ import { type PlayerOneConfig, loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveBrowserConfig } from "./config.js";
 import { ensureBrowserControlAuth, resolveBrowserControlAuth } from "./control-auth.js";
-import { getBrowserControlState } from "./control-service.js";
+import { getBrowserControlState, stopBrowserControlService } from "./control-service.js";
 import { reloadResolvedBrowserConfig } from "./resolved-config-refresh.js";
 import { registerBrowserRoutes } from "./routes/index.js";
 import type { BrowserRouteRegistrar } from "./routes/types.js";
@@ -114,6 +114,17 @@ export async function reloadBrowserControlServerFromConfig(cfg?: PlayerOneConfig
 
 export async function stopBrowserControlServer(): Promise<void> {
   const current = state;
+  // Mirror reloadBrowserControlServerFromConfig(): stop the in-process control
+  // service first so browsers launched via the browser tool / gateway RPCs are
+  // closed through their own RunningChrome handle (marking stop-requested for
+  // expected=true) instead of falling through to untracked CDP teardown.
+  if (getBrowserControlState()) {
+    try {
+      await stopBrowserControlService();
+    } catch (err) {
+      logServer.warn(`Player One browser control service stop failed: ${String(err)}`);
+    }
+  }
   await stopBrowserRuntime({
     current,
     getState: () => state,

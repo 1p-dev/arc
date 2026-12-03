@@ -690,6 +690,27 @@ function hasRunningChromeExited(running: RunningChrome): boolean {
 }
 
 function signalRunningChrome(running: RunningChrome, signal: NodeJS.Signals): void {
+  const rootAlive = running.proc.exitCode == null && running.proc.signalCode == null;
+  if (signal === "SIGTERM" && rootAlive) {
+    // Send SIGTERM only to the browser root so Chromium tears down its own
+    // zygote and GPU helpers cleanly. Signalling the whole process group kills
+    // zygote/gpu-process immediately while the browser main loop is still
+    // running, causing Chromium to abort with "GPU process isn't usable".
+    if (running.pid > 0) {
+      try {
+        process.kill(running.pid, signal);
+        return;
+      } catch {
+        // Fall back to the direct child handle if the PID probe/signal fails.
+      }
+    }
+    try {
+      running.proc.kill(signal);
+    } catch {
+      // The process may have exited between the liveness check and the signal.
+    }
+    return;
+  }
   if (process.platform !== "win32" && running.pid > 0) {
     try {
       process.kill(-running.pid, signal);
@@ -765,7 +786,7 @@ type OwnedChromeByCdpParams = {
 async function useOwnedChromeByCdp(
   params: OwnedChromeByCdpParams,
   onOwned: (send: CdpSendFn, processIds: number[], commandTimeoutMs: number) => Promise<void>,
-): Promise<number[] | null> {
+): Promise<{ browserPid: number; processIds: number[] } | null> {
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
   const owner = readLiveChromiumProcessSingletonOwner(params.userDataDir);
   if (!owner || (params.expectedPid !== undefined && owner.pid !== params.expectedPid)) {
@@ -778,6 +799,7 @@ async function useOwnedChromeByCdp(
     return null;
   }
 
+  let browserPid = -1;
   let processIds: number[] = [];
   const commandTimeoutMs = Math.max(1, Math.min(CHROME_WS_READY_TIMEOUT_MS, deadline - Date.now()));
   try {
@@ -814,6 +836,7 @@ async function useOwnedChromeByCdp(
         ) {
           return;
         }
+        browserPid = browserPids[0];
         processIds = Array.from(
           new Set(
             rows.map((row) => row.id).filter((pid): pid is number => Number.isSafeInteger(pid) && Number(pid) > 0),
@@ -827,7 +850,7 @@ async function useOwnedChromeByCdp(
     // Browser.close commonly tears down the socket before returning its response.
     // Once ownership was proved, callers can use the captured process identity.
   }
-  return processIds.length > 0 ? processIds : null;
+  return browserPid > 0 && processIds.length > 0 ? { browserPid, processIds } : null;
 }
 
 export async function isOwnedChromeByCdp(params: OwnedChromeByCdpParams): Promise<boolean> {
@@ -837,18 +860,22 @@ export async function isOwnedChromeByCdp(params: OwnedChromeByCdpParams): Promis
 export async function closeOwnedChromeByCdp(params: OwnedChromeByCdpParams): Promise<boolean> {
   let closeSent = false;
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
-  const processIds = await useOwnedChromeByCdp(params, async (send, _processIds, commandTimeoutMs) => {
+  const owned = await useOwnedChromeByCdp(params, async (send, _processIds, commandTimeoutMs) => {
     closeSent = true;
     await withTimeout(() => send("Browser.close"), { timeoutMs: commandTimeoutMs, label: "CDP ownership command" });
   });
-  if (!closeSent || !processIds) {
+  if (!closeSent || !owned) {
     return false;
   }
+  const { browserPid, processIds } = owned;
 
   const deadline = Date.now() + Math.max(1, timeoutMs);
   const gracefulDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 2));
   if (!(await waitForProcessIdsToExit(processIds, gracefulDeadline))) {
-    signalProcessIds(processIds, "SIGTERM");
+    // Signal only the browser root on SIGTERM while it is still alive so
+    // Chromium shuts down its own helpers instead of aborting on dead zygote/GPU.
+    const termTargets = isChromiumProcessAlive(browserPid) ? [browserPid] : processIds;
+    signalProcessIds(termTargets, "SIGTERM");
     const terminateDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 4));
     if (!(await waitForProcessIdsToExit(processIds, terminateDeadline))) {
       signalProcessIds(processIds, "SIGKILL");
@@ -970,7 +997,9 @@ export async function stopDurablePlayerOneChromeOwner(params: {
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
   const pid = params.owner.pid;
   const deadline = Date.now() + Math.max(1, timeoutMs);
-  signalOwnedProcessTree(pid, "SIGTERM");
+  // Send SIGTERM only to the browser root PID so Chromium shuts down its own
+  // helpers cleanly; escalate to the whole process group on SIGKILL.
+  signalProcessIds([pid], "SIGTERM");
   const gracefulDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 2));
   if (!(await waitForProcessIdsToExit([pid], gracefulDeadline))) {
     signalOwnedProcessTree(pid, "SIGKILL");

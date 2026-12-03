@@ -1,5 +1,6 @@
 import type { Server as HttpServer } from "node:http";
 import type { WebSocketServer } from "ws";
+import { getBrowserControlState, stopBrowserControlService } from "../browser/control-service.js";
 import { stopAllBrowserLoginSessions } from "../browser/human-login.js";
 import type { CanvasHostHandler, CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, listChannelPlugins } from "../channels/plugins/index.js";
@@ -356,8 +357,22 @@ export function createGatewayCloseHandler(params: {
       const browserBudgetMs = restartExpectedMs === null ? timing.browserStepBudgetMs : Number.POSITIVE_INFINITY;
       await boundedCloseStep("browser login stop", browserBudgetMs, () => stopAllBrowserLoginSessions());
       const browserControl = params.browserControl;
-      if (browserControl) {
-        await boundedCloseStep("browser control stop", browserBudgetMs, () => browserControl.stop());
+      if (browserControl || getBrowserControlState()) {
+        await boundedCloseStep("browser control stop", browserBudgetMs, async () => {
+          // Stop the in-process control service first so managed browsers it
+          // launched are closed via their RunningChrome handle (expected=true)
+          // and its state is cleared even when browserControl is null.
+          if (getBrowserControlState()) {
+            try {
+              await stopBrowserControlService();
+            } catch (err) {
+              warnStep("browser control service stop", err);
+            }
+          }
+          if (browserControl) {
+            await browserControl.stop();
+          }
+        });
       }
     } finally {
       // Listener teardown must run no matter what failed above: the socket

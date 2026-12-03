@@ -178,7 +178,7 @@ function spyOnProcessSignals(params: {
 }
 
 describe("stopping a durably owned Chromium without a websocket", () => {
-  it("signals the owned process group, clears the singleton files, and confirms the port is free", async () => {
+  it("signals only the browser root PID on SIGTERM, clears the singleton files, and confirms the port is free", async () => {
     const userDataDir = makeProfileDir("stop");
     let alive = true;
     expect(singletonFileExists(userDataDir, "SingletonLock")).toBe(true);
@@ -186,8 +186,8 @@ describe("stopping a durably owned Chromium without a websocket", () => {
     await withCdpHttpEndpoint(async ({ cdpUrl, stopServing }) => {
       const killSpy = spyOnProcessSignals({
         isAlive: () => alive,
-        onSignal: (pid) => {
-          if (pid === -OWNER_PID) {
+        onSignal: (pid, signal) => {
+          if (pid === OWNER_PID && signal === "SIGTERM") {
             alive = false;
             stopServing();
           }
@@ -203,7 +203,8 @@ describe("stopping a durably owned Chromium without a websocket", () => {
         }),
       ).resolves.toBe(true);
 
-      expect(killSpy).toHaveBeenCalledWith(-OWNER_PID, "SIGTERM");
+      expect(killSpy).toHaveBeenCalledWith(OWNER_PID, "SIGTERM");
+      expect(killSpy).not.toHaveBeenCalledWith(-OWNER_PID, "SIGTERM");
       expect(killSpy).not.toHaveBeenCalledWith(-OWNER_PID, "SIGKILL");
     });
 
@@ -212,7 +213,7 @@ describe("stopping a durably owned Chromium without a websocket", () => {
     }
   });
 
-  it("escalates to SIGKILL and refuses to claim a stop the process survived", async () => {
+  it("escalates SIGKILL to the process group and refuses to claim a stop the process survived", async () => {
     const userDataDir = makeProfileDir("stubborn");
 
     await withCdpHttpEndpoint(async ({ cdpUrl }) => {
@@ -227,7 +228,8 @@ describe("stopping a durably owned Chromium without a websocket", () => {
         }),
       ).resolves.toBe(false);
 
-      expect(killSpy).toHaveBeenCalledWith(-OWNER_PID, "SIGTERM");
+      expect(killSpy).toHaveBeenCalledWith(OWNER_PID, "SIGTERM");
+      expect(killSpy).not.toHaveBeenCalledWith(-OWNER_PID, "SIGTERM");
       expect(killSpy).toHaveBeenCalledWith(-OWNER_PID, "SIGKILL");
     });
 
