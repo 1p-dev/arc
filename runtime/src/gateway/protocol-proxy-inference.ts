@@ -1,6 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
-import { applyAccountPlanCost, type AccountPlanStoreSource } from "../agents/account-plan-cost.js";
+import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore, type AuthProfileStore } from "../agents/auth-profiles.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
@@ -52,20 +52,6 @@ export type ProtocolProxyModel = {
   routerRoute?: RouterAccountRoute;
   stream: (model: Model<Api>, context: Context, options?: ProviderStreamOptions) => AssistantMessageEventStream;
 };
-
-/**
- * Prices a wire model for the account that actually served the call, starting from `unpricedCost`
- * when `applyAccountPlanCost` previously zeroed `model.cost` for another account.
- */
-export function priceProtocolProxyModel<T extends Model<Api>>(
-  model: T,
-  profileId: string | undefined,
-  source: AccountPlanStoreSource,
-  unpricedCost?: Model<Api>["cost"],
-): T {
-  const base = unpricedCost ? { ...model, cost: unpricedCost } : model;
-  return applyAccountPlanCost(base, { profileId }, source);
-}
 
 type RawRegistry = Pick<DiscoveredModelRegistry, "find" | "getAll">;
 
