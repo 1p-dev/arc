@@ -207,4 +207,17 @@ describe("check-landing", () => {
       }),
     ).toThrow(/name paths or --since, not both/);
   });
+
+  // T-1203 (3 Dec 2026): #846's afl check-landing run failed because host-site.content-origin.chromium.test.ts ran on
+  // the default runner image, which lacks libglib-2.0.so.0. The plan names the browser image when any *.chromium.test.ts
+  // is selected, and stays on default otherwise, mirroring the pool driver's rule.
+  it("reports the browser runner image when the plan includes a Chromium test, and default otherwise", () => {
+    const withChromium = plan("runtime/src/agents/tools/host-app/supervisor.ts");
+    expect(withChromium).toContain("src/agents/tools/host-site.content-origin.chromium.test.ts");
+    expect(withChromium).toContain("runner image: browser\n");
+
+    const withoutChromium = plan("runtime/src/browser/locate/read.runtime.ts");
+    expect(withoutChromium).not.toMatch(/\.chromium\.test\.tsx?/);
+    expect(withoutChromium).toContain("runner image: default\n");
+  }, 120_000);
 });
