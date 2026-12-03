@@ -1,15 +1,18 @@
 import { type RoutableKind, resolveAccountRoutability } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
+import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
-import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
+import { readAccountPlace, servedKindsOfStoredProfile, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import { getKnownProvider } from "./known-providers.js";
+import { derivedProfilesNotServingModel } from "./router-derived-models.js";
+import { getRouterManagementView, isRouterDerivedProfile } from "./router-management-view.js";
 import { getProvider, type ProviderRecord } from "./store.js";
 
 /**
@@ -299,8 +302,33 @@ export function providerAccessStatus(
   if (signIns.size === accounts.length) {
     return refuse("needs-api-key");
   }
+  const excluded = new Set(signIns);
+  if (getRouterManagementView(provider) !== undefined) {
+    const storedProfiles = store.profiles as Record<string, unknown>;
+    if (params.modelId) {
+      for (const profileId of derivedProfilesNotServingModel({
+        provider,
+        modelId: params.modelId,
+        profileIds: accounts,
+        storedProfiles,
+      })) {
+        excluded.add(profileId);
+      }
+    }
+    if (params.kind) {
+      const use = accountUseOf(params.kind);
+      for (const profileId of accounts) {
+        if (
+          isRouterDerivedProfile(storedProfiles, profileId) &&
+          !servedKindsOfStoredProfile(store, profileId).includes(use)
+        ) {
+          excluded.add(profileId);
+        }
+      }
+    }
+  }
   const account = accountFromStore(store, provider, {
-    exclude: signIns,
+    exclude: excluded,
     preferredProfile: params.preferredProfile?.trim() || undefined,
     now: deps.now(),
     kind: params.kind,

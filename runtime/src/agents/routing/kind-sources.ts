@@ -5,7 +5,7 @@ import { needsOkAccountOf, type ProviderRoutability, providerRoutability } from 
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { accountsServeModel } from "../providers/github-copilot-models.js";
-import { routerServesMediaModel } from "../providers/router-media-models.js";
+import { routerServesImageGenerationModel, routerServesMediaModel } from "../providers/router-media-models.js";
 import { noteNeedsOk } from "./consent-held.js";
 import { isTurnedOff, type KindRow, type ListedKind, type KindStoredLists } from "./kind-resolver.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "./store.js";
@@ -172,6 +172,9 @@ export function kindAccountFacts(params: {
         (params.kind === "image-description" || params.kind === "pdf-reading") &&
         !routerServesMediaModel(row.provider, model)
       ) {
+        return "no active router account serves this model";
+      }
+      if (params.kind === "image-generation" && !routerServesImageGenerationModel(row.provider, model)) {
         return "no active router account serves this model";
       }
       return undefined;
