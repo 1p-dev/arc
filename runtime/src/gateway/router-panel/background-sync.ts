@@ -25,12 +25,15 @@ const log = createSubsystemLogger("router-background-sync");
 
 export const ROUTER_BACKGROUND_SYNC_JOB = "router-account-sync";
 export const ROUTER_BACKGROUND_SYNC_INTERVAL_MS = 10 * 60_000;
+/** Covers `/v1/models` + 15 s management read + naming/sync across multiple routers without tripping the 30 s default. */
+export const ROUTER_BACKGROUND_SYNC_CEILING_MS = 2 * 60_000;
 
 export type RouterBackgroundSyncResult = {
   routers: number;
   synced: number;
   skipped: number;
   failed: number;
+  failedIds: string[];
 };
 
 export interface RouterBackgroundSyncDeps {
@@ -80,11 +83,12 @@ export function runRouterBackgroundSync(deps: RouterBackgroundSyncDeps = {}): Pr
   const pass = (async (): Promise<RouterBackgroundSyncResult> => {
     const routerIds = listIds();
     if (routerIds.length === 0) {
-      return { routers: 0, synced: 0, skipped: 0, failed: 0 };
+      return { routers: 0, synced: 0, skipped: 0, failed: 0, failedIds: [] };
     }
     let synced = 0;
     let skipped = 0;
     let failed = 0;
+    const failedIds: string[] = [];
     for (const id of routerIds) {
       try {
         const outcome = await syncOne(id);
@@ -94,16 +98,18 @@ export function runRouterBackgroundSync(deps: RouterBackgroundSyncDeps = {}): Pr
           skipped += 1;
         } else {
           failed += 1;
+          failedIds.push(id);
           log.warn(`evt=router_background_sync_failed instanceId=${id}`);
         }
       } catch (err) {
         failed += 1;
+        failedIds.push(id);
         log.warn(
           `evt=router_background_sync_error instanceId=${id} err=${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }
-    return { routers: routerIds.length, synced, skipped, failed };
+    return { routers: routerIds.length, synced, skipped, failed, failedIds };
   })();
 
   inFlightPass = pass;
@@ -128,8 +134,12 @@ export function routerBackgroundSyncJob(deps?: RouterBackgroundSyncDeps): Mainte
     description:
       "Checks connected routers every 10 minutes for new or changed accounts. Does nothing when no router is connected.",
     intervalMs: ROUTER_BACKGROUND_SYNC_INTERVAL_MS,
+    ceilingMs: ROUTER_BACKGROUND_SYNC_CEILING_MS,
     run: async () => {
-      await runRouterBackgroundSync(deps);
+      const result = await runRouterBackgroundSync(deps);
+      if (result.failedIds.length > 0) {
+        throw new Error(`router account sync failed for: ${result.failedIds.join(", ")}`);
+      }
     },
   };
 }

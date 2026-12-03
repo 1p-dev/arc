@@ -8,6 +8,7 @@ import { startMaintenanceScheduler } from "../maintenance-scheduler.js";
 import {
   listConnectedRouterIds,
   resetRouterBackgroundSyncForTests,
+  ROUTER_BACKGROUND_SYNC_CEILING_MS,
   ROUTER_BACKGROUND_SYNC_INTERVAL_MS,
   ROUTER_BACKGROUND_SYNC_JOB,
   routerBackgroundSyncJob,
@@ -83,6 +84,7 @@ describe("router background management read (T-1203)", () => {
     });
     expect(job.name).toBe(ROUTER_BACKGROUND_SYNC_JOB);
     expect(job.intervalMs).toBe(ROUTER_BACKGROUND_SYNC_INTERVAL_MS);
+    expect(job.ceilingMs).toBe(ROUTER_BACKGROUND_SYNC_CEILING_MS);
 
     const scheduler = startMaintenanceScheduler({ jobs: [job] });
     try {
@@ -111,9 +113,14 @@ describe("router background management read (T-1203)", () => {
       await vi.advanceTimersByTimeAsync(ROUTER_BACKGROUND_SYNC_INTERVAL_MS - 1_000);
       expect(calls).toEqual([]);
 
-      // Interval 1: exactly one read per connected router, even when the first fails.
+      // Interval 1: exactly one read per connected router, even when the first fails; failure surfaces on Background Tasks.
       await vi.advanceTimersByTimeAsync(2_000);
       expect(calls).toEqual(["cliproxy", "cliproxy-2"]);
+      expect(scheduler.tasks.listTasks().tasks[0]).toMatchObject({
+        name: ROUTER_BACKGROUND_SYNC_JOB,
+        lastRun: { result: "failed" },
+        lastFailure: { message: expect.stringContaining("cliproxy") },
+      });
 
       // Interval 2: one more read per connected router.
       await vi.advanceTimersByTimeAsync(ROUTER_BACKGROUND_SYNC_INTERVAL_MS + 1_000);
@@ -148,7 +155,7 @@ describe("router background management read (T-1203)", () => {
 
     expect(maxConcurrent).toBe(1);
     expect(syncRouter).toHaveBeenCalledTimes(1);
-    expect(r1).toEqual({ routers: 1, synced: 1, skipped: 0, failed: 0 });
+    expect(r1).toEqual({ routers: 1, synced: 1, skipped: 0, failed: 0, failedIds: [] });
     expect(r2).toEqual(r1);
   });
 
@@ -186,14 +193,14 @@ describe("router background management read (T-1203)", () => {
       });
 
     const okResult = await runOne(1_000);
-    expect(okResult).toEqual({ routers: 1, synced: 1, skipped: 0, failed: 0 });
+    expect(okResult).toEqual({ routers: 1, synced: 1, skipped: 0, failed: 0, failedIds: [] });
     expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
     expect(syncDerived).toHaveBeenCalledTimes(1);
 
     // Subsequent background read fails: last good view stays intact and derived accounts are untouched.
     shouldFail = true;
     const failResult = await runOne(1_000 + ROUTER_BACKGROUND_SYNC_INTERVAL_MS);
-    expect(failResult).toEqual({ routers: 1, synced: 0, skipped: 0, failed: 1 });
+    expect(failResult).toEqual({ routers: 1, synced: 0, skipped: 0, failed: 1, failedIds: ["cliproxy"] });
     expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
     expect(syncDerived).toHaveBeenCalledTimes(1);
   });
