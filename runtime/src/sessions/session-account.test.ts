@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { writeMigratedProfiles } from "../agents/routing/migration-redirects.js";
 import { setRoutingDbPathForTests } from "../agents/routing/store.js";
-import { saveSessionStore, SessionStore } from "../config/sessions/store.js";
+import { SessionStore } from "../config/sessions/session-store.js";
+import { saveSessionStore } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { settleOffPathEntryWrites } from "./off-path-entry-writes.js";
 import {
@@ -342,9 +343,9 @@ describe("lazy single-session redirect via migrated_profiles", () => {
       authProfileOverrideSource: "user",
     };
     expect(redirectMigratedSessionAccount({ entry: staleRow, storePath, sessionKey })).toBe(true);
-    await drainOffPathEntryWrites();
+    await settleOffPathEntryWrites();
 
-    const persisted = loadSessionStore(storePath)[sessionKey];
+    const persisted = SessionStore.get(storePath, sessionKey);
     expect(persisted?.authProfileOverride).toBe("anthropic:direct");
   });
 
