@@ -24,6 +24,7 @@ import {
   isPlayerOnePlanAccount,
   PLAYER_ONE_PLAN_MODEL_REFUSED_CODE,
   PLAYER_ONE_PLAN_PROVIDER_ID,
+  type PlayerOnePlanTier,
 } from "../../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -32,7 +33,7 @@ import { extractLeadingHttpStatus } from "../../shared/assistant-error-format.js
 import { ensureAuthProfileStore } from "../auth-profiles.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { FailoverError } from "../failover-error.js";
-import { playerOnePlanBuyUrl } from "../player-one-plan-resting.js";
+import { playerOnePlanBuyUrl, playerOnePlanTier } from "../player-one-plan-resting.js";
 import { PlayerOnePlanUsedUpError } from "../player-one-plan-used-up.js";
 import { notifyPlayerOnePlanUsage } from "./player-one-plan-usage-notice.js";
 import { type PlayerOnePlanCheckResult, runPlayerOnePlanCheck } from "./player-one-plans.js";
@@ -166,6 +167,8 @@ export type PlayerOnePlanRefusalDeps = {
   rest: (profileId: string, until: number) => Promise<void>;
   /** The plan's buy page from the last check's marker, when it has one. */
   buyUrl: (profileId: string) => string | undefined;
+  /** The plan's tier (`"free-trial"` or `"paid"`) from the last check's marker, when known. */
+  tier?: (profileId: string) => PlayerOnePlanTier | undefined;
 };
 
 /**
@@ -200,6 +203,7 @@ export function createPlayerOnePlanRefusalHandler(deps: PlayerOnePlanRefusalDeps
             until: refusal.until,
             now,
             buyUrl: deps.buyUrl(profileId),
+            tier: deps.tier?.(profileId),
           }),
         };
       }
@@ -264,5 +268,6 @@ export function playerOnePlanRefusalDeps(rest: PlayerOnePlanRefusalDeps["rest"])
     runCheck: (input) => runPlayerOnePlanCheck(input),
     rest,
     buyUrl: playerOnePlanBuyUrl,
+    tier: playerOnePlanTier,
   };
 }

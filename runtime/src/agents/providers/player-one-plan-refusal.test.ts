@@ -295,6 +295,25 @@ describe("one plan check per refusal", () => {
     });
   });
 
+  it("carries paid tier onto the used-up error when the plan is paid", async () => {
+    const handler = createPlayerOnePlanRefusalHandler({ ...deps, tier: () => "paid" });
+    const step = await handler.onRefusal({
+      refusal: { kind: "used-up", until: NOW + 3_600_000 },
+      profileId: PLAN,
+      model: MODEL,
+      now: NOW,
+    });
+    expect(step.action).toBe("fail");
+    const error = step.action === "fail" ? step.error : undefined;
+    expect(isPlayerOnePlanUsedUpError(error)).toBe(true);
+    expect(error).toMatchObject({
+      code: PLAYER_ONE_PLAN_USED_UP_CODE,
+      buyUrl: "https://1p.dev/buy",
+      tier: "paid",
+      message: "Your Player One AI allowance is used up.",
+    });
+  });
+
   it("retries a busy key after a second, a bounded number of times, then leaves it to the usual handling", async () => {
     const handler = createPlayerOnePlanRefusalHandler(deps);
     for (let i = 0; i < MAX_BUSY_RETRIES; i += 1) {

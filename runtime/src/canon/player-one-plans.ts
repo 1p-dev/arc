@@ -174,11 +174,24 @@ export const PLAYER_ONE_PLAN_USED_UP_CODE = "player_one_plan_used_up";
 /** The failover code of a turn whose model the plan's key refused again after the one plan check. */
 export const PLAYER_ONE_PLAN_MODEL_REFUSED_CODE = "player_one_plan_model_refused";
 
-/** The used-up card's title (plan section 5). */
+/** The used-up card's title for the free trial (and plans with no tier; plan section 5). */
 export const PLAYER_ONE_PLAN_USED_UP_TITLE = "Your free Player One AI is used up";
 
-/** The used-up card's line under the title. */
+/** The used-up card's title for an explicit paid plan (`tier: "paid"`). */
+export const PLAYER_ONE_PLAN_PAID_USED_UP_TITLE = "Your Player One AI allowance is used up";
+
+/** The used-up card's line under the title (free trial, or a paid plan with no buy page). */
 export const PLAYER_ONE_PLAN_USED_UP_MESSAGE = "Connect your own AI to carry on now, or buy a plan.";
+
+/** The used-up card's line under the title for a paid plan with its own upgrade/buy page. */
+export const PLAYER_ONE_PLAN_PAID_UPGRADE_MESSAGE = "Connect your own AI to carry on now, or upgrade your plan.";
+
+/** Allowed plan tiers; any other value counts as absent and is never stored or displayed. */
+export type PlayerOnePlanTier = "free-trial" | "paid";
+
+export function parsePlayerOnePlanTier(value: unknown): PlayerOnePlanTier | undefined {
+  return value === "free-trial" || value === "paid" ? value : undefined;
+}
 
 /** The share of the tightest usage window at which the chat is told the plan is running low, when the plan gives none. */
 export const PLAYER_ONE_PLAN_DEFAULT_WARN_PERCENT = 80;

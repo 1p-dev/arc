@@ -33,6 +33,7 @@
 import {
   isPlayerOnePlanAccount,
   isValidPlayerOnePlanId,
+  parsePlayerOnePlanTier,
   PLAYER_ONE_AI_DISPLAY_NAME,
   PLAYER_ONE_PLAN_PROFILE_MARKER,
   PLAYER_ONE_PLAN_PROVIDER_ID,
@@ -40,6 +41,7 @@ import {
   playerOnePlanAccountName,
   playerOnePlanIdOfProfile,
   playerOnePlanProfileId,
+  type PlayerOnePlanTier,
 } from "../../canon/player-one-plans.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -147,6 +149,7 @@ const MAX_USAGE_NOTICE_CYCLES = 8;
 export type PlayerOnePlanSummary = {
   id: string;
   name: string;
+  tier?: PlayerOnePlanTier;
   displayName: string;
   status: "active" | "exhausted" | "suspended";
   buyUrl?: string;
@@ -361,6 +364,7 @@ function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
     return [];
   }
   const status = plan.status === "exhausted" || plan.status === "suspended" ? plan.status : "active";
+  const tier = parsePlayerOnePlanTier(plan.tier);
   const buyUrl = httpsUrl(plan.buyUrl);
   const connectUrl = httpsUrl(plan.connectUrl);
   const warnAtPercent = warnPercent(plan.warnAtPercent);
@@ -368,6 +372,7 @@ function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
     {
       id: plan.id,
       name: planName({ id: plan.id, name: plan.name }),
+      ...(tier ? { tier } : {}),
       displayName: (text(plan.displayName) ?? PLAYER_ONE_AI_DISPLAY_NAME).slice(0, MAX_PLAN_NAME),
       status,
       ...(buyUrl ? { buyUrl } : {}),
