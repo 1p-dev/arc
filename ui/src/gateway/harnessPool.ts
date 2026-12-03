@@ -62,7 +62,6 @@ export type HarnessPoolRouterAccount = {
   routerLabel?: string;
   disabledInRouter?: true;
   notServing?: true;
-  routerDown?: true;
 };
 
 export type HarnessPoolEntryState = "ready" | "cooling" | "parked" | "signed-out" | "needs-ok";
@@ -70,8 +69,7 @@ export type HarnessPoolEntryState = "ready" | "cooling" | "parked" | "signed-out
 /** One account of the list as the page draws it: the listed account and where it stands now. */
 export type HarnessPoolListEntry = HarnessPoolListed & {
   label?: string;
-  email?: string;
-  /** Enriched from onboard.status (`row.account.planLabel`) when available. */
+  /** Enriched from onboard.status (`row.account.planLabel`) for router accounts when available. */
   planLabel?: string;
   /** The harness's models come from this account's provider; false: it serves nothing until a model of it is chosen. */
   served: boolean;
@@ -88,8 +86,7 @@ export type HarnessPoolAddable = {
   profileId: string;
   provider: string;
   label?: string;
-  email?: string;
-  /** Enriched from onboard.status (`row.account.planLabel`) when available. */
+  /** Enriched from onboard.status (`row.account.planLabel`) for router accounts when available. */
   planLabel?: string;
   phrase: BillingPhrase;
   canBill: boolean;

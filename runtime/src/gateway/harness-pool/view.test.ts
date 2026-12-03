@@ -353,16 +353,12 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     };
     rememberStickyAccount("ak_older", "anthropic", "cliproxy:a1");
 
-    const view = await readHarnessPoolView(
-      "claude",
-      deps({ store: routerStore, isRouterDown: (from) => from === "cliproxy:down" }),
-    );
+    const view = await readHarnessPoolView("claude", deps({ store: routerStore }));
 
     const a1 = view.list.find((e) => e.profileId === "cliproxy:a1");
     expect(a1).toMatchObject({
       served: true,
       state: "ready",
-      email: "frank@example.com",
       routerAccount: {
         prefix: "a1",
         type: "claude",
@@ -381,8 +377,13 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     const a6 = view.addable.find((e) => e.profileId === "cliproxy:a6");
     expect(a6).toMatchObject({
       served: false,
-      email: "sent@example.com",
-      routerAccount: { prefix: "a6", type: "codex", plan: "plus", routerLabel: "CLIProxyAPI" },
+      routerAccount: {
+        prefix: "a6",
+        type: "codex",
+        plan: "plus",
+        email: "sent@example.com",
+        routerLabel: "CLIProxyAPI",
+      },
     });
 
     // Live session pinned to cliproxy:a1 appears in pools and sessions[].accounts.
@@ -391,11 +392,22 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
       { provider: "anthropic", profileId: "cliproxy:a1" },
     ]);
 
-    // Router-down flag propagates when isRouterDown returns true for the connection.
-    const downView = await readHarnessPoolView(
+    // Explicit cliproxy/<modelId> rule checks each router account's served models rather than marking all cliproxy accounts served.
+    const explicitRule: RoutingRule = { ...rule, use: { models: ["cliproxy/gpt-6.2-sol"] } };
+    const explicitView = await readHarnessPoolView(
       "claude",
-      deps({ store: routerStore, isRouterDown: (from) => from === "cliproxy:default" }),
+      deps({ store: routerStore, findRule: () => explicitRule }),
     );
-    expect(downView.list.find((e) => e.profileId === "cliproxy:a1")?.routerAccount?.routerDown).toBe(true);
+    expect(explicitView.list.find((e) => e.profileId === "cliproxy:a1")?.served).toBe(false);
+    expect(explicitView.addable.find((e) => e.profileId === "cliproxy:a6")?.served).toBe(true);
+
+    // Cold management view: derived profiles still emit minimal routerAccount with notServing: true (never read as pooled).
+    clearRouterManagementViews();
+    const coldView = await readHarnessPoolView("claude", deps({ store: routerStore }));
+    expect(coldView.list.find((e) => e.profileId === "cliproxy:a1")).toMatchObject({
+      served: false,
+      routerAccount: { prefix: "a1", routerLabel: "CLIProxyAPI", notServing: true },
+    });
+    expect(coldView.addable.find((e) => e.profileId === "cliproxy:default")?.routerAccount).toBeUndefined();
   });
 });

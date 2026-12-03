@@ -744,7 +744,6 @@ describe("Router-derived accounts in Harnesses list and Add account picker", () 
           entry("cliproxy:a1", {
             provider: "cliproxy",
             label: "Frank",
-            email: "frank@example.com",
             family: true,
             served: true,
             state: "ready",
@@ -780,18 +779,6 @@ describe("Router-derived accounts in Harnesses list and Add account picker", () 
               notServing: true,
             },
           }),
-          entry("cliproxy:a5", {
-            provider: "cliproxy",
-            label: "Offline Router",
-            served: true,
-            state: "ready",
-            routerAccount: {
-              prefix: "a5",
-              type: "claude",
-              routerLabel: "CLIProxyAPI",
-              routerDown: true,
-            },
-          }),
           entry("cliproxy:a6", {
             provider: "cliproxy",
             label: "SENT",
@@ -818,15 +805,11 @@ describe("Router-derived accounts in Harnesses list and Add account picker", () 
 
     const offItem = screen.getByText("Paused Claude").closest("[data-routing-row]") as HTMLElement;
     expect(offItem.textContent).toContain("Off in router");
-    expect(offItem.textContent).toContain("Turned off in CLIProxyAPI — skipped until enabled there.");
+    expect(offItem.textContent).toContain("Turned off in CLIProxyAPI; skipped until enabled there.");
 
     const unavailableItem = screen.getByText("No Models").closest("[data-routing-row]") as HTMLElement;
     expect(unavailableItem.textContent).toContain("Unavailable");
     expect(unavailableItem.textContent).toContain("CLIProxyAPI lists no models for this account right now.");
-
-    const offlineItem = screen.getByText("Offline Router").closest("[data-routing-row]") as HTMLElement;
-    expect(offlineItem.textContent).toContain("Router offline");
-    expect(offlineItem.textContent).toContain("CLIProxyAPI is unreachable right now; Arc uses other accounts in this list.");
 
     const mismatchItem = screen.getByText("SENT").closest("[data-routing-row]") as HTMLElement;
     expect(mismatchItem.textContent).toContain("ChatGPT Plus");
@@ -841,7 +824,6 @@ describe("Router-derived accounts in Harnesses list and Add account picker", () 
           addable("cliproxy:a2", {
             provider: "cliproxy",
             label: "D1",
-            email: "d1@example.com",
             phrase: "in_your_plan",
             canBill: false,
             served: false,
@@ -855,7 +837,6 @@ describe("Router-derived accounts in Harnesses list and Add account picker", () 
           addable("cliproxy:a1", {
             provider: "cliproxy",
             label: "Frank",
-            email: "frank@example.com",
             phrase: "in_your_plan",
             canBill: false,
             served: true,

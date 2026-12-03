@@ -186,8 +186,7 @@ describe("router-derived accounts in harness pool model", () => {
     const claudeRouter = {
       provider: "cliproxy",
       label: "Frank",
-      email: "frank@example.com",
-      routerAccount: { prefix: "a1", type: "claude", plan: "max", routerLabel: "CLIProxyAPI" },
+      routerAccount: { prefix: "a1", type: "claude", plan: "max", email: "frank@example.com", routerLabel: "CLIProxyAPI" },
     };
     expect(poolAccountLogoId(claudeRouter, "cliproxy")).toBe("anthropic");
     expect(poolAccountName(claudeRouter, "cliproxy")).toBe("Frank");
@@ -196,14 +195,15 @@ describe("router-derived accounts in harness pool model", () => {
     );
     expect(poolAccountBiller(claudeRouter, "cliproxy")).toMatch(/^(Claude|Claude Code) via CLIProxyAPI$/);
 
-    // Email is not duplicated in subtitle when it is already the title.
-    const emailTitle = {
+    // Without label, router account falls back to "<Service> <prefix>" (label first, never raw email as title).
+    const unlabeled = {
       provider: "cliproxy",
-      email: "sent@example.com",
       routerAccount: { prefix: "a6", type: "codex", plan: "plus", email: "sent@example.com", routerLabel: "CLIProxyAPI" },
     };
-    expect(poolAccountName(emailTitle, "cliproxy")).toBe("sent@example.com");
-    expect(poolAccountSubtitle(emailTitle, "cliproxy")).toMatch(/^(ChatGPT|Codex) · via CLIProxyAPI · ChatGPT Plus$/);
+    expect(poolAccountName(unlabeled, "cliproxy")).toMatch(/^(ChatGPT|Codex) a6$/);
+    expect(poolAccountSubtitle(unlabeled, "cliproxy")).toMatch(
+      /^(ChatGPT|Codex) · via CLIProxyAPI · ChatGPT Plus · sent@example\.com$/,
+    );
 
     // Pooled connection cliproxy:default renders as "CLIProxyAPI (pool)".
     expect(poolAccountName({}, "cliproxy")).toBe("CLIProxyAPI (pool)");
@@ -211,7 +211,7 @@ describe("router-derived accounts in harness pool model", () => {
     expect(poolAccountBiller({}, "cliproxy")).toBe("CLIProxyAPI");
   });
 
-  it("enriches pool accounts from onboard.status row.account and row.routerAccount.plan without overwriting fresher state", () => {
+  it("enriches router accounts from onboard.status without altering direct rows", () => {
     const base = entry("cliproxy:a1", {
       provider: "cliproxy",
       label: "Frank",
@@ -228,9 +228,24 @@ describe("router-derived accounts in harness pool model", () => {
         routerAccount: { prefix: "a1", type: "claude", plan: "max" },
       },
     });
-    expect(enriched.email).toBe("frank@example.com");
+    expect(enriched.routerAccount?.email).toBe("frank@example.com");
     expect(enriched.planLabel).toBe("Claude Max");
     expect(enriched.routerAccount?.plan).toBe("max");
+
+    // Direct rows stay unchanged.
+    const direct = entry("anthropic:work", { provider: "anthropic", label: "Work" });
+    expect(
+      enrichPoolAccount(direct, {
+        "anthropic:work": {
+          provider: "anthropic",
+          profileId: "anthropic:work",
+          profileSource: "oauth",
+          email: "work@example.com",
+          planLabel: "Claude Max",
+          fetchedAt: NOW,
+        },
+      }),
+    ).toBe(direct);
   });
 
   it("orders router states behind operator billing/parked gates and ahead of ready/cooling", () => {
@@ -261,15 +276,6 @@ describe("router-derived accounts in harness pool model", () => {
         NOW,
       ),
     ).toBe("disabled-in-router");
-    expect(
-      standingOf(
-        entry("cliproxy:a1", {
-          state: "ready",
-          routerAccount: { prefix: "a1", routerDown: true, notServing: true },
-        }),
-        NOW,
-      ),
-    ).toBe("router-down");
     expect(
       standingOf(
         entry("cliproxy:a1", {

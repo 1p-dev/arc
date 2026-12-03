@@ -53,7 +53,7 @@ const HARNESSES_ASSIST = defineAssist({
   },
   summary:
     "Admin > AI Providers > Harnesses: a tab for each coding harness Arc runs, such as Claude Code and Codex. A tab shows the harness's " +
-    "Accounts (its own list, tried in order with a cooling account last; direct and router-derived accounts each showing their service logo, <Service> · via CLIProxyAPI, plan and email where known; each Ready, Cooling with the reason and when it returns, Turned off, Signed out, Off in router, Unavailable, Router offline, or Needs your OK; " +
+    "Accounts (its own list, tried in order with a cooling account last; direct and router-derived accounts each showing their service logo, <Service> · via CLIProxyAPI, plan and email where known; each Ready, Cooling with the reason and when it returns, Turned off, Signed out, Off in router, Unavailable, or Needs your OK; " +
     "with Clear cooldown, Add account, Remove in a row's menu, drag or the grip's menu to reorder, a Pay per use mark on an account that bills " +
     "and the operator's yes before one is added, Joined by itself on a plan account of the harness's own family, and Allow on one that needs the operator's OK), " +
     "At a limit (Switch account or Wait, kept in the harness's routing rule), its Model, " +

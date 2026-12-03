@@ -175,4 +175,52 @@ describe("the harness_pools tool's settings", () => {
       release();
     }
   });
+
+  it("surfaces routerAccount state in list and names the router upstream service on unserved add", async () => {
+    mocks.request.mockImplementation(async (method: string) =>
+      method === "harnesses.pool.get"
+        ? {
+            harness: "claude",
+            pools: [{ provider: "anthropic" }],
+            list: [
+              {
+                profileId: "cliproxy:a3",
+                provider: "cliproxy",
+                label: "Paused Claude",
+                phrase: "in_your_plan",
+                canBill: false,
+                family: true,
+                served: false,
+                state: "ready",
+                routerAccount: { prefix: "a3", type: "claude", routerLabel: "CLIProxyAPI", disabledInRouter: true },
+              },
+            ],
+            addable: [
+              {
+                profileId: "cliproxy:a6",
+                provider: "cliproxy",
+                label: "SENT",
+                phrase: "in_your_plan",
+                canBill: false,
+                served: false,
+                routerAccount: { prefix: "a6", type: "codex", plan: "plus", routerLabel: "CLIProxyAPI" },
+              },
+            ],
+          }
+        : { changed: true, list: [] },
+    );
+
+    const listed = (await run({ action: "list", harness: "claude" })) as unknown as {
+      list: Array<Record<string, unknown>>;
+    };
+    expect(listed.list[0]).toMatchObject({
+      profileId: "cliproxy:a3",
+      state: "disabled-in-router",
+      router: { service: "claude", via: "CLIProxyAPI", disabledInRouter: true },
+    });
+
+    const added = (await run({ action: "add", harness: "claude", profileId: "cliproxy:a6" })) as { note?: string };
+    expect(added.note).toContain("matching codex model");
+    expect(added.note).not.toContain("cliproxy's models");
+  });
 });

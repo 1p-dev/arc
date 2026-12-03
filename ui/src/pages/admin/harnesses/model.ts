@@ -79,7 +79,6 @@ export function plural(count: number, one: string, many: string = `${one}s`): st
 export type PoolAccountIdentity = {
   provider?: string;
   label?: string;
-  email?: string;
   planLabel?: string;
   routerAccount?: HarnessPoolRouterAccount;
 };
@@ -99,12 +98,10 @@ export function poolAccountLogoId(account: Pick<PoolAccountIdentity, "routerAcco
   return routerAccountLogoId(account.routerAccount?.type) ?? provider;
 }
 
-/** The account as Admin > Accounts names it: its own name, else email, else "<Service> a1" or the provider's name. */
+/** The account as Admin > Accounts names it: its own label first, else "<Service> a1" for router accounts or the provider's name. */
 export function poolAccountName(account: PoolAccountIdentity, provider: string): string {
   const custom = account.label?.trim();
   if (custom) return custom;
-  const email = (account.email ?? account.routerAccount?.email)?.trim();
-  if (email) return email;
   if (account.routerAccount) {
     const service = routerAccountFamilyLabel(account.routerAccount.type);
     const base = service ?? poolRouterName(account, provider);
@@ -116,45 +113,38 @@ export function poolAccountName(account: PoolAccountIdentity, provider: string):
   return accountDisplayName({ accountName: account.label, providerName: providerDisplayName(provider) });
 }
 
-/** Marketed plan name for an account when known (reusing onboard.status `row.account.planLabel` & `routerPlanName`). */
+/** Marketed plan name for a router account when known (reusing onboard.status `row.account.planLabel` & `routerPlanName`). */
 export function poolAccountPlanLabel(account: Pick<PoolAccountIdentity, "planLabel" | "routerAccount">): string | undefined {
+  if (!account.routerAccount) return undefined;
   const direct = account.planLabel?.trim();
   if (direct) return direct;
-  if (account.routerAccount) {
-    return routerPlanName(account.routerAccount.type, account.routerAccount.plan);
-  }
-  return undefined;
+  return routerPlanName(account.routerAccount.type, account.routerAccount.plan);
 }
 
-/** Distinct sign-in email for an account when it differs from the title. */
+/** Distinct sign-in email for a router-derived account when it differs from the title. */
 export function poolAccountDistinctEmail(account: PoolAccountIdentity, provider: string): string | undefined {
+  if (!account.routerAccount) return undefined;
   const title = poolAccountName(account, provider);
-  const email = (account.email ?? account.routerAccount?.email)?.trim();
+  const email = account.routerAccount.email?.trim();
   return email && email.toLowerCase() !== title.toLowerCase() ? email : undefined;
 }
 
 /** Service, router and plan line without email (used when email renders on its own line in compact pickers). */
 export function poolAccountServiceLine(account: PoolAccountIdentity, provider: string): string | undefined {
-  const title = poolAccountName(account, provider);
-  const plan = poolAccountPlanLabel(account);
   if (account.routerAccount) {
     const service = routerAccountFamilyLabel(account.routerAccount.type);
     const routerName = poolRouterName(account, provider);
+    const plan = poolAccountPlanLabel(account);
     const parts = [service, `via ${routerName}`, plan].filter((part): part is string => Boolean(part));
     return parts.length > 0 ? parts.join(" · ") : undefined;
   }
   if (isPooledRouterConnection(account, provider)) {
     return account.label?.trim() ? `${providerDisplayName(provider)} (pool)` : undefined;
   }
-  const providerName = providerDisplayName(provider);
-  const parts = [
-    account.label?.trim() && title !== providerName ? providerName : undefined,
-    plan,
-  ].filter((part): part is string => Boolean(part));
-  return parts.length > 0 ? parts.join(" · ") : undefined;
+  return account.label?.trim() ? providerDisplayName(provider) : undefined;
 }
 
-/** Subtitle line under an account's title: `<Service> · via CLIProxyAPI [· <Plan>] [· <email>]` for router accounts. */
+/** Subtitle line under an account's title: `<Service> · via CLIProxyAPI [· <Plan>] [· <email>]` for router accounts, provider name for direct rows. */
 export function poolAccountSubtitle(account: PoolAccountIdentity, provider: string): string | undefined {
   const parts = [
     poolAccountServiceLine(account, provider),
@@ -184,47 +174,38 @@ export function poolNotServedSubject(account: Pick<PoolAccountIdentity, "routerA
 }
 
 /**
- * Enrich a pool entry or addable candidate with cached `onboard.status` account facts (`row.account` email/planLabel
- * and `row.routerAccount.plan`/type from T-1203 display parity) without clobbering fresher `harnesses.pool.get` state.
+ * Enrich a router-derived pool entry or addable candidate with cached `onboard.status` account facts (`row.account`
+ * email/planLabel and `row.routerAccount.plan`/type from T-1203 display parity) without altering direct rows or
+ * clobbering fresher `harnesses.pool.get` state.
  */
 export function enrichPoolAccount<
-  T extends { profileId: string; email?: string; planLabel?: string; routerAccount?: HarnessPoolRouterAccount },
+  T extends { profileId: string; planLabel?: string; routerAccount?: HarnessPoolRouterAccount },
 >(item: T, byProfile: Readonly<Record<string, ProviderAccount>> | undefined): T {
   const row = byProfile?.[item.profileId];
-  if (!row) return item;
-  const email = item.email ?? item.routerAccount?.email ?? row.email;
+  if (!row || (!item.routerAccount && !row.routerAccount)) return item;
+  const email = item.routerAccount?.email ?? row.email;
   const planLabel = item.planLabel ?? row.planLabel;
   const routerPlan = item.routerAccount?.plan ?? row.routerAccount?.plan ?? row.plan;
   const routerType = item.routerAccount?.type ?? row.routerAccount?.type;
-  const routerAccount: HarnessPoolRouterAccount | undefined = item.routerAccount
+  const routerAccount: HarnessPoolRouterAccount = item.routerAccount
     ? {
         ...item.routerAccount,
         ...(routerType ? { type: routerType } : {}),
         ...(routerPlan ? { plan: routerPlan } : {}),
         ...(email ? { email } : {}),
       }
-    : row.routerAccount
-      ? {
-          prefix: row.routerAccount.prefix,
-          ...(routerType ? { type: routerType } : {}),
-          ...(routerPlan ? { plan: routerPlan } : {}),
-          ...(email ? { email } : {}),
-          ...(row.routerAccount.disabledInRouter ? { disabledInRouter: true as const } : {}),
-          ...(row.routerAccount.notServing ? { notServing: true as const } : {}),
-        }
-      : undefined;
-  if (
-    email === item.email &&
-    planLabel === item.planLabel &&
-    routerAccount === item.routerAccount
-  ) {
-    return item;
-  }
+    : {
+        prefix: row.routerAccount!.prefix,
+        ...(routerType ? { type: routerType } : {}),
+        ...(routerPlan ? { plan: routerPlan } : {}),
+        ...(email ? { email } : {}),
+        ...(row.routerAccount!.disabledInRouter ? { disabledInRouter: true as const } : {}),
+        ...(row.routerAccount!.notServing ? { notServing: true as const } : {}),
+      };
   return {
     ...item,
-    ...(email ? { email } : {}),
     ...(planLabel ? { planLabel } : {}),
-    ...(routerAccount ? { routerAccount } : {}),
+    routerAccount,
   };
 }
 
@@ -239,19 +220,17 @@ export function isCooling(account: Pick<HarnessPoolAccount, "restingUntil">, now
 export type EffectivePoolStanding =
   | HarnessPoolEntryState
   | "disabled-in-router"
-  | "router-down"
   | "not-serving";
 
 /**
  * Where a listed account stands now. Operator billing gates and disables win over router states; router states
- * (`disabledInRouter`, `routerDown`, `notServing`) win over a stale ready/cooling standing; an expired cooldown reads
+ * (`disabledInRouter`, `notServing`) win over a stale ready/cooling standing; an expired cooldown reads
  * Ready until the next read (ui-design).
  */
 export function standingOf(entry: HarnessPoolListEntry, now: number): EffectivePoolStanding {
   if (entry.state === "needs-ok") return "needs-ok";
   if (entry.state === "parked") return "parked";
   if (entry.routerAccount?.disabledInRouter) return "disabled-in-router";
-  if (entry.routerAccount?.routerDown) return "router-down";
   if (entry.routerAccount?.notServing) return "not-serving";
   if (entry.state !== "cooling") return entry.state;
   return isCooling(entry, now) ? "cooling" : "ready";

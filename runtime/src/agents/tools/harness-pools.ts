@@ -28,7 +28,6 @@ type RouterAccount = {
   routerLabel?: string;
   disabledInRouter?: true;
   notServing?: true;
-  routerDown?: true;
 };
 type ListEntry = {
   profileId: string;
@@ -90,16 +89,40 @@ function rpc<T>(method: string, params: Record<string, unknown>): Promise<T> {
 
 const bills = (phrase: BillingPhrase) => (isBillingPhrase(phrase) ? BILLING_PHRASE_LABELS[phrase] : phrase);
 
+/** Effective state for a listed account, surfacing router-side states over generic ready/signed-out. */
+function effectiveState(account: ListEntry): string {
+  if (account.state === "needs-ok" || account.state === "parked") {
+    return account.state;
+  }
+  if (account.routerAccount?.disabledInRouter) {
+    return "disabled-in-router";
+  }
+  if (account.routerAccount?.notServing) {
+    return "not-serving";
+  }
+  return account.state;
+}
+
 /** One account as the answer names it: compact, with how it bills in the page's words. */
 function row(account: ListEntry | Addable) {
+  const router = account.routerAccount
+    ? {
+        ...(account.routerAccount.type ? { service: account.routerAccount.type } : {}),
+        ...(account.routerAccount.plan ? { plan: account.routerAccount.plan } : {}),
+        ...(account.routerAccount.routerLabel ? { via: account.routerAccount.routerLabel } : {}),
+        ...(account.routerAccount.disabledInRouter ? { disabledInRouter: true } : {}),
+        ...(account.routerAccount.notServing ? { notServing: true } : {}),
+      }
+    : undefined;
   return {
     profileId: account.profileId,
     ...(account.label ? { label: account.label } : {}),
     provider: account.provider,
+    ...(router && Object.keys(router).length > 0 ? { router } : {}),
     bills: bills(account.phrase),
     ...("state" in account
       ? {
-          state: account.state,
+          state: effectiveState(account),
           joined: account.family ? "by itself (its family's plan account)" : "added",
           ...(account.restingUntil ? { until: new Date(account.restingUntil).toISOString() } : {}),
           ...(account.reason ? { reason: account.reason } : {}),
@@ -177,7 +200,9 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
   }
   const elsewhere = account.served
     ? ""
-    : ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names one of ${account.provider}'s models.`;
+    : account.routerAccount?.type
+      ? ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names a matching ${account.routerAccount.type} model.`
+      : ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names one of ${account.provider}'s models.`;
   // An account that can bill goes in only with the operator's yes; one listed whose yes still holds needs none.
   if (account.canBill && (!listed || listed.state === "needs-ok")) {
     const label = account.label ?? profileId;
