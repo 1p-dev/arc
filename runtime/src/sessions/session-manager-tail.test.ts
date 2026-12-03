@@ -9,7 +9,6 @@ import type { CompactionBoundaries } from "../agents/compaction-boundaries.js";
 import { resolveCompactionWarningRuntimeState } from "../agents/compaction-warning.js";
 import { sanitizeSessionHistory } from "../agents/pi-embedded-runner/google.js";
 import { repairSessionFileIfNeeded, resetSessionFileRepairWatermarkForTests } from "../agents/session-file-repair.js";
-import { takeBusiestLoopHolderSinceLastRead } from "../infra/loop-holders.js";
 import { openSessionManagerOffLoop } from "./session-manager-open.js";
 import { isTailLoadedSessionManager, resetTranscriptPreCompactionMetadataForTests } from "./session-manager-tail.js";
 import { isTranscriptSeqEntry } from "./transcript-records.js";
@@ -19,6 +18,21 @@ import {
   installSessionTranscriptSeqTracker,
   resetSessionTranscriptSeqSeedCacheForTest,
 } from "./transcript-seq.js";
+
+const loopHolderSpies = vi.hoisted(() => ({
+  recordLoopHolder: vi.fn<(name: string, durationMs: number) => void>(),
+}));
+
+vi.mock("../infra/loop-holders.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../infra/loop-holders.js")>();
+  return {
+    ...actual,
+    recordLoopHolder: (name: string, durationMs: number) => {
+      loopHolderSpies.recordLoopHolder(name, durationMs);
+      actual.recordLoopHolder(name, durationMs);
+    },
+  };
+});
 
 const tempDirs: string[] = [];
 
@@ -77,7 +91,7 @@ beforeEach(() => {
   resetSessionFileRepairWatermarkForTests();
   resetTranscriptPreCompactionMetadataForTests();
   resetSessionTranscriptSeqSeedCacheForTest();
-  takeBusiestLoopHolderSinceLastRead();
+  loopHolderSpies.recordLoopHolder.mockClear();
 });
 
 afterEach(() => {
@@ -157,8 +171,9 @@ describe("compacted-tail open (Option B)", () => {
 
     await repairSessionFileIfNeeded({ sessionFile: file });
     const control = SessionManager.open(file);
-    // Drain the repair holder so the assertion measures only the tail open below.
-    takeBusiestLoopHolderSinceLastRead();
+    // Clear repair's recordLoopHolder call and assert directly on the spy rather
+    // than the global registry, which drops 0 ms holds and is drained by timers.
+    loopHolderSpies.recordLoopHolder.mockClear();
     const opened = await openSessionManagerOffLoop(file, "turn:session-load", { preferCompactedTail: true });
 
     expect(opened.path).toBe("tail");
@@ -168,7 +183,7 @@ describe("compacted-tail open (Option B)", () => {
     expect(control.getEntries().length).toBe(66);
     expect(opened.manager.getLeafId()).toBe(control.getLeafId());
     expect(opened.manager.buildSessionContext().messages).toEqual(control.buildSessionContext().messages);
-    expect(takeBusiestLoopHolderSinceLastRead()?.name).toBe("turn:session-load:tail");
+    expect(loopHolderSpies.recordLoopHolder).toHaveBeenCalledWith("turn:session-load:tail", opened.loopMs);
   });
 
   it("falls back cleanly with named reasons on no watermark, no compaction, non-v3 header, odd firstKeptEntryId, and over-cap tail", async () => {
