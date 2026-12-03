@@ -8,6 +8,7 @@ export type VoyageEmbeddingClient = {
   baseUrl: string;
   headers: Record<string, string>;
   ssrfPolicy?: SsrFPolicy;
+  fetchFn?: typeof fetch;
   model: string;
 };
 
@@ -39,6 +40,7 @@ export function createVoyageEmbeddingProvider(
       url,
       headers: client.headers,
       ssrfPolicy: client.ssrfPolicy,
+      ...(client.fetchFn ? { fetchFn: client.fetchFn } : {}),
       body,
       errorPrefix: "voyage embeddings failed",
     });
@@ -62,7 +64,7 @@ export function resolveVoyageEmbeddingClient(
   options: EmbeddingProviderOptions,
   connection: EmbeddingConnection,
 ): VoyageEmbeddingClient {
-  const { baseUrl, headers, ssrfPolicy } = remoteEmbeddingBearerClient(connection);
-  const model = normalizeVoyageModel(options.model);
-  return { baseUrl, headers, ssrfPolicy, model };
+  const { baseUrl, headers, ssrfPolicy, fetchFn } = remoteEmbeddingBearerClient(connection);
+  const model = connection.wireModelId ?? normalizeVoyageModel(options.model);
+  return { baseUrl, headers, ssrfPolicy, ...(fetchFn ? { fetchFn } : {}), model };
 }

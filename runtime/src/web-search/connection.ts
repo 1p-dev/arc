@@ -59,7 +59,10 @@ export async function resolveWebToolConnection(
   params: { tool: string; provider: string; config?: PlayerOneConfig; use?: ProviderAccessUse },
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): Promise<WebToolConnection> {
-  const access = await resolveProviderAccess({ ...params.use, provider: params.provider, cfg: params.config }, deps);
+  const access = await resolveProviderAccess(
+    { ...params.use, kind: params.use?.kind ?? "web-search", provider: params.provider, cfg: params.config },
+    deps,
+  );
   if (!access.ok) {
     return {
       ok: false,
@@ -67,7 +70,15 @@ export async function resolveWebToolConnection(
       result: connectionUnavailableResult({ tool: params.tool, provider: access.provider, reason: access.reason }),
     };
   }
-  return { ok: true, connection: { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) } }; // secret-scan-ok: the seam's key passed on, no literal
+  return {
+    ok: true,
+    connection: {
+      apiKey: access.apiKey, // secret-scan-ok: the seam's key passed on, no literal
+      ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}),
+      ...(access.wireModelId ? { wireModelId: access.wireModelId } : {}),
+      ...(access.fetch ? { fetch: access.fetch } : {}),
+    },
+  };
 }
 
 /** The endpoint a call goes to: the connection's, else the provider's own default. Never a configured one. */

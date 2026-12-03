@@ -13,6 +13,7 @@ export type GeminiEmbeddingClient = {
   /** The connection's key as Gemini takes it (`x-goog-api-key`), which the batch requests send too. */
   headers: Record<string, string>;
   ssrfPolicy?: SsrFPolicy;
+  fetchFn?: typeof fetch;
   model: string;
   modelPath: string;
   outputDimensionality?: number;
@@ -126,6 +127,7 @@ async function fetchGeminiEmbeddingPayload(params: {
   return await withRemoteHttpResponse({
     url: params.endpoint,
     ssrfPolicy: params.client.ssrfPolicy,
+    ...(params.client.fetchFn ? { fetchFn: params.client.fetchFn } : {}),
     init: {
       method: "POST",
       headers: { "Content-Type": "application/json", ...params.client.headers },
@@ -262,6 +264,7 @@ export function resolveGeminiEmbeddingClient(
     baseUrl,
     headers,
     ssrfPolicy,
+    ...(connection.fetch ? { fetchFn: connection.fetch } : {}),
     model,
     modelPath,
     outputDimensionality,
