@@ -266,11 +266,13 @@ describe("check-landing", () => {
   }, 120_000);
 
   describe("plugin-sdk-dts reuse under RUN_ON_DIST_TREE", () => {
-    const withFixture = (fn: (ctx: {
-      tmp: string;
-      rtTree: string;
-      run: (env?: Record<string, string | undefined>) => { out: string; calls: string };
-    }) => void): void => {
+    const withFixture = (
+      fn: (ctx: {
+        tmp: string;
+        rtTree: string;
+        run: (env?: Record<string, string | undefined>) => { out: string; calls: string };
+      }) => void,
+    ): void => {
       const tmp = mkdtempSync(join(tmpdir(), "check-landing-dts-"));
       try {
         mkdirSync(join(tmp, "scripts"), { recursive: true });
@@ -280,7 +282,10 @@ describe("check-landing", () => {
 
         copyFileSync(SCRIPT, join(tmp, "scripts/check-landing.sh"));
         copyFileSync(resolve(ROOT, "scripts/lane-scope.py"), join(tmp, "scripts/lane-scope.py"));
-        writeFileSync(join(tmp, "scripts/test-all.sh"), 'RUNTIME_REACH="runtime/**"\nTESTS_REACH="platform-tests/**,runtime/src/**"\n');
+        writeFileSync(
+          join(tmp, "scripts/test-all.sh"),
+          'RUNTIME_REACH="runtime/**"\nTESTS_REACH="platform-tests/**,runtime/src/**"\n',
+        );
         writeFileSync(join(tmp, "runtime/.oxlintrc.json"), '{"ignorePatterns": []}\n');
         writeFileSync(join(tmp, "runtime/src/sample.ts"), "export const sample = 1;\n");
         writeFileSync(join(tmp, "platform-tests/.gitkeep"), "");
