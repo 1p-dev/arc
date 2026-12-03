@@ -109,46 +109,6 @@ describe("the placements of a new account, one for each kind it serves", () => {
       holdBillingUses: true,
     });
     expect(free[0]).toMatchObject({ place: "routable", held: false, phrase: "free" });
-
-    // Configurable router/custom accounts with explicit Flat rate or Free billing behave identically to direct plans.
-    const flatRate = placementsForNewAccount({
-      accountKind: "subscription",
-      ownerBilling: "flat_rate",
-      servedKinds: ["chat", "image-description", "pdf-reading"],
-      planCoveredKinds: new Set<RoutableKind>(["chat", "image-description", "pdf-reading"]),
-      holdBillingUses: true,
-    });
-    expect(flatRate.map((p) => [p.kind, p.place, p.held, p.phrase])).toEqual([
-      ["chat", "routable", false, "in_your_plan"],
-      ["image-description", "routable", false, "in_your_plan"],
-      ["pdf-reading", "routable", false, "in_your_plan"],
-    ]);
-
-    const ownerFree = placementsForNewAccount({
-      accountKind: "api",
-      ownerBilling: "free",
-      servedKinds: ["chat", "image-description", "pdf-reading"],
-      planCoveredKinds: new Set<RoutableKind>(["chat", "image-description", "pdf-reading"]),
-      holdBillingUses: true,
-    });
-    expect(ownerFree.map((p) => [p.kind, p.place, p.held, p.phrase])).toEqual([
-      ["chat", "routable", false, "free"],
-      ["image-description", "routable", false, "free"],
-      ["pdf-reading", "routable", false, "free"],
-    ]);
-
-    // Pay-per-use owner billing stays held off until the operator confirms it.
-    const ownerPayPerUse = placementsForNewAccount({
-      accountKind: "api",
-      ownerBilling: "pay_per_use",
-      servedKinds: ["chat", "image-description"],
-      planCoveredKinds: new Set(),
-      holdBillingUses: true,
-    });
-    expect(ownerPayPerUse.map((p) => [p.kind, p.place, p.held, p.phrase])).toEqual([
-      ["chat", "not_routable", true, "pay_per_use"],
-      ["image-description", "not_routable", true, "pay_per_use"],
-    ]);
   });
 
   it("never keeps a keyless endpoint out, even where a plan covers the kind: it bills nothing", () => {
