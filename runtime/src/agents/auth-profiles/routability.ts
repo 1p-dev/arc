@@ -75,17 +75,36 @@ export function readAccountPlace(
     place: beforeYes,
     yesKept: store.accountYesSince !== undefined,
     yes: readAccountYes(store, profileId, use),
-    // Effective billing decides whether an unstored/routable use can bill: an explicit
-    // "not_routable" place still wins before `canBill` is ever asked (D-1130), while a
-    // non-billing account (direct subscription, included, keyless, or Flat rate / Free)
-    // behaves identically without special-casing router accounts.
-    canBill: () => storedProfileCanBill(store, profileId, modelId),
+    // D-1130: changing billing never turns on an unplaced chat account (including
+    // one cleared back to default with `place: null`), so unplaced chat keeps the
+    // base credential check. Gained non-chat kinds and explicitly placed accounts
+    // read effective billing (`storedProfileCanBill`) so non-billing accounts
+    // behave like direct subscriptions without router-specific branches.
+    canBill: () =>
+      use === "chat" && beforeYes === undefined
+        ? storedProfileBaseCanBill(store, profileId)
+        : storedProfileCanBill(store, profileId, modelId),
   });
 }
 
 /** The operator's yes recorded for an account's use, if any (canon `AccountYes`); a call's lists read Live calls'. */
 export function readAccountYes(store: AuthProfileStore, profileId: string, kind: RoutableKind): AccountYes | undefined {
   return store.accountYes?.[profileId]?.[accountUseOf(kind)];
+}
+
+/** Whether one stored account can bill from its credential and catalogue alone (ignoring ownerBilling). */
+function storedProfileBaseCanBill(store: AuthProfileStore, profileId: string): boolean {
+  const entry = store.profiles?.[profileId];
+  if (!entry) {
+    return true;
+  }
+  return phraseCanBill(
+    billingPhraseOfRow({
+      accountKind: accountKindForCredential(entry.provider, entry),
+      keyless: isKeylessStoredProfile(store, profileId),
+      chargedApart: credentialDrawsPaidExtra(entry),
+    }),
+  );
 }
 
 /** The place the stored entries give, before the operator's yes is asked: the stored place, or the gained-kind answer. */
