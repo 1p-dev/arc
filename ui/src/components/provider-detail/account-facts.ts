@@ -150,9 +150,11 @@ export function buildAccountFacts(account: ProviderAccount, serviceType?: string
   if (isClaude(service)) {
     // Redundant with the plan / usually empty -- keep them out of "Other".
     drop("hasClaudePro", "hasClaudeMax", "seatTier");
+    const displayName = str("displayName");
+    const rateLimitTier = str("rateLimitTier");
     group("Account", [
       text("Email", account.email),
-      text("Name", account.name ?? str("displayName")),
+      text("Name", account.name ?? displayName),
       text("Plan", account.planLabel),
       text("Status", prettify(str("subscriptionStatus"))),
       text("Member since", fmtDate(str("createdAt"))),
@@ -164,7 +166,7 @@ export function buildAccountFacts(account: ProviderAccount, serviceType?: string
       text("Organisation ID", str("organizationUuid"), true),
     ]);
     billing = kept([
-      text("Rate tier", account.rateTier ?? str("rateLimitTier"), true),
+      text("Rate tier", account.rateTier ?? rateLimitTier, true),
       yesNo("Extra usage", bool("hasExtraUsageEnabled")),
       text("Billing type", prettify(str("billingType"))),
       text("Application", str("application")),

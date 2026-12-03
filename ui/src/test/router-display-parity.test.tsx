@@ -132,6 +132,7 @@ describe("ProviderDetailModal: router-derived display parity (T-1203 Part 2)", (
     expect(within(dialog).getByText("default_claude_max_20x")).toBeInTheDocument();
     expect(within(dialog).getByText("Stripe Subscription")).toBeInTheDocument();
     expect(within(dialog).getByText("How Arc reaches this account.")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Other")).not.toBeInTheDocument();
   });
 
   it("renders Antigravity email, tier, and OAuth sign-in without empty Identifiers section", () => {
