@@ -1027,6 +1027,139 @@ describe("session input delivery service", () => {
     expect(first.store.countQueued()).toBe(0);
     second.stop();
   });
+
+  it("settles an expired-lease row that already persisted while a consume-on-claim continuation holds the session busy", async () => {
+    const first = createHarness({
+      runTurn: vi.fn(
+        async (_item, signal) =>
+          await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true })),
+      ),
+    });
+    harnesses.push(first);
+    const sessionKey = "agent:daedalus:subagent:a2a-busy-restart";
+    const original = first.service.deliver({
+      sessionKey,
+      idempotencyKey: "orig-turn-1",
+      input: { kind: "user", text: "original work" },
+    });
+    await first.service.drainNow();
+    await vi.waitFor(() => expect(first.deps.runTurn).toHaveBeenCalledOnce());
+    // Gateway stops mid-turn: the original row stays leased with attempts=0.
+    first.service.stop();
+    await first.service.waitForIdle();
+    expect(first.store.get(original.deliveryId)).toMatchObject({ attempts: 0, leaseExpiresAt: 2_000 });
+
+    let secondClock = 1_500;
+    const continuationDone = deferred();
+    const secondRunTurn = vi.fn(
+      async (_item: { idempotencyKey: string }, _signal: AbortSignal, onStart: () => void) => {
+        onStart();
+        await continuationDone.promise;
+      },
+    );
+    const second = createSessionInputDeliveryService({
+      store: first.store,
+      hasPersisted: vi.fn((item) => item.idempotencyKey === "orig-turn-1"),
+      trySteer: vi.fn(() => false),
+      runTurn: secondRunTurn,
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      now: () => secondClock,
+      leaseMs: 1_000,
+      pollMs: 60_000,
+    });
+    // Boot recovery enqueues a consume-on-claim continuation ahead of the old row.
+    second.deliver({
+      sessionKey,
+      idempotencyKey: "orig-turn-1:gateway-restart:boot-2",
+      consumeOnClaim: true,
+      input: { kind: "system", type: "gateway-restart", text: "Continue." },
+    });
+    second.start();
+    await second.drainNow();
+    await vi.waitFor(() => expect(secondRunTurn).toHaveBeenCalledOnce());
+
+    // The continuation is still running when the old process's lease expires.
+    secondClock = 2_000;
+    await second.drainNow();
+    await vi.waitFor(() => {
+      expect(second.deliveryStatus({ sessionKey, idempotencyKey: "orig-turn-1" }).status).toBe("processed");
+    });
+    expect(first.store.countQueued(sessionKey)).toBe(0);
+    expect(secondRunTurn).toHaveBeenCalledOnce();
+
+    continuationDone.resolve();
+    await second.waitForIdle();
+    second.stop();
+  });
+
+  it("releases an unpersisted expired-lease row while a session is busy and delivers it once the active turn ends", async () => {
+    const first = createHarness({
+      runTurn: vi.fn(
+        async (_item, signal) =>
+          await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true })),
+      ),
+    });
+    harnesses.push(first);
+    const sessionKey = "agent:daedalus:subagent:a2a-busy-unpersisted";
+    const original = first.service.deliver({
+      sessionKey,
+      idempotencyKey: "unpersisted-1",
+      input: { kind: "user", text: "not yet written" },
+    });
+    await first.service.drainNow();
+    await vi.waitFor(() => expect(first.deps.runTurn).toHaveBeenCalledOnce());
+    first.service.stop();
+    await first.service.waitForIdle();
+
+    let secondClock = 1_500;
+    const continuationDone = deferred();
+    const ranKeys: string[] = [];
+    const secondRunTurn = vi.fn(async (item: { idempotencyKey: string }, _signal: AbortSignal, onStart: () => void) => {
+      ranKeys.push(item.idempotencyKey);
+      onStart();
+      if (item.idempotencyKey.includes(":gateway-restart:")) {
+        await continuationDone.promise;
+      }
+    });
+    const second = createSessionInputDeliveryService({
+      store: first.store,
+      hasPersisted: vi.fn(() => false),
+      trySteer: vi.fn(() => false),
+      runTurn: secondRunTurn,
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      now: () => secondClock,
+      leaseMs: 1_000,
+      pollMs: 60_000,
+    });
+    second.deliver({
+      sessionKey,
+      idempotencyKey: "unpersisted-1:gateway-restart:boot-2",
+      consumeOnClaim: true,
+      input: { kind: "system", type: "gateway-restart", text: "Continue." },
+    });
+    second.start();
+    await second.drainNow();
+    await vi.waitFor(() => expect(ranKeys).toEqual(["unpersisted-1:gateway-restart:boot-2"]));
+
+    // Once the old lease expires while the continuation runs, the stale lease is cleared.
+    secondClock = 2_000;
+    await second.drainNow();
+    await vi.waitFor(() => {
+      const row = first.store.get(original.deliveryId);
+      expect(row?.leaseOwner).toBeUndefined();
+      expect(row?.leaseExpiresAt).toBeUndefined();
+    });
+    expect(first.store.get(original.deliveryId)?.attempts).toBe(0);
+
+    // When the continuation ends, FIFO delivers the released row.
+    continuationDone.resolve();
+    await second.waitForIdle();
+    expect(ranKeys).toEqual(["unpersisted-1:gateway-restart:boot-2", "unpersisted-1"]);
+    expect(second.deliveryStatus({ sessionKey, idempotencyKey: "unpersisted-1" }).status).toBe("processed");
+    second.stop();
+  });
   // Where a cancelled job's stop signal actually lands, and why the entry
   // type's tool policy is not the guarantee it looks like.
   //
