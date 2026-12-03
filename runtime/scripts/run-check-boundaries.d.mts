@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import type { ChildProcess } from "node:child_process";
 
 export const DEFAULT_CONCURRENCY: number;
