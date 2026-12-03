@@ -1,8 +1,10 @@
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CompactionBoundaries } from "../agents/compaction-boundaries.js";
 import { resolveCompactionWarningRuntimeState } from "../agents/compaction-warning.js";
 import { sanitizeSessionHistory } from "../agents/pi-embedded-runner/google.js";
@@ -634,5 +636,430 @@ describe("compacted-tail open (Option B)", () => {
     internals.fileEntries.splice(1, 1);
     expect(() => internals._rewriteFile()).toThrow(/tail boundary entry/i);
     expect(fs.readFileSync(file).equals(bytesBeforeCorruption)).toBe(true);
+  });
+
+  it("never mints an 8-hex entry ID that already exists before the tail (prevents full-open cycle)", async () => {
+    const dir = makeTempDir();
+    const file = path.join(dir, "id-collision.jsonl");
+    writeJsonl(file, [
+      { type: "session", version: 3, id: "s-col", timestamp: "2026-12-01T00:00:00Z", cwd: dir },
+      {
+        type: "message",
+        id: "deadbeef",
+        parentId: null,
+        timestamp: "2026-12-01T00:00:01Z",
+        message: { role: "user", content: "pre-tail root" },
+      },
+      {
+        type: "message",
+        id: "11111111",
+        parentId: "deadbeef",
+        timestamp: "2026-12-01T00:00:02Z",
+        message: makeAssistantMessage({ text: "pre-tail child" }),
+      },
+      {
+        type: "message",
+        id: "22222222",
+        parentId: "11111111",
+        timestamp: "2026-12-01T00:00:03Z",
+        message: { role: "user", content: "kept" },
+      },
+      {
+        type: "compaction",
+        id: "33333333",
+        parentId: "22222222",
+        timestamp: "2026-12-01T00:00:04Z",
+        summary: "sum",
+        firstKeptEntryId: "22222222",
+        tokensBefore: 50_000,
+      },
+      {
+        type: "message",
+        id: "44444444",
+        parentId: "33333333",
+        timestamp: "2026-12-01T00:00:05Z",
+        message: makeAssistantMessage({ text: "post" }),
+      },
+    ]);
+
+    await repairSessionFileIfNeeded({ sessionFile: file });
+    const opened = await openSessionManagerOffLoop(file, "turn:session-load", { preferCompactedTail: true });
+    expect(opened.path).toBe("tail");
+    expect(opened.manager.getEntry("deadbeef")).toBeUndefined();
+
+    // Install transcript-seq tracker AFTER tail-open (same order as production).
+    installSessionTranscriptSeqTracker(opened.manager);
+
+    const req = createRequire(import.meta.url);
+    const cjsCrypto = req("node:crypto") as { randomUUID: () => string };
+    const originalRandomUUID = cjsCrypto.randomUUID;
+    let calls = 0;
+    cjsCrypto.randomUUID = () => {
+      calls += 1;
+      if (calls === 1) {
+        return "deadbeef-0000-4000-8000-000000000001";
+      }
+      return "f7e4afb3-0000-4000-8000-000000000002";
+    };
+    syncBuiltinESMExports();
+    let appendedId: string;
+    try {
+      appendedId = opened.manager.appendMessage({
+        role: "user",
+        content: "new turn after collision",
+        timestamp: 50_000,
+      });
+    } finally {
+      cjsCrypto.randomUUID = originalRandomUUID;
+      syncBuiltinESMExports();
+    }
+
+    expect(appendedId).toBe("f7e4afb3");
+    expect(opened.manager.getLeafId()).toBe("f7e4afb3");
+    expect(getSessionTranscriptSeqForEntry(opened.manager, appendedId)).toBe(6);
+    expect(getSessionTranscriptSeqSeedCacheStatsForTest().fullScans).toBe(0);
+
+    // On disk, "deadbeef" appears only once, and a full reopen walks the branch cleanly with no cycle.
+    const lines = fs
+      .readFileSync(file, "utf-8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { id?: string });
+    expect(lines.filter((entry) => entry.id === "deadbeef")).toHaveLength(1);
+    expect(lines.filter((entry) => entry.id === "f7e4afb3")).toHaveLength(1);
+
+    const reopenedFull = SessionManager.open(file);
+    const fullBranch = reopenedFull.getBranch();
+    expect(fullBranch).toHaveLength(6);
+    expect(fullBranch[0]?.id).toBe("deadbeef");
+    expect(fullBranch.at(-1)?.id).toBe("f7e4afb3");
+  });
+
+  it("computes pre-compaction metadata along the active branch only (ignores abandoned rewinds and malformed warnings)", async () => {
+    const dir = makeTempDir();
+    const boundaries: CompactionBoundaries = {
+      contextWindowTokens: 200_000,
+      warningBoundaryTokens: 160_000,
+      compactionTriggerTokens: 180_000,
+    } as CompactionBoundaries;
+
+    // Case A: abandoned pre-compaction branch has warning, notice (90), thinking_level_change, and agent request;
+    // active branch rewinds before them and has none.
+    const fileA = path.join(dir, "rewind-clean.jsonl");
+    writeJsonl(fileA, [
+      { type: "session", version: 3, id: "s-rw-a", timestamp: "2026-12-01T00:00:00Z", cwd: dir },
+      {
+        type: "message",
+        id: "u0",
+        parentId: null,
+        timestamp: "2026-12-01T00:00:01Z",
+        message: { role: "user", content: "root" },
+      },
+      // Abandoned branch off u0:
+      {
+        type: "thinking_level_change",
+        id: "ab-t",
+        parentId: "u0",
+        timestamp: "2026-12-01T00:00:02Z",
+        thinkingLevel: "high",
+      },
+      {
+        type: "message",
+        id: "ab-cn",
+        parentId: "ab-t",
+        timestamp: "2026-12-01T00:00:03Z",
+        message: makeSystemMessage({
+          type: "context-notice",
+          data: { generation: "none:anthropic/claude-sonnet-5-5", model: "anthropic/claude-sonnet-5-5", mark: 90 },
+        }),
+      },
+      {
+        type: "message",
+        id: "ab-cw",
+        parentId: "ab-cn",
+        timestamp: "2026-12-01T00:00:04Z",
+        message: makeSystemMessage({
+          type: "compaction-warning",
+          data: { generation: "g-abandoned:anthropic/claude-sonnet-5-5", model: "anthropic/claude-sonnet-5-5" },
+        }),
+      },
+      // Active branch rewinds to u0:
+      {
+        type: "message",
+        id: "live-u1",
+        parentId: "u0",
+        timestamp: "2026-12-01T00:01:00Z",
+        message: { role: "user", content: "rewound" },
+      },
+      {
+        type: "message",
+        id: "kept-u2",
+        parentId: "live-u1",
+        timestamp: "2026-12-01T00:01:01Z",
+        message: { role: "user", content: "kept" },
+      },
+      {
+        type: "compaction",
+        id: "cmp-1",
+        parentId: "kept-u2",
+        timestamp: "2026-12-01T00:01:02Z",
+        summary: "sum",
+        firstKeptEntryId: "kept-u2",
+        tokensBefore: 50_000,
+      },
+      {
+        type: "message",
+        id: "done-1",
+        parentId: "cmp-1",
+        timestamp: "2026-12-01T00:01:03Z",
+        message: makeSystemMessage({
+          type: "compaction",
+          data: { source: "compaction", event: "status", state: "completed", operationId: "op-1" },
+        }),
+      },
+    ]);
+
+    await repairSessionFileIfNeeded({ sessionFile: fileA });
+    const fullA = SessionManager.open(fileA);
+    const tailA = await openSessionManagerOffLoop(fileA, "turn:session-load", { preferCompactedTail: true });
+    expect(tailA.path).toBe("tail");
+    expect(
+      resolveCompactionWarningRuntimeState({
+        sessionManager: tailA.manager,
+        transcriptPath: fileA,
+        provider: "anthropic",
+        model: "claude-sonnet-5-5",
+        boundaries,
+      }),
+    ).toEqual(
+      resolveCompactionWarningRuntimeState({
+        sessionManager: fullA,
+        transcriptPath: fileA,
+        provider: "anthropic",
+        model: "claude-sonnet-5-5",
+        boundaries,
+      }),
+    );
+    expect(
+      resolveCompactionWarningRuntimeState({
+        sessionManager: tailA.manager,
+        transcriptPath: fileA,
+        provider: "anthropic",
+        model: "claude-sonnet-5-5",
+        boundaries,
+      }).scan.latestWarning,
+    ).toBeUndefined();
+    // Abandoned thinking_level_change must NOT suppress a real appendThinkingLevelChange on the active branch.
+    const sizeBeforeA = fs.statSync(fileA).size;
+    tailA.manager.appendThinkingLevelChange("low");
+    expect(fs.statSync(fileA).size).toBeGreaterThan(sizeBeforeA);
+
+    // Case B: a malformed newer compaction-warning does not clobber an older valid one.
+    const fileB = path.join(dir, "malformed-warning.jsonl");
+    writeJsonl(fileB, [
+      { type: "session", version: 3, id: "s-rw-b", timestamp: "2026-12-01T00:00:00Z", cwd: dir },
+      {
+        type: "message",
+        id: "cw-valid",
+        parentId: null,
+        timestamp: "2026-12-01T00:00:01Z",
+        message: makeSystemMessage({
+          type: "compaction-warning",
+          data: { generation: "g-valid:anthropic/claude-sonnet-5-5", model: "anthropic/claude-sonnet-5-5" },
+        }),
+      },
+      {
+        type: "message",
+        id: "cw-bad",
+        parentId: "cw-valid",
+        timestamp: "2026-12-01T00:00:02Z",
+        message: makeSystemMessage({
+          type: "compaction-warning",
+          data: { generation: "", model: "anthropic/claude-sonnet-5-5" },
+        }),
+      },
+      {
+        type: "message",
+        id: "kept-u2",
+        parentId: "cw-bad",
+        timestamp: "2026-12-01T00:01:00Z",
+        message: { role: "user", content: "kept" },
+      },
+      {
+        type: "compaction",
+        id: "cmp-1",
+        parentId: "kept-u2",
+        timestamp: "2026-12-01T00:01:01Z",
+        summary: "sum",
+        firstKeptEntryId: "kept-u2",
+        tokensBefore: 50_000,
+      },
+    ]);
+
+    await repairSessionFileIfNeeded({ sessionFile: fileB });
+    const fullB = SessionManager.open(fileB);
+    const tailB = await openSessionManagerOffLoop(fileB, "turn:session-load", { preferCompactedTail: true });
+    expect(tailB.path).toBe("tail");
+    const warnTailB = resolveCompactionWarningRuntimeState({
+      sessionManager: tailB.manager,
+      transcriptPath: fileB,
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      boundaries,
+    });
+    const warnFullB = resolveCompactionWarningRuntimeState({
+      sessionManager: fullB,
+      transcriptPath: fileB,
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      boundaries,
+    });
+    expect(warnTailB).toEqual(warnFullB);
+    expect(warnTailB.scan.latestWarning).toEqual({
+      generation: "g-valid:anthropic/claude-sonnet-5-5",
+      model: "anthropic/claude-sonnet-5-5",
+    });
+  });
+
+  it("skips reverse tail scan completely on uncompacted chats when repair watermark is warm (no double parse)", async () => {
+    const dir = makeTempDir();
+    const file = path.join(dir, "uncompacted-large.jsonl");
+    const pad = "x".repeat(4000);
+    const entries: Record<string, unknown>[] = [
+      { type: "session", version: 3, id: "s-uncompacted", timestamp: "2026-12-01T00:00:00Z", cwd: dir },
+    ];
+    let prevId: string | null = null;
+    for (let i = 1; i <= 40; i++) {
+      const id = i.toString(16).padStart(8, "0");
+      entries.push({
+        type: "message",
+        id,
+        parentId: prevId,
+        timestamp: "2026-12-01T00:00:01Z",
+        message: { role: "user", content: `msg ${i} ${pad}` },
+      });
+      prevId = id;
+    }
+    writeJsonl(file, entries);
+
+    await repairSessionFileIfNeeded({ sessionFile: file });
+
+    const countBytesRead = async (preferCompactedTail: boolean) => {
+      let bytesReadTotal = 0;
+      const realOpen = fsPromises.open.bind(fsPromises);
+      const spy = vi.spyOn(fsPromises, "open").mockImplementation((async (...args: Parameters<typeof realOpen>) => {
+        const handle = await realOpen(...args);
+        if (String(args[0]) !== file) {
+          return handle;
+        }
+        const realRead = handle.read.bind(handle) as (...readArgs: unknown[]) => Promise<{ bytesRead: number }>;
+        handle.read = (async (...readArgs: unknown[]) => {
+          const res = await realRead(...readArgs);
+          bytesReadTotal += res.bytesRead;
+          return res;
+        }) as typeof handle.read;
+        return handle;
+      }) as typeof fsPromises.open);
+      try {
+        const res = await openSessionManagerOffLoop(file, "turn:session-load", { preferCompactedTail });
+        return { res, bytesReadTotal };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    const baseline = await countBytesRead(false);
+    const optedIn = await countBytesRead(true);
+    expect(optedIn.res.path).toBe("preloaded");
+    expect(optedIn.res.tailFallbackReason).toBe("no_compaction");
+    expect(optedIn.bytesReadTotal).toBe(baseline.bytesReadTotal);
+  });
+
+  it("falls back with file_changed_under_read when an append lands mid-tail-scan", async () => {
+    const dir = makeTempDir();
+    const file = path.join(dir, "mid-scan-append.jsonl");
+    const pad = "café ".repeat(1200);
+    const entries: Record<string, unknown>[] = [
+      { type: "session", version: 3, id: "s-mid", timestamp: "2026-12-01T00:00:00Z", cwd: dir },
+      {
+        type: "message",
+        id: "00000001",
+        parentId: null,
+        timestamp: "2026-12-01T00:00:01Z",
+        message: { role: "user", content: `pre ${pad}` },
+      },
+      {
+        type: "message",
+        id: "00000002",
+        parentId: "00000001",
+        timestamp: "2026-12-01T00:00:02Z",
+        message: { role: "user", content: `kept ${pad}` },
+      },
+      {
+        type: "compaction",
+        id: "00000003",
+        parentId: "00000002",
+        timestamp: "2026-12-01T00:00:03Z",
+        summary: "sum",
+        firstKeptEntryId: "00000002",
+        tokensBefore: 50_000,
+      },
+    ];
+    let prevId = "00000003";
+    for (let i = 4; i <= 30; i++) {
+      const id = i.toString(16).padStart(8, "0");
+      entries.push({
+        type: "message",
+        id,
+        parentId: prevId,
+        timestamp: "2026-12-01T00:00:04Z",
+        message: { role: "user", content: `tail ${i} ${pad}` },
+      });
+      prevId = id;
+    }
+    writeJsonl(file, entries);
+    await repairSessionFileIfNeeded({ sessionFile: file });
+
+    let injected = false;
+    const realOpen = fsPromises.open.bind(fsPromises);
+    const spy = vi.spyOn(fsPromises, "open").mockImplementation((async (...args: Parameters<typeof realOpen>) => {
+      const handle = await realOpen(...args);
+      if (String(args[0]) !== file) {
+        return handle;
+      }
+      const realRead = handle.read.bind(handle) as (...readArgs: unknown[]) => Promise<unknown>;
+      let reads = 0;
+      handle.read = (async (...readArgs: unknown[]) => {
+        reads += 1;
+        if (!injected && reads === 2) {
+          injected = true;
+          fs.appendFileSync(
+            file,
+            `${JSON.stringify({
+              type: "message",
+              id: "feedface",
+              parentId: prevId,
+              timestamp: "2026-12-01T00:05:00Z",
+              message: { role: "user", content: "late concurrent append" },
+            })}\n`,
+          );
+        }
+        return realRead(...readArgs);
+      }) as typeof handle.read;
+      return handle;
+    }) as typeof fsPromises.open);
+
+    let opened: Awaited<ReturnType<typeof openSessionManagerOffLoop>>;
+    try {
+      opened = await openSessionManagerOffLoop(file, "turn:session-load", { preferCompactedTail: true });
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(injected).toBe(true);
+    expect(opened.tailFallbackReason).toBe("file_changed_under_read");
+    expect(opened.path).toBe("preloaded");
+    expect(opened.manager.getLeafId()).toBe("feedface");
+    expect(opened.manager.getEntries()).toEqual(SessionManager.open(file).getEntries());
   });
 });
