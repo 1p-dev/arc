@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import {
-  clearRouterManagementViews,
-  setRouterManagementView,
-} from "../../agents/providers/router-management-view.js";
+import { clearRouterManagementViews, setRouterManagementView } from "../../agents/providers/router-management-view.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
