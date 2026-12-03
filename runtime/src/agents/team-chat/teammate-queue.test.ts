@@ -139,7 +139,7 @@ describe("teammate action=queue authorization and scoping", () => {
       waitingCount: 2,
       oldestAge: "2 h 30 min",
       oldestSentAt: "2026-12-02T10:34:11.520Z",
-      origins: { none: 1, operator: 1 },
+      origins: { agent: 2 },
     });
     expect("items" in directLead && directLead.items).toHaveLength(2);
     expect(JSON.stringify(directLead)).not.toContain("SECRET ORDER");
@@ -167,12 +167,12 @@ describe("teammate action=queue authorization and scoping", () => {
       waitingCount: 2,
       otherCount: 1,
       oldestAge: "2 h 30 min",
-      origins: { none: 1, operator: 1 },
+      origins: { agent: 2 },
     });
     expect("items" in result && result.items).toHaveLength(1);
     expect("items" in result && result.items[0]).toMatchObject({
       deliveryId: "del-arc",
-      origin: "operator",
+      origin: "agent",
       fromSessionKey: ARC_LEAD,
     });
     expect(JSON.stringify(result)).not.toContain(OPS_LEAD);
