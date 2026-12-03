@@ -665,7 +665,7 @@ export function buildHeaderChips(args: {
               : null);
           const company = routerAccountLogoId(routerAccount.type);
           const familyLabel = routerAccountFamilyLabel(routerAccount.type) ?? ownSnap?.plan;
-          const planName = routerPlanName(routerAccount.type, routerAccount.plan);
+          const planName = routerPlanName(routerAccount.type, routerAccount.plan ?? ownSnap?.plan);
           const customName = entry.customName?.trim();
           const operatorLabel = routerAccount.label?.trim();
           const nonOperatorLabel =
