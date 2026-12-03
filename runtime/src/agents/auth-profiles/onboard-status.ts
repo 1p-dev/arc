@@ -26,7 +26,10 @@ import * as path from "node:path";
 import type { AccountKind } from "../../canon/account-kind.js";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import type { AgentUseState } from "../../canon/agent-use.js";
-import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
+import {
+  isProviderSwitchedOff,
+  resolveOperatorDisabledProviderIds,
+} from "../../canon/availability.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
@@ -44,14 +47,24 @@ import {
 import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
-import { readConfigSourceForProjection } from "../../config/io.js";
-import { isPlainRouterPathSegment, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
+import {
+  getRuntimeConfigSnapshot,
+  loadConfig,
+  readConfigSourceForProjection,
+} from "../../config/io.js";
+import {
+  isPlainRouterPathSegment,
+  readRouterPanelMeta,
+} from "../../gateway/router-panel/config.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
 import { getRouterAccountProfile } from "../providers/router-account-profile-cache.js";
-import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../providers/router-management-view.js";
+import {
+  getRouterDerivedAccounts,
+  isRouterDerivedProfile,
+} from "../providers/router-management-view.js";
 import type { RouterDerivedAccount } from "../providers/router-provider.types.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
@@ -84,14 +97,18 @@ function machineSignInRowOf(entry: Record<string, unknown>): MachineSignInRow | 
   const facts = account.metadata ?? {};
   const computerName = facts[MACHINE_SIGN_IN_METADATA.computerName];
   const plan = facts[MACHINE_SIGN_IN_METADATA.plan];
-  const onlyHarness = ownSignInHarnessOfProvider(account.provider) ?? machineSignInHarnessOfProvider(account.provider);
+  const onlyHarness =
+    ownSignInHarnessOfProvider(account.provider) ??
+    machineSignInHarnessOfProvider(account.provider);
   return {
     nodeId: account.nodeId,
     status: account.status,
     statusAt: account.statusAt,
     ...(computerName ? { computerName } : {}),
     ...(account.email ? { email: account.email } : {}),
-    ...(account.email && facts[MACHINE_SIGN_IN_METADATA.emailTold] === "1" ? { emailUnchecked: true as const } : {}),
+    ...(account.email && facts[MACHINE_SIGN_IN_METADATA.emailTold] === "1"
+      ? { emailUnchecked: true as const }
+      : {}),
     ...(plan ? { plan } : {}),
     ...(onlyHarness ? { onlyHarness } : {}),
   };
@@ -102,7 +119,13 @@ function routabilityFields(
   profileId: string,
 ): Pick<
   ProviderInfo,
-  "place" | "routable" | "notRoutableReason" | "billing" | "accountKind" | "placeStepOpen" | "ownerBilling"
+  | "place"
+  | "routable"
+  | "notRoutableReason"
+  | "billing"
+  | "accountKind"
+  | "placeStepOpen"
+  | "ownerBilling"
 > {
   const core = store as unknown as CoreAuthProfileStore;
   const answer = chatRoutabilityOfProfile({ store: core, profileId });
@@ -211,7 +234,10 @@ export type AuthProfileStore = {
   /** Where the operator placed each account they placed (routable model lists plan). */
   accountPlace?: Record<string, "routable" | "not_routable">;
   /** An account's places for every kind but chat, and whether the last step of adding it is open. */
-  accountKindPlaces?: Record<string, { places?: Record<string, "routable" | "not_routable">; stepOpenAt?: number }>;
+  accountKindPlaces?: Record<
+    string,
+    { places?: Record<string, "routable" | "not_routable">; stepOpenAt?: number }
+  >;
 };
 
 /**
@@ -257,28 +283,56 @@ export function listAgentDirs(stateDir: string, env?: NodeJS.ProcessEnv): string
   // Always include the default agent dir (pi-ai convention: with /agent)
   dirs.add(resolveDefaultAgentDir(stateDir));
 
-  // Read config to find the agentDir the runtime actually uses per agent.
-  for (const configPath of findConfigFiles(stateDir, env)) {
-    try {
-      const config = readConfigSourceForProjection(configPath) as { agents?: { list?: any[] } };
-      const agents: any[] = config?.agents?.list ?? [];
-      for (const agent of agents) {
-        if (agent.agentDir) {
-          // Config-specified dir (runtime reads auth-profiles.json here)
-          dirs.add(agent.agentDir);
-        }
-        // Also include the pi-ai convention: <agentDir>/agent or <root>/agents/<id>/agent
-        const piDir = agent.agentDir
-          ? path.join(agent.agentDir, "agent")
-          : agent.id
-            ? path.join(stateDir, "agents", agent.id, "agent")
-            : null;
-        if (piDir) {
-          dirs.add(piDir);
-        }
+  const addAgentsFromList = (list: unknown): void => {
+    if (!Array.isArray(list)) {
+      return;
+    }
+    for (const rawAgent of list) {
+      if (!rawAgent || typeof rawAgent !== "object") {
+        continue;
       }
+      const agent = rawAgent as { agentDir?: unknown; id?: unknown };
+      const agentDir =
+        typeof agent.agentDir === "string" && agent.agentDir ? agent.agentDir : undefined;
+      const agentId = typeof agent.id === "string" && agent.id ? agent.id : undefined;
+      if (agentDir) {
+        // Config-specified dir (runtime reads auth-profiles.json here)
+        dirs.add(agentDir);
+      }
+      // Also include the pi-ai convention: <agentDir>/agent or <root>/agents/<id>/agent
+      const piDir = agentDir
+        ? path.join(agentDir, "agent")
+        : agentId
+          ? path.join(stateDir, "agents", agentId, "agent")
+          : null;
+      if (piDir) {
+        dirs.add(piDir);
+      }
+    }
+  };
+
+  // Prefer the in-memory runtime snapshot / cached config for the active stateDir instead of re-reading every agent config file per request.
+  const isDefaultStateDir = !env && path.resolve(stateDir) === path.resolve(getStateDir());
+  if (isDefaultStateDir) {
+    try {
+      const config = getRuntimeConfigSnapshot() ?? loadConfig();
+      addAgentsFromList(config.agents?.list);
     } catch {
       // Config unreadable -- fall back to filesystem scan
+    }
+  } else {
+    // Read config to find the agentDir the runtime actually uses per agent.
+    for (const configPath of findConfigFiles(stateDir, env)) {
+      try {
+        const config = readConfigSourceForProjection(configPath);
+        const agentsSection =
+          config.agents && typeof config.agents === "object"
+            ? (config.agents as { list?: unknown })
+            : undefined;
+        addAgentsFromList(agentsSection?.list);
+      } catch {
+        // Config unreadable -- fall back to filesystem scan
+      }
     }
   }
 
@@ -620,7 +674,9 @@ export function displayableRouterAddress(baseUrl: string): string | undefined {
  * CLIProxyAPI today), by provider id: `needsAddress` when its row holds none, so no request can reach the router, and
  * `baseUrl` (host and path only) when it holds one. Every other provider gets nothing here.
  */
-function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<string, RouterAddressFacts> {
+function readRouterAddressFacts(
+  rows: readonly StoreProviderRow[],
+): ReadonlyMap<string, RouterAddressFacts> {
   const facts = new Map<string, RouterAddressFacts>();
   for (const row of rows) {
     const id = row.id.trim().toLowerCase();
@@ -635,7 +691,9 @@ function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<
       continue;
     }
     const shown = row.baseUrl ? displayableRouterAddress(row.baseUrl) : undefined;
-    const linked = readRouterPanelMeta(row.meta)?.managementKeyVaultItemId ? { routerKeyLinked: true as const } : {};
+    const linked = readRouterPanelMeta(row.meta)?.managementKeyVaultItemId
+      ? { routerKeyLinked: true as const }
+      : {};
     facts.set(id, {
       ...(id === "cliproxy" || namedRouter ? { routerType: "cliproxy" as const } : {}),
       ...(row.baseUrl ? (shown ? { baseUrl: shown } : {}) : { needsAddress: true as const }),
@@ -645,7 +703,12 @@ function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<
   return facts;
 }
 
-type RouterAddressFacts = { routerType?: "cliproxy"; needsAddress?: true; baseUrl?: string; routerKeyLinked?: true };
+type RouterAddressFacts = {
+  routerType?: "cliproxy";
+  needsAddress?: true;
+  baseUrl?: string;
+  routerKeyLinked?: true;
+};
 
 /**
  * Enabled provider ids held in the providers store (`<state>/providers.db`).
@@ -684,7 +747,9 @@ function readStoreProviderRows(stateDir: string): StoreProviderRow[] {
         return {
           id: r.id,
           type: r.type ?? "",
-          ...(typeof r.base_url === "string" && r.base_url.trim() ? { baseUrl: r.base_url.trim() } : {}),
+          ...(typeof r.base_url === "string" && r.base_url.trim()
+            ? { baseUrl: r.base_url.trim() }
+            : {}),
           discovery: (r.discovery ?? 0) !== 0,
           enabled: r.enabled !== 0,
           ...(meta ? { meta } : {}),
@@ -727,7 +792,14 @@ function operatorDisabledProviders(rows: readonly StoreProviderRow[]): ReadonlyS
   return resolveOperatorDisabledProviderIds(rows, normalizeProviderIdForAuth);
 }
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "[::ffff:7f00:1]", "[::ffff:127.0.0.1]"]);
+const LOOPBACK_HOSTS = new Set([
+  "localhost",
+  "127.0.0.1",
+  "0.0.0.0",
+  "[::1]",
+  "[::ffff:7f00:1]",
+  "[::ffff:127.0.0.1]",
+]);
 
 function isLoopbackUrl(value: unknown): boolean {
   if (typeof value !== "string" || !value.trim()) {
@@ -879,17 +951,24 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
         if (!parsedRow) {
           continue;
         }
-        const restingUntil = (store.usageStats?.[profileId] as { usageCooldownUntil?: unknown } | undefined)
-          ?.usageCooldownUntil;
+        const restingUntil = (
+          store.usageStats?.[profileId] as { usageCooldownUntil?: unknown } | undefined
+        )?.usageCooldownUntil;
         const row: MachineSignInRow =
-          typeof restingUntil === "number" && restingUntil > Date.now() ? { ...parsedRow, restingUntil } : parsedRow;
+          typeof restingUntil === "number" && restingUntil > Date.now()
+            ? { ...parsedRow, restingUntil }
+            : parsedRow;
         seenProfileIds.add(profileId);
         sources.push(`profile:${profileId}`);
         const operatorDisable = store.operatorDisabled?.[profileId];
         providers.push({
           id: profileId,
           provider,
-          providerSwitchedOff: isProviderSwitchedOff(provider, disabledProviders, normalizeProviderIdForAuth),
+          providerSwitchedOff: isProviderSwitchedOff(
+            provider,
+            disabledProviders,
+            normalizeProviderIdForAuth,
+          ),
           source: "profile",
           type: "machine",
           disabled: operatorDisable
@@ -924,8 +1003,13 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       // services such as Groq transcription. They are not operator-connected
       // chat providers and must not satisfy or appear in provider onboarding.
       const metadata =
-        c.metadata && typeof c.metadata === "object" ? (c.metadata as Record<string, unknown>) : undefined;
-      if (typeof metadata?.vaultManaged === "string" && metadata.vaultManaged.startsWith("managed-infrastructure-")) {
+        c.metadata && typeof c.metadata === "object"
+          ? (c.metadata as Record<string, unknown>)
+          : undefined;
+      if (
+        typeof metadata?.vaultManaged === "string" &&
+        metadata.vaultManaged.startsWith("managed-infrastructure-")
+      ) {
         continue;
       }
 
@@ -933,7 +1017,8 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       if (c.type === "api_key") {
         preview = typeof c.key === "string" && c.key.trim() ? formatKeyPreview(c.key) : "Vault key";
       } else if (c.type === "token") {
-        preview = typeof c.token === "string" && c.token.trim() ? formatKeyPreview(c.token) : "Vault token";
+        preview =
+          typeof c.token === "string" && c.token.trim() ? formatKeyPreview(c.token) : "Vault token";
       } else {
         preview = "OAuth token";
       }
@@ -944,7 +1029,11 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       providers.push({
         id: profileId,
         provider,
-        providerSwitchedOff: isProviderSwitchedOff(provider, disabledProviders, normalizeProviderIdForAuth),
+        providerSwitchedOff: isProviderSwitchedOff(
+          provider,
+          disabledProviders,
+          normalizeProviderIdForAuth,
+        ),
         source: "profile",
         type: c.type,
         preview,
@@ -985,7 +1074,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
 
   // Canonical providers already backed by an auth-profile (step 1). An env var
   // for one of these is already migrated, so it must NOT offer MIGRATE again.
-  const providersWithProfile = new Set(providers.filter((p) => p.source === "profile").map((p) => p.provider));
+  const providersWithProfile = new Set(
+    providers.filter((p) => p.source === "profile").map((p) => p.provider),
+  );
 
   // 2. Check well-known env vars -- the LEGACY credential path. Each present
   //    value is classified so the UI can offer a one-click MIGRATE to the store:
@@ -1010,7 +1101,11 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     providers.push({
       id: `env:${envVar}`,
       provider: ENV_VAR_PROVIDER[envVar] ?? envVar.toLowerCase(),
-      providerSwitchedOff: isProviderSwitchedOff(canonical, disabledProviders, normalizeProviderIdForAuth),
+      providerSwitchedOff: isProviderSwitchedOff(
+        canonical,
+        disabledProviders,
+        normalizeProviderIdForAuth,
+      ),
       canonicalProvider: canonical,
       source: "env",
       preview: formatKeyPreview(value),
@@ -1072,7 +1167,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     // (`removedPlanIds`, `plans`, `okRevision`) even after every plan account is
     // removed, and never runs keyless. Skip it here so an unkeyed marker row does
     // not appear as a ghost account or suppress onboarding.
-    if (curatedProviderIds.has(id) || normalizeProviderIdForAuth(id) === PLAYER_ONE_PLAN_PROVIDER_ID) {
+    if (
+      curatedProviderIds.has(id) ||
+      normalizeProviderIdForAuth(id) === PLAYER_ONE_PLAN_PROVIDER_ID
+    ) {
       continue;
     }
     if (!storeOnlyProviderIds.has(id) && !runsWithoutKey(id, entry as Record<string, unknown>)) {
@@ -1096,7 +1194,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   const addressFacts = readRouterAddressFacts(storeRows);
   for (const row of providers) {
     const isDerived = row.source === "profile" && Object.hasOwn(derivedProfiles, row.id);
-    const facts = row.source === "env" || isDerived ? undefined : addressFacts.get(row.provider.trim().toLowerCase());
+    const facts =
+      row.source === "env" || isDerived
+        ? undefined
+        : addressFacts.get(row.provider.trim().toLowerCase());
     if (facts?.needsAddress) {
       row.needsAddress = true;
     }
@@ -1203,7 +1304,12 @@ function brandedRouterClaudePlan(plan: string | undefined): string | undefined {
 
 function routerUpstreamProviderId(type: string): string {
   const kind = type.trim().toLowerCase();
-  if (kind === "claude" || kind.startsWith("claude-") || kind === "anthropic" || kind.startsWith("anthropic-")) {
+  if (
+    kind === "claude" ||
+    kind.startsWith("claude-") ||
+    kind === "anthropic" ||
+    kind.startsWith("anthropic-")
+  ) {
     return "anthropic";
   }
   if (kind === "codex" || kind.startsWith("codex-") || kind === "openai-codex") {
@@ -1239,7 +1345,7 @@ function buildRouterDerivedAccountProfile(
     const email = account.email ?? cached?.email;
     const accountId = account.accountId ?? cached?.accountId;
     const details: Record<string, unknown> = {
-      ...(cached?.details ?? {}),
+      ...cached?.details,
       ...(planType ? { planType } : {}),
     };
     if (!email && !planType && !planLabel && !accountId) {
