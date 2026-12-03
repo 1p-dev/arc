@@ -59,7 +59,7 @@ function routerDerivedAgentUseLookup(
   const view = getRouterManagementView(routerProvider);
   if (!view) {
     // Management view is cold (e.g. right after gateway startup): treat derived profiles as carrying the
-    // switch so `agentsMayUseAccount` fails closed (default off) rather than silently allowing Kimi/off accounts.
+    // switch so `agentsMayUseAccount` fails closed (default off) rather than silently allowing off or unknown accounts.
     return { kind: "cold" };
   }
   const account = getRouterDerivedAccounts(routerProvider, { storedProfiles }).find(
