@@ -1896,4 +1896,110 @@ describe("routers.panel.sync RPC & post-write proxy sync (T-1203)", () => {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
   });
+
+  it("triggers one debounced forced sync per state when GET /v8/management/oauth/status?state=... completes with status ok, ignoring wait/error/stateless polls", async () => {
+    let srvOrigin = "";
+    const syncCalls: string[] = [];
+    const statusByState: Record<string, { status: number; body: Record<string, unknown> }> = {
+      "state-wait": { status: 200, body: { status: "wait" } },
+      "state-error": { status: 200, body: { status: "error", error: "OAuth flow timed out" } },
+      "state-ok-1": { status: 200, body: { status: "ok" } },
+      "state-ok-2": { status: 200, body: { status: "ok" } },
+      "state-500": { status: 500, body: { status: "ok" } },
+    };
+
+    const upstreamFetch = vi.fn(async (input: string | URL | Request) => {
+      const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const parsed = new URL(rawUrl);
+      const state = parsed.searchParams.get("state");
+      if (!state) {
+        // CLIProxyAPI v8.0.52 returns 200 {"status":"ok"} when state is empty; Arc must NOT sync on stateless polls.
+        return new Response(JSON.stringify({ status: "ok" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      const entry = statusByState[state] ?? { status: 200, body: { status: "wait" } };
+      return new Response(JSON.stringify(entry.body), {
+        status: entry.status,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const handler = createRouterPanelHttpHandler({
+      resolveRouterOrigin: () => srvOrigin,
+      getProvider: (id) =>
+        id === "cliproxy"
+          ? {
+              id: "cliproxy",
+              type: "cliproxy",
+              baseUrl: "http://127.0.0.1:8317/v1",
+              enabled: true,
+              discovery: true,
+              position: 0,
+              meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, pinnedSha256: FIXTURE_SHA256 } },
+            }
+          : undefined,
+      readManagementKey: async () => ({ ok: true as const, secret: "mgmt-secret-fixture" }), // secret-scan-ok
+      fetchImpl: upstreamFetch as unknown as typeof fetch,
+      writeSyncDebounceMs: 25,
+      syncRouter: async (instanceId) => {
+        syncCalls.push(instanceId);
+      },
+    });
+
+    const srv = createServer((req, res) => {
+      void handler(req, res);
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    srvOrigin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      const binding = {
+        instanceId: "cliproxy",
+        managementKeyVaultItemId: VAULT_ITEM_ID,
+        upstreamRoot: "http://127.0.0.1:8317",
+      };
+      const { code } = mintRouterSigninCode(binding);
+      const redeemed = redeemRouterSigninCode(code, binding);
+      if (!redeemed) {
+        throw new Error("expected redeemed session");
+      }
+      const headers = {
+        Cookie: `p1_router_ui=${redeemed.sessionToken}`,
+        Authorization: `Bearer ${redeemed.csrfToken}`,
+        Origin: srvOrigin,
+        "Sec-Fetch-Site": "same-origin",
+      };
+
+      // 1. Wait, error, non-2xx, and stateless oauth/status polls never trigger a sync.
+      for (const query of ["", "?state=%20", "?state=state-wait", "?state=state-error", "?state=state-500"]) {
+        await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/oauth/status${query}`, { headers });
+      }
+      await new Promise((r) => setTimeout(r, 60));
+      expect(syncCalls).toEqual([]);
+
+      // 2. Completing OAuth for state-ok-1 triggers ONE forced sync; repeated polls of the same state dedupe.
+      const ok1 = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/oauth/status?state=state-ok-1`, {
+        headers,
+      });
+      expect(ok1.status).toBe(200);
+      await vi.waitFor(() => expect(syncCalls).toEqual(["cliproxy"]));
+
+      const ok1Repeat = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/oauth/status?state=state-ok-1`, {
+        headers,
+      });
+      expect(ok1Repeat.status).toBe(200);
+      await new Promise((r) => setTimeout(r, 60));
+      expect(syncCalls).toEqual(["cliproxy"]);
+
+      // 3. Completing a second distinct OAuth session triggers another sync.
+      const ok2 = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/oauth/status?state=state-ok-2`, {
+        headers,
+      });
+      expect(ok2.status).toBe(200);
+      await vi.waitFor(() => expect(syncCalls).toEqual(["cliproxy", "cliproxy"]));
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
 });

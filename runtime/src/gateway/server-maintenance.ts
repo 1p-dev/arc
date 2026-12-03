@@ -18,6 +18,7 @@ import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js
 import { runOrphanIndexSweep } from "./chat-history-index.js";
 import { harnessHeartbeatJob } from "./harness-heartbeat.js";
 import { type MaintenanceJob, type MaintenanceScheduler, startMaintenanceScheduler } from "./maintenance-scheduler.js";
+import { routerBackgroundSyncJob } from "./router-panel/background-sync.js";
 import type { ChatRunEntry } from "./server-chat.js";
 import {
   DEDUPE_MAX,
@@ -386,6 +387,12 @@ export function startGatewayMaintenanceTimers(params: {
   // limit to reset, is found and sent on again once (`gateway/harness-heartbeat.ts`).
   // The first run is a full interval after boot, so boot recovery comes first.
   jobs.push(harnessHeartbeatJob());
+
+  // Connected CLIProxyAPI routers get one low-rate management read every 10 minutes
+  // (`gateway/router-panel/background-sync.ts`), so idle installs catch accounts
+  // added outside Arc's panel. Does nothing when no router is connected; first run
+  // is a full interval after boot since boot discovery runs at startup.
+  jobs.push(routerBackgroundSyncJob());
 
   const mediaCleanupTtlMs = params.mediaCleanupTtlMs;
   // The media directory is the gateway's in this process, with or without a

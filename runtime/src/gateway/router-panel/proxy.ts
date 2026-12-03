@@ -71,6 +71,11 @@ const BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 /** Collapse bursts of panel writes into one forced discovery/management sync. */
 export const ROUTER_PANEL_WRITE_SYNC_DEBOUNCE_MS = 1_000;
 
+const OAUTH_STATUS_SUBPATH = "/v8/management/oauth/status";
+const MAX_OAUTH_STATUS_JSON_BYTES = 64 * 1024;
+const OAUTH_STATUS_SYNC_DEDUPE_TTL_MS = 2 * 60_000;
+const OAUTH_STATUS_SYNC_DEDUPE_MAX = 128;
+
 interface WriteSyncEntry {
   timer: ReturnType<typeof setTimeout> | null;
   inFlight: Promise<void> | null;
@@ -78,6 +83,55 @@ interface WriteSyncEntry {
 }
 
 const writeSyncByInstance = new Map<string, WriteSyncEntry>();
+const syncedOAuthStates = new Map<string, number>();
+
+function completedOAuthStatusState(
+  method: string,
+  subpath: string,
+  rawQuery: string,
+  status: number,
+  body: Buffer,
+): string | null {
+  if (method !== "GET" || subpath !== OAUTH_STATUS_SUBPATH || status < 200 || status >= 300) {
+    return null;
+  }
+  if (!rawQuery || body.length === 0 || body.length > MAX_OAUTH_STATUS_JSON_BYTES) {
+    return null;
+  }
+  const state = new URLSearchParams(rawQuery.startsWith("?") ? rawQuery.slice(1) : rawQuery).get("state")?.trim();
+  if (!state) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(body.toString("utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return (parsed as Record<string, unknown>).status === "ok" ? state : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function claimCompletedOAuthStateSync(instanceId: string, state: string, nowMs: number): boolean {
+  for (const [key, expiresAt] of syncedOAuthStates) {
+    if (expiresAt <= nowMs) {
+      syncedOAuthStates.delete(key);
+    }
+  }
+  const dedupeKey = `${instanceId.trim().toLowerCase()}\u0000${state}`;
+  if (syncedOAuthStates.has(dedupeKey)) {
+    return false;
+  }
+  if (syncedOAuthStates.size >= OAUTH_STATUS_SYNC_DEDUPE_MAX) {
+    const oldest = syncedOAuthStates.keys().next().value;
+    if (oldest !== undefined) {
+      syncedOAuthStates.delete(oldest);
+    }
+  }
+  syncedOAuthStates.set(dedupeKey, nowMs + OAUTH_STATUS_SYNC_DEDUPE_TTL_MS);
+  return true;
+}
 
 function scheduleRouterWriteSync(
   instanceId: string,
@@ -132,6 +186,7 @@ export function resetRouterPanelWriteSyncForTests(): void {
     entry.pending = false;
   }
   writeSyncByInstance.clear();
+  syncedOAuthStates.clear();
 }
 
 export interface RouterPanelProxyDeps {
@@ -595,7 +650,9 @@ export function createRouterPanelHttpHandler(
     res.end(resBuf.body);
 
     // Debounced forced sync after any successful management write (POST/PUT/PATCH/DELETE to /v8/management/*),
-    // so an account added, renamed, disabled, or removed in Arc's router panel appears within seconds.
+    // or after a polled OAuth session completes (`GET /v8/management/oauth/status?state=...` returning
+    // `{"status":"ok"}`, which fires after CLIProxyAPI writes the auth file even when the OAuth callback landed on
+    // CLIProxyAPI's own port or a device flow completed with zero non-GET management calls).
     const isManagementWrite =
       method !== "GET" &&
       method !== "HEAD" &&
@@ -603,6 +660,11 @@ export function createRouterPanelHttpHandler(
       (subpath === "/v8/management" || subpath.startsWith("/v8/management/"));
     if (isManagementWrite && upstream.status >= 200 && upstream.status < 300) {
       scheduleRouterWriteSync(instanceId, syncRouterFn, writeSyncDebounceMs);
+    } else {
+      const completedState = completedOAuthStatusState(method, subpath, rawQuery, upstream.status, resBuf.body);
+      if (completedState && claimCompletedOAuthStateSync(instanceId, completedState, nowFn())) {
+        scheduleRouterWriteSync(instanceId, syncRouterFn, writeSyncDebounceMs);
+      }
     }
   };
 }
