@@ -4,6 +4,13 @@ import type { PoolLimit } from "./harness-pool/answer.js";
 import { readAccountLimit, type Refusal } from "./harness-pool/limit-signal.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { restAccountAtLimit } from "./harness-pool/resting.js";
+import {
+  isSharedRouterConnectionRefusal,
+  markRouterConnectionHealthy,
+  markRouterConnectionUnreachable,
+  routerUnreachableRefusal,
+} from "./harness-pool/router-connection-health.js";
+import { resolveRouterServiceFamily } from "./harness-pool/router-family.js";
 import { shouldTryNextAccount, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
 
 /**
@@ -75,6 +82,9 @@ export async function attemptAccounts<T>(params: {
   for (;;) {
     const account = await walk.next();
     if (!account) {
+      if (refusal === undefined && walk.routerUnreachable?.()) {
+        return { refusal: routerUnreachableRefusal() };
+      }
       const last = refusal === undefined ? "none" : lastWasLimit ? "limit" : "other";
       const end = pool.limitAtEnd(last, modelCall);
       // Only when the pool withheld its answer for a ready account that refused (the pool decides for whom): a
@@ -86,20 +96,40 @@ export async function attemptAccounts<T>(params: {
     }
     const outcome = await params.attempt(account);
     if ("served" in outcome) {
+      if (account.routerRoute) {
+        markRouterConnectionHealthy(account.routerRoute.from);
+      }
       if (modelCall) {
         await pool.served(account.profileId);
       }
       return { served: outcome.served, ...(account.profileId ? { profileId: account.profileId } : {}) };
     }
     refusal = outcome.refusal;
-    const stated = readAccountLimit({ provider, refusal, cfg, now: Date.now() });
+    if (account.routerRoute && isSharedRouterConnectionRefusal(refusal)) {
+      // Router process unreachable, restarting, or rejecting the shared client key: skip remaining sibling
+      // router accounts immediately and fail over to direct accounts without cooling individual profiles.
+      markRouterConnectionUnreachable(account.routerRoute.from, Date.now());
+      walk.skipRouterConnection?.(account.routerRoute.from);
+      if (account.profileId) {
+        pool.accountRefused(account.profileId);
+      }
+      walk.liftRestriction();
+      lastNonLimitRefusal = refusal;
+      lastWasLimit = false;
+      log.debug?.(`router ${account.routerRoute.from} unreachable (${refusal.status}), skipping sibling router accounts`);
+      continue;
+    }
+    const limitProvider = account.routerRoute
+      ? (resolveRouterServiceFamily(account.routerRoute.upstreamFamily).canonicalProvider ?? provider)
+      : (account.provider ?? provider);
+    const stated = readAccountLimit({ provider: limitProvider, refusal, cfg, now: Date.now() });
     lastWasLimit = stated.kind !== "none";
     const rests = modelCall && (pool.caller !== undefined || stated.kind === "account");
     const rest =
       account.profileId && rests
         ? await restAccountAtLimit({
             limit: stated,
-            provider,
+            provider: account.provider ?? provider,
             profileId: account.profileId,
             store: walk.store,
             agentDir: walk.agentDir,

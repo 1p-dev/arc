@@ -22,6 +22,10 @@ import {
   selectMixedListedProfile,
 } from "./harness-pool/mixed-order.js";
 import {
+  claimRouterConnectionProbe,
+  isRouterConnectionUnreachable,
+} from "./harness-pool/router-connection-health.js";
+import {
   resolveRouterAccountFamily,
   routerAccountServesProvider,
   type RouterAccountFamilyInfo,
@@ -97,6 +101,10 @@ export type AccountWalk = {
   agentDir: string;
   /** Stop holding the walk to one account (`restrictTo`): what it held back may be offered after all. */
   liftRestriction: () => void;
+  /** Skip all remaining router-derived profiles sharing router connection `from` for the rest of this walk. */
+  skipRouterConnection?: (from: string) => void;
+  /** True when the walk skipped at least one router-derived profile because its router connection was backed off. */
+  routerUnreachable?: () => boolean;
 };
 
 /** What a harness's pool asks of the walk (`harness-pool/pool.ts`); an ordinary caller passes none and gets the plain walk. */
@@ -181,6 +189,8 @@ export function createAccountWalk(
   let probeSpent = false;
   let ladderTried = false;
   let done = false;
+  const unreachableRouters = new Set<string>();
+  let skippedUnreachableRouter = false;
   // The accounts a restricted walk holds back: every account of the order but the one it is held to.
   let held: Set<string> | undefined;
   let narrowed = false;
@@ -188,6 +198,20 @@ export function createAccountWalk(
   // account), not because no account exists: the environment ladder below is for the second case only, and would hand
   // a resting account back. A harness's list is the whole pool: nothing outside it is offered.
   let endedByPool = params.listed !== undefined;
+
+  const hasUntriedDirectFallback = (): boolean => {
+    const storedProfiles = store.profiles as Record<string, unknown>;
+    if (params.listed) {
+      return params.listed.some((id) => !tried.has(id) && !isRouterDerivedProfile(storedProfiles, id));
+    }
+    const targetProvider = normalizeProviderIdForAuth(params.provider);
+    return Object.keys(store.profiles).some(
+      (id) =>
+        !tried.has(id) &&
+        !isRouterDerivedProfile(storedProfiles, id) &&
+        normalizeProviderIdForAuth(store.profiles[id]?.provider ?? "") === targetProvider,
+    );
+  };
 
   const narrow = (): void => {
     if (narrowed) {
@@ -289,6 +313,27 @@ export function createAccountWalk(
         if (!info || info.disabledInRouter) {
           release();
           continue;
+        }
+        if (unreachableRouters.has(info.from)) {
+          skippedUnreachableRouter = true;
+          release();
+          continue;
+        }
+        const now = Date.now();
+        if (isRouterConnectionUnreachable(info.from, now)) {
+          if (hasUntriedDirectFallback()) {
+            skippedUnreachableRouter = true;
+            unreachableRouters.add(info.from);
+            release();
+            continue;
+          }
+          if (!claimRouterConnectionProbe(info.from, now)) {
+            skippedUnreachableRouter = true;
+            unreachableRouters.add(info.from);
+            endedByPool = true;
+            release();
+            continue;
+          }
         }
         let routerModelId: string | undefined;
         if (params.resolveRouterTarget) {
@@ -406,7 +451,24 @@ export function createAccountWalk(
     }
   };
 
-  return { next, attempts: () => handedOut, store, agentDir, liftRestriction: release };
+  const skipRouterConnection = (from: string): void => {
+    const key = from.trim();
+    if (!key) {
+      return;
+    }
+    unreachableRouters.add(key);
+    release();
+  };
+
+  return {
+    next,
+    attempts: () => handedOut,
+    store,
+    agentDir,
+    liftRestriction: release,
+    skipRouterConnection,
+    routerUnreachable: () => skippedUnreachableRouter,
+  };
 }
 
 /**
