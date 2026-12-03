@@ -148,11 +148,12 @@ function servedKindsOfDisplayProfile(
   credential: StoredCredentialShape,
   fallbackProvider: string,
 ): readonly RoutingKind[] {
+  const signIn = isSignInEntry(credential);
   return (
-    servedKindsForRouterProfile(store, profileId) ??
+    servedKindsForRouterProfile(store, profileId, { signIn }) ??
     kindsServedByAccount({
       provider: typeof credential.provider === "string" && credential.provider ? credential.provider : fallbackProvider,
-      signIn: isSignInEntry(credential),
+      signIn,
     })
   );
 }

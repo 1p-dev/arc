@@ -146,13 +146,14 @@ export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: s
   if (!credential || credential.type === "machine") {
     return [];
   }
-  const routerKinds = servedKindsForRouterProfile(store, profileId);
+  const signIn = credential.type === "oauth" || credential.type === "token";
+  const routerKinds = servedKindsForRouterProfile(store, profileId, { signIn });
   if (routerKinds) {
     return routerKinds;
   }
   return kindsServedByAccount({
     provider: credential.provider,
-    signIn: credential.type === "oauth" || credential.type === "token",
+    signIn,
   });
 }
 
