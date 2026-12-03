@@ -20,6 +20,7 @@ import {
   sha256Hex,
 } from "./bootstrap-html.js";
 import { isValidRouterInstanceId, resolveEnabledRouterTarget } from "./config.js";
+import { validateRouterPanelHtml } from "./html-isolation.js";
 import {
   matchesSessionCsrfToken,
   redeemRouterSigninCode,
@@ -33,6 +34,7 @@ import {
   readRouterManagementKeySecret,
   type RouterVaultFailureCode,
 } from "./vault-key.js";
+import { probeRouterVersion } from "./version-check.js";
 
 const log = createSubsystemLogger("router-panel");
 
@@ -342,6 +344,54 @@ async function readBoundedResponseBody(
   return { ok: true, body: Buffer.concat(chunks) };
 }
 
+function isAcceptableHtmlContentType(contentType: string | null): boolean {
+  if (!contentType || !contentType.trim()) {
+    return true;
+  }
+  const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return mime === "text/html" || mime === "application/xhtml+xml";
+}
+
+async function resolveVerifiedManagementKey(
+  instanceId: string,
+  managementKeyVaultItemId: string,
+  readKey: NonNullable<RouterPanelProxyDeps["readManagementKey"]>,
+): Promise<{ ok: true; managementKey: string } | { ok: false; status: number; body: string }> {
+  let secretResult: { ok: true; secret: string } | { ok: false; code?: RouterVaultFailureCode; message: string };
+  try {
+    secretResult = await readKey(managementKeyVaultItemId);
+  } catch {
+    log.warn(`evt=router_panel_vault_read_failed instanceId=${instanceId} code=unavailable`);
+    return { ok: false, status: 503, body: "Vault is currently unavailable." };
+  }
+  if (!secretResult.ok) {
+    log.warn(`evt=router_panel_vault_read_failed instanceId=${instanceId} code=${secretResult.code ?? "unavailable"}`);
+    const body =
+      secretResult.code === "locked"
+        ? "Vault is locked. Unlock the Vault and retry."
+        : secretResult.code === "empty"
+          ? "Router management key is empty: relink it on Accounts."
+          : secretResult.code === "placeholder"
+            ? "Router management key looks like an unresolved placeholder: relink it on Accounts."
+            : "Router management key could not be read from Vault.";
+    return { ok: false, status: 503, body };
+  }
+  const managementKey = typeof secretResult.secret === "string" ? secretResult.secret.trim() : "";
+  if (!managementKey) {
+    log.warn(`evt=router_panel_empty_management_key instanceId=${instanceId}`);
+    return { ok: false, status: 503, body: "Router management key is empty: relink it on Accounts." };
+  }
+  if (isPlaceholderRouterManagementKey(managementKey)) {
+    log.warn(`evt=router_panel_placeholder_management_key instanceId=${instanceId}`);
+    return {
+      ok: false,
+      status: 503,
+      body: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+    };
+  }
+  return { ok: true, managementKey };
+}
+
 export function createRouterPanelHttpHandler(
   deps: RouterPanelProxyDeps = {},
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
@@ -487,6 +537,30 @@ export function createRouterPanelHttpHandler(
         sendText(res, 502, "Invalid upstream router URL");
         return;
       }
+      // Without an explicit operator SHA-256 pin, verify CLIProxyAPI version compatibility (>=8.0.0 <9.0.0)
+      // through `guardRouterManagementFetch` (zero retries on 401/403) before serving management.html.
+      if (!target.pinnedSha256) {
+        const keyResult = await resolveVerifiedManagementKey(instanceId, target.managementKeyVaultItemId, readKey);
+        if (!keyResult.ok) {
+          sendText(res, keyResult.status, keyResult.body);
+          return;
+        }
+        const versionCheck = await probeRouterVersion({
+          instanceId,
+          upstreamRoot: target.upstreamRoot,
+          managementKey: keyResult.managementKey,
+          fetchFn,
+          now: nowFn,
+        });
+        if (!versionCheck.ok) {
+          const versionSuffix = versionCheck.observedVersion ? ` version=${versionCheck.observedVersion}` : "";
+          log.warn(
+            `evt=router_panel_version_incompatible instanceId=${instanceId} code=${versionCheck.code}${versionSuffix}`,
+          );
+          sendText(res, 502, versionCheck.message);
+          return;
+        }
+      }
       let upstream: Response;
       try {
         upstream = await fetchFn(upstreamUrl, {
@@ -506,22 +580,36 @@ export function createRouterPanelHttpHandler(
         sendText(res, 502, `Upstream router returned HTTP ${upstream.status} for management.html.`);
         return;
       }
+      if (!isAcceptableHtmlContentType(upstream.headers.get("content-type"))) {
+        log.warn(`evt=router_panel_html_rejected instanceId=${instanceId} code=unexpected_content_type`);
+        sendText(res, 502, "Upstream router returned a non-HTML content type for management.html.");
+        return;
+      }
       const htmlBuf = await readBoundedResponseBody(upstream, MAX_RESPONSE_BODY_BYTES);
       if (!htmlBuf.ok) {
         sendText(res, 502, "Upstream management.html exceeded the 16 MiB size limit.");
         return;
       }
-      const digest = sha256Hex(htmlBuf.body);
-      if (!isAllowedPanelSha256(digest, target.pinnedSha256)) {
-        log.warn(`evt=router_panel_hash_mismatch instanceId=${instanceId} observedSha256=${digest}`);
-        sendText(
-          res,
-          502,
-          `Management panel integrity check failed (unexpected SHA-256: ${digest}). Pin this digest or disable panel auto-updates on the router before opening.`,
-        );
+      if (target.pinnedSha256) {
+        const digest = sha256Hex(htmlBuf.body);
+        if (!isAllowedPanelSha256(digest, target.pinnedSha256)) {
+          log.warn(`evt=router_panel_hash_mismatch instanceId=${instanceId} observedSha256=${digest}`);
+          sendText(
+            res,
+            502,
+            `Management panel integrity check failed (unexpected SHA-256: ${digest}). Update or clear your pinned digest before opening.`,
+          );
+          return;
+        }
+      }
+      const htmlText = htmlBuf.body.toString("utf8");
+      const htmlCheck = validateRouterPanelHtml(htmlText);
+      if (!htmlCheck.ok) {
+        log.warn(`evt=router_panel_html_rejected instanceId=${instanceId} code=${htmlCheck.code}`);
+        sendText(res, 502, htmlCheck.detail);
         return;
       }
-      const injected = injectRouterPanelBootstrap(htmlBuf.body.toString("utf8"), {
+      const injected = injectRouterPanelBootstrap(htmlText, {
         instanceId,
         csrfToken: session.csrfToken, // secret-scan-ok -- per-session random CSRF token
       });
@@ -546,41 +634,12 @@ export function createRouterPanelHttpHandler(
       return;
     }
 
-    let secretResult: { ok: true; secret: string } | { ok: false; code?: RouterVaultFailureCode; message: string };
-    try {
-      secretResult = await readKey(target.managementKeyVaultItemId);
-    } catch {
-      log.warn(`evt=router_panel_vault_read_failed instanceId=${instanceId} code=unavailable`);
-      sendText(res, 503, "Vault is currently unavailable.");
+    const keyResult = await resolveVerifiedManagementKey(instanceId, target.managementKeyVaultItemId, readKey);
+    if (!keyResult.ok) {
+      sendText(res, keyResult.status, keyResult.body);
       return;
     }
-    if (!secretResult.ok) {
-      log.warn(
-        `evt=router_panel_vault_read_failed instanceId=${instanceId} code=${secretResult.code ?? "unavailable"}`,
-      );
-      const body =
-        secretResult.code === "locked"
-          ? "Vault is locked. Unlock the Vault and retry."
-          : secretResult.code === "empty"
-            ? "Router management key is empty: relink it on Accounts."
-            : secretResult.code === "placeholder"
-              ? "Router management key looks like an unresolved placeholder: relink it on Accounts."
-              : "Router management key could not be read from Vault.";
-      sendText(res, 503, body);
-      return;
-    }
-
-    const managementKey = typeof secretResult.secret === "string" ? secretResult.secret.trim() : "";
-    if (!managementKey) {
-      log.warn(`evt=router_panel_empty_management_key instanceId=${instanceId}`);
-      sendText(res, 503, "Router management key is empty: relink it on Accounts.");
-      return;
-    }
-    if (isPlaceholderRouterManagementKey(managementKey)) {
-      log.warn(`evt=router_panel_placeholder_management_key instanceId=${instanceId}`);
-      sendText(res, 503, "Router management key looks like an unresolved placeholder: relink it on Accounts.");
-      return;
-    }
+    const { managementKey } = keyResult;
 
     let requestBody: Buffer | undefined;
     if (BODY_METHODS.has(method)) {

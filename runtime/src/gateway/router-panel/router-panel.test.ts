@@ -109,11 +109,13 @@ describe("router-panel bootstrap & config", () => {
     expect(deobfuscateV2(obfuscated, host)).toBe(json);
   });
 
-  it("accepts built-in v1.27.2 SHA-256 and per-instance pinned override while rejecting unknown hashes", () => {
-    expect(isAllowedPanelSha256(DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256[0])).toBe(true);
-    expect(isAllowedPanelSha256(FIXTURE_SHA256)).toBe(false);
+  it("keeps pinnedSha256 strictly optional (no mandatory v1.27.2 pin) while enforcing an explicit operator pin", () => {
+    expect(DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256).toEqual([]);
+    expect(isAllowedPanelSha256(FIXTURE_SHA256)).toBe(true);
+    expect(isAllowedPanelSha256("not-a-sha")).toBe(false);
     expect(isAllowedPanelSha256(FIXTURE_SHA256, FIXTURE_SHA256)).toBe(true);
     expect(isAllowedPanelSha256("0".repeat(64), FIXTURE_SHA256)).toBe(false);
+    expect(isAllowedPanelSha256(FIXTURE_SHA256, "not-a-sha")).toBe(false);
   });
 
   it("injects bootstrap script before the bundle and escapes script-closing sequences", () => {
