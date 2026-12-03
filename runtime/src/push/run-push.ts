@@ -69,7 +69,7 @@ import type { PushProviders, PushSendTarget, PushTransport } from "./providers.j
  * tokens it reached go with it.
  *
  * THE PLATFORM'S RELAY MAY NOT TAKE A LIVE ACTIVITY'S PUSH (its topic, or an
- * ActivityKit token longer than its 200 hex characters). Once it refuses one,
+ * ActivityKit token longer than its 512 hex characters). Once it refuses one,
  * the activities are skipped on the relay until the gateway restarts, said
  * once in the log; Android's FCM messages and the notifications go on.
  */
@@ -82,8 +82,8 @@ export const RUN_PUSH_MAX_STEPS_PER_RUN = 60;
 export const RUN_PUSH_SENDS_PER_MINUTE: Record<PushTransport, number> = { relay: 12, direct: 60 };
 /** How long steps wait after the relay answered 429. */
 export const RUN_PUSH_RATE_LIMITED_PAUSE_MS = 60_000;
-/** The platform relay's limit on an APNs token: 200 hex characters. */
-export const RELAY_MAX_APNS_TOKEN_CHARS = 200;
+/** The platform relay's limit on a Live Activity APNs token: 512 hex characters. */
+export const RELAY_MAX_APNS_TOKEN_CHARS = 512;
 /** A queued step that has not run after this long was dropped by a full outbox: another may be queued. */
 const RUN_PUSH_QUEUED_LOST_AFTER_MS = 60_000;
 /** A run that never said it ended is forgotten after this long. */

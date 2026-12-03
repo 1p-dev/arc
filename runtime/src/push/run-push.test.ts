@@ -7,6 +7,7 @@ import { createPushOutbox } from "./outbox.js";
 import type { PushProviders, PushSendOutcome, PushSendTarget, PushTransport } from "./providers.js";
 import {
   createRunPushService,
+  RELAY_MAX_APNS_TOKEN_CHARS,
   RUN_PUSH_MAX_STEPS_PER_RUN,
   RUN_PUSH_MIN_INTERVAL_MS,
   RUN_PUSH_RATE_LIMITED_PAUSE_MS,
@@ -606,25 +607,43 @@ describe("a relay that does not take a Live Activity's push", () => {
       ]);
       const said = w.warn.mock.calls.filter(([, meta]) => meta?.evt === "push-run-relay-no-liveactivity");
       expect(said).toHaveLength(1);
+      expect(said[0]?.[1]).toMatchObject({ status: 403, reason });
       // Not a gone token: the activity's row stays until its age.
       expect(w.state.activities).toHaveLength(1);
     },
   );
 
-  it("an ActivityKit token longer than the relay takes is not sent through it", async () => {
+  it("an ActivityKit token up to 512 hex characters is sent through the relay", async () => {
+    expect(RELAY_MAX_APNS_TOKEN_CHARS).toBe(512);
     const w = world();
     w.state.transport = "relay";
     w.state.answer = async () => ({ ok: true, transport: "relay" });
-    w.state.activities = [activity("sams-iphone", { token: "a".repeat(220) })];
+    const token = "a".repeat(RELAY_MAX_APNS_TOKEN_CHARS); // secret-scan-ok: a made-up value for the test
+    w.state.activities = [activity("sams-iphone", { token })];
+    w.start();
+    await w.advance(RUN_PUSH_START_AFTER_MS);
+    w.end();
+    await w.settle();
+    expect(w.sent.map((entry) => [entry.target.token, w.aps(entry).event])).toEqual([
+      [token, "update"],
+      [token, "end"],
+    ]);
+    expect(w.warn).not.toHaveBeenCalled();
+  });
+
+  it("an ActivityKit token longer than 512 hex characters is not sent through the relay", async () => {
+    const w = world();
+    w.state.transport = "relay";
+    w.state.answer = async () => ({ ok: true, transport: "relay" });
+    w.state.activities = [activity("sams-iphone", { token: "a".repeat(RELAY_MAX_APNS_TOKEN_CHARS + 1) })];
     w.start();
     await w.advance(RUN_PUSH_START_AFTER_MS);
     w.end();
     await w.settle();
     expect(w.sent).toEqual([]);
-    expect(w.warn).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ evt: "push-run-relay-token-too-long" }),
-    );
+    const said = w.warn.mock.calls.filter(([, meta]) => meta?.evt === "push-run-relay-token-too-long");
+    expect(said).toHaveLength(1);
+    expect(said[0]?.[1]).toMatchObject({ chars: RELAY_MAX_APNS_TOKEN_CHARS + 1 });
   });
 });
 
