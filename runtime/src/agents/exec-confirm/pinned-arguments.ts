@@ -266,7 +266,7 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
     } else if (
       (resolved.kind === "glob" && (afterDoubleDash || NON_FLAG_GLOB_START.test(resolved.pattern))) ||
       isSafeQuotedNonFlagWord(word) ||
-      isSafePidWord(command, word)
+      (pins && isSafePidWord(command, word))
     ) {
       // Every match of this pattern (or any glob after `--`), or a quoted / `$$`
       // word starting with a literal non-`-` that cannot split, is a filename, never a flag.

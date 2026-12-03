@@ -228,6 +228,7 @@ const MUST_FLAG = [
   "rm -f /tmp/boh-$$$X.sh",
   "rm -f $$.sh",
   "IFS=0123456789; rm -f /tmp/$$-r zz",
+  "eval 'I''FS=0123456789'; rm -f /tmp/$$-r zz",
   "rm -rf /tmp/boh-$$.sh",
   'rm -rf "/tmp/x-$T.sh"',
 ];
