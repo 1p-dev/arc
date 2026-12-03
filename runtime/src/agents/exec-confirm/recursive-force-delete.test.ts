@@ -125,6 +125,14 @@ const MUST_NOT_FLAG = [
   "rm -f -- *",
   "rm -f -- *.log",
   "rm -f -- -r *",
+  // Plain non-recursive `rm` / `rm -f` whose expanded operand provably cannot become an option or split into one (T-1202).
+  "rm -f /tmp/boh-$$.sh",
+  "rm /tmp/boh-$$.sh",
+  'rm -f "/tmp/x-$T.sh"',
+  'T=$(mktemp); rm -f "/tmp/x-$T.sh"',
+  'rm -f "/tmp/x-${T}.sh"',
+  'rm "/tmp/x-$T.sh"',
+  'rm -f "/tmp/boh-$$.sh"',
 ];
 
 /** Every hidden form of a recursive forced rm the permission modes have caught. */
@@ -208,6 +216,21 @@ const MUST_FLAG = [
   "rm -f /tmp/.sk-*.md $X",
   "rm -f -- $X",
   "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f /tmp/.sk-*.md",
+  // Standing-decision and splitting/option traps stay held alongside safe non-flag operands (T-1202).
+  "rm -f $VAR",
+  "rm -f ~/x",
+  "rm -f ~/boh-$$.sh",
+  "rm -f /tmp/$X",
+  'rm -f "/tmp/x-$(id).sh"',
+  'rm -f "/tmp/x-$@"',
+  'rm -f "/tmp/x-${arr[@]}"',
+  'rm -f "-$T"',
+  'rm -f "/tmp/x-"$Y',
+  "rm -f /tmp/boh-$$$X.sh",
+  "rm -f $$.sh",
+  "IFS=0123456789; rm -f /tmp/$$-r zz",
+  "rm -rf /tmp/boh-$$.sh",
+  'rm -rf "/tmp/x-$T.sh"',
 ];
 
 /**
