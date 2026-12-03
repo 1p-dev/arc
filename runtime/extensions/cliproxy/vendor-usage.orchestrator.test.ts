@@ -5,6 +5,7 @@ import {
   type AuthProfileStore,
 } from "../../src/agents/auth-profiles.js";
 import { usageMeterStrategy } from "../../src/agents/cooldown/strategies/usage-meter.js";
+import { clearRouterAccountProfilesForTests } from "../../src/agents/providers/router-account-profile-cache.js";
 import {
   clearRouterManagementViews,
   setRouterManagementView,
@@ -20,6 +21,7 @@ import {
 } from "../../src/infra/provider-usage.load.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import cliproxyPlugin from "./index.js";
+import { clearTransientCliProxyHintsForTests } from "./src/usage.js";
 
 vi.mock("../../src/plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
@@ -46,8 +48,8 @@ function routerAuths(
   accounts: Array<{ ref: string; type: "claude" | "codex" | "antigravity" | "kimi" | "xai"; prefix: string }>,
 ): ProviderAuth[] {
   const labels = {
-    claude: "Claude Code",
-    codex: "Codex",
+    claude: "Claude",
+    codex: "ChatGPT",
     antigravity: "Antigravity",
     kimi: "Kimi Code",
     xai: "Grok",
@@ -94,6 +96,8 @@ beforeEach(() => {
   resetProviderUsageSummaryCacheForTests();
   resetRouterManagementHoldsForTests();
   clearRouterManagementViews();
+  clearRouterAccountProfilesForTests();
+  clearTransientCliProxyHintsForTests();
   clearRuntimeAuthProfileStoreSnapshots();
 });
 
@@ -101,6 +105,8 @@ afterEach(() => {
   resetProviderUsageSummaryCacheForTests();
   resetRouterManagementHoldsForTests();
   clearRouterManagementViews();
+  clearRouterAccountProfilesForTests();
+  clearTransientCliProxyHintsForTests();
   clearRuntimeAuthProfileStoreSnapshots();
 });
 
@@ -128,16 +134,25 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
 
     const calls: string[] = [];
     let claudeUtilization = 18;
-    const fetchFn = vi.fn(async (input: string | URL | Request) => {
+    const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
-      calls.push(url.pathname);
       if (url.pathname === "/v8/management/credentials") {
+        calls.push(url.pathname);
         return json({
           files: [
             { auth_index: "idx-a1", provider: "claude", account_type: "oauth", label: "claude-1", status: "active" },
           ],
         });
       }
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { url?: string }) : undefined;
+      if (body?.url?.endsWith("/api/oauth/profile")) {
+        calls.push("/api/oauth/profile");
+        return json({
+          status_code: 200,
+          body: JSON.stringify({ account: { has_claude_max: true } }),
+        });
+      }
+      calls.push(url.pathname);
       return json({
         status_code: 200,
         body: JSON.stringify({
@@ -149,7 +164,7 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
 
     const auth = routerAuths([{ ref: "idx-a1", type: "claude", prefix: "a1" }]);
 
-    // 1. Cold start: no reading held -> reads immediately.
+    // 1. Cold start: no reading held -> reads immediately (usage + cached one-time Claude profile read).
     const first = await loadProviderUsageSummary({ config: {}, now: t0, auth, fetch: fetchFn });
     const a1First = first.providers.filter((p) => p.profileId === "cliproxy:a1");
     expect(a1First).toHaveLength(1); // Never duplicated by withRouterDerivedUsage.
@@ -158,16 +173,17 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
       { label: "5h", usedPercent: 18, resetAt: Date.parse("2026-12-02T01:00:00Z") },
       { label: "Week", usedPercent: 42, resetAt: Date.parse("2026-12-07T00:00:00Z") },
     ]);
-    expect(calls).toEqual(["/v8/management/credentials", "/v8/management/requests/api-call"]);
+    expect(calls).toEqual(["/v8/management/credentials", "/v8/management/requests/api-call", "/api/oauth/profile"]);
 
     // 2. Page reload 30 seconds later (non-forced): zero network calls (neither router nor vendor).
     const reload = await loadProviderUsageSummary({ config: {}, now: t0 + 30_000, force: false, auth, fetch: fetchFn });
     expect(reload.providers.find((p) => p.profileId === "cliproxy:a1")?.windows[0]?.usedPercent).toBe(18);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
 
     // 3. 2-minute poll: credentials list runs, but vendor api-call stays within its 10-minute floor.
     await loadProviderUsageSummary({ config: {}, now: t0 + 2 * MINUTE_MS, force: false, auth, fetch: fetchFn });
     expect(calls.filter((p) => p === "/v8/management/requests/api-call")).toHaveLength(1);
+    expect(calls.filter((p) => p === "/api/oauth/profile")).toHaveLength(1);
 
     // 4. At 9m59s: still within the 10-minute floor.
     await loadProviderUsageSummary({
@@ -179,11 +195,12 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     });
     expect(calls.filter((p) => p === "/v8/management/requests/api-call")).toHaveLength(1);
 
-    // 5. At 10m: vendor api-call runs again on schedule.
+    // 5. At 10m: vendor usage api-call runs again on schedule; profile stays cached.
     claudeUtilization = 27;
     await loadProviderUsageSummary({ config: {}, now: t0 + TEN_MINUTES_MS, force: false, auth, fetch: fetchFn });
     await flushBackgroundRefresh();
     expect(calls.filter((p) => p === "/v8/management/requests/api-call")).toHaveLength(2);
+    expect(calls.filter((p) => p === "/api/oauth/profile")).toHaveLength(1);
     // Settled cached reading reflects the new value on the next read.
     const afterRefresh = await loadProviderUsageSummary({
       config: {},
@@ -200,6 +217,7 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     const auth = routerAuths([{ ref: "idx-a1", type: "claude", prefix: "a1" }]);
 
     let apiCalls = 0;
+    let profileCalls = 0;
     let nextResponse: () => Response = () =>
       json({
         status_code: 200,
@@ -208,10 +226,15 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
           seven_day: { utilization: 55, resets_at: "2026-12-07T00:00:00Z" },
         }),
       });
-    const fetchFn = vi.fn(async (input: string | URL | Request) => {
+    const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       if (url.pathname === "/v8/management/credentials") {
         return json({ files: [] });
+      }
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { url?: string }) : undefined;
+      if (body?.url?.endsWith("/api/oauth/profile")) {
+        profileCalls += 1;
+        return json({ status_code: 200, body: JSON.stringify({ account: { has_claude_pro: true } }) });
       }
       apiCalls += 1;
       return nextResponse();
@@ -220,6 +243,7 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     // Initial successful read at t0.
     await loadProviderUsageSummary({ config: {}, now: t0, auth, fetch: fetchFn });
     expect(apiCalls).toBe(1);
+    expect(profileCalls).toBe(1);
 
     // At t0 + 10m, vendor answers 429 with no Retry-After -> backs off 20m (doubles 10m).
     nextResponse = () => json({ status_code: 429, body: JSON.stringify({ error: "throttled" }) });
@@ -263,6 +287,7 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     await loadProviderUsageSummary({ config: {}, now: t0 + 80 * MINUTE_MS, auth, fetch: fetchFn });
     await flushBackgroundRefresh();
     expect(apiCalls).toBe(4);
+    expect(profileCalls).toBe(1);
   });
 
   it("marks vendor 401 Signed out, keeps stale last-good windows, and does not retry until the next 10-min slot", async () => {
