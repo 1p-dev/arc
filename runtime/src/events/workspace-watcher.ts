@@ -36,6 +36,55 @@ import {
 const DEBOUNCE_MS = 3000;
 const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 
+/** Linux sysctl controlling the kernel inotify per-instance event queue depth. */
+export const INOTIFY_MAX_QUEUED_EVENTS_PATH = "/proc/sys/fs/inotify/max_queued_events";
+/** Recommended minimum `fs.inotify.max_queued_events` to avoid silent `IN_Q_OVERFLOW` drops. */
+export const RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS = 65_536;
+
+export type WatcherInotifyQueueLimitWarning = {
+  /** Current kernel limit read from `/proc/sys/fs/inotify/max_queued_events`. */
+  current: number;
+  /** Recommended minimum (`65536`) to avoid silent inotify queue overflows. */
+  recommended: number;
+  /** Plain-English explanation of the risk. */
+  reason: string;
+};
+
+/**
+ * Read Linux's `/proc/sys/fs/inotify/max_queued_events` once at watcher start.
+ * Returns `null` on non-Linux hosts or whenever the procfs file is unreadable
+ * or unparseable (sandboxed containers, etc.) so callers stay quiet.
+ */
+export function readLinuxInotifyQueueLimit(options?: { platform?: NodeJS.Platform; filePath?: string }): number | null {
+  if ((options?.platform ?? process.platform) !== "linux") {
+    return null;
+  }
+  try {
+    const raw = fs.readFileSync(options?.filePath ?? INOTIFY_MAX_QUEUED_EVENTS_PATH, "utf8").trim();
+    if (!/^\d+$/.test(raw)) {
+      return null;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Build the low inotify queue warning object when `limit` is below 65,536. */
+export function checkInotifyQueueLimitWarning(limit: number | null): WatcherInotifyQueueLimitWarning | undefined {
+  if (limit === null || limit >= RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS) {
+    return undefined;
+  }
+  return {
+    current: limit,
+    recommended: RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS,
+    reason:
+      `fs.inotify.max_queued_events is ${limit} (recommended >= ${RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS}); ` +
+      `file changes during large bursts can be missed until a restart.`,
+  };
+}
+
 // Recursive watching with the kernel inotify API consumes one watch per
 // subdirectory. Every tenant pod's workspaces include full git checkouts of
 // the player-one / player-one-admin repos (~5K dirs each), and the host's
@@ -273,6 +322,8 @@ export type WorkspaceWatcherStats = {
   fallbackReasons?: string[];
   /** Startup snapshot catch-up outcomes per root (present when any root queued or failed an incremental Fold reindex, or replayed offline changes). */
   catchup?: Array<{ root: string } & DirWatcherCatchupInfo>;
+  /** Present on Linux when `/proc/sys/fs/inotify/max_queued_events` was below 65,536 at watcher start. */
+  inotifyQueueLimitLow?: WatcherInotifyQueueLimitWarning;
   /** `entries` is what the watch holds (0 on directory-only native watch);
    *  `refused` counts lookups of new paths turned away by the fallback budget. */
   roots: Array<{ root: string; workspaces: number; entries?: number; refused?: number }>;
@@ -289,6 +340,8 @@ export type WorkspaceWatcherDeps = {
   parcelLoader?: () => Promise<ParcelWatcherModule>;
   /** Injectable incremental Fold reindex trigger when startup catch-up exceeds the 10k replay cap (tests). */
   queueIncrementalFoldReindex?: (root: string, projectIds: readonly string[]) => Promise<boolean>;
+  /** Injectable reader for `/proc/sys/fs/inotify/max_queued_events` (tests). */
+  readInotifyMaxQueuedEvents?: () => number | null;
 };
 
 /**
@@ -319,6 +372,15 @@ export function startWorkspaceWatcher(
   // (`events/init.ts`), and a caller that is not a boot (a test, a CLI, a host
   // that never publishes readiness) watches at once, as it always did.
   const waitForBootWindow = deps.waitForBootWindow;
+  const inotifyQueueLimitLow = checkInotifyQueueLimitWarning(
+    deps.readInotifyMaxQueuedEvents ? deps.readInotifyMaxQueuedEvents() : readLinuxInotifyQueueLimit(),
+  );
+  if (inotifyQueueLimitLow) {
+    logger?.warn?.(
+      `[workspace-watcher] ${inotifyQueueLimitLow.reason} ` +
+        `Raise it with: sysctl -w fs.inotify.max_queued_events=${inotifyQueueLimitLow.recommended}`,
+    );
+  }
   let stopped = false;
   // Until the deferred first watch starts, an update for a workspace that
   // existed at boot starts nothing: the list read after the wait covers it,
@@ -1071,6 +1133,7 @@ export function startWorkspaceWatcher(
         overflowCount,
         ...(fallbackReasons.length > 0 ? { fallbackReasons } : {}),
         ...(catchup.length > 0 ? { catchup } : {}),
+        ...(inotifyQueueLimitLow ? { inotifyQueueLimitLow } : {}),
         roots,
         foldNotifier: foldNotifier.stats(),
       };
