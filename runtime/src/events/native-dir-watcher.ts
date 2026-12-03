@@ -27,7 +27,7 @@ import { buildParcelWatcherIgnorePatterns, isWorkspaceIgnoredRelativePath } from
  * - Note on Linux `IN_Q_OVERFLOW`: `@parcel/watcher` 2.6.0 silently ignores
  *   `IN_Q_OVERFLOW` inside `InotifyBackend::handleEvents` (no error callback).
  *   Changes missed during a kernel queue overflow are recovered on restart via
- *   `getEventsSince`; hosts should raise `fs.inotify.max_queued_events >= 65536`.
+ *   `getEventsSince`; hosts should raise `fs.inotify.max_queued_events >= 262144`.
  * - Restart snapshots commit ONLY through a two-phase quiescence barrier (write
  *   temp file, wait past parcel's 500 ms C++ debounce, rename only when no live
  *   events, queue slices, dir expansions, pending/in-flight/retrying Fold
