@@ -78,12 +78,12 @@ describe("watcher-health", () => {
     });
   });
 
-  it("surfaces inotifyQueueLimitLow when fs.inotify.max_queued_events is below 65,536", () => {
+  it("surfaces inotifyQueueLimitLow when fs.inotify.max_queued_events is below 262,144", () => {
     const warning = {
       current: 16_384,
-      recommended: 65_536,
+      recommended: 262_144,
       reason:
-        "fs.inotify.max_queued_events is 16384 (recommended >= 65536); file changes during large bursts can be missed until a restart.",
+        "fs.inotify.max_queued_events is 16384 (recommended >= 262144); file changes during large bursts can be missed until a restart.",
     };
     const stats: WorkspaceWatcherStats = {
       watcherCount: 1,

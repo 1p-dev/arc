@@ -48,12 +48,12 @@ const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 /** Linux sysctl controlling the kernel inotify per-instance event queue depth. */
 export const INOTIFY_MAX_QUEUED_EVENTS_PATH = "/proc/sys/fs/inotify/max_queued_events";
 /** Recommended minimum `fs.inotify.max_queued_events` to avoid silent `IN_Q_OVERFLOW` drops. */
-export const RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS = 65_536;
+export const RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS = 262_144;
 
 export type WatcherInotifyQueueLimitWarning = {
   /** Current kernel limit read from `/proc/sys/fs/inotify/max_queued_events`. */
   current: number;
-  /** Recommended minimum (`65536`) to avoid silent inotify queue overflows. */
+  /** Recommended minimum (`262144`) to avoid silent inotify queue overflows. */
   recommended: number;
   /** Plain-English explanation of the risk. */
   reason: string;
@@ -80,7 +80,7 @@ export function readLinuxInotifyQueueLimit(options?: { platform?: NodeJS.Platfor
   }
 }
 
-/** Build the low inotify queue warning object when `limit` is below 65,536. */
+/** Build the low inotify queue warning object when `limit` is below 262,144. */
 export function checkInotifyQueueLimitWarning(limit: number | null): WatcherInotifyQueueLimitWarning | undefined {
   if (limit === null || limit >= RECOMMENDED_INOTIFY_MAX_QUEUED_EVENTS) {
     return undefined;
@@ -431,7 +431,7 @@ export type WorkspaceWatcherStats = {
    * Count of overflow errors reported by the backend callback. Note: on Linux,
    * `@parcel/watcher` 2.6.0 silently drops `IN_Q_OVERFLOW` inside C++ so this
    * stays 0 on inotify queue overflow; hosts should set
-   * `fs.inotify.max_queued_events >= 65536`.
+   * `fs.inotify.max_queued_events >= 262144`.
    */
   overflowCount?: number;
   /** Non-empty when one or more roots fell back from `@parcel/watcher`. */
@@ -450,7 +450,7 @@ export type WorkspaceWatcherStats = {
   pendingReadmit?: number;
   /** Refusals dropped once the bounded re-admission queue filled (restart required). */
   readmitOverflow?: number;
-  /** Present on Linux when `/proc/sys/fs/inotify/max_queued_events` was below 65,536 at watcher start. */
+  /** Present on Linux when `/proc/sys/fs/inotify/max_queued_events` was below 262,144 at watcher start. */
   inotifyQueueLimitLow?: WatcherInotifyQueueLimitWarning;
   /** `entries` is what the watch holds (0 on directory-only native watch);
    *  `refused` counts lookups of new paths turned away by the fallback budget. */
