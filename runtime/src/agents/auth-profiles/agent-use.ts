@@ -94,7 +94,9 @@ type VirtualAccountAgentUseMeta = {
  * Reads optional virtual-account transport fields carried on a routed credential (`via` + canon `accountKind`)
  * without coupling this module to the adapter seam.
  */
-function readVirtualAccountAgentUseMeta(entry: AuthProfileCredential | undefined): VirtualAccountAgentUseMeta | undefined {
+function readVirtualAccountAgentUseMeta(
+  entry: AuthProfileCredential | undefined,
+): VirtualAccountAgentUseMeta | undefined {
   if (!entry || typeof entry !== "object") {
     return undefined;
   }
@@ -104,7 +106,7 @@ function readVirtualAccountAgentUseMeta(entry: AuthProfileCredential | undefined
   }
   const kind = raw.accountKind;
   const accountKind = kind === "api" || kind === "subscription" || kind === "included" ? kind : undefined;
-  return { ...(accountKind ? { accountKind } : {}) };
+  return accountKind ? { accountKind } : {};
 }
 
 /** Whether this account is a sign-in (direct, routed virtual subscription/included, or legacy router-derived subscription), which carries the switch. */
@@ -183,7 +185,7 @@ export function accountAgentUse(store: AuthProfileStore, profileId: string): Age
     // A machine-sign-in provider's off-by-default switch is scoped strictly to `type: "machine"` credentials;
     // routed virtual accounts follow standard `accountKind` and operator settings.
     if (isMachineSignInProvider(entry.provider)) {
-      return resolveAgentUse({ ...(setting ? { setting } : {}) });
+      return resolveAgentUse(setting ? { setting } : {});
     }
     return agentUseOfProvider(entry.provider, setting);
   }

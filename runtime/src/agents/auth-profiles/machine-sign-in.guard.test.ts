@@ -37,7 +37,7 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/agent-use.ts": {
     branches: 4,
     machine:
-      "its own case (`type === \"machine\"`): machine sign-ins keep provider off-by-default; routed `:via:` accounts follow `accountKind` and operator settings",
+      'its own case (`type === "machine"`): machine sign-ins keep provider off-by-default; routed `:via:` accounts follow `accountKind` and operator settings',
   },
   "src/agents/auth-profiles/auth-health.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/auth-refresh.ts": { branches: 1, machine: "refreshes OAuth only" },
@@ -77,7 +77,7 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/providers/player-one-plans-own-chat.ts": {
     branches: 1,
     machine:
-      "gated explicitly on credential.type === \"machine\" (isOwnChatAccount) and ineligible before the OAuth expiry check",
+      'gated explicitly on credential.type === "machine" (isOwnChatAccount) and ineligible before the OAuth expiry check',
   },
   "src/agents/providers/provider-access.ts": { branches: 2, machine: "not an API key: refused" },
   "src/agents/tools/nodes-steps.text.ts": { branches: 1, machine: "a step target, not a credential" },
@@ -156,7 +156,7 @@ describe("every branch on a stored credential's type was audited for a sign-in h
     expect(branchCensus()).toEqual(expected);
   });
 
-  it("gates Mode 2 machine-only behaviour on credential.type === 'machine' and rejects :via: profiles as nodeIds", () => {
+  it("gates Mode 2 machine-only behaviour on credential.type === 'machine' and rejects :via: nodeIds", () => {
     expect(isMachineSignInCredentialType({ type: "machine", provider: GOOGLE_ANTIGRAVITY_PROVIDER })).toBe(true);
     expect(isMachineSignInCredentialType({ type: "api_key", provider: GOOGLE_ANTIGRAVITY_PROVIDER })).toBe(false);
     expect(isMachineSignInCredentialType({ type: "oauth", provider: GOOGLE_ANTIGRAVITY_PROVIDER })).toBe(false);

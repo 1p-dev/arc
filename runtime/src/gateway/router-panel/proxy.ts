@@ -20,6 +20,7 @@ import {
   sha256Hex,
 } from "./bootstrap-html.js";
 import { isValidRouterInstanceId, resolveEnabledRouterTarget } from "./config.js";
+import { validateRouterPanelHtml } from "./html-isolation.js";
 import {
   matchesSessionCsrfToken,
   redeemRouterSigninCode,
@@ -33,7 +34,6 @@ import {
   readRouterManagementKeySecret,
   type RouterVaultFailureCode,
 } from "./vault-key.js";
-import { validateRouterPanelHtml } from "./html-isolation.js";
 import { probeRouterVersion } from "./version-check.js";
 
 const log = createSubsystemLogger("router-panel");

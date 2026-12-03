@@ -59,7 +59,9 @@ export function isBuiltInMachineSignInProvider(value: string | undefined): boole
  * Gate machine-only behaviour on this predicate rather than unconditionally on a provider id,
  * since routed `:via:` accounts can share the same upstream provider id.
  */
-export function isMachineSignInCredentialType(credential: { type?: unknown } | null | undefined): boolean {
+export function isMachineSignInCredentialType(
+  credential: { readonly type?: unknown; readonly provider?: unknown } | null | undefined,
+): boolean {
   return credential?.type === "machine";
 }
 

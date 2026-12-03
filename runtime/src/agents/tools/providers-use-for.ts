@@ -67,7 +67,10 @@ function readStatusDisplay(row: Record<string, unknown> | undefined): {
         ? row.accountName.trim()
         : undefined;
   const email = typeof row.email === "string" && row.email.trim() ? row.email.trim() : undefined;
-  const via = row.via && typeof row.via === "object" && !Array.isArray(row.via) ? (row.via as Record<string, unknown>) : undefined;
+  const via =
+    row.via && typeof row.via === "object" && !Array.isArray(row.via)
+      ? (row.via as Record<string, unknown>)
+      : undefined;
   const viaLabel = typeof via?.label === "string" && via.label.trim() ? via.label.trim() : undefined;
   return {
     ...(accountName ? { accountName } : {}),

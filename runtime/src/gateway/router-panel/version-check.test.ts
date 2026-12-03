@@ -4,10 +4,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ProviderRecord } from "../../agents/providers/store.js";
 import { sha256Hex } from "./bootstrap-html.js";
 import { CLIPROXY_VERSION_PROBE_PATH, SUPPORTED_CLIPROXY_VERSION_RANGE } from "./config.js";
+import { validateRouterPanelHtml } from "./html-isolation.js";
 import { resetRouterManagementHoldsForTests } from "./management-hold.js";
 import { createRouterPanelHttpHandler } from "./proxy.js";
 import { mintRouterSigninCode, resetRouterSigninForTests } from "./signin.js";
-import { validateRouterPanelHtml } from "./html-isolation.js";
 import {
   extractCliProxyVersionHeader,
   isSupportedCliProxyVersion,
@@ -102,7 +102,9 @@ describe("structural HTML origin-isolation checks", () => {
     expect(validateRouterPanelHtml('{"error":"not found"}')).toMatchObject({ ok: false, code: "not_html_document" });
     expect(validateRouterPanelHtml("")).toMatchObject({ ok: false, code: "not_html_document" });
     expect(
-      validateRouterPanelHtml('<!doctype html><html><head><base href="https://evil.example/"></head><body></body></html>'),
+      validateRouterPanelHtml(
+        '<!doctype html><html><head><base href="https://evil.example/"></head><body></body></html>',
+      ),
     ).toMatchObject({ ok: false, code: "forbidden_base_tag" });
     expect(
       validateRouterPanelHtml(

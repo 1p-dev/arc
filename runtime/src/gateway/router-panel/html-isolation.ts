@@ -25,11 +25,7 @@ export type RouterPanelHtmlValidationResult =
   | { ok: true }
   | {
       ok: false;
-      code:
-        | "not_html_document"
-        | "forbidden_base_tag"
-        | "forbidden_meta_refresh"
-        | "external_origin_reference";
+      code: "not_html_document" | "forbidden_base_tag" | "forbidden_meta_refresh" | "external_origin_reference";
       detail: string;
     };
 
@@ -164,10 +160,7 @@ export function validateRouterPanelHtml(html: string): RouterPanelHtmlValidation
       return failure;
     }
 
-    cursor =
-      tagName === "script" || tagName === "style"
-        ? findRawTextCloseIndex(lower, tagName, gt + 1)
-        : gt + 1;
+    cursor = tagName === "script" || tagName === "style" ? findRawTextCloseIndex(lower, tagName, gt + 1) : gt + 1;
   }
 
   return { ok: true };
