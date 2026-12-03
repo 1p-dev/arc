@@ -111,4 +111,17 @@ describe("exec output redaction in the process registry", () => {
     expect(s.aggregated).toContain("Environment=SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]\n");
     expect(s.aggregated).toContain("Environment=KEYBOARD=us\n");
   });
+
+  it("redacts a secret-named assignment split at '=' or inside the key", () => {
+    const s1 = session();
+    appendOutput(s1, "stdout", "Environment=SIDECAR__SEEDPASSWORD=");
+    appendOutput(s1, "stdout", "fake-after-eq-99\n");
+    expect(s1.aggregated).toBe("Environment=SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]\n");
+    expect(drainSession(s1).stdout).toBe("Environment=SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]\n");
+
+    const s2 = session();
+    appendOutput(s2, "stdout", "Environment=SIDECAR__SEEDPASS");
+    appendOutput(s2, "stdout", "WORD=fake-mid-key-99\n"); // secret-scan-ok -- fixture
+    expect(s2.aggregated).toBe("Environment=SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]\n");
+  });
 });

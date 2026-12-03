@@ -49,18 +49,57 @@ const PLATFORM_CREDENTIAL_ENV_PREFIX = new RegExp(
 );
 
 /**
- * A variable whose NAME says it holds a credential: `*_API_KEY`, `*_SECRET`,
- * `*_TOKEN`, `*_PASSWORD`, `*_PRIVATE_KEY`, `*_ACCESS_KEY`, `*_CREDENTIALS`
- * and their close spellings. The platform list above names what the platform
- * sets; this is for everything else in a gateway's environment, which an agent
- * child must not inherit (agent-runtime-env.ts) and whose value must not reach
- * a transcript through a tool's output (infra/exec-output-redaction.ts).
+ * A variable whose NAME says it holds a credential: its last segment (after
+ * `_`, `__`, `.`, or `-`) carries `PASSWORD`, `PASSWD`, `PASS`, `SECRET`,
+ * `TOKEN`, `KEY`, or `CREDENTIAL` -- including compound words such as
+ * `SEEDPASSWORD`, `ADMININSTANCETOKEN`, or `APIKEY` -- while leaving plain
+ * words (`KEYBOARD`, `MONKEY`, `PASSIVE`, `TOKENIZER_MODEL`, `SECRETARY`,
+ * `BYPASS`, `MAX_TOKENS`) alone.
+ *
+ * The platform list above names what the platform sets; this is for everything
+ * else in a gateway's environment, which an agent child must not inherit
+ * (agent-runtime-env.ts) and whose value must not reach a transcript through a
+ * tool's output (infra/exec-output-redaction.ts).
  */
-const CREDENTIAL_SHAPED_ENV_KEY =
-  /(?:^|_)(?:API_?KEY|APIKEY|SECRET|SECRET_KEY|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?|AUTH_KEY|CLIENT_SECRET)$/u;
+const NON_SECRET_KEY_SUFFIX = /(?:MON|DON|TUR|HOC|JOC|WHIS|LAC|TURN|MALAR|CRI|FLUN|SMO|PO|HIC|MIC)KEY$/u;
+const NON_SECRET_PASS_SUFFIX = /(?:BY|COM|SUR|OVER|UNDER|TRES|ENCOM|OUT|IM)PASS$/u;
+const NON_SECRET_SECRET_SEGMENT = /SECRET(?:AR|ION|IVE|E(?:D|S)?$|ING)/u;
 
 export function isCredentialShapedEnvironmentKey(key: string): boolean {
-  return CREDENTIAL_SHAPED_ENV_KEY.test(key.trim().toUpperCase());
+  const normalized = key.trim().toUpperCase();
+  if (!normalized) {
+    return false;
+  }
+  const last = normalized
+    .split(/[_.-]+/u)
+    .filter(Boolean)
+    .at(-1);
+  if (!last) {
+    return false;
+  }
+  const stem = last.replace(/\d+$/u, "");
+  if (!stem) {
+    return false;
+  }
+  if (/(?:PASSWORD|PASSWD)/u.test(stem) && !stem.includes("PASSWORDLESS")) {
+    return true;
+  }
+  if (stem.includes("CREDENTIAL")) {
+    return true;
+  }
+  if (stem.includes("SECRET") && !NON_SECRET_SECRET_SEGMENT.test(stem)) {
+    return true;
+  }
+  if (stem.includes("TOKEN") && !stem.includes("TOKENIZ") && !stem.endsWith("TOKENS")) {
+    return true;
+  }
+  if (/PASS(?:PHRASE|CODE|KEY|$)/u.test(stem) && !NON_SECRET_PASS_SUFFIX.test(stem)) {
+    return true;
+  }
+  if (stem.endsWith("KEY") && !NON_SECRET_KEY_SUFFIX.test(stem)) {
+    return true;
+  }
+  return false;
 }
 
 /** A platform credential, or a variable whose name says it holds one. */

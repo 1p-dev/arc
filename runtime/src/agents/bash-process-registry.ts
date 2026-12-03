@@ -1,5 +1,12 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { longestKnownCredentialLength, redactKnownCredentials } from "../infra/exec-output-redaction.js";
+import {
+  consumeOpenCredentialAssignment,
+  knownCredentials,
+  longestKnownCredentialLength,
+  type OpenRedactedAssignment,
+  redactCredentialAssignments,
+  redactKnownCredentials,
+} from "../infra/exec-output-redaction.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSessionSlug as createSessionSlugId } from "./session-slug.js";
 
@@ -96,6 +103,8 @@ export interface ProcessSession {
   exited: boolean;
   truncated: boolean;
   backgrounded: boolean;
+  /** Open secret-named `KEY=value` assignment split across streaming chunks, per stream. */
+  openRedactedAssignment?: Partial<Record<"stdout" | "stderr", OpenRedactedAssignment>>;
   /**
    * Keep the first characters rather than the last when the cap is reached.
    *
@@ -208,9 +217,27 @@ export function deleteSession(id: string) {
 export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr", rawChunk: string) {
   // A credential the gateway holds never reaches a transcript through a
   // command's output (infra/exec-output-redaction.ts): the chunk is redacted
-  // before any buffer takes it, and the joined output is re-checked over the
-  // window where a value could straddle two chunks.
-  const chunk = redactKnownCredentials(rawChunk);
+  // before any buffer takes it, secret-named `KEY=value` assignments are
+  // redacted even when their values are not in `process.env`, and the joined
+  // output is re-checked over the window where a value or key could straddle
+  // two chunks.
+  const credentials = knownCredentials();
+  let chunk = redactKnownCredentials(rawChunk, credentials);
+  const open = session.openRedactedAssignment?.[stream];
+  if (open) {
+    const continued = consumeOpenCredentialAssignment(chunk, open);
+    chunk = continued.text;
+    if (continued.openAssignment) {
+      session.openRedactedAssignment = { ...session.openRedactedAssignment, [stream]: continued.openAssignment };
+    } else if (session.openRedactedAssignment) {
+      delete session.openRedactedAssignment[stream];
+    }
+  }
+  const assigned = redactCredentialAssignments(chunk, { deferKnownPrefixes: credentials });
+  chunk = assigned.text;
+  if (assigned.openAssignment) {
+    session.openRedactedAssignment = { ...session.openRedactedAssignment, [stream]: assigned.openAssignment };
+  }
   session.pendingStdout ??= [];
   session.pendingStderr ??= [];
   session.pendingStdoutChars ??= sumPendingChars(session.pendingStdout);
@@ -239,18 +266,28 @@ export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr
   session.tail = tail(session.aggregated, 2000);
 }
 
+const MAX_ASSIGNMENT_STRADDLE_WINDOW = 256;
+
 /**
- * `previous + chunk`, with a credential value that straddles the boundary
- * redacted too. Only the tail of `previous` that could hold the start of one
- * is re-checked, so the cost stays with the chunk, not the whole output.
+ * `previous + chunk`, with a credential value or secret-named assignment that
+ * straddles the boundary redacted too. Only the tail of `previous` that could
+ * hold the start of one is re-checked, so the cost stays with the chunk, not
+ * the whole output.
  */
 function redactStraddlingCredentials(previous: string, chunk: string): string {
-  const reach = longestKnownCredentialLength() - 1;
-  if (reach <= 0 || previous.length === 0) {
-    return previous + chunk;
+  if (previous.length === 0) {
+    return chunk;
   }
-  const cut = Math.max(0, previous.length - reach);
-  return previous.slice(0, cut) + redactKnownCredentials(previous.slice(cut) + chunk);
+  const credentials = knownCredentials();
+  const knownReach = Math.max(0, longestKnownCredentialLength(credentials) - 1);
+  const lastNewline = previous.lastIndexOf("\n");
+  const lineTailStart = Math.max(lastNewline + 1, previous.length - MAX_ASSIGNMENT_STRADDLE_WINDOW);
+  const knownCut = knownReach > 0 ? Math.max(0, previous.length - knownReach) : previous.length;
+  const cut = Math.min(knownCut, lineTailStart);
+  const combined = previous.slice(cut) + chunk;
+  const knownRedacted = redactKnownCredentials(combined, credentials);
+  const assignmentRedacted = redactCredentialAssignments(knownRedacted, { deferKnownPrefixes: credentials }).text;
+  return previous.slice(0, cut) + assignmentRedacted;
 }
 
 export function drainSession(session: ProcessSession) {

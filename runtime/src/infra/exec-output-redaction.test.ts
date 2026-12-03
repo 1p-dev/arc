@@ -3,6 +3,7 @@ import { isCredentialEnvironmentKey, isCredentialShapedEnvironmentKey } from "..
 import {
   collectKnownCredentials,
   longestKnownCredentialLength,
+  redactCredentialAssignments,
   redactKnownCredentials,
 } from "./exec-output-redaction.js";
 
@@ -151,5 +152,47 @@ describe("redacting known credential values from a command's output", () => {
     expect(redactKnownCredentials("plain output", [])).toBe("plain output");
     expect(redactKnownCredentials("plain output", collectKnownCredentials(env))).toBe("plain output");
     expect(redactKnownCredentials("", collectKnownCredentials(env))).toBe("");
+  });
+});
+
+describe("redacting secret-named KEY=value assignments in command output", () => {
+  it("redacts systemd Environment= and plain KEY=value lines across separator styles", () => {
+    const output = [
+      'Environment="FOO=bar" "SIDECAR__SEEDPASSWORD=fake seed secret" "KEYBOARD=us"', // secret-scan-ok -- fixture
+      "Environment=SIDECAR__SEEDPASSWORD=fake-seed-pw-1234", // secret-scan-ok -- fixture
+      "A__B__TOKEN=fake-ab-token-1234", // secret-scan-ok -- fixture
+      "x.y.password=fake-dot-pw-1234", // secret-scan-ok -- fixture
+      "my-app-pass='fake-dash-pass-1234'", // secret-scan-ok -- fixture
+      "MONKEY=banana",
+      "PASSIVE=1",
+      "TOKENIZER_MODEL=o200k_base",
+      "SESSION_KEY=agent:main:aa:12345",
+      "OPENAI_API_KEY=vault:{ref-1}",
+      "DB_PASSWORD=${DB_PASSWORD}",
+      "ALREADY=[REDACTED:ALREADY]",
+    ].join("\n");
+
+    const redacted = redactCredentialAssignments(output).text;
+    expect(redacted).not.toContain("fake seed secret");
+    expect(redacted).not.toContain("fake-seed-pw-1234");
+    expect(redacted).not.toContain("fake-ab-token-1234");
+    expect(redacted).not.toContain("fake-dot-pw-1234");
+    expect(redacted).not.toContain("fake-dash-pass-1234");
+    expect(redacted).toContain(
+      'Environment="FOO=bar" "SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]" "KEYBOARD=us"',
+    );
+    expect(redacted).toContain("Environment=SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]");
+    expect(redacted).toContain("A__B__TOKEN=[REDACTED:A__B__TOKEN]");
+    expect(redacted).toContain("x.y.password=[REDACTED:x.y.password]");
+    expect(redacted).toContain("my-app-pass='[REDACTED:my-app-pass]'");
+    expect(redacted).toContain("MONKEY=banana");
+    expect(redacted).toContain("PASSIVE=1");
+    expect(redacted).toContain("TOKENIZER_MODEL=o200k_base");
+    expect(redacted).toContain("SESSION_KEY=agent:main:aa:12345");
+    expect(redacted).toContain("OPENAI_API_KEY=vault:{ref-1}");
+    expect(redacted).toContain("DB_PASSWORD=${DB_PASSWORD}");
+    expect(redacted).toContain("ALREADY=[REDACTED:ALREADY]");
+    // Idempotent on a second pass.
+    expect(redactCredentialAssignments(redacted).text).toBe(redacted);
   });
 });
