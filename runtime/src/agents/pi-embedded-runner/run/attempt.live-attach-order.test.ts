@@ -359,9 +359,19 @@ describe("a tool loaded mid-turn, on a model with a declared universe", () => {
         prompt: "hello",
         timeoutMs: 10_000,
         runId: "run-attach-order-flagged",
-        provider: "openai",
-        modelId: "gpt-test",
-        model: { ...testModel, compat: { supportsDeferredToolUniverse: true } } as typeof testModel,
+        // PR #868 (9116f764cd) gated `modelSupportsDeferredToolUniverse` on direct
+        // `anthropic-messages` routes (`appliesAnthropicRunToolPlan`), so the
+        // declared-universe fixture must use a direct Anthropic Messages model rather
+        // than the default OpenAI `testModel`.
+        provider: "anthropic",
+        modelId: "claude-sonnet-5-5",
+        model: {
+          ...testModel,
+          api: "anthropic-messages",
+          provider: "anthropic",
+          id: "claude-sonnet-5-5",
+          compat: { supportsDeferredToolUniverse: true },
+        } as typeof testModel,
         authStorage: {} as never,
         modelRegistry: { modelRuntime: { hasConfiguredAuth: () => true } } as never,
         thinkLevel: "off",

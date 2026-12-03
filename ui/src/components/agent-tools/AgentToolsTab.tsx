@@ -428,13 +428,22 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
               ))}
             </SelectContent>
           </Select>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {state.agentProfile ? (
+              <span>
+                Profile:{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-[11px] text-foreground">
+                  {state.agentProfile}
+                </code>
+              </span>
+            ) : null}
             {profileLabel ? (
               <span>
-                profile{" "}
+                base tools:{" "}
                 <code className="rounded bg-muted px-1 py-0.5 text-[11px] text-foreground">
                   {profileLabel}
-                </code>
+                </code>{" "}
+                set
               </span>
             ) : null}
             {hasAgentPolicy ? (

@@ -337,6 +337,7 @@ export interface ResolvedToolConfig {
 
 export interface AgentToolsState {
   agentId: string;
+  agentProfile?: string;
   stored: boolean;
   policySource: "operator-override" | "role-default" | "agent-config";
   group: string | null;
