@@ -5,9 +5,8 @@ import { CURRENT_SESSION_VERSION, SessionManager } from "@earendil-works/pi-codi
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import {
   attachTailLoadedSessionManager,
-  createEmptyPreCompactionMetadata,
+  createPreCompactionMetadataScanBuilder,
   getTranscriptPreCompactionMetadata,
-  observeEntryForPreCompactionMetadata,
   setTranscriptPreCompactionMetadata,
   type TranscriptPreCompactionMetadata,
 } from "./session-manager-tail.js";
@@ -281,6 +280,9 @@ async function tryLoadCompactedTailOffLoop(
     if (!preCompactionMeta) {
       return { fallback: "no_watermark" };
     }
+    if (!preCompactionMeta.hasCompaction) {
+      return { fallback: "no_compaction" };
+    }
 
     const headerRead = await readSessionHeaderAsync(handle, snapshotBefore.size);
     if ("fallback" in headerRead) {
@@ -483,7 +485,7 @@ async function loadTranscriptEntriesOffLoop(transcriptPath: string): Promise<
 > {
   const entries: PiFileEntry[] = [];
   let rawSeq = 0;
-  const preCompactionMeta = createEmptyPreCompactionMetadata();
+  const preCompactionMetaBuilder = createPreCompactionMetadataScanBuilder();
   let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
   try {
     scan = await readTranscriptLinesOffLoop(transcriptPath, (line) => {
@@ -492,7 +494,7 @@ async function loadTranscriptEntriesOffLoop(transcriptPath: string): Promise<
         if (isTranscriptSeqEntry(parsed)) {
           rawSeq += 1;
         }
-        observeEntryForPreCompactionMetadata(preCompactionMeta, parsed);
+        preCompactionMetaBuilder.observe(parsed);
       }
     });
   } catch (err) {
@@ -517,7 +519,7 @@ async function loadTranscriptEntriesOffLoop(transcriptPath: string): Promise<
     // Both are the synchronous path's to report, with its own message.
     return { failed: "not_a_pi_session" };
   }
-  return { entries, rawSeq, preCompactionMeta, scan };
+  return { entries, rawSeq, preCompactionMeta: preCompactionMetaBuilder.finalize(), scan };
 }
 
 function pushParsedEntry(entries: PiFileEntry[], line: string): PiFileEntry | undefined {

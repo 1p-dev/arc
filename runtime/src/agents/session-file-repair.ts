@@ -3,9 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import {
+  advancePreCompactionMetadataForLinearAppend,
   clonePreCompactionMetadata,
-  createEmptyPreCompactionMetadata,
-  observeEntryForPreCompactionMetadata,
+  createPreCompactionMetadataScanBuilder,
   resetTranscriptPreCompactionMetadataForTests,
   setTranscriptPreCompactionMetadata,
   type TranscriptPreCompactionMetadata,
@@ -136,6 +136,7 @@ async function tryIncrementalWatermarkCheck(
 
   let droppedLines = 0;
   let appendedRawSeq = 0;
+  let nonLinearAppend = false;
   const nextPreCompactionMeta = clonePreCompactionMetadata(cached.preCompactionMeta);
   let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
   try {
@@ -150,7 +151,9 @@ async function tryIncrementalWatermarkCheck(
           if (isTranscriptSeqEntry(entry)) {
             appendedRawSeq += 1;
           }
-          observeEntryForPreCompactionMetadata(nextPreCompactionMeta, entry);
+          if (!nonLinearAppend && !advancePreCompactionMetadataForLinearAppend(nextPreCompactionMeta, entry)) {
+            nonLinearAppend = true;
+          }
         } catch {
           droppedLines += 1;
         }
@@ -164,7 +167,7 @@ async function tryIncrementalWatermarkCheck(
   if (scan.maxSliceMs >= 1) {
     recordLoopHolder("turn:session-repair:watermark", Math.round(scan.maxSliceMs));
   }
-  if (droppedLines > 0 || scan.changedUnderRead || !scan.snapshotAfter) {
+  if (droppedLines > 0 || nonLinearAppend || scan.changedUnderRead || !scan.snapshotAfter) {
     return { status: "fallback" };
   }
   if (!sameFileIdentity(cached.snapshot, scan.snapshotAfter) || scan.snapshotAfter.size < cached.verifiedBytes) {
@@ -226,7 +229,7 @@ export async function repairSessionFileIfNeeded(params: {
   let parsedEntries = 0;
   let rawSeq = 0;
   let firstEntry: unknown;
-  const preCompactionMeta = createEmptyPreCompactionMetadata();
+  const preCompactionMetaBuilder = createPreCompactionMetadataScanBuilder();
   let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
   try {
     scan = await readTranscriptLinesOffLoop(resolvedPath, (line) => {
@@ -242,7 +245,7 @@ export async function repairSessionFileIfNeeded(params: {
         if (isTranscriptSeqEntry(entry)) {
           rawSeq += 1;
         }
-        observeEntryForPreCompactionMetadata(preCompactionMeta, entry);
+        preCompactionMetaBuilder.observe(entry);
       } catch {
         droppedLines += 1;
       }
@@ -272,6 +275,7 @@ export async function repairSessionFileIfNeeded(params: {
 
   if (droppedLines === 0) {
     if (!scan.changedUnderRead && scan.snapshotBefore && scan.snapshotAfter) {
+      const preCompactionMeta = preCompactionMetaBuilder.finalize();
       setRepairWatermark(resolvedPath, {
         snapshot: scan.snapshotAfter,
         verifiedBytes: scan.snapshotAfter.size,
