@@ -17,6 +17,7 @@
  * - Billing never changes an account's place: no use is switched on or off by it (D-1130).
  */
 
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import {
   OWNER_BILLING_MODE_LABELS,
   type OwnerBillingEntry,
@@ -24,6 +25,7 @@ import {
   isOwnerBillingMode,
 } from "../../canon/owner-billing.js";
 import { formatInheritingRouterAccountsNote } from "../../canon/permission-requests-billing.js";
+import { formatToolAccountName, providerFromProfileId } from "../../canon/provider-account-subject.js";
 import {
   applyConnectionBilling,
   applyModelBilling,
@@ -32,6 +34,7 @@ import {
   ownerBillingChangeNeedsOperator,
   ownerBillingDigest,
 } from "../../gateway/owner-billing/apply.js";
+import { storedAccountIdentityForProfile } from "../auth-profiles/accounts.js";
 import { accountOwnerBillingView, routerBillingInheritingAccounts } from "../auth-profiles/owner-billing.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
@@ -60,11 +63,32 @@ export type SetBillingDeps = OwnerBillingApplyDeps & {
   ask?: typeof askForAccess;
 };
 
-/** The account's name as Accounts names an API key: its provider, and the label when it is not the default. */
-function accountName(profileId: string, provider: string): string {
-  const name = resolveProviderDisplay(provider).name;
-  const tag = profileId.slice(profileId.indexOf(":") + 1);
-  return tag && tag !== "default" && tag !== profileId ? `${name} (${tag})` : name;
+function readViaLabel(credential: unknown): string | undefined {
+  if (!credential || typeof credential !== "object") {
+    return undefined;
+  }
+  const via = (credential as { via?: unknown }).via;
+  if (!via || typeof via !== "object" || Array.isArray(via)) {
+    return undefined;
+  }
+  const label = (via as { label?: unknown }).label;
+  return typeof label === "string" && label.trim() ? label.trim() : undefined;
+}
+
+/** The account's display label for approval cards: human display name + `via <label>` for `:via:` profiles. */
+export function formatSetBillingAccountName(
+  profileId: string,
+  provider: string,
+  display?: { accountName?: string; email?: string; viaLabel?: string },
+): string {
+  return formatToolAccountName({
+    profileId,
+    provider,
+    providerDisplayName: resolveProviderDisplay(provider).name,
+    accountName: display?.accountName,
+    email: display?.email,
+    viaLabel: display?.viaLabel,
+  });
 }
 
 function err(code: string, message: string) {
@@ -181,6 +205,7 @@ export async function executeSetBilling(
     (ownView ? ownerBillingChangeNeedsOperator(ownView, change) : false)
   ) {
     const effectiveBefore = modeOf(settingNow ?? (modelId ? view.default : undefined));
+    const credential = store.profiles[profileId]; // secret-scan-ok -- metadata only
     return await askOperator(params, ctx, deps, {
       profileId,
       modelId,
@@ -192,6 +217,9 @@ export async function executeSetBilling(
       digest,
       scope,
       inheritingAccounts,
+      accountName: authProfileDisplayName(credential),
+      email: storedAccountIdentityForProfile(store, profileId)?.email,
+      viaLabel: readViaLabel(credential),
     });
   }
   const changes: string[] = [];
@@ -282,10 +310,17 @@ async function askOperator(
     digest: string;
     scope: string;
     inheritingAccounts: string[];
+    accountName?: string;
+    email?: string;
+    viaLabel?: string;
   },
 ) {
-  const provider = facts.profileId.slice(0, Math.max(0, facts.profileId.indexOf(":"))) || facts.profileId;
-  const name = accountName(facts.profileId, provider);
+  const provider = providerFromProfileId(facts.profileId) ?? facts.profileId;
+  const name = formatSetBillingAccountName(facts.profileId, provider, {
+    accountName: facts.accountName,
+    email: facts.email,
+    viaLabel: facts.viaLabel,
+  });
   const reason =
     typeof params.reason === "string" && params.reason.trim()
       ? params.reason.trim()
