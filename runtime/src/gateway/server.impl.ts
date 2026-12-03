@@ -2672,8 +2672,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           ownTurns: (params) => recordHarnessOwnTurn(params),
           // Its own subagents are helper sessions of its chat (`harness-subagent-session.ts`).
           subagents: (params) => recordHarnessSubagentSession(params),
-          // Arc's memory nudges are steered into its running turns (`acp/harness-nudge/deliver.ts`).
+          // Arc's memory nudges and arc-worker drift reminders are steered into running turns (`acp/harness-nudge/`).
           nudge: (nudge) => deliverHarnessNudge(nudge),
+          isInArc: async (sessionKey) =>
+            (await import("../acp/control-plane/arc-tree.runtime.js")).isHarnessInArc(sessionKey),
         }),
       );
   // Bind and start the already-constructed durable queue only after the runtime
