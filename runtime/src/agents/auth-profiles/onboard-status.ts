@@ -37,6 +37,7 @@ import {
 } from "../../canon/machine-sign-in.js";
 import type { OwnerBillingView } from "../../canon/owner-billing.js";
 import {
+  isSamePath,
   resolvePlayerOneCanonicalAuthDir,
   resolvePlayerOneConfigPath as getConfigPath,
   resolvePlayerOneStateDir as getStateDir,
@@ -44,12 +45,13 @@ import {
 import { PLAYER_ONE_PLAN_PROVIDER_ID } from "../../canon/player-one-plans.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
-import { readConfigSourceForProjection } from "../../config/io.js";
+import { getRuntimeConfigSnapshot, loadConfig, readConfigSourceForProjection } from "../../config/io.js";
 import { isPlainRouterPathSegment, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
+import { getRouterAccountProfile } from "../providers/router-account-profile-cache.js";
 import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../providers/router-management-view.js";
 import type { RouterDerivedAccount } from "../providers/router-provider.types.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
@@ -256,28 +258,53 @@ export function listAgentDirs(stateDir: string, env?: NodeJS.ProcessEnv): string
   // Always include the default agent dir (pi-ai convention: with /agent)
   dirs.add(resolveDefaultAgentDir(stateDir));
 
-  // Read config to find the agentDir the runtime actually uses per agent.
-  for (const configPath of findConfigFiles(stateDir, env)) {
-    try {
-      const config = readConfigSourceForProjection(configPath) as { agents?: { list?: any[] } };
-      const agents: any[] = config?.agents?.list ?? [];
-      for (const agent of agents) {
-        if (agent.agentDir) {
-          // Config-specified dir (runtime reads auth-profiles.json here)
-          dirs.add(agent.agentDir);
-        }
-        // Also include the pi-ai convention: <agentDir>/agent or <root>/agents/<id>/agent
-        const piDir = agent.agentDir
-          ? path.join(agent.agentDir, "agent")
-          : agent.id
-            ? path.join(stateDir, "agents", agent.id, "agent")
-            : null;
-        if (piDir) {
-          dirs.add(piDir);
-        }
+  const addAgentsFromList = (list: unknown): void => {
+    if (!Array.isArray(list)) {
+      return;
+    }
+    for (const rawAgent of list) {
+      if (!rawAgent || typeof rawAgent !== "object") {
+        continue;
       }
+      const agent = rawAgent as { agentDir?: unknown; id?: unknown };
+      const agentDir = typeof agent.agentDir === "string" && agent.agentDir ? agent.agentDir : undefined;
+      const agentId = typeof agent.id === "string" && agent.id ? agent.id : undefined;
+      if (agentDir) {
+        // Config-specified dir (runtime reads auth-profiles.json here)
+        dirs.add(agentDir);
+      }
+      // Also include the pi-ai convention: <agentDir>/agent or <root>/agents/<id>/agent
+      const piDir = agentDir
+        ? path.join(agentDir, "agent")
+        : agentId
+          ? path.join(stateDir, "agents", agentId, "agent")
+          : null;
+      if (piDir) {
+        dirs.add(piDir);
+      }
+    }
+  };
+
+  // Prefer the in-memory runtime snapshot / cached config for the active stateDir instead of re-reading every agent config file per request.
+  const isDefaultStateDir = !env && isSamePath(stateDir, getStateDir());
+  if (isDefaultStateDir) {
+    try {
+      const config = getRuntimeConfigSnapshot() ?? loadConfig();
+      addAgentsFromList(config.agents?.list);
     } catch {
       // Config unreadable -- fall back to filesystem scan
+    }
+  } else {
+    // Read config to find the agentDir the runtime actually uses per agent.
+    for (const configPath of findConfigFiles(stateDir, env)) {
+      try {
+        const config = readConfigSourceForProjection(configPath);
+        const agentsSection =
+          config.agents && typeof config.agents === "object" ? (config.agents as { list?: unknown }) : undefined;
+        addAgentsFromList(agentsSection?.list);
+      } catch {
+        // Config unreadable -- fall back to filesystem scan
+      }
     }
   }
 
@@ -644,7 +671,12 @@ function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<
   return facts;
 }
 
-type RouterAddressFacts = { routerType?: "cliproxy"; needsAddress?: true; baseUrl?: string; routerKeyLinked?: true };
+type RouterAddressFacts = {
+  routerType?: "cliproxy";
+  needsAddress?: true;
+  baseUrl?: string;
+  routerKeyLinked?: true;
+};
 
 /**
  * Enabled provider ids held in the providers store (`<state>/providers.db`).
@@ -1131,13 +1163,18 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     const link = {
       from: readRouterDerivedFrom(derivedProfiles[row.id]),
     };
+    const cachedProfile = matchingRouterAccountProfile(
+      account,
+      account ? getRouterAccountProfile(provider, account.ref) : undefined,
+    );
+    const routerPlan = account?.plan ?? cachedProfile?.planLabel;
     row.routerAccount = account
       ? {
           prefix: account.prefix,
           ref: account.ref,
           type: account.type,
           ...(account.label ? { label: account.label } : {}),
-          ...(account.plan ? { plan: account.plan } : {}),
+          ...(routerPlan ? { plan: routerPlan } : {}),
           ...(account.disabledInRouter
             ? { disabledInRouter: true as const }
             : account.notServing || account.models.length === 0
@@ -1150,9 +1187,181 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
           ...link,
         }
       : { prefix: readRouterPrefix(derivedProfiles[row.id]), ...link };
+    if (!row.account && account?.signIn) {
+      const derivedAccount = buildRouterDerivedAccountProfile(account, cachedProfile);
+      if (derivedAccount) {
+        row.account = derivedAccount;
+      }
+    }
   }
 
   return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
+}
+
+const ROUTER_CODEX_PLAN_LABELS: Readonly<Record<string, string>> = {
+  free: "Free",
+  plus: "Plus",
+  pro: "Pro",
+  team: "Team",
+  business: "Business",
+  enterprise: "Enterprise",
+  edu: "Edu",
+};
+
+function brandedRouterCodexPlan(planType: string | undefined): string | undefined {
+  const key = planType?.trim().toLowerCase();
+  if (!key) {
+    return undefined;
+  }
+  const known = ROUTER_CODEX_PLAN_LABELS[key];
+  if (known) {
+    return `ChatGPT ${known}`;
+  }
+  const cleaned = key
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return cleaned ? `ChatGPT ${cleaned}` : undefined;
+}
+
+function brandedRouterClaudePlan(plan: string | undefined): string | undefined {
+  const key = plan?.trim().toLowerCase();
+  if (!key) {
+    return undefined;
+  }
+  if (key === "max" || key === "pro" || key === "free") {
+    return `Claude ${key.charAt(0).toUpperCase()}${key.slice(1)}`;
+  }
+  return plan?.trim() || undefined;
+}
+
+function routerUpstreamProviderId(type: string): string {
+  const kind = type.trim().toLowerCase();
+  if (kind === "claude" || kind.startsWith("claude-") || kind === "anthropic" || kind.startsWith("anthropic-")) {
+    return "anthropic";
+  }
+  if (kind === "codex" || kind.startsWith("codex-") || kind === "openai-codex") {
+    return "openai-codex";
+  }
+  if (kind === "antigravity") {
+    return "google-antigravity";
+  }
+  if (kind === "xai" || kind.startsWith("xai-") || kind === "grok" || kind.startsWith("grok-")) {
+    return "xai";
+  }
+  if (kind === "kimi" || kind.startsWith("kimi-") || kind.startsWith("kimi_")) {
+    return "kimi-coding";
+  }
+  return kind;
+}
+
+/**
+ * Drop a cached vendor profile when the router's latest management view reports a different account email for the same
+ * `auth_index` (e.g. an auth file re-signed into another Claude account while the cached profile still holds the
+ * previous identity).
+ */
+function matchingRouterAccountProfile(
+  account: RouterDerivedAccount | undefined,
+  cached: ReturnType<typeof getRouterAccountProfile>,
+): ReturnType<typeof getRouterAccountProfile> {
+  if (!cached) {
+    return undefined;
+  }
+  const liveEmail = account?.email?.trim().toLowerCase();
+  const cachedEmail = cached.email?.trim().toLowerCase();
+  if (liveEmail && cachedEmail && liveEmail !== cachedEmail) {
+    return undefined;
+  }
+  return cached;
+}
+
+/**
+ * Synthesize an `AccountProfile` for an OAuth sign-in behind a router from its management view + cached vendor
+ * profile (Codex `email`/`plan_type`/`chatgpt_account_id`, Antigravity `email`/tier, Claude `/api/oauth/profile`).
+ * Leaves out fields the router strips (e.g. Codex `email_verified`, `userId`, `computeResidency`).
+ */
+function buildRouterDerivedAccountProfile(
+  account: RouterDerivedAccount,
+  rawCached: ReturnType<typeof getRouterAccountProfile>,
+): AccountProfile | undefined {
+  const cached = matchingRouterAccountProfile(account, rawCached);
+  const upstreamProvider = routerUpstreamProviderId(account.type);
+  const fetchedAt = cached?.fetchedAt ?? account.observedAt ?? 0;
+
+  if (upstreamProvider === "openai-codex") {
+    const planType = (account.plan ?? cached?.plan)?.trim().toLowerCase() || undefined;
+    const planLabel = brandedRouterCodexPlan(planType) ?? cached?.planLabel;
+    const email = account.email ?? cached?.email;
+    const accountId = cached?.accountId;
+    const details: Record<string, unknown> = {
+      ...cached?.details,
+      ...(planType ? { planType } : {}),
+    };
+    if (!email && !planType && !planLabel && !accountId) {
+      return undefined;
+    }
+    return {
+      provider: upstreamProvider,
+      profileSource: "oauth",
+      ...(email ? { email } : {}),
+      ...(planType ? { plan: planType } : {}),
+      ...(planLabel ? { planLabel } : {}),
+      ...(accountId ? { accountId } : {}),
+      fetchedAt,
+      ...(Object.keys(details).length > 0 ? { details } : {}),
+    };
+  }
+
+  if (upstreamProvider === "anthropic") {
+    const email = account.email ?? cached?.email;
+    const plan = cached?.plan ?? account.plan;
+    const planLabel = cached?.planLabel ?? brandedRouterClaudePlan(account.plan);
+    const accountId = cached?.accountId;
+    if (
+      !email &&
+      !cached?.name &&
+      !plan &&
+      !planLabel &&
+      !cached?.orgName &&
+      !cached?.rateTier &&
+      !accountId &&
+      !cached?.details
+    ) {
+      return undefined;
+    }
+    return {
+      provider: upstreamProvider,
+      profileSource: "oauth",
+      ...(email ? { email } : {}),
+      ...(cached?.name ? { name: cached.name } : {}),
+      ...(plan ? { plan } : {}),
+      ...(planLabel ? { planLabel } : {}),
+      ...(cached?.orgName ? { orgName: cached.orgName } : {}),
+      ...(cached?.rateTier ? { rateTier: cached.rateTier } : {}),
+      ...(accountId ? { accountId } : {}),
+      fetchedAt,
+      ...(cached?.details ? { details: cached.details } : {}),
+    };
+  }
+
+  const email = account.email ?? cached?.email;
+  const plan = cached?.plan ?? account.plan;
+  const planLabel = cached?.planLabel ?? account.plan;
+  const accountId = cached?.accountId;
+  if (!email && !cached?.name && !plan && !planLabel && !accountId && !cached?.details) {
+    return undefined;
+  }
+  return {
+    provider: upstreamProvider,
+    profileSource: "oauth",
+    ...(email ? { email } : {}),
+    ...(cached?.name ? { name: cached.name } : {}),
+    ...(plan ? { plan } : {}),
+    ...(planLabel ? { planLabel } : {}),
+    ...(accountId ? { accountId } : {}),
+    fetchedAt,
+    ...(cached?.details ? { details: cached.details } : {}),
+  };
 }
 
 /** The connection a derived account's profile comes from (`metadata.routerDerivedFrom`, S3). */

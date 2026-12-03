@@ -26,4 +26,8 @@ export {
   type ParsedClaudeUsagePayload,
   type ParsedCodexUsagePayload,
 } from "../infra/provider-usage.parsers.js";
+export {
+  recordRouterAccountProfile,
+  type RouterAccountProfileData,
+} from "../agents/providers/router-account-profile-cache.js";
 export { withTimeout } from "../infra/timeout.js";

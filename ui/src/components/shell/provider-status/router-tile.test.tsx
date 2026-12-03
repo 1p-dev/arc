@@ -347,7 +347,7 @@ describe("unified per-profile header tiles for derived router accounts (Step 4b)
     expect(container.querySelector("[data-tile-via]")).toBeNull();
     expect(container.querySelector("[data-tile-value]")?.textContent).toBe("49%");
     expect(container.querySelector("[data-account-name]")?.textContent).toBe("claude-main");
-    expect(screen.getByText(/Claude Code.*via CLIProxyAPI/)).toBeTruthy();
+    expect(screen.getByText(/Claude.*via CLIProxyAPI/)).toBeTruthy();
     expect(screen.getByText("Claude Max")).toBeTruthy();
     expect(container.querySelector("[data-provider-usage]")).not.toBeNull();
     expect(container.querySelector("[data-router-accounts]")).toBeNull();

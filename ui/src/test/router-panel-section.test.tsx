@@ -366,7 +366,7 @@ describe("ProviderDetailModal CLIProxyAPI-only router panel gating", () => {
         routerAccount={{ type: "claude", routerName: "CLIProxyAPI" }}
       />,
     );
-    expect(within(screen.getByRole("dialog")).getByText("Claude Code")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByText("Claude")).toBeInTheDocument();
     expect(within(screen.getByRole("dialog")).getByText("via CLIProxyAPI")).toBeInTheDocument();
 
     // Name already starting with the service name drops the duplicate service prefix.
@@ -377,11 +377,11 @@ describe("ProviderDetailModal CLIProxyAPI-only router panel gating", () => {
         providerId="cliproxy"
         profileId="cliproxy:a3"
         title="CLIProxyAPI"
-        defaultName="Claude Code a3"
+        defaultName="Claude a3"
         routerAccount={{ type: "claude", routerName: "CLIProxyAPI" }}
       />,
     );
-    expect(within(screen.getByRole("dialog")).queryByText("Claude Code")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).queryByText("Claude")).not.toBeInTheDocument();
     expect(within(screen.getByRole("dialog")).getByText("via CLIProxyAPI")).toBeInTheDocument();
   });
 });

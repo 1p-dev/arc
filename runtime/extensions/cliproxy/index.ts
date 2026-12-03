@@ -149,6 +149,7 @@ export default definePluginEntry({
       fetchUsageSnapshot: async (ctx) =>
         ctx.routerAccount
           ? await fetchCliProxyAccountUsageSnapshot({
+              provider: ctx.provider,
               token: ctx.token,
               routerRoot: ctx.routerRoot,
               routerAccount: ctx.routerAccount,
