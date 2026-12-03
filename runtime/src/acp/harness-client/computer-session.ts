@@ -31,6 +31,11 @@ export type HarnessComputerDeps = {
   transport(nodeId: string): AcpTransport;
   /** What the gateway knows about the computer now (the node registry). */
   facts(nodeId: string): HarnessComputerFacts;
+  /**
+   * Event-driven bounded wait for `nodeId` to register a live Sidekick connection (backed by `NodeRegistry.waitForNode`).
+   * Optional so unit tests that stub `facts` only need no change.
+   */
+  waitForConnected?: (nodeId: string, opts: { timeoutMs: number; signal?: AbortSignal }) => Promise<boolean>;
   /** The endpoint surfaces at this installation's public address, or none when it has none. */
   publicEndpoints(): Record<string, string> | undefined;
   ensureHome?: typeof ensureRemoteAgentHome;

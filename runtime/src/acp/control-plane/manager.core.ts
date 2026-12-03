@@ -2187,6 +2187,7 @@ export class AcpSessionManager {
             agent,
             mode,
             ...(resumeSessionId ? { resumeSessionId } : {}),
+            ...(params.backendWait ? { waitForComputer: params.backendWait } : {}),
             ...harnessEnsureInputs({ start, cwd, delivered }),
           }),
         fallbackCode: "ACP_SESSION_INIT_FAILED",

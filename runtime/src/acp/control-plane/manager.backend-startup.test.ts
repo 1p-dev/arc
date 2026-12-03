@@ -130,4 +130,31 @@ describe("an ACP turn at boot and its backend", () => {
     await expect(resumeTurn(new AcpSessionManager())).rejects.toMatchObject({ code: "ACP_BACKEND_UNAVAILABLE" });
     expect(hoisted.requireAcpRuntimeBackendMock).toHaveBeenCalledTimes(1);
   });
+
+  it("forwards waitForComputer on a turn ensure and omits it on non-turn operations", async () => {
+    const { runtime } = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime });
+    const controller = new AbortController();
+    const manager = new AcpSessionManager();
+
+    await manager.runTurn({
+      cfg,
+      sessionKey: KEY,
+      text: "resume",
+      mode: "steer",
+      requestId: "restart-run",
+      signal: controller.signal,
+    });
+    expect(runtime.ensureSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: KEY,
+        waitForComputer: { signal: controller.signal },
+      }),
+    );
+
+    const statusManager = new AcpSessionManager();
+    await statusManager.getSessionStatus({ cfg, sessionKey: KEY });
+    const lastEnsureCall = vi.mocked(runtime.ensureSession).mock.calls.at(-1)?.[0];
+    expect(lastEnsureCall?.waitForComputer).toBeUndefined();
+  });
 });
