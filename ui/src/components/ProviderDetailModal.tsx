@@ -406,7 +406,11 @@ export function ProviderDetailModal({
               <div className={COLUMN} data-provider-detail-column="use">
                 {usage ? <AccountUsageSection snapshot={usage} refresh={refresh} /> : null}
                 {hasInteractiveUsedFor && usedFor ? (
-                  <UsedForSection {...usedFor} highlighted={focusSection === "used-for"} />
+                  <UsedForSection
+                    {...usedFor}
+                    routerName={usedFor.routerName ?? (routerAccount ? routerAccount.routerName?.trim() || title : undefined)}
+                    highlighted={focusSection === "used-for"}
+                  />
                 ) : null}
                 {!hasInteractiveUsedFor ? billingNode : null}
                 {effectiveOwnerBilling && profileId ? (

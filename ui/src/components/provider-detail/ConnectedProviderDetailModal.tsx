@@ -617,6 +617,7 @@ export function ConnectedProviderDetailModal({
                 accountName: displayName,
                 biller: displayTitle,
                 nameOf: (id) => accountNames[id],
+                ...(row?.routerAccount ? { routerName } : {}),
                 onSwitch: handleSwitchUsedFor,
               }
             : undefined

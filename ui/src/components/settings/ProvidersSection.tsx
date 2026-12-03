@@ -1939,6 +1939,7 @@ export function ProvidersSection({
             accountName: name,
             biller: providerName,
             nameOf: nameOfAccount,
+            ...(p.routerAccount ? { routerName } : {}),
             onSwitch: answer && answer.rows.length > 0 ? (kind: RoutingKind, place: AccountPlace) => switchUse(p, kind, place) : undefined,
             machineContent,
           }
