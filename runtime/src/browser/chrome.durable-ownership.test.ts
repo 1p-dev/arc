@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -5,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readDurablePlayerOneChromeOwner, stopDurablePlayerOneChromeOwner } from "./chrome.js";
+import { hasLiveChromiumProcessGroupMember } from "./chrome.process-singleton.js";
 
 const HOST = "test-pod";
 const OWNER_PID = 4242;
@@ -236,4 +238,50 @@ describe("stopping a durably owned Chromium without a websocket", () => {
     // A browser still holding the profile keeps its lock: nothing was cleared.
     expect(singletonFileExists(userDataDir, "SingletonLock")).toBe(true);
   });
+
+  it.runIf(process.platform !== "win32")(
+    "escalates SIGKILL to the process group when a detached helper outlives the root on SIGTERM",
+    async () => {
+      // Real detached process group: root exits on SIGTERM while its child
+      // stays alive in the same pgid (mirrors a hung GPU/renderer helper).
+      const proc = spawn("sh", ["-c", "sleep 300 & exec sleep 300"], {
+        detached: true,
+        stdio: "ignore",
+      });
+      const rootPid = proc.pid;
+      if (!rootPid) {
+        throw new Error("failed to spawn detached helper group");
+      }
+      const userDataDir = makeProfileDir("straggler-helper", `${HOST}-${rootPid}`);
+      const killSpy = vi.spyOn(process, "kill");
+      try {
+        // Wait briefly for the background sleep child to fork into the group.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await withCdpHttpEndpoint(async ({ cdpUrl, stopServing }) => {
+          proc.once("exit", () => stopServing());
+          await expect(
+            stopDurablePlayerOneChromeOwner({
+              owner: { pid: rootPid, hostname: HOST, commandLineVerified: true },
+              cdpUrl,
+              userDataDir,
+              timeoutMs: 800,
+            }),
+          ).resolves.toBe(true);
+        });
+
+        expect(killSpy).toHaveBeenCalledWith(rootPid, "SIGTERM");
+        expect(killSpy).not.toHaveBeenCalledWith(-rootPid, "SIGTERM");
+        expect(killSpy).toHaveBeenCalledWith(-rootPid, "SIGKILL");
+        expect(hasLiveChromiumProcessGroupMember(rootPid)).not.toBe(true);
+        expect(singletonFileExists(userDataDir, "SingletonLock")).toBe(false);
+      } finally {
+        try {
+          process.kill(-rootPid, "SIGKILL");
+        } catch {
+          // Group already reaped.
+        }
+        fs.rmSync(userDataDir, { recursive: true, force: true });
+      }
+    },
+  );
 });

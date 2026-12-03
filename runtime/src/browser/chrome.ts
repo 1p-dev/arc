@@ -39,6 +39,7 @@ import {
   removeOwnedChromiumProcessSingleton,
 } from "./chrome.process-singleton.js";
 import { decoratePlayerOneProfile, ensureProfileCleanExit, isProfileDecorated } from "./chrome.profile-decoration.js";
+import { isManagedBrowserStopRequested, markManagedBrowserStopRequested } from "./chrome.stop-state.js";
 import type { ResolvedBrowserConfig, ResolvedBrowserProfile } from "./config.js";
 import {
   DEFAULT_BROWSER_WINDOW_HEIGHT,
@@ -78,14 +79,6 @@ export type RunningChrome = {
 export type ManagedBrowserProcessDiagnostics = {
   readStderrTail: () => string;
 };
-
-// Browsers we asked to stop. An exit outside this set is the browser dying on
-// its own, which is the case worth the reader's attention.
-const stopRequestedProcesses = new WeakSet<ChildProcess>();
-
-function markManagedBrowserStopRequested(proc: ChildProcess): void {
-  stopRequestedProcesses.add(proc);
-}
 
 export function formatManagedBrowserExitLine(params: {
   profileName: string;
@@ -161,7 +154,7 @@ export function attachManagedBrowserProcessDiagnostics(params: {
     // which marks it stop-requested before the deferred line below is written,
     // so a death nobody asked for was logged as an expected stop without its
     // stderr (#847).
-    const expected = stopRequestedProcesses.has(proc);
+    const expected = isManagedBrowserStopRequested(proc);
     if (pid > 0) {
       try {
         removeOwnedChromiumProcessSingleton(userDataDir, { pid });
@@ -966,6 +959,29 @@ export function readDurablePlayerOneChromeOwner(params: {
   return { pid: owner.pid, hostname: owner.hostname, commandLineVerified: true };
 }
 
+function hasLiveOwnedProcessGroup(pid: number): boolean {
+  if (process.platform === "win32" || pid <= 0) {
+    return false;
+  }
+  try {
+    process.kill(-pid, 0);
+    return hasLiveChromiumProcessGroupMember(pid) !== false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function waitForOwnedProcessTreeToExit(pid: number, deadline: number): Promise<boolean> {
+  const isGone = () => liveProcessIds([pid]).length === 0 && !hasLiveOwnedProcessGroup(pid);
+  while (Date.now() < deadline) {
+    if (isGone()) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, Math.max(1, Math.min(50, deadline - Date.now()))));
+  }
+  return isGone();
+}
+
 function signalOwnedProcessTree(pid: number, signal: NodeJS.Signals): void {
   if (process.platform !== "win32" && pid > 0) {
     try {
@@ -998,14 +1014,15 @@ export async function stopDurablePlayerOneChromeOwner(params: {
   const pid = params.owner.pid;
   const deadline = Date.now() + Math.max(1, timeoutMs);
   // Send SIGTERM only to the browser root PID so Chromium shuts down its own
-  // helpers cleanly; escalate to the whole process group on SIGKILL.
+  // helpers cleanly; escalate to the whole process group on SIGKILL if the
+  // root or any live helper in its group survives the grace window.
   signalProcessIds([pid], "SIGTERM");
   const gracefulDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 2));
-  if (!(await waitForProcessIdsToExit([pid], gracefulDeadline))) {
+  if (!(await waitForOwnedProcessTreeToExit(pid, gracefulDeadline))) {
     signalOwnedProcessTree(pid, "SIGKILL");
-    await waitForProcessIdsToExit([pid], deadline);
+    await waitForOwnedProcessTreeToExit(pid, deadline);
   }
-  if (liveProcessIds([pid]).length > 0) {
+  if (liveProcessIds([pid]).length > 0 || hasLiveOwnedProcessGroup(pid)) {
     return false;
   }
   try {

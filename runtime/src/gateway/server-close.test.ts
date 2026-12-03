@@ -488,6 +488,20 @@ describe("createGatewayCloseHandler", () => {
 
       await expect(close({ reason: "test shutdown" })).resolves.toBeUndefined();
       expect(browserStop).toHaveBeenCalledTimes(1);
+
+      // A hung control-service stop must not starve browserControl.stop() within the shared budget.
+      browserControlServiceMocks.activeState = { profiles: new Map() };
+      browserControlServiceMocks.stopBrowserControlService.mockImplementationOnce(
+        () => new Promise<void>(() => undefined),
+      );
+      browserStop.mockClear();
+      const startedAt = Date.now();
+
+      await expect(close({ reason: "test shutdown" })).resolves.toBeUndefined();
+      browserControlServiceMocks.activeState = null;
+
+      expect(browserStop).toHaveBeenCalledTimes(1);
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
     });
   });
 });

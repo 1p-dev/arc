@@ -9,6 +9,9 @@ let state: BrowserServerState | null = null;
 // The start in flight, so concurrent first callers share one start instead of
 // each building a runtime state, and each state's startup reaper, of its own.
 let starting: Promise<BrowserServerState | null> | null = null;
+// The stop in flight, so server-close.ts and stopBrowserControlServer() running
+// alongside each other share one teardown instead of starting a second stop.
+let stopping: Promise<void> | null = null;
 const log = createSubsystemLogger("browser");
 const logService = log.child("service");
 
@@ -63,13 +66,19 @@ async function startBrowserControlService(): Promise<BrowserServerState | null> 
 }
 
 export async function stopBrowserControlService(): Promise<void> {
+  if (stopping) {
+    return await stopping;
+  }
   const current = state;
-  await stopBrowserRuntime({
+  stopping = stopBrowserRuntime({
     current,
     getState: () => state,
     clearState: () => {
       state = null;
     },
     onWarn: (message) => logService.warn(message),
+  }).finally(() => {
+    stopping = null;
   });
+  return await stopping;
 }

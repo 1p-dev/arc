@@ -359,19 +359,34 @@ export function createGatewayCloseHandler(params: {
       const browserControl = params.browserControl;
       if (browserControl || getBrowserControlState()) {
         await boundedCloseStep("browser control stop", browserBudgetMs, async () => {
-          // Stop the in-process control service first so managed browsers it
-          // launched are closed via their RunningChrome handle (expected=true)
-          // and its state is cleared even when browserControl is null.
+          // Start the in-process control service stop first (synchronously
+          // marking its tracked browsers stop-requested) and run
+          // browserControl.stop() alongside it inside the shared budget so a
+          // slow or hung service stop cannot starve the HTTP server teardown.
+          const stops: Promise<void>[] = [];
           if (getBrowserControlState()) {
-            try {
-              await stopBrowserControlService();
-            } catch (err) {
-              warnStep("browser control service stop", err);
-            }
+            stops.push(
+              (async () => {
+                try {
+                  await stopBrowserControlService();
+                } catch (err) {
+                  warnStep("browser control service stop", err);
+                }
+              })(),
+            );
           }
           if (browserControl) {
-            await browserControl.stop();
+            stops.push(
+              (async () => {
+                try {
+                  await browserControl.stop();
+                } catch (err) {
+                  warnStep("browser control stop", err);
+                }
+              })(),
+            );
           }
+          await Promise.allSettled(stops);
         });
       }
     } finally {

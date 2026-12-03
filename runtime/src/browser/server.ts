@@ -114,24 +114,32 @@ export async function reloadBrowserControlServerFromConfig(cfg?: PlayerOneConfig
 
 export async function stopBrowserControlServer(): Promise<void> {
   const current = state;
-  // Mirror reloadBrowserControlServerFromConfig(): stop the in-process control
-  // service first so browsers launched via the browser tool / gateway RPCs are
-  // closed through their own RunningChrome handle (marking stop-requested for
-  // expected=true) instead of falling through to untracked CDP teardown.
+  // Mirror reloadBrowserControlServerFromConfig(): start stopping the
+  // in-process control service first (synchronously marking its tracked
+  // browsers stop-requested, and sharing any in-flight stop promise), then run
+  // the HTTP server teardown alongside it so neither starves the other.
+  const stops: Promise<void>[] = [];
   if (getBrowserControlState()) {
-    try {
-      await stopBrowserControlService();
-    } catch (err) {
-      logServer.warn(`Player One browser control service stop failed: ${String(err)}`);
-    }
+    stops.push(
+      (async () => {
+        try {
+          await stopBrowserControlService();
+        } catch (err) {
+          logServer.warn(`Player One browser control service stop failed: ${String(err)}`);
+        }
+      })(),
+    );
   }
-  await stopBrowserRuntime({
-    current,
-    getState: () => state,
-    clearState: () => {
-      state = null;
-    },
-    closeServer: true,
-    onWarn: (message) => logServer.warn(message),
-  });
+  stops.push(
+    stopBrowserRuntime({
+      current,
+      getState: () => state,
+      clearState: () => {
+        state = null;
+      },
+      closeServer: true,
+      onWarn: (message) => logServer.warn(message),
+    }),
+  );
+  await Promise.allSettled(stops);
 }
