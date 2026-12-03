@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { rehydrateTailSessionManagerFromDisk } from "../../../sessions/session-manager-tail.js";
 import { emitSessionTranscriptUpdate } from "../../../sessions/transcript-events.js";
 import { invalidateSessionTranscriptMutation } from "../../../sessions/transcript-mutations.js";
 import { markSessionTranscriptSeqFullRewrite } from "../../../sessions/transcript-seq.js";
@@ -189,7 +190,9 @@ export function removePlayerOneCompactionSafeSeamSyntheticTail(params: {
   byId.delete(leaf.id);
   internals.leafId = params.snapshot.leafBeforeId;
   try {
-    Reflect.apply(rewriteFile, internals, []);
+    rehydrateTailSessionManagerFromDisk(params.sessionManager);
+    const activeRewriteFile = internals._rewriteFile ?? rewriteFile;
+    Reflect.apply(activeRewriteFile, internals, []);
   } catch (error) {
     fileEntries.push(leaf);
     byId.set(leaf.id, leaf);

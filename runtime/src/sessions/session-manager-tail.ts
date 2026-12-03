@@ -7,6 +7,7 @@ import {
   onSessionTranscriptMutation,
   type TranscriptFileSnapshot,
 } from "./transcript-mutations.js";
+import { MODEL_SNAPSHOT_CUSTOM_TYPE, THINKING_SNAPSHOT_CUSTOM_TYPE } from "./transcript-records.js";
 
 /**
  * Tail-loaded SessionManager state, pre-compaction metadata cache, and full-disk
@@ -83,8 +84,6 @@ type TailLoadedSessionState = {
 
 const MAX_PRE_COMPACTION_METADATA = 1024;
 const MAX_TRACKED_COMPACTION_REQUESTS = 16;
-const MODEL_SNAPSHOT_CUSTOM_TYPE = "model-snapshot";
-const THINKING_SNAPSHOT_CUSTOM_TYPE = "thinking-snapshot";
 const GOOGLE_TURN_ORDERING_CUSTOM_TYPE = "google-turn-ordering-bootstrap";
 
 const PRE_COMPACTION_META_CACHE = new Map<string, CachedMetadataEntry>();
@@ -168,11 +167,7 @@ export function clonePreCompactionMetadata(source: TranscriptPreCompactionMetada
   };
 }
 
-function recordCompactionRequestSource(
-  map: Record<string, string>,
-  operationId: string,
-  requestSource: string,
-): void {
+function recordCompactionRequestSource(map: Record<string, string>, operationId: string, requestSource: string): void {
   delete map[operationId];
   const keys = Object.keys(map);
   while (keys.length >= MAX_TRACKED_COMPACTION_REQUESTS) {
@@ -414,6 +409,7 @@ export function rehydrateTailSessionManagerFromDisk(sessionManager: unknown): bo
     Reflect.set(sessionManager, "_rewriteFile", state.originalRewriteFile);
   }
   TAIL_LOADED_MANAGERS.delete(sessionManager);
+  invalidateSessionTranscriptMutation({ path: state.sessionFile, reason: "rewrite" });
   return true;
 }
 

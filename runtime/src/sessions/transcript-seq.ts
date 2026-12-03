@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, fstatSync, readFileSync, readSync, statSync } from "node:fs";
 import path from "node:path";
 import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { isTailLoadedSessionManager } from "./session-manager-tail.js";
 import { openTranscriptSync } from "./transcript-file.js";
 import { readTranscriptLinesOffLoop } from "./transcript-line-stream.js";
 import {
@@ -417,7 +418,7 @@ function rebuildTranscriptSeqState(sessionManager: SessionManager, lastEntryId?:
   const persistedSeed = sessionFile ? seedPersistedTranscript(sessionFile, lastEntryId) : undefined;
   let rawSeq = persistedSeed?.rawSeq ?? 0;
   let lastEntrySeq = persistedSeed?.lastEntrySeq;
-  if (!persistedSeed) {
+  if (!persistedSeed && !isTailLoadedSessionManager(sessionManager)) {
     for (const entry of sessionManager.getEntries()) {
       if (isTranscriptSeqEntry(entry)) {
         rawSeq += 1;

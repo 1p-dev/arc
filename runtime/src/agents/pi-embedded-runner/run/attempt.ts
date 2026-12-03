@@ -50,6 +50,7 @@ import { recordSessionCompactionPolicy } from "../../../sessions/context-usage.j
 import { isToolsLoadContinuationInputProvenance } from "../../../sessions/input-provenance.js";
 import { createModelCopyCapture } from "../../../sessions/model-copy-capture.js";
 import { openSessionManagerOffLoop } from "../../../sessions/session-manager-open.js";
+import { rehydrateTailSessionManagerFromDisk } from "../../../sessions/session-manager-tail.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { buildTtsSystemPromptHint } from "../../../tts/tts.js";
@@ -509,6 +510,7 @@ export function stripSessionsYieldArtifacts(activeSession: {
     changed = true;
   }
   if (changed) {
+    rehydrateTailSessionManagerFromDisk(sessionManager);
     sessionManager._rewriteFile?.();
   }
 }
@@ -2585,10 +2587,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // `SessionManager.open` over a transcript of the order of 100 MB. The
       // 0.3.196 drain budget bounds what a lane's queue sums to and cannot bound
       // one task's own synchronous prefix.
-      const sessionOpen = await openSessionManagerOffLoop(params.sessionFile, "turn:session-load");
-      if (sessionOpen.path !== "preloaded") {
+      const preferCompactedTail = hadSessionFile && isMeasuredBasePrompt(sessionStoreEntry?.measuredBasePrompt);
+      const sessionOpen = await openSessionManagerOffLoop(params.sessionFile, "turn:session-load", {
+        preferCompactedTail,
+      });
+      if (sessionOpen.path !== "preloaded" && sessionOpen.path !== "tail") {
         log.info(
           `[session-load] whole-file open: run=${params.runId} path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`,
+        );
+      }
+      if (hadSessionFile && sessionOpen.path !== "tail") {
+        const tailFallbackReason = preferCompactedTail
+          ? (sessionOpen.tailFallbackReason ?? "unknown")
+          : "no_measured_base_prompt";
+        log.info(
+          `[session-load] tail-open fallback: run=${params.runId} reason=${tailFallbackReason} path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`,
         );
       }
       sessionManager = guardSessionManager(sessionOpen.manager, {
