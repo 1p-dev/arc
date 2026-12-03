@@ -73,6 +73,37 @@ export function isRouterSubscriptionAccount(account: { type?: unknown; signIn?: 
   return ROUTER_SUBSCRIPTION_SERVICES.has(account.type.trim().toLowerCase());
 }
 
+/**
+ * True when `profileId` is a router-derived subscription sign-in (`signIn: true`
+ * on a subscription service in the router's management view). Fails closed to
+ * false for non-derived profiles, custom keys, pooled router connections, API-key
+ * accounts, non-subscription services, or when the management view is absent or
+ * ambiguous.
+ */
+export function isDerivedRouterSubscriptionProfile(
+  store: OwnerBillingStoreView | undefined,
+  profileId: string,
+): boolean {
+  if (!store?.profiles || !profileId) {
+    return false;
+  }
+  const profiles = store.profiles as Record<string, unknown>;
+  if (!isRouterDerivedProfile(profiles, profileId)) {
+    return false;
+  }
+  const raw = profiles[profileId];
+  if (!raw || typeof raw !== "object") {
+    return false;
+  }
+  const entry = raw as StoredProfileLike;
+  const provider = profileProviderOf(entry, profileId);
+  if (!supportsOwnerBillingProvider(provider, entry)) {
+    return false;
+  }
+  const match = findDerivedRouterManagementAccount(provider, profileId, profiles);
+  return isRouterSubscriptionAccount(match?.account);
+}
+
 export type OwnerBillingStoreView = {
   profiles?: Readonly<Record<string, unknown>>;
   ownerBilling?: Readonly<Record<string, OwnerBillingSetting>>;

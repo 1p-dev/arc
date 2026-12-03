@@ -30,7 +30,9 @@
 #                      TypeScript config changed. It runs TypeScript 5.9, where
 #                      tsgo and the lint run 7, and it emits declarations, so it
 #                      fails on what they pass: four `for await` loops over a
-#                      fetch body stopped the runtime build on main (2026-11-17)
+#                      fetch body stopped the runtime build on main (2026-11-17).
+#                      Skipped only when run-on's dist build already built this
+#                      clean HEAD:runtime tree (RUN_ON_DIST_TREE)
 #   whole-tree tests   the tests scripts/lane-scope.py says name, walk or build a
 #                      path to a changed file: the battery's own rules, so this
 #                      is not a list to keep up to date. With them, the changed
@@ -486,10 +488,23 @@ step() {
 [ "$BOUNDARIES" = 0 ] || step boundaries . pnpm --dir runtime -s check:boundaries
 # The heap the runners' dist build gives it: the program is most of the runtime,
 # and Node's default heap runs out (2026-11-17, at 2 GB on cmt).
+dts_built_with_dist() {
+  local rt_tree rt_status
+  [ -n "${RUN_ON_DIST_TREE:-}" ] || return 1
+  [ -f "$ROOT/runtime/dist/plugin-sdk/index.d.ts" ] || return 1
+  rt_tree=$(git -C "$ROOT" rev-parse --verify "HEAD:runtime" 2>/dev/null) || return 1
+  [ "$RUN_ON_DIST_TREE" = "$rt_tree" ] || return 1
+  rt_status=$(git -C "$ROOT" status --porcelain -- runtime 2>/dev/null) || return 1
+  [ -z "$rt_status" ]
+}
 if [ "$DTS" = 1 ]; then
-  step plugin-sdk-dts runtime env NODE_OPTIONS=--max-old-space-size=6144 pnpm -s build:plugin-sdk:dts \
-    --outDir "$WORK/plugin-sdk-dts" --tsBuildInfoFile "$WORK/plugin-sdk-dts/.tsbuildinfo"
-  rm -rf "$WORK/plugin-sdk-dts"
+  if dts_built_with_dist; then
+    echo "PASS  plugin-sdk-dts  0s (built with the dist at runtime tree $RUN_ON_DIST_TREE)"
+  else
+    step plugin-sdk-dts runtime env NODE_OPTIONS=--max-old-space-size=6144 pnpm -s build:plugin-sdk:dts \
+      --outDir "$WORK/plugin-sdk-dts" --tsBuildInfoFile "$WORK/plugin-sdk-dts/.tsbuildinfo"
+    rm -rf "$WORK/plugin-sdk-dts"
+  fi
 fi
 [ "${#RUNTIME_WHOLE[@]}" -eq 0 ] \
   || LIMIT_FOR_STEP=$WHOLE_TREE_LIMIT step runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests "${RUNTIME_WHOLE[@]}"

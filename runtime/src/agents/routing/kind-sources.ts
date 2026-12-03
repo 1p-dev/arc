@@ -5,6 +5,7 @@ import { needsOkAccountOf, type ProviderRoutability, providerRoutability } from 
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { accountsServeModel } from "../providers/github-copilot-models.js";
+import { routerServesImageGenerationModel, routerServesMediaModel } from "../providers/router-media-models.js";
 import { noteNeedsOk } from "./consent-held.js";
 import { isTurnedOff, type KindRow, type ListedKind, type KindStoredLists } from "./kind-resolver.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "./store.js";
@@ -157,12 +158,26 @@ export function kindAccountFacts(params: {
       const answer = verdictOf(row.provider, modelIdOf(row));
       return answer && !answer.routable ? answer.reason : undefined;
     },
-    // A model the account's plan does not serve (GitHub Copilot) is passed over, so a kind's default never lands on it.
+    // A model the account's plan does not serve (GitHub Copilot) or that no active router account serves is passed over,
+    // so a kind's default never lands on it.
     modelUnserved: (row) => {
       const model = splitKindKey(row.key)?.model;
-      return model && !accountsServeModel(readStore(), row.provider, model)
-        ? "the account's plan does not serve this model"
-        : undefined;
+      if (!model) {
+        return undefined;
+      }
+      if (!accountsServeModel(readStore(), row.provider, model)) {
+        return "the account's plan does not serve this model";
+      }
+      if (
+        (params.kind === "image-description" || params.kind === "pdf-reading") &&
+        !routerServesMediaModel(row.provider, model)
+      ) {
+        return "no active router account serves this model";
+      }
+      if (params.kind === "image-generation" && !routerServesImageGenerationModel(row.provider, model)) {
+        return "no active router account serves this model";
+      }
+      return undefined;
     },
     // Asked only of a kept-out row, whose answer was read: anything else is read as an account that can bill.
     accountCanBill: (row) => {

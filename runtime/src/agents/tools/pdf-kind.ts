@@ -9,6 +9,11 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { hasStaticProviderAuth } from "../model-auth.js";
 import { modelKey } from "../model-key.js";
 import { isProviderSwitchedOff } from "../providers/provider-access.js";
+import {
+  listRouterMediaCapabilities,
+  routerProviderHasMediaModels,
+  type RouterMediaModelFact,
+} from "../providers/router-media-models.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../routing/kind-resolver.js";
 import {
   kindAccountFacts,
@@ -95,7 +100,87 @@ function pdfRows(cfg: PlayerOneConfig): KindRow[] {
       }
     }
   }
+  for (const row of orderRouterPdfRows()) {
+    push(row);
+  }
   return rows;
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Orders router PDF-reading facts inside the PDF-reading row builder:
+ * one leading row per represented canonical upstream family on each router
+ * (preferring the catalogue document fallback chain, then native-document rows,
+ * then catalogue order, then exact canonical spelling), placed in tier 2
+ * (extraction path, behind direct native PDF readers).
+ */
+function orderRouterPdfRows(): KindRow[] {
+  const byRouterAndUpstream = new Map<string, Map<string, RouterMediaModelFact[]>>();
+  for (const fact of listRouterMediaCapabilities("pdf-reading")) {
+    let upstreams = byRouterAndUpstream.get(fact.provider);
+    if (!upstreams) {
+      upstreams = new Map();
+      byRouterAndUpstream.set(fact.provider, upstreams);
+    }
+    let group = upstreams.get(fact.canonicalProvider);
+    if (!group) {
+      group = [];
+      upstreams.set(fact.canonicalProvider, group);
+    }
+    group.push(fact);
+  }
+
+  const documentChain = curatedMediaFallbackChain("document");
+  const preferredPdfModelFor = (canonicalProvider: string): string | undefined => {
+    const prefix = `${canonicalProvider}/`;
+    const match = documentChain.find((ref) => ref.startsWith(prefix));
+    return match ? match.slice(prefix.length) : undefined;
+  };
+
+  const out: KindRow[] = [];
+  for (const provider of [...byRouterAndUpstream.keys()].toSorted(compareText)) {
+    const upstreams = byRouterAndUpstream.get(provider)!;
+    for (const canonicalProvider of [...upstreams.keys()].toSorted(compareText)) {
+      const preferredId = preferredPdfModelFor(canonicalProvider);
+      const curatedIds = curatedRowsForProvider(canonicalProvider).map((row) => row.id);
+      const curatedIndexOf = (id: string) => {
+        const index = curatedIds.indexOf(id);
+        return index >= 0 ? index : Number.MAX_SAFE_INTEGER;
+      };
+      const ordered = [...upstreams.get(canonicalProvider)!].toSorted((a, b) => {
+        const aPreferred = preferredId !== undefined && a.canonicalModelId === preferredId ? 0 : 1;
+        const bPreferred = preferredId !== undefined && b.canonicalModelId === preferredId ? 0 : 1;
+        if (aPreferred !== bPreferred) {
+          return aPreferred - bPreferred;
+        }
+        if (a.takesDocument !== b.takesDocument) {
+          return a.takesDocument ? -1 : 1;
+        }
+        const indexDiff = curatedIndexOf(a.canonicalModelId) - curatedIndexOf(b.canonicalModelId);
+        if (indexDiff !== 0) {
+          return indexDiff;
+        }
+        const aExact = a.model.trim().toLowerCase() === a.canonicalModelId.trim().toLowerCase() ? 0 : 1;
+        const bExact = b.model.trim().toLowerCase() === b.canonicalModelId.trim().toLowerCase() ? 0 : 1;
+        if (aExact !== bExact) {
+          return aExact - bExact;
+        }
+        return compareText(a.model.toLowerCase(), b.model.toLowerCase());
+      });
+      ordered.forEach((fact, index) => {
+        out.push({
+          key: modelKey(provider, fact.model),
+          provider,
+          tier: 2,
+          ...(index === 0 ? {} : { offeredOnly: true }),
+        });
+      });
+    }
+  }
+  return out;
 }
 
 export function pdfReadingKindOrder(params: { cfg: PlayerOneConfig } & PdfKindDeps): KindOrder {
@@ -106,7 +191,7 @@ export function pdfReadingKindOrder(params: { cfg: PlayerOneConfig } & PdfKindDe
     const ignored = sources.ignored();
     // A row the operator placed by hand on a provider that has readers (a model the catalogue does not list) is a row.
     const rows = withHandWrittenRows(pdfRows(cfg), stored, (provider) =>
-      readerIds(provider).length > 0 ? provider : undefined,
+      readerIds(provider).length > 0 || routerProviderHasMediaModels(provider, "pdf-reading") ? provider : undefined,
     );
     const rawBlockOf =
       params.blockOf ??

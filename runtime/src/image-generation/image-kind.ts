@@ -1,6 +1,10 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { modelKey } from "../agents/model-key.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
+import {
+  listRouterImageGenerationCapabilities,
+  type RouterImageGenerationFact,
+} from "../agents/providers/router-media-models.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
 import {
   kindAccountFacts,
@@ -44,12 +48,99 @@ export type ImageKindDeps = {
   accessOf?: (provider: ImageGenerationProvider) => { ok: true } | { ok: false; reason: string };
 };
 
-function leadingRows(
-  cfg: PlayerOneConfig,
-): Array<{ provider: ImageGenerationProvider; model: string; leading: boolean }> {
+type BuiltImageRow = {
+  provider: ImageGenerationProvider;
+  model: string;
+  leading: boolean;
+  tier: number;
+};
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Orders router image-generation facts inside the image-generation row builder:
+ * one leading row per represented canonical upstream family on each router
+ * (preferring the catalogue's leading image model for that upstream, then
+ * catalogue order, then exact canonical spelling), with remaining rows offered.
+ * Router accounts backed by a sign-in (plan) share tier 0 with direct sign-in
+ * adapters; API-key router accounts sit in tier 1 with direct API-key adapters.
+ */
+function orderRouterImageGenerationRows(cfg: PlayerOneConfig, curatedProviders: ReadonlySet<string>): BuiltImageRow[] {
+  const byRouterAndUpstream = new Map<
+    string,
+    { adapter: ImageGenerationProvider; upstreams: Map<string, RouterImageGenerationFact[]> }
+  >();
+  for (const fact of listRouterImageGenerationCapabilities()) {
+    const provider = normalizeProviderId(fact.provider) ?? fact.provider;
+    if (curatedProviders.has(provider)) {
+      continue;
+    }
+    const adapter = getImageGenerationProvider(provider, cfg);
+    if (!adapter) {
+      continue;
+    }
+    let routerEntry = byRouterAndUpstream.get(adapter.id);
+    if (!routerEntry) {
+      routerEntry = { adapter, upstreams: new Map() };
+      byRouterAndUpstream.set(adapter.id, routerEntry);
+    }
+    let group = routerEntry.upstreams.get(fact.canonicalProvider);
+    if (!group) {
+      group = [];
+      routerEntry.upstreams.set(fact.canonicalProvider, group);
+    }
+    group.push(fact);
+  }
+
+  const leadingByCanonical = new Map(
+    curatedImageGenerationChain().map((ref) => [ref.slice(0, ref.indexOf("/")), ref.slice(ref.indexOf("/") + 1)]),
+  );
+  const out: BuiltImageRow[] = [];
+  for (const providerId of [...byRouterAndUpstream.keys()].toSorted(compareText)) {
+    const { adapter, upstreams } = byRouterAndUpstream.get(providerId)!;
+    for (const canonicalProvider of [...upstreams.keys()].toSorted(compareText)) {
+      const preferredId = leadingByCanonical.get(canonicalProvider);
+      const curatedIds = curatedImageModelIdsForProvider(canonicalProvider);
+      const curatedIndexOf = (id: string) => {
+        const index = curatedIds.indexOf(id);
+        return index >= 0 ? index : Number.MAX_SAFE_INTEGER;
+      };
+      const ordered = [...upstreams.get(canonicalProvider)!].toSorted((a, b) => {
+        const aPreferred = preferredId !== undefined && a.canonicalModelId === preferredId ? 0 : 1;
+        const bPreferred = preferredId !== undefined && b.canonicalModelId === preferredId ? 0 : 1;
+        if (aPreferred !== bPreferred) {
+          return aPreferred - bPreferred;
+        }
+        const indexDiff = curatedIndexOf(a.canonicalModelId) - curatedIndexOf(b.canonicalModelId);
+        if (indexDiff !== 0) {
+          return indexDiff;
+        }
+        const aExact = a.model.trim().toLowerCase() === a.canonicalModelId.trim().toLowerCase() ? 0 : 1;
+        const bExact = b.model.trim().toLowerCase() === b.canonicalModelId.trim().toLowerCase() ? 0 : 1;
+        if (aExact !== bExact) {
+          return aExact - bExact;
+        }
+        return compareText(a.model.toLowerCase(), b.model.toLowerCase());
+      });
+      ordered.forEach((fact, index) => {
+        out.push({
+          provider: adapter,
+          model: fact.model,
+          leading: index === 0,
+          tier: fact.signIn ? 0 : 1,
+        });
+      });
+    }
+  }
+  return out;
+}
+
+function leadingRows(cfg: PlayerOneConfig): BuiltImageRow[] {
   const registered = listImageGenerationProviders(cfg);
   const byId = new Map(registered.map((provider) => [provider.id, provider] as const));
-  const rows: Array<{ provider: ImageGenerationProvider; model: string; leading: boolean }> = [];
+  const rows: BuiltImageRow[] = [];
   const seen = new Set<string>();
   // Catalogue order first, each provider with the row the catalogue leads it with.
   for (const ref of curatedImageGenerationChain()) {
@@ -59,11 +150,12 @@ function leadingRows(
       continue;
     }
     seen.add(provider.id);
+    const tier = provider.auth === "sign-in" ? 0 : 1;
     const leading = ref.slice(slash + 1);
-    rows.push({ provider, model: leading, leading: true });
+    rows.push({ provider, model: leading, leading: true, tier });
     for (const other of curatedImageModelIdsForProvider(provider.id)) {
       if (other !== leading) {
-        rows.push({ provider, model: other, leading: false });
+        rows.push({ provider, model: other, leading: false, tier });
       }
     }
   }
@@ -75,9 +167,10 @@ function leadingRows(
     seen.add(provider.id);
     const model = provider.defaultModel?.trim();
     if (model) {
-      rows.push({ provider, model, leading: true });
+      rows.push({ provider, model, leading: true, tier: provider.auth === "sign-in" ? 0 : 1 });
     }
   }
+  rows.push(...orderRouterImageGenerationRows(cfg, seen));
   return rows;
 }
 
@@ -90,10 +183,10 @@ export function imageGenerationKindOrder(
   const ignored = sources.ignored();
   const built = leadingRows(cfg);
   const registeredById = new Map(built.map(({ provider }) => [provider.id, provider] as const));
-  const catalogue: KindRow[] = built.map(({ provider, model, leading }) => ({
+  const catalogue: KindRow[] = built.map(({ provider, model, leading, tier }) => ({
     key: modelKey(provider.id, model),
     provider: provider.id,
-    tier: provider.auth === "sign-in" ? 0 : 1,
+    tier,
     ...(leading ? {} : { offeredOnly: true }),
   }));
   // A row the operator wrote by hand for a provider that has an adapter (a custom OpenAI-compatible connection, a model the catalogue does not list) is a row.

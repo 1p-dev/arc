@@ -14,6 +14,7 @@ import {
   clampPercent,
   withTimeout,
   type ProviderUsageSnapshot,
+  type RouterAccountProfileData,
   type RouterUsageAccount,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
@@ -434,7 +435,10 @@ const transientRouterAccountHints = new Map<string, Map<string, TransientRouterA
 export const CLIPROXY_CLAUDE_PLAN_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 /** How long a failed or unparseable Claude profile read is cached as a miss so refreshes do not hammer Anthropic. */
 export const CLIPROXY_CLAUDE_PLAN_MISS_TTL_MS = 30 * 60 * 1000;
-const transientClaudePlans = new Map<string, { at: number; plan: string | undefined }>();
+const transientClaudePlans = new Map<
+  string,
+  { at: number; plan: string | undefined; profile?: RouterAccountProfileData }
+>();
 
 function transientRootKey(root: URL): string {
   return `${root.origin}${root.pathname}`;
@@ -610,7 +614,7 @@ export function lookupTransientClaudePlan(
   root: URL,
   ref: string,
   now: number,
-): { hit: true; plan: string | undefined } | undefined {
+): { hit: true; plan: string | undefined; profile?: RouterAccountProfileData } | undefined {
   const trimmedRef = text(ref);
   if (!trimmedRef) {
     return undefined;
@@ -625,14 +629,20 @@ export function lookupTransientClaudePlan(
     transientClaudePlans.delete(key);
     return undefined;
   }
-  return { hit: true, plan: entry.plan };
+  return { hit: true, plan: entry.plan, ...(entry.profile ? { profile: entry.profile } : {}) };
 }
 
 /**
- * Cache only the parsed branded Claude tier string — or `undefined` to record a miss — in bounded process memory.
- * Never stores emails, organisation names, or raw profile data.
+ * Cache the parsed branded Claude tier string (and non-secret profile facts for `onboard.status`) — or `undefined`
+ * to record a miss — in bounded process memory. Never persisted to disk or exposed on `usage.status`.
  */
-export function cacheTransientClaudePlan(root: URL, ref: string, plan: string | undefined, now: number): void {
+export function cacheTransientClaudePlan(
+  root: URL,
+  ref: string,
+  plan: string | undefined,
+  now: number,
+  profile?: RouterAccountProfileData,
+): void {
   const trimmedRef = text(ref);
   if (!trimmedRef) {
     return;
@@ -645,7 +655,7 @@ export function cacheTransientClaudePlan(root: URL, ref: string, plan: string | 
       transientClaudePlans.delete(oldestKey);
     }
   }
-  transientClaudePlans.set(key, { at: now, plan: trimmedPlan });
+  transientClaudePlans.set(key, { at: now, plan: trimmedPlan, ...(profile ? { profile } : {}) });
 }
 
 /** Test isolation only. */

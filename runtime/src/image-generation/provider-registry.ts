@@ -1,4 +1,6 @@
 import { normalizeProviderId } from "../agents/model-selection.js";
+import { isKnownRouterProvider } from "../agents/providers/router-media-models.js";
+import { getProvider } from "../agents/providers/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { isBlockedObjectKey } from "../infra/prototype-keys.js";
 import { loadPlayerOnePlugins } from "../plugins/loader.js";
@@ -92,7 +94,18 @@ export function getImageGenerationProvider(
   const providers = cfg?.models?.providers as
     | Record<string, { baseUrl?: string; api?: string } | undefined>
     | undefined;
-  if (isOpenAiCompatibleImageConnection(providers?.[normalized]) && !isKnownNonImageProvider(normalized)) {
+  let connection = providers?.[normalized];
+  if (!connection && isKnownRouterProvider(normalized)) {
+    try {
+      const stored = getProvider(normalized);
+      if (stored) {
+        connection = { baseUrl: stored.baseUrl, api: stored.api };
+      }
+    } catch {
+      // Providers store absent in embedded/test contexts.
+    }
+  }
+  if (isOpenAiCompatibleImageConnection(connection) && !isKnownNonImageProvider(normalized)) {
     return buildOpenAICompatibleImageGenerationProvider(normalized);
   }
   return undefined;

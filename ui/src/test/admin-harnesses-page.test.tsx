@@ -735,3 +735,175 @@ describe("Reporting", () => {
     expect(within(row).queryByRole("switch")).toBeNull();
   });
 });
+
+describe("Router-derived accounts in Harnesses list and Add account picker", () => {
+  it("renders upstream service logo, <Service> · via CLIProxyAPI, plan, email, and router states in the list", async () => {
+    answer(
+      poolView({
+        list: [
+          entry("cliproxy:a1", {
+            provider: "cliproxy",
+            label: "Frank",
+            family: true,
+            served: true,
+            state: "ready",
+            routerAccount: {
+              prefix: "a1",
+              type: "claude",
+              plan: "max",
+              email: "frank@example.com",
+              routerLabel: "CLIProxyAPI",
+            },
+          }),
+          entry("cliproxy:a3", {
+            provider: "cliproxy",
+            label: "Paused Claude",
+            served: false,
+            state: "ready",
+            routerAccount: {
+              prefix: "a3",
+              type: "claude",
+              routerLabel: "CLIProxyAPI",
+              disabledInRouter: true,
+            },
+          }),
+          entry("cliproxy:a4", {
+            provider: "cliproxy",
+            label: "No Models",
+            served: false,
+            state: "ready",
+            routerAccount: {
+              prefix: "a4",
+              type: "claude",
+              routerLabel: "CLIProxyAPI",
+              notServing: true,
+            },
+          }),
+          entry("cliproxy:a5", {
+            provider: "cliproxy",
+            label: "Offline Router",
+            served: true,
+            state: "ready",
+            routerAccount: {
+              prefix: "a5",
+              type: "claude",
+              routerLabel: "CLIProxyAPI",
+              routerDown: true,
+            },
+          }),
+          entry("cliproxy:a6", {
+            provider: "cliproxy",
+            label: "SENT",
+            served: false,
+            state: "ready",
+            routerAccount: {
+              prefix: "a6",
+              type: "codex",
+              plan: "plus",
+              routerLabel: "CLIProxyAPI",
+            },
+          }),
+        ],
+      }),
+    );
+    open();
+
+    const frankRow = await screen.findByText("Frank");
+    const frankItem = frankRow.closest("[data-routing-row]") as HTMLElement;
+    expect(frankItem.textContent).toContain("via CLIProxyAPI");
+    expect(frankItem.textContent).toContain("Claude Max");
+    expect(frankItem.textContent).toContain("frank@example.com");
+    expect(frankItem.querySelector("[data-pool-not-served]")).toBeNull();
+
+    const offItem = screen.getByText("Paused Claude").closest("[data-routing-row]") as HTMLElement;
+    expect(offItem.textContent).toContain("Off in router");
+    expect(offItem.textContent).toContain("Turned off in CLIProxyAPI; skipped until enabled there.");
+
+    const unavailableItem = screen.getByText("No Models").closest("[data-routing-row]") as HTMLElement;
+    expect(unavailableItem.textContent).toContain("Unavailable");
+    expect(unavailableItem.textContent).toContain("CLIProxyAPI lists no models for this account right now.");
+
+    const offlineItem = screen.getByText("Offline Router").closest("[data-routing-row]") as HTMLElement;
+    expect(offlineItem.textContent).toContain("Router offline");
+    expect(offlineItem.textContent).toContain("CLIProxyAPI is unreachable right now; Arc uses other accounts in this list.");
+
+    const mismatchItem = screen.getByText("SENT").closest("[data-routing-row]") as HTMLElement;
+    expect(mismatchItem.textContent).toContain("ChatGPT Plus");
+    expect(mismatchItem.querySelector("[data-pool-not-served]")?.textContent).toContain("via CLIProxyAPI");
+  });
+
+  it("sorts served accounts first within each billing group in Add account, shows email/plan, and uses <Service> via CLIProxyAPI in BillingConfirmDialog", async () => {
+    answer(
+      poolView({
+        list: [WORK],
+        addable: [
+          addable("cliproxy:a2", {
+            provider: "cliproxy",
+            label: "D1",
+            phrase: "in_your_plan",
+            canBill: false,
+            served: false,
+            routerAccount: {
+              prefix: "a2",
+              type: "antigravity",
+              email: "d1@example.com",
+              routerLabel: "CLIProxyAPI",
+            },
+          }),
+          addable("cliproxy:a1", {
+            provider: "cliproxy",
+            label: "Frank",
+            phrase: "in_your_plan",
+            canBill: false,
+            served: true,
+            routerAccount: {
+              prefix: "a1",
+              type: "claude",
+              plan: "max",
+              email: "frank@example.com",
+              routerLabel: "CLIProxyAPI",
+            },
+          }),
+          addable("cliproxy:a9", {
+            provider: "cliproxy",
+            label: "Router Claude Key",
+            phrase: "pay_per_use",
+            canBill: true,
+            served: true,
+            routerAccount: {
+              prefix: "a9",
+              type: "claude",
+              routerLabel: "CLIProxyAPI",
+            },
+          }),
+        ],
+      }),
+    );
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: /Add account/i }));
+
+    const buttons = await screen.findAllByRole("button", { name: /via CLIProxyAPI/i });
+    expect(buttons.map((b) => b.getAttribute("data-pool-addable"))).toEqual([
+      "cliproxy:a1",
+      "cliproxy:a2",
+      "cliproxy:a9",
+    ]);
+
+    const a1Btn = buttons[0];
+    expect(a1Btn.textContent).toContain("Frank");
+    expect(a1Btn.textContent).toContain("via CLIProxyAPI");
+    expect(a1Btn.textContent).toContain("Claude Max");
+    expect(a1Btn.textContent).toContain("frank@example.com");
+    expect(a1Btn.querySelector("[data-pool-not-served]")).toBeNull();
+
+    const a2Btn = buttons[1];
+    expect(a2Btn.textContent).toContain("Antigravity · via CLIProxyAPI");
+    expect(a2Btn.textContent).toContain("d1@example.com");
+    expect(a2Btn.querySelector("[data-pool-not-served]")?.textContent).toContain("matching model");
+
+    // Clicking the billable router account opens BillingConfirmDialog with "<Service> via CLIProxyAPI".
+    fireEvent.click(buttons[2]);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/(Claude Code|Claude) via CLIProxyAPI bills for this\./);
+  });
+});

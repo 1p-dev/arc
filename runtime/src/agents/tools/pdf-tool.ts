@@ -8,6 +8,9 @@ import { resolveUserPath } from "../../utils.js";
 import { decideOneCallModel } from "../one-call-model.js";
 import { complete } from "../pi-api-registry.js";
 import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
+import { withRouterAccountPrefix } from "../providers/router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "../providers/router-account-route.js";
+import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
 import { logKindRouteDecision } from "../routing/decision-log.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
@@ -20,7 +23,7 @@ import {
   resolveModelFromRegistry,
   resolveMediaToolLocalRoots,
   allowedRowsOf,
-  resolveModelRuntimeApiKey,
+  resolveModelRuntimeAuth,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
 import { pdfReadingKindOrder } from "./pdf-kind.js";
@@ -172,7 +175,7 @@ async function runPdfPrompt(params: {
         resolvedModel.api === BEDROCK_CONVERSE_API
           ? prepareModelForSimpleCompletion({ model: resolvedModel, cfg: effectiveCfg })
           : resolvedModel;
-      const apiKey = await resolveModelRuntimeApiKey({
+      const { apiKey, profileId } = await resolveModelRuntimeAuth({
         model,
         cfg: effectiveCfg,
         agentDir: params.agentDir,
@@ -221,6 +224,21 @@ async function runPdfPrompt(params: {
         }
       }
 
+      const routerAccount = resolveRouterAccountRouteForAgent({
+        provider: model.provider,
+        profileId,
+        modelId: model.id,
+        agentDir: params.agentDir,
+      });
+      const completeOptions = withStreamAuthProfileId(
+        {
+          apiKey,
+          maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
+          ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
+        },
+        profileId,
+      );
+
       const extractions = await getExtractions();
       const hasImages = extractions.some((e) => e.images.length > 0);
       if (hasImages && !model.input?.includes("image")) {
@@ -233,19 +251,13 @@ async function runPdfPrompt(params: {
           images: [],
         }));
         const context = buildPdfExtractionContext(params.prompt, textOnlyExtractions);
-        const message = await complete(model, context, {
-          apiKey,
-          maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
-        });
+        const message = await complete(model, context, completeOptions);
         const text = coercePdfAssistantText({ message, provider, model: modelId });
         return { text, provider, model: modelId, native: false };
       }
 
       const context = buildPdfExtractionContext(params.prompt, extractions);
-      const message = await complete(model, context, {
-        apiKey,
-        maxTokens: resolvePdfToolMaxTokens(model.maxTokens),
-      });
+      const message = await complete(model, context, completeOptions);
       const text = coercePdfAssistantText({ message, provider, model: modelId });
       return { text, provider, model: modelId, native: false };
     },

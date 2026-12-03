@@ -439,7 +439,7 @@ async function discoverForProvider(
 
 type ManagementReadResult = {
   view: RouterManagementView | undefined;
-  status: "ok" | "failed" | "unlinked";
+  status: "ok" | "cached" | "failed" | "unlinked";
 };
 
 /** The router's management view, or undefined; never throws (a failure is the model-list fallback). */
@@ -447,6 +447,8 @@ async function readManagementView(
   providerId: string,
   read?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>,
   force = false,
+  preserveLastGoodView = false,
+  now?: number,
 ): Promise<ManagementReadResult> {
   try {
     if (read) {
@@ -454,10 +456,14 @@ async function readManagementView(
       return { view, status: view ? "ok" : "failed" };
     }
     const runtime = await import("./router-management-read.runtime.js");
+    const deps = now !== undefined ? { now: () => now } : undefined;
     if (force) {
-      return await runtime.forceRouterManagementReadWithStatus(providerId);
+      return await runtime.forceRouterManagementReadWithStatus(providerId, deps);
     }
-    const view = await runtime.readRouterManagementView(providerId);
+    if (preserveLastGoodView) {
+      return await runtime.readRouterManagementViewWithStatus(providerId, deps);
+    }
+    const view = await runtime.readRouterManagementView(providerId, deps);
     return { view, status: view ? "ok" : "failed" };
   } catch (err) {
     log.warn(`router management read failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -530,6 +536,8 @@ export function refreshProviderDiscovery(opts?: {
   readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
   /** Bypass the 5-minute router management read floor via `forceRouterManagementRead` (keeps 401/403 holds). */
   forceManagementRead?: boolean;
+  /** Keep any previous good router management view when a management read fails, without bypassing the 5-minute floor. */
+  preserveManagementViewOnFailure?: boolean;
   /** Router accounts rework slice 6: automatic naming after a management read (tests inject it). */
   autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   /** Router full integration S3: the derived-accounts sync after each management read (tests inject it). */
@@ -543,6 +551,7 @@ export function refreshProviderDiscovery(opts?: {
   const providers = opts?.providers ?? discoverableProviders();
   const stamp = opts?.now ?? Date.now();
   const forceManagementRead = opts?.forceManagementRead === true;
+  const preserveManagementView = forceManagementRead || opts?.preserveManagementViewOnFailure === true;
   const outcomes = new Map<string, "ok" | "failed">();
   refreshInFlight = (async () => {
     // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
@@ -579,11 +588,23 @@ export function refreshProviderDiscovery(opts?: {
           changed = true;
           if (cliproxy) {
             // What is behind the router, from its management API when a key is linked (router plan v2, B-2); a
-            // failed unforced read drops the view so this router declares from its model list until the next pass.
-            // A failed forced read preserves any existing good view instead of blanking it for 5 minutes (T-1203 P2).
-            const mgmt = await readManagementView(rec.id, opts?.readManagement, forceManagementRead);
-            if (forceManagementRead && mgmt.status === "failed") {
+            // failed unforced discovery read drops the view so this router declares from its model list until the next
+            // pass. A forced or background router read preserves any existing good view instead of blanking it for 5
+            // minutes (T-1203 P2).
+            const mgmt = await readManagementView(
+              rec.id,
+              opts?.readManagement,
+              forceManagementRead,
+              preserveManagementView,
+              opts?.now,
+            );
+            if (preserveManagementView && mgmt.status === "failed") {
               outcomes.set(rec.id, "failed");
+              if (mgmt.view) {
+                setRouterManagementView(rec.id, mgmt.view);
+              }
+            } else if (preserveManagementView && mgmt.status === "cached") {
+              outcomes.set(rec.id, "ok");
               if (mgmt.view) {
                 setRouterManagementView(rec.id, mgmt.view);
               }
@@ -616,17 +637,20 @@ export function refreshProviderDiscovery(opts?: {
             credentialSent,
             now: stamp,
           });
-        } else if (cliproxy && forceManagementRead) {
-          // Explicit forced sync when the router returned 0 models (e.g. a newly added account with no listed models
-          // yet, or the last account removed in CLIProxyAPI): sync derived accounts if the management read succeeds,
-          // without wiping prior state if the management read itself failed or was held.
-          const mgmt = await readManagementView(rec.id, opts?.readManagement, true);
+        } else if (cliproxy && preserveManagementView) {
+          // Explicit or background router sync when the router returned 0 models (e.g. a newly added account with no
+          // listed models yet, or the last account removed in CLIProxyAPI): sync derived accounts only when a fresh
+          // management read succeeds, without wiping prior state if the management read failed, was held, or stayed
+          // inside the 5-minute floor.
+          const mgmt = await readManagementView(rec.id, opts?.readManagement, forceManagementRead, true, opts?.now);
           if (mgmt.status === "ok" && mgmt.view) {
             outcomes.set(rec.id, "ok");
             const view = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
             setRouterManagementView(rec.id, view);
             await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
             changed = true;
+          } else if (mgmt.status === "cached") {
+            outcomes.set(rec.id, "ok");
           } else {
             outcomes.set(rec.id, "failed");
           }
@@ -851,6 +875,63 @@ export async function syncRouterProviderDiscoveryNow(
       resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
       readManagement: opts?.readManagement,
       forceManagementRead: true,
+      autoName: opts?.autoName,
+      syncDerived: opts?.syncDerived,
+      now: stamp,
+    });
+    await pass;
+    return { read: passReadOutcomes.get(pass)?.get(id) === "ok" ? "ok" : "failed" };
+  } catch {
+    return { read: "failed" };
+  }
+}
+
+/**
+ * Low-rate background router sync reusing the same discovery + naming + derived-accounts sync path as Refresh
+ * (D-1130 off-by-default, never touches placement), while strictly respecting the 5-minute management read floor,
+ * the 401/403 ban hold, single-flight dedupe, and last-good-view preservation on failed reads. Never throws.
+ */
+export async function syncRouterProviderBackground(
+  providerId: string,
+  opts?: Omit<NonNullable<Parameters<typeof refreshProviderDiscoveryNow>[0]>, "providerIds" | "force"> & {
+    /** Test hook: override the 5-minute management read floor check. */
+    isWithinFloor?: (providerId: string, now: number) => boolean;
+  },
+): Promise<{ read: "ok" | "failed" | "skipped" }> {
+  const id = providerId.trim();
+  if (!id) {
+    return { read: "skipped" };
+  }
+  const stamp = opts?.now ?? Date.now();
+  const checkWithinFloor = async (): Promise<boolean> => {
+    if (opts?.isWithinFloor) {
+      return opts.isWithinFloor(id, stamp);
+    }
+    const runtime = await import("./router-management-read.runtime.js");
+    return runtime.isRouterManagementReadWithinFloor(id, { now: () => stamp });
+  };
+  try {
+    const allProviders = opts?.providers ?? discoverableProviders();
+    const selectedProviders = allProviders.filter((p) => p.id === id);
+    if (selectedProviders.length === 0) {
+      return { read: "skipped" };
+    }
+    if (isBackedOff(id, stamp) || (await checkWithinFloor())) {
+      return { read: "skipped" };
+    }
+    if (refreshInFlight) {
+      await refreshInFlight.catch(() => {});
+      if (isBackedOff(id, stamp) || (await checkWithinFloor())) {
+        return { read: "skipped" };
+      }
+    }
+    const pass = refreshProviderDiscovery({
+      discover: opts?.discover,
+      providers: selectedProviders,
+      resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
+      readManagement: opts?.readManagement,
+      forceManagementRead: false,
+      preserveManagementViewOnFailure: true,
       autoName: opts?.autoName,
       syncDerived: opts?.syncDerived,
       now: stamp,

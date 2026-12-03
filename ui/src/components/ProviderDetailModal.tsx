@@ -100,7 +100,7 @@ function accountWindowFacts(
   routerAccount: { type?: string; routerName?: string } | undefined,
 ): AccountFacts {
   if (routerAccount) {
-    const built = account ? buildAccountFacts(account) : { billing: [], groups: [] };
+    const built = account ? buildAccountFacts(account, routerAccount.type) : { billing: [], groups: [] };
     if (!routerAccount.routerName) return built;
     return {
       ...built,
@@ -108,7 +108,7 @@ function accountWindowFacts(
         ...built.groups,
         {
           title: "Connection",
-          description: "How Player One reaches this account.",
+          description: "How Arc reaches this account.",
           facts: [{ label: "Through", value: routerAccount.routerName }],
         },
       ],
@@ -119,7 +119,7 @@ function accountWindowFacts(
   if (!address) return built;
   return {
     ...built,
-    groups: [...built.groups, { title: "Connection", description: "Where Player One sends its requests.", facts: [addressFact(address)] }],
+    groups: [...built.groups, { title: "Connection", description: "Where Arc sends its requests.", facts: [addressFact(address)] }],
   };
 }
 

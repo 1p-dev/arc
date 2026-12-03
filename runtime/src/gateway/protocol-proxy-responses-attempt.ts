@@ -3,6 +3,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { providerReadsLimit } from "./harness-pool/limit-signal.js";
+import { routerUnreachableRefusal } from "./harness-pool/router-connection-health.js";
 import type { AttemptOutcome } from "./protocol-proxy-account-attempts.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { readResponsesLead, type ResponsesLead } from "./protocol-proxy-responses-lead.js";
@@ -35,6 +36,10 @@ export async function sendResponsesAttempt(params: {
   apiKey: string;
   signal: AbortSignal;
   cfg?: PlayerOneConfig;
+  /** The upstream provider family whose `readAccountLimit` hook reads refusals (upstream family for router accounts). */
+  limitProvider?: string;
+  /** True when this attempt targets a router-derived account so pre-response transport failures fail over cleanly. */
+  isRouterAttempt?: boolean;
   /** The upstream sent something: it is alive. */
   onChunk: () => void;
 }): Promise<AttemptOutcome<ResponsesServed>> {
@@ -53,13 +58,21 @@ export async function sendResponsesAttempt(params: {
     log.warn(`responses forward not sent for ${resolved.id}: ${(error as Error).message}`);
     throw error;
   }
-  const upstream = await fetch(params.url, {
-    method: "POST",
-    headers,
-    body: body.json,
-    signal: params.signal,
-    redirect: "error",
-  });
+  let upstream: Response;
+  try {
+    upstream = await fetch(params.url, {
+      method: "POST",
+      headers,
+      body: body.json,
+      signal: params.signal,
+      redirect: "error",
+    });
+  } catch (error) {
+    if (params.isRouterAttempt && !params.signal.aborted) {
+      return { refusal: routerUnreachableRefusal() };
+    }
+    throw error;
+  }
   if (!upstream.ok) {
     return { refusal: { status: upstream.status, headers: upstream.headers, body: await readCapped(upstream) } };
   }
@@ -70,7 +83,14 @@ export async function sendResponsesAttempt(params: {
   if (lead.failure) {
     // Read as the refusal it would be: a 429 carrying the failure's error. Only the provider's own word makes it one.
     const refusal = { status: 429, headers: upstream.headers, body: JSON.stringify({ error: lead.failure }) };
-    if (providerReadsLimit({ provider: resolved.model.provider, refusal, cfg: params.cfg, now: Date.now() })) {
+    if (
+      providerReadsLimit({
+        provider: params.limitProvider ?? resolved.model.provider,
+        refusal,
+        cfg: params.cfg,
+        now: Date.now(),
+      })
+    ) {
       // Nothing of this stream reaches the caller: it is closed, and the call is a refusal like any other.
       try {
         await lead.rest.return?.();

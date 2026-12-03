@@ -402,8 +402,8 @@ async function resolveProviderUsageAuthViaPlugin(params: {
 type RouterVendorUsageType = "claude" | "codex" | "antigravity" | "kimi" | "xai";
 
 const ROUTER_VENDOR_USAGE_LABELS: Readonly<Record<RouterVendorUsageType, string>> = {
-  claude: "Claude Code",
-  codex: "Codex",
+  claude: "Claude",
+  codex: "ChatGPT",
   antigravity: "Antigravity",
   kimi: "Kimi Code",
   xai: "Grok",

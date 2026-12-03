@@ -17,6 +17,7 @@ import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
 import { logHarnessModelMapped } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
+import { routerUnreachableRefusal } from "./harness-pool/router-connection-health.js";
 import {
   outsideProfileRefusal,
   profiledSessionOfKey,
@@ -28,6 +29,11 @@ import { createAccountWalk } from "./protocol-proxy-account-walk.js";
 import { holdSwappedAnthropicBody } from "./protocol-proxy-anthropic-swap.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import {
+  createRouterProxyTargetCache,
+  priceProtocolProxyModel,
+  type RouterProxyTarget,
+} from "./protocol-proxy-router-target.js";
 import {
   createIdleAbortScope,
   DEFAULT_MAX_BODY_BYTES,
@@ -512,7 +518,13 @@ function createForwardScope(req: IncomingMessage, res: ServerResponse) {
 type ForwardRoute = ProviderMessagesForwardRoute;
 
 /** An upstream refusal is read whole (`Refusal`), so it can be classified. */
-type AttemptResult = { response?: Response; refusal?: Refusal };
+type AttemptResult = {
+  response?: Response;
+  refusal?: Refusal;
+  profileId?: string;
+  servedModel?: Model<Api>;
+  servedForward?: ProviderMessagesForward;
+};
 
 /**
  * The answer to a harness whose pool has no account to serve it until one returns (or, on a harness that waits at a
@@ -543,6 +555,7 @@ function bodyForAccount(params: {
   raw: string;
   edited: Record<string, unknown>;
   rewritten: boolean;
+  wireModelId?: string;
   apiKey: string;
   model: Model<Api>;
   route: ForwardRoute;
@@ -555,12 +568,19 @@ function bodyForAccount(params: {
     body: Object.freeze({ ...params.edited }),
   });
   if (patched) {
-    const finalBody = params.rewritten ? { ...patched, model: params.model.id } : patched;
+    const finalBody = params.rewritten ? { ...patched, model: params.wireModelId ?? params.model.id } : patched;
     log.debug?.(`anthropic strict: provider hook shaped body for ${params.model.provider}/${params.model.id}`);
     return JSON.stringify(finalBody);
   }
   return params.rewritten ? JSON.stringify(params.edited) : params.raw;
 }
+
+type ServedAnthropicAttempt = {
+  response: Response;
+  model: Model<Api>;
+  unpricedCost?: Model<Api>["cost"];
+  forward?: ProviderMessagesForward;
+};
 
 /**
  * Try the instance's Anthropic accounts, in the runtime's own order, until one answers or none is left
@@ -572,6 +592,8 @@ async function tryAnthropicAccounts(params: {
   scope: ReturnType<typeof createForwardScope>;
   url: string;
   model: Model<Api>;
+  resolvedProfileId?: string;
+  unpricedCost?: Model<Api>["cost"];
   raw: string;
   edited: Record<string, unknown>;
   rewritten: boolean;
@@ -581,6 +603,8 @@ async function tryAnthropicAccounts(params: {
   forward?: ProviderMessagesForward;
 }): Promise<AttemptResult> {
   const provider = params.model.provider;
+  const routerTargets = createRouterProxyTargetCache({ cfg: params.cfg, api: "anthropic-messages" });
+  const resolvedTargets = new Map<string, RouterProxyTarget>();
   // A harness's key names its pool: the account it keeps, what it does at a limit, the session that waits. Any other
   // key gets the plain walk (`harness-pool/pool.ts`).
   // Its request names its harness's own conversation, where the harness declares one (Claude Code's session id): the
@@ -595,41 +619,110 @@ async function tryAnthropicAccounts(params: {
     provider,
     // Each account goes to this row's URL: a sign-in only where it may (sign-in-destination.ts).
     model: params.model,
+    modelId: params.model.id,
     cfg: params.cfg,
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,
+    resolveRouterTarget: async ({ routerProvider, requestedProvider, requestedModelId, info }) => {
+      if (normalizeProviderId(routerProvider) === normalizeProviderId(requestedProvider)) {
+        return info.models.includes(requestedModelId)
+          ? { model: params.model, routerModelId: requestedModelId }
+          : undefined;
+      }
+      const found = await routerTargets.resolve({ routerProvider, requestedProvider, requestedModelId, info });
+      if (!found) {
+        return undefined;
+      }
+      resolvedTargets.set(info.profileId, found);
+      return { model: found.resolved.model, routerModelId: found.routerModelId };
+    },
   });
-  const result = await attemptAccounts<Response>({
+  const path = params.route === "messages" ? "/v1/messages" : "/v1/messages/count_tokens";
+  const result = await attemptAccounts<ServedAnthropicAttempt>({
     provider,
     cfg: params.cfg,
     pool,
     walk,
     modelCall: params.route === "messages",
     attempt: async (account) => {
-      const response = await fetch(params.url, {
-        method: "POST",
-        headers: upstreamHeadersFor({
-          req: params.req,
-          model: params.model,
-          apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
-          route: params.route,
-          cfg: params.cfg,
-          forward: params.forward,
-        }),
-        body: bodyForAccount({
-          raw: params.raw,
-          edited: params.edited,
-          rewritten: params.rewritten,
-          apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
-          model: params.model,
-          route: params.route,
-          forward: params.forward,
-        }),
-        signal: params.scope.signal,
-      });
+      const routerRoute = account.routerRoute;
+      const attemptProvider = normalizeProviderId(account.provider ?? provider);
+      const isRouterAttempt = routerRoute !== undefined || attemptProvider !== normalizeProviderId(provider);
+      let attemptModel = params.model;
+      let attemptUnpricedCost = params.unpricedCost;
+      let attemptForward = params.forward;
+      let attemptUrl = params.url;
+      let attemptEdited = params.edited;
+      let attemptRewritten = params.rewritten;
+      let wireModelId: string | undefined;
+
+      if (isRouterAttempt) {
+        const cached = account.profileId ? resolvedTargets.get(account.profileId) : undefined;
+        if (attemptProvider !== normalizeProviderId(provider) && !cached) {
+          throw new Error(`router target unavailable for ${attemptProvider}/${params.model.id}`);
+        }
+        if (cached) {
+          attemptModel = cached.resolved.model;
+          attemptUnpricedCost = cached.resolved.unpricedCost;
+          attemptForward = resolveMessagesForward(attemptModel, params.route, params.cfg);
+          const baseDefaultUrl = `${attemptModel.baseUrl.replace(/\/+$/, "")}${path}`;
+          attemptUrl = attemptForward?.upstreamUrl
+            ? attemptForward.upstreamUrl({ model: attemptModel, route: params.route })
+            : baseDefaultUrl;
+          if (new URL(attemptUrl).origin !== new URL(attemptModel.baseUrl).origin) {
+            log.warn(
+              `anthropic strict forward not sent for ${attemptModel.provider}/${attemptModel.id}: the upstream URL leaves the row's origin`,
+            );
+            throw new Error("the upstream URL leaves the row's origin");
+          }
+        }
+        if (routerRoute) {
+          wireModelId = `${routerRoute.prefix}/${routerRoute.routerModelId}`;
+          attemptEdited = { ...params.edited, model: wireModelId };
+          attemptRewritten = true;
+        }
+      }
+
+      let response: Response;
+      try {
+        response = await fetch(attemptUrl, {
+          method: "POST",
+          headers: upstreamHeadersFor({
+            req: params.req,
+            model: attemptModel,
+            apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
+            route: params.route,
+            cfg: params.cfg,
+            forward: attemptForward,
+          }),
+          body: bodyForAccount({
+            raw: params.raw,
+            edited: attemptEdited,
+            rewritten: attemptRewritten,
+            ...(wireModelId ? { wireModelId } : {}),
+            apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
+            model: attemptModel,
+            route: params.route,
+            forward: attemptForward,
+          }),
+          signal: params.scope.signal,
+        });
+      } catch (error) {
+        if (routerRoute && !params.scope.signal.aborted) {
+          return { refusal: routerUnreachableRefusal() };
+        }
+        throw error;
+      }
       params.scope.touch();
       if (response.ok) {
-        return { served: response };
+        return {
+          served: {
+            response,
+            model: attemptModel,
+            ...(attemptUnpricedCost ? { unpricedCost: attemptUnpricedCost } : {}),
+            forward: attemptForward,
+          },
+        };
       }
       // An error reply is a small JSON document, never a stream, so reading it whole costs nothing and is the only
       // way to classify it.
@@ -637,7 +730,22 @@ async function tryAnthropicAccounts(params: {
     },
   });
   if ("served" in result) {
-    return { response: result.served };
+    const servedModel =
+      result.profileId &&
+      (result.profileId !== params.resolvedProfileId || result.served.model.provider !== params.model.provider)
+        ? priceProtocolProxyModel(
+            result.served.model,
+            result.profileId,
+            { agentDir: walk.agentDir, loadStore: () => walk.store },
+            result.served.unpricedCost,
+          )
+        : result.served.model;
+    return {
+      response: result.served.response,
+      ...(result.profileId ? { profileId: result.profileId } : {}),
+      servedModel,
+      servedForward: result.served.forward,
+    };
   }
   if ("limit" in result) {
     return { refusal: limitRefusal(result.limit) };
@@ -704,11 +812,19 @@ async function forwardToUpstream(
       log.warn(`anthropic strict forward not sent for ${target.resolved.id}: the upstream URL leaves the row's origin`);
       throw new Error("the upstream URL leaves the row's origin");
     }
-    const { response: upstream, refusal } = await tryAnthropicAccounts({
+    const {
+      response: upstream,
+      refusal,
+      profileId: servedProfileId,
+      servedModel,
+      servedForward,
+    } = await tryAnthropicAccounts({
       req,
       scope,
       url,
       model: target.resolved.model,
+      ...(target.resolved.profileId ? { resolvedProfileId: target.resolved.profileId } : {}),
+      ...(target.resolved.unpricedCost ? { unpricedCost: target.resolved.unpricedCost } : {}),
       raw,
       edited,
       rewritten: target.rewritten,
@@ -723,9 +839,10 @@ async function forwardToUpstream(
 
     const status = upstream?.status ?? refusal?.status ?? 502;
     const headers = upstream?.headers ?? refusal?.headers;
+    const replyForward = servedForward ?? forward;
     res.statusCode = status;
     for (const [name, value] of headers?.entries() ?? []) {
-      if (isRelayedResponseHeader(name, forward)) {
+      if (isRelayedResponseHeader(name, replyForward)) {
         res.setHeader(name, value);
       }
     }
@@ -772,10 +889,13 @@ async function forwardToUpstream(
     // A count_tokens call runs no inference and bills nothing, so it is not a
     // call to record; a failed forward is, so it stays out of this branch.
     if (route === "messages") {
+      const effectiveModel = servedModel ?? target.resolved.model;
       recordProxyCall({
         apiKey: opts.apiKey,
-        resolved: target.resolved,
-        usage: scanner.finish(target.resolved.model),
+        resolved: servedProfileId
+          ? { ...target.resolved, profileId: servedProfileId, model: effectiveModel }
+          : target.resolved,
+        usage: scanner.finish(effectiveModel),
         outcome: "ok",
         streaming,
         startedAt,

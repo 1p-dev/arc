@@ -3,6 +3,8 @@ import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "../agents/model-au
 import { normalizeModelRef } from "../agents/model-selection.js";
 import { ensurePlayerOneModelsJson } from "../agents/models-config.js";
 import { complete } from "../agents/pi-api-registry.js";
+import { withRouterAccountPrefix } from "../agents/providers/router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "../agents/providers/router-account-route.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import { coerceImageAssistantText } from "../agents/tools/image-tool.helpers.js";
@@ -103,6 +105,12 @@ export async function describeImagesWithModel(params: ImagesDescriptionRequest):
     typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs) && params.timeoutMs > 0
       ? setTimeout(() => controller.abort(), params.timeoutMs)
       : undefined;
+  const routerAccount = resolveRouterAccountRouteForAgent({
+    provider: model.provider,
+    profileId,
+    modelId: model.id,
+    agentDir: params.agentDir,
+  });
   const message = await complete(
     model,
     context,
@@ -111,6 +119,7 @@ export async function describeImagesWithModel(params: ImagesDescriptionRequest):
         apiKey,
         maxTokens: resolveImageToolMaxTokens(model.maxTokens, params.maxTokens ?? 512), // secret-scan-ok: output token cap
         signal: controller.signal,
+        ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
       },
       profileId,
     ),
