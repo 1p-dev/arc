@@ -1,0 +1,105 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writeMigratedModelRefs } from "../agents/routing/migration-redirects.js";
+import { setRoutingDbPathForTests } from "../agents/routing/store.js";
+import { SessionStore } from "../config/sessions/session-store.js";
+import { saveSessionStore } from "../config/sessions/store.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { redirectMigratedSessionModelPin, resolveMigratedSessionModelPin } from "./migrated-model-pin.js";
+import { settleOffPathEntryWrites } from "./off-path-entry-writes.js";
+
+let tempDir = "";
+
+beforeEach(() => {
+  tempDir = mkdtempSync(join(tmpdir(), "migrated-model-pin-"));
+  setRoutingDbPathForTests(join(tempDir, "routing.db"));
+});
+
+afterEach(async () => {
+  await settleOffPathEntryWrites();
+  setRoutingDbPathForTests(null);
+  rmSync(tempDir, { recursive: true, force: true });
+});
+
+function makeEntry(overrides: Partial<SessionEntry>): SessionEntry {
+  return {
+    sessionId: "sess-1",
+    updatedAt: 1000,
+    ...overrides,
+  };
+}
+
+describe("migrated session model-pin lazy redirect", () => {
+  it("redirects split providerOverride/modelOverride pins in memory and persists that single session", async () => {
+    writeMigratedModelRefs({
+      "cliproxy/gemini-4-neon-xhigh": "google-antigravity/gemini-4-neon",
+    });
+
+    const storePath = join(tempDir, "sessions.json");
+    const sessionKey = "agent:main:aa:chat-1";
+    const entry = makeEntry({
+      providerOverride: "cliproxy",
+      modelOverride: "gemini-4-neon-xhigh",
+    });
+    await saveSessionStore(storePath, { [sessionKey]: entry });
+
+    const changed = redirectMigratedSessionModelPin({ entry, storePath, sessionKey });
+    expect(changed).toBe(true);
+    expect(entry.providerOverride).toBe("google-antigravity");
+    expect(entry.modelOverride).toBe("gemini-4-neon");
+
+    await settleOffPathEntryWrites();
+    const persisted = SessionStore.get(storePath, sessionKey);
+    expect(persisted?.providerOverride).toBe("google-antigravity");
+    expect(persisted?.modelOverride).toBe("gemini-4-neon");
+  });
+
+  it("preserves combined provider/model shape when providerOverride is absent", () => {
+    writeMigratedModelRefs({
+      "cliproxy/gemini-4-neon-xhigh": "google-antigravity/gemini-4-neon",
+    });
+
+    const entry = makeEntry({ modelOverride: "cliproxy/gemini-4-neon-xhigh" });
+    expect(redirectMigratedSessionModelPin({ entry })).toBe(true);
+    expect(entry.providerOverride).toBeUndefined();
+    expect(entry.modelOverride).toBe("google-antigravity/gemini-4-neon");
+  });
+
+  it("leaves unmapped or ambiguous pins untouched", () => {
+    writeMigratedModelRefs({
+      "cliproxy/gemini-4-neon-xhigh": "google-antigravity/gemini-4-neon",
+    });
+
+    const entry = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-opus-5-5" });
+    expect(resolveMigratedSessionModelPin(entry)).toBeUndefined();
+    expect(redirectMigratedSessionModelPin({ entry })).toBe(false);
+    expect(entry.providerOverride).toBe("cliproxy");
+    expect(entry.modelOverride).toBe("claude-opus-5-5");
+  });
+
+  it("does not overwrite a newer pin written concurrently before the compare-and-swap lands", async () => {
+    writeMigratedModelRefs({
+      "cliproxy/gemini-4-neon-xhigh": "google-antigravity/gemini-4-neon",
+    });
+
+    const storePath = join(tempDir, "sessions.json");
+    const sessionKey = "agent:main:aa:chat-2";
+    // Store already has an operator pick different from the stale in-memory entry.
+    await saveSessionStore(storePath, {
+      [sessionKey]: makeEntry({ providerOverride: "anthropic", modelOverride: "claude-sonnet-5" }),
+    });
+
+    const staleEntry = makeEntry({
+      providerOverride: "cliproxy",
+      modelOverride: "gemini-4-neon-xhigh",
+    });
+    expect(redirectMigratedSessionModelPin({ entry: staleEntry, storePath, sessionKey })).toBe(true);
+
+    await settleOffPathEntryWrites();
+    const persisted = SessionStore.get(storePath, sessionKey);
+    expect(persisted?.providerOverride).toBe("anthropic");
+    expect(persisted?.modelOverride).toBe("claude-sonnet-5");
+  });
+});

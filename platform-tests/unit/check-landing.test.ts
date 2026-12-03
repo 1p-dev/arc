@@ -5,9 +5,19 @@
  * that `vitest related` cannot see: the first case names them.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // vitest runs this suite with platform-tests/ as the working directory.
@@ -115,11 +125,39 @@ describe("check-landing", () => {
     expect(out).toContain("lint (1):");
   });
 
-  it("runs the CI tests, and no runtime boundaries, for a CI script", () => {
-    const out = plan("scripts/ci/battery-summary.sh");
-    expect(out).toContain("unit/ci-battery-workflow.test.ts");
-    expect(out).not.toContain("boundaries:");
-  });
+  it("runs only the CI test(s) whose path list covers a changed CI file, and skips them for unrelated scripts", () => {
+    // Battery summary is read only by ci-battery-workflow, not lane-scope or affected-tests.
+    const batteryOut = plan("scripts/ci/battery-summary.sh");
+    expect(batteryOut).toContain("unit/ci-battery-workflow.test.ts");
+    expect(batteryOut).not.toContain("unit/ci-lane-scope.test.ts");
+    expect(batteryOut).not.toContain("unit/ci-affected-tests.test.ts");
+    expect(batteryOut).not.toContain("boundaries:");
+
+    // affected-tests.mjs is read only by ci-affected-tests.
+    const affectedOut = plan("scripts/ci/affected-tests.mjs");
+    expect(affectedOut).toContain("unit/ci-affected-tests.test.ts");
+    expect(affectedOut).not.toContain("unit/ci-battery-workflow.test.ts");
+    expect(affectedOut).not.toContain("unit/ci-lane-scope.test.ts");
+
+    // opaque-edges.json is read by both ci-lane-scope and ci-affected-tests.
+    const opaqueOut = plan("scripts/ci/opaque-edges.json");
+    expect(opaqueOut).toContain("unit/ci-lane-scope.test.ts");
+    expect(opaqueOut).toContain("unit/ci-affected-tests.test.ts");
+    expect(opaqueOut).not.toContain("unit/ci-battery-workflow.test.ts");
+
+    // Unrelated scripts/ and ops/ci-runner/ changes skip all three CI tests.
+    for (const unrelated of [
+      "scripts/runners/run-on.sh",
+      "scripts/docs/rpc-methods-notes.json",
+      "scripts/deploy/deploy-remote.sh",
+      "ops/ci-runner/ci-box-slot.sh",
+      "scripts/ci/ui-image-framing-smoke.sh",
+    ]) {
+      const out = plan(unrelated);
+      expect(out, unrelated).not.toContain("CI tests:");
+      expect(out, unrelated).not.toContain("unit/ci-");
+    }
+  }, 240_000);
 
   it("says what a battery would run whole, and runs the named whole-tree tests instead", () => {
     // The runtime reads this file from disk, so no import graph can narrow it.
@@ -228,11 +266,13 @@ describe("check-landing", () => {
   }, 120_000);
 
   describe("plugin-sdk-dts reuse under RUN_ON_DIST_TREE", () => {
-    const withFixture = (fn: (ctx: {
-      tmp: string;
-      rtTree: string;
-      run: (env?: Record<string, string | undefined>) => { out: string; calls: string };
-    }) => void): void => {
+    const withFixture = (
+      fn: (ctx: {
+        tmp: string;
+        rtTree: string;
+        run: (env?: Record<string, string | undefined>) => { out: string; calls: string };
+      }) => void,
+    ): void => {
       const tmp = mkdtempSync(join(tmpdir(), "check-landing-dts-"));
       try {
         mkdirSync(join(tmp, "scripts"), { recursive: true });
@@ -242,7 +282,10 @@ describe("check-landing", () => {
 
         copyFileSync(SCRIPT, join(tmp, "scripts/check-landing.sh"));
         copyFileSync(resolve(ROOT, "scripts/lane-scope.py"), join(tmp, "scripts/lane-scope.py"));
-        writeFileSync(join(tmp, "scripts/test-all.sh"), 'RUNTIME_REACH="runtime/**"\nTESTS_REACH="platform-tests/**,runtime/src/**"\n');
+        writeFileSync(
+          join(tmp, "scripts/test-all.sh"),
+          'RUNTIME_REACH="runtime/**"\nTESTS_REACH="platform-tests/**,runtime/src/**"\n',
+        );
         writeFileSync(join(tmp, "runtime/.oxlintrc.json"), '{"ignorePatterns": []}\n');
         writeFileSync(join(tmp, "runtime/src/sample.ts"), "export const sample = 1;\n");
         writeFileSync(join(tmp, "platform-tests/.gitkeep"), "");
@@ -333,5 +376,219 @@ describe("check-landing", () => {
         expect(dirtyUntracked.out).not.toContain("built with the dist");
       });
     });
+  });
+});
+
+const REPO_TOP_DIRS = "(?:\\.github|scripts|ops|runtime|platform-tests|fixtures|packages|ui|services)";
+
+function parseCiTestConfig(scriptText: string): {
+  ciTests: string[];
+  ciTestPaths: Record<string, string[]>;
+} {
+  const arrMatch = /^CI_TESTS=\(([\s\S]*?)^\)/m.exec(scriptText);
+  if (!arrMatch) throw new Error("could not find CI_TESTS=(...) in scripts/check-landing.sh");
+  const ciTests = arrMatch[1]!.trim().split(/\s+/).filter(Boolean);
+
+  const jsonMatch = /<<'CI_PATHS_EOF'[^\n]*\n([\s\S]*?)\nCI_PATHS_EOF/m.exec(scriptText);
+  if (!jsonMatch) throw new Error("could not find CI_TEST_PATHS_JSON heredoc in scripts/check-landing.sh");
+  const ciTestPaths = JSON.parse(jsonMatch[1]!) as Record<string, string[]>;
+  return { ciTests, ciTestPaths };
+}
+
+function globToRegExp(glob: string): RegExp {
+  let re = "^";
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i]!;
+    if (ch === "*" && glob[i + 1] === "*") {
+      if (glob[i + 2] === "/") {
+        re += "(?:.*/)?";
+        i += 2;
+      } else {
+        re += ".*";
+        i += 1;
+      }
+    } else if (ch === "*") {
+      re += "[^/]*";
+    } else if (ch === "?") {
+      re += "[^/]";
+    } else {
+      re += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  return new RegExp(`${re}$`);
+}
+
+function stripComments(source: string): string {
+  // Replace comments while preserving quoted string literals.
+  return source.replace(
+    /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+    (match, str: string | undefined) => (str ? match : " "),
+  );
+}
+
+type ReadRef = { path: string; isDir: boolean };
+
+function extractCiPathReads(source: string, testRelPath: string): ReadRef[] {
+  const code = stripComments(source);
+  const refs = new Map<string, ReadRef>();
+  const add = (raw: string, isDir = false) => {
+    const clean = posix.normalize(raw).replace(/^\.\//, "").replace(/\/$/, "");
+    if (!clean || clean.startsWith("..") || clean.endsWith("/node_modules") || clean === "node_modules") {
+      return;
+    }
+    const prev = refs.get(clean);
+    refs.set(clean, { path: clean, isDir: Boolean(prev?.isDir || isDir) });
+  };
+
+  // 1. Relative imports from the test file itself (e.g. ../helpers/battery-env.js).
+  const testDir = dirname(testRelPath);
+  for (const m of code.matchAll(/\bfrom\s+["'](\.[^"']+)["']/g)) {
+    const joined = posix.normalize(posix.join(testDir, m[1]!));
+    const tsCandidate = joined.replace(/\.js$/, ".ts");
+    add(existsSync(resolve(ROOT, tsCandidate)) ? tsCandidate : joined, false);
+  }
+
+  // 2. join(ROOT, "...") and resolve(ROOT, "...") literal path reads.
+  for (const m of code.matchAll(/\b(?:join|resolve)\(\s*(?:ROOT|repoRoot)\s*,([^)]+)\)/g)) {
+    const before = code.slice(Math.max(0, m.index! - 24), m.index!);
+    if (/\bcwd\s*:\s*$/.test(before)) continue;
+    const rawArgs = m[1]!
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const literalSegments: string[] = [];
+    let allLiterals = true;
+    for (const arg of rawArgs) {
+      const lit = /^["'`]([^"'`$]+)["'`]$/.exec(arg);
+      if (lit) {
+        literalSegments.push(lit[1]!);
+      } else {
+        allLiterals = false;
+        break;
+      }
+    }
+    if (literalSegments.length === 0) continue;
+    if (!allLiterals) continue;
+    const rel = literalSegments.join("/");
+    const fullPath = resolve(ROOT, rel);
+    const isDir =
+      /\b(?:readdirSync|readdir)\(\s*$/.test(before) || (existsSync(fullPath) && statSync(fullPath).isDirectory());
+    add(rel, isDir);
+  }
+
+  // 3. Loops feeding literal path arrays into join(ROOT, <var>).
+  for (const m of code.matchAll(/for\s*\(\s*const\s+(\w+)\s+of\s*\[([\s\S]*?)\]\s*\)/g)) {
+    const varName = m[1]!;
+    if (!new RegExp(`\\b(?:join|resolve)\\(\\s*(?:ROOT|repoRoot)\\s*,\\s*${varName}\\b`).test(code)) {
+      continue;
+    }
+    for (const s of m[2]!.matchAll(/["']([^"']+)["']/g)) {
+      add(s[1]!, false);
+    }
+  }
+
+  // 4. execFileSync / spawnSync with cwd: join(ROOT, "<dir>") invoking a repo script.
+  for (const m of code.matchAll(
+    /\b(?:execFileSync|execFile|spawnSync|spawn)\(\s*["'][^"']+["']\s*,\s*\[\s*["']([^"']+)["'][\s\S]{0,160}?cwd\s*:\s*(?:join|resolve)\(\s*(?:ROOT|repoRoot)\s*,\s*["']([^"']+)["']\s*\)/g,
+  )) {
+    const scriptArg = m[1]!;
+    const cwdRel = m[2]!;
+    if (!scriptArg.startsWith("-")) {
+      add(posix.join(cwdRel, scriptArg), false);
+    }
+  }
+
+  // 5. Direct fs / glob calls taking a repo-relative string literal or glob.
+  const directFns =
+    "readFileSync|readFile|readdirSync|readdir|existsSync|statSync|lstatSync|accessSync|openSync|cpSync|globSync|glob";
+  const directRe = new RegExp(`\\b(${directFns})\\(\\s*["'\`](${REPO_TOP_DIRS}/[^"'\`$]+)["'\`]`, "g");
+  for (const m of code.matchAll(directRe)) {
+    const fn = m[1]!;
+    const raw = m[2]!;
+    add(raw, fn === "readdirSync" || fn === "readdir");
+  }
+
+  return [...refs.values()];
+}
+
+function isReadCovered(ref: ReadRef, patterns: string[]): boolean {
+  if (ref.path.includes("*") || ref.path.includes("?")) {
+    // A glob read (e.g. globSync("scripts/runners/*.sh")) must be matched by a pattern covering its literal base or identical glob.
+    return patterns.some(
+      (p) => p === ref.path || (p.endsWith("/**") && globToRegExp(p).test(ref.path.replace(/\*+/g, "x"))),
+    );
+  }
+  if (ref.isDir) {
+    // A directory scan requires a wildcard glob inside or above that directory, not merely one sibling file.
+    const prefix = `${ref.path}/`;
+    return patterns.some((p) => {
+      const hasWildcard = p.includes("*") || p.includes("?");
+      if (!hasWildcard) return false;
+      if (p.startsWith(prefix)) return true;
+      return globToRegExp(p).test(`${prefix}__any__`);
+    });
+  }
+  return patterns.some((p) => globToRegExp(p).test(ref.path));
+}
+
+function findUncoveredCiReads(source: string, testRelPath: string, patterns: string[]): string[] {
+  return extractCiPathReads(source, testRelPath)
+    .filter((ref) => !isReadCovered(ref, patterns))
+    .map((ref) => (ref.isDir ? `${ref.path}/` : ref.path))
+    .toSorted();
+}
+
+describe("check-landing CI_TEST_PATHS_JSON guard", () => {
+  const scriptText = readFileSync(SCRIPT, "utf8");
+  const { ciTests, ciTestPaths } = parseCiTestConfig(scriptText);
+
+  it("maps every CI_TESTS entry 1:1 and includes each test file in its own list", () => {
+    expect(Object.keys(ciTestPaths).toSorted()).toEqual([...ciTests].toSorted());
+    for (const test of ciTests) {
+      const patterns = ciTestPaths[test]!;
+      expect(patterns.length, test).toBeGreaterThan(0);
+      expect(
+        isReadCovered({ path: `platform-tests/${test}`, isDir: false }, patterns),
+        `${test} must cover itself`,
+      ).toBe(true);
+    }
+  });
+
+  it("covers every repo path read by each CI test file", () => {
+    for (const test of ciTests) {
+      const rel = `platform-tests/${test}`;
+      const source = readFileSync(resolve(ROOT, rel), "utf8");
+      const uncovered = findUncoveredCiReads(source, rel, ciTestPaths[test]!);
+      expect(uncovered, `${rel} reads paths outside CI_TEST_PATHS_JSON`).toEqual([]);
+    }
+  });
+
+  it("fails when a CI test reads a path, directory or glob outside its listed patterns", () => {
+    const patterns = ciTestPaths["unit/ci-battery-workflow.test.ts"]!;
+    const rel = "platform-tests/unit/ci-battery-workflow.test.ts";
+
+    expect(
+      findUncoveredCiReads('const x = readFileSync(join(ROOT, "scripts/new-unlisted.sh"), "utf8");', rel, patterns),
+    ).toEqual(["scripts/new-unlisted.sh"]);
+
+    // Directory scan must fail even when one specific file in that directory (box.conf.example) is listed.
+    expect(findUncoveredCiReads('readdirSync(join(ROOT, "ops/ci-runner"));', rel, patterns)).toEqual([
+      "ops/ci-runner/",
+    ]);
+
+    expect(findUncoveredCiReads('globSync("scripts/runners/*.sh");', rel, patterns)).toEqual(["scripts/runners/*.sh"]);
+
+    expect(findUncoveredCiReads('readFileSync("scripts/secret-scan.mjs", "utf8");', rel, patterns)).toEqual([
+      "scripts/secret-scan.mjs",
+    ]);
+
+    // Listed reads stay clean.
+    expect(
+      findUncoveredCiReads(
+        'readFileSync(join(ROOT, "scripts/ci/battery-summary.sh"), "utf8"); readdirSync(join(ROOT, ".github/workflows"));',
+        rel,
+        patterns,
+      ),
+    ).toEqual([]);
   });
 });

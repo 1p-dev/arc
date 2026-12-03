@@ -2,6 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
+  isMachineSignInCredentialType,
+  isVirtualAccountProfileId,
+  nodeIdOfMachineSignInProfile,
+} from "../../canon/machine-sign-in.js";
 
 /**
  * Every branch on a stored credential's type was audited for the `machine` type (a sign-in held on a computer, plan
@@ -29,8 +35,9 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-health.ts": { branches: 5, machine: "filtered out before health is built" },
   "src/agents/auth-profiles/account-identity.ts": { branches: 2, machine: "OAuth only" },
   "src/agents/auth-profiles/agent-use.ts": {
-    branches: 2,
-    machine: "its own case: a sign-in held on a computer carries the switch, a key does not",
+    branches: 4,
+    machine:
+      'its own case (`type === "machine"`): machine sign-ins keep provider off-by-default; routed `:via:` accounts follow `accountKind` and operator settings',
   },
   "src/agents/auth-profiles/auth-health.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/auth-refresh.ts": { branches: 1, machine: "refreshes OAuth only" },
@@ -69,7 +76,8 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/providers/account-test/chat.ts": { branches: 4, machine: "no secrets to redact; OAuth refresh only" },
   "src/agents/providers/player-one-plans-own-chat.ts": {
     branches: 1,
-    machine: "serves no kind (isOwnChatAccount) and ineligible before the OAuth expiry check",
+    machine:
+      'gated explicitly on credential.type === "machine" (isOwnChatAccount) and ineligible before the OAuth expiry check',
   },
   "src/agents/providers/provider-access.ts": { branches: 2, machine: "not an API key: refused" },
   "src/agents/tools/nodes-steps.text.ts": { branches: 1, machine: "a step target, not a credential" },
@@ -146,5 +154,24 @@ describe("every branch on a stored credential's type was audited for a sign-in h
   it("matches the audited census: review a new or changed branch for `machine` before updating it", () => {
     const expected = Object.fromEntries(Object.entries(CENSUS).map(([file, entry]) => [file, entry.branches]));
     expect(branchCensus()).toEqual(expected);
+  });
+
+  it("gates Mode 2 machine-only behaviour on credential.type === 'machine' and rejects :via: nodeIds", () => {
+    expect(isMachineSignInCredentialType({ type: "machine", provider: GOOGLE_ANTIGRAVITY_PROVIDER })).toBe(true);
+    expect(isMachineSignInCredentialType({ type: "api_key", provider: GOOGLE_ANTIGRAVITY_PROVIDER })).toBe(false);
+    expect(isMachineSignInCredentialType({ type: "oauth", provider: GOOGLE_ANTIGRAVITY_PROVIDER })).toBe(false);
+    expect(isMachineSignInCredentialType(undefined)).toBe(false);
+
+    expect(isVirtualAccountProfileId("google-antigravity:via:cliproxy:a8")).toBe(true);
+    expect(isVirtualAccountProfileId("anthropic:via:cliproxy:a1")).toBe(true);
+    expect(isVirtualAccountProfileId("google-antigravity:node-7f3a")).toBe(false);
+
+    expect(nodeIdOfMachineSignInProfile("google-antigravity:via:cliproxy:a8")).toBeUndefined();
+    expect(
+      nodeIdOfMachineSignInProfile("google-antigravity:via:cliproxy:a8", GOOGLE_ANTIGRAVITY_PROVIDER),
+    ).toBeUndefined();
+    expect(nodeIdOfMachineSignInProfile("google-antigravity:VIA:cliproxy:a8")).toBeUndefined();
+    expect(nodeIdOfMachineSignInProfile("google-antigravity:node-7f3a")).toBe("node-7f3a");
+    expect(nodeIdOfMachineSignInProfile("google-antigravity:node-7f3a", GOOGLE_ANTIGRAVITY_PROVIDER)).toBe("node-7f3a");
   });
 });

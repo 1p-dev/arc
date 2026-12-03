@@ -13,14 +13,24 @@ export const ROUTER_INSTANCE_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const ROUTER_PANEL_SHA256_RE = /^[a-f0-9]{64}$/;
 
 /**
- * Known-good upstream `management.html` SHA-256 digests.
- * - `2f6cf57a8ca4ace1fadde0280cbd41084f56999738d0e692a30b135420f7fc30`:
- *   `router-for-me/Cli-Proxy-API-Management-Center@v1.27.2` release asset
- *   (matches `1p-provider/deploy/versions.env` `PANEL_SHA256`).
+ * Supported CLIProxyAPI semver range for version-aware Open Management
+ * (verified on CLIProxyAPI `8.0.52` and `8.1.14`).
  */
-export const DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256: readonly string[] = [
-  "2f6cf57a8ca4ace1fadde0280cbd41084f56999738d0e692a30b135420f7fc30",
-];
+export const SUPPORTED_CLIPROXY_VERSION_RANGE = ">=8.0.0 <9.0.0";
+
+/**
+ * Strictly read-only, zero-secret management route used to read the running
+ * router's `X-CPA-VERSION` header (mirrors `CLIPROXY_MANAGEMENT_ROUTES.serverVersion`).
+ */
+export const CLIPROXY_VERSION_PROBE_PATH = "/v0/management/debug";
+
+/**
+ * Default pinned `management.html` SHA-256 digests: empty by default because
+ * Open Management validates CLIProxyAPI version compatibility (`>=8.0.0 <9.0.0`)
+ * plus structural HTML origin-isolation checks rather than hard-pinning v1.27.2.
+ * Operators may still explicitly set `RouterPanelMeta.pinnedSha256` for a custom build.
+ */
+export const DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256: readonly string[] = [];
 
 /**
  * Operator consent for Arc to automatically name unnamed accounts behind this router (`a1`, `a2`…, T-cd04bbac9d57).

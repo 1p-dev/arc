@@ -762,4 +762,47 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
 
     expect(SessionStore.get(storePath, KEY)?.pairedWith).toEqual(pair);
   });
+
+  it("preserves live poolId and poolAssignedBy against a stale run-start snapshot, including explicit clears", async () => {
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { sessionId: "pool-1", updatedAt: 1 } as SessionEntry,
+    });
+    const stale = SessionStore.get(storePath, KEY)!;
+
+    await SessionStore.update(storePath, KEY, async () => ({
+      poolId: "studio",
+      poolAssignedBy: "operator",
+      updatedAt: 2,
+    }));
+
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...stale, updatedAt: 3 } as SessionEntry,
+      preserveLoadState: true,
+    });
+
+    expect(SessionStore.get(storePath, KEY)?.poolId).toBe("studio");
+    expect(SessionStore.get(storePath, KEY)?.poolAssignedBy).toBe("operator");
+
+    // A stale snapshot carrying the old pool must not resurrect it after an explicit clear.
+    const staleWithPool = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({
+      poolId: undefined,
+      poolAssignedBy: undefined,
+      updatedAt: 4,
+    }));
+
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...staleWithPool, updatedAt: 5 } as SessionEntry,
+      preserveLoadState: true,
+    });
+
+    expect(SessionStore.get(storePath, KEY)?.poolId).toBeUndefined();
+    expect(SessionStore.get(storePath, KEY)?.poolAssignedBy).toBeUndefined();
+  });
 });

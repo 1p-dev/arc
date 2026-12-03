@@ -18,6 +18,9 @@
  *   the vendor's own quota/usage endpoint, with the router substituting `$TOKEN$`. Because `api-call` can forward the
  *   token to any URL, no caller passes a URL: only the fixed endpoints in `CLIPROXY_VENDOR_USAGE_TARGETS` (matching
  *   CLIProxyAPI v8.0.52's `#/quota` panel, excluding paid inference pings like `POST /v1/chat/completions`) are allowed.
+ * - `GET /v0/management/debug`: read-only running-version probe (verified on CLIProxyAPI v8.0.52 and v8.1.14;
+ *   returns `{"debug": bool}` in memory with zero disk/network side effects or secrets, while management middleware
+ *   sets `X-CPA-VERSION`, `X-CPA-COMMIT`, and `X-CPA-BUILD-DATE` for Open Management version checks).
  * - `PATCH /v8/management/credentials/fields {name, prefix}`: the one write (A-1201-12). It gives one account the
  *   model prefix Arc names it by (`a1`), once, after the owner's confirm; `management-write.ts` sends only `name` and
  *   `prefix`, never another field (CLIProxyAPI v8.0.52, `auth_files_fields.go` PatchAuthFileFields).
@@ -35,6 +38,7 @@ export const CLIPROXY_MANAGEMENT_ROUTES = Object.freeze({
   }),
   quotaFetch: Object.freeze({ method: "POST", path: "/v0/management/quota/fetch" }),
   vendorUsageApiCall: Object.freeze({ method: "POST", path: "/v8/management/requests/api-call" }),
+  serverVersion: Object.freeze({ method: "GET", path: "/v0/management/debug" }),
   credentialPrefix: Object.freeze({ method: "PATCH", path: "/v8/management/credentials/fields" }),
 } as const);
 
