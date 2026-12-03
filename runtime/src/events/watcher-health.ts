@@ -1,6 +1,8 @@
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { DirWatcherBackend, DirWatcherCatchupInfo } from "./native-dir-watcher.js";
-import type { WorkspaceWatcherStats } from "./workspace-watcher.js";
+import type { WatcherInotifyQueueLimitWarning, WorkspaceWatcherStats } from "./workspace-watcher.js";
+
+export type { WatcherInotifyQueueLimitWarning };
 
 /**
  * Compact, O(1) watcher status surfaced on `HealthSummary` (`health` RPC).
@@ -17,6 +19,7 @@ export type WatcherHealthSummary = {
   overflowCount: number;
   fallbackReasons?: string[];
   catchup?: Array<{ root: string } & DirWatcherCatchupInfo>;
+  inotifyQueueLimitLow?: WatcherInotifyQueueLimitWarning;
 };
 
 const EVENTS_BOOT_STATE_KEY = Symbol.for("player-one.events.plugin-boot");
@@ -38,6 +41,7 @@ export function buildWatcherHealthSummary(stats: WorkspaceWatcherStats | null): 
     overflowCount: stats.overflowCount ?? 0,
     ...(stats.fallbackReasons && stats.fallbackReasons.length > 0 ? { fallbackReasons: stats.fallbackReasons } : {}),
     ...(stats.catchup && stats.catchup.length > 0 ? { catchup: stats.catchup } : {}),
+    ...(stats.inotifyQueueLimitLow ? { inotifyQueueLimitLow: stats.inotifyQueueLimitLow } : {}),
   };
 }
 

@@ -77,4 +77,31 @@ describe("watcher-health", () => {
       ],
     });
   });
+
+  it("surfaces inotifyQueueLimitLow when fs.inotify.max_queued_events is below 65,536", () => {
+    const warning = {
+      current: 16_384,
+      recommended: 65_536,
+      reason:
+        "fs.inotify.max_queued_events is 16384 (recommended >= 65536); file changes during large bursts can be missed until a restart.",
+    };
+    const stats: WorkspaceWatcherStats = {
+      watcherCount: 1,
+      workspaceCount: 10,
+      backend: "parcel-watcher",
+      degraded: false,
+      overflowCount: 0,
+      inotifyQueueLimitLow: warning,
+      roots: [{ root: "/workspaces", workspaces: 10, entries: 0, refused: 0 }],
+    };
+
+    expect(buildWatcherHealthSummary(stats)).toEqual({
+      backend: "parcel-watcher",
+      degraded: false,
+      watcherCount: 1,
+      workspaceCount: 10,
+      overflowCount: 0,
+      inotifyQueueLimitLow: warning,
+    });
+  });
 });
