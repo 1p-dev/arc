@@ -5,7 +5,9 @@
  * that `vitest related` cannot see: the first case names them.
  */
 import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // vitest runs this suite with platform-tests/ as the working directory.
@@ -224,4 +226,112 @@ describe("check-landing", () => {
     expect(withoutChromium).not.toMatch(/\.chromium\.test\.tsx?/);
     expect(withoutChromium).toContain("runner image: default\n");
   }, 120_000);
+
+  describe("plugin-sdk-dts reuse under RUN_ON_DIST_TREE", () => {
+    const withFixture = (fn: (ctx: {
+      tmp: string;
+      rtTree: string;
+      run: (env?: Record<string, string | undefined>) => { out: string; calls: string };
+    }) => void): void => {
+      const tmp = mkdtempSync(join(tmpdir(), "check-landing-dts-"));
+      try {
+        mkdirSync(join(tmp, "scripts"), { recursive: true });
+        mkdirSync(join(tmp, "runtime/src"), { recursive: true });
+        mkdirSync(join(tmp, "platform-tests"), { recursive: true });
+        mkdirSync(join(tmp, "bin"), { recursive: true });
+
+        copyFileSync(SCRIPT, join(tmp, "scripts/check-landing.sh"));
+        copyFileSync(resolve(ROOT, "scripts/lane-scope.py"), join(tmp, "scripts/lane-scope.py"));
+        writeFileSync(join(tmp, "scripts/test-all.sh"), 'RUNTIME_REACH="runtime/**"\nTESTS_REACH="platform-tests/**,runtime/src/**"\n');
+        writeFileSync(join(tmp, "runtime/.oxlintrc.json"), '{"ignorePatterns": []}\n');
+        writeFileSync(join(tmp, "runtime/src/sample.ts"), "export const sample = 1;\n");
+        writeFileSync(join(tmp, "platform-tests/.gitkeep"), "");
+        writeFileSync(join(tmp, ".gitignore"), "runtime/dist/\n.local/\n");
+
+        const git = (...args: string[]): string =>
+          execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+            cwd: tmp,
+            encoding: "utf8",
+          }).trim();
+        git("init", "-q");
+        git("add", "-A");
+        git("commit", "-qm", "fixture");
+        const rtTree = git("rev-parse", "HEAD:runtime");
+
+        mkdirSync(join(tmp, "runtime/dist/plugin-sdk"), { recursive: true });
+        writeFileSync(join(tmp, "runtime/dist/plugin-sdk/index.d.ts"), "export {};\n");
+
+        for (const tool of ["pnpm", "npx"]) {
+          const p = join(tmp, "bin", tool);
+          writeFileSync(p, `#!/usr/bin/env bash\necho "${tool} $*" >> "$CALLS_LOG"\nexit 0\n`);
+          chmodSync(p, 0o755);
+        }
+
+        const callsLog = join(tmp, "calls.log");
+        const run = (extraEnv: Record<string, string | undefined> = {}): { out: string; calls: string } => {
+          writeFileSync(callsLog, "");
+          const env: NodeJS.ProcessEnv = {
+            ...process.env,
+            CHECK_LANDING_LOCKED: "1",
+            CALLS_LOG: callsLog,
+            PATH: `${join(tmp, "bin")}:${process.env.PATH ?? ""}`,
+          };
+          delete env.RUN_ON_DIST_TREE;
+          for (const [k, v] of Object.entries(extraEnv)) {
+            if (v === undefined) delete env[k];
+            else env[k] = v;
+          }
+          const out = execFileSync("bash", [join(tmp, "scripts/check-landing.sh"), "runtime/src/sample.ts"], {
+            cwd: tmp,
+            encoding: "utf8",
+            env,
+          });
+          return { out, calls: readFileSync(callsLog, "utf8") };
+        };
+
+        fn({ tmp, rtTree, run });
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    };
+
+    it("skips plugin-sdk-dts when RUN_ON_DIST_TREE matches a clean HEAD:runtime with built declarations", () => {
+      withFixture(({ rtTree, run }) => {
+        const { out, calls } = run({ RUN_ON_DIST_TREE: rtTree });
+        expect(out).toContain(`PASS  plugin-sdk-dts  0s (built with the dist at runtime tree ${rtTree})`);
+        expect(calls).not.toContain("build:plugin-sdk:dts");
+        expect(calls).toContain("oxlint");
+        expect(calls).toContain("check:boundaries");
+      });
+    });
+
+    it("runs plugin-sdk-dts when RUN_ON_DIST_TREE is unset, mismatched, missing dist declarations, or runtime is dirty", () => {
+      withFixture(({ tmp, rtTree, run }) => {
+        const unset = run();
+        expect(unset.calls).toContain("build:plugin-sdk:dts");
+        expect(unset.out).not.toContain("built with the dist");
+
+        const mismatched = run({ RUN_ON_DIST_TREE: "0".repeat(40) });
+        expect(mismatched.calls).toContain("build:plugin-sdk:dts");
+        expect(mismatched.out).not.toContain("built with the dist");
+
+        rmSync(join(tmp, "runtime/dist/plugin-sdk/index.d.ts"));
+        const missingDist = run({ RUN_ON_DIST_TREE: rtTree });
+        expect(missingDist.calls).toContain("build:plugin-sdk:dts");
+        expect(missingDist.out).not.toContain("built with the dist");
+
+        writeFileSync(join(tmp, "runtime/dist/plugin-sdk/index.d.ts"), "export {};\n");
+        writeFileSync(join(tmp, "runtime/src/sample.ts"), "export const sample = 2;\n");
+        const dirtyTracked = run({ RUN_ON_DIST_TREE: rtTree });
+        expect(dirtyTracked.calls).toContain("build:plugin-sdk:dts");
+        expect(dirtyTracked.out).not.toContain("built with the dist");
+
+        writeFileSync(join(tmp, "runtime/src/sample.ts"), "export const sample = 1;\n");
+        writeFileSync(join(tmp, "runtime/src/untracked.ts"), "export const extra = 1;\n");
+        const dirtyUntracked = run({ RUN_ON_DIST_TREE: rtTree });
+        expect(dirtyUntracked.calls).toContain("build:plugin-sdk:dts");
+        expect(dirtyUntracked.out).not.toContain("built with the dist");
+      });
+    });
+  });
 });
