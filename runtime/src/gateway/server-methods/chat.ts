@@ -43,6 +43,7 @@ import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import { attachChatUiConnToSessionRuns, registerAgentRunContext } from "../../infra/agent-events.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { getStuckTurnNotice } from "../../logging/diagnostic.js";
 import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
@@ -2275,6 +2276,9 @@ export const chatHandlers: GatewayRequestHandlers = {
             },
             onAccepted: () => {
               steerAccepted = true;
+              if (chatUiClient && client?.connId) {
+                attachChatUiConnToSessionRuns(sessionKey, client.connId);
+              }
               // The message joined the running turn and starts no run: its entry mark is not the next run's.
               dropGatewayEntry(sessionKey);
               traceChat("chat.steer.accepted", {
@@ -2334,6 +2338,9 @@ export const chatHandlers: GatewayRequestHandlers = {
           onAgentRunStart: (runId) => {
             agentRunStarted = true;
             const connId = typeof client?.connId === "string" ? client.connId : undefined;
+            if (chatUiClient && connId) {
+              registerAgentRunContext(runId, { sessionKey, initiatorConnId: connId });
+            }
             const wantsToolEvents = hasGatewayClientCap(client?.connect?.caps, GATEWAY_CLIENT_CAPS.TOOL_EVENTS);
             if (connId && wantsToolEvents) {
               context.registerToolEventRecipient(runId, connId);
