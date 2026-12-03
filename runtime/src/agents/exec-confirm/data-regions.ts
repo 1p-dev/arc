@@ -1,615 +1,616 @@
-import { isDynamicProgramWord, programNameOf } from "../../canon/exec-permission-modes.js";
-import { bare, lexLine, type Piece } from "./line-pieces.js";
+import { isDynamicProgramWord, programNameOf, runsCode, SHELL_PROGRAMS } from "../../canon/exec-permission-modes.js";
 import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces } from "./program-places.js";
-import { isPythonDataBody } from "./python-data-body.js";
 
 /**
- * The parts of a line that are only data to the shell, blanked so that the
- * recursive-delete scans do not read them as code (T-8048b4f2041e, 20 to 23
- * Nov 2026; T-5e1f0c7a9b24, 2 Dec 2026). Until then the text scan dropped
- * every quote, so `grep -rn "rm -rf" src` read as `grep -rn rm -rf src`, and
- * the loose scan read a here-document fed to python or `cat > file <<'EOF'` as
- * shell, so prose mentioning `rm -rf` was held as a recursive forced delete.
+ * Blank shell text that is data rather than a command before the
+ * recursive-delete text scans read the line (T-8048b4f2041e; T-5e1f0c7a9b24;
+ * T-1202-guard-delete-false-holds).
  *
- * Three kinds of region are data, and only through strict allow-lists:
+ * The delete guard is a speed bump, not a security boundary (rules.md, 2 Dec
+ * 2026): text inside quoted string arguments and heredoc bodies is data, not a
+ * command, so it should not trigger a confirm. Real recursive forced deletes —
+ * including `rm` itself, shell `-c`/heredoc/`| sh`, `eval`, and `$(...)` or
+ * backtick substitutions inside double quotes or unquoted heredocs — stay
+ * unblanked.
  *
- * - A quoted argument of grep, egrep, fgrep or rg (without `--pre`): the
- *   pattern is matched, never run. The whole word must be one single-quoted
- *   string, or one double-quoted string with no `$`, backquote or backslash.
- * - The body of a here-document fed to python, when every statement in it
- *   only binds literals or writes them (`isPythonDataBody`, an allow-list;
- *   the review of #180 found standard-library routes to a command that a list
- *   of ways to run one missed), and, for an unquoted delimiter, no `$`,
- *   backquote or backslash-newline. No other language: node, perl, ruby, php
- *   and lua bodies are read as code, as before.
- * - The body of a quoted, closed here-document (`<<'EOF'`, `<<"EOF"`,
- *   `<<-'EOF'`) fed to unpiped `cat` or `tee` with allow-listed flags, writing
- *   only to stdout or static prose/data files (`.md`, `.txt`, `.rst`, `.adoc`
- *   outside `.git`, `*.git`, `..`, `/etc`, `~`), either on a line whose other
- *   commands are all `INERT_PROGRAMS`, or alongside only `cd` (to a safe
- *   static directory), other allow-listed `cat`/`tee` prose writers, and
- *   strictly allow-listed `git` record-keeping commands (`add`, `commit` with
- *   `-m`/`--no-edit`, `push` without `::`/remote-helpers, `status`, `log`,
- *   `rev-parse`; only `-C <safe-dir>` and `--no-pager`).
- *
- * Any `$(...)`, backquote or process substitution outside the regions, or any
- * `alias`/`function`/`enable`/`hash`/`PATH` redefinition outside bodies, leaves
- * the whole line as it is.
- *
- * Blanking keeps the length and every newline and quote, so a segment's raw
- * text is found at the same place, and the scans see a quoted string or an
- * empty line where the data was. This only ever stops a scan reading data:
- * the parsed rm segments are judged as before, from the parse.
+ * Blanking replaces characters with spaces while keeping length, quotes and
+ * newlines intact so segment raw slices still align with the original command.
  */
 
-const GREP_PROGRAMS = new Set(["grep", "egrep", "fgrep", "rg"]);
-/** Programs that only copy their stdin here-document verbatim to stdout or files. */
-const DATA_WRITER_PROGRAMS = new Set(["cat", "tee"]);
-/**
- * The only programs another command on the line may run for its data to be
- * blanked: they read, filter or print, and run nothing they are handed. An
- * allow-list, because the ways to run text are open-ended (awk's `system`,
- * sed's `e`, `make`, a script the line wrote run by its path); any other
- * program keeps the whole line as it is.
- */
-const INERT_PROGRAMS = new Set([
-  ...GREP_PROGRAMS,
-  "head",
-  "tail",
-  "wc",
-  "cut",
-  "cat",
-  "tee",
-  "tac",
-  "tr",
-  "nl",
-  "uniq",
-  "sort",
-  "column",
-  "echo",
-  "printf",
-  "true",
-  "false",
-  "test",
-  "[",
-  "pwd",
-  "cd",
-  "ls",
+const MAX_DEPTH = 6;
+/** Programs whose quoted arguments may be code, deletions or variable definitions. */
+const KEEP_QUOTED_ARGS = new Set([
+  "alias",
+  "declare",
+  "eval",
+  "export",
+  "local",
+  "read",
+  "readonly",
+  "rm",
+  "ssh",
+  "typeset",
 ]);
-/** The inert programs' options that run a program: sort's compressor (any abbreviation getopt takes), ripgrep's preprocessor. */
-const OPTION_RUNS_A_PROGRAM: Readonly<Record<string, RegExp>> = { sort: /^--co/u, rg: /^--pre/u };
-/** A function or alias definition, or any mention of `PATH` (`PATH=`, `printf -v PATH`), anywhere in the line's text. */
-const REDEFINES = /\b(?:alias|function|enable|hash)\b|\w\s*\(\s*\)|\bPATH\b/u;
-/** A quoted grep argument, with an option glued in front (`--regexp='rm -rf'`). */
-const QUOTED_ARGUMENT = /^(-[\w-]*=)?('[^']*'|"[^"$`\\]*")$/u;
-const BARE_OUTPUT_REDIRECT = /^\d*(?:>>?|>\||&>>?)$/u;
-const ATTACHED_OUTPUT_REDIRECT = /^\d*(?:>>?|>\||&>>?)(.+)$/u;
-const HARMLESS_FD_REDIRECT = /^[12]>&[12]$/u;
-const DEV_NULL_REDIRECT = /^[12]?>\/dev\/null$/u;
-const GIT_ADD_FLAGS = new Set([
-  "-A",
-  "--all",
-  "-u",
-  "--update",
-  "-N",
-  "--intent-to-add",
-  "-v",
-  "--verbose",
-  "-f",
-  "--force",
-  "-n",
-  "--dry-run",
-]);
-const GIT_COMMIT_FLAGS = new Set([
-  "-a",
-  "--all",
-  "--amend",
-  "--no-edit",
-  "--no-verify",
-  "-s",
-  "--signoff",
-  "-q",
-  "--quiet",
-  "-v",
-  "--verbose",
-  "--allow-empty",
-  "--only",
-  "-o",
-]);
-const GIT_PUSH_FLAGS = new Set([
-  "-u",
-  "--set-upstream",
-  "-q",
-  "--quiet",
-  "-v",
-  "--verbose",
-  "--no-verify",
-  "-n",
-  "--dry-run",
-  "--force-with-lease",
-]);
-const GIT_STATUS_FLAGS = new Set([
-  "-s",
-  "--short",
-  "-b",
-  "--branch",
-  "-sb",
-  "-bs",
-  "--porcelain",
-  "-u",
-  "-uno",
-  "-unormal",
-  "-uall",
-  "--untracked-files",
-]);
-const GIT_LOG_FLAGS = new Set(["--oneline", "--stat", "--name-only", "--no-merges"]);
-const GIT_REV_PARSE_FLAGS = new Set(["--short", "--abbrev-ref", "--verify", "--show-toplevel"]);
 
-/** The names of the programs a simple command runs, past launchers and `find -exec`. */
-function programsOf(piece: Piece): { name: string; dynamic: boolean; index: number }[] {
-  const words = piece.words.map((word) => word.text);
-  return programPlaces(words).map((index) => ({
-    name: programNameOf(bare(words[index] ?? "")),
-    dynamic: isDynamicProgramWord(words[index] ?? ""),
-    index,
-  }));
+type QuotedSpan = { open: number; close: number; kind: "single" | "double" };
+type Word = { text: string; start: number; quotes: QuotedSpan[] };
+type Heredoc = {
+  delimiter: string;
+  quoted: boolean;
+  strip: boolean;
+  unreadable: boolean;
+  body: [number, number];
+  closed: boolean;
+};
+type Piece = {
+  words: Word[];
+  heredocs: Heredoc[];
+  pipedTo: boolean;
+  substitutions: Array<[number, number]>;
+};
+
+function isShellProgram(name: string): boolean {
+  return SHELL_PROGRAMS.has(name) || name === "pwsh" || name === "powershell";
 }
 
-/** A word that only sets a name (`p=notes.md`). */
-const ASSIGNMENT = /^[A-Za-z_]\w*=/u;
-
-/**
- * A simple command that may run code: one whose first word is not its program
- * (a launcher such as `watch`, `env -S` or `xargs env` runs its words or its
- * input, and a prefix assignment may change how the program runs), a program
- * outside the inert list, or one built at run time. A command of assignments
- * alone runs nothing.
- */
-function runsOtherCode(piece: Piece): boolean {
-  const programs = programsOf(piece);
-  if (programs.length === 0) {
-    return !piece.words.every((word) => ASSIGNMENT.test(word.text));
-  }
-  return programs.some(
-    ({ name, dynamic, index }) =>
-      dynamic ||
-      index !== 0 ||
-      !INERT_PROGRAMS.has(name) ||
-      piece.words.slice(index + 1).some((word) => OPTION_RUNS_A_PROGRAM[name]?.test(bare(word.text)) === true),
-  );
+function bare(word: string): string {
+  return word.replace(/['"\\]/gu, "");
 }
 
-/**
- * True when the interpreter reads its here-document as its own program: no
- * word after it but `-`, `--` and redirections. A `-c` or `-e` argument, a
- * script or a module may read the body as input and run it (`python3 -c
- * "os.system(sys.stdin.read())" <<EOF`), so the body is code then.
- */
-function readsBodyAsProgram(piece: Piece, programIndex: number): boolean {
-  const words = piece.words.slice(programIndex + 1).map((word) => word.text);
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index] ?? "";
-    if (BARE_REDIRECT.test(word) || word === "<<-") {
-      index += 1;
-    } else if (!ATTACHED_REDIRECT.test(word) && word !== "-" && word !== "--") {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** Python under its usual names (`python`, `python3`, `python3.12`): the one interpreter whose bodies are read as data. */
-function isDataInterpreter(name: string): boolean {
-  return /^python(?:\d+(?:\.\d+)?)?$/u.test(name);
-}
-
-/** Where a grep's quoted pattern words sit, as `[start, end)` ranges of their text inside the quotes. */
-function grepDataRanges(piece: Piece): [number, number][] {
-  const program = programsOf(piece)[0];
-  if (!program || program.dynamic || program.index !== 0 || !GREP_PROGRAMS.has(program.name)) {
-    return [];
-  }
-  const words = piece.words.slice(program.index + 1);
-  if (program.name === "rg" && words.some((word) => bare(word.text).startsWith("--pre"))) {
-    return [];
-  }
-  const ranges: [number, number][] = [];
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index];
-    if (!word) {
-      continue;
-    }
-    if (BARE_REDIRECT.test(word.text)) {
-      index += 1;
-      continue;
-    }
-    if (ATTACHED_REDIRECT.test(word.text)) {
-      continue;
-    }
-    const quoted = QUOTED_ARGUMENT.exec(word.text);
-    if (quoted) {
-      const open = word.start + (quoted[1]?.length ?? 0) + 1;
-      ranges.push([open, word.start + word.text.length - 1]);
-    }
-  }
-  return ranges;
-}
-
-function pythonHeredocDataRanges(text: string, piece: Piece): [number, number][] {
-  const program = programsOf(piece)[0];
-  if (
-    !program ||
-    program.dynamic ||
-    program.index !== 0 ||
-    !isDataInterpreter(program.name) ||
-    piece.pipedTo ||
-    piece.pipedFrom ||
-    !readsBodyAsProgram(piece, program.index)
-  ) {
-    return [];
-  }
-  return piece.heredocs
-    .filter(({ heredoc, body, closed }) => {
-      if (!closed) {
-        return false;
+function unquoteDelimiter(raw: string): string {
+  let out = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i] ?? "";
+    if (ch === "'") {
+      const end = raw.indexOf("'", i + 1);
+      if (end < 0) {
+        out += raw.slice(i + 1);
+        break;
       }
-      const content = text.slice(body[0], body[1]);
-      return isPythonDataBody(content) && (heredoc.quoted || !/[$`]|\\\n/u.test(content));
-    })
-    .map(({ body }) => body);
-}
-
-/**
- * Verify a `cat` or `tee` command only reads its here-document as plain data
- * (allow-listed options and redirections) and collect every path it writes to.
- * Null when any option, redirect or positional argument falls outside the allow-list.
- */
-function extractWriterTargets(piece: Piece, programName: string): string[] | null {
-  const words = piece.words.slice(1).map((word) => word.text);
-  const targets: string[] = [];
-  let afterDoubleDash = false;
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index] ?? "";
-    if (word === "<<" || word === "<<-") {
-      index += 1;
-      continue;
-    }
-    if (HARMLESS_FD_REDIRECT.test(word) || DEV_NULL_REDIRECT.test(word)) {
-      continue;
-    }
-    if (BARE_OUTPUT_REDIRECT.test(word)) {
-      const target = words[index + 1];
-      if (!target) {
-        return null;
-      }
-      targets.push(target);
-      index += 1;
-      continue;
-    }
-    const attached = ATTACHED_OUTPUT_REDIRECT.exec(word);
-    if (attached) {
-      targets.push(attached[1] ?? "");
-      continue;
-    }
-    if (BARE_REDIRECT.test(word) || ATTACHED_REDIRECT.test(word)) {
-      return null;
-    }
-    const plain = bare(word);
-    if (programName === "cat") {
-      if (plain === "-" || plain === "--" || /^-[AbeEnstTuv]+$/u.test(plain)) {
-        continue;
-      }
-      return null;
-    }
-    if (!afterDoubleDash && plain === "--") {
-      afterDoubleDash = true;
-      continue;
-    }
-    if (!afterDoubleDash && plain.startsWith("-")) {
-      if (plain === "--append" || plain === "--ignore-interrupts" || /^-[aip]+$/u.test(plain)) {
-        continue;
-      }
-      return null;
-    }
-    targets.push(word);
-  }
-  return targets;
-}
-
-/** Prose/data file extensions that no git hook or shell interpreter executes. */
-const DATA_FILE_EXTENSION = /\.(?:md|txt|rst|adoc)$/iu;
-
-/**
- * A static path outside `.git`, `*.git` bare repos, `.gitattributes`,
- * `.gitmodules`, `.gitconfig`, `git/config`, `git/hooks`, `/etc`, `~`, `..`,
- * and free of expansions, globs or control characters.
- */
-function isSafeStaticPath(raw: string): boolean {
-  if (raw.includes("\0") || /[$`*?[\r\n]/u.test(raw)) {
-    return false;
-  }
-  const plain = bare(raw);
-  if (plain === "" || plain.startsWith("-") || plain.startsWith("~") || plain === "/etc" || plain.startsWith("/etc/")) {
-    return false;
-  }
-  const segments = plain.split("/").filter((segment) => segment !== "");
-  for (let index = 0; index < segments.length; index += 1) {
-    const seg = segments[index] ?? "";
-    if (seg === ".." || /\.git$/iu.test(seg) || /^\.git(?:attributes|modules|ignore|config)$/iu.test(seg)) {
-      return false;
-    }
-    const prev = segments[index - 1] ?? "";
-    if (prev.toLowerCase() === "git" && /^(?:config|hooks|attributes|ignore)$/iu.test(seg)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** Strict allow-list for `cat`/`tee` write targets: a safe static path ending in a prose/data extension. */
-function isAllowedDataWritePath(raw: string): boolean {
-  return isSafeStaticPath(raw) && DATA_FILE_EXTENSION.test(bare(raw));
-}
-
-/** Quoted, properly closed here-document bodies of an unpiped `cat` or `tee` prose writer. */
-function writerHeredocData(piece: Piece): [number, number][] {
-  const programs = programsOf(piece);
-  const program = programs[0];
-  if (
-    programs.length !== 1 ||
-    !program ||
-    program.dynamic ||
-    program.index !== 0 ||
-    !DATA_WRITER_PROGRAMS.has(program.name) ||
-    piece.pipedTo ||
-    piece.pipedFrom ||
-    piece.heredocs.length === 0
-  ) {
-    return [];
-  }
-  const targets = extractWriterTargets(piece, program.name);
-  if (
-    targets === null ||
-    !targets.every(isAllowedDataWritePath) ||
-    !piece.heredocs.every(({ heredoc, closed }) => heredoc.quoted && closed)
-  ) {
-    return [];
-  }
-  return piece.heredocs.map(({ body }) => body);
-}
-
-/** True when `cd` moves to a single static non-git directory (never `cd -`, bare `cd`, or `cd .git/...`). */
-function isSafeCdPiece(piece: Piece): boolean {
-  if (piece.heredocs.length > 0) {
-    return false;
-  }
-  const words = piece.words.slice(1).map((word) => word.text);
-  let target: string | null = null;
-  let afterDoubleDash = false;
-  for (const word of words) {
-    if (HARMLESS_FD_REDIRECT.test(word) || DEV_NULL_REDIRECT.test(word)) {
-      continue;
-    }
-    if (BARE_REDIRECT.test(word) || ATTACHED_REDIRECT.test(word)) {
-      return false;
-    }
-    const plain = bare(word);
-    if (!afterDoubleDash && plain === "--") {
-      afterDoubleDash = true;
-      continue;
-    }
-    if (!afterDoubleDash && plain.startsWith("-")) {
-      return false;
-    }
-    if (target !== null) {
-      return false;
-    }
-    target = word;
-  }
-  return target !== null && isSafeStaticPath(target);
-}
-
-/**
- * Strict allow-list for routine `git` record-keeping commands on the same line
- * as a quoted `cat`/`tee` here-document: `add`, `commit` (with `-m`/`--no-edit`),
- * `push`, `status`, `log`, `rev-parse`, with `-C <safe-dir>` and `--no-pager` as
- * the only global options (rejecting `-c`, `--config-env`, `--exec-path`,
- * `--git-dir`, `--work-tree`, `--receive-pack`, `--upload-pack`, editors, etc.).
- */
-function isSafeGitPiece(piece: Piece): boolean {
-  const programs = programsOf(piece);
-  const program = programs[0];
-  if (
-    programs.length !== 1 ||
-    !program ||
-    program.dynamic ||
-    program.index !== 0 ||
-    program.name !== "git" ||
-    piece.pipedFrom ||
-    piece.heredocs.length > 0
-  ) {
-    return false;
-  }
-  const rawWords = piece.words.slice(1).map((word) => word.text);
-  const words: string[] = [];
-  for (let index = 0; index < rawWords.length; index += 1) {
-    const word = rawWords[index] ?? "";
-    if (HARMLESS_FD_REDIRECT.test(word) || DEV_NULL_REDIRECT.test(word)) {
-      continue;
-    }
-    if (BARE_OUTPUT_REDIRECT.test(word) && bare(rawWords[index + 1] ?? "") === "/dev/null") {
-      index += 1;
-      continue;
-    }
-    if (BARE_REDIRECT.test(word) || ATTACHED_REDIRECT.test(word)) {
-      return false;
-    }
-    words.push(word);
-  }
-  let at = 0;
-  while (at < words.length) {
-    const plain = bare(words[at] ?? "");
-    if (plain === "-C") {
-      const dir = words[at + 1];
-      if (!dir || !isSafeStaticPath(dir)) {
-        return false;
-      }
-      at += 2;
-      continue;
-    }
-    if (plain === "--no-pager") {
-      at += 1;
-      continue;
-    }
-    if (plain.startsWith("-")) {
-      return false;
-    }
-    break;
-  }
-  const subcommand = bare(words[at] ?? "");
-  const rest = words.slice(at + 1);
-  let afterDoubleDash = false;
-  let hasCommitMessage = false;
-  for (let index = 0; index < rest.length; index += 1) {
-    const plain = bare(rest[index] ?? "");
-    if (!afterDoubleDash && plain === "--") {
-      afterDoubleDash = true;
-      continue;
-    }
-    if (afterDoubleDash || !plain.startsWith("-")) {
-      // Reject remote-helper specs like `ext::sh -c ...` or spaces in `git push` targets.
-      if (subcommand === "push" && (plain.includes("::") || !/^[A-Za-z0-9._/@:+-]+$/u.test(plain))) {
-        return false;
-      }
-      continue;
-    }
-    if (subcommand === "add") {
-      if (!GIT_ADD_FLAGS.has(plain)) {
-        return false;
-      }
-    } else if (subcommand === "commit") {
-      if (plain === "-m" || plain === "-am" || plain === "--message") {
-        if (rest[index + 1] === undefined) {
-          return false;
+      out += raw.slice(i + 1, end);
+      i = end;
+    } else if (ch === '"') {
+      i += 1;
+      while (i < raw.length && raw[i] !== '"') {
+        if (raw[i] === "\\" && i + 1 < raw.length && /[$`"\\]/u.test(raw[i + 1] ?? "")) {
+          out += raw[i + 1];
+          i += 2;
+        } else {
+          out += raw[i];
+          i += 1;
         }
-        hasCommitMessage = true;
-        index += 1;
-      } else if (plain.startsWith("--message=")) {
-        hasCommitMessage = true;
-      } else if (plain === "--no-edit") {
-        hasCommitMessage = true;
-      } else if (!GIT_COMMIT_FLAGS.has(plain)) {
-        return false;
       }
-    } else if (subcommand === "push") {
-      if (!GIT_PUSH_FLAGS.has(plain)) {
-        return false;
-      }
-    } else if (subcommand === "status") {
-      if (!GIT_STATUS_FLAGS.has(plain)) {
-        return false;
-      }
-    } else if (subcommand === "log") {
-      if (plain === "-n") {
-        if (!/^\d+$/u.test(bare(rest[index + 1] ?? ""))) {
-          return false;
-        }
-        index += 1;
-      } else if (!GIT_LOG_FLAGS.has(plain) && !/^-\d+$/u.test(plain) && !/^--(?:format|pretty)=[^\s]*$/u.test(plain)) {
-        return false;
-      }
-    } else if (subcommand === "rev-parse") {
-      if (!GIT_REV_PARSE_FLAGS.has(plain)) {
-        return false;
-      }
+    } else if (ch === "\\" && i + 1 < raw.length) {
+      out += raw[i + 1];
+      i += 1;
     } else {
-      return false;
+      out += ch;
     }
   }
-  if (subcommand === "commit") {
-    return hasCommitMessage;
-  }
-  return (
-    subcommand === "add" ||
-    subcommand === "push" ||
-    subcommand === "status" ||
-    subcommand === "log" ||
-    subcommand === "rev-parse"
-  );
+  return out;
 }
 
-/**
- * True when a quoted `cat`/`tee` prose here-document shares a line only with
- * allow-listed `git` record-keeping commands, safe `cd`, or other allow-listed
- * `cat`/`tee` prose writers (no general inert commands such as `sort -o`,
- * `uniq`, `printf -v`, and no bare variable assignments).
- */
-function canBlankWriterAlongsideGit(others: readonly Piece[]): boolean {
-  let sawGit = false;
-  for (const other of others) {
-    if (isSafeGitPiece(other)) {
-      sawGit = true;
+function findBacktickClose(text: string, start: number, limit: number): number {
+  let i = start + 1;
+  while (i < limit) {
+    if (text[i] === "\\") {
+      i += 2;
       continue;
     }
-    const programs = programsOf(other);
-    const program = programs[0];
-    if (programs.length !== 1 || !program || program.dynamic || program.index !== 0) {
-      return false;
+    if (text[i] === "`") {
+      return i;
     }
-    if (program.name === "cd") {
-      if (!isSafeCdPiece(other)) {
-        return false;
+    i += 1;
+  }
+  return -1;
+}
+
+function findDoubleClose(text: string, open: number, limit: number): number {
+  let i = open + 1;
+  while (i < limit) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "$" && text[i + 1] === "(") {
+      const end = findBalancedClose(text, i + 1, "(", ")", limit);
+      if (end < 0) {
+        return -1;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (ch === "`") {
+      const end = findBacktickClose(text, i, limit);
+      if (end < 0) {
+        return -1;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"') {
+      return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function findBalancedClose(text: string, start: number, open: string, close: string, limit: number): number {
+  let depth = 0;
+  let i = start;
+  while (i < limit) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "$" && text[i + 1] === "'") {
+      let end = i + 2;
+      while (end < limit && text[end] !== "'") {
+        end += text[end] === "\\" ? 2 : 1;
+      }
+      if (end >= limit) {
+        return -1;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (ch === "'") {
+      const end = text.indexOf("'", i + 1);
+      if (end < 0 || end >= limit) {
+        return -1;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"') {
+      const end = findDoubleClose(text, i, limit);
+      if (end < 0) {
+        return -1;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (ch === open) {
+      depth += 1;
+    } else if (ch === close) {
+      depth -= 1;
+      if (depth === 0) {
+        return i;
+      }
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] {
+  const pieces: Piece[] = [];
+  let piece: Piece = { words: [], heredocs: [], pipedTo: false, substitutions: [] };
+  let word = "";
+  let wordStart = -1;
+  let wordQuotes: QuotedSpan[] = [];
+  let pending: Array<{ heredoc: Omit<Heredoc, "body" | "closed">; owner: Piece }> = [];
+  let expectDelimiter: { strip: boolean } | null = null;
+
+  const endWord = () => {
+    if (wordStart >= 0) {
+      if (expectDelimiter) {
+        // A `$` in a delimiter (such as `<<$'PY'`) is literal in bash, not ANSI-C quoted.
+        pending.push({
+          heredoc: {
+            delimiter: unquoteDelimiter(word),
+            quoted: /['"\\]/u.test(word),
+            strip: expectDelimiter.strip,
+            unreadable: /[\n$]/u.test(word),
+          },
+          owner: piece,
+        });
+        expectDelimiter = null;
+      }
+      piece.words.push({ text: word, start: wordStart, quotes: wordQuotes });
+    }
+    word = "";
+    wordStart = -1;
+    wordQuotes = [];
+  };
+
+  const endPiece = (pipe: boolean) => {
+    endWord();
+    expectDelimiter = null;
+    if (piece.words.length > 0 || piece.heredocs.length > 0 || piece.substitutions.length > 0) {
+      piece.pipedTo = pipe;
+      pieces.push(piece);
+      piece = { words: [], heredocs: [], pipedTo: false, substitutions: [] };
+    }
+  };
+
+  const take = (from: number, to: number) => {
+    if (wordStart < 0) {
+      wordStart = from;
+    }
+    word += text.slice(from, to + 1);
+  };
+
+  let index = rangeStart;
+  while (index < rangeEnd) {
+    const ch = text[index] ?? "";
+    const next = index + 1 < rangeEnd ? text[index + 1] : undefined;
+
+    if (ch === "\\") {
+      if (next === "\n") {
+        index += 2;
+        continue;
+      }
+      if (index + 1 < rangeEnd) {
+        take(index, index + 1);
+        index += 2;
+      } else {
+        take(index, index);
+        index += 1;
       }
       continue;
     }
-    if (DATA_WRITER_PROGRAMS.has(program.name) && !other.pipedTo && !other.pipedFrom) {
-      const otherTargets = extractWriterTargets(other, program.name);
-      if (otherTargets === null || !otherTargets.every(isAllowedDataWritePath)) {
-        return false;
+
+    if (ch === "$" && next === "'") {
+      let end = index + 2;
+      while (end < rangeEnd && text[end] !== "'") {
+        end += text[end] === "\\" ? 2 : 1;
       }
+      if (end >= rangeEnd) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      wordQuotes.push({ open: index + 1, close: end, kind: "single" });
+      index = end + 1;
       continue;
     }
-    return false;
+
+    if (ch === "'") {
+      const end = text.indexOf("'", index + 1);
+      if (end < 0 || end >= rangeEnd) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      wordQuotes.push({ open: index, close: end, kind: "single" });
+      index = end + 1;
+      continue;
+    }
+
+    if (ch === '"' || (ch === "$" && next === '"')) {
+      const open = ch === "$" ? index + 1 : index;
+      const close = findDoubleClose(text, open, rangeEnd);
+      if (close < 0) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, close);
+      wordQuotes.push({ open, close, kind: "double" });
+      index = close + 1;
+      continue;
+    }
+
+    if (ch === "$" && next === "(") {
+      const end = findBalancedClose(text, index + 1, "(", ")", rangeEnd);
+      if (end < 0) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      piece.substitutions.push([index + 2, end]);
+      index = end + 1;
+      continue;
+    }
+
+    if (ch === "`") {
+      const end = findBacktickClose(text, index, rangeEnd);
+      if (end < 0) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      piece.substitutions.push([index + 1, end]);
+      index = end + 1;
+      continue;
+    }
+
+    if (ch === "$" && next === "{") {
+      const end = findBalancedClose(text, index + 1, "{", "}", rangeEnd);
+      if (end < 0) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      index = end + 1;
+      continue;
+    }
+
+    if ((ch === "<" || ch === ">") && next === "(") {
+      endWord();
+      const end = findBalancedClose(text, index + 1, "(", ")", rangeEnd);
+      if (end < 0) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      piece.substitutions.push([index + 2, end]);
+      endWord();
+      index = end + 1;
+      continue;
+    }
+
+    if (ch === "#" && wordStart < 0) {
+      const nl = text.indexOf("\n", index);
+      index = nl < 0 || nl >= rangeEnd ? rangeEnd : nl;
+      continue;
+    }
+
+    if (ch === "<" && next === "<") {
+      if (wordStart >= 0 && !/^\d+$/u.test(word)) {
+        endWord();
+      }
+      if (index + 2 < rangeEnd && text[index + 2] === "<") {
+        take(index, index + 2);
+        endWord();
+        index += 3;
+        continue;
+      }
+      const strip = index + 2 < rangeEnd && text[index + 2] === "-";
+      take(index, index + (strip ? 2 : 1));
+      endWord();
+      expectDelimiter = { strip };
+      index += strip ? 3 : 2;
+      continue;
+    }
+
+    if (ch === "&" && next === ">") {
+      endWord();
+      const append = index + 2 < rangeEnd && text[index + 2] === ">";
+      take(index, index + (append ? 2 : 1));
+      endWord();
+      index += append ? 3 : 2;
+      continue;
+    }
+
+    if (ch === ">" || ch === "<") {
+      if (wordStart >= 0 && !/^\d+$/u.test(word)) {
+        endWord();
+      }
+      const two =
+        (ch === ">" && (next === ">" || next === "|" || next === "&")) ||
+        (ch === "<" && (next === "&" || next === ">"));
+      take(index, index + (two ? 1 : 0));
+      endWord();
+      index += two ? 2 : 1;
+      continue;
+    }
+
+    if (ch === "\n") {
+      endWord();
+      expectDelimiter = null;
+      if (pending.length > 0) {
+        let at = index + 1;
+        for (const { heredoc, owner } of pending) {
+          const bodyStart = at;
+          let bodyEnd = rangeEnd;
+          let closed = false;
+          while (at <= rangeEnd) {
+            const nl = text.indexOf("\n", at);
+            const stop = nl < 0 || nl >= rangeEnd ? rangeEnd : nl;
+            const line = text.slice(at, stop);
+            if ((heredoc.strip ? line.replace(/^\t+/u, "") : line) === heredoc.delimiter) {
+              bodyEnd = at;
+              at = nl < 0 || nl >= rangeEnd ? rangeEnd : nl + 1;
+              closed = true;
+              break;
+            }
+            if (nl < 0 || nl >= rangeEnd) {
+              at = rangeEnd;
+              break;
+            }
+            at = nl + 1;
+          }
+          // bash joins `\<newline>` before matching an unquoted delimiter (`P\` + `Y` ends `<<PY`).
+          const unreadable = heredoc.unreadable || (!heredoc.quoted && text.slice(bodyStart, bodyEnd).includes("\\\n"));
+          owner.heredocs.push({
+            ...heredoc,
+            unreadable,
+            body: [bodyStart, Math.max(bodyStart, bodyEnd)],
+            closed,
+          });
+        }
+        pending = [];
+        index = at;
+        endPiece(false);
+        continue;
+      }
+      endPiece(false);
+      index += 1;
+      continue;
+    }
+
+    if (/\s/u.test(ch)) {
+      endWord();
+      index += 1;
+      continue;
+    }
+
+    if (ch === "|" && next === "&") {
+      endPiece(true);
+      index += 2;
+      continue;
+    }
+
+    if (";&|()".includes(ch)) {
+      endPiece(ch === "|" && next !== "|");
+      index += ch === next && (ch === "|" || ch === "&" || ch === ";") ? 2 : 1;
+      continue;
+    }
+
+    take(index, index);
+    index += 1;
   }
-  return sawGit;
+
+  endWord();
+  if (piece.words.length > 0 || piece.heredocs.length > 0 || piece.substitutions.length > 0) {
+    pieces.push(piece);
+  }
+  return pieces;
 }
 
-/** `text` with each `[start, end)` range turned to spaces, newlines kept; by UTF-16 unit, so the length stays. */
-function blank(text: string, ranges: readonly [number, number][]): string {
-  const units = text.split("");
-  for (const [start, end] of ranges) {
-    for (let at = start; at < end; at += 1) {
-      if (units[at] !== "\n") {
-        units[at] = " ";
+function pieceProgramWords(piece: Piece): { places: number[]; words: string[] } {
+  const texts = piece.words.map((word) => word.text);
+  const places = programPlaces(texts);
+  return { places, words: places.map((place) => texts[place] ?? "") };
+}
+
+function pieceRunsShell(piece: Piece): boolean {
+  return pieceProgramWords(piece).words.some((word) => {
+    const name = programNameOf(bare(word));
+    return isShellProgram(name) || name === "eval";
+  });
+}
+
+function pipedToShell(pieces: readonly Piece[], index: number): boolean {
+  let at = index;
+  while (pieces[at]?.pipedTo && at + 1 < pieces.length) {
+    at += 1;
+    const downstream = pieces[at];
+    if (downstream && pieceRunsShell(downstream)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function blankChar(units: string[], index: number): void {
+  if (units[index] !== "\n") {
+    units[index] = " ";
+  }
+}
+
+function blankLiteralRange(units: string[], start: number, end: number): void {
+  for (let i = start; i < end; i += 1) {
+    blankChar(units, i);
+  }
+}
+
+function blankExpandableRange(text: string, units: string[], start: number, end: number, depth: number): void {
+  let i = start;
+  while (i < end) {
+    const ch = text[i];
+    if (ch === "\\") {
+      blankChar(units, i);
+      if (i + 1 < end) {
+        blankChar(units, i + 1);
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === "$" && text[i + 1] === "(") {
+      const close = findBalancedClose(text, i + 1, "(", ")", end);
+      if (close < 0) {
+        break;
+      }
+      blankRange(text, units, i + 2, close, depth + 1);
+      i = close + 1;
+      continue;
+    }
+    if (ch === "`") {
+      const close = findBacktickClose(text, i, end);
+      if (close < 0) {
+        break;
+      }
+      blankRange(text, units, i + 1, close, depth + 1);
+      i = close + 1;
+      continue;
+    }
+    blankChar(units, i);
+    i += 1;
+  }
+}
+
+function blankRange(text: string, units: string[], start: number, end: number, depth: number): void {
+  if (depth > MAX_DEPTH || start >= end) {
+    return;
+  }
+  const pieces = lexPieces(text, start, end);
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index];
+    if (!piece) {
+      continue;
+    }
+    for (const [subStart, subEnd] of piece.substitutions) {
+      blankRange(text, units, subStart, subEnd, depth + 1);
+    }
+
+    const toShell = pipedToShell(pieces, index);
+    if (!toShell && !pieceRunsShell(piece)) {
+      for (const heredoc of piece.heredocs) {
+        if (!heredoc.closed || heredoc.unreadable) {
+          continue;
+        }
+        const [bodyStart, bodyEnd] = heredoc.body;
+        if (heredoc.quoted) {
+          blankLiteralRange(units, bodyStart, bodyEnd);
+        } else {
+          blankExpandableRange(text, units, bodyStart, bodyEnd, depth);
+        }
+      }
+    }
+
+    const { places, words: programWords } = pieceProgramWords(piece);
+    const keepQuotes =
+      toShell ||
+      places.length === 0 ||
+      programWords.some(
+        (word) =>
+          isDynamicProgramWord(word) ||
+          runsCode(programNameOf(bare(word))) ||
+          KEEP_QUOTED_ARGS.has(programNameOf(bare(word))),
+      );
+    if (keepQuotes) {
+      continue;
+    }
+
+    const firstProgram = places[0] ?? 0;
+    for (let wordIndex = firstProgram + 1; wordIndex < piece.words.length; wordIndex += 1) {
+      const word = piece.words[wordIndex];
+      if (!word) {
+        continue;
+      }
+      if (BARE_REDIRECT.test(word.text)) {
+        wordIndex += 1;
+        continue;
+      }
+      if (ATTACHED_REDIRECT.test(word.text)) {
+        continue;
+      }
+      for (const span of word.quotes) {
+        if (span.kind === "single") {
+          blankLiteralRange(units, span.open + 1, span.close);
+        } else {
+          blankExpandableRange(text, units, span.open + 1, span.close, depth);
+        }
       }
     }
   }
-  return units.join("");
 }
 
-/** The line with its data regions blanked to spaces (newlines kept), or the line itself when it has none. */
+/** The line with its data regions (quoted arguments and non-shell heredoc bodies) blanked to spaces, newlines kept. */
 export function blankShellData(command: string): string {
-  const pieces = lexLine(command);
-  if (!pieces) {
-    return command;
-  }
-  // Judged on the shell's own text: a body's `main()` defines nothing.
-  const bodies = pieces.flatMap((piece) => piece.heredocs.map(({ body }) => body));
-  if (REDEFINES.test(blank(command, bodies).replace(/['"\\]/gu, ""))) {
-    return command;
-  }
-  const ranges: [number, number][] = [];
-  for (const [index, piece] of pieces.entries()) {
-    const others = pieces.filter((_, at) => at !== index);
-    const writerRanges = writerHeredocData(piece);
-    if (!others.some(runsOtherCode)) {
-      ranges.push(...grepDataRanges(piece), ...pythonHeredocDataRanges(command, piece), ...writerRanges);
-    } else if (writerRanges.length > 0 && canBlankWriterAlongsideGit(others)) {
-      ranges.push(...writerRanges);
-    }
-  }
-  if (ranges.length === 0) {
-    return command;
-  }
-  return blank(command, ranges);
+  const units = command.split("");
+  blankRange(command, units, 0, command.length, 0);
+  return units.join("");
 }
