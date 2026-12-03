@@ -345,6 +345,18 @@ mapfile -t LINT < "$WORK/lint.list"
 mapfile -t RUNTIME_WHOLE < "$WORK/runtime-whole.list"
 mapfile -t PLATFORM_WHOLE < "$WORK/platform-whole.list"
 
+# Chromium tests fail on the default runner image (no libglib-2.0.so.0); mirror the pool driver's rule
+# (any *.chromium.test.ts in the plan needs the -browser runner image).
+RUNNER_IMAGE=default
+for _test in ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"} ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}; do
+  case "$_test" in
+    *.chromium.test.ts | *.chromium.test.tsx)
+      RUNNER_IMAGE=browser
+      break
+      ;;
+  esac
+done
+
 echo "check-landing: $(grep -cv '^#' "$CHANGED") changed file(s)$([ "$LIST" = 1 ] || echo ", log in ${WORK#"$ROOT"/}")"
 if [ "$NOTHING" = 1 ]; then
   echo "check-landing: nothing here reaches the runtime or the platform tests. Nothing to check."
@@ -369,6 +381,7 @@ if [ "$LIST" = 1 ]; then
   plan "platform whole-tree tests (${#PLATFORM_WHOLE[@]}):" ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}
   [ "$CI_CHANGED" = 1 ] && plan "CI tests:" "${CI_TESTS[@]}"
   echo "step limits: ${STEP_LIMIT}, the whole-tree steps ${WHOLE_TREE_LIMIT}"
+  echo "runner image: ${RUNNER_IMAGE}"
   exit 0
 fi
 

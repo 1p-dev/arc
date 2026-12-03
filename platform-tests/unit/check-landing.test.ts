@@ -68,12 +68,16 @@ describe("check-landing", () => {
     // An app's own scripts (runtime/assets/) are in oxlint's ignorePatterns: a lint list of only those made oxlint
     // say "No files found to lint" and fail the landing (A-1123-01, 25 Nov 2026).
     const lintOf = (out: string): string => out.slice(out.indexOf("lint ("), out.indexOf("runtime whole-tree tests"));
-    expect(lintOf(plan("runtime/assets/apps/arc-live/app.js", "runtime/assets/apps/arc-live/model.js"))).toBe("lint (0):\n");
+    expect(lintOf(plan("runtime/assets/apps/arc-live/app.js", "runtime/assets/apps/arc-live/model.js"))).toBe(
+      "lint (0):\n",
+    );
     expect(lintOf(plan("runtime/assets/apps/arc-live/app.js", "runtime/src/browser/locate/read.runtime.ts"))).toBe(
       "lint (1):\n  src/browser/locate/read.runtime.ts\n",
     );
     // A pattern is taken from runtime/ only: skills/ is runtime/skills/, and src/agents/skills/ is still linted.
-    expect(lintOf(plan("runtime/src/agents/skills/bundled-dir.ts"))).toBe("lint (1):\n  src/agents/skills/bundled-dir.ts\n");
+    expect(lintOf(plan("runtime/src/agents/skills/bundled-dir.ts"))).toBe(
+      "lint (1):\n  src/agents/skills/bundled-dir.ts\n",
+    );
   }, 120_000);
 
   // A-1125-33 (25 Nov 2026): two reds reached main and were first seen by the battery's gateway lanes: a first-start
@@ -207,4 +211,17 @@ describe("check-landing", () => {
       }),
     ).toThrow(/name paths or --since, not both/);
   });
+
+  // T-1203 (3 Dec 2026): #846's afl check-landing run failed because host-site.content-origin.chromium.test.ts ran on
+  // the default runner image, which lacks libglib-2.0.so.0. The plan names the browser image when any *.chromium.test.ts
+  // is selected, and stays on default otherwise, mirroring the pool driver's rule.
+  it("reports the browser runner image when the plan includes a Chromium test, and default otherwise", () => {
+    const withChromium = plan("runtime/src/agents/tools/host-app/supervisor.ts");
+    expect(withChromium).toContain("src/agents/tools/host-site.content-origin.chromium.test.ts");
+    expect(withChromium).toContain("runner image: browser\n");
+
+    const withoutChromium = plan("runtime/src/browser/locate/read.runtime.ts");
+    expect(withoutChromium).not.toMatch(/\.chromium\.test\.tsx?/);
+    expect(withoutChromium).toContain("runner image: default\n");
+  }, 120_000);
 });
