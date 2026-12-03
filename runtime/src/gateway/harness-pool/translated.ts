@@ -20,7 +20,6 @@
  * fails that one request, since nothing is resent once it has been tried.
  */
 
-import { applyAccountPlanCost } from "../../agents/account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
 import { prepareProviderDispatch } from "../../agents/providers/provider-dispatch-prepare.js";
@@ -30,7 +29,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "../protocol-proxy-carried-credentials.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
-import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
+import { priceProtocolProxyModel, type ProtocolProxyModel } from "../protocol-proxy-inference.js";
 import { createRouterProxyTargetCache, type RouterProxyTarget } from "../protocol-proxy-router-target.js";
 import type { HarnessCaller } from "./caller.js";
 import type { HarnessRequestView } from "./conversation.js";
@@ -123,11 +122,14 @@ export async function servedFromHarnessList(params: {
   const cachedTarget = resolvedTargets.get(account.profileId);
   const effectiveResolved = cachedTarget?.resolved ?? resolved;
   const effectiveModel =
-    account.routerRoute || targetProvider !== normalizeProviderId(resolved.model.provider)
-      ? applyAccountPlanCost(
+    account.profileId !== resolved.profileId ||
+    account.routerRoute ||
+    targetProvider !== normalizeProviderId(resolved.model.provider)
+      ? priceProtocolProxyModel(
           effectiveResolved.model,
-          { profileId: account.profileId },
+          account.profileId,
           { agentDir: walk.agentDir, loadStore: () => walk.store },
+          effectiveResolved.unpricedCost,
         )
       : effectiveResolved.model;
   // What the provider needs read for the account the list chose, as resolution read it for the one it found (GitHub

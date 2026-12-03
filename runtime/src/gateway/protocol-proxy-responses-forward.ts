@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -12,7 +11,7 @@ import { resolveRouterServiceFamily } from "./harness-pool/router-family.js";
 import { attemptAccounts, type AttemptOutcome } from "./protocol-proxy-account-attempts.js";
 import { createAccountWalk, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "./protocol-proxy-carried-credentials.js";
-import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { priceProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { relayRefusal, sendLimit } from "./protocol-proxy-responses-answers.js";
 import { sendResponsesAttempt, type ResponsesServed } from "./protocol-proxy-responses-attempt.js";
 import {
@@ -122,6 +121,7 @@ export async function forwardResponsesToOpenAi(params: {
   type ForwardedResponsesResult = ResponsesServed & {
     forward: ProviderResponsesForward;
     model: Model<Api>;
+    unpricedCost?: Model<Api>["cost"];
     dropped: string[];
   };
 
@@ -185,6 +185,7 @@ export async function forwardResponsesToOpenAi(params: {
           ...outcome.served,
           forward: attemptForward,
           model: attemptResolved.model,
+          ...(attemptResolved.unpricedCost ? { unpricedCost: attemptResolved.unpricedCost } : {}),
           dropped: attemptBody.dropped,
         },
       };
@@ -235,11 +236,14 @@ export async function forwardResponsesToOpenAi(params: {
 
   const scanner = new ResponsesReplyScanner();
   const servedModel =
-    "served" in result && result.profileId && result.served.model.provider !== resolved.model.provider
-      ? applyAccountPlanCost(
+    "served" in result &&
+    result.profileId &&
+    (result.profileId !== resolved.profileId || result.served.model.provider !== resolved.model.provider)
+      ? priceProtocolProxyModel(
           result.served.model,
-          { profileId: result.profileId },
+          result.profileId,
           { agentDir: walk.agentDir, loadStore: () => walk.store },
+          result.served.unpricedCost,
         )
       : "served" in result
         ? result.served.model
