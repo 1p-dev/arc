@@ -57,6 +57,9 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // to name what the session waits on or close the task, or, for a manager, to
   // nudge the session below.
   "open-wait",
+  // A worker session crossed its job-count or size threshold
+  // (`gateway/worker-overload-check.ts`): its lead keeps ordinary tools to act.
+  "worker-overload",
   // A named wait's subject ended or arrived (`gateway/wait-wakes.ts`,
   // `gateway/journal-wait-wake.ts`): the turn exists to carry on with the work
   // that waited for it.
