@@ -76,9 +76,7 @@ export function normalizeAccountPoolOrder(accountOrder: readonly unknown[]): str
 }
 
 /** Keep only valid RoutingKind keys set to `true`; returns undefined when none are disabled. */
-export function normalizeAccountPoolDisabledKinds(
-  value: unknown,
-): Partial<Record<RoutingKind, true>> | undefined {
+export function normalizeAccountPoolDisabledKinds(value: unknown): Partial<Record<RoutingKind, true>> | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -322,10 +320,7 @@ export function readDefaultAccountPool(): AccountPool | undefined {
  * Enforces built-in default invariants: `id === "default"` is always default,
  * and non-default IDs can never claim `isDefault: true`.
  */
-export function writeAccountPool(
-  pool: AccountPool,
-  opts?: { position?: number; now?: number },
-): AccountPool {
+export function writeAccountPool(pool: AccountPool, opts?: { position?: number; now?: number }): AccountPool {
   const handle = openRoutingStoreHandle();
   if (!handle) {
     throw new Error("routing store unavailable");

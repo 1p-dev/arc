@@ -86,17 +86,13 @@ describe("project account pool fields in store, logical backup, and project grap
 
     const badDefault: ProjectsBackupState = {
       ...snapshot,
-      projects: snapshot.projects.map((p) =>
-        p.id === project.id ? { ...p, defaultPoolId: "../escape" } : p,
-      ),
+      projects: snapshot.projects.map((p) => (p.id === project.id ? { ...p, defaultPoolId: "../escape" } : p)),
     };
     expect(() => restoreProjectsBackupState(badDefault)).toThrow("project_pool_id_invalid");
 
     const badAllowed: ProjectsBackupState = {
       ...snapshot,
-      projects: snapshot.projects.map((p) =>
-        p.id === project.id ? { ...p, allowedPools: ["default", "   "] } : p,
-      ),
+      projects: snapshot.projects.map((p) => (p.id === project.id ? { ...p, allowedPools: ["default", "   "] } : p)),
     };
     expect(() => restoreProjectsBackupState(badAllowed)).toThrow("project_allowed_pools_invalid");
     expect(getProject(project.id)?.defaultPoolId).toBe("default");

@@ -80,10 +80,7 @@ function getRedirectCache(): RedirectCache {
   return cache;
 }
 
-function resolveBounded(
-  start: string,
-  step: (key: string) => string | undefined,
-): string | undefined {
+function resolveBounded(start: string, step: (key: string) => string | undefined): string | undefined {
   let current = start;
   let resolved: string | undefined;
   const visited = new Set<string>([start]);
@@ -214,10 +211,7 @@ export function lookupMigratedModelRef(modelRef: string): string | undefined {
   if (modelRefs.size === 0) {
     return undefined;
   }
-  return resolveBounded(
-    key,
-    (ref) => modelRefs.get(ref) ?? modelRefsLower.get(normalizeModelRefLookupKey(ref)),
-  );
+  return resolveBounded(key, (ref) => modelRefs.get(ref) ?? modelRefsLower.get(normalizeModelRefLookupKey(ref)));
 }
 
 /** Read the full bounded `migrated_model_refs` redirect map. */

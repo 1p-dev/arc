@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writeMigratedModelRefs } from "../agents/routing/migration-redirects.js";
 import { setRoutingDbPathForTests } from "../agents/routing/store.js";
-import { loadSessionStore, saveSessionStore } from "../config/sessions/store.js";
+import { saveSessionStore, SessionStore } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { redirectMigratedSessionModelPin, resolveMigratedSessionModelPin } from "./migrated-model-pin.js";
-import { drainOffPathEntryWrites } from "./off-path-entry-writes.js";
+import { settleOffPathEntryWrites } from "./off-path-entry-writes.js";
 
 let tempDir = "";
 
@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await drainOffPathEntryWrites();
+  await settleOffPathEntryWrites();
   setRoutingDbPathForTests(null);
   rmSync(tempDir, { recursive: true, force: true });
 });
@@ -49,8 +49,8 @@ describe("migrated session model-pin lazy redirect", () => {
     expect(entry.providerOverride).toBe("google-antigravity");
     expect(entry.modelOverride).toBe("gemini-4-neon");
 
-    await drainOffPathEntryWrites();
-    const persisted = loadSessionStore(storePath)[sessionKey];
+    await settleOffPathEntryWrites();
+    const persisted = SessionStore.get(storePath, sessionKey);
     expect(persisted?.providerOverride).toBe("google-antigravity");
     expect(persisted?.modelOverride).toBe("gemini-4-neon");
   });
@@ -96,8 +96,8 @@ describe("migrated session model-pin lazy redirect", () => {
     });
     expect(redirectMigratedSessionModelPin({ entry: staleEntry, storePath, sessionKey })).toBe(true);
 
-    await drainOffPathEntryWrites();
-    const persisted = loadSessionStore(storePath)[sessionKey];
+    await settleOffPathEntryWrites();
+    const persisted = SessionStore.get(storePath, sessionKey);
     expect(persisted?.providerOverride).toBe("anthropic");
     expect(persisted?.modelOverride).toBe("claude-sonnet-5");
   });

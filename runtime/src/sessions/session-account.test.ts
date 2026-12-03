@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { writeMigratedProfiles } from "../agents/routing/migration-redirects.js";
 import { setRoutingDbPathForTests } from "../agents/routing/store.js";
-import { loadSessionStore, saveSessionStore } from "../config/sessions/store.js";
+import { saveSessionStore, SessionStore } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { drainOffPathEntryWrites } from "./off-path-entry-writes.js";
+import { settleOffPathEntryWrites } from "./off-path-entry-writes.js";
 import {
   harnessAccountsOf,
   redirectMigratedSessionAccount,
@@ -254,7 +254,7 @@ describe("lazy single-session redirect via migrated_profiles", () => {
   }
 
   afterEach(async () => {
-    await drainOffPathEntryWrites();
+    await settleOffPathEntryWrites();
     setRoutingDbPathForTests(null);
     while (tempDirs.length > 0) {
       rmSync(tempDirs.pop()!, { recursive: true, force: true });
@@ -291,8 +291,8 @@ describe("lazy single-session redirect via migrated_profiles", () => {
       "openai-codex": { profileId: "openai-codex:via:cliproxy:a2", at: 50 },
     });
 
-    await drainOffPathEntryWrites();
-    const persisted = loadSessionStore(storePath)[sessionKey];
+    await settleOffPathEntryWrites();
+    const persisted = SessionStore.get(storePath, sessionKey);
     expect(persisted?.authProfileOverride).toBe("anthropic:via:cliproxy:a1");
     expect(persisted?.harnessAccounts).toEqual({
       "openai-codex": { profileId: "openai-codex:via:cliproxy:a2", at: 50 },

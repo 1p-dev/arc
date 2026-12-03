@@ -459,9 +459,9 @@ export function operatorRoutingEntries(db: DatabaseSync): string[] {
     }
   }
   if (hasTable(db, "agent_pools")) {
-    for (const binding of db
-      .prepare("SELECT agent_id FROM agent_pools ORDER BY agent_id ASC")
-      .all() as Array<{ agent_id: string }>) {
+    for (const binding of db.prepare("SELECT agent_id FROM agent_pools ORDER BY agent_id ASC").all() as Array<{
+      agent_id: string;
+    }>) {
       names.push(`agent pool ${binding.agent_id}`);
     }
   }
