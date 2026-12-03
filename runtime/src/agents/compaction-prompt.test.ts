@@ -85,7 +85,9 @@ describe("canonical compaction prompt", () => {
     expect(prompt).toContain(
       `Use approximately ${PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US")} tokens`,
     );
-    expect(prompt).toContain("never repetition or filler");
+    expect(prompt).toContain(
+      "Spend the budget on intent, reasons, evidence, decisions and exact identifiers, never repetition or filler.",
+    );
   });
 
   it("names the target token size the caller asks for", () => {

@@ -41,7 +41,9 @@ describe("the instruction of a compaction call that reuses the turn's request", 
   it("names the size the caller asks for", () => {
     const rendered = renderCompactionCacheCallInstruction({ targetTokens: 4_000 });
     expect(rendered).toContain("Use approximately 4,000 tokens");
-    expect(rendered).toContain("never repetition or filler");
+    expect(rendered).toContain(
+      "Spend the budget on intent, reasons, evidence, decisions and exact identifiers, never repetition or filler.",
+    );
   });
 });
 
