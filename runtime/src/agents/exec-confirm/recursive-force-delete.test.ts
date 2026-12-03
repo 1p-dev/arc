@@ -429,6 +429,8 @@ const DATA_ONLY = [
     "EOF",
     'chmod 700 "$S/qsnap.sh"; bash -n "$S/qsnap.sh"; echo "vault refs: $(grep -c \'vault:{\' "$S/qsnap.sh" || true); rm uses: $(grep -c -E \'(^|[ ;&|(])rm \' "$S/qsnap.sh" || true)"',
   ].join("\n"),
+  "git commit -m \"$(cat <<'EOF'\nDon't hold on rm -rf in notes\nEOF\n)\"",
+  "gh pr create --title x --body \"$(cat <<'EOF'\n1) the guard's rm -rf check\nEOF\n)\"",
 ];
 
 /**
@@ -457,6 +459,9 @@ const DATA_THAT_RUNS = [
   "cat > notes.md <<'EOF'\nrm -rf build\nEOF\neval 'rm -rf build'",
   "cat <<'EOF' | sh\nrm -rf build\nEOF",
   "cat <<'EOF' | bash\nrm -rf build\nEOF",
+  "ssh host <<'EOF'\nrm -rf /srv/app\nEOF",
+  "docker exec -i c sh <<'EOF'\nrm -rf /x\nEOF",
+  "kubectl exec -i p -- sh <<'EOF'\nrm -rf /x\nEOF",
   "cat > notes.md <<EOF\n$(rm -rf build)\nEOF",
   // Redirect glued to heredoc delimiter (`<<'EOF'>n.md`) closes at EOF; rm -rf runs outside.
   "cat <<'EOF'>n.md\nx\nEOF\nrm -rf build\nEOF>n.md",

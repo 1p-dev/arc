@@ -1,5 +1,5 @@
 import { isDynamicProgramWord, programNameOf, runsCode, SHELL_PROGRAMS } from "../../canon/exec-permission-modes.js";
-import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces } from "./program-places.js";
+import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces, wordsWithoutRedirects } from "./program-places.js";
 
 /**
  * Blank shell text that is data rather than a command before the
@@ -18,6 +18,7 @@ import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces } from "./program-place
  */
 
 const MAX_DEPTH = 6;
+const MAX_NEST_DEPTH = 32;
 /** Programs whose quoted arguments may be code, deletions or variable definitions. */
 const KEEP_QUOTED_ARGS = new Set([
   "alias",
@@ -105,7 +106,10 @@ function findBacktickClose(text: string, start: number, limit: number): number {
   return -1;
 }
 
-function findDoubleClose(text: string, open: number, limit: number): number {
+function findDoubleClose(text: string, open: number, limit: number, depth = 0): number {
+  if (depth > MAX_NEST_DEPTH) {
+    return -1;
+  }
   let i = open + 1;
   while (i < limit) {
     const ch = text[i];
@@ -114,7 +118,7 @@ function findDoubleClose(text: string, open: number, limit: number): number {
       continue;
     }
     if (ch === "$" && text[i + 1] === "(") {
-      const end = findBalancedClose(text, i + 1, "(", ")", limit);
+      const end = findBalancedClose(text, i + 1, "(", ")", limit, depth + 1);
       if (end < 0) {
         return -1;
       }
@@ -137,9 +141,13 @@ function findDoubleClose(text: string, open: number, limit: number): number {
   return -1;
 }
 
-function findBalancedClose(text: string, start: number, open: string, close: string, limit: number): number {
-  let depth = 0;
+function findBalancedClose(text: string, start: number, open: string, close: string, limit: number, depth = 0): number {
+  if (depth > MAX_NEST_DEPTH) {
+    return -1;
+  }
+  let level = 0;
   let i = start;
+  let pendingHeredocs: Array<{ delimiter: string; strip: boolean }> = [];
   while (i < limit) {
     const ch = text[i];
     if (ch === "\\") {
@@ -166,18 +174,88 @@ function findBalancedClose(text: string, start: number, open: string, close: str
       continue;
     }
     if (ch === '"') {
-      const end = findDoubleClose(text, i, limit);
+      const end = findDoubleClose(text, i, limit, depth + 1);
       if (end < 0) {
         return -1;
       }
       i = end + 1;
       continue;
     }
+    if (open === "(" && ch === "<" && text[i + 1] === "<") {
+      if (i + 2 < limit && text[i + 2] === "<") {
+        i += 3;
+        continue;
+      }
+      const strip = i + 2 < limit && text[i + 2] === "-";
+      let j = i + (strip ? 3 : 2);
+      while (j < limit && (text[j] === " " || text[j] === "\t")) {
+        j += 1;
+      }
+      let raw = "";
+      while (j < limit) {
+        const dch = text[j] ?? "";
+        if (dch === "'") {
+          const end = text.indexOf("'", j + 1);
+          if (end < 0 || end >= limit) {
+            return -1;
+          }
+          raw += text.slice(j, end + 1);
+          j = end + 1;
+        } else if (dch === '"') {
+          const end = findDoubleClose(text, j, limit, depth + 1);
+          if (end < 0) {
+            return -1;
+          }
+          raw += text.slice(j, end + 1);
+          j = end + 1;
+        } else if (dch === "\\" && j + 1 < limit && text[j + 1] !== "\n") {
+          raw += text.slice(j, j + 2);
+          j += 2;
+        } else if (/[\s<>&|;()]/u.test(dch)) {
+          break;
+        } else {
+          raw += dch;
+          j += 1;
+        }
+      }
+      if (raw.length > 0 && !/[\n$]/u.test(raw)) {
+        pendingHeredocs.push({ delimiter: unquoteDelimiter(raw), strip });
+      }
+      i = j;
+      continue;
+    }
+    if (open === "(" && ch === "\n" && pendingHeredocs.length > 0) {
+      let at = i + 1;
+      for (const heredoc of pendingHeredocs) {
+        let closed = false;
+        while (at <= limit) {
+          const nl = text.indexOf("\n", at);
+          const stop = nl < 0 || nl >= limit ? limit : nl;
+          const line = text.slice(at, stop);
+          if ((heredoc.strip ? line.replace(/^\t+/u, "") : line) === heredoc.delimiter) {
+            at = nl < 0 || nl >= limit ? limit : nl + 1;
+            closed = true;
+            break;
+          }
+          if (nl < 0 || nl >= limit) {
+            at = limit;
+            break;
+          }
+          at = nl + 1;
+        }
+        if (!closed) {
+          return -1;
+        }
+      }
+      pendingHeredocs = [];
+      i = at;
+      continue;
+    }
     if (ch === open) {
-      depth += 1;
+      level += 1;
     } else if (ch === close) {
-      depth -= 1;
-      if (depth === 0) {
+      level -= 1;
+      if (level === 0) {
         return i;
       }
     }
@@ -476,9 +554,22 @@ function pieceProgramWords(piece: Piece): { places: number[]; words: string[] } 
 }
 
 function pieceRunsShell(piece: Piece): boolean {
-  return pieceProgramWords(piece).words.some((word) => {
-    const name = programNameOf(bare(word));
-    return isShellProgram(name) || name === "eval";
+  if (
+    pieceProgramWords(piece).words.some((word) => {
+      const name = programNameOf(bare(word));
+      return isShellProgram(name) || name === "eval" || name === "ssh";
+    })
+  ) {
+    return true;
+  }
+  const texts = piece.words.map((word) => word.text);
+  return wordsWithoutRedirects(texts).some((index) => {
+    const word = piece.words[index];
+    if (!word || word.quotes.length > 0) {
+      return false;
+    }
+    const name = programNameOf(bare(word.text));
+    return isShellProgram(name) || name === "ssh";
   });
 }
 
@@ -610,7 +701,11 @@ function blankRange(text: string, units: string[], start: number, end: number, d
 
 /** The line with its data regions (quoted arguments and non-shell heredoc bodies) blanked to spaces, newlines kept. */
 export function blankShellData(command: string): string {
-  const units = command.split("");
-  blankRange(command, units, 0, command.length, 0);
-  return units.join("");
+  try {
+    const units = command.split("");
+    blankRange(command, units, 0, command.length, 0);
+    return units.join("");
+  } catch {
+    return command;
+  }
 }

@@ -47,12 +47,21 @@ describe("the data in a line, for the recursive-delete scans", () => {
 
     const unquotedSub = "cat > notes.md <<EOF\n$(rm -rf build)\nEOF";
     expect(blankShellData(unquotedSub)).toContain("$(rm -rf build)");
+
+    const commitHeredoc = "git commit -m \"$(cat <<'EOF'\nDon't hold on rm -rf in notes\nEOF\n)\"";
+    expect(blankShellData(commitHeredoc)).not.toContain("rm -rf");
+
+    const prHeredoc = "gh pr create --title x --body \"$(cat <<'EOF'\n1) the guard's rm -rf check\nEOF\n)\"";
+    expect(blankShellData(prHeredoc)).not.toContain("rm -rf");
   });
 
   it("keeps shell commands, code runners, pipes to shells, redirects, here-strings, and unclosed heredocs", () => {
     for (const line of [
       "bash <<'B'\nrm -rf build\nB",
       "pwsh <<'P'\nRemove-Item -Recurse -Force build\nP",
+      "ssh host <<'EOF'\nrm -rf /srv/app\nEOF",
+      "docker exec -i c sh <<'EOF'\nrm -rf /x\nEOF",
+      "kubectl exec -i p -- sh <<'EOF'\nrm -rf /x\nEOF",
       "cat <<'EOF' | sh\nrm -rf build\nEOF",
       "cat <<'EOF' | bash\nrm -rf build\nEOF",
       "echo 'rm -rf build' | sh",
@@ -73,5 +82,13 @@ describe("the data in a line, for the recursive-delete scans", () => {
     // Glued redirect on heredoc delimiter ends the heredoc at EOF, leaving `rm -rf build` outside.
     const glued = "cat <<'EOF'>n.md\nx\nEOF\nrm -rf build\nEOF>n.md";
     expect(blankShellData(glued)).toContain("rm -rf build");
+  });
+
+  it("does not throw on deeply nested quotes and command substitutions", () => {
+    const unbalanced = 'echo "$('.repeat(5000);
+    expect(blankShellData(unbalanced)).toBe(unbalanced);
+
+    const balanced = `${'echo "$('.repeat(5000)}x${')"'.repeat(5000)}`;
+    expect(() => blankShellData(balanced)).not.toThrow();
   });
 });
