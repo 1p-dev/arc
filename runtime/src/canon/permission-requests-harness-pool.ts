@@ -28,6 +28,10 @@ export type HarnessPoolRequestChange = {
   position?: number;
   /** Which credential the account held when the card was raised (a fingerprint, never the key): another one under the same id changes nothing. */
   fingerprint?: string;
+  /** Upstream service type behind a router ("claude", "codex", ...), when the account is router-derived. */
+  routerType?: string;
+  /** Router display name ("CLIProxyAPI"), when the account is router-derived. */
+  routerLabel?: string;
 };
 
 const FINGERPRINT = /^[a-z]+:[0-9a-f]{16}$/u;
@@ -73,6 +77,14 @@ export function normalizeHarnessPoolRequestChange(
   if (fingerprint !== undefined && !(typeof fingerprint === "string" && FINGERPRINT.test(fingerprint))) {
     return { ok: false, reason: "fingerprint is the fingerprint harnesses.pool.get gives" };
   }
+  const routerType = raw.routerType !== undefined ? line(raw.routerType, 64) : undefined;
+  if (raw.routerType !== undefined && !routerType) {
+    return { ok: false, reason: "routerType is a short service name, one line" };
+  }
+  const routerLabel = raw.routerLabel !== undefined ? line(raw.routerLabel, 80) : undefined;
+  if (raw.routerLabel !== undefined && !routerLabel) {
+    return { ok: false, reason: "routerLabel is a short router name, one line" };
+  }
   return {
     ok: true,
     change: {
@@ -85,6 +97,8 @@ export function normalizeHarnessPoolRequestChange(
       phrase: raw.phrase,
       ...(position !== undefined ? { position } : {}),
       ...(fingerprint !== undefined ? { fingerprint } : {}),
+      ...(routerType ? { routerType } : {}),
+      ...(routerLabel ? { routerLabel } : {}),
     },
   };
 }

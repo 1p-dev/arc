@@ -6,12 +6,26 @@
 import { billingPhraseOfStoredProfile, providerServesChat } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
+import { providerDisplayName } from "../../agents/providers/provider-issue.js";
+import { isRouterDerivedProfile } from "../../agents/providers/router-management-view.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { type BillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import { credentialIdentity } from "./credential-identity.js";
 import type { HarnessListedAccount } from "./list.js";
+import { resolveRouterAccountFamily } from "./router-family.js";
 import type { PoolAccount } from "./standing.js";
+
+/** Router-derived account facts carried on operator-only `harnesses.pool.get` entries. */
+export type HarnessPoolRouterAccount = {
+  prefix: string;
+  type?: string;
+  plan?: string;
+  email?: string;
+  routerLabel?: string;
+  disabledInRouter?: true;
+  notServing?: true;
+};
 
 /** One account of the harness's list, as the page lists it. */
 export type HarnessPoolListEntry = HarnessListedAccount & {
@@ -22,6 +36,7 @@ export type HarnessPoolListEntry = HarnessListedAccount & {
   state: "ready" | "cooling" | "parked" | "signed-out" | "needs-ok";
   restingUntil?: number;
   reason?: string;
+  routerAccount?: HarnessPoolRouterAccount;
 };
 
 /** An account that could be added to the list. */
@@ -35,7 +50,52 @@ export type HarnessPoolAddable = {
   served: boolean;
   /** For an account that can bill: which credential it holds (a fingerprint), for the card that asks to add it. */
   fingerprint?: string;
+  routerAccount?: HarnessPoolRouterAccount;
 };
+
+function routerDisplayLabel(store: AuthProfileStore, from: string, routerProvider: string): string | undefined {
+  const knownRouterName = providerDisplayName(routerProvider);
+  return (
+    (from ? authProfileDisplayName(store.profiles[from]) : undefined) ??
+    (knownRouterName.toLowerCase() !== routerProvider.toLowerCase() ? knownRouterName : undefined)
+  );
+}
+
+function routerAccountFacts(store: AuthProfileStore, profileId: string): HarnessPoolRouterAccount | undefined {
+  const info = resolveRouterAccountFamily(store, profileId);
+  if (info) {
+    const routerLabel = routerDisplayLabel(store, info.from, info.routerProvider);
+    const disabledInRouter = info.disabledInRouter === true;
+    const notServing = !disabledInRouter && info.models.length === 0;
+    return {
+      prefix: info.prefix,
+      ...(info.serviceType ? { type: info.serviceType } : {}),
+      ...(info.plan ? { plan: info.plan } : {}),
+      ...(info.email ? { email: info.email } : {}),
+      ...(routerLabel ? { routerLabel } : {}),
+      ...(disabledInRouter ? { disabledInRouter: true as const } : {}),
+      ...(notServing ? { notServing: true as const } : {}),
+    };
+  }
+  // When the cached router management view is cold (e.g. right after a gateway restart), keep a minimal derived fact
+  // so the UI shows Unavailable rather than misreading the derived account as the router's pooled connection.
+  const storedProfiles = store.profiles as Record<string, unknown>;
+  if (!isRouterDerivedProfile(storedProfiles, profileId)) {
+    return undefined;
+  }
+  const entry = store.profiles[profileId];
+  const routerProvider = normalizeProviderId(entry?.provider ?? "");
+  const from = typeof entry?.metadata?.routerDerivedFrom === "string" ? entry.metadata.routerDerivedFrom.trim() : "";
+  const rawPrefix = typeof entry?.metadata?.routerPrefix === "string" ? entry.metadata.routerPrefix.trim() : "";
+  const colon = profileId.indexOf(":");
+  const prefix = rawPrefix || (colon >= 0 ? profileId.slice(colon + 1) : profileId);
+  const routerLabel = routerProvider ? routerDisplayLabel(store, from, routerProvider) : undefined;
+  return {
+    prefix,
+    ...(routerLabel ? { routerLabel } : {}),
+    notServing: true as const,
+  };
+}
 
 /** Where a listed account stands now, from the pool's own reading of its provider. */
 export function listEntry(
@@ -46,6 +106,7 @@ export function listEntry(
   now: number,
 ): HarnessPoolListEntry {
   const label = authProfileDisplayName(store.profiles[account.profileId]);
+  const routerAccount = routerAccountFacts(store, account.profileId);
   const stands = standing.get(account.profileId);
   const state: HarnessPoolListEntry["state"] = account.needsOk
     ? "needs-ok"
@@ -63,6 +124,7 @@ export function listEntry(
     state,
     ...(stands?.restingUntil ? { restingUntil: stands.restingUntil } : {}),
     ...(stands?.reason ? { reason: stands.reason } : {}),
+    ...(routerAccount ? { routerAccount } : {}),
   };
 }
 
@@ -70,7 +132,7 @@ export function listEntry(
 export function addableAccounts(
   store: AuthProfileStore,
   listed: readonly HarnessListedAccount[],
-  served: (provider: string) => boolean,
+  served: (provider: string, profileId: string) => boolean,
 ): HarnessPoolAddable[] {
   return Object.keys(store.profiles)
     .filter((profileId) => !listed.some((account) => account.profileId === profileId))
@@ -82,6 +144,7 @@ export function addableAccounts(
       const phrase = billingPhraseOfStoredProfile(store, profileId);
       const canBill = phraseCanBill(phrase);
       const label = authProfileDisplayName(store.profiles[profileId]);
+      const routerAccount = routerAccountFacts(store, profileId);
       const fingerprint = canBill ? credentialIdentity(store, profileId) : undefined;
       return [
         {
@@ -90,8 +153,9 @@ export function addableAccounts(
           ...(label ? { label } : {}),
           phrase,
           canBill,
-          served: served(provider),
+          served: served(provider, profileId),
           ...(fingerprint ? { fingerprint } : {}),
+          ...(routerAccount ? { routerAccount } : {}),
         },
       ];
     });

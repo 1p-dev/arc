@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { clearRouterManagementViews, setRouterManagementView } from "../../agents/providers/router-management-view.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
@@ -95,6 +96,7 @@ function deps(over: Partial<HarnessPoolViewDeps> = {}): HarnessPoolViewDeps {
 
 afterEach(() => {
   forgetStickyAccountsForTests();
+  clearRouterManagementViews();
   record = undefined;
 });
 
@@ -234,5 +236,178 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
 
     expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-b"]);
     expect(view.addable.map((account) => account.profileId)).toEqual(["anthropic-a"]);
+  });
+
+  it("attaches routerAccount facts, computes accurate served flags, and pins live sessions to router-derived accounts", async () => {
+    setRouterManagementView("cliproxy", {
+      observedAt: NOW,
+      accounts: [
+        {
+          ref: "r-claude",
+          prefix: "a1",
+          type: "claude",
+          signIn: true,
+          label: "Frank",
+          email: "frank@example.com", // pii-ok: fake
+          plan: "max",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [{ id: "claude-opus-5-5" }],
+        },
+        {
+          ref: "r-codex",
+          prefix: "a6",
+          type: "codex",
+          signIn: true,
+          label: "SENT",
+          email: "sent@example.com", // pii-ok: fake
+          plan: "plus",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [{ id: "gpt-6.2-sol" }],
+        },
+        {
+          ref: "r-off",
+          prefix: "a3",
+          type: "claude",
+          signIn: true,
+          label: "Paused Claude",
+          email: "paused@example.com", // pii-ok: fake
+          disabled: true,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [],
+        },
+        {
+          ref: "r-empty",
+          prefix: "a4",
+          type: "claude",
+          signIn: true,
+          label: "No Models",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [],
+        },
+      ],
+    });
+    const routerStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          ...store().profiles,
+          "cliproxy:default": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { displayName: "CLIProxyAPI" },
+          },
+          "cliproxy:a1": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1", displayName: "Frank" },
+          },
+          "cliproxy:a6": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a6", displayName: "SENT" },
+          },
+          "cliproxy:a3": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a3", displayName: "Paused Claude" },
+          },
+          "cliproxy:a4": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a4", displayName: "No Models" },
+          },
+        },
+        ownerBilling: {
+          "cliproxy:default": { default: { mode: "flat_rate", setAt: NOW - HOUR } },
+        },
+      }) as unknown as AuthProfileStore;
+
+    record = {
+      accounts: [
+        { profileId: "anthropic-b" },
+        { profileId: "cliproxy:a1" },
+        { profileId: "cliproxy:a3" },
+        { profileId: "cliproxy:a4" },
+      ],
+      out: ["anthropic-a"],
+    };
+    rememberStickyAccount("ak_older", "anthropic", "cliproxy:a1");
+
+    const view = await readHarnessPoolView("claude", deps({ store: routerStore }));
+
+    const a1 = view.list.find((e) => e.profileId === "cliproxy:a1");
+    expect(a1).toMatchObject({
+      served: true,
+      state: "ready",
+      routerAccount: {
+        prefix: "a1",
+        type: "claude",
+        plan: "max",
+        email: "frank@example.com",
+        routerLabel: "CLIProxyAPI",
+      },
+    });
+    const a3 = view.list.find((e) => e.profileId === "cliproxy:a3");
+    expect(a3?.routerAccount).toMatchObject({ prefix: "a3", disabledInRouter: true });
+    expect(a3?.routerAccount?.notServing).toBeUndefined();
+    const a4 = view.list.find((e) => e.profileId === "cliproxy:a4");
+    expect(a4).toMatchObject({ served: false, routerAccount: { prefix: "a4", notServing: true } });
+
+    // Mismatched router account (Codex on Claude Code) is honestly served: false in addable.
+    const a6 = view.addable.find((e) => e.profileId === "cliproxy:a6");
+    expect(a6).toMatchObject({
+      served: false,
+      routerAccount: {
+        prefix: "a6",
+        type: "codex",
+        plan: "plus",
+        email: "sent@example.com",
+        routerLabel: "CLIProxyAPI",
+      },
+    });
+
+    // Live session pinned to cliproxy:a1 appears in pools and sessions[].accounts.
+    expect(view.pools[0]?.accounts.map((a) => a.profileId)).toContain("cliproxy:a1");
+    expect(view.sessions.find((s) => s.sessionKey === "agent:claude:acp:older")?.accounts).toEqual([
+      { provider: "anthropic", profileId: "cliproxy:a1" },
+    ]);
+
+    // Explicit cliproxy/<modelId> rule checks each router account's served models rather than marking all cliproxy accounts served.
+    const explicitRule: RoutingRule = { ...rule, use: { models: ["cliproxy/gpt-6.2-sol"] } };
+    const explicitView = await readHarnessPoolView(
+      "claude",
+      deps({ store: routerStore, findRule: () => explicitRule }),
+    );
+    expect(explicitView.list.find((e) => e.profileId === "cliproxy:a1")?.served).toBe(false);
+    expect(explicitView.addable.find((e) => e.profileId === "cliproxy:a6")?.served).toBe(true);
+
+    // Cold management view: derived profiles still emit minimal routerAccount with notServing: true (never read as pooled).
+    clearRouterManagementViews();
+    const coldView = await readHarnessPoolView("claude", deps({ store: routerStore }));
+    expect(coldView.list.find((e) => e.profileId === "cliproxy:a1")).toMatchObject({
+      served: false,
+      routerAccount: { prefix: "a1", routerLabel: "CLIProxyAPI", notServing: true },
+    });
+    expect(coldView.addable.find((e) => e.profileId === "cliproxy:default")?.routerAccount).toBeUndefined();
   });
 });
