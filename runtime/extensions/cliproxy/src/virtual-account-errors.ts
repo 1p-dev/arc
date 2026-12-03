@@ -49,11 +49,7 @@ function storeConnectionHold(connectionProfileId: string, hold: ConnectionHold, 
 }
 
 /** Record a 20-second unreachable hold on a router connection so sibling accounts fail fast without cooling. */
-export function recordCliProxyConnectionUnreachable(
-  connectionProfileId: string,
-  now: number,
-  detail?: string,
-): number {
+export function recordCliProxyConnectionUnreachable(connectionProfileId: string, now: number, detail?: string): number {
   const until = now + CLIPROXY_CONNECTION_UNREACHABLE_HOLD_MS;
   return storeConnectionHold(
     connectionProfileId,
@@ -172,9 +168,8 @@ export function parseRetryAfterSeconds(
     }
   }
   if (typeof message === "string" && message.trim()) {
-    const durationMatch = /(?:retry\s+after|try\s+again\s+in|reset\s+in)\s+((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/iu.exec(
-      message,
-    );
+    const durationMatch =
+      /(?:retry\s+after|try\s+again\s+in|reset\s+in)\s+((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/iu.exec(message);
     if (durationMatch?.[1]) {
       const durationText = durationMatch[1];
       const part = (unit: string) => Number(new RegExp(`(\\d+(?:\\.\\d+)?)${unit}`, "iu").exec(durationText)?.[1] ?? 0);
@@ -196,8 +191,10 @@ export function parseRetryAfterSeconds(
 
 const COOLDOWN_503_CODES = new Set(["auth_unavailable", "auth_not_found", "model_cooldown"]);
 const COOLDOWN_503_RE = /\b(auth_unavailable|auth_not_found|model_cooldown)\b/iu;
-const UPSTREAM_AUTH_RE = /\b(oauth|token\s+expired|invalid_grant|re-?authenticate|sign[\s-]?in|session\s+expired|upstream\s+401|upstream\s+403)\b/iu;
-const ROUTER_CLIENT_KEY_RE = /\b(invalid\s+api\s+key|missing\s+api\s+key|invalid\s+client\s+key|unauthorized\s+client)\b/iu;
+const UPSTREAM_AUTH_RE =
+  /\b(oauth|token\s+expired|invalid_grant|re-?authenticate|sign[\s-]?in|session\s+expired|upstream\s+401|upstream\s+403)\b/iu;
+const ROUTER_CLIENT_KEY_RE =
+  /\b(invalid\s+api\s+key|missing\s+api\s+key|invalid\s+client\s+key|unauthorized\s+client)\b/iu;
 
 function matchCooldown503Reason(code: string | undefined, message: string | undefined): string | undefined {
   const normalizedCode = code?.trim().toLowerCase();

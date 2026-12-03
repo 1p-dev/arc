@@ -26,12 +26,7 @@ const ANTIGRAVITY_CEILING_RE = /^(?<base>.+?)-(?<suffix>high|xhigh)$/iu;
 const DEFINITION_LEVELS: ReadonlySet<string> = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
 
 const SIGN_IN_BASE_KINDS: readonly RoutableKind[] = ["chat", "image-description", "pdf-reading"];
-const CODEX_SIGN_IN_KINDS: readonly RoutableKind[] = [
-  "chat",
-  "image-description",
-  "pdf-reading",
-  "image-generation",
-];
+const CODEX_SIGN_IN_KINDS: readonly RoutableKind[] = ["chat", "image-description", "pdf-reading", "image-generation"];
 const API_BASE_KINDS: readonly RoutableKind[] = ["chat", "judgement", "image-description", "pdf-reading"];
 const OPENAI_API_KINDS: readonly RoutableKind[] = [
   "chat",
@@ -191,12 +186,7 @@ function parseIsoMs(value: unknown): number | undefined {
 }
 
 function isOpaquePrefix(value: string | undefined): value is string {
-  return Boolean(
-    value &&
-    PREFIX_RE.test(value) &&
-    !RESERVED_PREFIXES.has(value) &&
-    !looksLikeCliProxySecret(value),
-  );
+  return Boolean(value && PREFIX_RE.test(value) && !RESERVED_PREFIXES.has(value) && !looksLikeCliProxySecret(value));
 }
 
 function stripRawModelIds(raw: unknown): string[] {
@@ -299,9 +289,7 @@ function normalizeServedModelsAndWires(params: {
     const match = ANTIGRAVITY_CEILING_RE.exec(wireId);
     const base = match?.groups?.base;
     const canCanonicalize =
-      Boolean(base) &&
-      !plainSet.has(base!.toLowerCase()) &&
-      ceilingCountsByBase.get(base!.toLowerCase()) === 1;
+      Boolean(base) && !plainSet.has(base!.toLowerCase()) && ceilingCountsByBase.get(base!.toLowerCase()) === 1;
     const canonicalId = canCanonicalize ? base! : wireId;
     servedModels.push(canonicalId);
     if (canonicalId !== wireId) {

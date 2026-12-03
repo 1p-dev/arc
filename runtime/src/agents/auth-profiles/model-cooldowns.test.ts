@@ -197,7 +197,7 @@ describe("ProfileUsageStats.modelCooldowns", () => {
     saveAuthProfileStore(store, agentDir);
 
     expect(clearExpiredCooldowns(store, now + 20_000)).toBe(true);
-    expect(Object.keys(store.usageStats!["anthropic:via:cliproxy:a1"]!.modelCooldowns!)).toEqual(["model-b"]);
+    expect(Object.keys(store.usageStats!["anthropic:via:cliproxy:a1"].modelCooldowns!)).toEqual(["model-b"]);
 
     await clearProfileModelCooldown({
       store,

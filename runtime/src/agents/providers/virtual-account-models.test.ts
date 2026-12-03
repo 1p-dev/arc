@@ -145,7 +145,7 @@ describe("virtual-account-models synthesizer", () => {
 
     // Anthropic already has its curated row, so registerProvider is called ONLY for google-antigravity.
     expect(registerProvider).toHaveBeenCalledTimes(1);
-    const [registeredProvider, config] = registerProvider.mock.calls[0]!;
+    const [registeredProvider, config] = registerProvider.mock.calls[0];
     expect(registeredProvider).toBe("google-antigravity");
     expect(config.models.map((m: { id: string }) => m.id)).toEqual([googleRow.id, `${anthropicRow.id}-high`]);
 

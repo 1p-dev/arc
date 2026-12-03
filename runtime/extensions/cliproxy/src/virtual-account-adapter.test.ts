@@ -1,14 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearVirtualAccountAdaptersForTests,
   type AdapterConnectionContext,
   type VirtualAccountVia,
 } from "player-one/plugin-sdk/virtual-account-adapter";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "./virtual-account-adapter.js";
-import {
-  clearCliProxyConnectionHealth,
-  CLIPROXY_CONNECTION_UNREACHABLE_HOLD_MS,
-} from "./virtual-account-errors.js";
+import { clearCliProxyConnectionHealth, CLIPROXY_CONNECTION_UNREACHABLE_HOLD_MS } from "./virtual-account-errors.js";
 import { mapCliProxyUpstreamAccount } from "./virtual-account-mapping.js";
 
 function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
@@ -167,7 +164,12 @@ describe("CLIProxyAPI VirtualAccountAdapter — listAccounts & nameAccounts", ()
       if (url.endsWith("/v8/management/routing/model-definitions/antigravity")) {
         return jsonResponse({
           channel: "antigravity",
-          models: [{ id: "gemini-4-neon-xhigh", thinking: { levels: ["low", "medium", "high", "xhigh"], zero_allowed: false } }],
+          models: [
+            {
+              id: "gemini-4-neon-xhigh",
+              thinking: { levels: ["low", "medium", "high", "xhigh"], zero_allowed: false },
+            },
+          ],
         });
       }
       return new Response("not found", { status: 404 });
@@ -220,7 +222,9 @@ describe("CLIProxyAPI VirtualAccountAdapter — listAccounts & nameAccounts", ()
 
   it("holds management key on 401 with zero retries and reports management_held in connectionHealth", async () => {
     const adapter = createCliProxyVirtualAccountAdapter();
-    const fetchMock = vi.fn(async () => new Response("invalid management key", { status: 401 })) as unknown as typeof fetch;
+    const fetchMock = vi.fn(
+      async () => new Response("invalid management key", { status: 401 }),
+    ) as unknown as typeof fetch;
     const conn = baseConn({
       connectionProfileId: "cliproxy:ban-test",
       managementToken: "wrong-mgmt-key-unique-1", // secret-scan-ok: unit test fixture

@@ -50,10 +50,7 @@ function parseEntry(raw: unknown, now: number): ProfileModelCooldown | undefined
  * Sanitize and prune expired per-model cooldowns, enforcing the per-profile cap.
  * Pure function with injected `now`; returns undefined when no active entries remain.
  */
-export function pruneModelCooldowns(
-  raw: unknown,
-  now: number,
-): Record<string, ProfileModelCooldown> | undefined {
+export function pruneModelCooldowns(raw: unknown, now: number): Record<string, ProfileModelCooldown> | undefined {
   if (!Number.isFinite(now) || !isRecord(raw)) {
     return undefined;
   }

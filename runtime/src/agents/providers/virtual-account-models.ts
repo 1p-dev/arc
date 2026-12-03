@@ -172,11 +172,7 @@ function highestEffortLevel(levels: readonly EffortLevel[]): EffortLevel | undef
   return EFFORT_ORDER.filter((level) => levels.includes(level)).at(-1);
 }
 
-function selectSynthesizedApi(params: {
-  provider: string;
-  defaultApi?: ModelApi;
-  curatedApi?: ModelApi;
-}): ModelApi {
+function selectSynthesizedApi(params: { provider: string; defaultApi?: ModelApi; curatedApi?: ModelApi }): ModelApi {
   const normProvider = normalizeProviderId(params.provider) || params.provider.trim().toLowerCase();
   // Antigravity never uses Claude's native anthropic-messages wire: Claude-only wire fields are unverified there.
   if (normProvider === "google-antigravity") {
@@ -208,8 +204,7 @@ export function synthesizeVirtualAccountModel(params: {
   const isZeroCostPlan = params.accountKind === "subscription" || params.accountKind === "included";
 
   let effortCeiling: EffortLevel | undefined = suffix ? CEILING_SUFFIXES[suffix] : undefined;
-  let effortWithoutOff: boolean | undefined =
-    suffix && makerProvider === "google" ? true : undefined;
+  let effortWithoutOff: boolean | undefined = suffix && makerProvider === "google" ? true : undefined;
   const variant = suffix && VARIANT_SUFFIXES.has(suffix) ? true : undefined;
 
   if (params.effortDefinition) {
@@ -234,11 +229,11 @@ export function synthesizeVirtualAccountModel(params: {
       id,
       name: displayName,
       api,
-      reasoning: curatedDef.reasoning,
-      input: [...curatedDef.input],
+      reasoning: curatedDef.reasoning ?? false,
+      input: curatedDef.input ? [...curatedDef.input] : ["text"],
       cost: isZeroCostPlan || !curatedDef.cost ? { ...ZERO_COST } : { ...curatedDef.cost },
-      contextWindow: curatedDef.contextWindow,
-      maxTokens: curatedDef.maxTokens, // secret-scan-ok: model output token limit field
+      contextWindow: curatedDef.contextWindow ?? DEFAULT_FALLBACK_CONTEXT_WINDOW,
+      maxTokens: curatedDef.maxTokens ?? DEFAULT_FALLBACK_MAX_TOKENS, // secret-scan-ok: model output token limit field
       ...(curatedDef.compat ? { compat: { ...curatedDef.compat } } : {}),
       ...(capabilities ? { capabilities } : {}),
       ...(curatedDef.releasedAt ? { releasedAt: curatedDef.releasedAt } : {}),
@@ -251,8 +246,8 @@ export function synthesizeVirtualAccountModel(params: {
       ...(effortCeiling ? { effortCeiling } : {}),
       ...(effortWithoutOff ? { effortWithoutOff } : {}),
       ...(variant ? { variant } : {}),
-      contextWindowKnown: true,
-      maxTokensKnown: true,
+      contextWindowKnown: curatedDef.contextWindow !== undefined,
+      maxTokensKnown: curatedDef.maxTokens !== undefined,
       ...(capabilities ? { capabilities } : {}),
     };
   }
@@ -455,9 +450,7 @@ export function registerVirtualAccountProviders(
 
       const baseUrl = existingForProvider[0]?.baseUrl || resolveConnectionBaseUrl(accounts);
       const defaultApi =
-        (existingForProvider[0]?.api as ModelApi | undefined) ??
-        synthesized[0]?.definition.api ??
-        "openai-completions";
+        (existingForProvider[0]?.api as ModelApi | undefined) ?? synthesized[0]?.definition.api ?? "openai-completions";
 
       const preservedModels = existingForProvider.map((model) => ({
         id: model.id,

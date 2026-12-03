@@ -168,9 +168,12 @@ function extractResponseTrace(headers: ResponseHeaderInput): ResponseTraceMeta |
 function rewriteGeminiModelPath(urlStr: string, wireModelId: string): string {
   try {
     const parsed = new URL(urlStr);
-    const updated = parsed.pathname.replace(/(\/models\/)([^/:]+)(:[^/]+)?$/u, (_, lead: string, _id: string, op?: string) => {
-      return `${lead}${encodeURIComponent(wireModelId)}${op ?? ""}`;
-    });
+    const updated = parsed.pathname.replace(
+      /(\/models\/)([^/:]+)(:[^/]+)?$/u,
+      (_, lead: string, _id: string, op?: string) => {
+        return `${lead}${encodeURIComponent(wireModelId)}${op ?? ""}`;
+      },
+    );
     if (updated === parsed.pathname) {
       return urlStr;
     }

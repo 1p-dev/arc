@@ -12,14 +12,11 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
-import {
-  applyModelCooldownUpdate,
-  normalizeModelCooldownKey,
-  pruneModelCooldowns,
-} from "./model-cooldowns.js";
+import { applyModelCooldownUpdate, normalizeModelCooldownKey, pruneModelCooldowns } from "./model-cooldowns.js";
 import { logAuthProfileFailureStateChange } from "./state-observation.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileFailureReason, AuthProfileStore, ProfileUsageStats } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 const authProfileUsageDeps = {
   updateAuthProfileStoreWithLock,
@@ -253,11 +250,12 @@ export function usageAccountLabel(
   accounts: ReturnType<typeof readStoredAccounts> = readStoredAccounts(store),
 ): string {
   const profile = store.profiles[profileId];
-  const via = profile && "via" in profile ? profile.via : undefined;
+  const virtualProfile = isVirtualAccountCredential(profile) ? profile : undefined;
+  const via = virtualProfile?.via;
   const parsedVia = parseVirtualAccountProfileId(profileId);
   if (via || parsedVia) {
-    const viaLabel = via?.label?.trim() || parsedVia?.adapter || "";
-    const displayEmail = profile && "display" in profile ? profile.display?.email?.trim() : undefined;
+    const viaLabel = via?.label.trim() || parsedVia?.adapter || "";
+    const displayEmail = virtualProfile?.display?.email?.trim();
     const baseName =
       authProfileDisplayName(profile) ??
       accounts[profileId]?.email ??
@@ -1218,7 +1216,9 @@ export async function recordProfileModelCooldown(params: {
       traceId: params.traceId,
       upstreamError: params.upstreamError,
       now,
-    }) ?? existing ?? {};
+    }) ??
+    existing ??
+    {};
 
   const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
