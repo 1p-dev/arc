@@ -33,4 +33,26 @@ describe("gateway request scope", () => {
       });
     });
   });
+
+  it("clears ambient scope for detached work without altering the caller scope", async () => {
+    const runtimeScope = await import("./gateway-request-scope.js");
+
+    await runtimeScope.withPluginRuntimeGatewayRequestScope(TEST_SCOPE, async () => {
+      const seenImmediate = await new Promise<PluginRuntimeGatewayRequestScope | undefined>((resolve) => {
+        runtimeScope.withoutPluginRuntimeGatewayRequestScope(() => {
+          expect(runtimeScope.getPluginRuntimeGatewayRequestScope()).toBeUndefined();
+          setImmediate(() => {
+            resolve(runtimeScope.getPluginRuntimeGatewayRequestScope());
+          });
+        });
+      });
+      const seenPromise = await runtimeScope.withoutPluginRuntimeGatewayRequestScope(() =>
+        Promise.resolve().then(() => runtimeScope.getPluginRuntimeGatewayRequestScope()),
+      );
+
+      expect(seenImmediate).toBeUndefined();
+      expect(seenPromise).toBeUndefined();
+      expect(runtimeScope.getPluginRuntimeGatewayRequestScope()).toEqual(TEST_SCOPE);
+    });
+  });
 });
