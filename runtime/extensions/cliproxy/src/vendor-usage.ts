@@ -12,11 +12,13 @@ import {
   clampPercent,
   parseClaudeUsagePayload,
   parseCodexUsagePayload,
+  recordRouterAccountProfile,
   withTimeout,
   type ProviderUsageBalance,
   type ProviderUsageExtraUsage,
   type ProviderUsageLimitReached,
   type ProviderUsageSnapshot,
+  type RouterAccountProfileData,
   type RouterUsageAccount,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
@@ -333,11 +335,11 @@ async function callVendorTarget(params: {
 }
 
 /**
- * Extract ONLY the branded Claude subscription tier from Anthropic's `GET /api/oauth/profile` payload.
+ * Extract the branded Claude subscription tier from Anthropic's `GET /api/oauth/profile` payload for usage snapshots.
  *
  * Returns a value from a closed set ("Claude Pro", "Claude Max", "Claude Max 5x", "Claude Max 20x",
- * "Claude Team", "Claude Enterprise", "Claude Free") or `undefined`. Never reads, retains, or reflects
- * emails, names, UUIDs, organisation names, or arbitrary strings from the profile response.
+ * "Claude Team", "Claude Enterprise", "Claude Free") or `undefined`. Never reflects emails, names, UUIDs,
+ * organisation names, or arbitrary strings onto read-scoped `usage.status` snapshots.
  */
 export function parseClaudeProfilePlan(payload: unknown): string | undefined {
   if (!isRecord(payload)) {
@@ -374,6 +376,63 @@ export function parseClaudeProfilePlan(payload: unknown): string | undefined {
     return "Claude Free";
   }
   return undefined;
+}
+
+/**
+ * Extract non-secret Claude account and organisation details from Anthropic's `GET /api/oauth/profile` payload
+ * for operator-scoped `onboard.status` account windows, matching direct Anthropic accounts (`account-identity.ts`).
+ */
+export function parseClaudeProfile(payload: unknown, now: number): RouterAccountProfileData | undefined {
+  if (!isRecord(payload)) {
+    return undefined;
+  }
+  const account = isRecord(payload.account) ? payload.account : undefined;
+  if (!account) {
+    return undefined;
+  }
+  const org = isRecord(payload.organization) ? payload.organization : {};
+  const application = isRecord(payload.application) ? payload.application : {};
+  const email = text(account.email);
+  const accountId = text(account.uuid);
+  const planLabel = parseClaudeProfilePlan(payload);
+  if (!email && !accountId && !planLabel) {
+    return undefined;
+  }
+  const plan =
+    account.has_claude_max === true
+      ? "max"
+      : account.has_claude_pro === true
+        ? "pro"
+        : typeof account.has_claude_max === "boolean" || typeof account.has_claude_pro === "boolean"
+          ? "free"
+          : undefined;
+  const details: Record<string, unknown> = {
+    ...(text(account.display_name) ? { displayName: text(account.display_name) } : {}),
+    ...(text(account.created_at) ? { createdAt: text(account.created_at) } : {}),
+    ...(typeof account.has_claude_pro === "boolean" ? { hasClaudePro: account.has_claude_pro } : {}),
+    ...(typeof account.has_claude_max === "boolean" ? { hasClaudeMax: account.has_claude_max } : {}),
+    ...(text(org.organization_type) ? { organizationType: text(org.organization_type) } : {}),
+    ...(text(org.billing_type) ? { billingType: text(org.billing_type) } : {}),
+    ...(text(org.subscription_status) ? { subscriptionStatus: text(org.subscription_status) } : {}),
+    ...(typeof org.has_extra_usage_enabled === "boolean" ? { hasExtraUsageEnabled: org.has_extra_usage_enabled } : {}),
+    ...(text(org.seat_tier) ? { seatTier: text(org.seat_tier) } : {}),
+    ...(text(org.rate_limit_tier) ? { rateLimitTier: text(org.rate_limit_tier) } : {}),
+    ...(text(org.uuid) ? { organizationUuid: text(org.uuid) } : {}),
+    ...(text(application.name) ? { application: text(application.name) } : {}),
+  };
+  return {
+    provider: "anthropic",
+    profileSource: "oauth",
+    ...(email ? { email } : {}),
+    ...(text(account.full_name) ? { name: text(account.full_name) } : {}),
+    ...(plan ? { plan } : {}),
+    ...(planLabel ? { planLabel } : {}),
+    ...(text(org.name) ? { orgName: text(org.name) } : {}),
+    ...(text(org.rate_limit_tier) ? { rateTier: text(org.rate_limit_tier) } : {}),
+    ...(accountId ? { accountId } : {}),
+    fetchedAt: now,
+    ...(Object.keys(details).length > 0 ? { details } : {}),
+  };
 }
 
 /** Parse Antigravity's `loadCodeAssist` response for plan label and optional `cloudaicompanionProject`. */
@@ -802,6 +861,7 @@ async function hydrateTransientHintsOnce(params: {
 }
 
 async function readAntigravityAccountUsage(params: {
+  provider: string;
   root: URL;
   managementKey: string;
   routerAccount: CliProxyVendorUsageAccount;
@@ -845,6 +905,19 @@ async function readAntigravityAccountUsage(params: {
     if (res.kind === "ok" && res.jsonValid) {
       const parsed = parseAntigravityLoadCodeAssist(res.json);
       tierPlan = parsed.plan;
+      if (parsed.plan) {
+        recordRouterAccountProfile(
+          params.provider,
+          params.routerAccount.ref,
+          {
+            provider: "google-antigravity",
+            profileSource: "oauth",
+            planLabel: parsed.plan,
+            fetchedAt: params.now,
+          },
+          params.now,
+        );
+      }
       if (!projectId && parsed.projectId) {
         projectId = parsed.projectId;
         cacheTransientAntigravityProjectId(params.root, params.routerAccount.ref, parsed.projectId);
@@ -1199,6 +1272,7 @@ async function readXaiAccountUsage(params: {
 }
 
 async function readVendorAccountUsage(params: {
+  provider: string;
   routerRoot: string | undefined;
   managementKey: string;
   routerAccount: CliProxyVendorUsageAccount;
@@ -1216,6 +1290,7 @@ async function readVendorAccountUsage(params: {
   }
   if (params.routerAccount.type === "antigravity") {
     return await readAntigravityAccountUsage({
+      provider: params.provider,
       root,
       managementKey: params.managementKey,
       routerAccount: params.routerAccount,
@@ -1287,6 +1362,9 @@ async function readVendorAccountUsage(params: {
     extraUsage = parsed.extraUsage;
     const cached = lookupTransientClaudePlan(root, params.routerAccount.ref, now);
     if (cached) {
+      if (cached.profile) {
+        recordRouterAccountProfile(params.provider, params.routerAccount.ref, cached.profile, now);
+      }
       plan = cached.plan ?? params.routerAccount.plan;
     } else {
       const remainingMs = params.timeoutMs - (Date.now() - wallStartMs);
@@ -1294,6 +1372,7 @@ async function readVendorAccountUsage(params: {
         const profileBudgetMs = Math.min(CLIPROXY_CLAUDE_PROFILE_TIMEOUT_MS, Math.max(1, Math.floor(remainingMs / 2)));
         const profileSignal = AbortSignal.any([params.signal, AbortSignal.timeout(profileBudgetMs)]);
         let parsedPlan: string | undefined;
+        let parsedProfile: RouterAccountProfileData | undefined;
         let cacheOutcome = true;
         try {
           const profileRes = await callVendorTarget({
@@ -1311,6 +1390,10 @@ async function readVendorAccountUsage(params: {
           }
           if (profileRes.kind === "ok" && profileRes.jsonValid) {
             parsedPlan = parseClaudeProfilePlan(profileRes.json);
+            parsedProfile = parseClaudeProfile(profileRes.json, now);
+            if (parsedProfile) {
+              recordRouterAccountProfile(params.provider, params.routerAccount.ref, parsedProfile, now);
+            }
           }
         } catch (error) {
           if (params.signal.aborted) {
@@ -1320,7 +1403,7 @@ async function readVendorAccountUsage(params: {
           // Best-effort tier enrichment: own short timeout or transient error keeps valid usage windows.
         }
         if (cacheOutcome) {
-          cacheTransientClaudePlan(root, params.routerAccount.ref, parsedPlan, now);
+          cacheTransientClaudePlan(root, params.routerAccount.ref, parsedPlan, now, parsedProfile);
         }
         plan = parsedPlan ?? params.routerAccount.plan;
       } else {
@@ -1332,6 +1415,21 @@ async function readVendorAccountUsage(params: {
     windows = parsed.windows;
     plan = parsed.plan;
     limitsReached = parsed.limitsReached;
+    const rawPlanType = isRecord(res.json) ? text(res.json.plan_type)?.toLowerCase() : undefined;
+    if (rawPlanType) {
+      recordRouterAccountProfile(
+        params.provider,
+        params.routerAccount.ref,
+        {
+          provider: "openai-codex",
+          profileSource: "oauth",
+          plan: rawPlanType,
+          fetchedAt: now,
+          details: { planType: rawPlanType },
+        },
+        now,
+      );
+    }
   }
 
   const settled = settlePassedWindows(windows, now);
@@ -1350,6 +1448,7 @@ async function readVendorAccountUsage(params: {
 
 /** Per-account `fetchUsageSnapshot` handler for a derived sign-in account behind CLIProxyAPI. */
 export async function fetchCliProxyAccountUsageSnapshot(ctx: {
+  provider?: string;
   token: string;
   routerRoot?: string;
   routerAccount: CliProxyVendorUsageAccount;
@@ -1362,6 +1461,7 @@ export async function fetchCliProxyAccountUsageSnapshot(ctx: {
     return await withTimeout(
       (signal) =>
         readVendorAccountUsage({
+          provider: ctx.provider?.trim() || CLIPROXY_PROVIDER_ID,
           routerRoot: ctx.routerRoot,
           managementKey: ctx.token,
           routerAccount: ctx.routerAccount,

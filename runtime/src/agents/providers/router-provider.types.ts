@@ -257,6 +257,8 @@ export type RouterManagementAccount = {
   email?: string;
   /** The plan the account is on, when the router says (Codex's `plus`). */
   plan?: string;
+  /** Sign-ins only: the provider-side account identifier (e.g. Codex `chatgpt_account_id`), never a token. */
+  accountId?: string;
   status?: string;
   disabled: boolean;
   unavailable: boolean;
@@ -291,10 +293,18 @@ export type RouterDerivedAccount = {
   prefix: string;
   /** The router's credential type, lower case (`claude`, `codex`, `antigravity`, `xai`). */
   type: string;
+  /** True when the upstream account behind the router is an OAuth sign-in rather than an API key. */
+  signIn?: boolean;
   /** Sign-ins only: the router's label for the account. Operator-only surfaces. */
   label?: string;
+  /** Sign-ins only: the account's email address from the router. Operator-only surfaces. */
+  email?: string;
   /** The plan the account is on, when the router says. */
   plan?: string;
+  /** Sign-ins only: the provider-side account identifier (e.g. Codex `chatgpt_account_id`), never a token. */
+  accountId?: string;
+  /** When the management view that produced this account was observed (epoch ms). */
+  observedAt?: number;
   /** The router itself has switched the account off; Arc shows it read-only and routes nothing to it. */
   disabledInRouter: boolean;
   /** The router still lists this credential with zero models right now; nothing routes to it until models return. */

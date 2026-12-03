@@ -112,8 +112,9 @@ const isChatGPT = (p: string) => /codex|chatgpt|openai|gpt/i.test(p);
 const kept = (facts: (Fact | null)[]): Fact[] =>
   facts.filter((f): f is Fact => f != null && f.value != null && f.value !== "");
 
-export function buildAccountFacts(account: ProviderAccount): AccountFacts {
+export function buildAccountFacts(account: ProviderAccount, serviceType?: string): AccountFacts {
   const d = account.details ?? {};
+  const service = serviceType?.trim() || account.routerAccount?.type?.trim() || account.provider;
   const consumed = new Set<string>();
   const str = (k: string): string | undefined => {
     consumed.add(k);
@@ -146,7 +147,7 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
   };
   let billing: Fact[] = [];
 
-  if (isClaude(account.provider)) {
+  if (isClaude(service)) {
     // Redundant with the plan / usually empty -- keep them out of "Other".
     drop("hasClaudePro", "hasClaudeMax", "seatTier");
     group("Account", [
@@ -169,7 +170,7 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
       text("Application", str("application")),
     ]);
     group("Identifiers", [text("Account ID", account.accountId ?? str("accountId"), true)]);
-  } else if (isChatGPT(account.provider)) {
+  } else if (isChatGPT(service)) {
     drop("accountUserId");
     const verified = bool("emailVerified");
     group("Account", [
@@ -225,7 +226,7 @@ export function buildCredentialFacts(
     ? address
       ? "The key, where it came from and the address it goes to."
       : "The key and where it came from."
-    : "How Player One connects to it.";
+    : "How Arc connects to it.";
   return facts.length ? [{ title: "Credential", description, facts }] : [];
 }
 

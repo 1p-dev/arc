@@ -50,6 +50,7 @@ import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credent
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
+import { getRouterAccountProfile } from "../providers/router-account-profile-cache.js";
 import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../providers/router-management-view.js";
 import type { RouterDerivedAccount } from "../providers/router-provider.types.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
@@ -1131,13 +1132,15 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     const link = {
       from: readRouterDerivedFrom(derivedProfiles[row.id]),
     };
+    const cachedProfile = account ? getRouterAccountProfile(provider, account.ref) : undefined;
+    const routerPlan = account?.plan ?? cachedProfile?.planLabel;
     row.routerAccount = account
       ? {
           prefix: account.prefix,
           ref: account.ref,
           type: account.type,
           ...(account.label ? { label: account.label } : {}),
-          ...(account.plan ? { plan: account.plan } : {}),
+          ...(routerPlan ? { plan: routerPlan } : {}),
           ...(account.disabledInRouter
             ? { disabledInRouter: true as const }
             : account.notServing || account.models.length === 0
@@ -1150,9 +1153,160 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
           ...link,
         }
       : { prefix: readRouterPrefix(derivedProfiles[row.id]), ...link };
+    if (!row.account && account?.signIn) {
+      const derivedAccount = buildRouterDerivedAccountProfile(account, cachedProfile);
+      if (derivedAccount) {
+        row.account = derivedAccount;
+      }
+    }
   }
 
   return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
+}
+
+const ROUTER_CODEX_PLAN_LABELS: Readonly<Record<string, string>> = {
+  free: "Free",
+  plus: "Plus",
+  pro: "Pro",
+  team: "Team",
+  business: "Business",
+  enterprise: "Enterprise",
+  edu: "Edu",
+};
+
+function brandedRouterCodexPlan(planType: string | undefined): string | undefined {
+  const key = planType?.trim().toLowerCase();
+  if (!key) {
+    return undefined;
+  }
+  const known = ROUTER_CODEX_PLAN_LABELS[key];
+  if (known) {
+    return `ChatGPT ${known}`;
+  }
+  const cleaned = key
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return cleaned ? `ChatGPT ${cleaned}` : undefined;
+}
+
+function brandedRouterClaudePlan(plan: string | undefined): string | undefined {
+  const key = plan?.trim().toLowerCase();
+  if (!key) {
+    return undefined;
+  }
+  if (key === "max" || key === "pro" || key === "free") {
+    return `Claude ${key.charAt(0).toUpperCase()}${key.slice(1)}`;
+  }
+  return plan?.trim() || undefined;
+}
+
+function routerUpstreamProviderId(type: string): string {
+  const kind = type.trim().toLowerCase();
+  if (kind === "claude" || kind.startsWith("claude-") || kind === "anthropic" || kind.startsWith("anthropic-")) {
+    return "anthropic";
+  }
+  if (kind === "codex" || kind.startsWith("codex-") || kind === "openai-codex") {
+    return "openai-codex";
+  }
+  if (kind === "antigravity") {
+    return "google-antigravity";
+  }
+  if (kind === "xai" || kind.startsWith("xai-") || kind === "grok" || kind.startsWith("grok-")) {
+    return "xai";
+  }
+  if (kind === "kimi" || kind.startsWith("kimi-") || kind.startsWith("kimi_")) {
+    return "kimi-coding";
+  }
+  return kind;
+}
+
+/**
+ * Synthesize an `AccountProfile` for an OAuth sign-in behind a router from its management view + cached vendor
+ * profile (Codex `email`/`plan_type`/`chatgpt_account_id`, Antigravity `email`/tier, Claude `/api/oauth/profile`).
+ * Leaves out fields the router strips (e.g. Codex `email_verified`, `userId`, `computeResidency`).
+ */
+function buildRouterDerivedAccountProfile(
+  account: RouterDerivedAccount,
+  cached: ReturnType<typeof getRouterAccountProfile>,
+): AccountProfile | undefined {
+  const upstreamProvider = routerUpstreamProviderId(account.type);
+  const fetchedAt = cached?.fetchedAt ?? account.observedAt ?? 0;
+
+  if (upstreamProvider === "openai-codex") {
+    const planType = (account.plan ?? cached?.plan)?.trim().toLowerCase() || undefined;
+    const planLabel = brandedRouterCodexPlan(planType) ?? cached?.planLabel;
+    const email = account.email ?? cached?.email;
+    const accountId = account.accountId ?? cached?.accountId;
+    const details: Record<string, unknown> = {
+      ...(cached?.details ?? {}),
+      ...(planType ? { planType } : {}),
+    };
+    if (!email && !planType && !planLabel && !accountId) {
+      return undefined;
+    }
+    return {
+      provider: upstreamProvider,
+      profileSource: "oauth",
+      ...(email ? { email } : {}),
+      ...(planType ? { plan: planType } : {}),
+      ...(planLabel ? { planLabel } : {}),
+      ...(accountId ? { accountId } : {}),
+      fetchedAt,
+      ...(Object.keys(details).length > 0 ? { details } : {}),
+    };
+  }
+
+  if (upstreamProvider === "anthropic") {
+    const email = cached?.email ?? account.email;
+    const plan = cached?.plan ?? account.plan;
+    const planLabel = cached?.planLabel ?? brandedRouterClaudePlan(account.plan);
+    const accountId = cached?.accountId ?? account.accountId;
+    if (
+      !email &&
+      !cached?.name &&
+      !plan &&
+      !planLabel &&
+      !cached?.orgName &&
+      !cached?.rateTier &&
+      !accountId &&
+      !cached?.details
+    ) {
+      return undefined;
+    }
+    return {
+      provider: upstreamProvider,
+      profileSource: "oauth",
+      ...(email ? { email } : {}),
+      ...(cached?.name ? { name: cached.name } : {}),
+      ...(plan ? { plan } : {}),
+      ...(planLabel ? { planLabel } : {}),
+      ...(cached?.orgName ? { orgName: cached.orgName } : {}),
+      ...(cached?.rateTier ? { rateTier: cached.rateTier } : {}),
+      ...(accountId ? { accountId } : {}),
+      fetchedAt,
+      ...(cached?.details ? { details: cached.details } : {}),
+    };
+  }
+
+  const email = account.email ?? cached?.email;
+  const plan = cached?.plan ?? account.plan;
+  const planLabel = cached?.planLabel ?? account.plan;
+  const accountId = cached?.accountId ?? account.accountId;
+  if (!email && !cached?.name && !plan && !planLabel && !accountId && !cached?.details) {
+    return undefined;
+  }
+  return {
+    provider: upstreamProvider,
+    profileSource: "oauth",
+    ...(email ? { email } : {}),
+    ...(cached?.name ? { name: cached.name } : {}),
+    ...(plan ? { plan } : {}),
+    ...(planLabel ? { planLabel } : {}),
+    ...(accountId ? { accountId } : {}),
+    fetchedAt,
+    ...(cached?.details ? { details: cached.details } : {}),
+  };
 }
 
 /** The connection a derived account's profile comes from (`metadata.routerDerivedFrom`, S3). */
