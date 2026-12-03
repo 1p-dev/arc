@@ -422,6 +422,7 @@ export function runProtocolProxyModel(params: {
   }
   const routerRoute = params.resolved.routerRoute;
   const routerConnectionFrom = params.resolved.routerConnectionFrom;
+  const callerSignal = (params.options as { signal?: AbortSignal } | undefined)?.signal;
   const transport: ProtocolProxyModel["stream"] = (model, context, streamOptions) => {
     const prepared = withStreamAuthProfileId(withRequestContract(model, streamOptions), params.resolved.profileId);
     const routedOptions = routerRoute ? withRouterAccountPrefix(prepared, routerRoute) : prepared;
@@ -431,7 +432,7 @@ export function runProtocolProxyModel(params: {
     } catch (error) {
       if (
         routerConnectionFrom &&
-        !params.options?.signal?.aborted &&
+        !callerSignal?.aborted &&
         isRouterTransportErrorMessage(error instanceof Error ? error.message : String(error))
       ) {
         markRouterConnectionUnreachable(routerConnectionFrom);
@@ -451,7 +452,7 @@ export function runProtocolProxyModel(params: {
           }
           if (msg.stopReason === "error") {
             if (
-              !params.options?.signal?.aborted &&
+              !callerSignal?.aborted &&
               isRouterTransportErrorMessage(typeof msg.errorMessage === "string" ? msg.errorMessage : undefined)
             ) {
               markRouterConnectionUnreachable(routerConnectionFrom);
@@ -462,7 +463,7 @@ export function runProtocolProxyModel(params: {
         },
         (error) => {
           if (
-            !params.options?.signal?.aborted &&
+            !callerSignal?.aborted &&
             isRouterTransportErrorMessage(error instanceof Error ? error.message : String(error))
           ) {
             markRouterConnectionUnreachable(routerConnectionFrom);
