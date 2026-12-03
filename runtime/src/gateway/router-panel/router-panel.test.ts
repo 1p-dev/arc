@@ -35,7 +35,12 @@ import {
   normalizeRouterUpstreamRootUrl,
   resolveEnabledRouterTarget,
 } from "./config.js";
-import { createRouterPanelHttpHandler, hasUnsafeRawPath, ROUTER_PANEL_CSP } from "./proxy.js";
+import {
+  createRouterPanelHttpHandler,
+  hasUnsafeRawPath,
+  resetRouterPanelWriteSyncForTests,
+  ROUTER_PANEL_CSP,
+} from "./proxy.js";
 import { createRouterPanelRpcHandlers, isAuthoritativeRouterOperator, type RouterPanelStatusResponse } from "./rpc.js";
 import {
   forgetRouterPanelSessions,
@@ -228,13 +233,14 @@ describe("router-panel signin store", () => {
 });
 
 describe("routers.panel.* RPCs & scopes", () => {
-  it("registers all five methods under ADMIN_SCOPE", () => {
+  it("registers all six methods under ADMIN_SCOPE", () => {
     for (const method of [
       "routers.panel.status",
       "routers.panel.setManagementKey",
       "routers.panel.clearManagementKey",
       "routers.panel.signin",
       "routers.panel.nameAccounts",
+      "routers.panel.sync",
     ]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe("operator.admin");
       expect(isAdminOnlyMethod(method), method).toBe(true);
@@ -1662,6 +1668,232 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       } finally {
         await new Promise<void>((resolve) => srv.close(() => resolve()));
       }
+    }
+  });
+});
+
+describe("routers.panel.sync RPC & post-write proxy sync (T-1203)", () => {
+  afterEach(() => {
+    resetRouterPanelWriteSyncForTests();
+  });
+
+  it("enforces operator-only access, validates router state, and runs forced sync on routers.panel.sync", async () => {
+    const synced: string[] = [];
+    const stored: Record<string, ProviderRecord> = {
+      cliproxy: {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        enabled: true,
+        discovery: true,
+        position: 0,
+      },
+      "cliproxy-off": {
+        id: "cliproxy-off",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        enabled: false,
+        discovery: true,
+        position: 1,
+      },
+      "cliproxy-no-url": {
+        id: "cliproxy-no-url",
+        type: "cliproxy",
+        enabled: true,
+        discovery: true,
+        position: 2,
+      },
+      openai: {
+        id: "openai",
+        type: "openai",
+        enabled: true,
+        discovery: false,
+        position: 3,
+      },
+    };
+    let nextReadOutcome: "ok" | "failed" = "ok";
+    const handlers = createRouterPanelRpcHandlers({
+      resolveRouterOrigin: () => "https://mai-router.1p-ugc.example",
+      getProvider: (id) => stored[id],
+      syncRouter: async (provider) => {
+        synced.push(provider);
+        return { read: nextReadOutcome };
+      },
+    });
+    const call = async (params: unknown, client: GatewayClient | null = makeOperatorClient()) => {
+      let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string } } = { ok: false };
+      await handlers["routers.panel.sync"]({
+        params: (params ?? {}) as Record<string, unknown>,
+        respond: (ok: boolean, payload?: unknown, error?: { code: string; message: string }) => {
+          result = { ok, payload, error };
+        },
+        client,
+        req: { type: "req", id: "1", method: "routers.panel.sync" },
+      } as never);
+      return result;
+    };
+
+    const fromAgent = await call({ instanceId: "cliproxy" }, makeAgentToolClient());
+    expect(fromAgent.ok).toBe(false);
+    expect(fromAgent.error?.message).toContain("operator-only");
+
+    const invalidId = await call({ instanceId: "../bad" });
+    expect(invalidId.ok).toBe(false);
+
+    const nonRouter = await call({ instanceId: "openai" });
+    expect(nonRouter.ok).toBe(false);
+
+    const disabled = await call({ instanceId: "cliproxy-off" });
+    expect(disabled.ok).toBe(false);
+
+    const noUrl = await call({ instanceId: "cliproxy-no-url" });
+    expect(noUrl.ok).toBe(false);
+
+    expect(synced).toEqual([]);
+
+    const okRes = await call({ instanceId: "cliproxy" });
+    expect(okRes.ok).toBe(true);
+    expect(synced).toEqual(["cliproxy"]);
+    expect(okRes.payload).toMatchObject({
+      ok: true,
+      instanceId: "cliproxy",
+      read: "ok",
+      status: { instanceId: "cliproxy", supported: true, enabled: true, hasBaseUrl: true },
+    });
+
+    // When the management read failed or was held, routers.panel.sync reports read: "failed" honestly.
+    nextReadOutcome = "failed";
+    const failedReadRes = await call({ instanceId: "cliproxy" });
+    expect(failedReadRes.ok).toBe(true);
+    expect(failedReadRes.payload).toMatchObject({
+      ok: true,
+      instanceId: "cliproxy",
+      read: "failed",
+    });
+  });
+
+  it("debounces post-write forced syncs after 2xx non-GET management calls, dedupes in-flight bursts, and ignores GET or non-2xx", async () => {
+    let srvOrigin = "";
+    let activeSyncs = 0;
+    let maxConcurrentSyncs = 0;
+    const gate: { release: (() => void) | null } = { release: null };
+    const syncCalls: string[] = [];
+
+    const upstreamFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/fail")) {
+        return new Response(JSON.stringify({ error: "bad request" }), { status: 400 });
+      }
+      if (init?.method === "GET") {
+        return new Response(JSON.stringify({ files: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+    });
+
+    const handler = createRouterPanelHttpHandler({
+      resolveRouterOrigin: () => srvOrigin,
+      getProvider: (id) =>
+        id === "cliproxy"
+          ? {
+              id: "cliproxy",
+              type: "cliproxy",
+              baseUrl: "http://127.0.0.1:8317/v1",
+              enabled: true,
+              discovery: true,
+              position: 0,
+              meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, pinnedSha256: FIXTURE_SHA256 } },
+            }
+          : undefined,
+      readManagementKey: async () => ({ ok: true as const, secret: "mgmt-secret-fixture" }), // secret-scan-ok
+      fetchImpl: upstreamFetch as unknown as typeof fetch,
+      writeSyncDebounceMs: 30,
+      syncRouter: async (instanceId) => {
+        activeSyncs += 1;
+        maxConcurrentSyncs = Math.max(maxConcurrentSyncs, activeSyncs);
+        syncCalls.push(instanceId);
+        try {
+          if (syncCalls.length === 1) {
+            await new Promise<void>((resolve) => {
+              gate.release = resolve;
+            });
+          }
+        } finally {
+          activeSyncs -= 1;
+        }
+      },
+    });
+
+    const srv = createServer((req, res) => {
+      void handler(req, res);
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    srvOrigin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      const binding = {
+        instanceId: "cliproxy",
+        managementKeyVaultItemId: VAULT_ITEM_ID,
+        upstreamRoot: "http://127.0.0.1:8317",
+      };
+      const { code } = mintRouterSigninCode(binding);
+      const redeemed = redeemRouterSigninCode(code, binding);
+      if (!redeemed) {
+        throw new Error("expected redeemed session");
+      }
+      const headers = {
+        Cookie: `p1_router_ui=${redeemed.sessionToken}`,
+        Authorization: `Bearer ${redeemed.csrfToken}`,
+        Origin: srvOrigin,
+        "Sec-Fetch-Site": "same-origin",
+        "Content-Type": "application/json",
+      };
+
+      // 1. GET and failed POST never trigger a sync.
+      const getRes = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/auth-files`, {
+        method: "GET",
+        headers,
+      });
+      expect(getRes.status).toBe(200);
+      const badPost = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/fail`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({}),
+      });
+      expect(badPost.status).toBe(400);
+      await new Promise((r) => setTimeout(r, 60));
+      expect(syncCalls).toEqual([]);
+
+      // 2. Burst of 3 writes collapses into ONE sync after the debounce window.
+      for (const req of [
+        { method: "POST", path: "/v8/management/oauth-callback" },
+        { method: "PATCH", path: "/v8/management/auth-files/fields" },
+        { method: "POST", path: "/v8/management/auth-files" },
+      ]) {
+        const res = await fetch(`${srvOrigin}/__router__/cliproxy${req.path}`, {
+          method: req.method,
+          headers,
+          body: JSON.stringify({ provider: "antigravity" }),
+        });
+        expect(res.status).toBe(200);
+      }
+      await vi.waitFor(() => expect(syncCalls).toEqual(["cliproxy"]));
+
+      // 3. Another burst arriving WHILE the first sync is still in flight never overlaps; it runs ONE trailing sync.
+      for (let i = 0; i < 2; i += 1) {
+        const res = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/auth-files`, {
+          method: "DELETE",
+          headers,
+        });
+        expect(res.status).toBe(200);
+      }
+      await new Promise((r) => setTimeout(r, 60));
+      expect(syncCalls).toEqual(["cliproxy"]);
+      expect(maxConcurrentSyncs).toBe(1);
+
+      gate.release?.();
+      await vi.waitFor(() => expect(syncCalls).toEqual(["cliproxy", "cliproxy"]));
+      expect(maxConcurrentSyncs).toBe(1);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
   });
 });

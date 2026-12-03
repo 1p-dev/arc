@@ -29,7 +29,7 @@ import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import type { ProviderPageLinks } from "@/lib/provider-links";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { parseRouterAccount, routerAccountTitle, routerPlanName, type RouterAccountFacts } from "@/lib/routerDerivedAccount";
-import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
+import { isCliProxyRouterProviderId, syncRouterPanel } from "@/gateway/routerPanelApi";
 import type { AccountDetailActions, AccountDetailRefreshState, AccountDetailTestState } from "./AccountActionBar";
 import { AccountStatusBadge } from "./account-status-badge";
 
@@ -216,6 +216,14 @@ export function ConnectedProviderDetailModal({
   const isOAuth = row ? row.type === "oauth" : effectiveAccount?.profileSource === "oauth";
   const isProfile = row ? row.source === "profile" : Boolean(profileId);
   const isMachine = Boolean(row?.machineSignIn);
+  const isRouterDerived = Boolean(row?.routerAccount);
+  const routerInstanceId = row?.provider ?? providerId;
+  const isRouterOwn =
+    !isRouterDerived && (row?.routerType === "cliproxy" || isCliProxyRouterProviderId(routerInstanceId));
+  const canRouterSync =
+    !providerSwitchedOff && (isRouterDerived || (isRouterOwn && isProfile && !row?.needsAddress));
+  const routerName =
+    (row?.routerAccount?.from ? accountNames[row.routerAccount.from] : undefined) || displayTitle;
 
   const notifyAfterChange = useCallback(() => {
     invalidateProviderUsage();
@@ -292,6 +300,26 @@ export function ConnectedProviderDetailModal({
       setRefreshing(false);
     }
   }, [gw, providerId, profileId, notifyAfterChange, loadAccount]);
+
+  const handleSyncRouter = useCallback(async () => {
+    setRefreshing(true);
+    setRefreshMsg(undefined);
+    try {
+      const result = await syncRouterPanel(gw, routerInstanceId);
+      notifyAfterChange();
+      await loadAccount();
+      if (result.read === "failed") {
+        setRefreshMsg({ text: `Couldn't read ${routerName}'s accounts.`, ok: false });
+        return;
+      }
+      setRefreshMsg({ text: `Refreshed from ${routerName}.`, ok: true });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      setRefreshMsg({ text: `Refresh failed: ${reason}`, ok: false });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [gw, routerInstanceId, routerName, notifyAfterChange, loadAccount]);
 
   const handleClearCooldown = useCallback(async () => {
     setClearingCooldown(true);
@@ -504,7 +532,6 @@ export function ConnectedProviderDetailModal({
   }, [confirmRemove, removeAccount]);
 
   const effectiveNow = nowMs ?? Date.now();
-  const isRouterDerived = Boolean(row?.routerAccount);
   const routerCooldown =
     row?.routerAccount?.retryAt && row.routerAccount.retryAt > effectiveNow
       ? {
@@ -525,8 +552,6 @@ export function ConnectedProviderDetailModal({
     row?.routerAccount?.signInFailed === true
       ? "Sign-in failed in CLIProxyAPI. Sign in again in the router's own panel."
       : undefined;
-  const routerName =
-    (row?.routerAccount?.from ? accountNames[row.routerAccount.from] : undefined) || displayTitle;
   const statusBadge = (
     <AccountStatusBadge
       profileId={profileId}
@@ -570,7 +595,8 @@ export function ConnectedProviderDetailModal({
         test: testState,
         onTest: !isMachine ? () => void handleTest() : undefined,
         refreshing,
-        onRefresh: isOAuth ? () => void handleRefresh() : undefined,
+        onRefresh: isOAuth ? () => void handleRefresh() : canRouterSync ? () => void handleSyncRouter() : undefined,
+        refreshTitle: !isOAuth && canRouterSync ? `Refresh accounts and status from ${routerName}.` : undefined,
         refreshMsg,
         onDismissRefreshMsg: () => setRefreshMsg(undefined),
         removing,

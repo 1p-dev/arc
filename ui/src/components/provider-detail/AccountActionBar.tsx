@@ -70,9 +70,10 @@ export interface AccountDetailActions {
   test?: AccountDetailTestState;
   activeIssueTitle?: string;
   onTest?: () => void;
-  /** OAuth token refresh & its result. */
+  /** OAuth token refresh or router account sync & its result. */
   refreshing?: boolean;
   onRefresh?: () => void;
+  refreshTitle?: string;
   refreshMsg?: AccountDetailRefreshState;
   onDismissRefreshMsg?: () => void;
   /** Durable failed/unfinished last sign-in message. */
@@ -116,7 +117,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
     Boolean(!actions.operatorDisabled && actions.signedOut && actions.onSignInAgain) ||
     Boolean(!actions.isMachine && !actions.operatorDisabled && !actions.signedOut && actions.cooldownDescription && actions.onClearCooldown) ||
     Boolean(!actions.isMachine && actions.onTest) ||
-    Boolean(actions.isOAuth && actions.onRefresh) ||
+    Boolean(actions.onRefresh) ||
     Boolean(!actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff);
   const hasRightAction = Boolean(actions.routerAccount || actions.onRemoveClick);
 
@@ -213,12 +214,12 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
               </button>
             ) : null}
 
-            {actions.isOAuth && actions.onRefresh ? (
+            {actions.onRefresh ? (
               <button
                 type="button"
                 onClick={actions.onRefresh}
                 disabled={actions.refreshing}
-                title="Re-authenticates if the refresh fails."
+                title={actions.refreshTitle ?? "Re-authenticates if the refresh fails."}
                 className={cn(PILL_BASE, PILL_SECONDARY)}
               >
                 <RefreshCw

@@ -13,7 +13,7 @@ import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profil
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
-import { forgetProviderDiscovery } from "../../agents/providers/discovery-cache.js";
+import { forgetProviderDiscovery, maybeRefreshProviderDiscovery } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
@@ -536,6 +536,10 @@ export const onboardHandlers: GatewayRequestHandlers = {
   "onboard.status": async ({ respond, context }) => {
     const startedAt = Date.now();
     try {
+      // Fire-and-forget discovery nudge so opening Accounts refreshes stale router/custom
+      // discovery without waiting for an unrelated agent turn; respects the 5-minute TTL
+      // and single-flight dedupe inside discovery-cache.
+      maybeRefreshProviderDiscovery();
       const stateDir = resolvePlayerOneStateDir();
       const result = checkOnboardStatus(stateDir);
       await backfillAccountProfiles(stateDir, result, context.logGateway);

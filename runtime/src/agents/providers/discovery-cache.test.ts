@@ -34,9 +34,15 @@ import {
   getDiscoveredRawModels,
   providerDiscoveryNeedsKey,
   refreshProviderDiscovery,
+  refreshProviderDiscoveryNow,
   resetDiscoveryCacheForTests,
+  syncRouterProviderDiscoveryNow,
 } from "./discovery-cache.js";
-import { setProviderCredentialRefusedSink, type ProviderCredentialRefusedEvent } from "./events.js";
+import {
+  setCatalogChangedSink,
+  setProviderCredentialRefusedSink,
+  type ProviderCredentialRefusedEvent,
+} from "./events.js";
 import { KNOWN_PROVIDERS } from "./known-providers.js";
 import { getRouterManagementView, setRouterManagementView } from "./router-management-view.js";
 import type { ProviderRecord } from "./store.js";
@@ -606,5 +612,172 @@ describe("the router's management view rides the discovery pass (router plan v2,
     });
     expect(getRouterManagementView("cliproxy")).toBe(VIEW);
     expect(syncDerived).toHaveBeenCalledWith("cliproxy", VIEW);
+  });
+
+  it("refreshProviderDiscoveryNow({ force: true }) passes force to readManagement, runs autoName + syncDerived, and emits catalogChanged", async () => {
+    const events: string[] = [];
+    setCatalogChangedSink((reason) => events.push(reason));
+    try {
+      const AFTER_ADD = {
+        observedAt: 2,
+        accounts: [
+          {
+            ref: "a1b2c3d4e5f60718",
+            type: "antigravity",
+            signIn: true,
+            label: "d2@example.com",
+            disabled: false,
+            unavailable: false,
+            requiresSignIn: false,
+            quotaBlocked: false,
+            cooldowns: [],
+            prefix: "a8",
+            models: [{ id: "gemini-3-pro", ownedBy: "google" }],
+          },
+        ],
+      };
+      const readManagement = vi.fn(async (_id: string, _opts?: { force?: boolean }) => VIEW);
+      const autoName = vi.fn(async () => AFTER_ADD);
+      const syncDerived = vi.fn(async () => {});
+
+      await refreshProviderDiscoveryNow({
+        providerIds: ["cliproxy"],
+        force: true,
+        discover,
+        providers: [rec({ id: "cliproxy", type: "cliproxy" })],
+        readManagement,
+        autoName,
+        syncDerived,
+        now: 100,
+      });
+
+      expect(readManagement).toHaveBeenCalledWith("cliproxy", { force: true });
+      expect(autoName).toHaveBeenCalledWith("cliproxy", VIEW);
+      expect(syncDerived).toHaveBeenCalledWith("cliproxy", AFTER_ADD);
+      expect(getRouterManagementView("cliproxy")).toBe(AFTER_ADD);
+      expect(events).toEqual(["discovery"]);
+    } finally {
+      setCatalogChangedSink(null);
+    }
+  });
+
+  it("refreshProviderDiscoveryNow({ force: true }) keeps at most one refresh in flight under concurrent bursts", async () => {
+    let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    let active = 0;
+    let maxConcurrent = 0;
+    let calls = 0;
+    const slowDiscover = {
+      ollama: async () => [],
+      openaiCompat: async () => {
+        active += 1;
+        maxConcurrent = Math.max(maxConcurrent, active);
+        calls += 1;
+        const callNum = calls;
+        try {
+          if (callNum === 1) {
+            await firstGate;
+          } else {
+            await secondGate;
+          }
+          return [model("claude-haiku-5-5")];
+        } finally {
+          active -= 1;
+        }
+      },
+    };
+    const readManagement = vi.fn(async () => VIEW);
+    const provider = rec({ id: "cliproxy", type: "cliproxy" });
+
+    const p1 = refreshProviderDiscoveryNow({
+      providerIds: ["cliproxy"],
+      force: true,
+      discover: slowDiscover,
+      providers: [provider],
+      readManagement,
+      now: 100,
+    });
+    const p2 = refreshProviderDiscoveryNow({
+      providerIds: ["cliproxy"],
+      force: true,
+      discover: slowDiscover,
+      providers: [provider],
+      readManagement,
+      now: 101,
+    });
+    const p3 = refreshProviderDiscoveryNow({
+      providerIds: ["cliproxy"],
+      force: true,
+      discover: slowDiscover,
+      providers: [provider],
+      readManagement,
+      now: 102,
+    });
+
+    releaseFirst();
+    await p1;
+    await vi.waitFor(() => expect(calls).toBe(2));
+    releaseSecond();
+    await Promise.all([p2, p3]);
+
+    expect(maxConcurrent).toBe(1);
+    expect(calls).toBe(2);
+    expect(readManagement).toHaveBeenCalledTimes(2);
+    expect(readManagement).toHaveBeenNthCalledWith(1, "cliproxy", { force: true });
+    expect(readManagement).toHaveBeenNthCalledWith(2, "cliproxy", { force: true });
+  });
+
+  it("keeps the previous good management view on models>0 forced failure and reports read: failed (review P2-1 + P3-1)", async () => {
+    const GOOD_VIEW = {
+      observedAt: 100,
+      accounts: [
+        {
+          ref: "a1b2c3d4e5f60718",
+          type: "antigravity",
+          signIn: true,
+          label: "d2@example.com",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          prefix: "a8",
+          models: [{ id: "gemini-3-pro", ownedBy: "google" }],
+        },
+      ],
+    };
+    const provider = rec({ id: "cliproxy", type: "cliproxy" });
+    const syncDerived = vi.fn(async () => {});
+
+    // 1. Seed a good view via a successful forced sync.
+    const okRes = await syncRouterProviderDiscoveryNow("cliproxy", {
+      discover,
+      providers: [provider],
+      readManagement: async () => GOOD_VIEW,
+      syncDerived,
+      now: 100,
+    });
+    expect(okRes).toEqual({ read: "ok" });
+    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
+    expect(syncDerived).toHaveBeenCalledTimes(1);
+
+    // 2. Subsequent forced sync where /v1/models returns models>0 but management read fails:
+    //    must keep GOOD_VIEW intact, skip syncDerived(undefined), and report read: "failed".
+    const failRes = await syncRouterProviderDiscoveryNow("cliproxy", {
+      discover,
+      providers: [provider],
+      readManagement: async () => undefined,
+      syncDerived,
+      now: 200,
+    });
+    expect(failRes).toEqual({ read: "failed" });
+    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
+    expect(syncDerived).toHaveBeenCalledTimes(1);
   });
 });

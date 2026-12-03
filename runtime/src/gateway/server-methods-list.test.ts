@@ -489,6 +489,7 @@ const ADVERTISED = [
   "routers.panel.setManagementKey",
   "routers.panel.signin",
   "routers.panel.status",
+  "routers.panel.sync",
   "routing.activate",
   "routing.agentsMayAsk.set",
   "routing.deactivate",

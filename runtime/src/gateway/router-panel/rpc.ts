@@ -7,8 +7,10 @@
  * - `routers.panel.signin`
  * - `routers.panel.nameAccounts`: Arc names the router's unnamed accounts (A-1201-12); the operator's dialog on the
  *   router window is the confirm.
+ * - `routers.panel.sync`: Operator-only forced discovery & management sync for one router (T-1203).
  */
 
+import { syncRouterProviderDiscoveryNow } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import type { RouterNamingResult } from "../../agents/providers/router-account-naming.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
@@ -108,12 +110,17 @@ export interface RouterPanelRpcDeps {
   validateVaultItem?: (itemId: string, check?: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
   readAccounts?: (provider: string) => RouterAccountsView | undefined;
   nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
+  syncRouter?: (provider: string) => Promise<{ read: "ok" | "failed" } | void>;
   now?: () => number;
 }
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
   const { nameRouterAccounts } = await import("../../agents/providers/router-account-naming.runtime.js");
   return await nameRouterAccounts(provider, { ...params, grantConsent: true });
+}
+
+async function syncRouterThroughRuntime(provider: string): Promise<{ read: "ok" | "failed" }> {
+  return await syncRouterProviderDiscoveryNow(provider);
 }
 
 function readInstanceIdParam(params: unknown): string | null {
@@ -424,6 +431,52 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       const naming = await (deps.nameAccounts ?? nameThroughRuntime)(instanceId, { by: "operator" });
       const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
       respond(true, { naming, status }, undefined);
+    },
+
+    "routers.panel.sync": async ({ params, respond, client }) => {
+      if (!isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const instanceId = readInstanceIdParam(params);
+      if (!instanceId) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.sync params: valid instanceId required"),
+        );
+        return;
+      }
+      const record = resolvedDeps.getProvider(instanceId);
+      if (!record || !isCliProxyProviderRecord(record)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`),
+        );
+        return;
+      }
+      if (!record.enabled) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "Enable this provider before refreshing its router accounts."),
+        );
+        return;
+      }
+      if (!normalizeRouterUpstreamRootUrl(record.baseUrl)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "This router provider has no valid HTTP(S) base URL."),
+        );
+        return;
+      }
+      const syncResult = await (deps.syncRouter ?? syncRouterThroughRuntime)(instanceId);
+      const read: "ok" | "failed" = syncResult?.read ?? "ok";
+      const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      log.info(`evt=router_panel_synced instanceId=${instanceId} read=${read}`);
+      respond(true, { ok: true, instanceId, read, status }, undefined);
     },
 
     "routers.panel.signin": async ({ params, respond, client }) => {
