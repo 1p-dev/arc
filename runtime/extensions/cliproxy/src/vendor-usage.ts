@@ -1416,16 +1416,16 @@ async function readVendorAccountUsage(params: {
     plan = parsed.plan;
     limitsReached = parsed.limitsReached;
     const rawPlanType = isRecord(res.json) ? text(res.json.plan_type)?.toLowerCase() : undefined;
-    if (rawPlanType) {
+    if (rawPlanType || codexAccountId) {
       recordRouterAccountProfile(
         params.provider,
         params.routerAccount.ref,
         {
           provider: "openai-codex",
           profileSource: "oauth",
-          plan: rawPlanType,
+          ...(rawPlanType ? { plan: rawPlanType, details: { planType: rawPlanType } } : {}),
+          ...(codexAccountId ? { accountId: codexAccountId } : {}),
           fetchedAt: now,
-          details: { planType: rawPlanType },
         },
         now,
       );

@@ -257,8 +257,6 @@ export type RouterManagementAccount = {
   email?: string;
   /** The plan the account is on, when the router says (Codex's `plus`). */
   plan?: string;
-  /** Sign-ins only: the provider-side account identifier (e.g. Codex `chatgpt_account_id`), never a token. */
-  accountId?: string;
   status?: string;
   disabled: boolean;
   unavailable: boolean;
@@ -301,8 +299,6 @@ export type RouterDerivedAccount = {
   email?: string;
   /** The plan the account is on, when the router says. */
   plan?: string;
-  /** Sign-ins only: the provider-side account identifier (e.g. Codex `chatgpt_account_id`), never a token. */
-  accountId?: string;
   /** When the management view that produced this account was observed (epoch ms). */
   observedAt?: number;
   /** The router itself has switched the account off; Arc shows it read-only and routes nothing to it. */

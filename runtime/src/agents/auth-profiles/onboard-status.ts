@@ -37,6 +37,7 @@ import {
 } from "../../canon/machine-sign-in.js";
 import type { OwnerBillingView } from "../../canon/owner-billing.js";
 import {
+  isSamePath,
   resolvePlayerOneCanonicalAuthDir,
   resolvePlayerOneConfigPath as getConfigPath,
   resolvePlayerOneStateDir as getStateDir,
@@ -285,7 +286,7 @@ export function listAgentDirs(stateDir: string, env?: NodeJS.ProcessEnv): string
   };
 
   // Prefer the in-memory runtime snapshot / cached config for the active stateDir instead of re-reading every agent config file per request.
-  const isDefaultStateDir = !env && path.resolve(stateDir) === path.resolve(getStateDir());
+  const isDefaultStateDir = !env && isSamePath(stateDir, getStateDir());
   if (isDefaultStateDir) {
     try {
       const config = getRuntimeConfigSnapshot() ?? loadConfig();
@@ -1267,7 +1268,7 @@ function buildRouterDerivedAccountProfile(
     const planType = (account.plan ?? cached?.plan)?.trim().toLowerCase() || undefined;
     const planLabel = brandedRouterCodexPlan(planType) ?? cached?.planLabel;
     const email = account.email ?? cached?.email;
-    const accountId = account.accountId ?? cached?.accountId;
+    const accountId = cached?.accountId;
     const details: Record<string, unknown> = {
       ...cached?.details,
       ...(planType ? { planType } : {}),
@@ -1291,7 +1292,7 @@ function buildRouterDerivedAccountProfile(
     const email = cached?.email ?? account.email;
     const plan = cached?.plan ?? account.plan;
     const planLabel = cached?.planLabel ?? brandedRouterClaudePlan(account.plan);
-    const accountId = cached?.accountId ?? account.accountId;
+    const accountId = cached?.accountId;
     if (
       !email &&
       !cached?.name &&
@@ -1322,7 +1323,7 @@ function buildRouterDerivedAccountProfile(
   const email = account.email ?? cached?.email;
   const plan = cached?.plan ?? account.plan;
   const planLabel = cached?.planLabel ?? account.plan;
-  const accountId = cached?.accountId ?? account.accountId;
+  const accountId = cached?.accountId;
   if (!email && !cached?.name && !plan && !planLabel && !accountId && !cached?.details) {
     return undefined;
   }
