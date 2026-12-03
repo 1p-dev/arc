@@ -69,6 +69,9 @@ const LIVE_ROW_OWNS = [
   "pairedWith",
   // The account the harness pool serves the session's key on, written while the harness runs (`harness-pool/session-pin.ts`).
   "harnessAccounts",
+  // The account pool bound to this session/task and who assigned it, written out of band via partial updates.
+  "poolId",
+  "poolAssignedBy",
   // The operator's go-ahead for an arc, set or withdrawn by `arc.approve` while its top chat may be mid-run.
   "arcApprovedAt",
   ...LIVE_ROW_PLACE_FIELDS,

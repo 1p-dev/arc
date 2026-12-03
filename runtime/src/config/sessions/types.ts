@@ -245,6 +245,9 @@ export type SessionParticipant = {
 /** Who chose a chat's pinned model when it was not the operator: an agent through its `models` tool, or Auto. */
 export type ModelInitiatedBy = "agent" | "auto";
 
+/** Who assigned a session's account pool (`operator`, `agent`, or `inherited` from a delegating parent). */
+export type SessionPoolAssignedBy = "operator" | "agent" | "inherited";
+
 /** Lifecycle events on which the runtime reminds or holds the session to review and confirm a pin. */
 export type PinTrigger = "pre-compaction" | "post-compaction";
 
@@ -510,6 +513,13 @@ export type SessionEntry = {
    * `sessions/session-account.ts` is its one reader.
    */
   harnessAccounts?: Record<string, SessionHarnessAccount>;
+  /**
+   * Account pool bound to this session/task (`routing.db` `account_pools.id`).
+   * Absent inherits from parent task/agent/project/Default Pool.
+   */
+  poolId?: string;
+  /** Who assigned `poolId` (`operator`, `agent`, or `inherited` from parent task/session). */
+  poolAssignedBy?: SessionPoolAssignedBy;
   /**
    * Active after-compaction check hold armed when compaction completes on a
    * session with `post-compaction` pins (`agents/pins/post-compaction-hold.ts`).
