@@ -10,10 +10,19 @@
  * first usable account, as before.
  */
 
-import { placeSessionAccount } from "../../agents/auth-profiles/place-session-account.js";
+import {
+  liveDeps,
+  placeAmong,
+  placeSessionAccount,
+  type SessionPlacementDeps,
+} from "../../agents/auth-profiles/place-session-account.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
+import { normalizeProviderId } from "../../agents/provider-id.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { hasMixedListedProviders, resolveMixedListedProfileOrder } from "./mixed-order.js";
+import { resolveRouterAccountFamily } from "./router-family.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
@@ -33,8 +42,52 @@ export type HarnessPlacement = {
 export type HarnessPlacer = (params: HarnessPlacement) => string | undefined;
 
 /** Part 4's placer, over the harness's own list; a manager's session may take a reserved account. */
-const defaultPlacer: HarnessPlacer = (params) =>
-  placeSessionAccount({
+const defaultPlacer: HarnessPlacer = (params) => {
+  if (hasMixedListedProviders(params.store, params.provider, params.listed)) {
+    const order = resolveMixedListedProfileOrder({
+      cfg: params.cfg,
+      store: params.store,
+      listed: params.listed,
+      now: params.now,
+    }).filter((id) => resolveRouterAccountFamily(params.store, id)?.disabledInRouter !== true);
+    if (order.length === 0) {
+      return undefined;
+    }
+    const available = order.filter((id) => !isProfileInCooldown(params.store, id, params.now));
+    if (available.length === 0) {
+      return order[0];
+    }
+    const baseDeps = liveDeps(params.cfg);
+    const providersToRead = new Set<string>();
+    for (const id of available) {
+      const ownProvider = normalizeProviderId(params.store.profiles[id]?.provider ?? params.provider);
+      if (ownProvider) {
+        providersToRead.add(ownProvider);
+      }
+    }
+    const mixedDeps: SessionPlacementDeps = {
+      ...baseDeps,
+      profileOf: ({ profileId, store }) => {
+        const ownProvider = normalizeProviderId(store.profiles[profileId]?.provider ?? params.provider);
+        return baseDeps.profileOf({ provider: ownProvider, profileId, store });
+      },
+      requestRead: () => {
+        for (const p of providersToRead) {
+          baseDeps.requestRead(p);
+        }
+      },
+    };
+    return placeAmong({
+      store: params.store,
+      provider: params.provider,
+      ...(params.cfg ? { cfg: params.cfg } : {}),
+      among: available,
+      now: params.now,
+      mayUseReserved: params.role === "manager",
+      deps: mixedDeps,
+    }).profileId;
+  }
+  return placeSessionAccount({
     store: params.store,
     provider: params.provider,
     ...(params.cfg ? { cfg: params.cfg } : {}),
@@ -42,6 +95,7 @@ const defaultPlacer: HarnessPlacer = (params) =>
     now: params.now,
     mayUseReserved: params.role === "manager",
   });
+};
 
 let placer: HarnessPlacer = defaultPlacer;
 
