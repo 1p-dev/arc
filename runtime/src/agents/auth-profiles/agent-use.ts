@@ -20,12 +20,62 @@ import {
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveProviderAgentUseSwitchWithPlugin } from "../../plugins/provider-runtime.js";
+import { normalizeProviderId } from "../provider-id.js";
+import {
+  getRouterDerivedAccounts,
+  getRouterManagementView,
+  isRouterDerivedProfile,
+} from "../providers/router-management-view.js";
+import { resolveRouterServiceFamily } from "../providers/router-service-family.js";
+import { isRouterSubscriptionAccount } from "./owner-billing-read.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 
-/** Whether this account is a sign-in, which carries the switch. */
-export function carriesAgentUseSwitch(entry: AuthProfileCredential | undefined): boolean {
-  return entry?.type === "oauth" || entry?.type === "token" || entry?.type === "machine";
+function routerDerivedSubscriptionService(
+  store: Pick<AuthProfileStore, "profiles"> | undefined,
+  profileId: string | undefined,
+): { canonicalProvider?: string } | undefined {
+  if (!store?.profiles || !profileId) {
+    return undefined;
+  }
+  const storedProfiles = store.profiles as Record<string, unknown>;
+  if (!isRouterDerivedProfile(storedProfiles, profileId)) {
+    return undefined;
+  }
+  const entry = store.profiles[profileId];
+  if (!entry) {
+    return undefined;
+  }
+  const routerProvider = normalizeProviderId(entry.provider);
+  if (!routerProvider) {
+    return undefined;
+  }
+  const account = getRouterDerivedAccounts(routerProvider, { storedProfiles }).find(
+    (candidate) => candidate.profileId === profileId,
+  );
+  if (!account) {
+    return undefined;
+  }
+  const mgmtAccount = getRouterManagementView(routerProvider)?.accounts.find(
+    (candidate) => candidate.ref === account.ref,
+  );
+  if (!isRouterSubscriptionAccount(mgmtAccount)) {
+    return undefined;
+  }
+  const family = resolveRouterServiceFamily(account.type);
+  return family.canonicalProvider ? { canonicalProvider: family.canonicalProvider } : {};
+}
+
+/** Whether this account is a sign-in (direct or router-derived subscription), which carries the switch. */
+export function carriesAgentUseSwitch(
+  entry: AuthProfileCredential | undefined,
+  store?: Pick<AuthProfileStore, "profiles">,
+  profileId?: string,
+): boolean {
+  if (entry?.type === "oauth" || entry?.type === "token" || entry?.type === "machine") {
+    return true;
+  }
+  return Boolean(entry && routerDerivedSubscriptionService(store, profileId));
 }
 
 /**
@@ -70,10 +120,17 @@ export function agentUseOfProvider(provider: string, setting: AgentUseSetting | 
 /** An account's switch as the store holds it, or undefined for an account that is no sign-in (or is not there). */
 export function accountAgentUse(store: AuthProfileStore, profileId: string): AgentUseState | undefined {
   const entry = store.profiles[profileId];
-  if (!entry || !carriesAgentUseSwitch(entry)) {
+  if (!entry) {
     return undefined;
   }
-  return agentUseOfProvider(entry.provider, store.agentUse?.[profileId]);
+  if (carriesAgentUseSwitch(entry)) {
+    return agentUseOfProvider(entry.provider, store.agentUse?.[profileId]);
+  }
+  const routerSub = routerDerivedSubscriptionService(store, profileId);
+  if (!routerSub) {
+    return undefined;
+  }
+  return agentUseOfProvider(routerSub.canonicalProvider ?? entry.provider, store.agentUse?.[profileId]);
 }
 
 /** Whether agents may use this account: yes for one with no switch (a key), else what its switch says. */
@@ -107,7 +164,7 @@ export async function setAccountAgentUse(
         refused = "unknown_account";
         return false;
       }
-      if (!carriesAgentUseSwitch(entry)) {
+      if (!carriesAgentUseSwitch(entry, fresh, params.profileId)) {
         refused = "no_switch";
         return false;
       }
