@@ -36,6 +36,7 @@ import {
   refreshProviderDiscovery,
   refreshProviderDiscoveryNow,
   resetDiscoveryCacheForTests,
+  syncRouterProviderBackground,
   syncRouterProviderDiscoveryNow,
 } from "./discovery-cache.js";
 import {
@@ -45,6 +46,7 @@ import {
 } from "./events.js";
 import { KNOWN_PROVIDERS } from "./known-providers.js";
 import { getRouterManagementView, setRouterManagementView } from "./router-management-view.js";
+import type { RouterManagementView } from "./router-provider.types.js";
 import type { ProviderRecord } from "./store.js";
 
 const model = (id: string): ModelDefinitionConfig => ({
@@ -779,5 +781,114 @@ describe("the router's management view rides the discovery pass (router plan v2,
     expect(failRes).toEqual({ read: "failed" });
     expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
     expect(syncDerived).toHaveBeenCalledTimes(1);
+  });
+
+  it("syncRouterProviderBackground reuses the sync path, respects the read floor, and keeps the last good view on failure", async () => {
+    const GOOD_VIEW: RouterManagementView = {
+      observedAt: 100,
+      accounts: [
+        {
+          ref: "a1b2c3d4e5f60718",
+          type: "antigravity",
+          signIn: true,
+          label: "d2@example.com",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          prefix: "a8",
+          models: [{ id: "gemini-3-pro", ownedBy: "google" }],
+        },
+      ],
+    };
+    const provider = rec({ id: "cliproxy", type: "cliproxy" });
+    const discoverSpy = {
+      ollama: vi.fn(async () => []),
+      openaiCompat: vi.fn(async () => [model("claude-haiku-5-5")]),
+    };
+    const autoName = vi.fn(async (_id: string, view: RouterManagementView | undefined) => view);
+    const syncDerived = vi.fn(async () => {});
+
+    // 1. Inside the 5-minute floor: skipped completely (no /v1/models, no management read).
+    const skipped = await syncRouterProviderBackground("cliproxy", {
+      discover: discoverSpy,
+      providers: [provider],
+      isWithinFloor: () => true,
+      readManagement: async () => GOOD_VIEW,
+      autoName,
+      syncDerived,
+      now: 100,
+    });
+    expect(skipped).toEqual({ read: "skipped" });
+    expect(discoverSpy.openaiCompat).not.toHaveBeenCalled();
+    expect(syncDerived).not.toHaveBeenCalled();
+
+    // 2. Outside the floor: runs unforced discovery + autoName + syncDerived.
+    const readManagement = vi.fn(async (_id: string, _opts?: { force?: boolean }) => GOOD_VIEW);
+    const okRes = await syncRouterProviderBackground("cliproxy", {
+      discover: discoverSpy,
+      providers: [provider],
+      isWithinFloor: () => false,
+      readManagement,
+      autoName,
+      syncDerived,
+      now: 200,
+    });
+    expect(okRes).toEqual({ read: "ok" });
+    expect(readManagement).toHaveBeenCalledWith("cliproxy");
+    expect(autoName).toHaveBeenCalledWith("cliproxy", GOOD_VIEW);
+    expect(syncDerived).toHaveBeenCalledWith("cliproxy", GOOD_VIEW);
+    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
+
+    // 3. Subsequent background read where management read fails keeps GOOD_VIEW and skips syncDerived.
+    const failRes = await syncRouterProviderBackground("cliproxy", {
+      discover: discoverSpy,
+      providers: [provider],
+      isWithinFloor: () => false,
+      readManagement: async () => undefined,
+      autoName,
+      syncDerived,
+      now: 300,
+    });
+    expect(failRes).toEqual({ read: "failed" });
+    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
+    expect(syncDerived).toHaveBeenCalledTimes(1);
+  });
+
+  it("syncRouterProviderBackground syncs on 0 models when management succeeds and keeps prior view when it fails", async () => {
+    const EMPTY_MODELS = { ollama: async () => [], openaiCompat: async () => [] };
+    const provider = rec({ id: "cliproxy", type: "cliproxy" });
+    const syncDerived = vi.fn(async () => {});
+    const events: string[] = [];
+    setCatalogChangedSink((reason) => events.push(reason));
+    try {
+      const okRes = await syncRouterProviderBackground("cliproxy", {
+        discover: EMPTY_MODELS,
+        providers: [provider],
+        isWithinFloor: () => false,
+        readManagement: async () => VIEW,
+        syncDerived,
+        now: 100,
+      });
+      expect(okRes).toEqual({ read: "ok" });
+      expect(getRouterManagementView("cliproxy")).toBe(VIEW);
+      expect(syncDerived).toHaveBeenCalledWith("cliproxy", VIEW);
+      expect(events).toEqual(["discovery"]);
+
+      const failRes = await syncRouterProviderBackground("cliproxy", {
+        discover: EMPTY_MODELS,
+        providers: [provider],
+        isWithinFloor: () => false,
+        readManagement: async () => undefined,
+        syncDerived,
+        now: 200,
+      });
+      expect(failRes).toEqual({ read: "failed" });
+      expect(getRouterManagementView("cliproxy")).toBe(VIEW);
+      expect(syncDerived).toHaveBeenCalledTimes(1);
+    } finally {
+      setCatalogChangedSink(null);
+    }
   });
 });
