@@ -293,7 +293,7 @@ async function tryLoadCompactedTailOffLoop(
 
     let windowStart = snapshotBefore.size;
     let totalBytesRead = 0;
-    let carryRight = Buffer.alloc(0);
+    let carryRight: Buffer = Buffer.alloc(0);
     const parsedChunksReverse: PiFileEntry[][] = [];
     const byId = new Map<string, PiFileEntry>();
     let leafEntry: PiFileEntry | undefined;

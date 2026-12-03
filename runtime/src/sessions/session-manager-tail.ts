@@ -61,7 +61,12 @@ type PiFileEntryLike = {
   type?: string;
   id?: string;
   parentId?: string | null;
-  [key: string]: unknown;
+  thinkingLevel?: unknown;
+  provider?: unknown;
+  modelId?: unknown;
+  customType?: unknown;
+  data?: unknown;
+  message?: unknown;
 };
 
 type SessionManagerTailInternals = {
@@ -363,7 +368,7 @@ export function rehydrateTailSessionManagerFromDisk(sessionManager: unknown): bo
   // turn-path: whole-read allowed because rehydration runs only on rare
   // destructive rewrite paths (never per turn), guaranteeing pre-compaction
   // history is reloaded from disk before Pi's `_rewriteFile()` overwrites the file.
-  const diskEntries = loadEntriesFromFile(state.sessionFile) as PiFileEntryLike[];
+  const diskEntries = loadEntriesFromFile(state.sessionFile) as unknown as PiFileEntryLike[];
   if (diskEntries.length < 2 || diskEntries[0]?.type !== "session") {
     throw new Error(`Tail-loaded SessionManager cannot rehydrate: invalid on-disk transcript (${state.sessionFile})`);
   }
