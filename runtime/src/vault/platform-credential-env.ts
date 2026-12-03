@@ -54,29 +54,78 @@ const PLATFORM_CREDENTIAL_ENV_PREFIX = new RegExp(
  * `TOKEN`, `KEY`, or `CREDENTIAL` -- including compound words such as
  * `SEEDPASSWORD`, `ADMININSTANCETOKEN`, or `APIKEY` -- while leaving plain
  * words (`KEYBOARD`, `MONKEY`, `PASSIVE`, `TOKENIZER_MODEL`, `SECRETARY`,
- * `BYPASS`, `MAX_TOKENS`) alone.
+ * `BYPASS`, `GIT_ASKPASS`, `MAX_TOKENS`, `NEXT_PAGE_TOKEN`, `PRIMARY_KEY`,
+ * `SORT_KEY`, `PUBLIC_KEY`) alone.
  *
  * The platform list above names what the platform sets; this is for everything
  * else in a gateway's environment, which an agent child must not inherit
  * (agent-runtime-env.ts) and whose value must not reach a transcript through a
  * tool's output (infra/exec-output-redaction.ts).
  */
-const NON_SECRET_KEY_SUFFIX = /(?:MON|DON|TUR|HOC|JOC|WHIS|LAC|TURN|MALAR|CRI|FLUN|SMO|PO|HIC|MIC)KEY$/u;
-const NON_SECRET_PASS_SUFFIX = /(?:BY|COM|SUR|OVER|UNDER|TRES|ENCOM|OUT|IM)PASS$/u;
+const NON_SECRET_KEY_SUFFIX = /(?:MON|DON|TUR|HOC|JOC|WHIS|LAC|TURN|MALAR|CRI|FLUN|SMO|PO|HIC|MIC|HOT|PUB)KEY$/u;
+const NON_SECRET_PASS_SUFFIX = /(?:BY|COM|SUR|OVER|UNDER|TRES|ENCOM|OUT|IM|ASK)PASS$/u;
 const NON_SECRET_SECRET_SEGMENT = /SECRET(?:AR|ION|IVE|E(?:D|S)?$|ING)/u;
+const NON_SECRET_TOKEN_QUALIFIER = new Set([
+  "PAGE",
+  "CONTINUATION",
+  "CURSOR",
+  "MAX",
+  "MIN",
+  "PROMPT",
+  "INPUT",
+  "OUTPUT",
+  "TOTAL",
+  "CONTEXT",
+]);
+const NON_SECRET_KEY_QUALIFIER = new Set([
+  "PRIMARY",
+  "FOREIGN",
+  "SORT",
+  "PARTITION",
+  "SHARD",
+  "CACHE",
+  "GROUP",
+  "ORDER",
+  "INDEX",
+  "LOOKUP",
+  "SESSION",
+  "PUBLIC",
+  "PUB",
+  "ROUTING",
+  "IDEMPOTENCY",
+  "I18N",
+  "LOCALE",
+  "METRIC",
+  "MAP",
+  "OBJECT",
+  "RECORD",
+  "ROW",
+  "BUCKET",
+  "STORAGE",
+  "REACT",
+  "DEDUP",
+  "TRANSLATION",
+  "CONFIG",
+  "SETTING",
+  "LABEL",
+  "TAG",
+  "FIELD",
+  "COLUMN",
+]);
+/** Exact non-secret dotted/compound config keys that happen to end with a secret-like stem. */
+const NON_SECRET_EXACT_KEYS = new Set(["USER.SIGNINGKEY"]);
 
 export function isCredentialShapedEnvironmentKey(key: string): boolean {
   const normalized = key.trim().toUpperCase();
-  if (!normalized) {
+  if (!normalized || NON_SECRET_EXACT_KEYS.has(normalized)) {
     return false;
   }
-  const last = normalized
-    .split(/[_.-]+/u)
-    .filter(Boolean)
-    .at(-1);
+  const segments = normalized.split(/[_.-]+/u).filter(Boolean);
+  const last = segments.at(-1);
   if (!last) {
     return false;
   }
+  const prev = segments.length >= 2 ? segments.at(-2) : undefined;
   const stem = last.replace(/\d+$/u, "");
   if (!stem) {
     return false;
@@ -91,12 +140,18 @@ export function isCredentialShapedEnvironmentKey(key: string): boolean {
     return true;
   }
   if (stem.includes("TOKEN") && !stem.includes("TOKENIZ") && !stem.endsWith("TOKENS")) {
+    if (stem === "TOKEN" && prev && NON_SECRET_TOKEN_QUALIFIER.has(prev)) {
+      return false;
+    }
     return true;
   }
   if (/PASS(?:PHRASE|CODE|KEY|$)/u.test(stem) && !NON_SECRET_PASS_SUFFIX.test(stem)) {
     return true;
   }
   if (stem.endsWith("KEY") && !NON_SECRET_KEY_SUFFIX.test(stem)) {
+    if (stem === "KEY" && prev && NON_SECRET_KEY_QUALIFIER.has(prev)) {
+      return false;
+    }
     return true;
   }
   return false;

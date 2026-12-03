@@ -80,8 +80,10 @@ describe("credential-shaped environment names", () => {
       "SSH_AUTH_SOCK",
       "TOKENIZER",
       "TOKENIZER_MODEL",
+      "MAX_TOKEN",
       "MAX_TOKENS",
       "PROMPT_TOKENS",
+      "NEXT_PAGE_TOKEN",
       "PLAYER_ONE_PUBLIC_URL",
       "SECRETARY",
       "SECRETARY_NAME",
@@ -93,6 +95,10 @@ describe("credential-shaped environment names", () => {
       "KEYWORD",
       "KEY_ID",
       "KEY_PATH",
+      "PRIMARY_KEY",
+      "SORT_KEY",
+      "PUBLIC_KEY",
+      "USER.SIGNINGKEY",
       "MONKEY",
       "CHAOS_MONKEY",
       "DONKEY",
@@ -105,6 +111,7 @@ describe("credential-shaped environment names", () => {
       "BYPASS",
       "AUTH_BYPASS",
       "COMPASS",
+      "GIT_ASKPASS",
       "TESTS_PASSED",
       "NODE_ENV",
     ]) {
@@ -194,5 +201,77 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
     expect(redacted).toContain("ALREADY=[REDACTED:ALREADY]");
     // Idempotent on a second pass.
     expect(redactCredentialAssignments(redacted).text).toBe(redacted);
+  });
+
+  it("redacts git diff lines, PowerShell vars, CLI flags, leading underscores, query params, and escaped quotes", () => {
+    const output = [
+      "+TOKEN=fake-diff-add-99", // secret-scan-ok -- fixture
+      "-PASSWORD=fake-diff-del-99", // secret-scan-ok -- fixture
+      '$env:API_TOKEN="fake-ps-token-99"', // secret-scan-ok -- fixture
+      "--password=fake-cli-pass-99", // secret-scan-ok -- fixture
+      "_DB_PASSWORD=fake-leading-under-99", // secret-scan-ok -- fixture
+      "__SECRET=fake-double-leading-99", // secret-scan-ok -- fixture
+      "https://example.test/cb?token=fake-query-tok-99&api_key=fake-amp-key-99", // secret-scan-ok -- fixture
+      'DB_PASSWORD="fake\\"quoted-secret-99"', // secret-scan-ok -- fixture
+      "DB_PASSWORD=fake-semi-pw-99;echo ok", // secret-scan-ok -- fixture
+    ].join("\n");
+
+    const redacted = redactCredentialAssignments(output).text;
+    for (const secret of [
+      "fake-diff-add-99",
+      "fake-diff-del-99",
+      "fake-ps-token-99",
+      "fake-cli-pass-99",
+      "fake-leading-under-99",
+      "fake-double-leading-99",
+      "fake-query-tok-99",
+      "fake-amp-key-99",
+      "quoted-secret-99",
+      "fake-semi-pw-99",
+    ]) {
+      expect(redacted, secret).not.toContain(secret);
+    }
+    expect(redacted).toContain("+TOKEN=[REDACTED:TOKEN]");
+    expect(redacted).toContain("-PASSWORD=[REDACTED:PASSWORD]");
+    expect(redacted).toContain('$env:API_TOKEN="[REDACTED:API_TOKEN]"');
+    expect(redacted).toContain("--password=[REDACTED:password]");
+    expect(redacted).toContain("_DB_PASSWORD=[REDACTED:_DB_PASSWORD]");
+    expect(redacted).toContain("__SECRET=[REDACTED:__SECRET]");
+    expect(redacted).toContain("?token=[REDACTED:token]&api_key=[REDACTED:api_key]");
+    expect(redacted).toContain('DB_PASSWORD="[REDACTED:DB_PASSWORD]"');
+    expect(redacted).toContain("DB_PASSWORD=[REDACTED:DB_PASSWORD];echo ok");
+  });
+
+  it("leaves source code, kwargs, test labels, shell expansions, and file paths readable", () => {
+    const lines = [
+      "conn = connect(user=u, password=pw, host=h)",
+      "fn(token=token, retries=3)",
+      "const apiKey=process.env.API_KEY;",
+      'it("redacts TOKEN=abc in output", () => {',
+      'TOKEN="${GITHUB_TOKEN:-}"', // secret-scan-ok -- fixture
+      "TOKEN=$(cat /run/secrets/tok)",
+      "DB_PASSWORD=x;echo ok",
+      "primary_key=id sort_key=created_at",
+      "KEY=value",
+      "next_page_token=eyJhbGciOi12345678", // secret-scan-ok -- fixture
+      "user.signingkey=ABCDEF0123456789",
+      "GIT_ASKPASS=/usr/lib/git-core/git-askpass",
+      "SSL_KEY=/etc/ssl/private/key.pem",
+      "PUBLIC_KEY=ssh-ed25519-pub-12345",
+      "MAX_TOKEN=4096",
+      'TOKEN="***"',
+    ];
+    for (const line of lines) {
+      expect(redactCredentialAssignments(line).text, line).toBe(line);
+    }
+  });
+
+  it("scans long identifier runs without '=' in linear time (no quadratic backtracking)", () => {
+    const longRun = "a".repeat(65_536);
+    const started = performance.now();
+    const result = redactCredentialAssignments(longRun);
+    const elapsedMs = performance.now() - started;
+    expect(result.text).toBe(longRun);
+    expect(elapsedMs).toBeLessThan(100);
   });
 });

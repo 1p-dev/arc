@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetKnownCredentialsForTests } from "../infra/exec-output-redaction.js";
-import { appendOutput, drainSession, type ProcessSession } from "./bash-process-registry.js";
+import { appendOutput, drainSession, markExited, type ProcessSession } from "./bash-process-registry.js";
 
 /**
  * local-ai #7: a credential the gateway holds never reaches a transcript
@@ -120,8 +120,68 @@ describe("exec output redaction in the process registry", () => {
     expect(drainSession(s1).stdout).toBe("Environment=SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]\n");
 
     const s2 = session();
-    appendOutput(s2, "stdout", "Environment=SIDECAR__SEEDPASS");
-    appendOutput(s2, "stdout", "WORD=fake-mid-key-99\n"); // secret-scan-ok -- fixture
+    appendOutput(s2, "stdout", "Environment=SIDECAR__SEED");
+    appendOutput(s2, "stdout", "PASSWORD=fake-mid-key-99\n"); // secret-scan-ok -- fixture
     expect(s2.aggregated).toBe("Environment=SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]\n");
+    expect(drainSession(s2).stdout).toBe("Environment=SIDECAR__SEEDPASSWORD=[REDACTED:SIDECAR__SEEDPASSWORD]\n");
+  });
+
+  it("redacts split keys and deferred known-prefix values in both aggregated and poll (drainSession) output", () => {
+    const s1 = session();
+    appendOutput(s1, "stdout", "TOK");
+    appendOutput(s1, "stdout", "EN=xxsecret1\n");
+    expect(s1.aggregated).toBe("TOKEN=[REDACTED:TOKEN]\n");
+    expect(drainSession(s1).stdout).toBe("TOKEN=[REDACTED:TOKEN]\n");
+
+    const s2 = session();
+    appendOutput(s2, "stdout", "TOKEN");
+    appendOutput(s2, "stdout", "=xxsecret2\n");
+    expect(s2.aggregated).toBe("TOKEN=[REDACTED:TOKEN]\n");
+    expect(drainSession(s2).stdout).toBe("TOKEN=[REDACTED:TOKEN]\n");
+
+    // Known credential prefix deferred on chunk 1, turns out not to be the known credential on chunk 2.
+    const s3 = session();
+    appendOutput(s3, "stdout", "API_TOKEN=sk-"); // secret-scan-ok -- fixture
+    expect(drainSession(s3).stdout).toBe("API_TOKEN=");
+    appendOutput(s3, "stdout", "xxsecretunknown\n");
+    expect(s3.aggregated).toBe("API_TOKEN=[REDACTED:API_TOKEN]\n");
+    expect(drainSession(s3).stdout).toBe("[REDACTED:API_TOKEN]\n");
+
+    // Deferred prefix flushed cleanly on process exit if no second chunk arrives.
+    const s4 = session();
+    appendOutput(s4, "stdout", "API_TOKEN=sk-plat"); // secret-scan-ok -- fixture
+    expect(drainSession(s4).stdout).toBe("API_TOKEN=");
+    markExited(s4, 0, null, "completed");
+    expect(s4.aggregated).toBe("API_TOKEN=[REDACTED:API_TOKEN]");
+    expect(drainSession(s4).stdout).toBe("[REDACTED:API_TOKEN]");
+
+    // Polling between split chunks never leaks the secret on the second poll.
+    const s5 = session();
+    appendOutput(s5, "stdout", "TOK");
+    expect(drainSession(s5).stdout).toBe("TOK");
+    appendOutput(s5, "stdout", "EN=xxsecret3\n");
+    expect(drainSession(s5).stdout).toBe("EN=[REDACTED:TOKEN]\n");
+  });
+
+  it("keeps stdout and stderr redaction streams isolated when interleaved", () => {
+    const s = session();
+    appendOutput(s, "stdout", "TOKEN=fake-first-half"); // secret-scan-ok -- fixture
+    appendOutput(s, "stderr", "warning: disk full\n");
+    appendOutput(s, "stdout", "-second-half\n");
+    const drained = drainSession(s);
+    expect(drained.stdout).toBe("TOKEN=[REDACTED:TOKEN]\n");
+    expect(drained.stderr).toBe("warning: disk full\n");
+    expect(s.aggregated).not.toContain("fake-first-half");
+    expect(s.aggregated).not.toContain("-second-half");
+    expect(s.aggregated).toContain("warning: disk full\n");
+  });
+
+  it("handles long hex-like chunks without blocking the event loop", () => {
+    const s = session();
+    const chunk = "a".repeat(65_536);
+    const started = performance.now();
+    appendOutput(s, "stdout", chunk);
+    appendOutput(s, "stdout", chunk);
+    expect(performance.now() - started).toBeLessThan(100);
   });
 });
