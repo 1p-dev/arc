@@ -287,6 +287,30 @@ function requestOrigin(
   };
 }
 
+/**
+ * Message token estimator scaled by the model's tokenizer-calibration ratio
+ * (`resolveCompactionCharsPerToken`), instead of Pi's hardcoded `chars / 4`.
+ * Used on both source and replacement messages so reductiveness comparisons
+ * stay on one matched basis while matching the model's real token scale.
+ */
+function createModelMessageTokenEstimator(charsPerToken: number): (message: AgentMessage) => number {
+  const ratio = Number.isFinite(charsPerToken) && charsPerToken > 0 ? charsPerToken : 4;
+  return (message: AgentMessage): number => {
+    const role = (message as { role?: unknown }).role;
+    if (role === "compactionSummary" || role === "branchSummary") {
+      const summary = (message as { summary?: unknown }).summary;
+      if (typeof summary === "string") {
+        return summary.length > 0 ? Math.ceil(summary.length / ratio) : 0;
+      }
+    }
+    const piTokens = estimateTokens(message); // secret-scan-ok -- token count
+    if (piTokens <= 0) {
+      return 0;
+    }
+    return ratio === 4 ? piTokens : Math.ceil((piTokens * 4) / ratio); // secret-scan-ok -- token count
+  };
+}
+
 function measureCompactionReductiveness(params: {
   sourceContextMessages: AgentMessage[];
   replacementContextMessages: AgentMessage[];
@@ -1878,6 +1902,10 @@ export async function compactEmbeddedPiSessionDirect(
         }
 
         const compactStartedAt = Date.now();
+        // Resolve the model's chars/token once from tokenizer-calibration.ts so
+        // source, replacement, and post-compaction sizes share one matched scale.
+        const compactionCharsPerToken = resolveCompactionCharsPerToken({ provider, id: modelId }); // secret-scan-ok -- chars-per-token ratio
+        const estimateModelTokens = createModelMessageTokenEstimator(compactionCharsPerToken); // secret-scan-ok -- token estimator
         // Measure compactedCount from the original pre-limiting transcript so compaction
         // lifecycle metrics represent total reduction through the compaction pipeline.
         const messageCountCompactionInput = messageCountOriginal;
@@ -1887,7 +1915,7 @@ export async function compactEmbeddedPiSessionDirect(
         // history subset, not the full session.
         let fullSessionTokensBefore = 0;
         try {
-          fullSessionTokensBefore = limited.reduce((sum, msg) => sum + estimateTokens(msg), 0);
+          fullSessionTokensBefore = limited.reduce((sum, msg) => sum + estimateModelTokens(msg), 0);
         } catch {
           // If token estimation throws on a malformed message, fall back to 0 so
           // the sanity check below becomes a no-op instead of crashing compaction.
@@ -1945,7 +1973,7 @@ export async function compactEmbeddedPiSessionDirect(
                 sourceContextMessages,
                 replacementContextMessages: persistedCompactionProjection.contextMessages,
                 replacementCheckpointMessages: persistedCompactionProjection.checkpointMessages,
-                estimateTokensFn: estimateTokens,
+                estimateTokensFn: estimateModelTokens,
               })
             : undefined;
         if (reductivenessMeasurement) {
@@ -1979,7 +2007,7 @@ export async function compactEmbeddedPiSessionDirect(
         let tokensAfter: number | undefined;
         let messageCountAfter = 0;
         let compactedCount = 0;
-        const rawTranscriptTokensAfter = estimateTokenCountSafe(session.messages, estimateTokens);
+        const rawTranscriptTokensAfter = estimateTokenCountSafe(session.messages, estimateModelTokens);
         // Estimate tokens after compaction by summing token estimates for remaining messages.
         tokensAfter = estimateTokensAfterCompaction({
           messagesAfter: session.messages,
@@ -1990,7 +2018,7 @@ export async function compactEmbeddedPiSessionDirect(
           immutablePromptTokens, // secret-scan-ok -- token count
           observedTokenCount,
           fullSessionTokensBefore,
-          estimateTokensFn: estimateTokens,
+          estimateTokensFn: estimateModelTokens,
         });
         const wholePromptTokensBefore = resolveWholePromptTokensBefore({
           observedTokenCount,
@@ -2008,6 +2036,9 @@ export async function compactEmbeddedPiSessionDirect(
         const completedStatusDetails: CompactionStatusDetails = {
           ...(params.triggerPolicy ? { triggerPolicy: params.triggerPolicy } : {}),
           ...(reductivenessMeasurement ? { reductiveness: reductivenessMeasurement.diagnostics } : {}),
+          ...(precomputedSummary && params.cacheCallCheckpoint?.usage
+            ? { summaryUsage: params.cacheCallCheckpoint.usage }
+            : {}),
           ...(typeof tokensAfter === "number" && Number.isFinite(tokensAfter) ? { tokensAfter } : {}),
         };
         const compactionPolicySessionKey = params.sessionKey?.trim();
@@ -2466,6 +2497,7 @@ export const __testing = {
   hasRealConversationContent,
   hasMeaningfulConversationContent,
   containsRealConversationMessages,
+  createModelMessageTokenEstimator,
   estimateTokensAfterCompaction,
   resolveCompactionImmutablePromptTokens,
   resolveWholePromptTokensBefore,

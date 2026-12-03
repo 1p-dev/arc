@@ -489,7 +489,8 @@ async function compactLatched(params: {
     // The cache figures say whether the summary call read the conversation from the cache.
     const usage = outcome.usage;
     const figures = usage
-      ? ` cacheRead=${usage.cacheRead} cacheWrite=${usage.cacheWrite} input=${usage.input} output=${usage.output}`
+      ? ` cacheRead=${usage.cacheRead} cacheWrite=${usage.cacheWrite} input=${usage.input} output=${usage.output}` +
+        (usage.reasoning !== undefined ? ` reasoning=${usage.reasoning}` : "")
       : "";
     log.info(`evt=compaction_request outcome=compacted by=cache_call${figures} episode=${episodeId}`);
     return {
