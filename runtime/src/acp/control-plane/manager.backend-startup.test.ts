@@ -55,16 +55,17 @@ vi.mock("../runtime/registry.js", async (importOriginal) => ({
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 
 function createRuntime() {
+  const ensureSession = vi.fn(async (input: { sessionKey: string }) => ({
+    sessionKey: input.sessionKey,
+    backend: "acpx",
+    runtimeSessionName: `${input.sessionKey}:runtime`,
+  }));
   const runTurn = vi.fn(async function* () {
     yield { type: "text_delta" as const, text: "resumed" };
     yield { type: "done" as const };
   });
   const runtime: AcpRuntime = {
-    ensureSession: vi.fn(async (input) => ({
-      sessionKey: input.sessionKey,
-      backend: "acpx",
-      runtimeSessionName: `${input.sessionKey}:runtime`,
-    })),
+    ensureSession,
     runTurn,
     getCapabilities: vi.fn(async () => ({
       controls: ["session/set_mode" as const, "session/set_config_option" as const, "session/status" as const],
@@ -76,7 +77,7 @@ function createRuntime() {
     close: vi.fn(async () => {}),
     routesThroughEndpoint: () => true,
   };
-  return { runtime, runTurn };
+  return { runtime, ensureSession, runTurn };
 }
 
 function resumeTurn(manager: AcpSessionManager) {
@@ -132,7 +133,7 @@ describe("an ACP turn at boot and its backend", () => {
   });
 
   it("forwards waitForComputer on a turn ensure and omits it on non-turn operations", async () => {
-    const { runtime } = createRuntime();
+    const { runtime, ensureSession } = createRuntime();
     hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime });
     const controller = new AbortController();
     const manager = new AcpSessionManager();
@@ -145,7 +146,7 @@ describe("an ACP turn at boot and its backend", () => {
       requestId: "restart-run",
       signal: controller.signal,
     });
-    expect(runtime.ensureSession).toHaveBeenCalledWith(
+    expect(ensureSession).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: KEY,
         waitForComputer: { signal: controller.signal },
@@ -154,7 +155,7 @@ describe("an ACP turn at boot and its backend", () => {
 
     const statusManager = new AcpSessionManager();
     await statusManager.getSessionStatus({ cfg, sessionKey: KEY });
-    const lastEnsureCall = vi.mocked(runtime.ensureSession).mock.calls.at(-1)?.[0];
+    const lastEnsureCall = ensureSession.mock.calls.at(-1)?.[0] as { waitForComputer?: unknown } | undefined;
     expect(lastEnsureCall?.waitForComputer).toBeUndefined();
   });
 });
