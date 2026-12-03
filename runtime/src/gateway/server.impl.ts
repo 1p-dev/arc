@@ -269,6 +269,13 @@ import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wireArcChangedEvents } from "./server/arc-events.js";
 import { wireContactModesChangedEvents } from "./server/contact-modes-events.js";
 import { wireContactsChangedEvents } from "./server/contacts-events.js";
+import {
+  getHealthCache,
+  getHealthVersion,
+  getPresenceVersion,
+  incrementPresenceVersion,
+  refreshGatewayHealthSnapshot,
+} from "./server/health-state.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -278,13 +285,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import {
-  getHealthCache,
-  getHealthVersion,
-  getPresenceVersion,
-  incrementPresenceVersion,
-  refreshGatewayHealthSnapshot,
-} from "./server/health-state.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
@@ -305,6 +305,7 @@ import { attachPlayerOneTranscriptMeta, loadGatewaySessionRow } from "./session-
 import { loadSessionEntry } from "./session-utils.lookup.js";
 import { removeSessionWakes, takeOverSessionWakes } from "./session-wake-jobs.js";
 import { runSettingsSwapCheck, SETTINGS_SWAP_CHECK_DELAY_MS } from "./settings-swap-notice.js";
+import { registerStaleWaitSweep } from "./stale-wait-sweep.js";
 import { ensureGatewayStartupAuth, mergeGatewayAuthConfig, mergeGatewayTailscaleConfig } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
 import { installStoreFailureNotices } from "./store-failure-notices.js";
@@ -2658,6 +2659,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // live seat key it can check and a minimal one refuses every seat key.
   let stopSeatKeys: (() => void) | undefined;
   let stopRunNoticeExpirySweep: (() => void) | undefined;
+  let stopStaleWaitSweep: (() => void) | undefined;
   let stopIdleCompaction: (() => void) | undefined;
   // The recovery and the queue below start before plugin services: an ACP turn
   // that meets a backend a plugin has not registered yet waits for it instead
@@ -2674,8 +2676,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           ownTurns: (params) => recordHarnessOwnTurn(params),
           // Its own subagents are helper sessions of its chat (`harness-subagent-session.ts`).
           subagents: (params) => recordHarnessSubagentSession(params),
-          // Arc's memory nudges are steered into its running turns (`acp/harness-nudge/deliver.ts`).
+          // Arc's memory nudges and arc-worker drift reminders are steered into running turns (`acp/harness-nudge/`).
           nudge: (nudge) => deliverHarnessNudge(nudge),
+          isInArc: async (sessionKey) =>
+            (await import("../acp/control-plane/arc-tree.runtime.js")).isHarnessInArc(sessionKey),
         }),
       );
   // Bind and start the already-constructed durable queue only after the runtime
@@ -2733,6 +2737,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopSeatKeys = startSeatKeys();
       // A run-notice URL that expired with no result tells its chat (`run-notice/expiry-job.ts`).
       stopRunNoticeExpirySweep = registerRunNoticeExpirySweep();
+      // Open session/task journal waits older than 4 hours with no time set flag their lead and operator chat (`gateway/stale-wait-sweep.ts`).
+      stopStaleWaitSweep = registerStaleWaitSweep();
       bootJobs.start("lock-service:start", async (signal) => {
         const onAbort = () => stopLockService();
         signal.addEventListener("abort", onAbort, { once: true });
@@ -3147,6 +3153,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       void stopArcHarnessBackend?.();
       stopIdleCompaction?.();
       stopRunNoticeExpirySweep?.();
+      stopStaleWaitSweep?.();
       stopLockService();
       stopSeatKeys?.();
       sessionInputService?.stop();

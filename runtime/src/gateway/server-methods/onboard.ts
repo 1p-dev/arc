@@ -68,10 +68,60 @@ const SLOW_STATUS_MS = 500;
  * is then the only answer, "API" for an API key (a keyless config row, marked
  * `keyless`, holds none) and no kind for a sign-in or a token.
  */
+/** Map a router-derived account's credential type to its curated catalogue provider id (display links/terms only). */
+function routerCatalogueProviderId(type: string | undefined): string | undefined {
+  const kind = type?.trim().toLowerCase();
+  if (!kind) {
+    return undefined;
+  }
+  if (kind === "claude" || kind.startsWith("claude-") || kind === "anthropic" || kind.startsWith("anthropic-")) {
+    return "anthropic";
+  }
+  if (kind === "codex" || kind.startsWith("codex-") || kind === "openai-codex") {
+    return "openai-codex";
+  }
+  if (
+    kind === "antigravity" ||
+    kind === "gemini" ||
+    kind.startsWith("gemini-") ||
+    kind === "vertex" ||
+    kind.startsWith("vertex-") ||
+    kind === "google" ||
+    kind.startsWith("google-")
+  ) {
+    return "google";
+  }
+  if (kind === "xai" || kind.startsWith("xai-") || kind === "grok" || kind.startsWith("grok-")) {
+    return "xai";
+  }
+  if (kind === "kimi" || kind.startsWith("kimi-") || kind.startsWith("kimi_")) {
+    return "kimi-coding";
+  }
+  return undefined;
+}
+
 export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
   return {
     ...status,
     providers: status.providers.map((row) => {
+      if (row.routerAccount) {
+        const upstream = routerCatalogueProviderId(row.routerAccount.type);
+        if (!upstream) {
+          return row;
+        }
+        const account = curatedProviderAccount(upstream);
+        const links = curatedProviderPageLinks(upstream);
+        const termsNote = account?.termsNote;
+        if (!termsNote && !links) {
+          return row;
+        }
+        // Display only: attach upstream links and termsNote, never billing, included, plan, or offered kinds.
+        return {
+          ...row,
+          ...(termsNote ? { catalogueAccount: { termsNote } } : {}),
+          ...(links ? { catalogueLinks: links } : {}),
+        };
+      }
       const provider = row.canonicalProvider ?? row.provider;
       const account = curatedProviderAccount(provider);
       const links = curatedProviderPageLinks(provider);
@@ -287,7 +337,12 @@ export const onboardHandlers: GatewayRequestHandlers = {
           }
         }
         broadcastProviderAuthChanged(context);
-        respond(true, { ok: true });
+        respond(true, {
+          ok: true,
+          ...(result.routerClientKeyLeftovers?.length
+            ? { routerClientKeyLeftovers: result.routerClientKeyLeftovers }
+            : {}),
+        });
       } else if (result.confirm) {
         // The router connection's own account: removing it takes its derived accounts too, on the operator's confirm.
         respond(false, undefined, {

@@ -544,7 +544,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // (process/command-queue.ts): ids only, never content.
   const laneSource = `${params.compactOnly ? "compaction" : "turn"}@${params.sessionKey ?? params.sessionId}#${params.runId.slice(0, 8)}`;
   const queuedIn = (lane: string) => (info: LaneQueuedInfo) => {
-    if (!params.compactOnly) {
+    if (!params.compactOnly && params.inputSystemEntry?.type !== "pre-compaction-check") {
       noteRunQueued({ runId: params.runId, sessionKey: params.sessionKey, sessionId: params.sessionId, lane, info });
     }
   };
@@ -574,6 +574,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             }
             const started = Date.now();
             markLaneAcquired(params.sessionKey);
+            params.onRunStarted?.();
             const workspaceResolution = resolveRunWorkspaceDir({
               workspaceDir: params.workspaceDir,
               sessionKey: params.sessionKey,
@@ -1879,7 +1880,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   !params.promptDryRun &&
                   !params.telephonyTurn &&
                   !turnPersisted &&
-                  params.inputSystemEntry?.type !== "post-compaction-check"
+                  params.inputSystemEntry?.type !== "post-compaction-check" &&
+                  params.inputSystemEntry?.type !== "pre-compaction-check"
                 ) {
                   checkedPostCompactionHoldThisRun = true;
                   let checkPreTurns: Awaited<ReturnType<typeof runPostCompactionCheckPreTurns>> | undefined;
@@ -2070,6 +2072,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   inputSystemEntry: params.inputSystemEntry,
                   inputSystemEntries: params.inputSystemEntries,
                   suppressAssistantDisplay: params.suppressAssistantDisplay,
+                  suppressLifecycleEvents: params.suppressLifecycleEvents,
+                  onPreCompactionConfirmed: params.onPreCompactionConfirmed,
                   images: params.images,
                   clientTools: params.clientTools,
                   disableTools: params.disableTools,
@@ -2360,6 +2364,36 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     );
                   }
                   const isCompactionFailure = isCompactionFailureError(errorText);
+                  if (params.inputSystemEntry?.type === "pre-compaction-check") {
+                    log.warn(
+                      `context overflow during pre-compaction-check for ${provider}/${modelId}; skipping overflow recovery so operator compaction proceeds`,
+                    );
+                    return {
+                      payloads: [
+                        {
+                          text: CONTEXT_OVERFLOW_NOTICE,
+                          isError: true,
+                        },
+                      ],
+                      meta: {
+                        durationMs: Date.now() - started,
+                        agentMeta: buildErrorAgentMeta({
+                          sessionId: sessionIdUsed,
+                          provider,
+                          model: model.id,
+                          usageAccumulator,
+                          lastRunPromptUsage,
+                          lastAssistant,
+                          lastTurnTotal,
+                        }),
+                        systemPromptReport: attempt.systemPromptReport,
+                        error: {
+                          kind: isCompactionFailure ? "compaction_failure" : "context_overflow",
+                          message: errorText,
+                        },
+                      },
+                    };
+                  }
                   const hadAttemptLevelCompaction = attemptCompactionCount > 0;
                   // If this attempt already compacted (SDK auto-compaction), avoid immediately
                   // running another explicit compaction for the same overflow trigger.

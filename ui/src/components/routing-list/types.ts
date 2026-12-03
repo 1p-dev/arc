@@ -38,6 +38,12 @@ export interface RoutingRow {
    * its own, with a solid divider.
    */
   group?: "start" | "middle" | "end";
+  /**
+   * Optional visual card boundary key for standalone rows when `separateGroupCards` is set: contiguous ungrouped rows
+   * sharing the same `cardKey` stay in one standalone card, and a change in `cardKey` (including to or from `undefined`)
+   * starts a new standalone card without creating a linked group header, chain divider, or drag block.
+   */
+  cardKey?: string;
   /** A provider id for the logo (`ProviderLogo`); absent draws initials. */
   provider?: string;
   /** The account or provider the row is on ("ChatGPT", "OpenAI API key"). */

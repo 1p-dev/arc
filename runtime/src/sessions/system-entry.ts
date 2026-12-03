@@ -92,6 +92,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "harness-model",
   "compaction", // history compacted
   "compaction-warning", // context is approaching the platform-managed compaction trigger
+  // Hidden pre-turn prompting the session to run its `pre-compaction` pinned
+  // saves and confirm via `oc_subagents(action="compact")` before an
+  // operator-requested compaction runs (`agents/pins/pre-compaction-check.ts`).
+  "pre-compaction-check",
   // Hidden pre-turn prompting the session to run its `post-compaction` pinned
   // checks and call `pins(action="confirm")` before the waiting message enters
   // the context (`agents/pi-embedded-runner/run/post-compaction-check.ts`).
@@ -239,6 +243,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // chat's tools, listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES; its data
   // names the entries and tasks and carries a short `uiMessage`.
   "open-wait",
+  // A worker session took on several distinct tasks or grew very large
+  // (`gateway/worker-overload-check.ts`): sent once per threshold to the
+  // worker's lead, never to division leads themselves. Listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES so the lead can start a fresh
+  // worker or wind the current one down.
+  "worker-overload",
   // What a session's named journal wait (`waitsOn`) waited on ended or arrived
   // (`gateway/wait-wakes.ts`, `gateway/journal-wait-wake.ts`): a watched
   // session died or was closed, another session changed or ended a watched
@@ -414,6 +424,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   // The branch scan counts the marks a session was given from these entries,
   // so a forged one would silence the real ones (re-check R7).
   "context-notice",
+  // Hidden pre-turn for operator-initiated pre-compaction pinned saves; only the runtime writes it.
+  "pre-compaction-check",
   // Hidden pre-turn for the after-compaction check hold; only the runner writes it.
   "post-compaction-check",
   "chat-import",
@@ -676,6 +688,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "run-result": "omit", // a run reported back; its log is the record
   "harness-work-lost": "omit", // a restart ended a harness's background work; it was told once
   "open-wait": "omit", // open waits nothing will wake; the journal is the record
+  "worker-overload": "omit", // advisory nudge to a worker's lead; session row holds the fill and mark
   "wait-ended": "omit", // a named wait's subject ended or arrived; the journal is the record
   "operator-request": "keep", // the operator's answer, and the chat it went to
   "a2a-pair-approved": "keep", // which peer may use which agent
@@ -722,6 +735,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "gateway-restart-released": "omit",
   compaction: "omit",
   "compaction-warning": "omit",
+  "pre-compaction-check": "omit",
   "post-compaction-check": "omit",
   "context-notice": "omit",
   "tool-guard": "omit",

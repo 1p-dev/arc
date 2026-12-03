@@ -14,6 +14,7 @@ import {
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { isDiscoverableProvider } from "./discoverable-routers.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
+import { unnamedRouterAccountRefs } from "./router-account-names.js";
 import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
 import { clearDiscoveredModelMetadata, retainDiscoveredModelIds } from "./router-feature-carry.js";
 import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
@@ -452,6 +453,34 @@ async function readManagementView(
   }
 }
 
+/** Names unnamed accounts behind a consented router after a management read (router accounts rework, slice 6); never throws. */
+async function autoNameAccounts(
+  providerId: string,
+  view: RouterManagementView | undefined,
+  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>,
+): Promise<RouterManagementView | undefined> {
+  if (!view) {
+    return undefined;
+  }
+  try {
+    if (autoName) {
+      return await autoName(providerId, view);
+    }
+    // Tests inject autoName; the real job reads providers.db, Vault and writes to the router.
+    if (process.env.VITEST || process.env.NODE_ENV === "test") {
+      return view;
+    }
+    if (unnamedRouterAccountRefs(view).length === 0) {
+      return view;
+    }
+    const { autoNameRouterAccountsAfterRead } = await import("./router-accounts/name.runtime.js");
+    return await autoNameRouterAccountsAfterRead(providerId, view);
+  } catch (err) {
+    log.warn(`router auto-naming failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
+    return view;
+  }
+}
+
 /** Brings the router's derived accounts in line with the read; a failed read changes nothing. Never throws. */
 async function syncDerivedAccounts(
   providerId: string,
@@ -487,6 +516,8 @@ export function refreshProviderDiscovery(opts?: {
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
   readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  /** Router accounts rework slice 6: automatic naming after a management read (tests inject it). */
+  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   /** Router full integration S3: the derived-accounts sync after each management read (tests inject it). */
   syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
   now?: number;
@@ -532,7 +563,9 @@ export function refreshProviderDiscovery(opts?: {
           if (isCliProxyRecord(rec)) {
             // What is behind the router, from its management API when a key is linked (router plan v2, B-2); a
             // failed read drops the view, so this router alone declares from its model list until the next pass.
-            const view = await readManagementView(rec.id, opts?.readManagement);
+            const readView = await readManagementView(rec.id, opts?.readManagement);
+            // Adapter Name job (router accounts rework, slice 6): name unnamed accounts once under connect consent.
+            const view = await autoNameAccounts(rec.id, readView, opts?.autoName);
             setRouterManagementView(rec.id, view);
             // One Arc account per account behind it that carries a prefix (router full integration, S3).
             await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
@@ -668,6 +701,8 @@ export function listDiscoverableProviderSnapshots(): Array<{
  */
 export async function refreshProviderDiscoveryNow(opts?: {
   providerIds?: string[];
+  /** Bypass the post-wait cached-models early return (e.g. right after linking a router management key). */
+  force?: boolean;
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
@@ -707,7 +742,7 @@ export async function refreshProviderDiscoveryNow(opts?: {
     }
     if (refreshInFlight) {
       await refreshInFlight.catch(() => {});
-      if (targets && targets.length > 0 && targets.every((id) => getDiscoveredModels(id).length > 0)) {
+      if (!opts?.force && targets && targets.length > 0 && targets.every((id) => getDiscoveredModels(id).length > 0)) {
         return;
       }
       clearTransientTargets();

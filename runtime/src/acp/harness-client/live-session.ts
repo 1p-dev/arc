@@ -114,6 +114,8 @@ export type LiveSessionDeps = {
   contextFill?: HarnessContextFillDeps;
   /** How a memory nudge is steered into its running turn (`acp/harness-nudge/deliver.ts`); none sends no nudges. */
   nudge?: HarnessNudgeDeliver;
+  /** Whether a session belongs to an arc (for the periodic drift reminder); omitted means not in an arc. */
+  isInArc?: (sessionKey: string) => boolean | Promise<boolean>;
   /** Where a turn the harness starts on its own is recorded (`own-turn.ts`); none records nothing. */
   ownTurns?: HarnessOwnTurnRecorder;
   /**
@@ -227,6 +229,9 @@ export class HarnessLiveSession {
             }
           },
           callsInFlight: () => (this.sink ? this.turnToolCalls.count : 0),
+          ...(deps.isInArc ? { isInArc: deps.isInArc } : {}),
+          initialDrift: () => this.contextFill.readDriftState(),
+          persistDrift: (state, options) => this.contextFill.recordDriftState(state, options),
         })
       : undefined;
     this.ownTurns = new HarnessOwnTurns({
@@ -463,6 +468,7 @@ export class HarnessLiveSession {
   /** Arc's turn ended so: its subagents that never say their own end end with it (`subagent-sessions.ts`). */
   turnEnded(status: "done" | "killed" | "failed"): void {
     this.subagents.turnEnded(status);
+    this.nudges?.turnEnded();
     void this.contextFill.turnEnded();
   }
 

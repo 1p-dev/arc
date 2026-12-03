@@ -565,4 +565,46 @@ describe("the router's management view rides the discovery pass (router plan v2,
     expect(readManagement).not.toHaveBeenCalled();
     expect(getRouterManagementView("cliproxy")).toBe(VIEW);
   });
+
+  it("runs autoName after readManagement and hands the named view to setRouterManagementView and syncDerived", async () => {
+    const NAMED = { observedAt: 2, accounts: [] };
+    const order: string[] = [];
+    const syncDerived = vi.fn(async (_id: string, _view: unknown) => {
+      order.push("syncDerived");
+    });
+    await refreshProviderDiscovery({
+      discover,
+      providers: [rec({ id: "cliproxy", type: "cliproxy" })],
+      readManagement: async () => {
+        order.push("readManagement");
+        return VIEW;
+      },
+      autoName: async (_id, view) => {
+        order.push("autoName");
+        expect(view).toBe(VIEW);
+        return NAMED;
+      },
+      syncDerived,
+      now: 1,
+    });
+    expect(order).toEqual(["readManagement", "autoName", "syncDerived"]);
+    expect(getRouterManagementView("cliproxy")).toBe(NAMED);
+    expect(syncDerived).toHaveBeenCalledWith("cliproxy", NAMED);
+  });
+
+  it("keeps the read view and continues syncing when autoName throws", async () => {
+    const syncDerived = vi.fn(async (_id: string, _view: unknown) => {});
+    await refreshProviderDiscovery({
+      discover,
+      providers: [rec({ id: "cliproxy", type: "cliproxy" })],
+      readManagement: async () => VIEW,
+      autoName: async () => {
+        throw new Error("naming failed");
+      },
+      syncDerived,
+      now: 1,
+    });
+    expect(getRouterManagementView("cliproxy")).toBe(VIEW);
+    expect(syncDerived).toHaveBeenCalledWith("cliproxy", VIEW);
+  });
 });

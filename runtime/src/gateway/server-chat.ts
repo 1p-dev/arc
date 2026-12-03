@@ -23,6 +23,7 @@ import { getQueuedCommandCount } from "../process/command-queue.js";
 import { getGatewayDrainCause } from "../process/command-queue.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { normalizeSessionKey } from "../sessions/session-key-utils.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
 import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } from "../sessions/team-chat.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
@@ -272,6 +273,14 @@ function isSilentReplyLeadFragment(text: string): boolean {
   return SILENT_REPLY_TOKEN.startsWith(normalized);
 }
 
+function isSilentReplyTruncatedToken(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("NO_") || trimmed.length >= SILENT_REPLY_TOKEN.length) {
+    return false;
+  }
+  return SILENT_REPLY_TOKEN.startsWith(trimmed);
+}
+
 function appendUniqueSuffix(base: string, suffix: string): string {
   if (!suffix) {
     return base;
@@ -470,12 +479,12 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
   const connToSessionKeys = new Map<string, Set<string>>();
   const empty = new Set<string>();
 
-  const normalize = (value: string): string => value.trim();
+  const normalizeConnId = (value: string): string => value.trim();
 
   return {
     subscribe: (connId: string, sessionKey: string) => {
-      const normalizedConnId = normalize(connId);
-      const normalizedSessionKey = normalize(sessionKey);
+      const normalizedConnId = normalizeConnId(connId);
+      const normalizedSessionKey = normalizeSessionKey(sessionKey);
       if (!normalizedConnId || !normalizedSessionKey) {
         return false;
       }
@@ -490,8 +499,8 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
       return added;
     },
     unsubscribe: (connId: string, sessionKey: string) => {
-      const normalizedConnId = normalize(connId);
-      const normalizedSessionKey = normalize(sessionKey);
+      const normalizedConnId = normalizeConnId(connId);
+      const normalizedSessionKey = normalizeSessionKey(sessionKey);
       if (!normalizedConnId || !normalizedSessionKey) {
         return;
       }
@@ -511,7 +520,7 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
       }
     },
     unsubscribeAll: (connId: string) => {
-      const normalizedConnId = normalize(connId);
+      const normalizedConnId = normalizeConnId(connId);
       if (!normalizedConnId) {
         return;
       }
@@ -532,7 +541,7 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
       connToSessionKeys.delete(normalizedConnId);
     },
     get: (sessionKey: string) => {
-      const normalizedSessionKey = normalize(sessionKey);
+      const normalizedSessionKey = normalizeSessionKey(sessionKey);
       if (!normalizedSessionKey) {
         return empty;
       }
@@ -646,7 +655,13 @@ export type AgentEventHandlerOptions = {
    * path waits for whoever listens, and a listener that throws is logged and
    * costs the reply nothing.
    */
-  onChatReplyFinal?: (reply: { sessionKey: string; runId: string; text: string; aborted: boolean }) => void;
+  onChatReplyFinal?: (reply: {
+    sessionKey: string;
+    runId: string;
+    text: string;
+    aborted: boolean;
+    initiatorConnId?: string;
+  }) => void;
   /**
    * A chat's run started, started a tool, wrote more of its reply, or ended:
    * the run status on a phone whose app is not running (`push/run-push.ts`).
@@ -893,7 +908,8 @@ export function createAgentEventHandler({
       text: bufferedText,
     });
     const text = normalizedHeartbeatText.text.trim();
-    const shouldSuppressSilent = normalizedHeartbeatText.suppress || isSilentReplyText(text, SILENT_REPLY_TOKEN);
+    const isSilent = isSilentReplyText(text, SILENT_REPLY_TOKEN) || isSilentReplyTruncatedToken(text);
+    const shouldSuppressSilent = normalizedHeartbeatText.suppress || isSilent;
     return { text, shouldSuppressSilent };
   };
 
@@ -979,8 +995,16 @@ export function createAgentEventHandler({
           .catch(() => undefined);
         if (onChatReplyFinal) {
           try {
+            const initiatorConnId =
+              getAgentRunContext(sourceRunId)?.initiatorConnId ?? getAgentRunContext(clientRunId)?.initiatorConnId;
             // A run a shutdown cut takes this branch too, and says so on its terminal frame.
-            onChatReplyFinal({ sessionKey, runId: clientRunId, text, aborted: terminalData?.aborted === true });
+            onChatReplyFinal({
+              sessionKey,
+              runId: clientRunId,
+              text,
+              aborted: terminalData?.aborted === true,
+              ...(initiatorConnId ? { initiatorConnId } : {}),
+            });
           } catch (err) {
             // The reply is already delivered; a listener's fault is not this path's, but it is said.
             chatLifecycleLog.warn(
@@ -1060,11 +1084,14 @@ export function createAgentEventHandler({
     const chatLink = chatRunState.registry.peek(evt.runId);
     const eventSessionKey = typeof evt.sessionKey === "string" && evt.sessionKey.trim() ? evt.sessionKey : undefined;
     const runContext = getAgentRunContext(evt.runId);
-    if (runContext?.inputSystemEntry?.type === "post-compaction-check") {
-      // Internal pre-turn running inside the parent run before the waiting
-      // message is delivered: never emit chat/agent/session frames, lifecycle
-      // durability patches, Live arc / journal events, manager end notices, or
-      // auto-title. The parent run owns clearAgentRunContext(checkRunId).
+    if (
+      runContext?.inputSystemEntry?.type === "post-compaction-check" ||
+      runContext?.inputSystemEntry?.type === "pre-compaction-check"
+    ) {
+      // Internal check sub-run ahead of message delivery or operator compaction:
+      // never emit chat/agent/session frames, lifecycle durability patches,
+      // Live arc / journal events, manager end notices, or auto-title. The
+      // caller owns clearAgentRunContext(checkRunId).
       const phase = evt.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : null;
       if (phase === "end" || phase === "error") {
         agentRunSeq.delete(evt.runId);

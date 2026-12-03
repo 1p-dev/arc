@@ -144,6 +144,16 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       text: "Arc reminded this coder to search memory: 40 tool calls without a memory search.",
     },
     {
+      name: "pre-compaction check started",
+      data: { source: "pre-compaction-check", event: "started", episodeId: "cmp-1" },
+      text: "Running pre-compaction pinned saves first (up to 1 minute), then compacting.",
+    },
+    {
+      name: "pre-compaction check skipped",
+      data: { source: "pre-compaction-check", event: "skipped", episodeId: "cmp-2", reason: "acp" },
+      text: "Compacting now, without the pinned saves first: this is a coding-harness chat.",
+    },
+    {
       name: "voice error",
       data: { source: "voice", event: "error" },
       text: "Voice call error.",
