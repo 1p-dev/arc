@@ -87,8 +87,10 @@ export function resolveHarnessPlacementProfile(params: {
   if (pluginProfile) {
     return pluginProfile;
   }
-  // Known upstream plan (e.g. a subscription whose provider has no placementProfile hook yet) matches
-  // direct accounts' default; unknown plan or cold view fails conservatively, never weight 1.
+  // When the upstream provider has no `placementProfile` hook yet, any non-empty plan fact (e.g. Codex "plus")
+  // intentionally falls through to `DEFAULT_PLACEMENT_PROFILE` (weight 1, primary window) so it matches direct
+  // accounts of that provider — this branch is parity with direct accounts, not conservative. Only an unknown
+  // plan (no plan/planLabel/rateTier) takes `CONSERVATIVE_ROUTER_PLACEMENT_PROFILE`.
   return plan || planLabel || rateTier ? undefined : CONSERVATIVE_ROUTER_PLACEMENT_PROFILE;
 }
 

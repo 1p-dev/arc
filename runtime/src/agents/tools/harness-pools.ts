@@ -139,8 +139,13 @@ function row(account: ListEntry | Addable) {
 
 /** Re-read the harness's pool view after an edit so returned rows carry real served, state, label and routerAccount. */
 async function refreshedList(harness: string, fallback: ListEntry[] | undefined) {
-  const view = await rpc<View>("harnesses.pool.get", { harness });
-  return (view.list ?? fallback ?? []).map(row);
+  try {
+    const view = await rpc<View>("harnesses.pool.get", { harness });
+    return (view.list ?? fallback ?? []).map(row);
+  } catch {
+    // The edit already succeeded; fall back to the edit's own list rather than reporting an error.
+    return (fallback ?? []).map(row);
+  }
 }
 
 function providersOf(view: View): string {

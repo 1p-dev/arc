@@ -305,5 +305,22 @@ describe("the harness_pools tool's settings", () => {
     };
     expect(added.list[0]).toMatchObject({ profileId: "anthropic:work", state: "ready" });
     expect(added.list[0]).not.toHaveProperty("served");
+
+    // If the follow-up harnesses.pool.get fails after an edit already succeeded, fall back to the edit's list without erroring.
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") {
+        throw new Error("transient refresh error");
+      }
+      return { changed: true, list: rawEditList };
+    });
+    const removedFallback = (await run({
+      action: "remove",
+      harness: "claude",
+      profileId: "cliproxy:a1",
+    })) as unknown as { status: string; changed: boolean; list: Array<Record<string, unknown>> };
+    expect(removedFallback.status).toBe("ok");
+    expect(removedFallback.changed).toBe(true);
+    expect(removedFallback.list[0]).toMatchObject({ profileId: "anthropic:work" });
+    expect(removedFallback.list[0]).not.toHaveProperty("served");
   });
 });
