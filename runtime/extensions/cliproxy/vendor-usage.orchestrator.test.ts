@@ -295,11 +295,17 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     const auth = routerAuths([{ ref: "idx-a1", type: "claude", prefix: "a1" }]);
 
     let apiCalls = 0;
+    let profileCalls = 0;
     let statusCode = 200;
-    const fetchFn = vi.fn(async (input: string | URL | Request) => {
+    const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       if (url.pathname === "/v8/management/credentials") {
         return json({ files: [] });
+      }
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { url?: string }) : undefined;
+      if (body?.url?.endsWith("/api/oauth/profile")) {
+        profileCalls += 1;
+        return json({ status_code: 200, body: JSON.stringify({ account: { has_claude_pro: true } }) });
       }
       apiCalls += 1;
       if (statusCode === 401) {
@@ -314,6 +320,7 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     // First good read at t0.
     await loadProviderUsageSummary({ config: {}, now: t0, auth, fetch: fetchFn });
     expect(apiCalls).toBe(1);
+    expect(profileCalls).toBe(1);
 
     // Vendor returns 401 at t0 + 10m.
     statusCode = 401;
