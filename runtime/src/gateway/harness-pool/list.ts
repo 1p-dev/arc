@@ -29,6 +29,7 @@ import {
 import { type BillingPhrase, isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { credentialIdentity } from "./credential-identity.js";
+import { resolveRouterAccountFamily, routerAccountServesProvider } from "./router-family.js";
 
 /**
  * The operator's yes to an account that bills being in a harness's pool: when, from where, how it billed then, and the
@@ -192,11 +193,31 @@ export function harnessPoolList(params: {
   return [...stored.slice(0, at), ...joining, ...stored.slice(at)];
 }
 
-/** The accounts of one provider the pool may use, in the list's order: listed, and not waiting for the operator's OK. */
-export function usableListedAccounts(list: readonly HarnessListedAccount[], provider: string): string[] {
+/**
+ * The accounts of one provider the pool may use, in the list's order: listed, and not waiting for the operator's OK.
+ * When `store` is given, router-derived accounts in the list whose upstream family serves `provider` are included in
+ * their list position alongside direct accounts.
+ */
+export function usableListedAccounts(
+  list: readonly HarnessListedAccount[],
+  provider: string,
+  store?: Pick<AuthProfileStore, "profiles">,
+): string[] {
   const key = normalizeProviderIdForAuth(provider);
   return list
-    .filter((account) => !account.needsOk && normalizeProviderIdForAuth(account.provider) === key)
+    .filter((account) => {
+      if (account.needsOk) {
+        return false;
+      }
+      if (normalizeProviderIdForAuth(account.provider) === key) {
+        return true;
+      }
+      if (!store) {
+        return false;
+      }
+      const info = resolveRouterAccountFamily(store, account.profileId);
+      return info !== undefined && routerAccountServesProvider(info, key);
+    })
     .map((account) => account.profileId);
 }
 

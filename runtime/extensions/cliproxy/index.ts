@@ -16,6 +16,7 @@ import {
   type CliProxyOperatorModelMap,
   type CliProxyPluginConfig,
 } from "./src/model-map.js";
+import { buildCliProxyMessagesForward, buildCliProxyResponsesForward } from "./src/proxy-forward.js";
 import {
   applyCliProxySessionAffinity,
   createCliProxyStreamWrapper,
@@ -141,6 +142,8 @@ export default definePluginEntry({
         }),
       // A derived account (cliproxy:a1) sends its own prefix, so only that account behind the router answers.
       wrapStreamFn: (ctx) => createCliProxyStreamWrapper(ctx.streamFn, ctx.routerAccount),
+      messagesForward: buildCliProxyMessagesForward(),
+      responsesForward: buildCliProxyResponsesForward(),
       // Usage from the router's management API (router plan v2, B-5a). Core resolves the management key the router
       // panel linked and hands it, with that row's root, only to this hook; there is no resolveUsageAuth, so the chat
       // client key is never read for usage.

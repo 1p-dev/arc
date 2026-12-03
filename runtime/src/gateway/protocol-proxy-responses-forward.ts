@@ -1,13 +1,18 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
+import { normalizeProviderId } from "../agents/provider-id.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { attemptAccounts, type AttemptOutcome } from "./protocol-proxy-account-attempts.js";
-import { createAccountWalk, type AccountWalk } from "./protocol-proxy-account-walk.js";
+import { createAccountWalk, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "./protocol-proxy-carried-credentials.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { createRouterProxyTargetCache, type RouterProxyTarget } from "./protocol-proxy-router-target.js";
 import { relayRefusal, sendLimit } from "./protocol-proxy-responses-answers.js";
 import { sendResponsesAttempt, type ResponsesServed } from "./protocol-proxy-responses-attempt.js";
 import {
@@ -110,37 +115,106 @@ export async function forwardResponsesToOpenAi(params: {
     throw new Error("the upstream URL leaves the row's origin");
   }
   const provider = resolved.model.provider;
-  const send = (apiKey: string): Promise<AttemptOutcome<ResponsesServed>> =>
-    sendResponsesAttempt({
+  const routerTargets = createRouterProxyTargetCache({ cfg: params.cfg, api: "openai-responses" });
+  const resolvedTargets = new Map<string, RouterProxyTarget>();
+
+  type ForwardedResponsesResult = ResponsesServed & {
+    forward: ProviderResponsesForward;
+    model: Model<Api>;
+    dropped: string[];
+  };
+
+  const send = async (account: AccountAttempt): Promise<AttemptOutcome<ForwardedResponsesResult>> => {
+    const routerRoute = account.routerRoute;
+    const attemptProvider = normalizeProviderId(account.provider ?? provider);
+    const isRouterAttempt = routerRoute !== undefined || attemptProvider !== normalizeProviderId(provider);
+
+    let attemptResolved = resolved;
+    let attemptForward = forward;
+    let attemptUrl = url;
+    let attemptBody = upstreamBody;
+
+    if (isRouterAttempt) {
+      const cached = account.profileId ? resolvedTargets.get(account.profileId) : undefined;
+      if (attemptProvider !== normalizeProviderId(provider) && !cached) {
+        throw new Error(`router target unavailable for ${attemptProvider}/${resolved.model.id}`);
+      }
+      if (cached) {
+        const routerForward = resolveProviderResponsesForward({
+          provider: cached.resolved.model.provider,
+          config: params.cfg,
+        });
+        if (!routerForward || !routerForward.forwards({ model: cached.resolved.model, body: Object.freeze({ ...body }) })) {
+          throw new Error(`responses forward hook unavailable for ${cached.resolved.id}`);
+        }
+        attemptResolved = cached.resolved;
+        attemptForward = routerForward;
+        attemptUrl = attemptForward.upstreamUrl(attemptResolved.model);
+        if (new URL(attemptUrl).origin !== new URL(attemptResolved.model.baseUrl).origin) {
+          log.warn(`responses forward not sent for ${attemptResolved.id}: the upstream URL leaves the row's origin`);
+          throw new Error("the upstream URL leaves the row's origin");
+        }
+      }
+      const modelOverride = routerRoute ? `${routerRoute.prefix}/${routerRoute.routerModelId}` : undefined;
+      attemptBody = upstreamResponsesBody(body, attemptResolved.model, callingKey, attemptForward, modelOverride);
+    }
+
+    const outcome = await sendResponsesAttempt({
       req,
-      url,
-      body: upstreamBody,
-      resolved,
-      forward,
-      apiKey, // secret-scan-ok: the account's credential going into the upstream call, never logged
+      url: attemptUrl,
+      body: attemptBody,
+      resolved: attemptResolved,
+      forward: attemptForward,
+      apiKey: account.apiKey, // secret-scan-ok: the account's credential going into the upstream call, never logged
       signal: abort.signal,
       cfg: params.cfg,
       onChunk: out.onUpstreamEvent,
     });
+    if ("served" in outcome) {
+      return {
+        served: {
+          ...outcome.served,
+          forward: attemptForward,
+          model: attemptResolved.model,
+          dropped: attemptBody.dropped,
+        },
+      };
+    }
+    return outcome;
+  };
   const walk = createAccountWalk({
     provider,
     model: resolved.model,
+    modelId: resolved.model.id,
     cfg: params.cfg,
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,
     // Any other key keeps the account its model resolved to: the session's pinned one while it is healthy.
     ...(!pool.caller && resolved.profileId ? { preferredProfile: resolved.profileId } : {}),
     apiKeyOnly: !carriesNonApiKeyCredential(resolved.model, params.cfg),
+    resolveRouterTarget: async ({ routerProvider, requestedProvider, requestedModelId, info }) => {
+      if (normalizeProviderId(routerProvider) === normalizeProviderId(requestedProvider)) {
+        return info.models.includes(requestedModelId)
+          ? { model: resolved.model, routerModelId: requestedModelId }
+          : undefined;
+      }
+      const found = await routerTargets.resolve({ routerProvider, requestedProvider, requestedModelId, info });
+      if (!found) {
+        return undefined;
+      }
+      resolvedTargets.set(info.profileId, found);
+      return { model: found.resolved.model, routerModelId: found.routerModelId };
+    },
   });
   const attempts = (on: AccountWalk) =>
-    attemptAccounts<ResponsesServed>({
+    attemptAccounts<ForwardedResponsesResult>({
       provider,
       cfg: params.cfg,
       pool,
       walk: on,
       modelCall: true,
       boundToAccount: carriesAccountState(body),
-      attempt: (account) => send(account.apiKey),
+      attempt: (account) => send(account),
     });
   let result = await attempts(walk);
   if ("none" in result && !pool.walkOptions.listed) {
@@ -151,11 +225,21 @@ export async function forwardResponsesToOpenAi(params: {
   }
 
   const scanner = new ResponsesReplyScanner();
+  const servedModel =
+    "served" in result && result.profileId && result.served.model.provider !== resolved.model.provider
+      ? applyAccountPlanCost(
+          result.served.model,
+          { mode: "api-key", profileId: result.profileId },
+          { agentDir: walk.agentDir, loadStore: () => walk.store },
+        )
+      : "served" in result
+        ? result.served.model
+        : resolved.model;
   const record = (outcome: "ok" | "error" | "aborted", profileId?: string) => {
     recordProxyCall({
       apiKey: callingKey,
-      resolved,
-      usage: scanner.usage(resolved.model),
+      resolved: profileId ? { ...resolved, profileId, model: servedModel } : resolved,
+      usage: scanner.usage(servedModel),
       outcome,
       streaming,
       startedAt: params.startedAt,
@@ -181,17 +265,17 @@ export async function forwardResponsesToOpenAi(params: {
   if ("none" in result) {
     throw new Error("no account could be tried");
   }
-  const { upstream, lead } = result.served;
+  const { upstream, lead, forward: servedForward, dropped: servedDropped } = result.served;
   const servedBy = result.profileId;
 
   res.statusCode = upstream.status;
   for (const [name, value] of upstream.headers.entries()) {
-    if (isRelayedResponseHeader(name, forward)) {
+    if (isRelayedResponseHeader(name, servedForward)) {
       res.setHeader(name, value);
     }
   }
-  if (upstreamBody.dropped.length > 0) {
-    res.setHeader(PROXY_UNSUPPORTED_HEADER, upstreamBody.dropped.join(","));
+  if (servedDropped.length > 0) {
+    res.setHeader(PROXY_UNSUPPORTED_HEADER, servedDropped.join(","));
   }
   const contentType = upstream.headers.get("content-type");
   const isEventStream = lead !== undefined;
@@ -285,6 +369,7 @@ function onlyAccount(walk: AccountWalk, resolved: ProtocolProxyModel): AccountWa
       given = true;
       return {
         ...(resolved.profileId ? { profileId: resolved.profileId } : {}),
+        provider: resolved.model.provider,
         apiKey: resolved.apiKey, // secret-scan-ok: the resolved credential, never logged
         isProbe: false,
       };

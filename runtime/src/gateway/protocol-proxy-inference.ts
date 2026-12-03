@@ -20,6 +20,8 @@ import {
 import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { endpointServesProvider, prepareProviderDispatch } from "../agents/providers/provider-dispatch-prepare.js";
+import { stripRouterAccountPrefix, withRouterAccountPrefix } from "../agents/providers/router-account-prefix.js";
+import type { RouterAccountRoute } from "../agents/providers/router-provider.types.js";
 import { onConnectionWire } from "../agents/providers/row-wire.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { withRequestContract } from "../agents/request-contract.js";
@@ -40,6 +42,8 @@ export type ProtocolProxyModel = {
   apiKey: string;
   /** The account that serves the call, when the runtime's selector named one. */
   profileId?: string;
+  /** Verified router-derived pinning route (`aN/<model>`), applied on the outbound wire only. */
+  routerRoute?: RouterAccountRoute;
   stream: (model: Model<Api>, context: Context, options?: ProviderStreamOptions) => AssistantMessageEventStream;
 };
 
@@ -399,12 +403,25 @@ export function runProtocolProxyModel(params: {
     options.transport = "sse";
     delete options.headers;
   }
-  const transport: ProtocolProxyModel["stream"] = (model, context, streamOptions) =>
-    params.resolved.stream(
-      model,
-      context,
-      withStreamAuthProfileId(withRequestContract(model, streamOptions), params.resolved.profileId),
-    );
+  const routerRoute = params.resolved.routerRoute;
+  const transport: ProtocolProxyModel["stream"] = (model, context, streamOptions) => {
+    const prepared = withStreamAuthProfileId(withRequestContract(model, streamOptions), params.resolved.profileId);
+    const routedOptions = routerRoute ? withRouterAccountPrefix(prepared, routerRoute) : prepared;
+    const stream = params.resolved.stream(model, context, routedOptions);
+    if (!routerRoute) {
+      return stream;
+    }
+    const originalResult = stream.result.bind(stream);
+    stream.result = async () => {
+      const message = await originalResult();
+      const typed = message as { responseModel?: unknown } | undefined;
+      if (typed && typeof typed.responseModel === "string") {
+        typed.responseModel = stripRouterAccountPrefix(typed.responseModel, routerRoute);
+      }
+      return message;
+    };
+    return stream;
+  };
   const effort = options.thinkingEnabled === true ? options.effort : undefined;
   // Amazon Bedrock (a vault or environment Bedrock API key; host AWS
   // credentials are never forwardable): pinned to the region of the key's
