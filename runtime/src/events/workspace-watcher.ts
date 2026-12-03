@@ -39,6 +39,10 @@ import {
 } from "./native-dir-watcher.js";
 
 const DEBOUNCE_MS = 3000;
+const DEBOUNCE_MAX_WAIT_MS = 30_000;
+const READMIT_DEBOUNCE_MS = 250;
+const READMIT_SLICE_SIZE = 250;
+const EXHAUSTED_WARN_COOLDOWN_MS = 60_000;
 const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 
 /** Linux sysctl controlling the kernel inotify per-instance event queue depth. */
@@ -126,6 +130,10 @@ export const WATCH_MAX_DEPTH = 24;
  *  watched (one warning names the largest areas) until deletions free room. */
 export const WATCH_MAX_ENTRIES = 50_000;
 
+/** Maximum distinct refused paths remembered per watch root for bounded
+ *  re-admission once deletions free budget slots (no full rescan). */
+export const WATCH_MAX_REFUSED_QUEUE = 2_000;
+
 /**
  * The late boot step a watch root's first walk runs under, from
  * `chokidar.watch` to its `ready` event. The bounds above cap the walk; this
@@ -143,13 +151,27 @@ export type WatchBudgetExhausted = {
   largest: Array<{ area: string; entries: number }>;
 };
 
+export type WatchReadmitOverflow = {
+  maxRefusedQueue: number;
+  firstDropped: string;
+};
+
 /** The entry budget of one watch root. `size` is what the watch holds now,
- *  `refused` how many lookups of new paths it turned away. */
+ *  `refused` how many lookups of new paths it turned away, `pendingReadmit`
+ *  how many distinct refused paths are queued for bounded re-admission once
+ *  deletions free space, and `readmitOverflow` how many refusals could not be
+ *  queued once the re-admission queue filled (cleared only on restart). */
 export type WatchBudget = {
   readonly size: number;
+  readonly maxEntries: number;
   readonly refused: number;
+  readonly pendingReadmit: number;
+  readonly readmitOverflow: number;
+  readonly exhausted: boolean;
   /** A path chokidar reported gone frees its place. */
   release(p: string): void;
+  /** Pop up to `limit` queued refused paths (as absolute paths) while room exists. */
+  drainRefused(limit: number): string[];
 };
 
 /** Chokidar `ignored` filter scoped below `root` (see comment above). The
@@ -160,7 +182,14 @@ export function makeWatchIgnoreFilter(
   root: string,
   budgetOptions?: {
     maxEntries?: number;
+    maxRefusedQueue?: number;
+    /** Minimum interval between repeated budget-exhausted warnings (ms). Default: 60s. */
+    warnCooldownMs?: number;
+    /** Clock source for warning cooldown (tests). */
+    now?: () => number;
     onExhausted?: (info: WatchBudgetExhausted) => void;
+    onReadmitOverflow?: (info: WatchReadmitOverflow) => void;
+    onRoomAvailable?: () => void;
     extraIgnore?: readonly string[] | CustomWatchIgnoreMatcher;
   },
 ): ((p: string) => boolean) & { budget?: WatchBudget } {
@@ -179,8 +208,15 @@ export function makeWatchIgnoreFilter(
   // Keyed by the path below the root, which every call computes anyway.
   const admitted = new Set<string>();
   const areaEntries = new Map<string, number>();
+  const refusedQueue = new Set<string>();
+  const maxRefusedQueue = Math.max(1, budgetOptions?.maxRefusedQueue ?? WATCH_MAX_REFUSED_QUEUE);
+  const warnCooldownMs = Math.max(0, budgetOptions?.warnCooldownMs ?? EXHAUSTED_WARN_COOLDOWN_MS);
+  const nowFn = budgetOptions?.now ?? Date.now;
   let refused = 0;
+  let readmitOverflow = 0;
   let reported = false;
+  let lastExhaustedWarnAt = -Infinity;
+  let overflowReported = false;
   // The folder an entry sits in, cut to its first two segments; a top-level
   // folder is its own area.
   const areaOf = (rel: string): string => {
@@ -205,19 +241,35 @@ export function makeWatchIgnoreFilter(
       return false;
     }
     if (admitted.size < maxEntries) {
+      refusedQueue.delete(rel);
       admitted.add(rel);
       const area = areaOf(rel);
       areaEntries.set(area, (areaEntries.get(area) ?? 0) + 1);
       return false;
     }
     refused++;
+    if (!refusedQueue.has(rel)) {
+      if (refusedQueue.size < maxRefusedQueue) {
+        refusedQueue.add(rel);
+      } else {
+        readmitOverflow++;
+        if (!overflowReported) {
+          overflowReported = true;
+          budgetOptions?.onReadmitOverflow?.({ maxRefusedQueue, firstDropped: rel });
+        }
+      }
+    }
     if (!reported) {
       reported = true;
-      const largest = [...areaEntries.entries()]
-        .toSorted((a, b) => b[1] - a[1])
-        .slice(0, 3)
-        .map(([area, entries]) => ({ area, entries }));
-      budgetOptions?.onExhausted?.({ maxEntries, firstRefused: rel, largest });
+      const now = nowFn();
+      if (now - lastExhaustedWarnAt >= warnCooldownMs) {
+        lastExhaustedWarnAt = now;
+        const largest = [...areaEntries.entries()]
+          .toSorted((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([area, entries]) => ({ area, entries }));
+        budgetOptions?.onExhausted?.({ maxEntries, firstRefused: rel, largest });
+      }
     }
     return true;
   };
@@ -229,11 +281,24 @@ export function makeWatchIgnoreFilter(
     get size() {
       return admitted.size;
     },
+    get maxEntries() {
+      return maxEntries;
+    },
     get refused() {
       return refused;
     },
+    get pendingReadmit() {
+      return refusedQueue.size;
+    },
+    get readmitOverflow() {
+      return readmitOverflow;
+    },
+    get exhausted() {
+      return admitted.size >= maxEntries || refusedQueue.size > 0 || readmitOverflow > 0;
+    },
     release(p: string) {
       const rel = relativeOf(p);
+      refusedQueue.delete(rel);
       if (!admitted.delete(rel)) {
         return;
       }
@@ -244,6 +309,32 @@ export function makeWatchIgnoreFilter(
       } else {
         areaEntries.delete(area);
       }
+      if (admitted.size < maxEntries) {
+        if (refusedQueue.size > 0) {
+          budgetOptions?.onRoomAvailable?.();
+        } else {
+          reported = false;
+        }
+      }
+    },
+    drainRefused(limit: number): string[] {
+      const available = Math.max(0, maxEntries - admitted.size);
+      const take = Math.min(Math.max(0, limit), available, refusedQueue.size);
+      if (take === 0) {
+        return [];
+      }
+      const out: string[] = [];
+      for (const rel of refusedQueue) {
+        if (out.length >= take) {
+          break;
+        }
+        refusedQueue.delete(rel);
+        out.push(nodePath.join(resolvedRoot, rel));
+      }
+      if (refusedQueue.size === 0 && admitted.size < maxEntries) {
+        reported = false;
+      }
+      return out;
     },
   };
   return Object.assign(filter, { budget });
@@ -334,7 +425,7 @@ export type WorkspaceWatcherStats = {
   workspaceCount: number;
   /** Active watcher backend across roots (`"parcel-watcher"` by default, `"chokidar-fallback"` on fallback). */
   backend?: DirWatcherBackend | "mixed";
-  /** True if any root fell back from native watching or hit `ENOSPC`. */
+  /** True if any root fell back from native watching, hit `ENOSPC`, or exhausted its fallback entry budget. */
   degraded?: boolean;
   /**
    * Count of overflow errors reported by the backend callback. Note: on Linux,
@@ -347,6 +438,18 @@ export type WorkspaceWatcherStats = {
   fallbackReasons?: string[];
   /** Startup snapshot catch-up outcomes per root (present when any root queued or failed an incremental Fold reindex, or replayed offline changes). */
   catchup?: Array<{ root: string } & DirWatcherCatchupInfo>;
+  /** True when any chokidar fallback watch root is at its entry budget or still has refused paths waiting for re-admission. */
+  budgetExhausted?: boolean;
+  /** Total entries held across chokidar fallback watch roots. */
+  entries?: number;
+  /** Total entry capacity across chokidar fallback watch roots. */
+  maxEntries?: number;
+  /** Total lookups turned away while a watch root's fallback budget was full. */
+  refused?: number;
+  /** Distinct refused paths currently queued for bounded re-admission once room frees. */
+  pendingReadmit?: number;
+  /** Refusals dropped once the bounded re-admission queue filled (restart required). */
+  readmitOverflow?: number;
   /** Present on Linux when `/proc/sys/fs/inotify/max_queued_events` was below 65,536 at watcher start. */
   inotifyQueueLimitLow?: WatcherInotifyQueueLimitWarning;
   /** `entries` is what the watch holds (0 on directory-only native watch);
@@ -370,6 +473,16 @@ export type WorkspaceWatcherDeps = {
   parcelLoader?: () => Promise<ParcelWatcherModule>;
   /** Injectable incremental Fold reindex trigger when startup catch-up exceeds the 10k replay cap (tests). */
   queueIncrementalFoldReindex?: (root: string, projectIds: readonly string[]) => Promise<boolean>;
+  /** Override per-root chokidar fallback entry budget (tests). */
+  maxEntries?: number;
+  /** Override bounded refused-path queue capacity per root (tests). */
+  maxRefusedQueue?: number;
+  /** Override debounce idle window in ms (tests). */
+  debounceMs?: number;
+  /** Override debounce max-wait ceiling in ms (tests). */
+  debounceMaxWaitMs?: number;
+  /** Override re-admission debounce in ms (tests). */
+  readmitDebounceMs?: number;
   /** Injectable reader for `/proc/sys/fs/inotify/max_queued_events` (tests). */
   readInotifyMaxQueuedEvents?: () => number | null;
   /** Additional relative folder/path patterns skipped by the watcher (`workspaces.watchIgnore`). */
@@ -404,6 +517,11 @@ export function startWorkspaceWatcher(
   // (`events/init.ts`), and a caller that is not a boot (a test, a CLI, a host
   // that never publishes readiness) watches at once, as it always did.
   const waitForBootWindow = deps.waitForBootWindow;
+  const maxEntriesPerRoot = deps.maxEntries ?? WATCH_MAX_ENTRIES;
+  const maxRefusedQueuePerRoot = deps.maxRefusedQueue ?? WATCH_MAX_REFUSED_QUEUE;
+  const debounceMs = deps.debounceMs ?? DEBOUNCE_MS;
+  const debounceMaxWaitMs = deps.debounceMaxWaitMs ?? DEBOUNCE_MAX_WAIT_MS;
+  const readmitDebounceMs = deps.readmitDebounceMs ?? READMIT_DEBOUNCE_MS;
   const inotifyQueueLimitLow = checkInotifyQueueLimitWarning(
     deps.readInotifyMaxQueuedEvents ? deps.readInotifyMaxQueuedEvents() : readLinuxInotifyQueueLimit(),
   );
@@ -434,6 +552,8 @@ export function startWorkspaceWatcher(
         .catch(() => new Set<string>())
     : Promise.resolve(new Set<string>());
   const watchers = new Map<string, DirWatcherHandle>();
+  const watchBudgets = new Map<string, WatchBudget>();
+  const chokidarWatchers = new Map<string, FSWatcher>();
   /** Closes each root's initial-scan step; a root stopped before `ready` closes it too. */
   const scanEnds = new Map<string, () => void>();
   const watcherEntries = new Map<string, WorkspaceEntry[]>();
@@ -441,6 +561,9 @@ export function startWorkspaceWatcher(
   /** Per-watcher cache of resolved canonical root paths, reused across index rebuilds. */
   const watcherCanonicalRoots = new Map<string, Map<string, string>>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const debounceMaxWaitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const readmitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const readmitInFlight = new Set<string>();
   const pendingPaths = new Map<string, { paths: Set<string>; truncated: boolean }>();
   const workspaceBase = nodePath.resolve(resolveWorkspaceBase());
   const snapshotDir =
@@ -710,6 +833,30 @@ export function startWorkspaceWatcher(
       });
   }
 
+  function flushDebounce(workspaceId: string): void {
+    const idleTimer = debounceTimers.get(workspaceId);
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      debounceTimers.delete(workspaceId);
+    }
+    const maxTimer = debounceMaxWaitTimers.get(workspaceId);
+    if (maxTimer) {
+      clearTimeout(maxTimer);
+      debounceMaxWaitTimers.delete(workspaceId);
+    }
+    const pending = pendingPaths.get(workspaceId);
+    pendingPaths.delete(workspaceId);
+    const paths = pending ? [...pending.paths] : [];
+    logger?.info?.(`[workspace-watcher] fs change detected workspace=${workspaceId}`);
+    emitWorkspaceFilesUpdated(workspaceId, {
+      action: "fs_change",
+      origin: "watcher",
+      ...(paths.length === 1 ? { path: paths[0] } : {}),
+      ...(paths.length > 1 ? { paths } : {}),
+      ...(pending?.truncated ? { pathsTruncated: true } : {}),
+    });
+  }
+
   function scheduleDebounce(workspace: WorkspaceEntry, matchedRelative: string): void {
     const workspaceId = workspace.id;
     const relativePath = matchedRelative.replace(/\\/g, "/");
@@ -728,21 +875,88 @@ export function startWorkspaceWatcher(
     }
     debounceTimers.set(
       workspaceId,
-      setTimeout(() => {
-        debounceTimers.delete(workspaceId);
-        const pending = pendingPaths.get(workspaceId);
-        pendingPaths.delete(workspaceId);
-        const paths = pending ? [...pending.paths] : [];
-        logger?.info?.(`[workspace-watcher] fs change detected workspace=${workspaceId}`);
-        emitWorkspaceFilesUpdated(workspaceId, {
-          action: "fs_change",
-          origin: "watcher",
-          ...(paths.length === 1 ? { path: paths[0] } : {}),
-          ...(paths.length > 1 ? { paths } : {}),
-          ...(pending?.truncated ? { pathsTruncated: true } : {}),
-        });
-      }, DEBOUNCE_MS),
+      setTimeout(() => flushDebounce(workspaceId), debounceMs),
     );
+    // Cap continuous-write starvation (e.g. a multi-minute backup copy resetting
+    // the 3 s idle debounce so unrelated edits in the same workspace wait until
+    // the copy finishes).
+    if (!debounceMaxWaitTimers.has(workspaceId) && debounceMaxWaitMs > 0) {
+      debounceMaxWaitTimers.set(
+        workspaceId,
+        setTimeout(() => flushDebounce(workspaceId), debounceMaxWaitMs),
+      );
+    }
+  }
+
+  /**
+   * Bounded re-admission of paths refused while a watch root's chokidar budget
+   * was full. Never performs a full rescan: drains only the recorded refused
+   * paths in small slices as deletions free budget slots.
+   */
+  function scheduleReadmit(root: string): void {
+    if (stopped || readmitTimers.has(root)) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      readmitTimers.delete(root);
+      void drainReadmitSlice(root);
+    }, readmitDebounceMs);
+    timer.unref?.();
+    readmitTimers.set(root, timer);
+  }
+
+  async function drainReadmitSlice(root: string): Promise<void> {
+    if (stopped || readmitInFlight.has(root)) {
+      return;
+    }
+    const watcher = chokidarWatchers.get(root);
+    const budget = watchBudgets.get(root);
+    if (!watcher || !budget || budget.pendingReadmit === 0 || typeof watcher.add !== "function") {
+      return;
+    }
+    const candidates = budget.drainRefused(READMIT_SLICE_SIZE);
+    if (candidates.length === 0) {
+      return;
+    }
+    readmitInFlight.add(root);
+    let addedCount = 0;
+    try {
+      const existing: string[] = [];
+      for (const absPath of candidates) {
+        if (stopped || chokidarWatchers.get(root) !== watcher) {
+          return;
+        }
+        try {
+          await fs.promises.lstat(absPath);
+          existing.push(absPath);
+        } catch {
+          // Path was deleted while waiting for room.
+        }
+      }
+      if (stopped || chokidarWatchers.get(root) !== watcher) {
+        return;
+      }
+      if (existing.length > 0) {
+        watcher.add(existing);
+        addedCount = existing.length;
+        logger?.info?.(
+          `[workspace-watcher] re-admitted ${existing.length} previously refused path(s) for root=${root} ` +
+            `(remaining queued=${budget.pendingReadmit})`,
+        );
+      }
+    } finally {
+      readmitInFlight.delete(root);
+    }
+    if (!stopped && budget.pendingReadmit > 0 && budget.size < budget.maxEntries) {
+      if (addedCount > 0) {
+        // Give chokidar a beat to walk and admit the slice before draining more.
+        scheduleReadmit(root);
+      } else {
+        setImmediate(() => {
+          void drainReadmitSlice(root);
+        });
+      }
+    }
   }
 
   function startWatcher(root: string, entries: WorkspaceEntry[]): void {
@@ -881,7 +1095,8 @@ export function startWorkspaceWatcher(
         },
         createChokidarFallback: (fallbackRoot, onEvent, onReady, onError) => {
           const ignored = makeWatchIgnoreFilter(fallbackRoot, {
-            maxEntries: WATCH_MAX_ENTRIES,
+            maxEntries: maxEntriesPerRoot,
+            maxRefusedQueue: maxRefusedQueuePerRoot,
             extraIgnore: customWatchIgnore ?? undefined,
             onExhausted: ({ maxEntries, firstRefused, largest }) => {
               const areas = largest.map((a) => `${a.area} (${a.entries})`).join(", ");
@@ -890,9 +1105,25 @@ export function startWorkspaceWatcher(
                   `new paths are not watched until some are deleted. First refused: ${firstRefused}. Largest areas: ${areas}`,
               );
             },
+            onReadmitOverflow: ({ maxRefusedQueue, firstDropped }) => {
+              logger?.warn?.(
+                `[workspace-watcher] root=${fallbackRoot} refused-path queue full (${maxRefusedQueue}); ` +
+                  `additional refused paths cannot be auto-re-admitted — restart the gateway after clearing space ` +
+                  `(first dropped: ${firstDropped})`,
+              );
+            },
+            onRoomAvailable: () => {
+              scheduleReadmit(root);
+            },
           });
           const budget = ignored.budget;
           const rawWatcher: FSWatcher = chokidar.watch(fallbackRoot, workspaceWatchOptions(ignored));
+          if (!stopped) {
+            if (budget) {
+              watchBudgets.set(root, budget);
+            }
+            chokidarWatchers.set(root, rawWatcher);
+          }
           rawWatcher.on("ready", onReady);
           rawWatcher.on("error", onError);
           rawWatcher.on("all", (eventType: string, changedPath: string) => {
@@ -948,6 +1179,11 @@ export function startWorkspaceWatcher(
     // A watch closed before its `ready` never emits it.
     scanEnds.get(root)?.();
     scanEnds.delete(root);
+    const readmit = readmitTimers.get(root);
+    if (readmit) {
+      clearTimeout(readmit);
+      readmitTimers.delete(root);
+    }
     const watcher = watchers.get(root);
     if (watcher) {
       try {
@@ -957,6 +1193,8 @@ export function startWorkspaceWatcher(
       }
       watchers.delete(root);
     }
+    watchBudgets.delete(root);
+    chokidarWatchers.delete(root);
     watcherEntries.delete(root);
     watcherIndexes.delete(root);
     watcherCanonicalRoots.delete(root);
@@ -1188,6 +1426,14 @@ export function startWorkspaceWatcher(
         clearTimeout(timer);
       }
       debounceTimers.clear();
+      for (const timer of debounceMaxWaitTimers.values()) {
+        clearTimeout(timer);
+      }
+      debounceMaxWaitTimers.clear();
+      for (const timer of readmitTimers.values()) {
+        clearTimeout(timer);
+      }
+      readmitTimers.clear();
       pendingPaths.clear();
     },
     stats() {
@@ -1200,6 +1446,13 @@ export function startWorkspaceWatcher(
       let overflowCount = 0;
       const fallbackReasons: string[] = [];
       const catchup: Array<{ root: string } & DirWatcherCatchupInfo> = [];
+      let totalEntries = 0;
+      let totalMaxEntries = 0;
+      let totalRefused = 0;
+      let totalPendingReadmit = 0;
+      let totalReadmitOverflow = 0;
+      let budgetExhausted = false;
+      let hasBudget = false;
       const roots = [...watcherEntries.entries()].map(([root, entries]) => {
         const st = watchers.get(root)?.state();
         if (st) {
@@ -1221,11 +1474,24 @@ export function startWorkspaceWatcher(
             catchup.push({ root, ...st.catchup });
           }
         }
+        const budget = watchBudgets.get(root);
+        if (budget) {
+          hasBudget = true;
+          totalEntries += budget.size;
+          totalMaxEntries += budget.maxEntries;
+          totalRefused += budget.refused;
+          totalPendingReadmit += budget.pendingReadmit;
+          totalReadmitOverflow += budget.readmitOverflow;
+          if (budget.exhausted) {
+            budgetExhausted = true;
+            degraded = true;
+          }
+        }
         return {
           root,
           workspaces: entries.length,
-          entries: st?.entries,
-          refused: st?.refused,
+          entries: budget?.size ?? st?.entries,
+          refused: budget?.refused ?? st?.refused,
         };
       });
       const backend: WorkspaceWatcherStats["backend"] =
@@ -1238,6 +1504,16 @@ export function startWorkspaceWatcher(
         overflowCount,
         ...(fallbackReasons.length > 0 ? { fallbackReasons } : {}),
         ...(catchup.length > 0 ? { catchup } : {}),
+        ...(hasBudget
+          ? {
+              budgetExhausted,
+              entries: totalEntries,
+              maxEntries: totalMaxEntries,
+              refused: totalRefused,
+              pendingReadmit: totalPendingReadmit,
+              readmitOverflow: totalReadmitOverflow,
+            }
+          : {}),
         ...(inotifyQueueLimitLow ? { inotifyQueueLimitLow } : {}),
         roots,
         ...(customWatchIgnore && customWatchIgnore.patterns.length > 0
