@@ -8,6 +8,17 @@ import { describeOpenCloseStep } from "./close-steps.js";
 import { createGatewayCloseHandler } from "./server-close.js";
 
 let channelPlugins: Array<{ id: string }> = [];
+const browserControlServiceMocks = vi.hoisted(() => ({
+  activeState: null as object | null,
+  stopBrowserControlService: vi.fn(async () => {
+    browserControlServiceMocks.activeState = null;
+  }),
+}));
+
+vi.mock("../browser/control-service.js", () => ({
+  getBrowserControlState: () => browserControlServiceMocks.activeState,
+  stopBrowserControlService: () => browserControlServiceMocks.stopBrowserControlService(),
+}));
 
 vi.mock("../channels/plugins/index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../channels/plugins/index.js")>()),
@@ -497,6 +508,79 @@ describe("createGatewayCloseHandler", () => {
       await expect(close({ reason: "gateway stopping", restartExpectedMs: null })).resolves.toBeUndefined();
       expect(hostAppsStop).toHaveBeenCalledTimes(1);
       expect(httpClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops control-service on shutdown even when browserControl is null, bounded by the browser stop budget", async () => {
+      channelPlugins = [];
+      browserControlServiceMocks.activeState = { profiles: new Map() };
+      browserControlServiceMocks.stopBrowserControlService.mockClear();
+      browserControlServiceMocks.stopBrowserControlService.mockImplementationOnce(async () => {
+        browserControlServiceMocks.activeState = null;
+      });
+
+      const close = createGatewayCloseHandler(createCloseParams({ browserControl: null, timing: quick }));
+      await expect(close({ reason: "test shutdown" })).resolves.toBeUndefined();
+
+      expect(browserControlServiceMocks.stopBrowserControlService).toHaveBeenCalledTimes(1);
+      expect(browserControlServiceMocks.activeState).toBeNull();
+
+      // A hung control-service stop still yields to the existing browser budget.
+      browserControlServiceMocks.activeState = { profiles: new Map() };
+      browserControlServiceMocks.stopBrowserControlService.mockImplementationOnce(
+        () => new Promise<void>(() => undefined),
+      );
+      const startedAt = Date.now();
+      const boundedClose = createGatewayCloseHandler(createCloseParams({ browserControl: null, timing: quick }));
+      await expect(boundedClose({ reason: "test shutdown" })).resolves.toBeUndefined();
+      browserControlServiceMocks.activeState = null;
+
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+    });
+
+    it("stops control-service before browserControl.stop and still closes browserControl if service stop throws", async () => {
+      channelPlugins = [];
+      const order: string[] = [];
+      browserControlServiceMocks.activeState = { profiles: new Map() };
+      browserControlServiceMocks.stopBrowserControlService.mockClear();
+      browserControlServiceMocks.stopBrowserControlService.mockImplementationOnce(async () => {
+        order.push("control-service");
+        browserControlServiceMocks.activeState = null;
+      });
+      const browserStop = vi.fn(async () => {
+        order.push("browser-control");
+      });
+
+      const close = createGatewayCloseHandler(
+        createCloseParams({ browserControl: { stop: browserStop }, timing: quick }),
+      );
+      await close({ reason: "test shutdown" });
+
+      expect(order).toEqual(["control-service", "browser-control"]);
+
+      // A failing control-service stop must not skip browserControl.stop().
+      browserControlServiceMocks.activeState = { profiles: new Map() };
+      browserControlServiceMocks.stopBrowserControlService.mockImplementationOnce(async () => {
+        browserControlServiceMocks.activeState = null;
+        throw new Error("control service stop failed");
+      });
+      browserStop.mockClear();
+
+      await expect(close({ reason: "test shutdown" })).resolves.toBeUndefined();
+      expect(browserStop).toHaveBeenCalledTimes(1);
+
+      // A hung control-service stop must not starve browserControl.stop() within the shared budget.
+      browserControlServiceMocks.activeState = { profiles: new Map() };
+      browserControlServiceMocks.stopBrowserControlService.mockImplementationOnce(
+        () => new Promise<void>(() => undefined),
+      );
+      browserStop.mockClear();
+      const startedAt = Date.now();
+
+      await expect(close({ reason: "test shutdown" })).resolves.toBeUndefined();
+      browserControlServiceMocks.activeState = null;
+
+      expect(browserStop).toHaveBeenCalledTimes(1);
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
     });
   });
 });

@@ -1,5 +1,6 @@
 import type { Server as HttpServer } from "node:http";
 import type { WebSocketServer } from "ws";
+import { getBrowserControlState, stopBrowserControlService } from "../browser/control-service.js";
 import { stopAllBrowserLoginSessions } from "../browser/human-login.js";
 import type { CanvasHostHandler, CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, listChannelPlugins } from "../channels/plugins/index.js";
@@ -367,8 +368,37 @@ export function createGatewayCloseHandler(params: {
       const browserBudgetMs = restartExpectedMs === null ? timing.browserStepBudgetMs : Number.POSITIVE_INFINITY;
       await boundedCloseStep("browser login stop", browserBudgetMs, () => stopAllBrowserLoginSessions());
       const browserControl = params.browserControl;
-      if (browserControl) {
-        await boundedCloseStep("browser control stop", browserBudgetMs, () => browserControl.stop());
+      if (browserControl || getBrowserControlState()) {
+        await boundedCloseStep("browser control stop", browserBudgetMs, async () => {
+          // Start the in-process control service stop first (synchronously
+          // marking its tracked browsers stop-requested) and run
+          // browserControl.stop() alongside it inside the shared budget so a
+          // slow or hung service stop cannot starve the HTTP server teardown.
+          const stops: Promise<void>[] = [];
+          if (getBrowserControlState()) {
+            stops.push(
+              (async () => {
+                try {
+                  await stopBrowserControlService();
+                } catch (err) {
+                  warnStep("browser control service stop", err);
+                }
+              })(),
+            );
+          }
+          if (browserControl) {
+            stops.push(
+              (async () => {
+                try {
+                  await browserControl.stop();
+                } catch (err) {
+                  warnStep("browser control stop", err);
+                }
+              })(),
+            );
+          }
+          await Promise.allSettled(stops);
+        });
       }
       // Tear down supervised host apps (including any local router) only on
       // full gateway shutdown, AFTER the run-loop drain and session-input stop

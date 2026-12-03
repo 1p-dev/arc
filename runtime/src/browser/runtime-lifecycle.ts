@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 import { startChromeMcpSweeper, type ChromeMcpSweeper } from "./chrome-mcp-sweeper.js";
 import { resumeChromeMcpSessions, stopAllChromeMcpSessions } from "./chrome-mcp.js";
+import { markManagedBrowserStopRequested } from "./chrome.stop-state.js";
 import { isPwAiLoaded } from "./pw-ai-state.js";
 import { refreshResolvedBrowserConfigFromDisk } from "./resolved-config-refresh.js";
 import { type BrowserServerState, createBrowserRouteContext } from "./server-context.js";
@@ -83,6 +84,18 @@ export async function stopBrowserRuntime(params: {
   closeServer?: boolean;
   onWarn: (message: string) => void;
 }): Promise<void> {
+  // Synchronously mark every tracked browser process stop-requested before the
+  // first await so a concurrent teardown (e.g. server.ts running alongside
+  // control-service.ts) cannot close a tracked browser while it still reads as
+  // unexpected=false.
+  if (params.current) {
+    for (const runtime of params.current.profiles.values()) {
+      if (runtime.running?.proc) {
+        markManagedBrowserStopRequested(runtime.running.proc);
+      }
+    }
+  }
+
   const sweeper = activeChromeMcpSweeper;
   activeChromeMcpSweeper = null;
   try {
