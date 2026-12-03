@@ -221,6 +221,7 @@ function start(cap: number): void {
         }
         return target;
       },
+      launchEnv: async () => ({}),
     },
   });
 }

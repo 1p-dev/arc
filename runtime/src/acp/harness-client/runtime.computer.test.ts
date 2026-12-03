@@ -48,6 +48,7 @@ let logPath: string;
 let home: string;
 let runtime: ArcHarnessRuntime;
 let facts: HarnessComputerFacts;
+let computerLaunchEnv: Record<string, string>;
 const launches: Array<{ where: "computer" | "here"; launch: AcpLaunch }> = [];
 const relaySockets: Array<ReturnType<typeof createServer>> = [];
 /** Each line Arc's relay answered for a bridged session there, by the session it answered as. */
@@ -178,6 +179,7 @@ beforeEach(() => {
   launches.length = 0;
   relay.mockClear();
   facts = { connected: true, platform: "linux", displayName: "Sam's server", relay: true };
+  computerLaunchEnv = {};
   answeredAs.length = 0;
   resetHarnessSessionKeysForTests();
   resetHarnessSessionCredentialsForTests();
@@ -210,6 +212,7 @@ beforeEach(() => {
         }
         return target;
       },
+      launchEnv: async () => computerLaunchEnv,
     },
     relayMcp: relay,
     relayDeps,
@@ -262,6 +265,13 @@ describe("a harness agent's session on its paired computer", () => {
     expect(launches[0]?.launch.env.PATH).toBeUndefined();
     expect(launches[0]?.launch.cwd).toBe(path.join(dir, "computer-home", ".player-one"));
     expect((await runtime.getStatus({ handle })).backendSessionId).toBeDefined();
+  });
+
+  it("passes the computer place's resolved PATH (e.g. with ~/.local/bin) into the adapter launch", async () => {
+    computerLaunchEnv = { PATH: "/home/sam/.local/bin:/usr/local/bin:/usr/bin" };
+    const handle = await onComputer("agent:robin:acp:local-bin-path");
+    await turn(handle, "hello");
+    expect(launches[0]?.launch.env.PATH).toBe("/home/sam/.local/bin:/usr/local/bin:/usr/bin");
   });
 
   it("serves Arc's MCP inside the ACP connection, with no bridge and no credential sent to the computer", async () => {

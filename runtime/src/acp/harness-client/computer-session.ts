@@ -35,6 +35,7 @@ export type HarnessComputerDeps = {
   publicEndpoints(): Record<string, string> | undefined;
   ensureHome?: typeof ensureRemoteAgentHome;
   writeFolder?: typeof writeRemoteHarnessFolder;
+  launchEnv?: () => Promise<Readonly<Record<string, string>>>;
 };
 
 /** The session the side belongs to. */
@@ -114,6 +115,11 @@ export class HarnessComputerSide {
     const base = this.where.adapterCommand(this.plan.definition);
     const cli = await this.where.findCli(this.plan.definition);
     return cli ? { ...base, command: cli } : base;
+  }
+
+  /** Computer-side environment variables to merge into the adapter launch (e.g. PATH with ~/.local/bin on POSIX). */
+  async launchEnv(): Promise<Readonly<Record<string, string>>> {
+    return await this.where.launchEnv();
   }
 
   /**
