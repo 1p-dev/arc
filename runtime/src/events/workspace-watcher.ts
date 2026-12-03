@@ -55,10 +55,7 @@ export type WatcherInotifyQueueLimitWarning = {
  * Returns `null` on non-Linux hosts or whenever the procfs file is unreadable
  * or unparseable (sandboxed containers, etc.) so callers stay quiet.
  */
-export function readLinuxInotifyQueueLimit(options?: {
-  platform?: NodeJS.Platform;
-  filePath?: string;
-}): number | null {
+export function readLinuxInotifyQueueLimit(options?: { platform?: NodeJS.Platform; filePath?: string }): number | null {
   if ((options?.platform ?? process.platform) !== "linux") {
     return null;
   }
