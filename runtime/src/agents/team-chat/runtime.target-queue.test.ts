@@ -124,7 +124,7 @@ describe("teammate send targetQueue reach guard", () => {
       targetQueue: {
         count: 2,
         waitingCount: 2,
-        origins: { none: 1, operator: 1 },
+        origins: { agent: 2 },
       },
     });
     expect(JSON.stringify(res.details)).not.toContain("SEED SECRET");

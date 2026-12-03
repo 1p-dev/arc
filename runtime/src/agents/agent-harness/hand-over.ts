@@ -34,7 +34,7 @@ import { resolveAgentName } from "../agent-name.js";
 import { harnessSessionHasArcMcp } from "../harness-permissions/index.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
 import { readHarnessInstructionFiles, readHarnessRole } from "./hand-over-files.js";
-import { harnessSessionBrief } from "./hand-over-session.js";
+import { buildHarnessSessionBrief, harnessSessionBrief } from "./hand-over-session.js";
 import { HARNESS_HOME_INSTRUCTIONS_FILE, HARNESS_HOME_ROLE_FILE } from "./home.js";
 import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-target.js";
 
@@ -57,7 +57,13 @@ export type HarnessHandOverInput = {
   cwdSubfolder?: string;
 };
 
-export type HarnessHandOver = { cwd: string; extraDirs: string[]; systemPrompt: string };
+export type HarnessHandOver = {
+  cwd: string;
+  extraDirs: string[];
+  systemPrompt: string;
+  inArc: boolean;
+  arcSkill: boolean;
+};
 
 /** What the hand-over reads besides the agent's own files; the real ones unless a test gives its own. */
 export type HarnessHandOverDeps = {
@@ -101,16 +107,27 @@ export async function buildHarnessHandOver(
 ): Promise<HarnessHandOver> {
   const target = harnessTargetOrThrow(input.agentId, input.cwdSubfolder);
   const connected = deps.hasArcMcp({ sessionKey: input.sessionKey });
-  const [agentPart, sessionPart] = await Promise.all([
+  const [agentPart, sessionDetails] = await Promise.all([
     buildHarnessAgentBrief(target, input.sessionKey, deps, connected),
-    deps.sessionPart({ sessionKey: input.sessionKey, starterSessionKey: input.starterSessionKey, connected }),
+    deps.sessionPart === harnessSessionBrief
+      ? buildHarnessSessionBrief({
+          sessionKey: input.sessionKey,
+          starterSessionKey: input.starterSessionKey,
+          connected,
+        })
+      : deps
+          .sessionPart({ sessionKey: input.sessionKey, starterSessionKey: input.starterSessionKey, connected })
+          .then((brief) => ({ brief, inArc: false, arcSkill: false })),
   ]);
+  const sessionPart = sessionDetails.brief;
   return {
     cwd: target.cwd,
     // Its home is open to it from a folder inside, so it can read and update its own files. On a paired
     // computer its home here is not there, and the transport starts it in its home on that computer (lane B).
     extraDirs: target.machine !== null || target.cwd === target.home ? [] : [target.home],
     systemPrompt: deps.hostRules(joinPromptFileBlocks([agentPart, ...(sessionPart ? [sessionPart] : [])])),
+    inArc: sessionDetails.inArc,
+    arcSkill: sessionDetails.arcSkill,
   };
 }
 

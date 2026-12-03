@@ -13,7 +13,7 @@
  * arc check) leaves that line out rather than fail the start.
  */
 
-import { loadArcWorkerSkill } from "../../acp/control-plane/arc-worker-skill.js";
+import { loadArcCodingWorkerSkill, loadArcWorkerSkill } from "../../acp/control-plane/arc-worker-skill.js";
 import { type HarnessPairedPartner, withHarnessFirstPromptBrief } from "../../acp/control-plane/harness-mcp.js";
 import { harnessManagerName } from "../../acp/harness-manager.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
@@ -25,11 +25,17 @@ import { readHarnessKeyRefs } from "../../vault/harness-key-refs.js";
 
 const log = createSubsystemLogger("agent-harness");
 
-export async function harnessSessionBrief(params: {
+export type HarnessSessionBriefDetails = {
+  brief: string | undefined;
+  inArc: boolean;
+  arcSkill: boolean;
+};
+
+export async function buildHarnessSessionBrief(params: {
   sessionKey: string;
   starterSessionKey?: string;
   connected: boolean;
-}): Promise<string | undefined> {
+}): Promise<HarnessSessionBriefDetails> {
   const entry = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry;
   const starter = params.starterSessionKey ?? harnessSessionStarter(entry);
   const managerName = starter ? harnessManagerName(starter) : undefined;
@@ -38,17 +44,32 @@ export async function harnessSessionBrief(params: {
     pair && starter && managerName && pair.pairedBy.toLowerCase() === starter.toLowerCase()
       ? { sessionKey: pair.sessionKey, name: harnessManagerName(pair.sessionKey), managerName }
       : undefined;
-  // `arc-worker` is for a session with a lead and the tools the MCP brings, so no other is given it.
+  // `arc-worker` and `arc-coding`'s worker section are for a session with a lead and the tools the MCP brings.
   const inArc = starter && params.connected ? await isInArc(params.sessionKey) : false;
-  const arcSkill = inArc ? await loadArcWorkerSkill(params.sessionKey) : undefined;
+  const [arcSkill, arcCodingSkill] = inArc
+    ? await Promise.all([loadArcWorkerSkill(params.sessionKey), loadArcCodingWorkerSkill(params.sessionKey)])
+    : [undefined, undefined];
   const brief = withHarnessFirstPromptBrief("", {
     managerName,
     connected: params.connected,
     keys: readHarnessKeyRefs(entry?.harnessKeys),
     ...(arcSkill ? { arcSkill } : {}),
+    ...(arcCodingSkill ? { arcCodingSkill } : {}),
     ...(pairedPartner ? { pairedPartner } : {}),
   }).trim();
-  return brief || undefined;
+  return {
+    brief: brief || undefined,
+    inArc,
+    arcSkill: Boolean(arcSkill?.trim()),
+  };
+}
+
+export async function harnessSessionBrief(params: {
+  sessionKey: string;
+  starterSessionKey?: string;
+  connected: boolean;
+}): Promise<string | undefined> {
+  return (await buildHarnessSessionBrief(params)).brief;
 }
 
 async function isInArc(sessionKey: string): Promise<boolean> {

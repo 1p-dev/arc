@@ -16,7 +16,7 @@ export type HarnessSessionStart = {
   additionalDirectories: string[];
   readOnly: boolean;
   /** The hand-over and its hash; absent for a session whose agent is no harness agent. */
-  handOver?: { text: string; hash: string };
+  handOver?: { text: string; hash: string; inArc?: boolean; arcSkill?: boolean };
   /** The paired computer a harness agent runs on (lane C's `target.machine`) and its reach; none: this installation. */
   computer?: AcpRuntimeEnsureInput["computer"];
 };

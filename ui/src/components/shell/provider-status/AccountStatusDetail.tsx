@@ -7,6 +7,7 @@
  */
 import { Activity, Check, ChevronRight, ExternalLink, Volume2, VolumeX } from "lucide-react";
 import type { ProviderAccount } from "@/gateway/jobsApi";
+import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -258,7 +259,17 @@ export function AccountStatusDetail({
 }) {
   const { chip } = tab;
   const statusId = providerStatusId(chip);
-  const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
+  const routerStatusLinks =
+    chip.routerAccount && chip.profileId
+      ? getCachedProviderAccounts()?.catalogueLinksByProfile?.[chip.profileId]
+      : undefined;
+  const statusUrl = chip.routerAccount
+    ? routerStatusLinks
+      ? providerStatusUrl(statusId ?? chip.providerId ?? "cliproxy", routerStatusLinks)
+      : undefined
+    : statusId
+      ? providerStatusUrl(statusId)
+      : undefined;
   return (
     <div data-account-detail>
       <div className="flex items-start gap-1 px-2 pb-1.5 pt-2.5">

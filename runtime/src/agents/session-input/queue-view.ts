@@ -15,7 +15,7 @@ import { isMessageOrigin, type MessageOrigin } from "../../sessions/message-orig
 
 export const SESSION_INPUT_QUEUE_VIEW_MAX_ITEMS = 50;
 
-export type SessionInputQueueOrigin = MessageOrigin | "none";
+export type SessionInputQueueOrigin = MessageOrigin | "agent" | "system" | "none";
 
 export type SessionInputQueueItemView = {
   deliveryId: string;
@@ -58,7 +58,9 @@ type QueueMetaRow = {
   created_at: number;
   lease_owner: string | null;
   lease_expires_at: number | null;
+  prov_kind: unknown;
   user_origin: unknown;
+  local_author_kind: unknown;
   system_origin: unknown;
   prov_sender: unknown;
   chat_sender: unknown;
@@ -71,7 +73,9 @@ const SELECT_META_COLUMNS = `
   created_at,
   lease_owner,
   lease_expires_at,
+  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.kind') END AS prov_kind,
   CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.origin') END AS user_origin,
+  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.localAuthor.kind') END AS local_author_kind,
   CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.origin') END AS system_origin,
   CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.sourceSessionKey') END AS prov_sender,
   CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.teamChat.record.fromSessionKey') END AS chat_sender,
@@ -116,11 +120,32 @@ function rowMetadata(row: QueueMetaRow): {
   systemType?: string;
 } {
   if (row.input_kind === "user") {
-    const origin: SessionInputQueueOrigin = isMessageOrigin(row.user_origin) ? row.user_origin : "none";
-    const fromSessionKey = nonEmptyString(row.prov_sender) ?? nonEmptyString(row.chat_sender);
+    const provSender = nonEmptyString(row.prov_sender);
+    const chatSender = nonEmptyString(row.chat_sender);
+    const fromSessionKey = provSender ?? chatSender;
+    let origin: SessionInputQueueOrigin;
+    if (row.prov_kind === "inter_session" || chatSender !== undefined) {
+      // Agent-to-agent / team-chat sends inherit `inputProvenance.origin: "operator"`
+      // from inside turns for trust/authority (`sessions/message-origin.ts`), so count
+      // them as "agent" in queue views rather than letting them read as the human operator.
+      origin = "agent";
+    } else if (row.prov_kind === "remote_peer") {
+      origin = isMessageOrigin(row.user_origin) ? row.user_origin : "remote";
+    } else if (row.prov_kind === "internal_system") {
+      origin = isMessageOrigin(row.user_origin) && row.user_origin !== "operator" ? row.user_origin : "system";
+    } else if (isMessageOrigin(row.user_origin)) {
+      origin = row.user_origin;
+    } else if (row.local_author_kind === "owner") {
+      origin = "operator";
+    } else {
+      origin = "none";
+    }
     return { origin, ...(fromSessionKey ? { fromSessionKey } : {}) };
   }
-  const origin: SessionInputQueueOrigin = isMessageOrigin(row.system_origin) ? row.system_origin : "none";
+  // System rows (timer callbacks, run notices, etc.) also inherit `origin: "operator"`
+  // from the inside turn that armed them; show them as "system" (preserving cron/hook/etc.).
+  const origin: SessionInputQueueOrigin =
+    isMessageOrigin(row.system_origin) && row.system_origin !== "operator" ? row.system_origin : "system";
   const systemType = nonEmptyString(row.system_type);
   return { origin, ...(systemType ? { systemType } : {}) };
 }

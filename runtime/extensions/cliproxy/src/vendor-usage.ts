@@ -29,7 +29,9 @@ import {
 } from "./management-api.js";
 import {
   cacheTransientAntigravityProjectId,
+  cacheTransientClaudePlan,
   CLIPROXY_USAGE_LABEL,
+  lookupTransientClaudePlan,
   lookupTransientRouterAccountHints,
   managementKeyRejectedFields,
   parseCliProxyQuotaFetch,
@@ -41,6 +43,9 @@ import { CLIPROXY_PROVIDER_ID } from "./wires.js";
 
 /** Minimum slot before retrying a vendor 401 ("Signed out"), matching the 10-minute vendor refresh cadence. */
 export const CLIPROXY_VENDOR_USAGE_INTERVAL_MS = 10 * 60 * 1000;
+/** Short abort cap for the best-effort `/api/oauth/profile` tier read so a slow profile never drops valid usage windows. */
+export const CLIPROXY_CLAUDE_PROFILE_TIMEOUT_MS = 1_500;
+const MIN_CLAUDE_PROFILE_REMAINING_MS = 50;
 
 export type CliProxyVendorUsageAccountType = "claude" | "codex" | "antigravity" | "kimi" | "xai";
 
@@ -325,6 +330,50 @@ async function callVendorTarget(params: {
   } catch {
     return { kind: "ok", status: envelope.status_code, rawBody, json: undefined, jsonValid: false };
   }
+}
+
+/**
+ * Extract ONLY the branded Claude subscription tier from Anthropic's `GET /api/oauth/profile` payload.
+ *
+ * Returns a value from a closed set ("Claude Pro", "Claude Max", "Claude Max 5x", "Claude Max 20x",
+ * "Claude Team", "Claude Enterprise", "Claude Free") or `undefined`. Never reads, retains, or reflects
+ * emails, names, UUIDs, organisation names, or arbitrary strings from the profile response.
+ */
+export function parseClaudeProfilePlan(payload: unknown): string | undefined {
+  if (!isRecord(payload)) {
+    return undefined;
+  }
+  const account = isRecord(payload.account) ? payload.account : undefined;
+  if (!account) {
+    return undefined;
+  }
+  const org = isRecord(payload.organization) ? payload.organization : {};
+  if (account.has_claude_max === true) {
+    const tierSources = [org.rate_limit_tier, org.organization_type, org.seat_tier]
+      .filter((value): value is string => typeof value === "string")
+      .join(" ");
+    if (/20\s*x/iu.test(tierSources)) {
+      return "Claude Max 20x";
+    }
+    if (/5\s*x/iu.test(tierSources)) {
+      return "Claude Max 5x";
+    }
+    return "Claude Max";
+  }
+  if (account.has_claude_pro === true) {
+    return "Claude Pro";
+  }
+  if (typeof account.has_claude_max === "boolean" || typeof account.has_claude_pro === "boolean") {
+    const orgType = typeof org.organization_type === "string" ? org.organization_type : "";
+    if (/enterprise/iu.test(orgType)) {
+      return "Claude Enterprise";
+    }
+    if (/team/iu.test(orgType)) {
+      return "Claude Team";
+    }
+    return "Claude Free";
+  }
+  return undefined;
 }
 
 /** Parse Antigravity's `loadCodeAssist` response for plan label and optional `cloudaicompanionProject`. */
@@ -1155,9 +1204,11 @@ async function readVendorAccountUsage(params: {
   routerAccount: CliProxyVendorUsageAccount;
   fetchFn: typeof fetch;
   signal: AbortSignal;
+  timeoutMs: number;
   now: () => number;
   heldUntil?: () => number | undefined;
 }): Promise<ProviderUsageSnapshot> {
+  const wallStartMs = Date.now();
   const now = params.now();
   const root = resolveCliProxyManagementRoot(params.routerRoot);
   if (!root) {
@@ -1234,6 +1285,48 @@ async function readVendorAccountUsage(params: {
     const parsed = parseClaudeUsagePayload(res.json);
     windows = parsed.windows;
     extraUsage = parsed.extraUsage;
+    const cached = lookupTransientClaudePlan(root, params.routerAccount.ref, now);
+    if (cached) {
+      plan = cached.plan ?? params.routerAccount.plan;
+    } else {
+      const remainingMs = params.timeoutMs - (Date.now() - wallStartMs);
+      if (remainingMs >= MIN_CLAUDE_PROFILE_REMAINING_MS && !params.signal.aborted) {
+        const profileBudgetMs = Math.min(CLIPROXY_CLAUDE_PROFILE_TIMEOUT_MS, Math.max(1, Math.floor(remainingMs / 2)));
+        const profileSignal = AbortSignal.any([params.signal, AbortSignal.timeout(profileBudgetMs)]);
+        let parsedPlan: string | undefined;
+        let cacheOutcome = true;
+        try {
+          const profileRes = await callVendorTarget({
+            root,
+            vendor: "claudeProfile",
+            authIndex: params.routerAccount.ref,
+            managementKey: params.managementKey,
+            fetchFn: params.fetchFn,
+            signal: profileSignal,
+            now,
+            heldUntil: params.heldUntil,
+          });
+          if (profileRes.kind === "outer-rejected") {
+            return profileRes.snapshot;
+          }
+          if (profileRes.kind === "ok" && profileRes.jsonValid) {
+            parsedPlan = parseClaudeProfilePlan(profileRes.json);
+          }
+        } catch (error) {
+          if (params.signal.aborted) {
+            cacheOutcome = false;
+            throw error;
+          }
+          // Best-effort tier enrichment: own short timeout or transient error keeps valid usage windows.
+        }
+        if (cacheOutcome) {
+          cacheTransientClaudePlan(root, params.routerAccount.ref, parsedPlan, now);
+        }
+        plan = parsedPlan ?? params.routerAccount.plan;
+      } else {
+        plan = params.routerAccount.plan;
+      }
+    }
   } else {
     const parsed = parseCodexUsagePayload(res.json, now);
     windows = parsed.windows;
@@ -1274,6 +1367,7 @@ export async function fetchCliProxyAccountUsageSnapshot(ctx: {
           routerAccount: ctx.routerAccount,
           fetchFn: ctx.fetchFn,
           signal,
+          timeoutMs: ctx.timeoutMs,
           now: ctx.now ?? Date.now,
           heldUntil: ctx.routerManagementHeldUntil,
         }),

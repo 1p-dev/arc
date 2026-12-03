@@ -467,6 +467,14 @@ async function prompt(id, params) {
         update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
       }
     }
+    // `#drift-200`: 199 non-hunting read calls while t1 runs (200 tool calls total), for the 200-step drift nudge.
+    if (text.includes("#drift-200")) {
+      for (let n = 0; n < 199; n++) {
+        const toolCallId = `d${n}`;
+        update(params.sessionId, { sessionUpdate: "tool_call", toolCallId, title: `Read f${n}.ts`, kind: "read" });
+        update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+      }
+    }
     if (text.includes("#tool-done")) {
       update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" });
     }

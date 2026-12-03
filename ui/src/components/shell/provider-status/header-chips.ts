@@ -174,18 +174,39 @@ function hasRouterSnapshotFailure(snap: ProviderUsageSnapshot | null | undefined
   return Boolean(snap && (snap.error || snap.issue || snap.refreshIssue));
 }
 
-/** A chip's pause: its account's cooldown, or an external pause carried by the snapshot (a harness's own sign-in
- *  resting, or a cooling router account). The latter has no profileId, so nothing offers to clear it. */
+/** A chip's pause: its account's cooldown, an external pause carried by the snapshot (a harness's own sign-in
+ *  resting, or a cooling router account), or an active router-side cooldown from `onboard.status`. Router-side and
+ *  harness pauses have no profileId, so nothing offers to clear them. */
 export function chipCooldown(
   cooldowns: Record<string, ProviderAccountCooldown>,
   chip: HeaderChip,
+  now: number = Date.now(),
 ): ProviderAccountCooldown | null {
   const own = cooldownForChip(cooldowns, chip.profileId);
   if (own) return own;
   const resting = chip.provider?.resting;
-  return resting
-    ? { profileId: "", provider: chip.provider!.provider, label: chip.name ?? chip.family, until: resting.until, reason: resting.reason }
-    : null;
+  if (resting) {
+    return {
+      profileId: "",
+      provider: chip.provider!.provider,
+      label: chip.name ?? chip.family,
+      until: resting.until,
+      reason: resting.reason,
+    };
+  }
+  const routerRetryAt = chip.routerAccount?.retryAt ?? chip.account?.routerAccount?.retryAt;
+  if (typeof routerRetryAt === "number" && routerRetryAt > now) {
+    const quotaBlocked = chip.routerAccount?.quotaBlocked ?? chip.account?.routerAccount?.quotaBlocked;
+    const unavailable = chip.routerAccount?.unavailable ?? chip.account?.routerAccount?.unavailable;
+    return {
+      profileId: "",
+      provider: chip.providerId ?? chip.account?.provider ?? chip.provider?.provider ?? "cliproxy",
+      label: chip.name ?? chip.family,
+      until: routerRetryAt,
+      reason: quotaBlocked ? "rate_limit" : unavailable ? "router_unavailable" : "overloaded",
+    };
+  }
+  return null;
 }
 
 /** Compact, live-counting "time remaining" for the cooldown banner. Shows
@@ -217,6 +238,12 @@ export type RouterAccountChipMeta = {
   familyLabel?: string;
   /** Marketed plan name ("Claude Max", "ChatGPT Plus", or router plan string), matching Accounts. */
   planName?: string;
+  /** The router marked this account unavailable (from onboard.status). */
+  unavailable?: true;
+  /** The router marked this account blocked on quota (from onboard.status). */
+  quotaBlocked?: true;
+  /** When the router will try this account again (epoch ms, from onboard.status). */
+  retryAt?: number;
 };
 
 export type HeaderChip = {
@@ -665,7 +692,7 @@ export function buildHeaderChips(args: {
               : null);
           const company = routerAccountLogoId(routerAccount.type);
           const familyLabel = routerAccountFamilyLabel(routerAccount.type) ?? ownSnap?.plan;
-          const planName = routerPlanName(routerAccount.type, routerAccount.plan);
+          const planName = routerPlanName(routerAccount.type, routerAccount.plan ?? ownSnap?.plan);
           const customName = entry.customName?.trim();
           const operatorLabel = routerAccount.label?.trim();
           const nonOperatorLabel =
@@ -689,6 +716,9 @@ export function buildHeaderChips(args: {
               routerLabel,
               ...(familyLabel ? { familyLabel } : {}),
               ...(planName ? { planName } : {}),
+              ...(routerAccount.unavailable ? { unavailable: true as const } : {}),
+              ...(routerAccount.quotaBlocked ? { quotaBlocked: true as const } : {}),
+              ...(routerAccount.retryAt !== undefined ? { retryAt: routerAccount.retryAt } : {}),
             },
             provider: effectiveSnap,
             percents,
@@ -922,6 +952,10 @@ export function resolveHeaderProviderAlert(
 
   if (cooled) {
     return { kind: "cooldown", cooldown: cooled };
+  }
+
+  if (chip.routerAccount?.unavailable || chip.account?.routerAccount?.unavailable) {
+    return { kind: "error", error: `Unavailable in ${chip.routerAccount?.routerLabel ?? "CLIProxyAPI"}` };
   }
 
   if (issue) {

@@ -13,6 +13,7 @@
  * once and hands the routing + delivery work to a bounded non-blocking outbox.
  */
 
+import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import type { PushOutbox } from "../push/outbox.js";
 import {
   getSubagentDepth,
@@ -70,12 +71,25 @@ export type ReplyChatFacts = {
   readonly workerSession?: boolean;
 };
 
+function isSilentOrEmptyReplyText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || isSilentReplyText(trimmed, SILENT_REPLY_TOKEN)) {
+    return true;
+  }
+  if (!trimmed.startsWith("NO_") || trimmed.length >= SILENT_REPLY_TOKEN.length) {
+    return false;
+  }
+  return SILENT_REPLY_TOKEN.startsWith(trimmed);
+}
+
 export type FinishedReply = {
   readonly sessionKey: string;
   readonly runId: string;
   /** The reply's visible text: the assistant's own words, never tool output. */
   readonly text: string;
   readonly aborted: boolean;
+  /** Live chat UI connection that started or steered this turn, if any. */
+  readonly initiatorConnId?: string;
 };
 
 export type ReplyAlertFacts = {
@@ -121,7 +135,7 @@ export type ReplyAlertDecision =
  * 8. Nobody is alerted about a chat someone is already reading, on any channel.
  */
 export function decideReplyAlert(facts: ReplyAlertFacts): ReplyAlertDecision {
-  if (!facts.text.trim()) {
+  if (isSilentOrEmptyReplyText(facts.text)) {
     return { notify: false, reason: "no-reply-text" };
   }
   if (facts.aborted) {
@@ -155,10 +169,14 @@ export type ReplyAlertLogger = {
   warn: (message: string, meta?: Record<string, unknown>) => void;
 };
 
+export type ChatViewersLookupOptions = {
+  readonly initiatorConnId?: string;
+};
+
 export type ReplyAlertServiceDeps = {
   readonly outbox: Pick<PushOutbox, "submit">;
   readonly chatFacts: (sessionKey: string) => ReplyChatFacts;
-  readonly chatViewers: (sessionKey: string) => ChatViewer[];
+  readonly chatViewers: (sessionKey: string, opts?: ChatViewersLookupOptions) => ChatViewer[];
   readonly route?: typeof routeNotification;
   readonly now?: () => number;
   /** Optional emergency kill-switch (`gateway.notifications.replyAlerts.enabled`). Defaults to true. */
@@ -203,7 +221,7 @@ export function createReplyAlertService(deps: ReplyAlertServiceDeps): ReplyAlert
         deps.enabled?.() === false ||
         !reply.sessionKey ||
         isWorkerReplySessionKey(reply.sessionKey) ||
-        !reply.text.trim() ||
+        isSilentOrEmptyReplyText(reply.text) ||
         reply.aborted ||
         alreadyQueued(reply, nowMs)
       ) {
@@ -211,7 +229,10 @@ export function createReplyAlertService(deps: ReplyAlertServiceDeps): ReplyAlert
       }
       deps.outbox.submit("reply", async () => {
         const chat = deps.chatFacts(reply.sessionKey);
-        const viewers = deps.chatViewers(reply.sessionKey);
+        const viewers = deps.chatViewers(
+          reply.sessionKey,
+          reply.initiatorConnId ? { initiatorConnId: reply.initiatorConnId } : undefined,
+        );
         const decision = decideReplyAlert({
           sessionKey: reply.sessionKey,
           text: reply.text,

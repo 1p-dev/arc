@@ -60,6 +60,12 @@ export async function readHarnessSessionStart(params: {
     mcp.notices.length > 0
       ? `${handOver.systemPrompt}\n\n## MCP servers you were not given\n\n${mcp.notices.map((notice) => `- ${notice}`).join("\n")}`
       : handOver.systemPrompt;
+  const deliveredHandOver = {
+    text,
+    hash: handOverHash(text),
+    inArc: handOver.inArc,
+    arcSkill: handOver.arcSkill,
+  };
   if (machine) {
     // On a paired computer the client finds the agent's folder there: no folder of this installation goes with it.
     return {
@@ -67,7 +73,7 @@ export async function readHarnessSessionStart(params: {
       readOnly: resolved.target.row.readOnly,
       computer: { name: machine.name, nodeId: machine.nodeId, reach: resolved.target.row.reach },
       ...(mcp.servers.length > 0 ? { mcpServers: mcp.servers } : {}),
-      handOver: { text, hash: handOverHash(text) },
+      handOver: deliveredHandOver,
     };
   }
   return {
@@ -76,6 +82,6 @@ export async function readHarnessSessionStart(params: {
     additionalDirectories: cwd === home ? [] : [home],
     readOnly: resolved.target.row.readOnly,
     ...(mcp.servers.length > 0 ? { mcpServers: mcp.servers } : {}),
-    handOver: { text, hash: handOverHash(text) },
+    handOver: deliveredHandOver,
   };
 }

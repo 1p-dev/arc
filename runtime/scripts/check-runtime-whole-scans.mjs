@@ -913,6 +913,12 @@ export const REGISTERED_PERIODIC_JOBS = [
     bound: "indexed expiry sweep over active run notices",
   },
   {
+    file: "src/gateway/stale-wait-sweep.ts",
+    name: "stale-wait-sweep",
+    bound:
+      "two bounded B-tree range seeks on idx_journal_entries_status (waiting/blocked, 4h-7d, LIMIT 200) plus O(1) session lookups per matched wait",
+  },
+  {
     file: "src/sessions/passthrough-reaper.ts",
     name: "passthrough-reaper",
     bound: "in-place quarantine dir cache skips unchanged session dirs (slice G2 #747)",

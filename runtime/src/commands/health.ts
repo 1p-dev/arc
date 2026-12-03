@@ -89,8 +89,9 @@ export type HealthSummary = {
   idleCompactionFailures?: IdleCompactionFailure[];
   /**
    * Active workspace watcher health (O(1) read from the in-memory watcher
-   * handle: backend, degraded flag, overflow counter, fallback reasons, and
-   * startup catch-up outcome; omitted when the watcher has not started).
+   * handle: backend, degraded flag, overflow counter, fallback reasons,
+   * startup catch-up outcome, and Linux low inotify queue warning; omitted
+   * when the watcher has not started).
    */
   watcher?: WatcherHealthSummary;
 };
@@ -935,6 +936,9 @@ export async function healthCommand(
       for (const failure of summary.idleCompactionFailures) {
         runtime.log(`- ${failure.sessionKey} [${failure.step}]: ${failure.error}`);
       }
+    }
+    if (summary.watcher?.inotifyQueueLimitLow) {
+      runtime.log(info(`Workspace watcher: ${summary.watcher.inotifyQueueLimitLow.reason}`));
     }
   }
 

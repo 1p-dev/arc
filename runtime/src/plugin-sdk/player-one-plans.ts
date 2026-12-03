@@ -30,10 +30,15 @@ export type PlayerOnePlanModel = {
   effort?: string;
 };
 
+/** Whether a Player One AI plan is the free trial or a paid plan. Unknown values count as absent. */
+export type PlayerOnePlanTier = "free-trial" | "paid";
+
 export type PlayerOnePlan = {
   id: string;
   /** Shown on the card and in the account name ("Player One · <name>"). */
   name: string;
+  /** Optional plan tier (`"free-trial"` or `"paid"`). Omitted or unknown values default to free-trial wording. */
+  tier?: PlayerOnePlanTier;
   /** The model's shown name (default "Player One AI"). */
   displayName?: string;
   status?: "active" | "exhausted" | "suspended";

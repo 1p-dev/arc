@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { QueuedRowTaken } from "../halted-inputs.js";
+import { queuedMessageSenderKey } from "./queued-message-lateness.js";
 import {
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
@@ -426,7 +427,34 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
        outcome = excluded.outcome,
        completed_at = excluded.completed_at`,
   );
+  const findSenderWatermark = db.prepare(
+    `SELECT latest_created_at
+       FROM session_input_sender_watermarks
+      WHERE session_key = ? AND source_session_key = ?`,
+  );
+  const upsertSenderWatermark = db.prepare(
+    `INSERT INTO session_input_sender_watermarks (
+       session_key, source_session_key, latest_created_at, updated_at
+     ) VALUES (?, ?, ?, ?)
+     ON CONFLICT(session_key, source_session_key) DO UPDATE SET
+       latest_created_at = MAX(session_input_sender_watermarks.latest_created_at, excluded.latest_created_at),
+       updated_at = excluded.updated_at`,
+  );
   const deleteClaimed = db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ? AND lease_owner = ?");
+
+  const recordSenderWatermark = (sessionKey: string, createdAt: number, payloadJson: string, now: number): void => {
+    let payload: StoredSessionInputPayload;
+    try {
+      payload = JSON.parse(payloadJson) as StoredSessionInputPayload;
+    } catch {
+      return;
+    }
+    const senderKey = queuedMessageSenderKey(payload.input);
+    if (!senderKey) {
+      return;
+    }
+    upsertSenderWatermark.run(sessionKey, senderKey, createdAt, now);
+  };
 
   const settleClaimed = (params: {
     deliveryId: string;
@@ -824,13 +852,16 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       try {
         const row = db
           .prepare(
-            `SELECT 1 FROM session_input_queue
+            `SELECT created_at, payload_json FROM session_input_queue
               WHERE delivery_id = ? AND lease_owner = ?`,
           )
-          .get(params.deliveryId, params.owner);
+          .get(params.deliveryId, params.owner) as { created_at: number; payload_json: string } | undefined;
         if (!row) {
           db.exec("COMMIT");
           return false;
+        }
+        if (params.outcome === "processed") {
+          recordSenderWatermark(params.sessionKey, row.created_at, row.payload_json, params.now);
         }
         settleClaimed({
           deliveryId: params.deliveryId,
@@ -857,6 +888,11 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         | QueueRow
         | undefined;
       return row ? fromRow(row) : undefined;
+    },
+
+    latestDeliveredFromSender(sessionKey: string, sourceSessionKey: string): number | undefined {
+      const row = findSenderWatermark.get(sessionKey, sourceSessionKey) as { latest_created_at: number } | undefined;
+      return row?.latest_created_at;
     },
 
     countQueued(sessionKey?: string): number {
