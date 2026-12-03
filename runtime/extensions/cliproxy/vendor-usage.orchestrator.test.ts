@@ -21,7 +21,7 @@ import {
 } from "../../src/infra/provider-usage.load.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import cliproxyPlugin from "./index.js";
-import { clearTransientCliProxyHintsForTests } from "./src/usage.js";
+import { resetCliProxyQuotaCacheForTests } from "./src/usage.js";
 
 vi.mock("../../src/plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
@@ -97,7 +97,7 @@ beforeEach(() => {
   resetRouterManagementHoldsForTests();
   clearRouterManagementViews();
   clearRouterAccountProfilesForTests();
-  clearTransientCliProxyHintsForTests();
+  resetCliProxyQuotaCacheForTests();
   clearRuntimeAuthProfileStoreSnapshots();
 });
 
@@ -106,7 +106,7 @@ afterEach(() => {
   resetRouterManagementHoldsForTests();
   clearRouterManagementViews();
   clearRouterAccountProfilesForTests();
-  clearTransientCliProxyHintsForTests();
+  resetCliProxyQuotaCacheForTests();
   clearRuntimeAuthProfileStoreSnapshots();
 });
 
