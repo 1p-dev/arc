@@ -322,3 +322,184 @@ describe("roll 52 router Step 7 UI fixes", () => {
     expect(screen.getByText("84%")).toBeInTheDocument();
   });
 });
+
+describe("T-1203 router Refresh controls", () => {
+  const routerRows = [
+    {
+      id: "cliproxy:a6",
+      provider: "cliproxy",
+      source: "profile",
+      type: "api_key",
+      customName: "SENT",
+      accountKind: "subscription",
+      ownerBilling: { configurable: true, models: {} },
+      routerAccount: {
+        prefix: "a6",
+        type: "codex",
+        plan: "plus",
+        label: "sent@example.com",
+        from: "cliproxy:default",
+      },
+    },
+    {
+      id: "cliproxy:default",
+      provider: "cliproxy",
+      source: "profile",
+      type: "api_key",
+      accountKind: "subscription",
+      routerType: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      ownerBilling: {
+        configurable: true,
+        default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" },
+        models: {},
+      },
+    },
+  ];
+
+  it("shows Refresh on the router row (not derived rows), syncs via routers.panel.sync without opening the modal, and reloads", async () => {
+    let statusCalls = 0;
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        statusCalls += 1;
+        return {
+          ok: true,
+          payload: { providers: routerRows, accountOrder: { cliproxy: ["cliproxy:a6", "cliproxy:default"] } },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return {
+          ok: true,
+          payload: {
+            accounts: {
+              "cliproxy:a6": { profileId: "cliproxy:a6", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+              "cliproxy:default": {
+                profileId: "cliproxy:default",
+                rows: [{ kind: "chat", routable: true, phrase: "In your plan" }],
+              },
+            },
+          },
+        };
+      }
+      if (method === "routers.panel.sync") {
+        return { ok: true, payload: { ok: true, instanceId: "cliproxy", status: { instanceId: "cliproxy", supported: true } } };
+      }
+      if (method === "models.list") return { ok: true, payload: { models: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    render(<ProvidersSection />);
+    await screen.findByText("SENT");
+
+    const ownRow = document.querySelector('[data-routing-row="cliproxy:default"]') as HTMLElement;
+    const derivedRow = document.querySelector('[data-routing-row="cliproxy:a6"]') as HTMLElement;
+    expect(within(derivedRow).queryByRole("button", { name: /^Refresh$/i })).toBeNull();
+
+    const rowRefresh = within(ownRow).getByRole("button", { name: /^Refresh$/i });
+    fireEvent.click(rowRefresh);
+
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("routers.panel.sync", { instanceId: "cliproxy" });
+    });
+    await waitFor(() => {
+      expect(statusCalls).toBeGreaterThanOrEqual(2);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(state.toast.success).toHaveBeenCalledWith("Refreshed CLIProxyAPI accounts.");
+  });
+
+  it("wires top-bar Refresh in the derived router-account window (ProvidersSection) to routers.panel.sync", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: { providers: routerRows, accountOrder: { cliproxy: ["cliproxy:a6", "cliproxy:default"] } },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return {
+          ok: true,
+          payload: {
+            accounts: {
+              "cliproxy:a6": { profileId: "cliproxy:a6", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+              "cliproxy:default": {
+                profileId: "cliproxy:default",
+                rows: [{ kind: "chat", routable: true, phrase: "In your plan" }],
+              },
+            },
+          },
+        };
+      }
+      if (method === "routers.panel.sync") {
+        return { ok: true, payload: { ok: true, instanceId: "cliproxy", status: { instanceId: "cliproxy", supported: true } } };
+      }
+      if (method === "models.list") return { ok: true, payload: { models: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    render(<ProvidersSection />);
+    fireEvent.click(await screen.findByText("SENT"));
+
+    const dialog = await screen.findByRole("dialog");
+    const actionBar = dialog.querySelector('[data-provider-detail-actions="cliproxy:a6"]') as HTMLElement;
+    expect(actionBar).not.toBeNull();
+    const refreshBtn = within(actionBar).getByRole("button", { name: /^Refresh$/i });
+    fireEvent.click(refreshBtn);
+
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("routers.panel.sync", { instanceId: "cliproxy" });
+    });
+    expect(await within(actionBar).findByText("Refreshed from CLIProxyAPI.")).toBeInTheDocument();
+  });
+
+  it("wires top-bar Refresh in ConnectedProviderDetailModal for router-derived cliproxy:aN accounts", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return { ok: true, payload: { providers: routerRows } };
+      }
+      if (method === "providers.usedFor") {
+        return {
+          ok: true,
+          payload: {
+            accounts: {
+              "cliproxy:a6": { profileId: "cliproxy:a6", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+            },
+          },
+        };
+      }
+      if (method === "routers.panel.sync") {
+        return { ok: true, payload: { ok: true, instanceId: "cliproxy", status: { instanceId: "cliproxy", supported: true } } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="cliproxy"
+        profileId="cliproxy:a6"
+        title="CLIProxyAPI"
+        account={{
+          provider: "cliproxy",
+          profileId: "cliproxy:a6",
+          profileSource: "api_key",
+          customName: "SENT",
+          fetchedAt: 0,
+        }}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const actionBar = dialog.querySelector('[data-provider-detail-actions="cliproxy:a6"]') as HTMLElement;
+    expect(actionBar).not.toBeNull();
+
+    const refreshBtn = await within(actionBar).findByRole("button", { name: /^Refresh$/i });
+    fireEvent.click(refreshBtn);
+
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("routers.panel.sync", { instanceId: "cliproxy" });
+    });
+    expect(await within(actionBar).findByText("Refreshed from CLIProxyAPI.")).toBeInTheDocument();
+  });
+});

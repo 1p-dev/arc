@@ -8,6 +8,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { refreshProviderDiscoveryNow } from "../../agents/providers/discovery-cache.js";
 import { isSameOriginUrl } from "../../agents/providers/router-origin-guard.js";
 import { getProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -67,6 +68,72 @@ const FORWARDED_REQUEST_HEADERS = [
 
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+/** Collapse bursts of panel writes into one forced discovery/management sync. */
+export const ROUTER_PANEL_WRITE_SYNC_DEBOUNCE_MS = 1_000;
+
+interface WriteSyncEntry {
+  timer: ReturnType<typeof setTimeout> | null;
+  inFlight: Promise<void> | null;
+  pending: boolean;
+}
+
+const writeSyncByInstance = new Map<string, WriteSyncEntry>();
+
+function scheduleRouterWriteSync(
+  instanceId: string,
+  syncFn: (instanceId: string) => Promise<void>,
+  debounceMs: number,
+): void {
+  const key = instanceId.trim().toLowerCase();
+  let entry = writeSyncByInstance.get(key);
+  if (!entry) {
+    entry = { timer: null, inFlight: null, pending: false };
+    writeSyncByInstance.set(key, entry);
+  }
+  if (entry.timer) {
+    clearTimeout(entry.timer);
+    entry.timer = null;
+  }
+  const runSync = (): void => {
+    entry.timer = null;
+    if (entry.inFlight) {
+      entry.pending = true;
+      return;
+    }
+    entry.pending = false;
+    const promise = syncFn(instanceId)
+      .catch((err) => {
+        log.warn(
+          `evt=router_panel_write_sync_failed instanceId=${instanceId} err=${err instanceof Error ? err.message : String(err)}`,
+        );
+      })
+      .finally(() => {
+        entry.inFlight = null;
+        if (entry.pending) {
+          entry.pending = false;
+          runSync();
+        } else if (!entry.timer && writeSyncByInstance.get(key) === entry) {
+          writeSyncByInstance.delete(key);
+        }
+      });
+    entry.inFlight = promise;
+  };
+  entry.timer = setTimeout(runSync, Math.max(0, debounceMs));
+  entry.timer.unref?.();
+}
+
+/** Test isolation only: cancel any pending debounced post-write sync timers. */
+export function resetRouterPanelWriteSyncForTests(): void {
+  for (const entry of writeSyncByInstance.values()) {
+    if (entry.timer) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+    }
+    entry.pending = false;
+  }
+  writeSyncByInstance.clear();
+}
+
 export interface RouterPanelProxyDeps {
   resolveRouterOrigin?: () => string | undefined;
   getProvider?: (id: string) => ProviderRecord | undefined;
@@ -75,6 +142,8 @@ export interface RouterPanelProxyDeps {
   ) => Promise<{ ok: true; secret: string } | { ok: false; code?: RouterVaultFailureCode; message: string }>;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  syncRouter?: (instanceId: string) => Promise<void>;
+  writeSyncDebounceMs?: number;
 }
 
 /** Rejects traversal, double slashes, encoded slashes/dots, backslashes, and control chars on the RAW path. */
@@ -226,6 +295,9 @@ export function createRouterPanelHttpHandler(
   const readKey = deps.readManagementKey ?? ((id: string) => readRouterManagementKeySecret(id));
   const fetchFn = deps.fetchImpl ?? fetch;
   const nowFn = deps.now ?? (() => Date.now());
+  const syncRouterFn =
+    deps.syncRouter ?? ((id: string) => refreshProviderDiscoveryNow({ providerIds: [id], force: true }));
+  const writeSyncDebounceMs = deps.writeSyncDebounceMs ?? ROUTER_PANEL_WRITE_SYNC_DEBOUNCE_MS;
 
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const routerOrigin = getOrigin();
@@ -521,5 +593,16 @@ export function createRouterPanelHttpHandler(
       }
     }
     res.end(resBuf.body);
+
+    // Debounced forced sync after any successful management write (POST/PUT/PATCH/DELETE to /v8/management/*),
+    // so an account added, renamed, disabled, or removed in Arc's router panel appears within seconds.
+    const isManagementWrite =
+      method !== "GET" &&
+      method !== "HEAD" &&
+      method !== "OPTIONS" &&
+      (subpath === "/v8/management" || subpath.startsWith("/v8/management/"));
+    if (isManagementWrite && upstream.status >= 200 && upstream.status < 300) {
+      scheduleRouterWriteSync(instanceId, syncRouterFn, writeSyncDebounceMs);
+    }
   };
 }

@@ -439,14 +439,17 @@ async function discoverForProvider(
 /** The router's management view, or undefined; never throws (a failure is the model-list fallback). */
 async function readManagementView(
   providerId: string,
-  read?: (providerId: string) => Promise<RouterManagementView | undefined>,
+  read?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>,
+  force = false,
 ): Promise<RouterManagementView | undefined> {
   try {
     if (read) {
-      return await read(providerId);
+      return force ? await read(providerId, { force: true }) : await read(providerId);
     }
-    const { readRouterManagementView } = await import("./router-management-read.runtime.js");
-    return await readRouterManagementView(providerId);
+    const runtime = await import("./router-management-read.runtime.js");
+    return force
+      ? await runtime.forceRouterManagementRead(providerId)
+      : await runtime.readRouterManagementView(providerId);
   } catch (err) {
     log.warn(`router management read failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
     return undefined;
@@ -515,7 +518,9 @@ export function refreshProviderDiscovery(opts?: {
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
-  readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
+  /** Bypass the 5-minute router management read floor via `forceRouterManagementRead` (keeps 401/403 holds). */
+  forceManagementRead?: boolean;
   /** Router accounts rework slice 6: automatic naming after a management read (tests inject it). */
   autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   /** Router full integration S3: the derived-accounts sync after each management read (tests inject it). */
@@ -528,6 +533,7 @@ export function refreshProviderDiscovery(opts?: {
   const discover = opts?.discover ?? realDiscover;
   const providers = opts?.providers ?? discoverableProviders();
   const stamp = opts?.now ?? Date.now();
+  const forceManagementRead = opts?.forceManagementRead === true;
   refreshInFlight = (async () => {
     // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
     const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(providers));
@@ -560,10 +566,10 @@ export function refreshProviderDiscovery(opts?: {
           );
           backoff.delete(rec.id);
           changed = true;
-          if (isCliProxyRecord(rec)) {
+          if (cliproxy) {
             // What is behind the router, from its management API when a key is linked (router plan v2, B-2); a
             // failed read drops the view, so this router alone declares from its model list until the next pass.
-            const readView = await readManagementView(rec.id, opts?.readManagement);
+            const readView = await readManagementView(rec.id, opts?.readManagement, forceManagementRead);
             // Adapter Name job (router accounts rework, slice 6): name unnamed accounts once under connect consent.
             const view = await autoNameAccounts(rec.id, readView, opts?.autoName);
             setRouterManagementView(rec.id, view);
@@ -589,6 +595,17 @@ export function refreshProviderDiscovery(opts?: {
             credentialSent,
             now: stamp,
           });
+        } else if (cliproxy && forceManagementRead) {
+          // Explicit forced sync when the router returned 0 models (e.g. a newly added account with no listed models
+          // yet, or the last account removed in CLIProxyAPI): sync derived accounts if the management read succeeds,
+          // without wiping prior state if the management read itself failed or was held.
+          const readView = await readManagementView(rec.id, opts?.readManagement, true);
+          if (readView) {
+            const view = await autoNameAccounts(rec.id, readView, opts?.autoName);
+            setRouterManagementView(rec.id, view);
+            await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
+            changed = true;
+          }
         }
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
@@ -701,12 +718,13 @@ export function listDiscoverableProviderSnapshots(): Array<{
  */
 export async function refreshProviderDiscoveryNow(opts?: {
   providerIds?: string[];
-  /** Bypass the post-wait cached-models early return (e.g. right after linking a router management key). */
+  /** Bypass the post-wait cached-models early return and the 5-minute router management read floor. */
   force?: boolean;
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
-  readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
+  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
   now?: number;
 }): Promise<void> {
@@ -755,6 +773,8 @@ export async function refreshProviderDiscoveryNow(opts?: {
       providers: selectedProviders,
       resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
       readManagement: opts?.readManagement,
+      forceManagementRead: opts?.force,
+      autoName: opts?.autoName,
       syncDerived: opts?.syncDerived,
       now: stamp,
     });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Plus, Zap, Ban } from "lucide-react";
+import { Plus, RefreshCw, Zap, Ban } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -73,7 +73,7 @@ import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
 import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
 import { setConnectionOwnerBilling, setModelOwnerBilling } from "@/gateway/ownerBillingApi";
 import { parseOwnerBillingView, type OwnerBillingMode, type OwnerBillingView } from "@/lib/ownerBilling";
-import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
+import { isCliProxyRouterProviderId, syncRouterPanel } from "@/gateway/routerPanelApi";
 import { routerDerivedRemoveAskOf, type RouterDerivedRemoveAsk } from "@/gateway/routerDerivedRemove";
 import { PlayerOnePlanRemoveDialog } from "@/components/settings/PlayerOnePlanRemoveDialog";
 import { RouterDerivedRemoveDialog } from "@/components/settings/RouterDerivedRemoveDialog";
@@ -1249,6 +1249,7 @@ export function ProvidersSection({
   }, []);
 
   const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [syncingRouter, setSyncingRouter] = useState<string | null>(null);
   const [refreshMsg, setRefreshMsg] = useState<Record<string, { text: string; ok: boolean }>>({});
   // Last-sign-in notes the operator dismissed, by profile id -> the attempt's
   // time, so a dismissed note stays dismissed and a newer failure shows again.
@@ -1322,6 +1323,51 @@ export function ProvidersSection({
   const dismissRefreshMsg = useCallback((profileId: string) => {
     setRefreshMsg((prev) => { const next = { ...prev }; delete next[profileId]; return next; });
   }, []);
+
+  const handleSyncRouter = useCallback(
+    async (p: ProviderInfo, opts?: { fromRow?: boolean }) => {
+      const instanceId = p.provider;
+      const routerOwner = p.routerAccount?.from ? providers.find((row) => row.id === p.routerAccount?.from) : p;
+      const label = routerOwner ? accountName(routerOwner) : providerDisplayName(instanceId);
+      setSyncingRouter(instanceId);
+      if (!opts?.fromRow) {
+        setRefreshMsg((prev) => {
+          const next = { ...prev };
+          delete next[p.id];
+          return next;
+        });
+      }
+      try {
+        await syncRouterPanel(gw, instanceId);
+        invalidateProviderUsage();
+        await loadProviders();
+        if (opts?.fromRow) {
+          toast.success(`Refreshed ${label} accounts.`);
+        } else {
+          setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refreshed from ${label}.`, ok: true } }));
+          setTimeout(
+            () =>
+              setRefreshMsg((prev) => {
+                const next = { ...prev };
+                delete next[p.id];
+                return next;
+              }),
+            8000,
+          );
+        }
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        if (opts?.fromRow) {
+          toast.error(`Couldn't refresh ${label}: ${reason}`);
+        } else {
+          setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refresh failed: ${reason}`, ok: false } }));
+        }
+      } finally {
+        setSyncingRouter((current) => (current === instanceId ? null : current));
+      }
+    },
+    [gw, providers, loadProviders],
+  );
 
   // The first-run gate lets the operator in once a provider is connected; told
   // only after the last step, it does not take the dialog away mid-step.
@@ -1744,6 +1790,10 @@ export function ProvidersSection({
         />
       );
 
+    const isRouterOwnRow =
+      !p.routerAccount &&
+      (p.routerType === "cliproxy" || isCliProxyRouterProviderId(p.canonicalProvider ?? p.provider));
+
     const controls = (
       <div
         className="flex cursor-pointer flex-wrap items-center justify-end gap-2"
@@ -1761,6 +1811,26 @@ export function ProvidersSection({
             title={`You switched ${providerName} off. Nothing routes to it and its models cannot be chosen to run.`}
           >
             {`Switch ${providerName} on`}
+          </button>
+        ) : null}
+
+        {isRouterOwnRow && p.source === "profile" && !providerSwitchedOff && !p.needsAddress ? (
+          <button
+            type="button"
+            disabled={syncingRouter === p.provider}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleSyncRouter(p, { fromRow: true });
+            }}
+            data-router-refresh={p.provider}
+            title={`Refresh accounts from ${accountName(p)}.`}
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          >
+            <RefreshCw
+              className={cn("h-3.5 w-3.5 shrink-0", syncingRouter === p.provider && "animate-spin")}
+              aria-hidden="true"
+            />
+            {syncingRouter === p.provider ? "Refreshing…" : "Refresh"}
           </button>
         ) : null}
 
@@ -1875,6 +1945,13 @@ export function ProvidersSection({
         />
       );
 
+    const isRouterOwnRow =
+      !p.routerAccount &&
+      (p.routerType === "cliproxy" || isCliProxyRouterProviderId(p.canonicalProvider ?? p.provider));
+    const canRouterSync =
+      !providerSwitchedOff &&
+      (Boolean(p.routerAccount) || (isRouterOwnRow && p.source === "profile" && !p.needsAddress));
+
     const actions: AccountDetailActions = {
       profileId: p.id,
       providerName,
@@ -1903,8 +1980,15 @@ export function ProvidersSection({
       test: testState,
       activeIssueTitle: accountIssue?.title,
       onTest: !machine ? () => void handleTest(p) : undefined,
-      refreshing: refreshing === p.id,
-      onRefresh: p.type === "oauth" ? () => void handleRefresh(p) : undefined,
+      refreshing: p.type === "oauth" ? refreshing === p.id : syncingRouter === p.provider,
+      onRefresh:
+        p.type === "oauth"
+          ? () => void handleRefresh(p)
+          : canRouterSync
+            ? () => void handleSyncRouter(p)
+            : undefined,
+      refreshTitle:
+        p.type !== "oauth" && canRouterSync ? `Refresh accounts and status from ${routerName}.` : undefined,
       refreshMsg: refreshMsg[p.id],
       onDismissRefreshMsg: () => dismissRefreshMsg(p.id),
       lastSignInText,
