@@ -535,7 +535,7 @@ describe("boot resume waits for a Sidekick node to reconnect", () => {
       }),
     ).rejects.toMatchObject({
       code: "ACP_SESSION_INIT_FAILED",
-      message: expect.stringMatching(/Sam's server did not reconnect within \d+s after gateway startup/u),
+      message: expect.stringMatching(/sams-server did not reconnect within \d+s after gateway startup/u),
     });
     expect(waitSpy).toHaveBeenCalledTimes(1);
     expect(launches).toEqual([]);
