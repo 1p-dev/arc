@@ -44,9 +44,10 @@ function getRedirectCache(): RedirectCache {
   if (cache && cache.generation === handle.generation && cache.revision === revision) {
     return cache;
   }
-  const profileRows = handle
-    .stmt(`SELECT old_profile_id, new_profile_id FROM migrated_profiles`)
-    .all() as Array<{ old_profile_id: string; new_profile_id: string }>;
+  const profileRows = handle.stmt(`SELECT old_profile_id, new_profile_id FROM migrated_profiles`).all() as Array<{
+    old_profile_id: string;
+    new_profile_id: string;
+  }>;
   const profiles = new Map<string, string>();
   for (const row of profileRows) {
     const oldId = row.old_profile_id.trim();
@@ -56,9 +57,10 @@ function getRedirectCache(): RedirectCache {
     }
   }
 
-  const modelRows = handle
-    .stmt(`SELECT old_model_ref, new_model_ref FROM migrated_model_refs`)
-    .all() as Array<{ old_model_ref: string; new_model_ref: string }>;
+  const modelRows = handle.stmt(`SELECT old_model_ref, new_model_ref FROM migrated_model_refs`).all() as Array<{
+    old_model_ref: string;
+    new_model_ref: string;
+  }>;
   const modelRefs = new Map<string, string>();
   const modelRefsLower = new Map<string, string>();
   for (const row of modelRows) {

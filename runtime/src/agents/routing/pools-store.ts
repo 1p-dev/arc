@@ -338,9 +338,9 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
 
   handle.db.exec("BEGIN IMMEDIATE");
   try {
-    const existing = handle.db
-      .prepare(`SELECT position, created_at FROM account_pools WHERE id = ?`)
-      .get(id) as { position: number; created_at: number } | undefined;
+    const existing = handle.db.prepare(`SELECT position, created_at FROM account_pools WHERE id = ?`).get(id) as
+      | { position: number; created_at: number }
+      | undefined;
     const position =
       opts?.position !== undefined
         ? opts.position
@@ -348,9 +348,11 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
           ? existing.position
           : isDefault
             ? 0
-            : ((handle.db.prepare(`SELECT COALESCE(MAX(position), 0) AS max_pos FROM account_pools`).get() as {
-                max_pos: number;
-              }).max_pos + 1);
+            : (
+                handle.db.prepare(`SELECT COALESCE(MAX(position), 0) AS max_pos FROM account_pools`).get() as {
+                  max_pos: number;
+                }
+              ).max_pos + 1;
     const createdAt = existing?.created_at ?? now;
     handle.db
       .prepare(

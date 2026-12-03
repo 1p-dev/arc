@@ -797,7 +797,9 @@ export function updateProject(
   const avatar = input.avatar === undefined ? current.avatar : normalizeProjectAvatar(input.avatar);
   const parentId = input.parentId === undefined ? undefined : normalizeProjectParentId(input.parentId);
   const allowedPools =
-    input.allowedPools === undefined ? (current.allowedPools ?? null) : normalizeProjectAllowedPools(input.allowedPools);
+    input.allowedPools === undefined
+      ? (current.allowedPools ?? null)
+      : normalizeProjectAllowedPools(input.allowedPools);
   const defaultPoolId =
     input.defaultPoolId === undefined ? (current.defaultPoolId ?? null) : normalizeProjectPoolId(input.defaultPoolId);
   const now = new Date().toISOString();
