@@ -1163,7 +1163,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     const link = {
       from: readRouterDerivedFrom(derivedProfiles[row.id]),
     };
-    const cachedProfile = account ? getRouterAccountProfile(provider, account.ref) : undefined;
+    const cachedProfile = matchingRouterAccountProfile(
+      account,
+      account ? getRouterAccountProfile(provider, account.ref) : undefined,
+    );
     const routerPlan = account?.plan ?? cachedProfile?.planLabel;
     row.routerAccount = account
       ? {
@@ -1253,14 +1256,35 @@ function routerUpstreamProviderId(type: string): string {
 }
 
 /**
+ * Drop a cached vendor profile when the router's latest management view reports a different account email for the same
+ * `auth_index` (e.g. an auth file re-signed into another Claude account while the cached profile still holds the
+ * previous identity).
+ */
+function matchingRouterAccountProfile(
+  account: RouterDerivedAccount | undefined,
+  cached: ReturnType<typeof getRouterAccountProfile>,
+): ReturnType<typeof getRouterAccountProfile> {
+  if (!cached) {
+    return undefined;
+  }
+  const liveEmail = account?.email?.trim().toLowerCase();
+  const cachedEmail = cached.email?.trim().toLowerCase();
+  if (liveEmail && cachedEmail && liveEmail !== cachedEmail) {
+    return undefined;
+  }
+  return cached;
+}
+
+/**
  * Synthesize an `AccountProfile` for an OAuth sign-in behind a router from its management view + cached vendor
  * profile (Codex `email`/`plan_type`/`chatgpt_account_id`, Antigravity `email`/tier, Claude `/api/oauth/profile`).
  * Leaves out fields the router strips (e.g. Codex `email_verified`, `userId`, `computeResidency`).
  */
 function buildRouterDerivedAccountProfile(
   account: RouterDerivedAccount,
-  cached: ReturnType<typeof getRouterAccountProfile>,
+  rawCached: ReturnType<typeof getRouterAccountProfile>,
 ): AccountProfile | undefined {
+  const cached = matchingRouterAccountProfile(account, rawCached);
   const upstreamProvider = routerUpstreamProviderId(account.type);
   const fetchedAt = cached?.fetchedAt ?? account.observedAt ?? 0;
 
@@ -1289,7 +1313,7 @@ function buildRouterDerivedAccountProfile(
   }
 
   if (upstreamProvider === "anthropic") {
-    const email = cached?.email ?? account.email;
+    const email = account.email ?? cached?.email;
     const plan = cached?.plan ?? account.plan;
     const planLabel = cached?.planLabel ?? brandedRouterClaudePlan(account.plan);
     const accountId = cached?.accountId;
