@@ -287,6 +287,30 @@ function requestOrigin(
   };
 }
 
+/**
+ * Message token estimator scaled by the model's tokenizer-calibration ratio
+ * (`resolveCompactionCharsPerToken`), instead of Pi's hardcoded `chars / 4`.
+ * Used on both source and replacement messages so reductiveness comparisons
+ * stay on one matched basis while matching the model's real token scale.
+ */
+function createModelMessageTokenEstimator(charsPerToken: number): (message: AgentMessage) => number {
+  const ratio = Number.isFinite(charsPerToken) && charsPerToken > 0 ? charsPerToken : 4;
+  return (message: AgentMessage): number => {
+    const role = (message as { role?: unknown }).role;
+    if (role === "compactionSummary" || role === "branchSummary") {
+      const summary = (message as { summary?: unknown }).summary;
+      if (typeof summary === "string") {
+        return summary.length > 0 ? Math.ceil(summary.length / ratio) : 0;
+      }
+    }
+    const piTokens = estimateTokens(message); // secret-scan-ok -- token count
+    if (piTokens <= 0) {
+      return 0;
+    }
+    return ratio === 4 ? piTokens : Math.ceil((piTokens * 4) / ratio); // secret-scan-ok -- token count
+  };
+}
+
 function measureCompactionReductiveness(params: {
   sourceContextMessages: AgentMessage[];
   replacementContextMessages: AgentMessage[];
@@ -1878,6 +1902,12 @@ export async function compactEmbeddedPiSessionDirect(
         }
 
         const compactStartedAt = Date.now();
+        // Resolve the model's chars/token once from tokenizer-calibration.ts for
+        // the matched reductiveness pair and report figure. `tokensAfter` and
+        // `fullSessionTokensBefore` keep Pi's `estimateTokens` so the sanity cut
+        // and scheduler trigger comparisons stay unchanged.
+        const compactionCharsPerToken = resolveCompactionCharsPerToken({ provider, id: modelId }); // secret-scan-ok -- chars-per-token ratio
+        const estimateModelTokens = createModelMessageTokenEstimator(compactionCharsPerToken); // secret-scan-ok -- token estimator
         // Measure compactedCount from the original pre-limiting transcript so compaction
         // lifecycle metrics represent total reduction through the compaction pipeline.
         const messageCountCompactionInput = messageCountOriginal;
@@ -1945,7 +1975,7 @@ export async function compactEmbeddedPiSessionDirect(
                 sourceContextMessages,
                 replacementContextMessages: persistedCompactionProjection.contextMessages,
                 replacementCheckpointMessages: persistedCompactionProjection.checkpointMessages,
-                estimateTokensFn: estimateTokens,
+                estimateTokensFn: estimateModelTokens,
               })
             : undefined;
         if (reductivenessMeasurement) {
@@ -2008,6 +2038,9 @@ export async function compactEmbeddedPiSessionDirect(
         const completedStatusDetails: CompactionStatusDetails = {
           ...(params.triggerPolicy ? { triggerPolicy: params.triggerPolicy } : {}),
           ...(reductivenessMeasurement ? { reductiveness: reductivenessMeasurement.diagnostics } : {}),
+          ...(precomputedSummary && params.cacheCallCheckpoint?.usage
+            ? { summaryUsage: params.cacheCallCheckpoint.usage }
+            : {}),
           ...(typeof tokensAfter === "number" && Number.isFinite(tokensAfter) ? { tokensAfter } : {}),
         };
         const compactionPolicySessionKey = params.sessionKey?.trim();
@@ -2466,6 +2499,7 @@ export const __testing = {
   hasRealConversationContent,
   hasMeaningfulConversationContent,
   containsRealConversationMessages,
+  createModelMessageTokenEstimator,
   estimateTokensAfterCompaction,
   resolveCompactionImmutablePromptTokens,
   resolveWholePromptTokensBefore,
