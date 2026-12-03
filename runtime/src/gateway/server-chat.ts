@@ -1041,11 +1041,14 @@ export function createAgentEventHandler({
     const chatLink = chatRunState.registry.peek(evt.runId);
     const eventSessionKey = typeof evt.sessionKey === "string" && evt.sessionKey.trim() ? evt.sessionKey : undefined;
     const runContext = getAgentRunContext(evt.runId);
-    if (runContext?.inputSystemEntry?.type === "post-compaction-check") {
-      // Internal pre-turn running inside the parent run before the waiting
-      // message is delivered: never emit chat/agent/session frames, lifecycle
-      // durability patches, Live arc / journal events, manager end notices, or
-      // auto-title. The parent run owns clearAgentRunContext(checkRunId).
+    if (
+      runContext?.inputSystemEntry?.type === "post-compaction-check" ||
+      runContext?.inputSystemEntry?.type === "pre-compaction-check"
+    ) {
+      // Internal check sub-run ahead of message delivery or operator compaction:
+      // never emit chat/agent/session frames, lifecycle durability patches,
+      // Live arc / journal events, manager end notices, or auto-title. The
+      // caller owns clearAgentRunContext(checkRunId).
       const phase = evt.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : null;
       if (phase === "end" || phase === "error") {
         agentRunSeq.delete(evt.runId);
