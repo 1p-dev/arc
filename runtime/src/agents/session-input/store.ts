@@ -638,6 +638,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       leaseMs: number;
       limit: number;
       excludeSessionKeys?: readonly string[];
+      excludeDeliveryIds?: readonly string[];
     }): QueuedSessionInput[] {
       if (params.limit <= 0) {
         return [];
@@ -645,8 +646,11 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       db.exec("BEGIN IMMEDIATE");
       try {
         const excluded = [...new Set(params.excludeSessionKeys ?? [])];
+        const excludedIds = [...new Set(params.excludeDeliveryIds ?? [])];
         const excludeSql =
           excluded.length > 0 ? `AND current.session_key NOT IN (${excluded.map(() => "?").join(", ")})` : "";
+        const excludeIdSql =
+          excludedIds.length > 0 ? `AND current.delivery_id NOT IN (${excludedIds.map(() => "?").join(", ")})` : "";
         const candidates = db
           .prepare(
             `SELECT current.delivery_id
@@ -654,6 +658,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
               WHERE current.available_at <= ?
                 AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
                 ${excludeSql}
+                ${excludeIdSql}
                 AND NOT EXISTS (
                   SELECT 1
                     FROM session_input_queue earlier
@@ -663,7 +668,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
               ORDER BY current.rowid
               LIMIT ?`,
           )
-          .all(params.now, params.now, ...excluded, params.limit) as Array<{
+          .all(params.now, params.now, ...excluded, ...excludedIds, params.limit) as Array<{
           delivery_id: string;
         }>;
         const claim = db.prepare(

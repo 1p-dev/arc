@@ -1423,40 +1423,67 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (stopped) {
       return;
     }
-    if (!item.payload.consumeOnClaim) {
-      try {
-        if (await deps.hasPersisted(item)) {
-          finish(item, "processed");
-          deps.logger.info?.(
-            `evt=session-input-expired-lease-settled deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${item.attempts}`,
-          );
+    // Keep the reconcile lease live while `hasPersisted` waits (for example, a
+    // team-chat guidance repair queued behind a busy session's running turn).
+    const heartbeat = setInterval(
+      () => {
+        if (stopped) {
           return;
         }
-      } catch (error) {
-        if (error instanceof SessionInputPersistenceRepairError) {
-          deps.logger.warn(
-            `session input expired lease persistence repair deferred: deliveryId=${item.deliveryId} ${errorText(error)}`,
-          );
-        } else {
-          deps.logger.debug?.(
-            `session input expired lease persistence check failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
-          );
+        const extended = deps.store.extendLease({
+          deliveryId: item.deliveryId,
+          owner,
+          now: now(),
+          leaseMs,
+        });
+        if (!extended) {
+          deps.logger.debug?.(`session input reconcile lease was not extended: deliveryId=${item.deliveryId}`);
+        }
+      },
+      Math.max(250, Math.floor(leaseMs / 3)),
+    );
+    heartbeat.unref?.();
+    heartbeatTimers.set(item.deliveryId, heartbeat);
+    try {
+      if (!item.payload.consumeOnClaim) {
+        try {
+          if (await deps.hasPersisted(item)) {
+            finish(item, "processed");
+            deps.logger.info?.(
+              `evt=session-input-expired-lease-settled deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${item.attempts}`,
+            );
+            kick();
+            return;
+          }
+        } catch (error) {
+          if (error instanceof SessionInputPersistenceRepairError) {
+            deps.logger.warn(
+              `session input expired lease persistence repair deferred: deliveryId=${item.deliveryId} ${errorText(error)}`,
+            );
+          } else {
+            deps.logger.debug?.(
+              `session input expired lease persistence check failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
+            );
+          }
         }
       }
-    }
-    if (stopped) {
-      return;
-    }
-    const released = deps.store.releaseClaim({
-      deliveryId: item.deliveryId,
-      owner,
-      now: now(),
-    });
-    deps.logger.info?.(
-      `evt=session-input-expired-lease-released deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${item.attempts} released=${released}`,
-    );
-    if (released) {
-      kick();
+      if (stopped) {
+        return;
+      }
+      const released = deps.store.releaseClaim({
+        deliveryId: item.deliveryId,
+        owner,
+        now: now(),
+      });
+      deps.logger.info?.(
+        `evt=session-input-expired-lease-released deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${item.attempts} released=${released}`,
+      );
+      if (released) {
+        kick();
+      }
+    } finally {
+      clearInterval(heartbeat);
+      heartbeatTimers.delete(item.deliveryId);
     }
   };
 
@@ -1512,6 +1539,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           leaseMs,
           limit: capacity,
           excludeSessionKeys: [...inFlightSessions, ...heldByHalt()],
+          excludeDeliveryIds: [...inFlightReconciles.keys()],
         });
         for (const item of claimed) {
           // Counters only (infra/queue-metrics.ts): the row's wait from its

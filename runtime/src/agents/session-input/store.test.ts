@@ -845,5 +845,16 @@ describe("claiming expired leases", () => {
     ).toEqual([]);
     const second = store.claimExpiredLeases({ owner: "reconciler", now: 100, leaseMs: 50, limit: 10 });
     expect(second.map((row) => row.deliveryId)).toEqual([expiredA.deliveryId]);
+
+    // claimReadyHeads also skips rows excluded by deliveryId (e.g. active reconciles).
+    expect(
+      store.claimReadyHeads({
+        owner: "worker",
+        now: 100,
+        leaseMs: 50,
+        limit: 10,
+        excludeDeliveryIds: [unleased.deliveryId],
+      }),
+    ).toEqual([]);
   });
 });
