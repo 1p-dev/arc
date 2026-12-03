@@ -188,8 +188,8 @@ export async function nameRouterPanelAccounts(
 export async function syncRouterPanel(
   gateway: RouterPanelGateway,
   instanceId: string,
-): Promise<{ ok: true; instanceId: string; status: RouterPanelStatus }> {
-  return requestOrThrow<{ ok: true; instanceId: string; status: RouterPanelStatus }>(
+): Promise<{ ok: true; instanceId: string; read?: "ok" | "failed"; status: RouterPanelStatus }> {
+  return requestOrThrow<{ ok: true; instanceId: string; read?: "ok" | "failed"; status: RouterPanelStatus }>(
     gateway,
     "routers.panel.sync",
     { instanceId },

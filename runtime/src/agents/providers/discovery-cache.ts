@@ -115,6 +115,7 @@ interface BackoffEntry {
 
 const cache = new Map<string, CacheEntry>();
 const backoff = new Map<string, BackoffEntry>();
+const passReadOutcomes = new WeakMap<Promise<void>, Map<string, "ok" | "failed">>();
 let refreshInFlight: Promise<void> | null = null;
 let lastRefreshAt = 0;
 
@@ -436,23 +437,31 @@ async function discoverForProvider(
   };
 }
 
+type ManagementReadResult = {
+  view: RouterManagementView | undefined;
+  status: "ok" | "failed" | "unlinked";
+};
+
 /** The router's management view, or undefined; never throws (a failure is the model-list fallback). */
 async function readManagementView(
   providerId: string,
   read?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>,
   force = false,
-): Promise<RouterManagementView | undefined> {
+): Promise<ManagementReadResult> {
   try {
     if (read) {
-      return force ? await read(providerId, { force: true }) : await read(providerId);
+      const view = force ? await read(providerId, { force: true }) : await read(providerId);
+      return { view, status: view ? "ok" : "failed" };
     }
     const runtime = await import("./router-management-read.runtime.js");
-    return force
-      ? await runtime.forceRouterManagementRead(providerId)
-      : await runtime.readRouterManagementView(providerId);
+    if (force) {
+      return await runtime.forceRouterManagementReadWithStatus(providerId);
+    }
+    const view = await runtime.readRouterManagementView(providerId);
+    return { view, status: view ? "ok" : "failed" };
   } catch (err) {
     log.warn(`router management read failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
-    return undefined;
+    return { view: undefined, status: "failed" };
   }
 }
 
@@ -534,6 +543,7 @@ export function refreshProviderDiscovery(opts?: {
   const providers = opts?.providers ?? discoverableProviders();
   const stamp = opts?.now ?? Date.now();
   const forceManagementRead = opts?.forceManagementRead === true;
+  const outcomes = new Map<string, "ok" | "failed">();
   refreshInFlight = (async () => {
     // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
     const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(providers));
@@ -542,6 +552,7 @@ export function refreshProviderDiscovery(opts?: {
       // A provider inside its back-off window is not asked at all. This is the
       // whole point of the back-off: skipping the fetch, not making it cheaper.
       if (isBackedOff(rec.id, stamp)) {
+        outcomes.set(rec.id, "failed");
         continue;
       }
       try {
@@ -568,26 +579,36 @@ export function refreshProviderDiscovery(opts?: {
           changed = true;
           if (cliproxy) {
             // What is behind the router, from its management API when a key is linked (router plan v2, B-2); a
-            // failed read drops the view, so this router alone declares from its model list until the next pass.
-            const readView = await readManagementView(rec.id, opts?.readManagement, forceManagementRead);
-            // Adapter Name job (router accounts rework, slice 6): name unnamed accounts once under connect consent.
-            const view = await autoNameAccounts(rec.id, readView, opts?.autoName);
-            setRouterManagementView(rec.id, view);
-            // One Arc account per account behind it that carries a prefix (router full integration, S3).
-            await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
-            // Without it, the router's names for its Claude ids come from its Claude-shaped list (B-4).
-            const claudeListed =
-              view || !discover.claudeNames || !rec.baseUrl
-                ? undefined
-                : await discover.claudeNames({
-                    baseUrl: normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl,
-                    apiKey: resolved?.apiKey, // secret-scan-ok: the resolved client key, passed on, not a literal
-                  });
-            if (claudeListed) {
-              cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), claudeListed, fetchedAt: stamp });
+            // failed unforced read drops the view so this router declares from its model list until the next pass.
+            // A failed forced read preserves any existing good view instead of blanking it for 5 minutes (T-1203 P2).
+            const mgmt = await readManagementView(rec.id, opts?.readManagement, forceManagementRead);
+            if (forceManagementRead && mgmt.status === "failed") {
+              outcomes.set(rec.id, "failed");
+              if (mgmt.view) {
+                setRouterManagementView(rec.id, mgmt.view);
+              }
+            } else {
+              outcomes.set(rec.id, "ok");
+              // Adapter Name job (router accounts rework, slice 6): name unnamed accounts once under connect consent.
+              const view = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
+              setRouterManagementView(rec.id, view);
+              // One Arc account per account behind it that carries a prefix (router full integration, S3).
+              await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
+              // Without it, the router's names for its Claude ids come from its Claude-shaped list (B-4).
+              const claudeListed =
+                view || !discover.claudeNames || !rec.baseUrl
+                  ? undefined
+                  : await discover.claudeNames({
+                      baseUrl: normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl,
+                      apiKey: resolved?.apiKey, // secret-scan-ok: the resolved client key, passed on, not a literal
+                    });
+              if (claudeListed) {
+                cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), claudeListed, fetchedAt: stamp });
+              }
             }
           }
         } else if (failure) {
+          outcomes.set(rec.id, "failed");
           recordDiscoveryFailure({
             providerId: rec.id,
             profileId: resolved?.profileId,
@@ -599,15 +620,21 @@ export function refreshProviderDiscovery(opts?: {
           // Explicit forced sync when the router returned 0 models (e.g. a newly added account with no listed models
           // yet, or the last account removed in CLIProxyAPI): sync derived accounts if the management read succeeds,
           // without wiping prior state if the management read itself failed or was held.
-          const readView = await readManagementView(rec.id, opts?.readManagement, true);
-          if (readView) {
-            const view = await autoNameAccounts(rec.id, readView, opts?.autoName);
+          const mgmt = await readManagementView(rec.id, opts?.readManagement, true);
+          if (mgmt.status === "ok" && mgmt.view) {
+            outcomes.set(rec.id, "ok");
+            const view = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
             setRouterManagementView(rec.id, view);
             await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
             changed = true;
+          } else {
+            outcomes.set(rec.id, "failed");
           }
+        } else {
+          outcomes.set(rec.id, "failed");
         }
       } catch (err) {
+        outcomes.set(rec.id, "failed");
         const detail = err instanceof Error ? err.message : String(err);
         recordDiscoveryFailure({
           providerId: rec.id,
@@ -646,6 +673,7 @@ export function refreshProviderDiscovery(opts?: {
     }
   })();
   const done = refreshInFlight;
+  passReadOutcomes.set(done, outcomes);
   void done.finally(() => {
     if (refreshInFlight === done) {
       refreshInFlight = null;
@@ -768,7 +796,7 @@ export async function refreshProviderDiscoveryNow(opts?: {
         return;
       }
     }
-    await refreshProviderDiscovery({
+    const pass = refreshProviderDiscovery({
       discover: opts?.discover,
       providers: selectedProviders,
       resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
@@ -778,8 +806,59 @@ export async function refreshProviderDiscoveryNow(opts?: {
       syncDerived: opts?.syncDerived,
       now: stamp,
     });
+    await pass;
   } catch {
     // Fail-open: callers never crash on a discovery refresh fault.
+  }
+}
+
+/**
+ * Operator-triggered forced router sync returning whether this forced read actually succeeded (`"ok"`) or failed /
+ * was held (`"failed"`, even if a prior good management view was preserved).
+ */
+export async function syncRouterProviderDiscoveryNow(
+  providerId: string,
+  opts?: Omit<NonNullable<Parameters<typeof refreshProviderDiscoveryNow>[0]>, "providerIds" | "force">,
+): Promise<{ read: "ok" | "failed" }> {
+  const id = providerId.trim();
+  if (!id) {
+    return { read: "failed" };
+  }
+  const stamp = opts?.now ?? Date.now();
+  const clearTransient = () => {
+    const entry = backoff.get(id);
+    if (entry && !entry.authRefused) {
+      backoff.delete(id);
+    }
+  };
+  try {
+    clearTransient();
+    const allProviders = opts?.providers ?? discoverableProviders();
+    const selectedProviders = allProviders.filter((p) => p.id === id);
+    if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+      return { read: "failed" };
+    }
+    if (refreshInFlight) {
+      await refreshInFlight.catch(() => {});
+      clearTransient();
+      if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+        return { read: "failed" };
+      }
+    }
+    const pass = refreshProviderDiscovery({
+      discover: opts?.discover,
+      providers: selectedProviders,
+      resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
+      readManagement: opts?.readManagement,
+      forceManagementRead: true,
+      autoName: opts?.autoName,
+      syncDerived: opts?.syncDerived,
+      now: stamp,
+    });
+    await pass;
+    return { read: passReadOutcomes.get(pass)?.get(id) === "ok" ? "ok" : "failed" };
+  } catch {
+    return { read: "failed" };
   }
 }
 

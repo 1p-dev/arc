@@ -305,10 +305,14 @@ export function ConnectedProviderDetailModal({
     setRefreshing(true);
     setRefreshMsg(undefined);
     try {
-      await syncRouterPanel(gw, routerInstanceId);
-      setRefreshMsg({ text: `Refreshed from ${routerName}.`, ok: true });
+      const result = await syncRouterPanel(gw, routerInstanceId);
       notifyAfterChange();
       await loadAccount();
+      if (result.read === "failed") {
+        setRefreshMsg({ text: `Couldn't read ${routerName}'s accounts.`, ok: false });
+        return;
+      }
+      setRefreshMsg({ text: `Refreshed from ${routerName}.`, ok: true });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       setRefreshMsg({ text: `Refresh failed: ${reason}`, ok: false });

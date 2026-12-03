@@ -1338,9 +1338,18 @@ export function ProvidersSection({
         });
       }
       try {
-        await syncRouterPanel(gw, instanceId);
+        const result = await syncRouterPanel(gw, instanceId);
         invalidateProviderUsage();
         await loadProviders();
+        if (result.read === "failed") {
+          const msg = `Couldn't read ${label}'s accounts.`;
+          if (opts?.fromRow) {
+            toast.error(msg);
+          } else {
+            setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: msg, ok: false } }));
+          }
+          return;
+        }
         if (opts?.fromRow) {
           toast.success(`Refreshed ${label} accounts.`);
         } else {

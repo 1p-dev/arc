@@ -502,4 +502,81 @@ describe("T-1203 router Refresh controls", () => {
     });
     expect(await within(actionBar).findByText("Refreshed from CLIProxyAPI.")).toBeInTheDocument();
   });
+
+  it("reports Couldn't read X's accounts when routers.panel.sync returns read: failed (review P3-1)", async () => {
+    state.toast.success.mockClear();
+    state.toast.error.mockClear();
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: { providers: routerRows, accountOrder: { cliproxy: ["cliproxy:a6", "cliproxy:default"] } },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return {
+          ok: true,
+          payload: {
+            accounts: {
+              "cliproxy:a6": { profileId: "cliproxy:a6", rows: [{ kind: "chat", routable: true, phrase: "In your plan" }] },
+              "cliproxy:default": {
+                profileId: "cliproxy:default",
+                rows: [{ kind: "chat", routable: true, phrase: "In your plan" }],
+              },
+            },
+          },
+        };
+      }
+      if (method === "routers.panel.sync") {
+        return {
+          ok: true,
+          payload: { ok: true, instanceId: "cliproxy", read: "failed", status: { instanceId: "cliproxy", supported: true } },
+        };
+      }
+      if (method === "models.list") return { ok: true, payload: { models: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    // 1. Router row Refresh shows error toast instead of success toast.
+    render(<ProvidersSection />);
+    await screen.findByText("SENT");
+    const ownRow = document.querySelector('[data-routing-row="cliproxy:default"]') as HTMLElement;
+    fireEvent.click(within(ownRow).getByRole("button", { name: /^Refresh$/i }));
+    await waitFor(() => {
+      expect(state.toast.error).toHaveBeenCalledWith("Couldn't read CLIProxyAPI's accounts.");
+    });
+    expect(state.toast.success).not.toHaveBeenCalled();
+
+    // 2. Derived router-account window top-bar Refresh shows error alert instead of "Refreshed from ...".
+    fireEvent.click(screen.getByText("SENT"));
+    const dialog = await screen.findByRole("dialog");
+    const actionBar = dialog.querySelector('[data-provider-detail-actions="cliproxy:a6"]') as HTMLElement;
+    fireEvent.click(within(actionBar).getByRole("button", { name: /^Refresh$/i }));
+    expect(await within(actionBar).findByText("Couldn't read CLIProxyAPI's accounts.")).toBeInTheDocument();
+    expect(within(actionBar).queryByText("Refreshed from CLIProxyAPI.")).toBeNull();
+
+    // 3. ConnectedProviderDetailModal also surfaces read: "failed" honestly.
+    cleanup();
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="cliproxy"
+        profileId="cliproxy:a6"
+        title="CLIProxyAPI"
+        account={{
+          provider: "cliproxy",
+          profileId: "cliproxy:a6",
+          profileSource: "api_key",
+          customName: "SENT",
+          fetchedAt: 0,
+        }}
+      />,
+    );
+    const connectedDialog = await screen.findByRole("dialog");
+    const connectedBar = connectedDialog.querySelector('[data-provider-detail-actions="cliproxy:a6"]') as HTMLElement;
+    fireEvent.click(await within(connectedBar).findByRole("button", { name: /^Refresh$/i }));
+    expect(await within(connectedBar).findByText("Couldn't read CLIProxyAPI's accounts.")).toBeInTheDocument();
+    expect(within(connectedBar).queryByText("Refreshed from CLIProxyAPI.")).toBeNull();
+  });
 });

@@ -36,6 +36,7 @@ import {
   refreshProviderDiscovery,
   refreshProviderDiscoveryNow,
   resetDiscoveryCacheForTests,
+  syncRouterProviderDiscoveryNow,
 } from "./discovery-cache.js";
 import {
   setCatalogChangedSink,
@@ -730,5 +731,53 @@ describe("the router's management view rides the discovery pass (router plan v2,
     expect(readManagement).toHaveBeenCalledTimes(2);
     expect(readManagement).toHaveBeenNthCalledWith(1, "cliproxy", { force: true });
     expect(readManagement).toHaveBeenNthCalledWith(2, "cliproxy", { force: true });
+  });
+
+  it("keeps the previous good management view on models>0 forced failure and reports read: failed (review P2-1 + P3-1)", async () => {
+    const GOOD_VIEW = {
+      observedAt: 100,
+      accounts: [
+        {
+          ref: "a1b2c3d4e5f60718",
+          type: "antigravity",
+          signIn: true,
+          label: "d2@example.com",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          prefix: "a8",
+          models: [{ id: "gemini-3-pro", ownedBy: "google" }],
+        },
+      ],
+    };
+    const provider = rec({ id: "cliproxy", type: "cliproxy" });
+    const syncDerived = vi.fn(async () => {});
+
+    // 1. Seed a good view via a successful forced sync.
+    const okRes = await syncRouterProviderDiscoveryNow("cliproxy", {
+      discover,
+      providers: [provider],
+      readManagement: async () => GOOD_VIEW,
+      syncDerived,
+      now: 100,
+    });
+    expect(okRes).toEqual({ read: "ok" });
+    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
+    expect(syncDerived).toHaveBeenCalledTimes(1);
+
+    // 2. Subsequent forced sync where /v1/models returns models>0 but management read fails:
+    //    must keep GOOD_VIEW intact, skip syncDerived(undefined), and report read: "failed".
+    const failRes = await syncRouterProviderDiscoveryNow("cliproxy", {
+      discover,
+      providers: [provider],
+      readManagement: async () => undefined,
+      syncDerived,
+      now: 200,
+    });
+    expect(failRes).toEqual({ read: "failed" });
+    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
+    expect(syncDerived).toHaveBeenCalledTimes(1);
   });
 });

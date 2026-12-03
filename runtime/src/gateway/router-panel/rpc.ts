@@ -10,7 +10,7 @@
  * - `routers.panel.sync`: Operator-only forced discovery & management sync for one router (T-1203).
  */
 
-import { refreshProviderDiscoveryNow } from "../../agents/providers/discovery-cache.js";
+import { syncRouterProviderDiscoveryNow } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import type { RouterNamingResult } from "../../agents/providers/router-account-naming.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
@@ -110,7 +110,7 @@ export interface RouterPanelRpcDeps {
   validateVaultItem?: (itemId: string, check?: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
   readAccounts?: (provider: string) => RouterAccountsView | undefined;
   nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
-  syncRouter?: (provider: string) => Promise<void>;
+  syncRouter?: (provider: string) => Promise<{ read: "ok" | "failed" } | void>;
   now?: () => number;
 }
 
@@ -119,8 +119,8 @@ async function nameThroughRuntime(provider: string, params: { by: string }): Pro
   return await nameRouterAccounts(provider, { ...params, grantConsent: true });
 }
 
-async function syncRouterThroughRuntime(provider: string): Promise<void> {
-  await refreshProviderDiscoveryNow({ providerIds: [provider], force: true });
+async function syncRouterThroughRuntime(provider: string): Promise<{ read: "ok" | "failed" }> {
+  return await syncRouterProviderDiscoveryNow(provider);
 }
 
 function readInstanceIdParam(params: unknown): string | null {
@@ -472,10 +472,11 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         );
         return;
       }
-      await (deps.syncRouter ?? syncRouterThroughRuntime)(instanceId);
+      const syncResult = await (deps.syncRouter ?? syncRouterThroughRuntime)(instanceId);
+      const read: "ok" | "failed" = syncResult?.read ?? "ok";
       const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
-      log.info(`evt=router_panel_synced instanceId=${instanceId}`);
-      respond(true, { ok: true, instanceId, status }, undefined);
+      log.info(`evt=router_panel_synced instanceId=${instanceId} read=${read}`);
+      respond(true, { ok: true, instanceId, read, status }, undefined);
     },
 
     "routers.panel.signin": async ({ params, respond, client }) => {

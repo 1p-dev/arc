@@ -1711,11 +1711,13 @@ describe("routers.panel.sync RPC & post-write proxy sync (T-1203)", () => {
         position: 3,
       },
     };
+    let nextReadOutcome: "ok" | "failed" = "ok";
     const handlers = createRouterPanelRpcHandlers({
       resolveRouterOrigin: () => "https://mai-router.1p-ugc.example",
       getProvider: (id) => stored[id],
       syncRouter: async (provider) => {
         synced.push(provider);
+        return { read: nextReadOutcome };
       },
     });
     const call = async (params: unknown, client: GatewayClient | null = makeOperatorClient()) => {
@@ -1755,7 +1757,18 @@ describe("routers.panel.sync RPC & post-write proxy sync (T-1203)", () => {
     expect(okRes.payload).toMatchObject({
       ok: true,
       instanceId: "cliproxy",
+      read: "ok",
       status: { instanceId: "cliproxy", supported: true, enabled: true, hasBaseUrl: true },
+    });
+
+    // When the management read failed or was held, routers.panel.sync reports read: "failed" honestly.
+    nextReadOutcome = "failed";
+    const failedReadRes = await call({ instanceId: "cliproxy" });
+    expect(failedReadRes.ok).toBe(true);
+    expect(failedReadRes.payload).toMatchObject({
+      ok: true,
+      instanceId: "cliproxy",
+      read: "failed",
     });
   });
 
