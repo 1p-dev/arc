@@ -58,6 +58,7 @@
 
 import type { AccountKind } from "./account-kind.js";
 import { type BillingPhrase, billingPhraseOfRow, phraseCanBill } from "./billing-phrase.js";
+import type { OwnerBillingMode } from "./owner-billing.js";
 import type { RoutingKind } from "./routing-kinds.js";
 
 /** The kinds of use that read the rule: the canon's one list (`routing-kinds.ts`). */
@@ -200,6 +201,8 @@ export function placementsForNewAccount(facts: {
   keyless?: boolean;
   /** Its provider said usage past its plan bills (`billing-phrase.ts`, `PAID_EXTRA_METADATA_KEY`). */
   chargedApart?: boolean;
+  /** Operator-set billing mode on a configurable router or custom connection (`canon/owner-billing.ts`). */
+  ownerBilling?: OwnerBillingMode;
   servedKinds: readonly RoutableKind[];
   planCoveredKinds: ReadonlySet<RoutableKind>;
   holdBillingUses: boolean;
@@ -208,13 +211,16 @@ export function placementsForNewAccount(facts: {
     accountKind: facts.accountKind,
     keyless: facts.keyless,
     chargedApart: facts.chargedApart,
+    ...(facts.ownerBilling ? { ownerBilling: facts.ownerBilling } : {}),
   });
   const canBill = phraseCanBill(phrase);
   return facts.servedKinds.map((kind) => {
     const proposed = placementForNewAccount({
       kind,
       accountKind: facts.accountKind,
-      keyless: facts.keyless,
+      // Any account whose effective billing cannot bill (subscription, included,
+      // keyless, Flat rate, Free) proposes routable for every kind it serves.
+      keyless: facts.keyless || !canBill,
       servesKind: true,
       planCoversKind: facts.planCoveredKinds.has(kind),
     });

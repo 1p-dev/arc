@@ -70,19 +70,16 @@ export function readAccountPlace(
 ): AccountPlace | undefined {
   // A call's lists are read under the account's Live calls use (canon `accountUseOf`).
   const use = accountUseOf(kind);
-  const beforeYes = placeBeforeYes(store, profileId, use);
+  const beforeYes = placeBeforeYes(store, profileId, use, modelId);
   return placeWithOperatorYes({
     place: beforeYes,
     yesKept: store.accountYesSince !== undefined,
     yes: readAccountYes(store, profileId, use),
-    // D-1130 (conservative ruling): a billing setting never changes an account's
-    // place. An account never placed stays held if its underlying credential can
-    // bill; only an account already placed "routable" (held solely by missing
-    // billing consent) clears its billing hold on Flat rate or Free.
-    canBill: () =>
-      beforeYes === undefined
-        ? storedProfileBaseCanBill(store, profileId)
-        : storedProfileCanBill(store, profileId, modelId),
+    // Effective billing decides whether an unstored/routable use can bill: an explicit
+    // "not_routable" place still wins before `canBill` is ever asked (D-1130), while a
+    // non-billing account (direct subscription, included, keyless, or Flat rate / Free)
+    // behaves identically without special-casing router accounts.
+    canBill: () => storedProfileCanBill(store, profileId, modelId),
   });
 }
 
@@ -91,23 +88,13 @@ export function readAccountYes(store: AuthProfileStore, profileId: string, kind:
   return store.accountYes?.[profileId]?.[accountUseOf(kind)];
 }
 
-/** Whether one stored account can bill from its credential and catalogue alone (ignoring ownerBilling). */
-function storedProfileBaseCanBill(store: AuthProfileStore, profileId: string): boolean {
-  const entry = store.profiles?.[profileId];
-  if (!entry) {
-    return true;
-  }
-  return phraseCanBill(
-    billingPhraseOfRow({
-      accountKind: accountKindForCredential(entry.provider, entry),
-      keyless: isKeylessStoredProfile(store, profileId),
-      chargedApart: credentialDrawsPaidExtra(entry),
-    }),
-  );
-}
-
 /** The place the stored entries give, before the operator's yes is asked: the stored place, or the gained-kind answer. */
-function placeBeforeYes(store: AuthProfileStore, profileId: string, kind: RoutableKind): AccountPlace | undefined {
+function placeBeforeYes(
+  store: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+  modelId?: string,
+): AccountPlace | undefined {
   if (kind === "chat") {
     return store.accountPlace?.[profileId];
   }
@@ -116,9 +103,7 @@ function placeBeforeYes(store: AuthProfileStore, profileId: string, kind: Routab
   if (stored !== undefined || !record) {
     return stored;
   }
-  // A newly gained kind with no stored place stays held when the underlying
-  // account can bill; an owner billing setting never auto-enables routing.
-  return placeOfUnstoredKind({ hasStoredPlaces: true, canBill: storedProfileBaseCanBill(store, profileId) });
+  return placeOfUnstoredKind({ hasStoredPlaces: true, canBill: storedProfileCanBill(store, profileId, modelId) });
 }
 
 /**
@@ -573,10 +558,12 @@ export function newAccountPlacements(params: {
   if (!credential) {
     return [];
   }
+  const resolvedOwner = resolveStoredProfileOwnerBilling(params.store, params.profileId);
   return placementsForNewAccount({
-    accountKind: accountKindForCredential(credential.provider, credential),
+    accountKind: accountKindOfStoredProfile(params.store, params.profileId),
     keyless: isKeylessStoredProfile(params.store, params.profileId),
     chargedApart: credentialDrawsPaidExtra(credential),
+    ...(resolvedOwner.mode !== "not_set" ? { ownerBilling: resolvedOwner.mode } : {}),
     servedKinds: servedKindsOfStoredProfile(params.store, params.profileId),
     planCoveredKinds: planCoveredKinds({ store: params.store, excludeProfileId: params.profileId, now: params.now }),
     holdBillingUses: params.holdBillingUses === true,
