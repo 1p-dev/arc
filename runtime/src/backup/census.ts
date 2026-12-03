@@ -1085,6 +1085,7 @@ export const CENSUS: readonly CensusEntry[] = [
     "instance",
     "Live arc settings: which projects show a pretend arc; the ids are this instance's own.",
   ),
+  configKey("workspaces", "instance", "Workspace settings, such as watch-ignore rules."),
   configKey("skills", "instance", "Skill settings."),
   configKey("memory", "instance", "Memory settings."),
   configKey("mcp", "instance", "MCP servers; secret values redacted unless ticked."),

@@ -17,7 +17,12 @@ import { updatePlanTimestampForWorkspace } from "../jobs/store/jobs.js";
 import type { PluginLogger } from "../plugins/types.js";
 import { resolveWorkspaceBase } from "../workspaces/files.js";
 import { workspaceGet, workspaceList } from "../workspaces/manager.js";
-import { isWorkspaceIgnoredRelativePath } from "../workspaces/watch-ignore.js";
+import {
+  buildParcelWatcherIgnorePatterns,
+  compileCustomWatchIgnore,
+  isWorkspaceIgnoredRelativePath,
+  type CustomWatchIgnoreMatcher,
+} from "../workspaces/watch-ignore.js";
 import {
   createFoldChangeNotifier,
   type FoldChangeNotifier,
@@ -153,10 +158,23 @@ export type WatchBudget = {
  *  tests. */
 export function makeWatchIgnoreFilter(
   root: string,
-  budgetOptions?: { maxEntries: number; onExhausted?: (info: WatchBudgetExhausted) => void },
+  budgetOptions?: {
+    maxEntries?: number;
+    onExhausted?: (info: WatchBudgetExhausted) => void;
+    extraIgnore?: readonly string[] | CustomWatchIgnoreMatcher;
+  },
 ): ((p: string) => boolean) & { budget?: WatchBudget } {
   const resolvedRoot = nodePath.resolve(root);
   const relativeOf = (p: string): string => nodePath.relative(resolvedRoot, nodePath.resolve(p));
+  const extraIgnore = budgetOptions?.extraIgnore;
+  const customIgnore = !extraIgnore
+    ? undefined
+    : "matchesSegments" in extraIgnore
+      ? extraIgnore
+      : extraIgnore.length > 0
+        ? compileCustomWatchIgnore(extraIgnore)
+        : undefined;
+  const maxEntries = budgetOptions?.maxEntries;
 
   // Keyed by the path below the root, which every call computes anyway.
   const admitted = new Set<string>();
@@ -180,13 +198,13 @@ export function makeWatchIgnoreFilter(
     if (rel === ".." || rel.startsWith("../") || rel.startsWith("..\\")) {
       return false;
     } // outside the root — chokidar won't emit these anyway
-    if (isWorkspaceIgnoredRelativePath(rel)) {
+    if (isWorkspaceIgnoredRelativePath(rel, customIgnore)) {
       return true;
     }
-    if (!budgetOptions || admitted.has(rel)) {
+    if (maxEntries === undefined || admitted.has(rel)) {
       return false;
     }
-    if (admitted.size < budgetOptions.maxEntries) {
+    if (admitted.size < maxEntries) {
       admitted.add(rel);
       const area = areaOf(rel);
       areaEntries.set(area, (areaEntries.get(area) ?? 0) + 1);
@@ -199,12 +217,12 @@ export function makeWatchIgnoreFilter(
         .toSorted((a, b) => b[1] - a[1])
         .slice(0, 3)
         .map(([area, entries]) => ({ area, entries }));
-      budgetOptions.onExhausted?.({ maxEntries: budgetOptions.maxEntries, firstRefused: rel, largest });
+      budgetOptions?.onExhausted?.({ maxEntries, firstRefused: rel, largest });
     }
     return true;
   };
 
-  if (!budgetOptions) {
+  if (maxEntries === undefined) {
     return filter;
   }
   const budget: WatchBudget = {
@@ -304,6 +322,13 @@ function resolveWatcherCandidateInfo(
   }
 }
 
+export type WatchIgnoreOverlap = {
+  rule: string;
+  kind: "workspace" | "fold-workspace" | "memory-system";
+  label: string;
+  path: string;
+};
+
 export type WorkspaceWatcherStats = {
   watcherCount: number;
   workspaceCount: number;
@@ -327,6 +352,11 @@ export type WorkspaceWatcherStats = {
   /** `entries` is what the watch holds (0 on directory-only native watch);
    *  `refused` counts lookups of new paths turned away by the fallback budget. */
   roots: Array<{ root: string; workspaces: number; entries?: number; refused?: number }>;
+  /** Active customer `workspaces.watchIgnore` rules and any workspace/Fold/Memory Space roots they cover. */
+  watchIgnore?: {
+    patterns: string[];
+    overlaps: WatchIgnoreOverlap[];
+  };
   foldNotifier?: FoldChangeNotifierStats;
 };
 
@@ -342,6 +372,8 @@ export type WorkspaceWatcherDeps = {
   queueIncrementalFoldReindex?: (root: string, projectIds: readonly string[]) => Promise<boolean>;
   /** Injectable reader for `/proc/sys/fs/inotify/max_queued_events` (tests). */
   readInotifyMaxQueuedEvents?: () => number | null;
+  /** Additional relative folder/path patterns skipped by the watcher (`workspaces.watchIgnore`). */
+  watchIgnore?: readonly string[];
 };
 
 /**
@@ -380,6 +412,14 @@ export function startWorkspaceWatcher(
       `[workspace-watcher] ${inotifyQueueLimitLow.reason} ` +
         `Raise it with: sysctl -w fs.inotify.max_queued_events=${inotifyQueueLimitLow.recommended}`,
     );
+  }
+  const customWatchIgnore = deps.watchIgnore?.length ? compileCustomWatchIgnore(deps.watchIgnore) : null;
+  if (customWatchIgnore) {
+    for (const { pattern, reason } of customWatchIgnore.rejected) {
+      logger?.warn?.(
+        `[workspace-watcher] ignoring invalid workspaces.watchIgnore entry ${JSON.stringify(pattern)}: ${reason}`,
+      );
+    }
   }
   let stopped = false;
   // Until the deferred first watch starts, an update for a workspace that
@@ -554,6 +594,7 @@ export function startWorkspaceWatcher(
     if (!entries) {
       watcherIndexes.delete(root);
       watcherCanonicalRoots.delete(root);
+      recomputeWatchIgnoreOverlaps();
       return;
     }
     const prevCache = watcherCanonicalRoots.get(root);
@@ -575,15 +616,69 @@ export function startWorkspaceWatcher(
       }),
     );
     watcherCanonicalRoots.set(root, nextCache);
+    recomputeWatchIgnoreOverlaps();
   }
 
   // -- Memory-system root cache ---------------------------------------------
+  let msEntries: MemorySystemEntry[] = [];
   let msIndex: ContainingPathIndex<MemorySystemEntry> = createContainingPathIndex<MemorySystemEntry>(
     [],
     (entry) => entry.indexedRoot,
   );
   let msLoadedAt = 0;
   let msRefreshing = false;
+
+  // -- Custom watchIgnore overlap tracking (confirm, never lock down) -------
+  let watchIgnoreOverlaps: WatchIgnoreOverlap[] = [];
+  const warnedOverlaps = new Set<string>();
+
+  function recomputeWatchIgnoreOverlaps(): void {
+    if (!customWatchIgnore || customWatchIgnore.patterns.length === 0) {
+      watchIgnoreOverlaps = [];
+      return;
+    }
+    const next: WatchIgnoreOverlap[] = [];
+    const seen = new Set<string>();
+    const record = (root: string, kind: WatchIgnoreOverlap["kind"], label: string, absTarget: string): void => {
+      const rel = relativeWithin(root, absTarget);
+      if (!rel || rel === ".") {
+        return;
+      }
+      const normPath = rel.replace(/\\/g, "/");
+      const segments = normPath.split("/").filter(Boolean);
+      const rule = customWatchIgnore.matchingRuleForSegments(segments);
+      if (!rule) {
+        return;
+      }
+      const key = `${rule}\0${kind}\0${label}\0${normPath}`;
+      if (seen.has(key)) {
+        return;
+      }
+      seen.add(key);
+      next.push({ rule, kind, label, path: normPath });
+      if (!warnedOverlaps.has(key)) {
+        warnedOverlaps.add(key);
+        logger?.warn?.(
+          `[workspace-watcher] workspaces.watchIgnore rule ${JSON.stringify(rule)} covers ${kind} ` +
+            `"${label}" (${normPath}); live watch events for this target are suppressed`,
+        );
+      }
+    };
+
+    for (const [root, entries] of watcherEntries.entries()) {
+      for (const ws of entries) {
+        const wsKind: WatchIgnoreOverlap["kind"] = ws.foldProjectId ? "fold-workspace" : "workspace";
+        record(root, wsKind, ws.id, ws.localPath);
+        if (ws.foldProjectId && ws.foldSubdir) {
+          record(root, "fold-workspace", ws.id, nodePath.join(ws.localPath, ws.foldSubdir));
+        }
+      }
+      for (const ms of msEntries) {
+        record(root, "memory-system", ms.slug, ms.indexedRoot);
+      }
+    }
+    watchIgnoreOverlaps = next;
+  }
 
   function refreshMemorySystems(force = false): void {
     if (msRefreshing) {
@@ -600,8 +695,10 @@ export function startWorkspaceWatcher(
           indexedRoot: nodePath.resolve(mod.foldIndexedRoot(r.system_root)),
           foldProjectId: r.fold_project_id ?? null,
         }));
+        msEntries = nextEntries;
         msIndex = createContainingPathIndex(nextEntries, (entry) => entry.indexedRoot);
         msLoadedAt = Date.now();
+        recomputeWatchIgnoreOverlaps();
       })
       .catch((err) => {
         logger?.warn?.(
@@ -754,11 +851,18 @@ export function startWorkspaceWatcher(
         }
       };
 
+      const hasCustomIgnore = customWatchIgnore !== null && customWatchIgnore.patterns.length > 0;
       const watcher = watchDirectory({
         root,
         canonicalRoot,
         backend: deps.backend,
         parcelLoader: deps.parcelLoader,
+        ...(hasCustomIgnore
+          ? {
+              isIgnoredRelative: (rel: string) => isWorkspaceIgnoredRelativePath(rel, customWatchIgnore),
+              ignorePatterns: buildParcelWatcherIgnorePatterns(customWatchIgnore),
+            }
+          : {}),
         ...(snapshotDir
           ? {
               snapshot: {
@@ -778,6 +882,7 @@ export function startWorkspaceWatcher(
         createChokidarFallback: (fallbackRoot, onEvent, onReady, onError) => {
           const ignored = makeWatchIgnoreFilter(fallbackRoot, {
             maxEntries: WATCH_MAX_ENTRIES,
+            extraIgnore: customWatchIgnore ?? undefined,
             onExhausted: ({ maxEntries, firstRefused, largest }) => {
               const areas = largest.map((a) => `${a.area} (${a.entries})`).join(", ");
               logger?.warn?.(
@@ -1135,6 +1240,14 @@ export function startWorkspaceWatcher(
         ...(catchup.length > 0 ? { catchup } : {}),
         ...(inotifyQueueLimitLow ? { inotifyQueueLimitLow } : {}),
         roots,
+        ...(customWatchIgnore && customWatchIgnore.patterns.length > 0
+          ? {
+              watchIgnore: {
+                patterns: [...customWatchIgnore.patterns],
+                overlaps: watchIgnoreOverlaps.map((o) => ({ ...o })),
+              },
+            }
+          : {}),
         foldNotifier: foldNotifier.stats(),
       };
     },
