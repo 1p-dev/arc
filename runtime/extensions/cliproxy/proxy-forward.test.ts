@@ -55,6 +55,7 @@ describe("cliproxy protocol proxy forward hooks", () => {
         model: claudeModel,
         credential: "cpa-client-key", // secret-scan-ok: test fixture
         route: "messages",
+        headers: { "anthropic-beta": "prompt-caching-2024-07-31" },
         callerHeaders: { "anthropic-beta": "prompt-caching-2024-07-31" },
       }),
     ).toEqual({ authHeader: "x-api-key" });
