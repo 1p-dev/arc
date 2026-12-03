@@ -12,7 +12,6 @@ import { attemptAccounts, type AttemptOutcome } from "./protocol-proxy-account-a
 import { createAccountWalk, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "./protocol-proxy-carried-credentials.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
-import { createRouterProxyTargetCache, type RouterProxyTarget } from "./protocol-proxy-router-target.js";
 import { relayRefusal, sendLimit } from "./protocol-proxy-responses-answers.js";
 import { sendResponsesAttempt, type ResponsesServed } from "./protocol-proxy-responses-attempt.js";
 import {
@@ -21,6 +20,7 @@ import {
   scopedResponsesSession,
   upstreamResponsesBody,
 } from "./protocol-proxy-responses-wire.js";
+import { createRouterProxyTargetCache, type RouterProxyTarget } from "./protocol-proxy-router-target.js";
 import { pinKey, pinProfile } from "./protocol-proxy-session-pin.js";
 import {
   isObject,
@@ -144,7 +144,10 @@ export async function forwardResponsesToOpenAi(params: {
           provider: cached.resolved.model.provider,
           config: params.cfg,
         });
-        if (!routerForward || !routerForward.forwards({ model: cached.resolved.model, body: Object.freeze({ ...body }) })) {
+        if (
+          !routerForward ||
+          !routerForward.forwards({ model: cached.resolved.model, body: Object.freeze({ ...body }) })
+        ) {
           throw new Error(`responses forward hook unavailable for ${cached.resolved.id}`);
         }
         attemptResolved = cached.resolved;
@@ -229,7 +232,7 @@ export async function forwardResponsesToOpenAi(params: {
     "served" in result && result.profileId && result.served.model.provider !== resolved.model.provider
       ? applyAccountPlanCost(
           result.served.model,
-          { mode: "api-key", profileId: result.profileId },
+          { profileId: result.profileId },
           { agentDir: walk.agentDir, loadStore: () => walk.store },
         )
       : "served" in result

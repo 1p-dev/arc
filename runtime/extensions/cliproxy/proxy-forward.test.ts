@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
 import type { ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
+import { describe, expect, it } from "vitest";
 import cliproxyPlugin from "./index.js";
 import { buildCliProxyMessagesForward, buildCliProxyResponsesForward } from "./src/proxy-forward.js";
 
@@ -46,9 +46,7 @@ describe("cliproxy protocol proxy forward hooks", () => {
     expect(forward.forwards({ model: claudeModel, route: "count_tokens" })).toBe(true);
     expect(forward.forwards({ model: responsesModel, route: "messages" })).toBe(false);
 
-    expect(forward.upstreamUrl?.({ model: claudeModel, route: "messages" })).toBe(
-      "http://127.0.0.1:8317/v1/messages",
-    );
+    expect(forward.upstreamUrl?.({ model: claudeModel, route: "messages" })).toBe("http://127.0.0.1:8317/v1/messages");
     expect(forward.upstreamUrl?.({ model: claudeModel, route: "count_tokens" })).toBe(
       "http://127.0.0.1:8317/v1/messages/count_tokens",
     );

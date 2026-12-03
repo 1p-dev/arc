@@ -710,7 +710,7 @@ async function tryAnthropicAccounts(params: {
       result.profileId && result.served.model.provider !== params.model.provider
         ? applyAccountPlanCost(
             result.served.model,
-            { mode: "api-key", profileId: result.profileId },
+            { profileId: result.profileId },
             { agentDir: walk.agentDir, loadStore: () => walk.store },
           )
         : result.served.model;
@@ -864,7 +864,9 @@ async function forwardToUpstream(
       const effectiveModel = servedModel ?? target.resolved.model;
       recordProxyCall({
         apiKey: opts.apiKey,
-        resolved: servedProfileId ? { ...target.resolved, profileId: servedProfileId, model: effectiveModel } : target.resolved,
+        resolved: servedProfileId
+          ? { ...target.resolved, profileId: servedProfileId, model: effectiveModel }
+          : target.resolved,
         usage: scanner.finish(effectiveModel),
         outcome: "ok",
         streaming,

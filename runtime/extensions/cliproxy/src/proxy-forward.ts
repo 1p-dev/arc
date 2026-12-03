@@ -1,7 +1,4 @@
-import type {
-  ProviderMessagesForward,
-  ProviderResponsesForward,
-} from "player-one/plugin-sdk/plugin-entry";
+import type { ProviderMessagesForward, ProviderResponsesForward } from "player-one/plugin-sdk/plugin-entry";
 
 /**
  * Forward hooks for CLIProxyAPI on Arc's strict Anthropic Messages (`/proxy/anthropic`)

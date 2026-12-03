@@ -5,8 +5,8 @@ import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
-import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import {
   resolveRouterAccountRoute,
   type RouterDerivedAccountsReader,
@@ -281,9 +281,11 @@ export function createAccountWalk(
           release();
           continue;
         }
-        const info = resolveRouterAccountFamily(store, selection.profileId, {
-          ...(params.readDerivedAccounts ? { readDerivedAccounts: params.readDerivedAccounts } : {}),
-        });
+        const info = resolveRouterAccountFamily(
+          store,
+          selection.profileId,
+          params.readDerivedAccounts ? { readDerivedAccounts: params.readDerivedAccounts } : undefined,
+        );
         if (!info || info.disabledInRouter) {
           release();
           continue;

@@ -126,7 +126,7 @@ export async function servedFromHarnessList(params: {
     account.routerRoute || targetProvider !== normalizeProviderId(resolved.model.provider)
       ? applyAccountPlanCost(
           effectiveResolved.model,
-          { mode: "api-key", profileId: account.profileId },
+          { profileId: account.profileId },
           { agentDir: walk.agentDir, loadStore: () => walk.store },
         )
       : effectiveResolved.model;
