@@ -1375,9 +1375,16 @@ export async function compactEmbeddedPiSessionDirect(
       // a compaction is a queued task on the session's lane exactly as a turn
       // is, over the same transcript, and its whole-file open is charged to the
       // loop as one indivisible block.
-      const sessionOpen = await openSessionManagerOffLoop(params.sessionFile, "compaction:session-load");
-      if (sessionOpen.path !== "preloaded") {
+      const sessionOpen = await openSessionManagerOffLoop(params.sessionFile, "compaction:session-load", {
+        preferCompactedTail: true,
+      });
+      if (sessionOpen.path !== "preloaded" && sessionOpen.path !== "tail") {
         log.info(`[session-load] whole-file open: compaction path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`);
+      }
+      if (sessionOpen.path !== "tail" && sessionOpen.tailFallbackReason) {
+        log.info(
+          `[session-load] tail-open fallback: compaction reason=${sessionOpen.tailFallbackReason} path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`,
+        );
       }
       const sessionManager = guardSessionManager(sessionOpen.manager, {
         agentId: sessionAgentId,
