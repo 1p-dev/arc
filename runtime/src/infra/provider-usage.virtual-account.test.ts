@@ -245,11 +245,9 @@ describe("provider-usage via virtual account delegation", () => {
           version: 1,
           profiles: {
             "anthropic:default": {
-              type: "oauth",
+              type: "token",
               provider: "anthropic",
-              access: DIRECT_OAUTH_TOKEN,
-              refresh: "test-refresh", // secret-scan-ok: inert fixture
-              expires: Date.parse("2026-12-05T00:00:00Z"),
+              token: DIRECT_OAUTH_TOKEN,
             },
             "anthropic:via:cliproxy:a1": makeVirtualProfile(),
           },
