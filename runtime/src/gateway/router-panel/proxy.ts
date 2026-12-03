@@ -365,9 +365,7 @@ async function resolveVerifiedManagementKey(
     return { ok: false, status: 503, body: "Vault is currently unavailable." };
   }
   if (!secretResult.ok) {
-    log.warn(
-      `evt=router_panel_vault_read_failed instanceId=${instanceId} code=${secretResult.code ?? "unavailable"}`,
-    );
+    log.warn(`evt=router_panel_vault_read_failed instanceId=${instanceId} code=${secretResult.code ?? "unavailable"}`);
     const body =
       secretResult.code === "locked"
         ? "Vault is locked. Unlock the Vault and retry."

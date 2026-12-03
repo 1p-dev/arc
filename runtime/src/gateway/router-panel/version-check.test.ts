@@ -85,9 +85,9 @@ describe("CLIProxyAPI version parsing & supported range (>=8.0.0 <9.0.0)", () =>
   });
 
   it("extracts X-CPA-VERSION first and falls back to X-Server-Version", () => {
-    expect(
-      extractCliProxyVersionHeader(new Headers({ "X-CPA-VERSION": "8.1.14", "X-Server-Version": "8.0.52" })),
-    ).toBe("8.1.14");
+    expect(extractCliProxyVersionHeader(new Headers({ "X-CPA-VERSION": "8.1.14", "X-Server-Version": "8.0.52" }))).toBe(
+      "8.1.14",
+    );
     expect(extractCliProxyVersionHeader(new Headers({ "X-Server-Version": "8.0.52" }))).toBe("8.0.52");
     expect(extractCliProxyVersionHeader(new Headers())).toBeUndefined();
   });
