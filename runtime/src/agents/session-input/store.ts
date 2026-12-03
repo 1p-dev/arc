@@ -638,6 +638,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       leaseMs: number;
       limit: number;
       excludeSessionKeys?: readonly string[];
+      excludeDeliveryIds?: readonly string[];
     }): QueuedSessionInput[] {
       if (params.limit <= 0) {
         return [];
@@ -645,8 +646,11 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       db.exec("BEGIN IMMEDIATE");
       try {
         const excluded = [...new Set(params.excludeSessionKeys ?? [])];
+        const excludedIds = [...new Set(params.excludeDeliveryIds ?? [])];
         const excludeSql =
           excluded.length > 0 ? `AND current.session_key NOT IN (${excluded.map(() => "?").join(", ")})` : "";
+        const excludeIdSql =
+          excludedIds.length > 0 ? `AND current.delivery_id NOT IN (${excludedIds.map(() => "?").join(", ")})` : "";
         const candidates = db
           .prepare(
             `SELECT current.delivery_id
@@ -654,6 +658,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
               WHERE current.available_at <= ?
                 AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
                 ${excludeSql}
+                ${excludeIdSql}
                 AND NOT EXISTS (
                   SELECT 1
                     FROM session_input_queue earlier
@@ -663,7 +668,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
               ORDER BY current.rowid
               LIMIT ?`,
           )
-          .all(params.now, params.now, ...excluded, params.limit) as Array<{
+          .all(params.now, params.now, ...excluded, ...excludedIds, params.limit) as Array<{
           delivery_id: string;
         }>;
         const claim = db.prepare(
@@ -745,6 +750,80 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         )
         .get(params.now, params.now, ...excluded) as { n: number } | undefined;
       return row?.n ?? 0;
+    },
+
+    /**
+     * Claim rows whose lease has already expired (`lease_expires_at <= now`),
+     * bounded by `limit`, without touching unleased rows or live leases.
+     *
+     * Used after `claimReadyHeads` to reconcile stale leases that FIFO cannot
+     * pick up right away (for example, a row left leased across a gateway
+     * restart while a `consumeOnClaim` continuation holds the session busy).
+     */
+    claimExpiredLeases(params: {
+      owner: string;
+      now: number;
+      leaseMs: number;
+      limit: number;
+      excludeDeliveryIds?: readonly string[];
+      excludeSessionKeys?: readonly string[];
+    }): QueuedSessionInput[] {
+      if (params.limit <= 0) {
+        return [];
+      }
+      const excludedIds = [...new Set(params.excludeDeliveryIds ?? [])];
+      const excludedSessions = [...new Set(params.excludeSessionKeys ?? [])];
+      const excludeIdSql =
+        excludedIds.length > 0 ? `AND delivery_id NOT IN (${excludedIds.map(() => "?").join(", ")})` : "";
+      const excludeSessionSql =
+        excludedSessions.length > 0 ? `AND session_key NOT IN (${excludedSessions.map(() => "?").join(", ")})` : "";
+      const selectSql = `SELECT delivery_id
+         FROM session_input_queue
+        WHERE lease_expires_at IS NOT NULL
+          AND lease_expires_at <= ?
+          ${excludeIdSql}
+          ${excludeSessionSql}
+        ORDER BY rowid
+        LIMIT ?`;
+      const selectArgs = [params.now, ...excludedIds, ...excludedSessions, params.limit];
+      const peek = db.prepare(selectSql).all(...selectArgs) as Array<{ delivery_id: string }>;
+      if (peek.length === 0) {
+        return [];
+      }
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const candidates = db.prepare(selectSql).all(...selectArgs) as Array<{ delivery_id: string }>;
+        const claim = db.prepare(
+          `UPDATE session_input_queue
+              SET lease_owner = ?, lease_expires_at = ?, updated_at = ?
+            WHERE delivery_id = ?
+              AND lease_expires_at IS NOT NULL
+              AND lease_expires_at <= ?`,
+        );
+        const read = db.prepare("SELECT * FROM session_input_queue WHERE delivery_id = ?");
+        const claimed: QueuedSessionInput[] = [];
+        for (const candidate of candidates) {
+          const result = claim.run(
+            params.owner,
+            params.now + params.leaseMs,
+            params.now,
+            candidate.delivery_id,
+            params.now,
+          );
+          if (Number(result.changes ?? 0) !== 1) {
+            continue;
+          }
+          const row = read.get(candidate.delivery_id) as QueueRow | undefined;
+          if (!row) {
+            throw new Error(`Claimed expired session input disappeared: ${candidate.delivery_id}`);
+          }
+          claimed.push(fromRow(row));
+        }
+        db.exec("COMMIT");
+        return claimed;
+      } catch (error) {
+        rollback(db, error);
+      }
     },
 
     claimForInterrupt(params: {

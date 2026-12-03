@@ -602,6 +602,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       "enqueue",
       "claimReadyHeads",
       "countReadyHeads",
+      "claimExpiredLeases",
       "claimForInterrupt",
       "releaseClaim",
       "extendLease",
