@@ -62,6 +62,7 @@ export type HarnessPoolRouterAccount = {
   routerLabel?: string;
   disabledInRouter?: true;
   notServing?: true;
+  routerDown?: true;
 };
 
 export type HarnessPoolEntryState = "ready" | "cooling" | "parked" | "signed-out" | "needs-ok";

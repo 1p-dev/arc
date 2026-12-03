@@ -4,8 +4,14 @@ import { clearRouterManagementViews, setRouterManagementView } from "../../agent
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
+import {
+  clearRouterConnectionHealthForTests,
+  isRouterConnectionUnreachable,
+  markRouterConnectionHealthy,
+  markRouterConnectionUnreachable,
+} from "./router-connection-health.js";
 import { forgetStickyAccountsForTests, rememberStickyAccount } from "./sticky.js";
-import { readHarnessPoolView, type HarnessPoolViewDeps } from "./view.js";
+import { defaultHarnessPoolViewDeps, readHarnessPoolView, type HarnessPoolViewDeps } from "./view.js";
 
 // What the Admin Harnesses page reads for one harness: the rule the pool reads, each provider's accounts as the pool
 // sees them, and the harness's sessions with the account each is on. The store, the rule and the sessions are the
@@ -97,6 +103,7 @@ function deps(over: Partial<HarnessPoolViewDeps> = {}): HarnessPoolViewDeps {
 afterEach(() => {
   forgetStickyAccountsForTests();
   clearRouterManagementViews();
+  clearRouterConnectionHealthForTests();
   record = undefined;
 });
 
@@ -409,5 +416,108 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
       routerAccount: { prefix: "a1", routerLabel: "CLIProxyAPI", notServing: true },
     });
     expect(coldView.addable.find((e) => e.profileId === "cliproxy:default")?.routerAccount).toBeUndefined();
+  });
+
+  it("wires isRouterConnectionUnreachable in defaultHarnessPoolViewDeps and emits routerDown during backoff", async () => {
+    const defaultDeps = defaultHarnessPoolViewDeps(
+      {},
+      {
+        sessions: async () => [],
+        seatKeysOf: () => [],
+        hasLiveTurn: () => false,
+      },
+    );
+    expect(defaultDeps.isRouterDown).toBe(isRouterConnectionUnreachable);
+
+    setRouterManagementView("cliproxy", {
+      observedAt: NOW,
+      accounts: [
+        {
+          ref: "r-claude",
+          prefix: "a1",
+          type: "claude",
+          signIn: true,
+          label: "Frank",
+          plan: "max",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [{ id: "claude-opus-5-5" }],
+        },
+        {
+          ref: "r-codex",
+          prefix: "a6",
+          type: "codex",
+          signIn: true,
+          label: "SENT",
+          plan: "plus",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [{ id: "gpt-6.2-sol" }],
+        },
+      ],
+    });
+    const routerStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          ...store().profiles,
+          "cliproxy:default": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { displayName: "CLIProxyAPI" },
+          },
+          "cliproxy:a1": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1", displayName: "Frank" },
+          },
+          "cliproxy:a6": {
+            type: "api_key",
+            provider: "cliproxy",
+            key: "k-router", // secret-scan-ok: test fixture
+            metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a6", displayName: "SENT" },
+          },
+        },
+        ownerBilling: {
+          "cliproxy:default": { default: { mode: "flat_rate", setAt: NOW - HOUR } },
+        },
+      }) as unknown as AuthProfileStore;
+    record = { accounts: [{ profileId: "cliproxy:a1" }], out: ["anthropic-a", "anthropic-b"] };
+
+    markRouterConnectionUnreachable("cliproxy:default", NOW);
+    const downView = await readHarnessPoolView(
+      "claude",
+      deps({ store: routerStore, isRouterDown: defaultDeps.isRouterDown }),
+    );
+    expect(downView.list.find((e) => e.profileId === "cliproxy:a1")?.routerAccount?.routerDown).toBe(true);
+    expect(downView.addable.find((e) => e.profileId === "cliproxy:a6")?.routerAccount?.routerDown).toBe(true);
+
+    // Still reports routerDown when the cached management view is cold.
+    clearRouterManagementViews();
+    const coldDownView = await readHarnessPoolView(
+      "claude",
+      deps({ store: routerStore, isRouterDown: defaultDeps.isRouterDown }),
+    );
+    expect(coldDownView.list.find((e) => e.profileId === "cliproxy:a1")?.routerAccount).toMatchObject({
+      prefix: "a1",
+      routerLabel: "CLIProxyAPI",
+      routerDown: true,
+    });
+
+    // Clears once the router connection recovers.
+    markRouterConnectionHealthy("cliproxy:default");
+    const recoveredView = await readHarnessPoolView(
+      "claude",
+      deps({ store: routerStore, isRouterDown: defaultDeps.isRouterDown }),
+    );
+    expect(recoveredView.list.find((e) => e.profileId === "cliproxy:a1")?.routerAccount?.routerDown).toBeUndefined();
   });
 });

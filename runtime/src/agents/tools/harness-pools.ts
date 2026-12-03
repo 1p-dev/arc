@@ -28,6 +28,7 @@ type RouterAccount = {
   routerLabel?: string;
   disabledInRouter?: true;
   notServing?: true;
+  routerDown?: true;
 };
 type ListEntry = {
   profileId: string;
@@ -97,6 +98,9 @@ function effectiveState(account: ListEntry): string {
   if (account.routerAccount?.disabledInRouter) {
     return "disabled-in-router";
   }
+  if (account.routerAccount?.routerDown) {
+    return "router-down";
+  }
   if (account.routerAccount?.notServing) {
     return "not-serving";
   }
@@ -112,6 +116,7 @@ function row(account: ListEntry | Addable) {
         ...(account.routerAccount.routerLabel ? { via: account.routerAccount.routerLabel } : {}),
         ...(account.routerAccount.disabledInRouter ? { disabledInRouter: true } : {}),
         ...(account.routerAccount.notServing ? { notServing: true } : {}),
+        ...(account.routerAccount.routerDown ? { routerDown: true } : {}),
       }
     : undefined;
   return {

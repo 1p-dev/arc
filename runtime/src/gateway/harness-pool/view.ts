@@ -32,6 +32,7 @@ import { readHarnessPoolList, readHarnessPoolRecord } from "./list-store.js";
 import { type HarnessListedAccount, type HarnessPoolRecord, usableListedAccounts } from "./list.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
 import { harnessSettingsView, type HarnessSettingsView } from "./reporting.js";
+import { isRouterConnectionUnreachable } from "./router-connection-health.js";
 import { resolveRouterAccountFamily, routerAccountServesProvider } from "./router-family.js";
 import { readPoolStanding, type PoolAccount } from "./standing.js";
 import { stickyAccountOf } from "./sticky.js";
@@ -106,6 +107,8 @@ export type HarnessPoolViewDeps = {
   readList: (harness: string, store: AuthProfileStore) => HarnessListedAccount[];
   /** The harness's stored record, for its settings (`list-store.ts`); none stored when absent. */
   readRecord?: (harness: string) => HarnessPoolRecord | undefined;
+  /** Whether a router connection (`from`, e.g. `cliproxy:default`) is currently in its unreachable backoff window. */
+  isRouterDown?: (from: string, now?: number) => boolean;
 };
 
 export function defaultHarnessPoolViewDeps(
@@ -121,6 +124,7 @@ export function defaultHarnessPoolViewDeps(
     providerOfEntry: chainEntryProviderReader(cfg),
     readList: (harness, store) => readHarnessPoolList({ harness, store, cfg }),
     readRecord: readHarnessPoolRecord,
+    isRouterDown: isRouterConnectionUnreachable,
     ...rest,
   };
 }
@@ -244,12 +248,13 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
       }
     }
   }
+  const isRouterDown = deps.isRouterDown ? (from: string) => deps.isRouterDown!(from, deps.now) : undefined;
   const list = store
     ? listed.map((account) =>
-        listEntry(account, standing, store, served(account.provider, account.profileId), deps.now),
+        listEntry(account, standing, store, served(account.provider, account.profileId), deps.now, isRouterDown),
       )
     : [];
-  const addable = store ? addableAccounts(store, listed, served) : [];
+  const addable = store ? addableAccounts(store, listed, served, isRouterDown) : [];
   const rows = (await deps.sessions()).filter(({ acp }) => acp.agent?.trim().toLowerCase() === harness);
   const sessions = rows
     .map(({ sessionKey, entry, acp }): HarnessPoolSession => {

@@ -271,11 +271,20 @@ describe("router-derived accounts in harness pool model", () => {
       standingOf(
         entry("cliproxy:a1", {
           state: "ready",
-          routerAccount: { prefix: "a1", disabledInRouter: true, notServing: true },
+          routerAccount: { prefix: "a1", disabledInRouter: true, routerDown: true, notServing: true },
         }),
         NOW,
       ),
     ).toBe("disabled-in-router");
+    expect(
+      standingOf(
+        entry("cliproxy:a1", {
+          state: "ready",
+          routerAccount: { prefix: "a1", routerDown: true, notServing: true },
+        }),
+        NOW,
+      ),
+    ).toBe("router-down");
     expect(
       standingOf(
         entry("cliproxy:a1", {

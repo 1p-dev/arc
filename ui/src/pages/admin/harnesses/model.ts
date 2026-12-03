@@ -220,17 +220,19 @@ export function isCooling(account: Pick<HarnessPoolAccount, "restingUntil">, now
 export type EffectivePoolStanding =
   | HarnessPoolEntryState
   | "disabled-in-router"
+  | "router-down"
   | "not-serving";
 
 /**
  * Where a listed account stands now. Operator billing gates and disables win over router states; router states
- * (`disabledInRouter`, `notServing`) win over a stale ready/cooling standing; an expired cooldown reads
+ * (`disabledInRouter`, `routerDown`, `notServing`) win over a stale ready/cooling standing; an expired cooldown reads
  * Ready until the next read (ui-design).
  */
 export function standingOf(entry: HarnessPoolListEntry, now: number): EffectivePoolStanding {
   if (entry.state === "needs-ok") return "needs-ok";
   if (entry.state === "parked") return "parked";
   if (entry.routerAccount?.disabledInRouter) return "disabled-in-router";
+  if (entry.routerAccount?.routerDown) return "router-down";
   if (entry.routerAccount?.notServing) return "not-serving";
   if (entry.state !== "cooling") return entry.state;
   return isCooling(entry, now) ? "cooling" : "ready";

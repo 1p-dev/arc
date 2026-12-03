@@ -25,6 +25,7 @@ export type HarnessPoolRouterAccount = {
   routerLabel?: string;
   disabledInRouter?: true;
   notServing?: true;
+  routerDown?: true;
 };
 
 /** One account of the harness's list, as the page lists it. */
@@ -61,10 +62,15 @@ function routerDisplayLabel(store: AuthProfileStore, from: string, routerProvide
   );
 }
 
-function routerAccountFacts(store: AuthProfileStore, profileId: string): HarnessPoolRouterAccount | undefined {
+function routerAccountFacts(
+  store: AuthProfileStore,
+  profileId: string,
+  isRouterDown?: (from: string) => boolean,
+): HarnessPoolRouterAccount | undefined {
   const info = resolveRouterAccountFamily(store, profileId);
   if (info) {
     const routerLabel = routerDisplayLabel(store, info.from, info.routerProvider);
+    const routerDown = isRouterDown?.(info.from) === true;
     const disabledInRouter = info.disabledInRouter === true;
     const notServing = !disabledInRouter && info.models.length === 0;
     return {
@@ -75,10 +81,11 @@ function routerAccountFacts(store: AuthProfileStore, profileId: string): Harness
       ...(routerLabel ? { routerLabel } : {}),
       ...(disabledInRouter ? { disabledInRouter: true as const } : {}),
       ...(notServing ? { notServing: true as const } : {}),
+      ...(routerDown ? { routerDown: true as const } : {}),
     };
   }
   // When the cached router management view is cold (e.g. right after a gateway restart), keep a minimal derived fact
-  // so the UI shows Unavailable rather than misreading the derived account as the router's pooled connection.
+  // so the UI shows Unavailable (or Router offline when backed off) rather than misreading it as the pooled connection.
   const storedProfiles = store.profiles as Record<string, unknown>;
   if (!isRouterDerivedProfile(storedProfiles, profileId)) {
     return undefined;
@@ -90,10 +97,12 @@ function routerAccountFacts(store: AuthProfileStore, profileId: string): Harness
   const colon = profileId.indexOf(":");
   const prefix = rawPrefix || (colon >= 0 ? profileId.slice(colon + 1) : profileId);
   const routerLabel = routerProvider ? routerDisplayLabel(store, from, routerProvider) : undefined;
+  const routerDown = from ? isRouterDown?.(from) === true : false;
   return {
     prefix,
     ...(routerLabel ? { routerLabel } : {}),
     notServing: true as const,
+    ...(routerDown ? { routerDown: true as const } : {}),
   };
 }
 
@@ -104,9 +113,10 @@ export function listEntry(
   store: AuthProfileStore,
   served: boolean,
   now: number,
+  isRouterDown?: (from: string) => boolean,
 ): HarnessPoolListEntry {
   const label = authProfileDisplayName(store.profiles[account.profileId]);
-  const routerAccount = routerAccountFacts(store, account.profileId);
+  const routerAccount = routerAccountFacts(store, account.profileId, isRouterDown);
   const stands = standing.get(account.profileId);
   const state: HarnessPoolListEntry["state"] = account.needsOk
     ? "needs-ok"
@@ -133,6 +143,7 @@ export function addableAccounts(
   store: AuthProfileStore,
   listed: readonly HarnessListedAccount[],
   served: (provider: string, profileId: string) => boolean,
+  isRouterDown?: (from: string) => boolean,
 ): HarnessPoolAddable[] {
   return Object.keys(store.profiles)
     .filter((profileId) => !listed.some((account) => account.profileId === profileId))
@@ -144,7 +155,7 @@ export function addableAccounts(
       const phrase = billingPhraseOfStoredProfile(store, profileId);
       const canBill = phraseCanBill(phrase);
       const label = authProfileDisplayName(store.profiles[profileId]);
-      const routerAccount = routerAccountFacts(store, profileId);
+      const routerAccount = routerAccountFacts(store, profileId, isRouterDown);
       const fingerprint = canBill ? credentialIdentity(store, profileId) : undefined;
       return [
         {

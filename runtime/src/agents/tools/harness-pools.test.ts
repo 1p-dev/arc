@@ -194,6 +194,17 @@ describe("the harness_pools tool's settings", () => {
                 state: "ready",
                 routerAccount: { prefix: "a3", type: "claude", routerLabel: "CLIProxyAPI", disabledInRouter: true },
               },
+              {
+                profileId: "cliproxy:a5",
+                provider: "cliproxy",
+                label: "Offline Router",
+                phrase: "in_your_plan",
+                canBill: false,
+                family: true,
+                served: true,
+                state: "ready",
+                routerAccount: { prefix: "a5", type: "claude", routerLabel: "CLIProxyAPI", routerDown: true },
+              },
             ],
             addable: [
               {
@@ -217,6 +228,11 @@ describe("the harness_pools tool's settings", () => {
       profileId: "cliproxy:a3",
       state: "disabled-in-router",
       router: { service: "claude", via: "CLIProxyAPI", disabledInRouter: true },
+    });
+    expect(listed.list[1]).toMatchObject({
+      profileId: "cliproxy:a5",
+      state: "router-down",
+      router: { service: "claude", via: "CLIProxyAPI", routerDown: true },
     });
 
     const added = (await run({ action: "add", harness: "claude", profileId: "cliproxy:a6" })) as { note?: string };
