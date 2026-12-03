@@ -155,6 +155,8 @@ describe("compacted-tail open (Option B)", () => {
 
     await repairSessionFileIfNeeded({ sessionFile: file });
     const control = SessionManager.open(file);
+    // Drain the repair holder so the assertion measures only the tail open below.
+    takeBusiestLoopHolderSinceLastRead();
     const opened = await openSessionManagerOffLoop(file, "turn:session-load", { preferCompactedTail: true });
 
     expect(opened.path).toBe("tail");
