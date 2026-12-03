@@ -1563,6 +1563,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       // windows are (once a minute, and per system.queues.status).
       unregisterDepthProvider?.();
       unregisterDepthProvider = registerQueueDepthProvider(SESSION_INPUT_QUEUE_SERIES, () => deps.store.countQueued());
+      // Defence in depth if start() is ever invoked from a request scope; gateway boot runs outside one.
       pollTimer = withoutPluginRuntimeGatewayRequestScope(() => setInterval(() => void drainNow(), pollMs));
       pollTimer.unref?.();
       // The prune is maintenance, not dispatch: a job on the gateway's

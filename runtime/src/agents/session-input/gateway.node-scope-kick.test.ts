@@ -12,6 +12,7 @@ import {
   withPluginRuntimeGatewayRequestScope,
   type PluginRuntimeGatewayRequestScope,
 } from "../../plugins/runtime/gateway-request-scope.js";
+import { createSessionInputDeliveryService } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
 
 const mocks = vi.hoisted(() => ({
@@ -126,6 +127,9 @@ describe("node-scoped session-input delivery kick", () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
     migratePlayerOneDb(db);
+    const store = createSessionInputQueueStore(db);
+    const recordFailureSpy = vi.spyOn(store, "recordFailure");
+    const waitForRunSpy = vi.spyOn(realSubagent, "waitForRun");
 
     const seenScopesInSteer: Array<PluginRuntimeGatewayRequestScope | undefined> = [];
     const seenScopesInRun: Array<PluginRuntimeGatewayRequestScope | undefined> = [];
@@ -144,7 +148,7 @@ describe("node-scoped session-input delivery kick", () => {
     });
 
     const service = createGatewaySessionInputDeliveryService({
-      store: createSessionInputQueueStore(db),
+      store,
       logger: {
         info: (message) => infoLogs.push(message),
         warn: (message) => warnLogs.push(message),
@@ -190,12 +194,15 @@ describe("node-scoped session-input delivery kick", () => {
 
     await service.waitForIdle();
 
+    // Processed receipts omit `attempts` (store.ts returns `{ deliveryId, status }`), so
+    // pin single-attempt completion via exact dispatch/wait counts and zero recorded failures.
     expect(runFromStoredAuthority).toHaveBeenCalledTimes(2);
+    expect(waitForRunSpy).toHaveBeenCalledTimes(2);
+    expect(recordFailureSpy).not.toHaveBeenCalled();
     expect(seenScopesInSteer.length).toBeGreaterThan(0);
     expect(seenScopesInSteer.every((scope) => scope === undefined)).toBe(true);
     expect(seenScopesInRun).toEqual([undefined, undefined]);
 
-    // Both deliveries completed on the first attempt with zero unauthorized-role retries.
     expect(
       service.deliveryStatus({
         sessionKey: "agent:main:main",
@@ -220,6 +227,10 @@ describe("node-scoped session-input delivery kick", () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
     migratePlayerOneDb(db);
+    const store = createSessionInputQueueStore(db);
+    const recordFailureSpy = vi.spyOn(store, "recordFailure");
+    const realSubagent = createRealAgentWaitSubagent();
+    const waitForRunSpy = vi.spyOn(realSubagent, "waitForRun");
 
     const seenScopesInRun: Array<PluginRuntimeGatewayRequestScope | undefined> = [];
     const logs: string[] = [];
@@ -228,12 +239,12 @@ describe("node-scoped session-input delivery kick", () => {
       return { runId: "run-drain" };
     });
     const service = createGatewaySessionInputDeliveryService({
-      store: createSessionInputQueueStore(db),
+      store,
       logger: {
         info: (message) => logs.push(message),
         warn: (message) => logs.push(message),
       },
-      subagent: createRealAgentWaitSubagent(),
+      subagent: realSubagent,
       runFromStoredAuthority,
     });
     services.push(service);
@@ -250,6 +261,8 @@ describe("node-scoped session-input delivery kick", () => {
     await service.waitForIdle();
 
     expect(runFromStoredAuthority).toHaveBeenCalledTimes(1);
+    expect(waitForRunSpy).toHaveBeenCalledTimes(1);
+    expect(recordFailureSpy).not.toHaveBeenCalled();
     expect(seenScopesInRun).toEqual([undefined]);
     expect(
       service.deliveryStatus({
@@ -259,5 +272,75 @@ describe("node-scoped session-input delivery kick", () => {
     ).toMatchObject({ status: "processed" });
     expect(logs.some((line) => line.includes("unauthorized role: node"))).toBe(false);
     expect(logs.some((line) => line.includes("evt=session-input-retry"))).toBe(false);
+  });
+
+  it("clears ambient node scope on poll-timer drains when start() runs inside a node scope", async () => {
+    const context = createFallbackContext(["run-poll"]);
+    setFallbackGatewayContext(context);
+    const nodeScope = createNodeScope(context);
+
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migratePlayerOneDb(db);
+    const store = createSessionInputQueueStore(db);
+    const recordFailureSpy = vi.spyOn(store, "recordFailure");
+    const realSubagent = createRealAgentWaitSubagent();
+    const waitForRunSpy = vi.spyOn(realSubagent, "waitForRun");
+
+    // Enqueue with a future availableAt so start()'s immediate kick() finds nothing
+    // ready and only the poll interval drains the row.
+    const now = Date.now();
+    store.enqueue(
+      {
+        sessionKey: "agent:main:main",
+        idempotencyKey: "node-poll-timer",
+        input: { kind: "user", text: "from poll timer" },
+        steerMode: "defer",
+      },
+      { now, availableAt: now + 35 },
+    );
+
+    const seenScopesInRun: Array<PluginRuntimeGatewayRequestScope | undefined> = [];
+    let resolveDrained!: () => void;
+    const drained = new Promise<void>((resolve) => {
+      resolveDrained = resolve;
+    });
+
+    const service = createSessionInputDeliveryService({
+      store,
+      hasPersisted: () => false,
+      trySteer: () => false,
+      runTurn: async (_item, _signal, onDispatchStart) => {
+        onDispatchStart();
+        seenScopesInRun.push(getPluginRuntimeGatewayRequestScope());
+        const waited = await realSubagent.waitForRun({ runId: "run-poll", timeoutMs: 1_000 });
+        expect(waited.status).toBe("ok");
+        resolveDrained();
+      },
+      appendFailureNotice: async () => {},
+      logger: { warn: vi.fn() },
+      pollMs: 10,
+    });
+    services.push(service);
+
+    withPluginRuntimeGatewayRequestScope(nodeScope, () => service.start());
+
+    await Promise.race([
+      drained,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("poll timer did not drain within 2000ms")), 2_000),
+      ),
+    ]);
+    await service.waitForIdle();
+
+    expect(waitForRunSpy).toHaveBeenCalledTimes(1);
+    expect(recordFailureSpy).not.toHaveBeenCalled();
+    expect(seenScopesInRun).toEqual([undefined]);
+    expect(
+      service.deliveryStatus({
+        sessionKey: "agent:main:main",
+        idempotencyKey: "node-poll-timer",
+      }),
+    ).toMatchObject({ status: "processed" });
   });
 });
