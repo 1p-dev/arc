@@ -518,9 +518,11 @@ describe("boot resume waits for a Sidekick node to reconnect", () => {
     const sessionKey = "agent:robin:acp:boot-timeout";
     keyFor(sessionKey, "claude");
     facts = { connected: false };
-    holdAcpBackendsForStartup({ computerMaxWaitMs: 25 });
+    holdAcpBackendsForStartup({ computerMaxWaitMs: 5_000 });
     const waitSpy = vi.fn(async (_nodeId: string, opts: { timeoutMs: number }) => {
-      await new Promise((resolve) => setTimeout(resolve, Math.min(opts.timeoutMs, 25)));
+      expect(opts.timeoutMs).toBeGreaterThan(0);
+      expect(opts.timeoutMs).toBeLessThanOrEqual(5_000);
+      await new Promise((resolve) => setTimeout(resolve, 10));
       return false;
     });
     waitForConnectedMock = waitSpy;
