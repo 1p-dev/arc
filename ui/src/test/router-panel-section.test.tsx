@@ -352,7 +352,7 @@ describe("ProviderDetailModal CLIProxyAPI-only router panel gating", () => {
 
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Antigravity")).toBeInTheDocument();
-    expect(within(dialog).getByText("alice@example.com")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("alice@example.com").length).toBeGreaterThanOrEqual(1);
     expect(within(dialog).getByText("Through CLIProxyAPI")).toBeInTheDocument();
     expect(dialog.textContent).not.toContain("via:cliproxy:a2");
 

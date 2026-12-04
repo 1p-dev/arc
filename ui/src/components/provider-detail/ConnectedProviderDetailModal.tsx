@@ -353,7 +353,9 @@ export function ConnectedProviderDetailModal({
     async (confirm = false) => {
       setClearingCooldown(true);
       try {
-        const result = await clearAccountCooldown(gw, profileId, confirm ? { confirm: true } : undefined);
+        const result = confirm
+          ? await clearAccountCooldown(gw, profileId, { confirm: true })
+          : await clearAccountCooldown(gw, profileId);
         const activeHold = result?.routerHolds?.find((hold) => hold.routerStillHolding) ?? null;
         setRouterHold(activeHold);
         if (activeHold) {

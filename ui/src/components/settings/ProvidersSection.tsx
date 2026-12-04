@@ -860,14 +860,20 @@ export function ProvidersSection({
           await updateAccountPool(gw, { id: targetPoolId, accountOrder: nextIds });
           toast.success(activePool?.isDefault ? "Account order saved." : `${activePool?.name ?? "Pool"} order saved.`);
         } else {
+          const prevDerived = deriveLegacyOrderFromFlat(orderedProviders);
           const nextRows = nextIds
             .map((id) => providerById.get(id))
             .filter((row): row is ProviderInfo => Boolean(row));
           const derived = deriveLegacyOrderFromFlat(nextRows);
+          const providerOrderChanged =
+            derived.providerOrder.length !== prevDerived.providerOrder.length ||
+            derived.providerOrder.some((id, index) => id !== prevDerived.providerOrder[index]);
           setProviderOrder(derived.providerOrder);
           setAccountOrder(derived.accountOrder);
-          const table = await routingApi.getTable();
-          await routingApi.setTable({ ...table, providerOrder: derived.providerOrder });
+          if (providerOrderChanged) {
+            const table = await routingApi.getTable();
+            await routingApi.setTable({ ...table, providerOrder: derived.providerOrder });
+          }
           await Promise.all(
             Object.entries(derived.accountOrder)
               .filter(([, ids]) => ids.length > 1)
@@ -1236,7 +1242,9 @@ export function ProvidersSection({
     try {
       // Clear ONLY this account (by profileId == p.id). Never pass it as
       // `provider` -- that branch wipes every account of the provider.
-      const result = await clearAccountCooldown(gw, p.id, confirm ? { confirm: true } : undefined);
+      const result = confirm
+        ? await clearAccountCooldown(gw, p.id, { confirm: true })
+        : await clearAccountCooldown(gw, p.id);
       const activeHold = result?.routerHolds?.find((hold) => hold.routerStillHolding) ?? null;
       setRouterHolds((prev) => {
         const next = { ...prev };

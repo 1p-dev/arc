@@ -508,7 +508,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(plainHtml).not.toContain("Plan limits apply per key");
   });
 
-  it("leaves the router tile untouched alongside single- and multi-key cpa-key-billing tiles", () => {
+  it("renders a via CLIProxyAPI snapshot as an ordinary upstream tile alongside single- and multi-key cpa-key-billing tiles", () => {
     const chips = chipsFor([
       { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:a" },
       { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:b" },
@@ -517,12 +517,14 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(chips.map((c) => [c.key, c.family])).toEqual([
       ["player-one-provider:a", "Player One"],
       ["player-one-provider:b", "Player One"],
-      ["cliproxy:a1", "Router"],
+      ["Claude", "Claude"],
     ]);
-    const routerChip = chips[2];
-    expect(headerChipSuppliesUsage(routerChip)).toBe(true);
-    expect(headerChipTileState(routerChip, null)).toEqual({ kind: "meter", percent: 35, label: "5h" });
-    expect(tileValueText(headerChipTileState(routerChip, null))).toBe("35%");
+    const viaChip = chips[2];
+    expect(viaChip.profileId).toBe("anthropic:via:cliproxy:a1");
+    expect(viaChip.viaLabel).toBe("CLIProxyAPI");
+    expect(headerChipSuppliesUsage(viaChip)).toBe(true);
+    expect(headerChipTileState(viaChip, null)).toEqual({ kind: "meter", percent: 35, label: "5h" });
+    expect(tileValueText(headerChipTileState(viaChip, null))).toBe("35%");
   });
 
   it("applies the same Q5 tile-key and real-profile filtering rules to Kimi Code snapshots", async () => {

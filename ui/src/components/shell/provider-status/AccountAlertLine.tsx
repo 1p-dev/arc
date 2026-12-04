@@ -54,7 +54,9 @@ export function AccountAlertLine({
   const runClearCooldown = async (profileId: string, confirm = false) => {
     setClearing(true);
     try {
-      const result = await clearAccountCooldown(gw, profileId, confirm ? { confirm: true } : undefined);
+      const result = confirm
+        ? await clearAccountCooldown(gw, profileId, { confirm: true })
+        : await clearAccountCooldown(gw, profileId);
       const activeHold = result?.routerHolds?.find((hold) => hold.routerStillHolding) ?? null;
       setRouterHold(activeHold);
       onStatusRefresh();

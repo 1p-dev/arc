@@ -7,15 +7,21 @@ import { ConnectedProviderDetailModal } from "@/components/provider-detail/Conne
 import type { UsedForAnswer } from "@/gateway/accountUsedFor";
 import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 
-const state = vi.hoisted(() => ({
-  request: vi.fn(),
-  usageSnapshots: [] as ProviderUsageSnapshot[],
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}));
+const state = vi.hoisted(() => {
+  const request = vi.fn();
+  const on = vi.fn(() => () => {});
+  const onStatus = () => () => {};
+  return {
+    request,
+    gw: { status: "connected" as const, request, on, onStatus },
+    usageSnapshots: [] as ProviderUsageSnapshot[],
+    toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  };
+});
 
 vi.mock("sonner", () => ({ toast: state.toast }));
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ status: "connected", request: state.request, on: vi.fn(() => () => {}), onStatus: () => () => {} }),
+  useGateway: () => state.gw,
   useGatewayStatus: () => ({ status: "connected" }),
 }));
 vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
