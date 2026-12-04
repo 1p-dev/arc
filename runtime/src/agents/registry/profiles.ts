@@ -9,7 +9,7 @@
  * or not they are registered, and a card on disk may not override them.
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import {
@@ -32,14 +32,65 @@ import { BUILTIN_PROFILES, type AgentProfile } from "./builtin-profiles.js";
 // now come from the runtime registry, which revalidates each profile.json by
 // stat on every read. Do not reintroduce a cache at this layer.
 
-function currentConfig(): Record<string, any> | null {
+type RawConfigCacheEntry = {
+  mtimeMs: number;
+  size: number;
+  ctimeMs: number;
+  ino: number;
+  raw: Record<string, any>;
+};
+
+const rawRegistrationConfigCache = new Map<string, RawConfigCacheEntry>();
+
+/** Clear the stat-validated raw 1p.json cache used by registration reads. */
+export function clearRegistrationConfigCache(): void {
+  rawRegistrationConfigCache.clear();
+}
+
+/**
+ * Read 1p.json (cached by path + stat metadata) and compose per-agent files
+ * into it. Fails closed (returns null) whenever the registration authority is
+ * missing or unreadable.
+ */
+export function readCachedRegistrationConfig(): Record<string, any> | null {
   try {
-    return composeAgentsIntoConfig(JSON.parse(readFileSync(resolvePlayerOneConfigPath(), "utf-8")));
+    const configPath = resolvePlayerOneConfigPath();
+    const stat = statSync(configPath);
+    const cached = rawRegistrationConfigCache.get(configPath);
+    let raw: Record<string, any>;
+    if (
+      cached &&
+      cached.mtimeMs === stat.mtimeMs &&
+      cached.size === stat.size &&
+      cached.ctimeMs === stat.ctimeMs &&
+      cached.ino === stat.ino
+    ) {
+      raw = cached.raw;
+    } else {
+      raw = JSON.parse(readFileSync(configPath, "utf-8"));
+      rawRegistrationConfigCache.set(configPath, {
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+        ctimeMs: stat.ctimeMs,
+        ino: stat.ino,
+        raw,
+      });
+    }
+    return composeAgentsIntoConfig(raw);
   } catch {
     // Registration authority is unavailable. Profile metadata must never
     // become a fallback roster, including after an earlier successful read.
+    try {
+      rawRegistrationConfigCache.delete(resolvePlayerOneConfigPath());
+    } catch {
+      // ignore path resolution error
+    }
     return null;
   }
+}
+
+function currentConfig(): Record<string, any> | null {
+  return readCachedRegistrationConfig();
 }
 
 function isReservedProfile(agentId: string): boolean {
@@ -131,8 +182,8 @@ export function getAgentProfile(agentId: string): AgentProfile | undefined {
   return isReservedProfile(agentId) ? builtinFor(agentId) : undefined;
 }
 
-export function getAllAgentProfiles(): AgentProfile[] {
-  const config = currentConfig();
+export function getAllAgentProfiles(preloadedConfig?: Record<string, any> | null): AgentProfile[] {
+  const config = preloadedConfig === undefined ? currentConfig() : preloadedConfig;
   if (!config) {
     // Authority unreadable: reserved system agents only. Profile metadata must
     // never become a fallback roster.

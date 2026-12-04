@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, type Stats } from "node:fs";
 import fs from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -7,7 +7,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { SafeOpenError, readLocalFileSafely } from "../infra/fs-safe.js";
 import { resolvePinnedHostname } from "../infra/net/ssrf.js";
-import { resolveGlobalMap } from "../shared/global-singleton.js";
+import { resolveGlobalMap, resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { resolveConfigDir } from "../utils.js";
 import { readGatewayMediaRetention } from "./gateway-retention.js";
 import { detectMime, extensionForMime } from "./mime.js";
@@ -110,30 +110,280 @@ async function retryAfterRecreatingDir<T>(dir: string, run: () => Promise<T>): P
   }
 }
 
+const MEDIA_CLEANUP_RACY_WINDOW_MS = 2_000;
+const MAX_CACHED_MEDIA_DIRS = 2_048;
+
+type CachedMediaDir = {
+  dev: number;
+  ino: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  readAt: number;
+  /** True when updated via our own write-through after matching the pre-write dir stat. */
+  writeThrough: boolean;
+  /** Surviving regular files in this directory: filename -> mtimeMs. */
+  files: Map<string, number>;
+  /** Earliest mtimeMs across `files`, or Infinity when no regular files exist. */
+  minMtimeMs: number;
+  /** Direct non-symlink subdirectory names. */
+  subdirs: string[];
+};
+
+type MediaCleanupCacheState = {
+  dirs: Map<string, CachedMediaDir>;
+  counters: {
+    dirListings: number;
+    dirCacheHits: number;
+    fileStats: number;
+  };
+};
+
+const mediaCleanupCache = resolveGlobalSingleton<MediaCleanupCacheState>(
+  Symbol.for("player-one.media.store.cleanup-cache"),
+  () => ({
+    dirs: new Map(),
+    counters: { dirListings: 0, dirCacheHits: 0, fileStats: 0 },
+  }),
+);
+
+/** Filesystem work counters for media cleanup tests and probes. */
+export const mediaCleanupCounters = mediaCleanupCache.counters;
+
+export function resetMediaCleanupCacheForTests(): void {
+  mediaCleanupCache.dirs.clear();
+  mediaCleanupCache.counters.dirListings = 0;
+  mediaCleanupCache.counters.dirCacheHits = 0;
+  mediaCleanupCache.counters.fileStats = 0;
+}
+
+function recomputeMinMtime(files: ReadonlyMap<string, number>): number {
+  let min = Number.POSITIVE_INFINITY;
+  for (const mtimeMs of files.values()) {
+    if (mtimeMs < min) {
+      min = mtimeMs;
+    }
+  }
+  return min;
+}
+
+function lruGetMediaDir(dir: string): CachedMediaDir | undefined {
+  const key = path.resolve(dir);
+  const value = mediaCleanupCache.dirs.get(key);
+  if (value) {
+    mediaCleanupCache.dirs.delete(key);
+    mediaCleanupCache.dirs.set(key, value);
+  }
+  return value;
+}
+
+function lruSetMediaDir(dir: string, entry: CachedMediaDir): void {
+  const key = path.resolve(dir);
+  mediaCleanupCache.dirs.delete(key);
+  mediaCleanupCache.dirs.set(key, entry);
+  while (mediaCleanupCache.dirs.size > MAX_CACHED_MEDIA_DIRS) {
+    const oldest = mediaCleanupCache.dirs.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    mediaCleanupCache.dirs.delete(oldest);
+  }
+}
+
+function sameMediaDirStat(cached: CachedMediaDir, dirStat: Stats): boolean {
+  return (
+    cached.dev === dirStat.dev &&
+    cached.ino === dirStat.ino &&
+    cached.mtimeMs === dirStat.mtimeMs &&
+    cached.ctimeMs === dirStat.ctimeMs
+  );
+}
+
+function matchesCachedMediaDir(cached: CachedMediaDir, dirStat: Stats, now: number): boolean {
+  if (!sameMediaDirStat(cached, dirStat)) {
+    return false;
+  }
+  if (cached.writeThrough) {
+    return now - dirStat.mtimeMs >= MEDIA_CLEANUP_RACY_WINDOW_MS;
+  }
+  return cached.readAt - dirStat.mtimeMs >= MEDIA_CLEANUP_RACY_WINDOW_MS;
+}
+
+async function beginMediaDirWrite(dir: string): Promise<{ key: string; entry: CachedMediaDir } | null> {
+  const key = path.resolve(dir);
+  const cached = mediaCleanupCache.dirs.get(key);
+  if (!cached) {
+    return null;
+  }
+  const preStat = await fs.lstat(key).catch(() => null);
+  if (!preStat || !preStat.isDirectory() || !sameMediaDirStat(cached, preStat)) {
+    mediaCleanupCache.dirs.delete(key);
+    return null;
+  }
+  return { key, entry: cached };
+}
+
+async function commitMediaDirWrite(
+  handle: { key: string; entry: CachedMediaDir } | null,
+  fileName: string,
+  filePath: string,
+): Promise<void> {
+  if (!handle) {
+    return;
+  }
+  const current = mediaCleanupCache.dirs.get(handle.key);
+  if (current !== handle.entry) {
+    return;
+  }
+  const [postDirStat, fileStat] = await Promise.all([
+    fs.lstat(handle.key).catch(() => null),
+    fs.lstat(filePath).catch(() => null),
+  ]);
+  if (
+    !postDirStat ||
+    !postDirStat.isDirectory() ||
+    postDirStat.dev !== current.dev ||
+    postDirStat.ino !== current.ino ||
+    !fileStat ||
+    !fileStat.isFile()
+  ) {
+    mediaCleanupCache.dirs.delete(handle.key);
+    return;
+  }
+  current.files.set(fileName, fileStat.mtimeMs);
+  if (fileStat.mtimeMs < current.minMtimeMs) {
+    current.minMtimeMs = fileStat.mtimeMs;
+  }
+  current.mtimeMs = postDirStat.mtimeMs;
+  current.ctimeMs = postDirStat.ctimeMs;
+  current.readAt = Date.now();
+  current.writeThrough = true;
+}
+
 export async function cleanOldMedia(ttlMs = DEFAULT_TTL_MS, options: CleanOldMediaOptions = {}) {
   const mediaDir = await ensureMediaDir();
   const now = Date.now();
   const recursive = options.recursive ?? false;
   const pruneEmptyDirs = recursive && (options.pruneEmptyDirs ?? false);
 
-  const removeExpiredFilesInDir = async (dir: string): Promise<boolean> => {
-    const dirEntries = await fs.readdir(dir).catch(() => null);
-    if (!dirEntries) {
+  const sweepDir = async (dir: string, isRoot: boolean): Promise<boolean> => {
+    const resolvedDir = path.resolve(dir);
+    const dirStat = await fs.lstat(resolvedDir).catch(() => null);
+    if (!dirStat || dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+      mediaCleanupCache.dirs.delete(resolvedDir);
       return false;
     }
-    for (const entry of dirEntries) {
-      const fullPath = path.join(dir, entry);
+
+    const cached = lruGetMediaDir(resolvedDir);
+    if (cached && matchesCachedMediaDir(cached, dirStat, now)) {
+      mediaCleanupCache.counters.dirCacheHits += 1;
+      let mutated = false;
+      if (now - cached.minMtimeMs > ttlMs) {
+        const expiredNames: string[] = [];
+        for (const [name, mtimeMs] of cached.files) {
+          if (now - mtimeMs > ttlMs) {
+            expiredNames.push(name);
+          }
+        }
+        for (const name of expiredNames) {
+          const fullPath = path.join(resolvedDir, name);
+          mediaCleanupCache.counters.fileStats += 1;
+          const liveStat = await fs.lstat(fullPath).catch(() => null);
+          if (!liveStat) {
+            cached.files.delete(name);
+            mutated = true;
+            continue;
+          }
+          if (liveStat.isSymbolicLink() || !liveStat.isFile()) {
+            cached.files.delete(name);
+            continue;
+          }
+          if (now - liveStat.mtimeMs > ttlMs) {
+            await fs.rm(fullPath, { force: true }).catch(() => {});
+            cached.files.delete(name);
+            mutated = true;
+          } else {
+            cached.files.set(name, liveStat.mtimeMs);
+          }
+        }
+        cached.minMtimeMs = recomputeMinMtime(cached.files);
+      }
+
+      if (isRoot || recursive) {
+        const survivingSubdirs: string[] = [];
+        for (const subdirName of cached.subdirs) {
+          const childPath = path.join(resolvedDir, subdirName);
+          const childIsEmpty = await sweepDir(childPath, false);
+          if (childIsEmpty) {
+            const removed = await fs
+              .rmdir(childPath)
+              .then(() => true)
+              .catch(() => false);
+            if (removed) {
+              mediaCleanupCache.dirs.delete(path.resolve(childPath));
+              mutated = true;
+              continue;
+            }
+          }
+          survivingSubdirs.push(subdirName);
+        }
+        cached.subdirs = survivingSubdirs;
+      }
+
+      if (mutated) {
+        const postStat = await fs.lstat(resolvedDir).catch(() => null);
+        if (postStat && postStat.isDirectory() && postStat.dev === cached.dev && postStat.ino === cached.ino) {
+          cached.mtimeMs = postStat.mtimeMs;
+          cached.ctimeMs = postStat.ctimeMs;
+          cached.readAt = Date.now();
+          cached.writeThrough = true;
+        } else {
+          mediaCleanupCache.dirs.delete(resolvedDir);
+        }
+      }
+
+      if (isRoot || !pruneEmptyDirs) {
+        return false;
+      }
+      return cached.files.size === 0 && cached.subdirs.length === 0;
+    }
+
+    mediaCleanupCache.counters.dirListings += 1;
+    const dirents = await fs.readdir(resolvedDir, { withFileTypes: true }).catch(() => null);
+    if (!dirents) {
+      mediaCleanupCache.dirs.delete(resolvedDir);
+      return false;
+    }
+
+    const files = new Map<string, number>();
+    const subdirs: string[] = [];
+    let mutated = false;
+
+    for (const entry of dirents) {
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+      const fullPath = path.join(resolvedDir, entry.name);
+      mediaCleanupCache.counters.fileStats += 1;
       const stat = await fs.lstat(fullPath).catch(() => null);
       if (!stat || stat.isSymbolicLink()) {
         continue;
       }
       if (stat.isDirectory()) {
-        if (recursive) {
-          const childIsEmpty = await removeExpiredFilesInDir(fullPath);
+        if (isRoot || recursive) {
+          const childIsEmpty = await sweepDir(fullPath, false);
           if (childIsEmpty) {
-            await fs.rmdir(fullPath).catch(() => {});
+            const removed = await fs
+              .rmdir(fullPath)
+              .then(() => true)
+              .catch(() => false);
+            if (removed) {
+              mediaCleanupCache.dirs.delete(path.resolve(fullPath));
+              mutated = true;
+              continue;
+            }
           }
         }
+        subdirs.push(entry.name);
         continue;
       }
       if (!stat.isFile()) {
@@ -141,33 +391,37 @@ export async function cleanOldMedia(ttlMs = DEFAULT_TTL_MS, options: CleanOldMed
       }
       if (now - stat.mtimeMs > ttlMs) {
         await fs.rm(fullPath, { force: true }).catch(() => {});
+        mutated = true;
+      } else {
+        files.set(entry.name, stat.mtimeMs);
       }
     }
-    if (!pruneEmptyDirs) {
+
+    const finalDirStat = mutated ? await fs.lstat(resolvedDir).catch(() => null) : dirStat;
+    if (finalDirStat && finalDirStat.isDirectory()) {
+      lruSetMediaDir(resolvedDir, {
+        dev: finalDirStat.dev,
+        ino: finalDirStat.ino,
+        mtimeMs: finalDirStat.mtimeMs,
+        ctimeMs: finalDirStat.ctimeMs,
+        readAt: Date.now(),
+        writeThrough: mutated,
+        files,
+        minMtimeMs: recomputeMinMtime(files),
+        subdirs,
+      });
+    } else {
+      mediaCleanupCache.dirs.delete(resolvedDir);
+    }
+
+    if (isRoot || !pruneEmptyDirs) {
       return false;
     }
-    const remainingEntries = await fs.readdir(dir).catch(() => null);
+    const remainingEntries = await fs.readdir(resolvedDir).catch(() => null);
     return remainingEntries !== null && remainingEntries.length === 0;
   };
 
-  const entries = await fs.readdir(mediaDir).catch(() => []);
-  for (const file of entries) {
-    const full = path.join(mediaDir, file);
-    const stat = await fs.lstat(full).catch(() => null);
-    if (!stat || stat.isSymbolicLink()) {
-      continue;
-    }
-    if (stat.isDirectory()) {
-      const dirIsEmpty = await removeExpiredFilesInDir(full);
-      if (dirIsEmpty) {
-        await fs.rmdir(full).catch(() => {});
-      }
-      continue;
-    }
-    if (stat.isFile() && now - stat.mtimeMs > ttlMs) {
-      await fs.rm(full, { force: true }).catch(() => {});
-    }
-  }
+  await sweepDir(mediaDir, true);
 }
 
 function looksLikeUrl(src: string) {
@@ -288,7 +542,9 @@ function buildSavedMediaResult(params: { dir: string; id: string; size: number; 
 
 async function writeSavedMediaBuffer(params: { dir: string; id: string; buffer: Buffer }): Promise<string> {
   const dest = path.join(params.dir, params.id);
+  const writeHandle = await beginMediaDirWrite(params.dir);
   await retryAfterRecreatingDir(params.dir, () => fs.writeFile(dest, params.buffer, { mode: MEDIA_FILE_MODE }));
+  await commitMediaDirWrite(writeHandle, params.id, dest);
   return dest;
 }
 
@@ -350,6 +606,7 @@ export async function saveMediaSource(
   }
   const baseId = crypto.randomUUID();
   if (looksLikeUrl(source)) {
+    const writeHandle = await beginMediaDirWrite(dir);
     const tempDest = path.join(dir, `${baseId}.tmp`);
     const { headerMime, sniffBuffer, size } = await retryAfterRecreatingDir(dir, () =>
       downloadToFile(source, tempDest, headers),
@@ -363,6 +620,7 @@ export async function saveMediaSource(
     const id = buildSavedMediaId({ baseId, ext });
     const finalDest = path.join(dir, id);
     await fs.rename(tempDest, finalDest);
+    await commitMediaDirWrite(writeHandle, id, finalDest);
     return buildSavedMediaResult({ dir, id, size, contentType: mime });
   }
   // local path

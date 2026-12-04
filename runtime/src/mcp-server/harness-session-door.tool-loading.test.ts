@@ -5,6 +5,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordChosenAgentProfile } from "../agents/agent-profiles/store.js";
+import { setJournalDbPathForTests } from "../journal/database.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { MCP_BUDGET } from "./budget.js";
 import {
@@ -70,6 +71,17 @@ vi.mock("../agents/agent-harness/store.js", async (importOriginal) => {
 
 vi.mock("../gateway/session-utils.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../gateway/session-utils.js")>()),
+  loadSessionEntry: (sessionKey: string) => ({
+    cfg: {},
+    storePath: "",
+    store: {},
+    canonicalKey: sessionKey,
+    entry: [SESSION, READER].includes(sessionKey) ? { sessionId: sessionKey, acp: { agent: "claude" } } : undefined,
+  }),
+}));
+
+vi.mock("../gateway/session-utils.lookup.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../gateway/session-utils.lookup.js")>()),
   loadSessionEntry: (sessionKey: string) => ({
     cfg: {},
     storePath: "",
@@ -159,6 +171,7 @@ let directory = "";
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "mcp-tool-loading-"));
   setPlayerOneDbPathForTests(join(directory, "1p.db"));
+  setJournalDbPathForTests(join(directory, "journal.db"));
   // The seeded harness agents choose the harness profile (`agent-harness/seed.ts`), whose kernel is teammate.
   await recordChosenAgentProfile({ agentId: "claude", profile: "harness" });
   await recordChosenAgentProfile({ agentId: "reader", profile: "harness" });
@@ -175,6 +188,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   resetHarnessSessionCredentialsForTests();
+  setJournalDbPathForTests(null);
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
@@ -209,7 +223,7 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
 describe("a harness session's short list", () => {
   // save_memory is listed from the start, so a harness saves what it learned without a search first (arc skills
   // redesign, 24 Nov 2026: `HARNESS_TOOL_KERNEL`).
-  it("lists its session tools, the three that reach the rest, its agent's one messaging tool and save_memory, and nothing else", async () => {
+  it("lists its session tools, the three that reach the rest, teammate_send and save_memory, and nothing else", async () => {
     const client = await connect();
     const names = await listed(client);
     await client.close();
@@ -222,7 +236,30 @@ describe("a harness session's short list", () => {
       "tools_load",
       "tools_call",
     ]);
-    expect(names.slice(6).toSorted()).toEqual(["save_memory", "teammate"]);
+    expect(names.slice(6).toSorted()).toEqual(["save_memory", "teammate_send"]);
+    expect(names).not.toContain("teammate");
+  });
+
+  it("starts a worker harness with teammate_send and loads full teammate on demand", async () => {
+    const client = await connect();
+    const changed = vi.fn();
+    client.setNotificationHandler(ToolListChangedNotificationSchema, changed);
+
+    const initial = await listed(client);
+    expect(initial).toContain("teammate_send");
+    expect(initial).not.toContain("teammate");
+
+    const loaded = await call(client, "tools_load", { tools: ["teammate"] });
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    const after = await listed(client);
+    const started = await call(client, "teammate", { note: "start a chat" });
+    await client.close();
+
+    expect(loaded.isError).toBe(false);
+    expect(loaded.structured).toMatchObject({ loaded: ["teammate"], added: ["teammate"] });
+    expect(after).toContain("teammate");
+    expect(after).toContain("teammate_send");
+    expect(started.text).toBe("teammate ran");
   });
 
   it("lists lock and mcp_servers once the session loads them", async () => {
@@ -242,14 +279,75 @@ describe("a harness session's short list", () => {
     const found = ((all.structured?.tools ?? []) as Array<{ name: string; listed: boolean }>).map((tool) => tool.name);
     expect(found).toEqual([
       "agents_list",
+      "context_search",
+      "journal",
       "lock",
+      "manager_respond",
       "mcp_servers",
       "save_memory",
       "teammate",
+      "teammate_send",
       "workspace_read_file",
       "workspace_write_file",
     ]);
     expect(one.structured).toMatchObject({ name: "agents_list", listed: false, inputSchema: { type: "object" } });
+  });
+
+  // T-1202-harness-tools-search-misses-eager-tools: eager session tools and harness-prefixed names must resolve.
+  it("finds eager session tools like journal in tools_search and marks them as already listed", async () => {
+    const client = await connect();
+    const journal = await call(client, "tools_search", { name: "journal" });
+    const managerRespond = await call(client, "tools_search", { name: "manager_respond" });
+    const contextSearch = await call(client, "tools_search", { name: "context_search" });
+    const byQuery = await call(client, "tools_search", { query: "journal" });
+    await client.close();
+
+    expect(journal.isError).toBe(false);
+    expect(journal.text).toContain("journal (in your tool list):");
+    expect(journal.structured).toMatchObject({ name: "journal", listed: true, inputSchema: { type: "object" } });
+    expect(managerRespond.isError).toBe(false);
+    expect(managerRespond.structured).toMatchObject({ name: "manager_respond", listed: true });
+    expect(contextSearch.isError).toBe(false);
+    expect(contextSearch.structured).toMatchObject({ name: "context_search", listed: true });
+    expect((byQuery.structured?.tools ?? []) as Array<{ name: string; listed: boolean }>).toContainEqual(
+      expect.objectContaining({ name: "journal", listed: true }),
+    );
+  });
+
+  it("accepts harness MCP prefixes in tools_search and tools_call for eager and agent tools", async () => {
+    const client = await connect();
+    const searchClaude = await call(client, "tools_search", { name: "mcp__player-one__journal" });
+    const searchAgy = await call(client, "tools_search", { name: "mcp_player-one_journal" });
+    const searchAgent = await call(client, "tools_search", { name: "mcp__player-one__agents_list" });
+    const callJournalClaude = await call(client, "tools_call", {
+      name: "mcp__player-one__journal",
+      arguments: { action: "read", scope: "all", project: "all" },
+    });
+    const callJournalAgy = await call(client, "tools_call", {
+      name: "mcp_player-one_journal",
+      arguments: { action: "read", scope: "all", project: "all" },
+    });
+    const callAgentClaude = await call(client, "tools_call", {
+      name: "mcp__player-one__agents_list",
+      arguments: { note: "via claude prefix" },
+    });
+    const callAgentAgy = await call(client, "tools_call", {
+      name: "mcp_player-one_agents_list",
+      arguments: { note: "via agy prefix" },
+    });
+    await client.close();
+
+    expect(searchClaude).toMatchObject({ isError: false, structured: { name: "journal", listed: true } });
+    expect(searchAgy).toMatchObject({ isError: false, structured: { name: "journal", listed: true } });
+    expect(searchAgent).toMatchObject({ isError: false, structured: { name: "agents_list", listed: false } });
+    expect(callJournalClaude.isError).toBe(false);
+    expect(callJournalAgy.isError).toBe(false);
+    expect(callAgentClaude).toMatchObject({ isError: false, text: "agents_list ran" });
+    expect(callAgentAgy).toMatchObject({ isError: false, text: "agents_list ran" });
+    expect(state.ran).toEqual([
+      { name: "agents_list", args: { note: "via claude prefix" } },
+      { name: "agents_list", args: { note: "via agy prefix" } },
+    ]);
   });
 
   it("loads a tool for the rest of the session, says the list changed, and lists it from then on", async () => {
@@ -273,8 +371,13 @@ describe("a harness session's short list", () => {
     const client = await connect();
     const changed = vi.fn();
     client.setNotificationHandler(ToolListChangedNotificationSchema, changed);
-    await call(client, "tools_load", { tools: ["teammate"] });
+    const kernelLoad = await call(client, "tools_load", { tools: ["teammate_send"] });
+    const eagerLoad = await call(client, "tools_load", { tools: ["journal", "manager_respond"] });
     await client.close();
+    expect(kernelLoad.isError).toBe(false);
+    expect(eagerLoad.isError).toBe(false);
+    expect(eagerLoad.structured).toMatchObject({ loaded: ["journal", "manager_respond"], added: [] });
+    expect(state.loaded.size).toBe(0);
     expect(changed).not.toHaveBeenCalled();
   });
 
@@ -309,7 +412,6 @@ describe("the deferred path holds every boundary a direct call holds", () => {
     "web_fetch",
     "connections",
     "oc_vault_manage",
-    "manager_respond",
     "tools_call",
     "tools_load",
     "tools_search",
@@ -358,7 +460,10 @@ describe("the deferred path holds every boundary a direct call holds", () => {
 
     expect(((found.structured?.tools ?? []) as Array<{ name: string }>).map((tool) => tool.name)).toEqual([
       "agents_list",
+      "context_search",
+      "journal",
       "lock",
+      "manager_respond",
       "mcp_servers",
       "workspace_read_file",
     ]);
@@ -545,5 +650,37 @@ describe("the deferred path holds every boundary a direct call holds", () => {
         },
       },
     ]);
+  });
+
+  it("still refuses disallowed tools and double prefixes, and counts prefixed tools_call against budgets", async () => {
+    const cap = MCP_BUDGET.toolCallsPerKey.teammate;
+    const client = await connect();
+    const disallowedSearch = await call(client, "tools_search", { name: "mcp__player-one__web_fetch" });
+    const disallowedCall = await call(client, "tools_call", {
+      name: "mcp__player-one__web_fetch",
+      arguments: { note: "x" },
+    });
+    const doublePrefixed = await call(client, "tools_call", {
+      name: "mcp__player-one__mcp__player-one__agents_list",
+      arguments: { note: "x" },
+    });
+    const selfPrefixed = await call(client, "tools_call", {
+      name: "mcp__player-one__tools_call",
+      arguments: { name: "agents_list", arguments: { note: "x" } },
+    });
+    for (let sent = 0; sent < cap; sent += 1) {
+      const res = await call(client, "tools_call", { name: "mcp__player-one__teammate", arguments: { note: "hi" } });
+      expect(res.isError).toBe(false);
+    }
+    const over = await call(client, "tools_call", { name: "mcp_player-one_teammate", arguments: { note: "hi" } });
+    await client.close();
+
+    expect(disallowedSearch.isError).toBe(true);
+    expect(disallowedCall.isError).toBe(true);
+    expect(doublePrefixed.isError).toBe(true);
+    expect(selfPrefixed.isError).toBe(true);
+    expect(over.isError).toBe(true);
+    expect(over.text).toContain("teammate");
+    expect(state.ran).toHaveLength(cap);
   });
 });

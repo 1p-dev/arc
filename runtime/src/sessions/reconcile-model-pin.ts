@@ -1,38 +1,424 @@
-// A chat's pin, brought up to date where it is read: a superseded model moves
-// to its successor, and a model pinned on a per-token key moves to the
-// subscription the operator's provider order puts first. Both moves rewrite the
-// entry in hand at once and persist that one entry off the caller's path,
-// through a locked point update that only replaces it while it still names the
-// old pin, so an operator's pick made in between always wins.
-//
-// ONE entry point for every reader: the two turn paths (commands/agent.ts and
-// auto-reply/reply/model-selection.ts) and the chat's own read when the page
-// opens it (gateway/server-methods/chat.ts resolveChatActivitySnapshot and
-// chat.history), so the chip shows what the next turn will actually run. The
-// order is the superseded move first, then the provider move on its result.
+/**
+ * Unified single-session model pin reconciliation (D-1203; plan 02-availability-and-routing.md §3).
+ *
+ * One entry point for every reader (turn paths `commands/agent.ts` & `auto-reply/reply/model-selection.ts`,
+ * plus chat open/poll `gateway/server-methods/chat.ts`):
+ *   1. Lazy single-session migrated pin redirect (`migrated-model-pin.ts`, zero full scans),
+ *   2. Superseded catalogue model redirect (`superseded-model-pin.ts`),
+ *   3. Unified availability check (`evaluateAvailability`):
+ *      - Enabled & ready (including operator picks of "Only when picked" models): pin wins;
+ *        clears any prior `temporaryFallback` badge on recovery.
+ *      - Enabled & temporarily unavailable (`cooldown_account_model`, `cooldown_account`,
+ *        `connection_unreachable`): keeps the pin intact and records `temporaryFallback` for this turn.
+ *      - Disabled (`disabled_provider`, `disabled_account`, `disabled_upstream`,
+ *        `disabled_model_for_kind`, `disabled_capability_for_pool`, `not_in_pool`,
+ *        `model_not_served_by_account`, `not_connected`): lazily repins once to the active
+ *        enabled default from `resolveRoute`, clears the stale pin, persists via CAS, and emits `repinNotice`.
+ */
 
+import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../agents/availability/evaluate.js";
+import { modelKey } from "../agents/model-key.js";
+import { chatRoutingContext } from "../agents/routing/chat-context.js";
+import type { RepinNotice, TemporaryFallbackNotice } from "../agents/routing/route-decision.js";
+import { type ResolvedRoute, resolveRoute } from "../agents/routing/router.js";
+import { readOperatorIgnoredModelKeys } from "../agents/routing/store.js";
+import type { AvailabilityQuery, AvailabilityReasonCode, AvailabilityVerdict } from "../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { preferSubscriptionForSessionModelPin } from "./subscription-preferred-pin.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { redirectMigratedSessionModelPin } from "./migrated-model-pin.js";
+import { applyModelOverrideToSessionEntry } from "./model-overrides.js";
+import { trackOffPathEntryWrite } from "./off-path-entry-writes.js";
 import { supersedeSessionModelPin } from "./superseded-model-pin.js";
 
-/** Returns true when either move changed the entry. No scan and no store read: only `entry` is touched. */
+const log = createSubsystemLogger("model-router");
+
+let storeRuntimePromise: Promise<typeof import("../config/sessions/store.runtime.js")> | undefined;
+function loadStoreRuntime() {
+  storeRuntimePromise ??= import("../config/sessions/store.runtime.js");
+  return storeRuntimePromise;
+}
+
+const repinInFlight = new Set<string>();
+
+export type ReconcileSessionModelPinDeps = {
+  evaluate?: (query: AvailabilityQuery, deps?: EvaluateAvailabilityDeps) => AvailabilityVerdict;
+  evaluateDeps?: EvaluateAvailabilityDeps;
+  resolveDefaultRoute?: () => ResolvedRoute;
+  resolveMigratedModelRef?: (modelRef: string) => string | undefined;
+  now?: () => number;
+};
+
+export type ReconcileSessionModelPinResult = {
+  changed: boolean;
+  migrated: boolean;
+  superseded: boolean;
+  repinned: boolean;
+  repinNotice?: RepinNotice;
+  temporaryFallback?: TemporaryFallbackNotice;
+};
+
+function isTemporaryLimitReason(reason: AvailabilityReasonCode): boolean {
+  return reason === "cooldown_account_model" || reason === "cooldown_account" || reason === "connection_unreachable";
+}
+
+/**
+ * Availability reasons where `reconcileSessionModelPin` lazily repins once to the
+ * active enabled default and emits `repinNotice`.
+ *
+ * Deliberately excludes:
+ * - `not_connected` (CLI backends, unseeded test stores, or `player-one-provider` which keeps its pin),
+ * - `disabled_provider` and `model_ignored` (`commands/agent.ts` #488 and ruling 25 keep the pin
+ *   and emit `preDispatchFallbackTransition` so the chat returns automatically when re-enabled).
+ */
+function shouldLazilyRepinReason(reason: AvailabilityReasonCode): boolean {
+  return (
+    reason === "disabled_model_for_kind" ||
+    reason === "disabled_capability_for_pool" ||
+    reason === "disabled_account" ||
+    reason === "disabled_upstream" ||
+    reason === "not_in_pool" ||
+    reason === "model_not_served_by_account"
+  );
+}
+
+function readPinRef(entry: SessionEntry): { provider: string; model: string } | undefined {
+  const rawModel = entry.modelOverride?.trim();
+  if (!rawModel) {
+    return undefined;
+  }
+  const rawProvider = entry.providerOverride?.trim();
+  if (rawProvider) {
+    const prefix = `${rawProvider.toLowerCase()}/`;
+    const model = rawModel.toLowerCase().startsWith(prefix) ? rawModel.slice(prefix.length).trim() : rawModel;
+    return model ? { provider: rawProvider, model } : undefined;
+  }
+  const slash = rawModel.indexOf("/");
+  if (slash > 0 && slash < rawModel.length - 1) {
+    const provider = rawModel.slice(0, slash).trim();
+    const model = rawModel.slice(slash + 1).trim();
+    return provider && model ? { provider, model } : undefined;
+  }
+  return undefined;
+}
+
+function defaultRouteFor(params: {
+  cfg: PlayerOneConfig | undefined;
+  entry: SessionEntry;
+  sessionKey?: string;
+  poolId?: string;
+  deps?: ReconcileSessionModelPinDeps;
+}): ResolvedRoute {
+  if (params.deps?.resolveDefaultRoute) {
+    return params.deps.resolveDefaultRoute();
+  }
+  const baseContext = params.sessionKey
+    ? chatRoutingContext({ sessionKey: params.sessionKey, entry: params.entry })
+    : {};
+  return resolveRoute({
+    cfg: params.cfg,
+    context: {
+      ...baseContext,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+    },
+  });
+}
+
+function persistRepinCas(params: {
+  storePath: string;
+  sessionKey: string;
+  beforeProvider: string | undefined;
+  beforeModel: string | undefined;
+  target: { provider: string; model: string };
+  repinNotice: RepinNotice;
+}): void {
+  const flightKey = `${params.storePath}\u0000${params.sessionKey}\u0000repin`;
+  if (repinInFlight.has(flightKey)) {
+    return;
+  }
+  repinInFlight.add(flightKey);
+  const write = loadStoreRuntime()
+    .then(({ mutateSessionStoreEntry }) =>
+      mutateSessionStoreEntry({
+        storePath: params.storePath,
+        sessionKey: params.sessionKey,
+        mutate: (current) => {
+          if (
+            !current ||
+            current.providerOverride !== params.beforeProvider ||
+            current.modelOverride !== params.beforeModel
+          ) {
+            return undefined;
+          }
+          const next: SessionEntry = { ...current };
+          applyModelOverrideToSessionEntry({
+            entry: next,
+            selection: { provider: params.target.provider, model: params.target.model },
+          });
+          next.repinNotice = params.repinNotice;
+          return next;
+        },
+      }),
+    )
+    .then((updated) => {
+      if (updated?.providerOverride === params.target.provider && updated.modelOverride === params.target.model) {
+        log.info(
+          `repinned chat ${params.sessionKey} from ${params.repinNotice.oldModel} to ${params.repinNotice.newModel}: ${params.repinNotice.reason}`,
+        );
+      }
+    })
+    .catch((err) => {
+      log.warn(
+        `repin persist for chat ${params.sessionKey} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    })
+    .finally(() => {
+      repinInFlight.delete(flightKey);
+    });
+  trackOffPathEntryWrite(write);
+}
+
+function persistTemporaryFallbackClear(params: {
+  storePath: string;
+  sessionKey: string;
+  expectedPinnedModel: string;
+}): void {
+  const flightKey = `${params.storePath}\u0000${params.sessionKey}\u0000clear-temp-fb`;
+  if (repinInFlight.has(flightKey)) {
+    return;
+  }
+  repinInFlight.add(flightKey);
+  const write = loadStoreRuntime()
+    .then(({ updateSessionStoreEntry }) =>
+      updateSessionStoreEntry({
+        storePath: params.storePath,
+        sessionKey: params.sessionKey,
+        update: async (current) => {
+          if (
+            !current.temporaryFallback?.active ||
+            current.temporaryFallback.pinnedModel !== params.expectedPinnedModel
+          ) {
+            return null;
+          }
+          return {
+            temporaryFallback: undefined,
+            fallbackNoticeSelectedModel: undefined,
+            fallbackNoticeActiveModel: undefined,
+            fallbackNoticeReason: undefined,
+          };
+        },
+      }),
+    )
+    .catch((err) => {
+      log.warn(
+        `clear temporary fallback for chat ${params.sessionKey} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    })
+    .finally(() => {
+      repinInFlight.delete(flightKey);
+    });
+  trackOffPathEntryWrite(write);
+}
+
+/**
+ * Reconcile a single session entry's model pin and return full details (migrated, superseded,
+ * repinned with `repinNotice`, or kept pin with `temporaryFallback`). Zero full scans.
+ */
+export function reconcileSessionModelPinDetailed(params: {
+  entry: SessionEntry | undefined;
+  cfg: PlayerOneConfig | undefined;
+  storePath?: string;
+  sessionKey?: string;
+  poolId?: string;
+  deps?: ReconcileSessionModelPinDeps;
+}): ReconcileSessionModelPinResult {
+  const empty: ReconcileSessionModelPinResult = {
+    changed: false,
+    migrated: false,
+    superseded: false,
+    repinned: false,
+  };
+  // Harness chats store their model on `acp.runtimeOptions.model` beside the pin:
+  // rewriting `providerOverride`/`modelOverride` alone would leave the two out of step.
+  if (!params.entry || params.entry.acp) {
+    return empty;
+  }
+  const entry = params.entry;
+  const migrated = redirectMigratedSessionModelPin({
+    entry,
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+    ...(params.deps?.resolveMigratedModelRef ? { resolveMigratedModelRef: params.deps.resolveMigratedModelRef } : {}),
+  });
+  const superseded = supersedeSessionModelPin({
+    entry,
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+  });
+
+  const pin = readPinRef(entry);
+  if (!pin) {
+    return {
+      changed: migrated || superseded,
+      migrated,
+      superseded,
+      repinned: false,
+    };
+  }
+
+  const now = params.deps?.now?.() ?? Date.now();
+  const caller = entry.modelInitiatedBy === "agent" ? "agent" : "operator";
+  const evaluate = params.deps?.evaluate ?? evaluateAvailability;
+  const verdict = evaluate(
+    {
+      kind: "chat",
+      modelRef: { provider: pin.provider, model: pin.model },
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      caller,
+      now,
+    },
+    params.deps?.evaluateDeps,
+  );
+
+  const pinnedRef = `${pin.provider}/${pin.model}`;
+
+  // Case 1: Pin is enabled and has ready profiles (including operator picks of "Only when picked").
+  // Pin wins! If the session previously held a temporaryFallback badge, clear it on recovery.
+  if (verdict.enabled && verdict.readyProfiles.length > 0) {
+    let clearedTempFallback = false;
+    if (entry.temporaryFallback?.active) {
+      delete entry.temporaryFallback;
+      delete entry.fallbackNoticeSelectedModel;
+      delete entry.fallbackNoticeActiveModel;
+      delete entry.fallbackNoticeReason;
+      clearedTempFallback = true;
+      if (params.storePath && params.sessionKey) {
+        persistTemporaryFallbackClear({
+          storePath: params.storePath,
+          sessionKey: params.sessionKey,
+          expectedPinnedModel: pinnedRef,
+        });
+      }
+    }
+    return {
+      changed: migrated || superseded || clearedTempFallback,
+      migrated,
+      superseded,
+      repinned: false,
+    };
+  }
+
+  // Case 2: Pin is enabled, but all accounts are temporarily limited (cooldown or router unreachable).
+  // Keep the pin intact, fail over for this turn only, and emit `temporaryFallback`.
+  if (verdict.enabled && verdict.readyProfiles.length === 0 && isTemporaryLimitReason(verdict.reason)) {
+    const defaultRoute = defaultRouteFor({
+      cfg: params.cfg,
+      entry,
+      sessionKey: params.sessionKey,
+      poolId: params.poolId,
+      deps: params.deps,
+    });
+    const fallbackCandidate =
+      defaultRoute.source !== "none"
+        ? `${defaultRoute.primary.provider}/${defaultRoute.primary.model}` !== pinnedRef
+          ? `${defaultRoute.primary.provider}/${defaultRoute.primary.model}`
+          : defaultRoute.fallbacks.find((ref) => ref.toLowerCase() !== pinnedRef.toLowerCase())
+        : undefined;
+    const temporaryFallback: TemporaryFallbackNotice = {
+      active: true,
+      pinnedModel: pinnedRef,
+      fallbackModel: fallbackCandidate ?? pinnedRef,
+      reason: verdict.reason,
+      ...(verdict.retryAt !== undefined ? { retryAt: verdict.retryAt } : {}),
+    };
+    entry.temporaryFallback = temporaryFallback;
+    return {
+      changed: migrated || superseded,
+      migrated,
+      superseded,
+      repinned: false,
+      temporaryFallback,
+    };
+  }
+
+  // Case 3: Pin is genuinely disabled by kind/account/pool state (`verdict.enabled === false`).
+  // Lazily repin once to the active enabled default and emit `repinNotice` (never mass-scan).
+  // Operator-ignored models (ruling 25) keep their pin so `commands/agent.ts` routes around them
+  // with `preDispatchFallbackTransition` and returns automatically when unignored.
+  const isOperatorIgnored = (() => {
+    if (verdict.reason !== "disabled_model_for_kind") {
+      return false;
+    }
+    try {
+      return readOperatorIgnoredModelKeys().has(modelKey(pin.provider, pin.model));
+    } catch {
+      return false;
+    }
+  })();
+  if (!verdict.enabled && shouldLazilyRepinReason(verdict.reason) && !isOperatorIgnored) {
+    const defaultRoute = defaultRouteFor({
+      cfg: params.cfg,
+      entry,
+      sessionKey: params.sessionKey,
+      poolId: params.poolId,
+      deps: params.deps,
+    });
+    if (defaultRoute.source !== "none") {
+      const nextRef = `${defaultRoute.primary.provider}/${defaultRoute.primary.model}`;
+      if (nextRef.toLowerCase() !== pinnedRef.toLowerCase()) {
+        const beforeProvider = entry.providerOverride;
+        const beforeModel = entry.modelOverride;
+        const repinNotice: RepinNotice = {
+          oldModel: pinnedRef,
+          newModel: nextRef,
+          reason: verdict.explanation,
+          at: now,
+        };
+        applyModelOverrideToSessionEntry({
+          entry,
+          selection: {
+            provider: defaultRoute.primary.provider,
+            model: defaultRoute.primary.model,
+          },
+        });
+        entry.repinNotice = repinNotice;
+        if (params.storePath && params.sessionKey) {
+          persistRepinCas({
+            storePath: params.storePath,
+            sessionKey: params.sessionKey,
+            beforeProvider,
+            beforeModel,
+            target: defaultRoute.primary,
+            repinNotice,
+          });
+        }
+        return {
+          changed: true,
+          migrated,
+          superseded,
+          repinned: true,
+          repinNotice,
+        };
+      }
+    }
+  }
+
+  return {
+    changed: migrated || superseded,
+    migrated,
+    superseded,
+    repinned: false,
+  };
+}
+
+/** Returns true when any pin update changed the entry. No scan and no full store read: only `entry` is touched. */
 export function reconcileSessionModelPin(params: {
   entry: SessionEntry | undefined;
   cfg: PlayerOneConfig | undefined;
   storePath?: string;
   sessionKey?: string;
+  poolId?: string;
+  deps?: ReconcileSessionModelPinDeps;
 }): boolean {
-  // Harness chats store their model on `acp.runtimeOptions.model` beside the pin:
-  // rewriting `providerOverride`/`modelOverride` alone would leave the two out of step.
-  if (!params.entry || params.entry.acp) {
-    return false;
-  }
-  const superseded = supersedeSessionModelPin({
-    entry: params.entry,
-    storePath: params.storePath,
-    sessionKey: params.sessionKey,
-  });
-  const moved = preferSubscriptionForSessionModelPin(params);
-  return superseded || moved;
+  return reconcileSessionModelPinDetailed(params).changed;
 }

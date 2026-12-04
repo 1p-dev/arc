@@ -11,10 +11,13 @@
  * (the providers tool), never to a read-only client or a sandboxed agent.
  */
 
+import { routerAccountNameState } from "../../agents/auth-profiles/adapter-naming.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
-import { getRouterDerivedAccounts } from "../../agents/providers/router-management-view.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
+import { getRouterDerivedAccounts, getRouterManagementView } from "../../agents/providers/router-management-view.js";
 import type {
   RouterDerivedAccount,
+  RouterManagementView,
   RouterUpstream,
   RouterUpstreamAccount,
 } from "../../agents/providers/router-provider.types.js";
@@ -32,6 +35,11 @@ export type RouterAccountView = RouterUpstreamAccount & {
    * "not named yet" (no prefix in the router), so only the router's pool reaches it.
    */
   profileId?: string;
+  /**
+   * Without an Arc account: `unnamed` when Arc can name it ("Name accounts", A-1201-12), `unknown` when the router
+   * lists no plain models for it, so nothing tells whether it already has a name and Arc leaves it alone.
+   */
+  nameState?: "unnamed" | "unknown";
 };
 
 export type RouterUpstreamAccountsView = Omit<RouterUpstream, "accounts" | "models"> & {
@@ -49,6 +57,7 @@ export type RouterAccountsView = {
 export type RouterAccountsDeps = {
   getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined;
   getDerived?: (provider: string) => readonly RouterDerivedAccount[];
+  getView?: (provider: string) => RouterManagementView | undefined;
   readUsage?: typeof readRouterAccountUsage;
   now?: () => number;
 };
@@ -80,9 +89,26 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
     derivedByRef = new Map(
       (deps.getDerived ?? defaultDerived)(provider).map((account) => [account.ref, account.profileId] as const),
     );
+    if (!deps.getDerived) {
+      const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      const normalizedProvider = provider.trim().toLowerCase();
+      for (const [profileId, credential] of Object.entries(store.profiles ?? {})) {
+        if (
+          isVirtualAccountCredential(credential) &&
+          credential.via.adapter.trim().toLowerCase() === normalizedProvider
+        ) {
+          derivedByRef.set(credential.via.ref, profileId);
+        }
+      }
+    }
   } catch {
     // Without the list, no account reads as named: the panel shows every one as not named yet.
   }
+  const nameStates = new Map<string, "named" | "unnamed" | "unknown">(
+    ((deps.getView ?? getRouterManagementView)(provider)?.accounts ?? []).map(
+      (account) => [account.ref, routerAccountNameState(account)] as const,
+    ),
+  );
   return {
     usageDays: USAGE_EVENT_RETENTION_DAYS,
     upstreams: upstreams.map(({ accounts, models, ...upstream }) => ({
@@ -91,7 +117,15 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
       accounts: accounts.map((account) => {
         const served = usage.get(account.ref);
         const profileId = derivedByRef.get(account.ref);
-        return { ...account, ...(served ? { usage: served } : {}), ...(profileId ? { profileId } : {}) };
+        const state = profileId ? undefined : nameStates.get(account.ref);
+        // An account the router shows with a prefix but no Arc account (a clash) can't be named again either.
+        const nameState = state === "unnamed" ? "unnamed" : state ? "unknown" : undefined;
+        return {
+          ...account,
+          ...(served ? { usage: served } : {}),
+          ...(profileId ? { profileId } : {}),
+          ...(nameState ? { nameState } : {}),
+        };
       }),
     })),
   };

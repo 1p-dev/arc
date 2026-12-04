@@ -3,6 +3,7 @@ import {
   isProviderSwitchedOff,
   providerAccessStatus,
   providerEndpoint,
+  type ProviderAccess,
   type ProviderAccessUse,
   type ProviderAccount,
   resolveProviderAccess,
@@ -150,6 +151,8 @@ export interface JudgeServiceDeps {
   account?: (provider: string, use?: ProviderAccessUse) => JudgementAccount;
   /** The provider's API key: `profileId`'s when an account was chosen, else the provider's own resolution, for `use`. */
   resolveApiKey: (provider: string, profileId?: string, use?: ProviderAccessUse) => Promise<string | undefined>;
+  /** Full provider-access resolution carrying `{ apiKey, baseUrl, wireModelId, fetch }` for virtual-account transports. */
+  resolveAccess?: (provider: string, profileId?: string, use?: ProviderAccessUse) => Promise<ProviderAccess>;
   resolveBaseUrl: (provider: string) => string | undefined;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
@@ -206,6 +209,14 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
       });
       return access.ok ? access.apiKey : undefined;
     },
+    resolveAccess: async (provider, profileId, use) =>
+      await resolveProviderAccess({
+        ...use,
+        provider,
+        cfg: params.cfg,
+        agentDir: params.agentDir,
+        preferredProfile: profileId,
+      }),
     resolveBaseUrl: (provider) => providerEndpoint(provider),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
@@ -625,12 +636,33 @@ async function judgeOn(
       `every ${target.provider} account is kept out of decisions, so ${target.provider}/${target.model} is used only when named`,
     );
   }
-  const apiKey = await deps.resolveApiKey(target.provider, account?.usable ? account.profileId : undefined, use);
+  const profileId = account?.usable ? account.profileId : undefined;
+  let apiKey: string | undefined;
+  let accessBaseUrl: string | undefined;
+  let accessWireModelId: string | undefined;
+  let accessFetch: typeof fetch | undefined;
+  if (deps.resolveAccess) {
+    const access = await deps.resolveAccess(target.provider, profileId, use);
+    if (access.ok) {
+      apiKey = access.apiKey; // secret-scan-ok: resolved runtime credential
+      accessBaseUrl = access.baseUrl;
+      accessWireModelId = access.wireModelId;
+      accessFetch = access.fetch;
+    }
+  } else {
+    apiKey = await deps.resolveApiKey(target.provider, profileId, use);
+  }
   if (!apiKey) {
     throw new JudgementError("not_connected", `no usable credential for ${target.provider}`);
   }
+  const transport = {
+    apiKey, // secret-scan-ok: resolved runtime credential
+    baseUrl: accessBaseUrl ?? deps.resolveBaseUrl(target.provider),
+    model: accessWireModelId ?? target.model,
+    fetchFn: accessFetch ?? deps.fetchFn,
+  };
   const ask = (request: JudgeRequestBody) =>
-    askWithRetries(target, adapter, apiKey, request, params.signal, deps, clock, params.retries);
+    askWithRetries(target, adapter, transport, request, params.signal, deps, clock, params.retries);
   const whole: JudgeRequestBody = { state: params.state, questions: params.questions };
   const family = (deps.tokenizerFamily ?? curatedTokenizerFamily)(target.provider, target.model);
   const budget = (deps.budget ?? catalogueBudget)(target.provider, target.model);
@@ -689,7 +721,7 @@ async function judgeOn(
 async function askWithRetries(
   target: JudgementTarget,
   adapter: JudgementAdapter,
-  apiKey: string,
+  transport: { apiKey: string; baseUrl?: string; model: string; fetchFn?: typeof fetch },
   request: JudgeRequestBody,
   callerSignal: AbortSignal | undefined,
   deps: JudgeServiceDeps,
@@ -706,13 +738,13 @@ async function askWithRetries(
     const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
     try {
       return await adapter.judge({
-        model: target.model,
-        apiKey,
-        baseUrl: deps.resolveBaseUrl(target.provider),
+        model: transport.model,
+        apiKey: transport.apiKey,
+        baseUrl: transport.baseUrl,
         state: request.state,
         questions: request.questions,
         signal,
-        fetchFn: deps.fetchFn,
+        fetchFn: transport.fetchFn,
       });
     } catch (error) {
       lastError = error;

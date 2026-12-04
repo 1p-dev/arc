@@ -1,0 +1,9 @@
+{
+  "subpath": "virtual-account-adapter",
+  "modules": 4,
+  "note": [
+    "Leaf-only VirtualAccountAdapter seam: pure types, global-singleton adapter",
+    "registry + profile-id/redaction helpers, and management-hold fetch guard.",
+    "Reaches zero auth-profiles/store, embeddings, or channel extension modules."
+  ]
+}

@@ -83,9 +83,20 @@ describe("canonical compaction prompt", () => {
     expect(prompt).toContain("Do not copy, summarise or cite the retained trail itself");
     expect(prompt).toContain("Every factual list item must end with one compact source citation");
     expect(prompt).toContain(
-      `Aim for approximately ${PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US")} tokens`,
+      `Use approximately ${PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US")} tokens`,
     );
-    expect(prompt).toContain("This is a soft target");
+    expect(prompt).toContain(
+      "Spend the budget on intent, reasons, evidence, decisions and exact identifiers, never repetition or filler.",
+    );
+  });
+
+  it("names the target token size the caller asks for", () => {
+    const prompt = renderCanonicalCompactionSystemInstruction({
+      variant: "initial",
+      targetTokens: 20_000, // secret-scan-ok -- token target
+    });
+    expect(prompt).toContain("Use approximately 20,000 tokens");
+    expect(prompt).not.toContain("Use approximately 10,000 tokens");
   });
 
   it("keeps operator summary focus subordinate to the fixed contract", () => {

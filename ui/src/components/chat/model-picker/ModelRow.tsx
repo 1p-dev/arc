@@ -3,7 +3,7 @@ import { AlertTriangle, Check, ChevronDown, Star, Zap } from "lucide-react";
 import type { ModelChoice } from "@/monitors/hooks";
 import type { AccountKind } from "@/lib/accountKind";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
-import { notRoutablePresentation } from "@/lib/notRoutable";
+import { modelNotRoutablePresentation } from "@/lib/notRoutable";
 import { cn } from "@/lib/utils";
 import { capabilityChips, modelDetailLines, modelDocsLink, type ModelRowFacts } from "./pickerRows";
 import {
@@ -82,7 +82,7 @@ export function ModelRow({
   const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream });
   const compactCta = facts.tooSmall && !!onCompact;
   const unusable = facts.disabled;
-  const notRoutable = notRoutablePresentation(model.notRoutable);
+  const notRoutable = modelNotRoutablePresentation(model);
 
   const onRowKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === "Enter") {
@@ -218,7 +218,15 @@ export function ModelRow({
             </span>
           )}
         </span>
-        {model.tagline && <span className={MODEL_DESCRIPTION}>{model.tagline}</span>}
+        {facts.switchedOffReason && (
+          <span
+            data-switched-off-reason
+            className="text-xs leading-[1.4] text-muted-foreground"
+          >
+            {facts.switchedOffReason}
+          </span>
+        )}
+        {model.tagline && !facts.switchedOffReason && <span className={MODEL_DESCRIPTION}>{model.tagline}</span>}
       </button>
       <button
         type="button"

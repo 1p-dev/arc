@@ -96,7 +96,8 @@ export const handleCompactCommand: CommandHandler = async (params) => {
       ...(customInstructions ? { instructions: customInstructions } : {}),
     },
     liveSessionCompactionDeps({
-      fallback: async (episodeId) => {
+      cfg: params.cfg,
+      fallback: async (episodeId, opts) => {
         const agentDir =
           params.agentDir ?? resolveAgentDir(params.cfg, params.agentId ?? resolveDefaultAgentId(params.cfg));
         const turnOrigin = readMessageTurnOrigin({
@@ -150,6 +151,7 @@ export const handleCompactCommand: CommandHandler = async (params) => {
           // The executor writes the episode's `requested` entry when it starts.
           requestSource: "user",
           ...(params.command.senderId ? { requestedBy: params.command.senderId } : {}),
+          ...(opts?.confirmedPins?.length ? { confirmedPins: opts.confirmedPins } : {}),
         });
         return {
           ok: result.ok,

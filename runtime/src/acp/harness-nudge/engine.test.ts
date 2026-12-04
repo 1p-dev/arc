@@ -140,7 +140,7 @@ describe("the memory nudges at a seam", () => {
     fresh.hunt();
     await fresh.nudges.atSeam();
     fresh.nudges.jobStarted();
-    fresh.hunt();
+    fresh.nudges.heard(call("rg -n foo", "execute"));
     await fresh.nudges.atSeam();
     expect(fresh.sent).toHaveLength(1);
     fresh.hunt();
@@ -236,5 +236,132 @@ describe("the memory nudges at a seam", () => {
     nudges.heard({ sessionUpdate: "usage_update", used: 890_000, size: 1_000_000 });
     await nudges.atSeam();
     expect(sent.map((nudge) => nudge.rule)).toEqual(["R4", "R4"]);
+  });
+});
+
+describe("the 200-step drift nudge for arc harness workers", () => {
+  const EXACT_DRIFT_TEXT =
+    "LLMs often drift off target after long periods of work, forget their original task, have you done that? If so, please correct";
+  const reply = (text: string) => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+
+  function arcEngine(options?: {
+    sessionKey?: string;
+    harness?: keyof typeof HARNESSES;
+    inArc?: boolean;
+    initialDrift?: { steps: number; bucket: number };
+    outcomes?: AcpSteerOutcome[];
+  }) {
+    const sent: HarnessNudge[] = [];
+    const persisted: Array<{ steps: number; bucket: number; flush: boolean }> = [];
+    const outcomes = [...(options?.outcomes ?? [])];
+    const nudges = new HarnessNudges(options?.sessionKey ?? KEY, HARNESSES[options?.harness ?? "antigravity"], {
+      deliver: async (nudge) => {
+        sent.push(nudge);
+        return outcomes.shift() ?? "injected";
+      },
+      callsInFlight: () => 0,
+      settle: async () => {},
+      isInArc: async () => options?.inArc ?? true,
+      ...(options?.initialDrift ? { initialDrift: () => options.initialDrift! } : {}),
+      persistDrift: (state, { flush }) => void persisted.push({ ...state, flush }),
+    });
+    return { nudges, sent, persisted };
+  }
+
+  it("fires at 200, 400, ... across tool calls and replies, never sooner, with exact text and no acted watch", async () => {
+    const { nudges, sent, persisted } = arcEngine({ harness: "antigravity" });
+
+    // 100 replies + 99 tool calls = 199 steps: never fires before 200.
+    for (let i = 0; i < 99; i++) {
+      nudges.heard(reply(`note ${i}`));
+      nudges.heard(call("Read file"));
+    }
+    nudges.heard(reply("note 99"));
+    await nudges.atSeam();
+    expect(sent).toEqual([]);
+
+    // Step 200: fires with exact text under Arc's standard system-notice marker.
+    nudges.heard(call("Read file"));
+    await nudges.atSeam();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toEqual({
+      sessionKey: KEY,
+      rule: "drift",
+      chatText: EXACT_DRIFT_TEXT,
+      harnessText: `[System notice from Arc (drift-check). Not the operator, and not your manager.] ${EXACT_DRIFT_TEXT}`,
+    });
+    expect(persisted).toEqual([{ steps: 200, bucket: 1, flush: true }]);
+    expect(hoisted.logs).toEqual([
+      `evt=harness-nudge rule=drift session=${KEY} harness=antigravity delivered=injected steps=200`,
+    ]);
+
+    // Continues across turns (jobStarted does not reset step count) and does not re-fire until 400.
+    nudges.turnEnded();
+    nudges.jobStarted();
+    for (let i = 0; i < 199; i++) {
+      nudges.heard(call("Read file"));
+    }
+    await nudges.atSeam();
+    expect(sent).toHaveLength(1);
+    // No memory-search acted log was emitted for the drift nudge.
+    expect(hoisted.logs.filter((line) => line.startsWith("evt=harness-nudge-acted"))).toEqual([]);
+
+    // Step 400: fires a second time.
+    nudges.heard(call("Read file"));
+    await nudges.atSeam();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.rule).toBe("drift");
+    expect(sent[1]?.chatText).toBe(EXACT_DRIFT_TEXT);
+    expect(persisted.at(-1)).toEqual({ steps: 400, bucket: 2, flush: true });
+  });
+
+  it("never fires outside an arc or for embedded agent sessions", async () => {
+    const outside = arcEngine({ inArc: false });
+    for (let i = 0; i < 250; i++) {
+      outside.nudges.heard(call("Read file"));
+    }
+    await outside.nudges.atSeam();
+    expect(outside.sent).toEqual([]);
+
+    const embedded = arcEngine({
+      sessionKey: "agent:arc-manager:subagent:a2a-c43eb3df-9336-42fe-a2a1-3f20d7cf560e",
+      inArc: true,
+    });
+    for (let i = 0; i < 250; i++) {
+      embedded.nudges.heard(call("Read file"));
+    }
+    await embedded.nudges.atSeam();
+    expect(embedded.sent).toEqual([]);
+  });
+
+  it("never coincides with the memory nudge: sends R1 at the first seam and drift separately on the next step", async () => {
+    const { nudges, sent } = arcEngine({ harness: "claude", inArc: true });
+    for (let i = 0; i < 199; i++) {
+      nudges.heard(call("Read file"));
+    }
+    // Step 200 is a hunting call after 199 calls without memory search: both R1 and drift are due.
+    nudges.heard(call("rg -n target", "execute"));
+    await nudges.atSeam();
+    expect(sent.map((nudge) => nudge.rule)).toEqual(["R1"]);
+    expect(sent[0]?.harnessText).not.toContain(EXACT_DRIFT_TEXT);
+
+    // Step 201 seam: R1 is on cool-down, so drift fires alone in its own separate message.
+    nudges.heard(call("Read file"));
+    await nudges.atSeam();
+    expect(sent.map((nudge) => nudge.rule)).toEqual(["R1", "drift"]);
+    expect(sent[1]?.chatText).toBe(EXACT_DRIFT_TEXT);
+    expect(sent[1]?.harnessText).not.toContain("searching memory");
+  });
+
+  it("resumes persisted step count and bucket across restarts without recounting or re-firing", async () => {
+    const resumed = arcEngine({ initialDrift: { steps: 199, bucket: 0 } });
+    resumed.nudges.heard(call("Read file"));
+    await resumed.nudges.atSeam();
+    expect(resumed.sent.map((nudge) => nudge.rule)).toEqual(["drift"]);
+
+    const alreadyNudged = arcEngine({ initialDrift: { steps: 210, bucket: 1 } });
+    alreadyNudged.nudges.heard(call("Read file"));
+    await alreadyNudged.nudges.atSeam();
+    expect(alreadyNudged.sent).toEqual([]);
   });
 });

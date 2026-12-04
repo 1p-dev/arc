@@ -5,10 +5,11 @@
  * call. Access follows the search's own source policy and never widens it;
  * the path stays inside the Fold project; a long read says how to go on.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const stubs = vi.hoisted(() => ({
   allowed: new Set<string>(),
+  namedOnly: new Set<string>(),
   files: new Map<string, string>(),
   reads: [] as Array<{ project: string; path: string }>,
   provenance: new Map<string, { slug: string; indexedRoot: string }>(),
@@ -48,9 +49,12 @@ vi.mock("./context-search-scope.js", async (importOriginal) => ({
     selection: { kind: string; sourceIds?: string[] },
   ) => {
     const ids = selection.kind === "explicit" ? (selection.sourceIds ?? []) : [...stubs.allowed];
+    const permitted = (id: string) =>
+      selection.kind === "explicit" ? stubs.allowed.has(id) || stubs.namedOnly.has(id) : stubs.allowed.has(id);
     return {
-      allowedSourceIds: ids.filter((id) => stubs.allowed.has(id)),
-      rejected: ids.filter((id) => !stubs.allowed.has(id)).map((sourceId) => ({ sourceId, reason: "not_connected" })),
+      allowedSourceIds: ids.filter(permitted),
+      ...(selection.kind === "automatic" ? { namedOnlySourceIds: [...stubs.namedOnly] } : {}),
+      rejected: ids.filter((id) => !permitted(id)).map((sourceId) => ({ sourceId, reason: "not_connected" })),
     };
   },
 }));
@@ -98,6 +102,7 @@ function numbered(n: number): string {
 
 beforeEach(() => {
   stubs.allowed = new Set(["fold:player-one"]);
+  stubs.namedOnly = new Set();
   stubs.files = new Map([
     ["project-player-one/planning/models/remote.md", numbered(40)],
     ["project-player-one/big.md", numbered(1000)],
@@ -310,20 +315,22 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     expect(stubs.reads).toEqual([]);
   });
 
-  it("names the source that holds a path it cannot read on this host, and never follows a link out", async () => {
+  it("names the source for a missing local path, and refuses a link out without suggesting a source read", async () => {
     const fs = await import("node:fs");
     const os = await import("node:os");
     const nodePath = await import("node:path");
     const outside = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-outside-"));
     fs.writeFileSync(nodePath.join(outside, "secret.md"), "secret\n");
     fs.symlinkSync(nodePath.join(outside, "secret.md"), nodePath.join(root, "linked.md"));
-    for (const path of [`${root}/linked.md`, `${root}/concepts/people/gone.md`]) {
-      const out = await read({ path });
-      expect(out).toBe(
-        `context_search: error | ${path} is in fold:mai, and no readable file is there on this host. To read Fold's copy, call again with source: "fold:mai".`,
-      );
-      expect(out).not.toContain("secret\n");
-    }
+    const linked = await read({ path: `${root}/linked.md` });
+    expect(linked).toBe(`context_search: error | ${root}/linked.md can't be opened from this chat.`);
+    expect(linked).not.toContain("secret\n");
+    expect(linked).not.toContain("call again with source");
+
+    const gone = await read({ path: `${root}/concepts/people/gone.md` });
+    expect(gone).toBe(
+      `context_search: error | ${root}/concepts/people/gone.md is in fold:mai, and no readable file is there on this host. To read Fold's copy, call again with source: "fold:mai".`,
+    );
     expect(stubs.reads).toEqual([]);
   });
 
@@ -489,5 +496,290 @@ describe("a Fold-only row maps straight onto the call", () => {
   it("is not a row id for anything else", () => {
     expect(parseFoldRowId("/data/workspaces/docs/a.md:1-9")).toBeNull();
     expect(parseFoldRowId("telegram-connect")).toBeNull();
+  });
+});
+
+describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
+  let tmpDir: string;
+  let spaceDir: string;
+  let root: string;
+  let outsideDir: string;
+
+  beforeEach(async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const nodePath = await import("node:path");
+    tmpDir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-local-t1202-"));
+    spaceDir = nodePath.join(tmpDir, "div-arc-runtime");
+    root = nodePath.join(spaceDir, "memory");
+    outsideDir = nodePath.join(tmpDir, "outside");
+    fs.mkdirSync(nodePath.join(root, "gateway"), { recursive: true });
+    fs.mkdirSync(nodePath.join(root, "providers", "router-providers"), { recursive: true });
+    fs.mkdirSync(nodePath.join(spaceDir, "system"), { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.writeFileSync(
+      nodePath.join(root, "gateway", "session-group-get-cost-on-mai.md"),
+      "# Session group cost\nEdited after Fold indexed it.\n",
+    );
+    fs.writeFileSync(
+      nodePath.join(
+        root,
+        "providers",
+        "router-providers",
+        "cliproxyapi-management-api-and-cpa-key-billing-contracts.md",
+      ),
+      "# Cliproxy contracts\nFresh bytes on disk.\n",
+    );
+    fs.writeFileSync(nodePath.join(spaceDir, "system", "settings.json"), '{"secret":"system-only"}\n');
+    fs.writeFileSync(nodePath.join(outsideDir, "secret.md"), "outside-secret-payload\n");
+
+    stubs.allowed = new Set(["fold:zz-mem"]);
+    stubs.namedOnly = new Set();
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: root }]]);
+    // Fold intentionally does NOT hold these files (simulating 404 after content-hash drift).
+    stubs.files = new Map();
+    stubs.reads = [];
+  });
+
+  afterEach(async () => {
+    const fs = await import("node:fs");
+    const { dropKeptAgentProtectedPathPolicy } = await import("../infra/agent-protected-path.js");
+    vi.unstubAllEnvs();
+    dropKeptAgentProtectedPathPolicy();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("reads a local Memory Space file from disk even when Fold returns 404 for stale hash", async () => {
+    const out1 = await read({ source: "fold:zz-mem", path: "gateway/session-group-get-cost-on-mai.md" });
+    expect(out1).toBe(
+      [
+        "fold:zz-mem gateway/session-group-get-cost-on-mai.md:1-2 (2 lines)",
+        "1  # Session group cost",
+        "2  Edited after Fold indexed it.",
+      ].join("\n"),
+    );
+
+    const out2 = await read({
+      source: "fold:zz-mem",
+      path: "providers/router-providers/cliproxyapi-management-api-and-cpa-key-billing-contracts.md",
+      lines: "2",
+    });
+    expect(out2).toBe(
+      [
+        "fold:zz-mem providers/router-providers/cliproxyapi-management-api-and-cpa-key-billing-contracts.md:2-2 (2 lines)",
+        "2  Fresh bytes on disk.",
+      ].join("\n"),
+    );
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("reads the current bytes on disk rather than a stale Fold copy", async () => {
+    stubs.files.set("project-zz-mem/gateway/session-group-get-cost-on-mai.md", "stale fold copy\n");
+    const out = await read({ source: "fold:zz-mem", path: "gateway/session-group-get-cost-on-mai.md" });
+    expect(out).toContain("Edited after Fold indexed it.");
+    expect(out).not.toContain("stale fold copy");
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("resolves a parent-relative memory/ path from disk without calling Fold", async () => {
+    const out = await read({ source: "fold:zz-mem", path: "memory/gateway/session-group-get-cost-on-mai.md" });
+    expect(out.split("\n")[0]).toBe("fold:zz-mem gateway/session-group-get-cost-on-mai.md:1-2 (2 lines)");
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("falls back to Fold HTTP only when the file is missing on disk", async () => {
+    stubs.files.set("project-zz-mem/gateway/only-in-fold.md", "fold-only line\n");
+    const out = await read({ source: "fold:zz-mem", path: "gateway/only-in-fold.md" });
+    expect(out).toBe(["fold:zz-mem gateway/only-in-fold.md:1-1 (1 lines)", "1  fold-only line"].join("\n"));
+    expect(stubs.reads).toEqual([{ project: "project-zz-mem", path: "gateway/only-in-fold.md" }]);
+  });
+
+  it("refuses an oversize local file without falling back to Fold", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const { SEARCH_FILE_MAX_BYTES } = await import("./read-limits.js");
+    fs.writeFileSync(nodePath.join(root, "gateway", "huge.md"), "a".repeat(SEARCH_FILE_MAX_BYTES + 1));
+    stubs.files.set("project-zz-mem/gateway/huge.md", "small fold copy\n");
+    const out = await read({ source: "fold:zz-mem", path: "gateway/huge.md" });
+    expect(out).toMatch(/^context_search: error \| fold:zz-mem gateway\/huge\.md could not be read:/);
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("accepts a symlinked root alias (.openclaw -> .1p) on absolute paths", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const realHome = nodePath.join(tmpDir, ".1p");
+    const aliasHome = nodePath.join(tmpDir, ".openclaw");
+    const realRoot = nodePath.join(realHome, "workspaces", "div-arc-runtime", "memory");
+    const aliasRoot = nodePath.join(aliasHome, "workspaces", "div-arc-runtime", "memory");
+    fs.mkdirSync(nodePath.join(realRoot, "gateway"), { recursive: true });
+    fs.symlinkSync(realHome, aliasHome);
+    fs.writeFileSync(nodePath.join(realRoot, "gateway", "aliased.md"), "opened through alias\n");
+
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: aliasRoot }]]);
+    const out = await read({
+      source: "fold:zz-mem",
+      path: nodePath.join(realRoot, "gateway", "aliased.md"),
+    });
+    expect(out).toBe(["fold:zz-mem gateway/aliased.md:1-1 (1 lines)", "1  opened through alias"].join("\n"));
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("opens an absolute hit path from a named-only local space without source, and still refuses unsearchable spaces", async () => {
+    const nodePath = await import("node:path");
+    stubs.allowed = new Set();
+    stubs.namedOnly = new Set(["fold:zz-mem"]);
+    stubs.provenance = new Map([
+      ["zz-mem", { slug: "zz-mem", indexedRoot: root }],
+      ["secret-team", { slug: "secret-team", indexedRoot: outsideDir }],
+    ]);
+
+    const okOut = await read({ path: nodePath.join(root, "gateway", "session-group-get-cost-on-mai.md") });
+    expect(okOut).toContain("Edited after Fold indexed it.");
+    expect(stubs.reads).toEqual([]);
+
+    const refusedOut = await read({ path: nodePath.join(outsideDir, "secret.md") });
+    expect(refusedOut).toMatch(/^context_search: error \| read needs `source`/);
+    expect(refusedOut).not.toContain("outside-secret-payload");
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("refuses paths outside the root, .. traversal, symlink escapes, and hardlinks without falling back to Fold", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    fs.symlinkSync(nodePath.join(outsideDir, "secret.md"), nodePath.join(root, "escape-file.md"));
+    fs.symlinkSync(outsideDir, nodePath.join(root, "escape-dir"));
+    fs.linkSync(nodePath.join(outsideDir, "secret.md"), nodePath.join(root, "hardlink.md"));
+    // Even if Fold has entries with the same names, local confinement refusals never fall back to Fold.
+    stubs.files.set("project-zz-mem/escape-file.md", "should-not-read\n");
+    stubs.files.set("project-zz-mem/escape-dir/secret.md", "should-not-read\n");
+    stubs.files.set("project-zz-mem/hardlink.md", "should-not-read\n");
+
+    for (const outside of [
+      nodePath.join(outsideDir, "secret.md"),
+      nodePath.join(spaceDir, "system", "settings.json"),
+      `${root}-evil/gateway/x.md`,
+    ]) {
+      const out = await read({ source: "fold:zz-mem", path: outside });
+      expect(out, outside).toMatch(/^context_search: error \| .* is not inside "fold:zz-mem"/);
+      expect(out).not.toContain("outside-secret-payload");
+      expect(out).not.toContain("system-only");
+    }
+
+    for (const traversal of ["../system/settings.json", "gateway/../../outside/secret.md"]) {
+      const out = await read({ source: "fold:zz-mem", path: traversal });
+      expect(out, traversal).toMatch(/^context_search: error \| read takes a path inside the Fold project/);
+    }
+
+    for (const escape of ["escape-file.md", "escape-dir/secret.md", "hardlink.md"]) {
+      const out = await read({ source: "fold:zz-mem", path: escape });
+      expect(out, escape).toBe(`context_search: error | fold:zz-mem ${escape} can't be opened from this chat.`);
+      expect(out).not.toContain("outside-secret-payload");
+      expect(out).not.toContain("should-not-read");
+    }
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("refuses binary files containing a NUL byte without falling back to Fold", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    fs.writeFileSync(nodePath.join(root, "gateway", "binary.bin"), Buffer.from("A\0\x1b[2JB"));
+    stubs.files.set("project-zz-mem/gateway/binary.bin", "should-not-read-from-fold\n");
+    const out = await read({ source: "fold:zz-mem", path: "gateway/binary.bin" });
+    expect(out).toBe("context_search: error | fold:zz-mem gateway/binary.bin can't be opened from this chat.");
+    expect(out).not.toContain("should-not-read-from-fold");
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("leaks zero outside bytes under a concurrent directory-swap rename race", async () => {
+    if (process.platform !== "linux") {
+      return;
+    }
+    const { spawn } = await import("node:child_process");
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+
+    const realSub = nodePath.join(root, "real-sub");
+    const linkSub = nodePath.join(root, "link-sub");
+    const swap = nodePath.join(root, "swap");
+    const tmpSlot = nodePath.join(root, "tmp-slot");
+    fs.mkdirSync(realSub, { recursive: true });
+    fs.writeFileSync(nodePath.join(realSub, "a.md"), "inside-ok\n");
+    fs.writeFileSync(nodePath.join(outsideDir, "a.md"), "OUTSIDE-RACE-LEAK\n");
+    fs.symlinkSync(outsideDir, linkSub);
+    fs.renameSync(realSub, swap);
+
+    // Tight OS-level rename loop swapping `swap` between a real folder and a symlink out.
+    const script = [
+      'const fs = require("node:fs");',
+      "const [swap, alt, tmp] = process.argv.slice(1);",
+      "const end = Date.now() + 2000;",
+      "while (Date.now() < end) {",
+      "  try { fs.renameSync(swap, tmp); fs.renameSync(alt, swap); fs.renameSync(tmp, alt); } catch {}",
+      "}",
+    ].join(" ");
+    const racer = spawn(process.execPath, ["-e", script, swap, linkSub, tmpSlot], { stdio: "ignore" });
+    let leaks = 0;
+    let attempts = 0;
+    try {
+      const deadline = Date.now() + 1500;
+      while (Date.now() < deadline) {
+        attempts += 1;
+        const out = await read({ source: "fold:zz-mem", path: "swap/a.md" });
+        if (out.includes("OUTSIDE-RACE-LEAK")) {
+          leaks += 1;
+        }
+      }
+    } finally {
+      if (racer.exitCode === null && racer.signalCode === null) {
+        racer.kill("SIGKILL");
+        await new Promise<void>((resolveExit) => {
+          racer.once("exit", () => resolveExit());
+        });
+      }
+    }
+    expect(attempts).toBeGreaterThan(50);
+    expect(leaks).toBe(0);
+  });
+
+  it("refuses protected gateway config, approvals, and write-only workspace files without falling back to Fold", async () => {
+    const fs = await import("node:fs");
+    const nodePath = await import("node:path");
+    const { dropKeptAgentProtectedPathPolicy } = await import("../infra/agent-protected-path.js");
+
+    const fakeHome = nodePath.join(tmpDir, "fake-home");
+    const stateDir = nodePath.join(fakeHome, ".1p");
+    fs.mkdirSync(nodePath.join(stateDir, "notes"), { recursive: true });
+    fs.writeFileSync(nodePath.join(stateDir, "1p.json"), '{"gateway":{"auth":{"token":"top-secret-config"}}}\n');
+    fs.writeFileSync(
+      nodePath.join(stateDir, "exec-approvals.json"),
+      '{"version":1,"defaults":{"secret":"top-secret-approvals"}}\n',
+    );
+    fs.writeFileSync(nodePath.join(stateDir, "SUGGESTIONS.md"), "visitor-private-suggestion\n");
+    fs.writeFileSync(nodePath.join(stateDir, "notes", "ok.md"), "safe note\n");
+
+    vi.stubEnv("PLAYER_ONE_HOME", fakeHome);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+    vi.stubEnv("PLAYER_ONE_CONFIG_PATH", nodePath.join(stateDir, "1p.json"));
+    dropKeptAgentProtectedPathPolicy();
+
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: stateDir }]]);
+    stubs.files.set("project-zz-mem/1p.json", "should-not-read-config\n");
+    stubs.files.set("project-zz-mem/exec-approvals.json", "should-not-read-approvals\n");
+    stubs.files.set("project-zz-mem/SUGGESTIONS.md", "should-not-read-suggestions\n");
+
+    expect(await read({ source: "fold:zz-mem", path: "notes/ok.md" })).toContain("safe note");
+
+    for (const protectedFile of ["1p.json", "exec-approvals.json", "SUGGESTIONS.md"]) {
+      const out = await read({ source: "fold:zz-mem", path: protectedFile });
+      expect(out, protectedFile).toBe(
+        `context_search: error | fold:zz-mem ${protectedFile} can't be opened from this chat.`,
+      );
+      expect(out).not.toContain("top-secret-config");
+      expect(out).not.toContain("top-secret-approvals");
+      expect(out).not.toContain("visitor-private-suggestion");
+      expect(out).not.toContain("should-not-read");
+    }
+    expect(stubs.reads).toEqual([]);
   });
 });

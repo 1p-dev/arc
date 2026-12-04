@@ -89,6 +89,8 @@ export const FIELD_HELP: Record<string, string> = {
     'Gateway auth mode: "none", "token", "password", or "trusted-proxy" depending on your edge architecture. Use token/password for direct exposure, and trusted-proxy only behind hardened identity-aware proxies.',
   "gateway.auth.allowTailscale":
     "Allows trusted Tailscale identity paths to satisfy gateway auth checks when configured. Use this only when your tailnet identity posture is strong and operator workflows depend on it.",
+  "gateway.auth.platformDeviceSignIn":
+    "Lets phones and other devices signed in to the Player One platform connect with instance tokens the platform mints for this instance, with no pairing approval. Unset, it is on when sign-in with Player One is configured and off otherwise; set false to make every device pair the old way. Pairing keeps working either way for devices that do not sign in through the platform. Takes effect on restart.",
   "gateway.auth.rateLimit":
     "Login/auth attempt throttling controls to reduce credential brute-force risk at the gateway boundary. Keep enabled in exposed environments and tune thresholds to your traffic baseline.",
   "gateway.auth.trustedProxy":
@@ -429,6 +431,11 @@ export const FIELD_HELP: Record<string, string> = {
     "Timeout in milliseconds for relay send requests from the gateway to the FCM relay (default: 10000).",
   "gateway.push.allowPreviews":
     "Lets a phone notification carry the first line of a reply or a request, for phones that asked for previews. Off by default, because the text then passes through Apple's and Google's servers; when off, a notification says only who it is from and that there is a new message or a request.",
+  "gateway.notifications": "Notification subsystem toggles for the gateway.",
+  "gateway.notifications.replyAlerts":
+    "Controls routed alerts when an agent replies in an operator chat nobody is reading.",
+  "gateway.notifications.replyAlerts.enabled":
+    "Route unread chat reply alerts through the active notification mode (default: true). Set false to silence reply alerts immediately without rolling back.",
   "gateway.http.endpoints.chatCompletions.enabled":
     "Enable the OpenAI-compatible `POST /v1/chat/completions` endpoint (default: false).",
   "gateway.http.endpoints.chatCompletions.maxBodyBytes":
@@ -528,6 +535,8 @@ export const FIELD_HELP: Record<string, string> = {
     "Master toggle for diagnostics instrumentation output in logs and telemetry wiring paths. Off by default. Nothing leaves the machine unless the diagnostics-otel plugin is also enabled and given an endpoint (diagnostics.otel).",
   "diagnostics.stuckSessionWarnMs":
     "Milliseconds a running turn may go without progress (any provider, tool or lifecycle event) before it counts as stuck: the gateway logs a stuck-session warning and the chat shows a notice pointing at Stop. Default 300000 (5 minutes). Runs whether or not diagnostics are enabled, and never stops the turn.",
+  "diagnostics.reportOwner":
+    "Optional session key or unique session label that owns unsubscribed steady-block diagnostic reports. When unset (or when a report records 0 blocks), reports with no subscriber write only a pointer line to the gateway log; when set and at least one block was recorded, one visible waiting journal entry is written as this owner with the file name, size and block count only (never frames or paths).",
   "diagnostics.otel.enabled":
     "Enables OpenTelemetry export pipeline for traces, metrics, and logs based on configured endpoint/protocol settings. Keep disabled unless your collector endpoint and auth are fully configured.",
   "diagnostics.otel.endpoint":
@@ -989,6 +998,9 @@ export const FIELD_HELP: Record<string, string> = {
   arc: "How Live arc picks and fences the arc it shows. Operator-only: an agent's config write that changes this section is refused.",
   "arc.pretendProjectIds":
     "Project ids whose Live arc is a pretend one, built from that project's own records (a test project). An app opened in one reaches nothing outside it: it cannot answer a question another project asked, nor name another project. Empty by default; changing it applies at once.",
+  workspaces: "Workspace-wide file watching and storage controls.",
+  "workspaces.watchIgnore":
+    'Literal relative folder names and paths skipped by the workspace file watcher (optional leading "**/" matches a subpath at any depth; a plain single name such as "arc-repos" matches at every depth below the watched root; glob wildcards * ? [ ] { } ! are not supported and are skipped with a warning). Applies only to the file watcher and takes effect after a gateway restart.',
   signedRequests:
     "Services this instance signs HTTP requests to with its own Ed25519 identity, so no shared secret is needed. Operator-only: an agent's config write that changes this section is refused.",
   "signedRequests.destinations":

@@ -37,4 +37,46 @@ describe("a move in the list of accounts", () => {
     expect(planReorder(flat, flat, 1, 1)).toBeNull();
     expect(planReorder(flat, flat, 5, 0)).toBeNull();
   });
+
+  it("writes accountOrder.cliproxy, never providerOrder, when dragging a router account within the router's run", () => {
+    const flat = [
+      row("anthropic:work"),
+      row("cliproxy:a1"),
+      row("cliproxy:a2"),
+      row("cliproxy:a3"),
+      row("cliproxy:a4"),
+      row("cliproxy:a5"),
+      row("cliproxy:a6"),
+      row("cliproxy:default"),
+      row("openai:key"),
+    ];
+    // Moving a4 up to a1 reorders only cliproxy's accounts.
+    expect(planReorder(flat, flat, 4, 1)).toEqual({
+      kind: "accounts",
+      provider: "cliproxy",
+      order: [
+        "cliproxy:a4",
+        "cliproxy:a1",
+        "cliproxy:a2",
+        "cliproxy:a3",
+        "cliproxy:a5",
+        "cliproxy:a6",
+        "cliproxy:default",
+      ],
+    });
+    // Moving a1 down to a3 reorders only cliproxy's accounts.
+    expect(planReorder(flat, flat, 1, 3)).toEqual({
+      kind: "accounts",
+      provider: "cliproxy",
+      order: [
+        "cliproxy:a2",
+        "cliproxy:a3",
+        "cliproxy:a1",
+        "cliproxy:a4",
+        "cliproxy:a5",
+        "cliproxy:a6",
+        "cliproxy:default",
+      ],
+    });
+  });
 });

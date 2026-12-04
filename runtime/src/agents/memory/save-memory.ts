@@ -61,6 +61,7 @@ import {
 } from "../../projects/skills-store.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { WorkspaceCallerContext } from "../../workspaces/access.js";
+import { agentProfileForceLoadsSkill } from "../agent-profiles/resolve.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
   appendSkillNote,
@@ -144,33 +145,37 @@ function err(code: string, message: string) {
 
 export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCallerContext = {}) {
   const { agentId, sessionKey } = context;
+  const hasNanoSavingMemory = agentProfileForceLoadsSkill(agentId, "nano-saving-memory");
+  const descriptionIntro = hasNanoSavingMemory
+    ? "Save a learning. Each NOTES.md is capped at 4 KiB persisted UTF-8: consolidate rather than splitting across notes, scopes or skills.\n"
+    : "Save a learning directly when a save trigger fires; no memory search or memory skill load is required first. A skill note must relate to that skill AND be needed on every load of it, since every load pays for it (each NOTES.md is capped at 4 KiB persisted UTF-8: consolidate rather than splitting across notes, scopes or skills); anything else is a Memory Space save. Job facts, outputs, paths, IDs, dates and status stay in the task or session record.\n";
   return {
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Save a learning. Call this directly when a save trigger fires; no memory search or memory skill load is required first. A skill note must relate to that skill AND be needed on every load of it, since every load pays for it; anything else is a Memory Space save, found by search when it matters. Job facts, outputs, paths, IDs, dates and status stay in the task or session record. Each NOTES.md is capped at 4 KiB persisted UTF-8, a budget, not space to fill; consolidate rather than splitting material across notes, scopes or skills. Two destinations:\n" +
-      "- `{ skill, lesson }`: appends one future-facing correction or addition to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope, or scope: \"project\" on a project chat for a project-specific lesson about a shared skill (a note overlay -- the skill stays shared). The response includes the file's current text so you can spot stale or duplicated entries.\n" +
-      "- `{ skill, notes }`: bulk edit — replaces that skill's NOTES.md for the resolved scope with exactly this text. Send the entries to keep (edited as needed); anything omitted is deleted, and an empty string clears the file.\n" +
-      "- `{ target_slug }`: returns that memory system's READ.md + WRITE.md + guarded Workspace target. Create ordinary durable notes only in its inbox and retain intact source/reference files only in its library.\n" +
-      "- `{}`: answers where to save and how: the memory systems in use, each once with how to save there, then every Memory Space you may save to, most specific first, with what it holds, when to use it and its system. Save with the tools it names. If only one exists, its full guide is returned; reuse it.\n\n" +
-      "`{ lesson }` alone is refused — pick `skill` or `target_slug`.",
+      descriptionIntro +
+      "- `{ skill, lesson }`: appends one future-facing correction or addition to that skill's NOTES.md and returns the current file text so you can spot stale or duplicated entries.\n" +
+      "- `{ skill, notes }`: replaces that skill's NOTES.md for the resolved scope with exactly this text (an empty string clears it).\n" +
+      "- `{ target_slug }`: returns that Memory Space's READ.md, WRITE.md and guarded Workspace target (ordinary durable notes go in its inbox; intact source/reference files go in its library).\n" +
+      "- `{}`: returns the memory systems in use with how to save there, then every writable Memory Space most specific first (or the full guide directly when only one exists; reuse it).\n\n" +
+      "`{ lesson }` alone is refused: pick `skill` or `target_slug`.",
     parameters: {
       type: "object",
       properties: {
         target_slug: {
           type: "string",
           description:
-            "Optional. Memory system slug (for example 'engram' or 'player-one-support-kb'). The tool requires effective primary, project, global or retained legacy write access, then returns READ.md, WRITE.md and the root path.",
+            "Memory Space slug or ref (for example 'engram' or 'player-one-support-kb'). Requires write access; returns READ.md, WRITE.md and the root path.",
         },
         skill: {
           type: "string",
           description:
-            "Optional. Exact name of the skill this future-facing guidance belongs to (e.g. 'flowdown-compiler-node'). When set with `lesson`, the guidance is appended to that skill's NOTES.md immediately. Mutually exclusive with `target_slug`.",
+            "Exact name of the skill (for example 'flowdown-compiler-node'). Mutually exclusive with `target_slug`.",
         },
         lesson: {
           type: "string",
           description:
-            "One clear, future-facing correction or addition that could belong in the skill body, and that is needed on every load of it. Distil incidents into reusable guidance. If it relates to the skill but is not needed every time, it is a Memory Space save instead. Usage history stays in the task or session record. Required for the skill-notes route (`skill` + `lesson`). Max 1200 chars, and the resulting NOTES.md must fit the 4 KiB persisted UTF-8 file limit. Ignored for memory-system routes (those use the LLM-written file body, not this param).",
+            "Required with `skill` (when not using `notes`): one concise, future-facing rule distilled from experience (max 1200 characters, fitting within the 4 KiB NOTES.md limit). Ignored for Memory Space routes.",
         },
         kind: {
           type: "string",
@@ -180,13 +185,13 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         notes: {
           type: "string",
           description:
-            "Skill notes only, with `skill`. Bulk edit: replaces the skill's NOTES.md for the resolved scope with exactly this text. Start from the complete `current_notes` a previous save returned, keep only concise reusable rules that are still true, and merge or drop the rest. The replacement plus its stored final newline must fit the 4 KiB persisted UTF-8 file limit. An empty string clears the file. Mutually exclusive with `lesson`.",
+            "Skill notes only, with `skill` (mutually exclusive with `lesson`): full replacement text for NOTES.md; anything you leave out is deleted. Start from `current_notes` returned by a previous save, keep only concise reusable rules that are still true, and merge or drop the rest. The replacement plus its stored final newline must fit the 4 KiB persisted UTF-8 file limit.",
         },
         scope: {
           type: "string",
           enum: ["shared", "agent", "project"],
           description:
-            'Skill notes only. Omit normally: project-owned skills use project scope; others use shared. Use agent only for a private note. On a chat with an active project, scope: "project" also works for a SHARED skill: it writes a project note overlay (the skill stays shared, the note stays the project\'s). Copy a skill into the project only when the project needs different behaviour, not different notes.',
+            "Skill notes only. Omit normally: project-owned skills use project scope, others use shared. Use `agent` for a private note, or `project` on a project chat to write a project note overlay on a shared skill (copy a skill into the project only when behaviour differs, not notes).",
         },
         refresh: {
           type: "boolean",

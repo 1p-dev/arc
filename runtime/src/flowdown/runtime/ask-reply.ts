@@ -14,7 +14,7 @@
 import { appendRuntimeEvent } from "../store/runs.js";
 import { getFlowRuntimeAskReplyHost } from "./ask-reply-host.js";
 import { publishEvent } from "./event-bus.js";
-import { markCompleted as markAskCompleted } from "./pending-asks.js";
+import { markCompleted as markAskCompleted, runPendingAskCompletedHooks } from "./pending-asks.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -91,13 +91,14 @@ export async function completeAskWithReply(
       }
     }
   }
-  markAskCompleted(ask.correlationId, replyPayload);
+  const completed = markAskCompleted(ask.correlationId, replyPayload, { deferHooks: true });
   publishEvent({
     type: "ask.completed",
     source,
     correlationId: ask.correlationId,
     payload: replyPayload,
   });
+  await runPendingAskCompletedHooks(completed);
 }
 
 /**

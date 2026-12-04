@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   journals: vi.fn(() => true),
   harness: vi.fn(() => false),
   notice: vi.fn(async (_facts: { outcome: string; stoppedBy?: string; died?: string }) => undefined),
+  openWaits: vi.fn(async () => ({ tell: [], escalate: [] })),
+  workerOverload: vi.fn(async () => ({ nudged: false, reasons: [] })),
 }));
 
 vi.mock("./session-utils.js", () => ({ loadSessionEntry: mocks.load }));
@@ -28,6 +30,9 @@ vi.mock("./session-end-notices.js", () => ({
   isHarnessSession: mocks.harness,
   noticeGatewaySessionEnd: mocks.notice,
 }));
+
+vi.mock("./open-wait-check.runtime.js", () => ({ checkOpenWaitsAtRunEnd: mocks.openWaits }));
+vi.mock("./worker-overload-check.runtime.js", () => ({ checkWorkerOverloadAtRunEnd: mocks.workerOverload }));
 
 import { persistGatewaySessionLifecycleEvent } from "./session-lifecycle-state.js";
 
@@ -181,5 +186,57 @@ describe("persisting a run's lifecycle", () => {
     expect(mocks.write).toHaveBeenCalledWith(expect.objectContaining({ teammate: false }));
     mocks.teammate.mockReturnValue(true);
     mocks.journals.mockReturnValue(true);
+  });
+});
+
+describe("a run's end and the session's open waits", () => {
+  it("checks a started harness's open waits when its turn ends, though its manager is told nothing of the end", async () => {
+    mocks.teammate.mockReturnValueOnce(false);
+    mocks.harness.mockReturnValue(true);
+    const row = { spawnedBy: "agent:arc-manager:main", startedAt: 5 };
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:arc-coder:acp:h1", entry: row });
+
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: "agent:arc-coder:acp:h1",
+      event: { ts: 9, runId: "run-1", data: { phase: "end", startedAt: 7, endedAt: 8 } },
+    });
+    mocks.harness.mockReturnValue(false);
+
+    expect(mocks.openWaits).toHaveBeenCalledWith({ sessionKey: "agent:arc-coder:acp:h1", row, runStartedAt: 7 });
+    expect(mocks.workerOverload).toHaveBeenCalledWith({ sessionKey: "agent:arc-coder:acp:h1", row });
+  });
+
+  it("checks a teammate's open waits after its manager is told the run ended", async () => {
+    const row = { ...ENTRY, parentSessionKey: "agent:main:subagent:m1", startedAt: 5 };
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: row });
+
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: "agent:main:subagent:w1",
+      event: { ts: 9, runId: "run-1", data: { phase: "end", endedAt: 8 } },
+    });
+
+    expect(mocks.openWaits).toHaveBeenCalledWith({ sessionKey: "agent:main:subagent:w1", row, runStartedAt: 5 });
+    expect(mocks.workerOverload).toHaveBeenCalledWith({ sessionKey: "agent:main:subagent:w1", row });
+    expect(mocks.notice.mock.invocationCallOrder[0]).toBeLessThan(mocks.openWaits.mock.invocationCallOrder[0]);
+  });
+
+  it("checks nothing for a start, a stop, a failure, or a session whose runs the journal does not record", async () => {
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: ENTRY });
+    for (const data of [
+      { phase: "start" },
+      { phase: "end", aborted: true, abortReason: "user_stop" },
+      { phase: "error" },
+    ]) {
+      await persistGatewaySessionLifecycleEvent({ sessionKey: "agent:main:subagent:w1", event: { ts: 1, data } });
+    }
+    mocks.journals.mockReturnValue(false);
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: "agent:main:subagent:w1",
+      event: { ts: 1, data: { phase: "end" } },
+    });
+    mocks.journals.mockReturnValue(true);
+
+    expect(mocks.openWaits).not.toHaveBeenCalled();
+    expect(mocks.workerOverload).not.toHaveBeenCalled();
   });
 });

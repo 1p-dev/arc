@@ -32,6 +32,20 @@ export function inWriteTransaction<T>(db: DatabaseSync, work: (db: DatabaseSync)
   }
 }
 
+/** The row a write with this entry's duplicate key replays, if one was written within the replay window; else null. */
+export function findJournalReplay(
+  db: DatabaseSync,
+  entry: Pick<NewJournalEntry, "sessionKey" | "idemKey" | "at">,
+): { id: number; at: number } | null {
+  if (entry.idemKey === null) {
+    return null;
+  }
+  const existing = db
+    .prepare("SELECT id, at FROM journal_entries WHERE session_key = ? AND idem_key = ?")
+    .get(entry.sessionKey, entry.idemKey) as { id: number; at: number } | undefined;
+  return existing && Math.abs(entry.at - existing.at) < JOURNAL_REPLAY_WINDOW_MS ? existing : null;
+}
+
 /** The entry and its file rows, or the row it replays. */
 export function insertJournalEntry(
   db: DatabaseSync,
@@ -55,8 +69,8 @@ export function insertJournalEntry(
     .prepare(
       `INSERT INTO journal_entries
          (at, who, session_key, manager_key, root_key, status, task_id, note, idem_key, role, teams,
-          kind, scale, urgency, arc, project, runtime, headline)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          kind, scale, urgency, arc, project, runtime, headline, wait_kind, wait_ref)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       entry.at,
@@ -78,6 +92,8 @@ export function insertJournalEntry(
       entry.project,
       entry.runtime ? 1 : 0,
       entry.headline ?? null,
+      entry.waitsOn?.kind ?? null,
+      entry.waitsOn?.ref ?? null,
     );
   const id = Number(inserted.lastInsertRowid);
   const file = db.prepare("INSERT INTO journal_files (entry_id, at, path, name) VALUES (?, ?, ?, ?)");

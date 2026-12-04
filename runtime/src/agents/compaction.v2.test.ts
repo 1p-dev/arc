@@ -656,4 +656,53 @@ describe("the session the compactor call is made for", () => {
 
     expect(run.mock.calls.map(([params]) => params.sessionKey)).toEqual(["agent:main:aa:chat", undefined]);
   });
+
+  it("tells the compactor the resolved target token size instead of the 10,000 default", async () => {
+    let seenSystemPrompt = "";
+    const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) => {
+      seenSystemPrompt = request.systemPrompt;
+      return carrierResult(summaryForEnvelope(request.userMessage));
+    });
+    __testing.setRunPlayerOneCompactorCallForTest(run);
+    try {
+      await summarizeInStagesV2({
+        ...baseParams([markedUser("entry-u-0", 0, "ask")]),
+        contextWindow: 200_000,
+        checkpointOutputAllowanceTokens: 20_000, // secret-scan-ok -- token target
+      });
+    } finally {
+      __testing.setRunPlayerOneCompactorCallForTest();
+    }
+
+    expect(seenSystemPrompt).toContain("Use approximately 20,000 tokens");
+    expect(seenSystemPrompt).not.toContain("Use approximately 10,000 tokens");
+  });
+
+  it("tells the compactor the carrier-clamped target on a small window", async () => {
+    let seenSystemPrompt = "";
+    let seenAllowance: number | undefined;
+    const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(
+      async ({ request, checkpointOutputAllowanceTokens }) => {
+        seenSystemPrompt = request.systemPrompt;
+        seenAllowance = checkpointOutputAllowanceTokens;
+        return carrierResult(summaryForEnvelope(request.userMessage));
+      },
+    );
+    __testing.setRunPlayerOneCompactorCallForTest(run);
+    try {
+      await summarizeInStagesV2({
+        ...baseParams([markedUser("entry-u-0", 0, "ask")]),
+        contextWindow: 16_000,
+        checkpointOutputAllowanceTokens: 20_000, // secret-scan-ok -- token target
+      });
+    } finally {
+      __testing.setRunPlayerOneCompactorCallForTest();
+    }
+
+    expect(seenAllowance).toBeDefined();
+    expect(seenAllowance!).toBeLessThan(10_000);
+    expect(seenSystemPrompt).toContain(`Use approximately ${seenAllowance!.toLocaleString("en-US")} tokens`);
+    expect(seenSystemPrompt).not.toContain("Use approximately 10,000 tokens");
+    expect(seenSystemPrompt).not.toContain("Use approximately 20,000 tokens");
+  });
 });

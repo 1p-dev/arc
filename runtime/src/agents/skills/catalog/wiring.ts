@@ -18,7 +18,11 @@ import { resolveStateDir } from "../../../config/paths.js";
 import { registerMaintenanceJob } from "../../../gateway/maintenance-scheduler.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { bumpSkillsInvalidationEpoch } from "../invalidation-epoch.js";
-import { bumpProjectSkillsSnapshotVersion, bumpSkillsSnapshotVersion } from "../refresh.js";
+import {
+  bumpProjectSkillsSnapshotVersion,
+  bumpSkillsSnapshotVersion,
+  registerSkillsChangeListener,
+} from "../refresh.js";
 import { SkillCatalog, sourceKey } from "./service.js";
 import type { CatalogEntry, ResolveContext, SourceId } from "./types.js";
 
@@ -67,7 +71,17 @@ const state = resolveGlobalSingleton<{
   initPromise: Promise<SkillCatalog> | null;
   /** Takes the sweep off the maintenance scheduler; null while it is not on it. */
   unregisterSweep: (() => void) | null;
-}>(CATALOG_STATE_KEY, () => ({ instance: null, initPromise: null, unregisterSweep: null }));
+  /** Disconnects the skill-watcher dirty listener on test reset/shutdown. */
+  unregisterChangeListener: (() => void) | null;
+  /** Guards against re-dirtying sources from our own `invalidateForCatalogChange` bumps. */
+  suppressingSelfChange: boolean;
+}>(CATALOG_STATE_KEY, () => ({
+  instance: null,
+  initPromise: null,
+  unregisterSweep: null,
+  unregisterChangeListener: null,
+  suppressingSelfChange: false,
+}));
 
 /**
  * One signature sweep of whichever catalog is current. Nothing to do until
@@ -79,10 +93,45 @@ async function sweepSkillCatalog(): Promise<void> {
   if (!catalog) {
     return;
   }
-  const changed = await catalog.sweep();
+  const changed = await catalog.sweep({ dirtyOnly: true });
   if (changed.length > 0) {
     console.log(`[skill-catalog] sweep refreshed: ${changed.join(", ")}`);
   }
+}
+
+function subscribeSkillWatchers(): void {
+  if (state.unregisterChangeListener) {
+    return;
+  }
+  state.unregisterChangeListener = registerSkillsChangeListener((event) => {
+    if (state.suppressingSelfChange) {
+      return;
+    }
+    const catalog = state.instance;
+    if (!catalog) {
+      return;
+    }
+    if (event.projectId) {
+      catalog.markProjectDirty(event.projectId);
+      return;
+    }
+    if (event.changedPath) {
+      if (catalog.markDirtyByPath(event.changedPath)) {
+        return;
+      }
+      if (event.workspaceDir) {
+        catalog.markWorkspaceDirty(event.workspaceDir);
+        return;
+      }
+      catalog.markAllDirty();
+      return;
+    }
+    if (event.workspaceDir) {
+      catalog.markWorkspaceDirty(event.workspaceDir);
+      return;
+    }
+    catalog.markAllDirty();
+  });
 }
 
 /**
@@ -199,26 +248,32 @@ function invalidateForCatalogChange(changed: readonly SourceId[]): void {
   // A project change used to reach every agent: all of them re-walked the
   // bundled root on their next turn for a library none of them but the
   // project's sessions read.
-  const scoped = (source: SourceId) => source.ref.kind === "workspace" || source.ref.kind === "project";
-  if (changed.length > 0 && changed.every(scoped)) {
-    for (const source of changed) {
-      if (source.ref.kind === "project" && source.ref.projectId) {
-        bumpProjectSkillsSnapshotVersion(source.ref.projectId);
+  state.suppressingSelfChange = true;
+  try {
+    const scoped = (source: SourceId) => source.ref.kind === "workspace" || source.ref.kind === "project";
+    if (changed.length > 0 && changed.every(scoped)) {
+      for (const source of changed) {
+        if (source.ref.kind === "project" && source.ref.projectId) {
+          bumpProjectSkillsSnapshotVersion(source.ref.projectId);
+        }
       }
+      const workspaces = changed.filter((source) => source.ref.kind === "workspace");
+      for (const workspaceDir of new Set(workspaces.map((source) => path.dirname(source.rootDir)))) {
+        bumpSkillsSnapshotVersion({ workspaceDir, scope: "workspace-local" });
+      }
+      return;
     }
-    const workspaces = changed.filter((source) => source.ref.kind === "workspace");
-    for (const workspaceDir of new Set(workspaces.map((source) => path.dirname(source.rootDir)))) {
-      bumpSkillsSnapshotVersion({ workspaceDir, scope: "workspace-local" });
-    }
-    return;
+    bumpSkillsInvalidationEpoch();
+    bumpSkillsSnapshotVersion();
+  } finally {
+    state.suppressingSelfChange = false;
   }
-  bumpSkillsInvalidationEpoch();
-  bumpSkillsSnapshotVersion();
 }
 
 /** Initialize (idempotent). Warm-boots from snapshot, logs the parity line. */
 export function ensureSkillCatalog(): Promise<SkillCatalog> {
   if (state.initPromise) return state.initPromise;
+  subscribeSkillWatchers();
   if (process.env.VITEST !== "true") {
     scheduleSkillCatalogSweep();
   }
@@ -249,6 +304,9 @@ export function ensureSkillCatalog(): Promise<SkillCatalog> {
 export function resetSkillCatalogForTest(): void {
   state.unregisterSweep?.();
   state.unregisterSweep = null;
+  state.unregisterChangeListener?.();
+  state.unregisterChangeListener = null;
+  state.suppressingSelfChange = false;
   state.instance = null;
   state.initPromise = null;
 }

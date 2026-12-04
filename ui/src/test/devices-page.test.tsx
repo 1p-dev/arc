@@ -385,4 +385,18 @@ describe("Devices page", () => {
     const connected = screen.getByText("Connected");
     expect(connected).toHaveAttribute("title", "Connected now");
   });
+
+  it("shows push not set up on this installation when a device's push family is off", async () => {
+    state.list = {
+      paired: [
+        pairedDevice({ deviceId: "phone-off", displayName: "iPhone", pushStatus: "not-configured" }),
+        pairedDevice({ deviceId: "phone-ready", displayName: "Pixel", pushStatus: "ready" }),
+        pairedDevice({ deviceId: "laptop-1", displayName: "Laptop" }),
+      ],
+      pending: [],
+    };
+    await renderPage();
+
+    expect(screen.getAllByText("push not set up on this installation")).toHaveLength(1);
+  });
 });

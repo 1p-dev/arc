@@ -418,6 +418,11 @@ export class SidekickWindowsPlace implements HarnessPlace {
     return true;
   }
 
+  /** Native Windows does not use POSIX `$HOME/.local/bin`. */
+  async launchEnv(): Promise<Readonly<Record<string, string>>> {
+    return {};
+  }
+
   async ensureAgentHome(agentId: string): Promise<string> {
     return await (this.deps.ensureHome ?? ensureRemoteAgentHome)({
       transport: this.transport,

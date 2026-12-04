@@ -175,4 +175,152 @@ describe("the harness_pools tool's settings", () => {
       release();
     }
   });
+
+  it("surfaces routerAccount state in list and names the router upstream service on unserved add", async () => {
+    mocks.request.mockImplementation(async (method: string) =>
+      method === "harnesses.pool.get"
+        ? {
+            harness: "claude",
+            pools: [{ provider: "anthropic" }],
+            list: [
+              {
+                profileId: "cliproxy:a3",
+                provider: "cliproxy",
+                label: "Paused Claude",
+                phrase: "in_your_plan",
+                canBill: false,
+                family: true,
+                served: false,
+                state: "ready",
+                routerAccount: { prefix: "a3", type: "claude", routerLabel: "CLIProxyAPI", disabledInRouter: true },
+              },
+              {
+                profileId: "cliproxy:a5",
+                provider: "cliproxy",
+                label: "Offline Router",
+                phrase: "in_your_plan",
+                canBill: false,
+                family: true,
+                served: true,
+                state: "ready",
+                routerAccount: { prefix: "a5", type: "claude", routerLabel: "CLIProxyAPI", routerDown: true },
+              },
+            ],
+            addable: [
+              {
+                profileId: "cliproxy:a6",
+                provider: "cliproxy",
+                label: "SENT",
+                phrase: "in_your_plan",
+                canBill: false,
+                served: false,
+                routerAccount: { prefix: "a6", type: "codex", plan: "plus", routerLabel: "CLIProxyAPI" },
+              },
+            ],
+          }
+        : { changed: true, list: [] },
+    );
+
+    const listed = (await run({ action: "list", harness: "claude" })) as unknown as {
+      list: Array<Record<string, unknown>>;
+    };
+    expect(listed.list[0]).toMatchObject({
+      profileId: "cliproxy:a3",
+      state: "disabled-in-router",
+      router: { service: "claude", via: "CLIProxyAPI", disabledInRouter: true },
+    });
+    expect(listed.list[1]).toMatchObject({
+      profileId: "cliproxy:a5",
+      state: "router-down",
+      router: { service: "claude", via: "CLIProxyAPI", routerDown: true },
+    });
+
+    const added = (await run({ action: "add", harness: "claude", profileId: "cliproxy:a6" })) as { note?: string };
+    expect(added.note).toContain("matching codex model");
+    expect(added.note).not.toContain("cliproxy's models");
+  });
+
+  it("re-reads harnesses.pool.get after add, remove, and order so returned rows carry real served and state", async () => {
+    const rawEditList = [
+      { profileId: "anthropic:work", provider: "anthropic", phrase: "in_your_plan", canBill: false, family: true },
+      { profileId: "openai:key", provider: "openai", phrase: "pay_per_use", canBill: true, family: false },
+    ];
+    const refreshedView = {
+      harness: "claude",
+      pools: [{ provider: "anthropic" }],
+      list: [
+        {
+          profileId: "anthropic:work",
+          provider: "anthropic",
+          label: "Work",
+          phrase: "in_your_plan",
+          canBill: false,
+          family: true,
+          served: true,
+          state: "ready",
+        },
+        {
+          profileId: "openai:key",
+          provider: "openai",
+          label: "OpenAI",
+          phrase: "pay_per_use",
+          canBill: true,
+          family: false,
+          served: false,
+          state: "ready",
+        },
+      ],
+      addable: [
+        {
+          profileId: "anthropic:home",
+          provider: "anthropic",
+          label: "Home",
+          phrase: "in_your_plan",
+          canBill: false,
+          served: true,
+        },
+      ],
+    };
+    mocks.request.mockImplementation(async (method: string) =>
+      method === "harnesses.pool.get" ? refreshedView : { changed: true, list: rawEditList },
+    );
+
+    const removed = (await run({ action: "remove", harness: "claude", profileId: "cliproxy:a1" })) as unknown as {
+      list: Array<Record<string, unknown>>;
+    };
+    expect(removed.list[0]).toMatchObject({ profileId: "anthropic:work", state: "ready" });
+    expect(removed.list[0]).not.toHaveProperty("served");
+    expect(removed.list[1]).toMatchObject({ profileId: "openai:key", served: false, state: "ready" });
+
+    const ordered = (await run({
+      action: "order",
+      harness: "claude",
+      order: ["anthropic:work", "openai:key"],
+    })) as unknown as { list: Array<Record<string, unknown>> };
+    expect(ordered.list[0]).not.toHaveProperty("served");
+    expect(ordered.list[1]).toMatchObject({ profileId: "openai:key", served: false });
+
+    const added = (await run({ action: "add", harness: "claude", profileId: "anthropic:home" })) as unknown as {
+      list: Array<Record<string, unknown>>;
+    };
+    expect(added.list[0]).toMatchObject({ profileId: "anthropic:work", state: "ready" });
+    expect(added.list[0]).not.toHaveProperty("served");
+
+    // If the follow-up harnesses.pool.get fails after an edit already succeeded, fall back to the edit's list without erroring.
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") {
+        throw new Error("transient refresh error");
+      }
+      return { changed: true, list: rawEditList };
+    });
+    const removedFallback = (await run({
+      action: "remove",
+      harness: "claude",
+      profileId: "cliproxy:a1",
+    })) as unknown as { status: string; changed: boolean; list: Array<Record<string, unknown>> };
+    expect(removedFallback.status).toBe("ok");
+    expect(removedFallback.changed).toBe(true);
+    expect(removedFallback.list[0]).toMatchObject({ profileId: "anthropic:work" });
+    expect(removedFallback.list[0]).not.toHaveProperty("served");
+  });
 });

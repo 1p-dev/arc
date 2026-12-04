@@ -1,7 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { agentScopeCondition } from "../chat-catalog/agent-scope.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { CHAT_KINDS, type ChatKind } from "../sessions/session-kind.js";
 import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
@@ -181,6 +180,14 @@ function normalizeFolderRef(value: SidebarFolderRef): SidebarFolderRef {
   };
 }
 
+/**
+ * Folder state still lives in each Project's `chatFolders:<projectId>` UI
+ * preference. The folder list per Project is small and is read from the JSON
+ * here; the chat-to-folder assignments are read from `chat_folder_assignments`,
+ * which triggers on ui_preferences keep in step with that JSON (schema.ts).
+ * Joining a `json_each` of the assignments per chat row made "All projects"
+ * with folder stats quadratic: 5.4 s at 10k chats and 2,000 assignments.
+ */
 function folderCtes(): string {
   return `WITH folder_pref(project_id, value_json) AS (
             SELECT project.id, preference.value_json
@@ -207,18 +214,6 @@ function folderCtes(): string {
                      WHEN folder.type = 'object'
                      THEN json_type(folder.value, '$.id')
                    END = 'text'
-           ),
-           folder_assignments(project_id, session_key, folder_id) AS (
-            SELECT folder_pref.project_id, assignment.key, assignment.value
-              FROM folder_pref,
-                   json_each(
-                     CASE
-                       WHEN json_type(folder_pref.value_json, '$.assign') = 'object'
-                       THEN json_extract(folder_pref.value_json, '$.assign')
-                       ELSE '{}'
-                     END
-                   ) assignment
-             WHERE assignment.type = 'text'
            )`;
 }
 
@@ -230,12 +225,14 @@ function folderCteValues(options: SidebarChatListOptions): SQLInputValue[] {
   ];
 }
 
-function chatSource(): string {
-  return `(SELECT source_chat.*,
-                  COALESCE(project.project_id, ?) AS actualProjectId
-             FROM session_index source_chat
-        LEFT JOIN session_projects project ON project.session_key = source_chat.sessionKey) chat`;
-}
+/**
+ * `session_index.projectId` is the chat's Project as `session_projects` says,
+ * the Default Project when it says nothing: triggers on both tables keep it so
+ * (schema.ts). Reading it here, rather than joining `session_projects` per
+ * row, lets the recency indexes on `COALESCE(lastTextAt, updatedAt)` serve the
+ * page, so a page reads about a page of rows instead of every chat.
+ */
+const CHAT_SORT_AT = "COALESCE(chat.lastTextAt, chat.updatedAt)";
 
 function commonQueryParts(options: SidebarChatListOptions, includeUnreadFilter: boolean): QueryParts {
   const conditions = [
@@ -261,7 +258,7 @@ function commonQueryParts(options: SidebarChatListOptions, includeUnreadFilter: 
   // what counts); both narrowed intersects; both wide is everything.
   //
   if (!options.allProjects) {
-    conditions.push("chat.actualProjectId = ?");
+    conditions.push("chat.projectId = ?");
     values.push(requiredText(options.projectId, "sidebar_project_id_required"));
   }
 
@@ -351,18 +348,18 @@ function readFolderStats(options: SidebarChatListOptions, db: DatabaseSync): Sid
               assignment.folder_id AS folderId,
               COUNT(*) AS chatCount,
               COALESCE(SUM(chat.unreadAgentCount), 0) AS unreadCount
-         FROM ${chatSource()}
-         JOIN folder_assignments assignment
-           ON assignment.project_id = chat.actualProjectId
-          AND assignment.session_key = chat.sessionKey
-         JOIN valid_folders folder
-           ON folder.project_id = assignment.project_id
-          AND folder.folder_id = assignment.folder_id
-        WHERE ${query.conditions.join(" AND ")}
+         FROM valid_folders folder
+   CROSS JOIN chat_folder_assignments assignment
+   CROSS JOIN session_index chat
+        WHERE assignment.project_id = folder.project_id
+          AND assignment.folder_id = folder.folder_id
+          AND chat.sessionKey = assignment.session_key
+          AND chat.projectId = assignment.project_id
+          AND ${query.conditions.join(" AND ")}
      GROUP BY assignment.project_id, assignment.folder_id
      ORDER BY assignment.project_id ASC, assignment.folder_id ASC`,
     )
-    .all(...folderCteValues(options), DEFAULT_PROJECT_ID, ...query.values) as Array<{
+    .all(...folderCteValues(options), ...query.values) as Array<{
     projectId: string;
     folderId: string;
     chatCount: number;
@@ -405,35 +402,29 @@ function readPrefetchedFolderPages(
                chat.sessionKey, chat.sessionId, chat.agentId, chat.title,
                chat.isPinned, chat.pinLabel, chat.unread, chat.unreadAgentCount,
                chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt,
-               COALESCE(chat.lastTextAt, chat.updatedAt) AS sortAt,
+               ${CHAT_SORT_AT} AS sortAt,
                ROW_NUMBER() OVER (
                  PARTITION BY assignment.project_id, assignment.folder_id
-                 ORDER BY COALESCE(chat.lastTextAt, chat.updatedAt) DESC, chat.sessionKey ASC
+                 ORDER BY ${CHAT_SORT_AT} DESC, chat.sessionKey ASC
                ) AS pageRank
-          FROM ${chatSource()}
-          JOIN folder_assignments assignment
-            ON assignment.project_id = chat.actualProjectId
-           AND assignment.session_key = chat.sessionKey
-          JOIN valid_folders folder
-            ON folder.project_id = assignment.project_id
-           AND folder.folder_id = assignment.folder_id
-          JOIN requested_folders requested
-            ON requested.project_id = assignment.project_id
-           AND requested.folder_id = assignment.folder_id
-         WHERE ${query.conditions.join(" AND ")}
+          FROM requested_folders requested
+    CROSS JOIN valid_folders folder
+    CROSS JOIN chat_folder_assignments assignment
+    CROSS JOIN session_index chat
+         WHERE folder.project_id = requested.project_id
+           AND folder.folder_id = requested.folder_id
+           AND assignment.project_id = folder.project_id
+           AND assignment.folder_id = folder.folder_id
+           AND chat.sessionKey = assignment.session_key
+           AND chat.projectId = assignment.project_id
+           AND ${query.conditions.join(" AND ")}
        )
        SELECT *
          FROM ranked_chats
         WHERE pageRank <= ?
      ORDER BY folderOrdinal ASC, pageRank ASC`,
     )
-    .all(
-      ...folderCteValues(options),
-      JSON.stringify(requestedFolders),
-      DEFAULT_PROJECT_ID,
-      ...query.values,
-      limit + 1,
-    ) as Array<
+    .all(...folderCteValues(options), JSON.stringify(requestedFolders), ...query.values, limit + 1) as Array<
     SidebarChatDbRow & {
       folderId: string;
       folderOrdinal: number;
@@ -466,10 +457,31 @@ export function listSidebarChats(
   const normalizedOptions = { ...options, projectId, folder };
   const query = commonQueryParts(normalizedOptions, true);
 
+  // Unfiled chats: walk the recency index and drop the filed ones. One folder:
+  // start from that folder's assignments and sort only its chats.
+  // CROSS JOIN fixes that order whatever statistics the database holds.
+  let source: string;
   if (folder === null) {
+    source = `session_index chat
+    LEFT JOIN chat_folder_assignments assignment
+           ON assignment.project_id = chat.projectId
+          AND assignment.session_key = chat.sessionKey
+    LEFT JOIN valid_folders assigned_folder
+           ON assigned_folder.project_id = assignment.project_id
+          AND assigned_folder.folder_id = assignment.folder_id`;
     query.conditions.push("assigned_folder.folder_id IS NULL");
   } else {
-    query.conditions.push("assigned_folder.project_id = ?", "assigned_folder.folder_id = ?");
+    source = `chat_folder_assignments assignment
+   CROSS JOIN valid_folders assigned_folder
+   CROSS JOIN session_index chat`;
+    query.conditions.push(
+      "assignment.project_id = ?",
+      "assignment.folder_id = ?",
+      "assigned_folder.project_id = assignment.project_id",
+      "assigned_folder.folder_id = assignment.folder_id",
+      "chat.sessionKey = assignment.session_key",
+      "chat.projectId = assignment.project_id",
+    );
     query.values.push(folder.projectId, folder.folderId);
   }
 
@@ -477,8 +489,8 @@ export function listSidebarChats(
     const sortAt = requiredText(options.cursor.sortAt, "sidebar_cursor_sort_at_required");
     const sessionKey = requiredText(options.cursor.sessionKey, "sidebar_cursor_session_key_required");
     query.conditions.push(
-      `(COALESCE(chat.lastTextAt, chat.updatedAt) < ?
-        OR (COALESCE(chat.lastTextAt, chat.updatedAt) = ? AND chat.sessionKey > ?))`,
+      `(${CHAT_SORT_AT} < ?
+        OR (${CHAT_SORT_AT} = ? AND chat.sessionKey > ?))`,
     );
     query.values.push(sortAt, sortAt, sessionKey);
   }
@@ -487,22 +499,16 @@ export function listSidebarChats(
     .prepare(
       `${folderCtes()}
        SELECT chat.sessionKey, chat.sessionId, chat.agentId, chat.title,
-              chat.actualProjectId AS projectId,
+              chat.projectId,
               chat.isPinned, chat.pinLabel, chat.unread, chat.unreadAgentCount,
               chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt,
-              COALESCE(chat.lastTextAt, chat.updatedAt) AS sortAt
-         FROM ${chatSource()}
-    LEFT JOIN folder_assignments assignment
-           ON assignment.project_id = chat.actualProjectId
-          AND assignment.session_key = chat.sessionKey
-    LEFT JOIN valid_folders assigned_folder
-           ON assigned_folder.project_id = assignment.project_id
-          AND assigned_folder.folder_id = assignment.folder_id
+              ${CHAT_SORT_AT} AS sortAt
+         FROM ${source}
         WHERE ${query.conditions.join(" AND ")}
-     ORDER BY COALESCE(chat.lastTextAt, chat.updatedAt) DESC, chat.sessionKey ASC
+     ORDER BY ${CHAT_SORT_AT} DESC, chat.sessionKey ASC
         LIMIT ?`,
     )
-    .all(...folderCteValues(normalizedOptions), DEFAULT_PROJECT_ID, ...query.values, limit + 1) as SidebarChatDbRow[];
+    .all(...folderCteValues(normalizedOptions), ...query.values, limit + 1) as SidebarChatDbRow[];
 
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;

@@ -13,8 +13,8 @@ import { mapThinkingLevel } from "../pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import { resolveEffectiveEffortDefault } from "./delegated-effort.js";
-import { withRouterAccountPrefix } from "./router-account-prefix.js";
-import { resolveRouterAccountRouteForAgent } from "./router-account-route.js";
+import { applyProvidersOverlay } from "./overlay.js";
+import { withStreamAuthProfileId } from "./served-model-capture.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
 
@@ -124,13 +124,14 @@ export async function probeProviderAccount(params: {
     : MIN_PROVIDER_PROBE_OUTPUT_TOKENS;
 
   const startedAt = Date.now();
+  let reportedModel = `${params.provider}/${params.model}`;
   const buildResult = (
     status: ProviderProbeStatus,
     reason?: FailoverReason,
     error?: string,
   ): ProviderAccountProbeResult => ({
     provider: params.provider,
-    model: `${params.provider}/${params.model}`,
+    model: reportedModel,
     profileId: params.profileId,
     status,
     ...(reason ? { reason } : {}),
@@ -151,6 +152,10 @@ export async function probeProviderAccount(params: {
   let assessment: ProviderResultAssessment | undefined;
   try {
     const agentDir = resolvePlayerOneCodingAgentDir();
+    // Apply the live providers-store overlay synchronously so Test sees a
+    // connected or moved provider's current address even when models.json on
+    // disk has not been rebuilt yet (no multi-second ensurePlayerOneModelsJson).
+    const cfg = applyProvidersOverlay(params.config);
     // Deliberately NO ensurePlayerOneModelsJson here: the probe RPC only runs
     // inside a live runtime whose boot already ensured models.json, and the
     // ensure step is the probe path's biggest residual sync cost -- measured
@@ -165,7 +170,7 @@ export async function probeProviderAccount(params: {
       provider: params.provider,
       modelId: params.model,
       modelRegistry,
-      cfg: params.config,
+      cfg,
       agentDir,
     });
     if (!model) {
@@ -174,7 +179,7 @@ export async function probeProviderAccount(params: {
 
     const resolved = await accountProbeDeps.getApiKeyForModel({
       model,
-      cfg: params.config,
+      cfg,
       profileId: params.profileId,
       agentDir,
     });
@@ -184,10 +189,10 @@ export async function probeProviderAccount(params: {
     const prepared = resolved.apiKey
       ? await accountProbeDeps.prepareProviderRuntimeAuth({
           provider: params.provider,
-          config: params.config,
+          config: cfg,
           env: process.env,
           context: {
-            config: params.config,
+            config: cfg,
             agentDir,
             env: process.env,
             provider: params.provider,
@@ -206,34 +211,33 @@ export async function probeProviderAccount(params: {
     // (found live on mai, #500 -- the embedded runner did this implicitly).
     const effectiveModel = accountProbeDeps.prepareModelForSimpleCompletion({
       model: boundModel,
-      cfg: params.config,
+      cfg,
     });
     const context: Context = {
       messages: [{ role: "user", content: PROBE_PROMPT, timestamp: Date.now() }],
     };
 
     const reasoning = resolveGoogleProbeReasoning(effectiveModel);
-    // Testing a derived router account (cliproxy:a1) tests that account, not the pool (full-integration S5).
-    const routerAccount = resolveRouterAccountRouteForAgent({
-      provider: params.provider,
-      profileId: resolved.profileId ?? params.profileId,
-      modelId: effectiveModel.id,
-      agentDir,
-    });
     const message = await attemptProviderDispatch({
       provider: params.provider,
       modelId: params.model,
       profileId: resolved.profileId ?? params.profileId,
       phase: "probe",
       attempt: () =>
-        accountProbeDeps.completeSimple(effectiveModel, context, {
-          apiKey: prepared?.apiKey ?? resolved.apiKey, // secret-scan-ok -- resolved provider credential
-          maxTokens,
-          signal,
-          maxRetries: 0,
-          ...(reasoning ? { reasoning } : {}),
-          ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
-        }),
+        accountProbeDeps.completeSimple(
+          effectiveModel,
+          context,
+          withStreamAuthProfileId(
+            {
+              apiKey: prepared?.apiKey ?? resolved.apiKey, // secret-scan-ok -- resolved provider credential
+              maxTokens,
+              signal,
+              maxRetries: 0,
+              ...(reasoning ? { reasoning } : {}),
+            },
+            resolved.profileId ?? params.profileId,
+          ),
+        ),
       onAssessed: (seamAssessment) => {
         assessment = seamAssessment;
       },

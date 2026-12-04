@@ -6,6 +6,7 @@ import {
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { ACP_SESSION_IDENTITY_RENDERER_VERSION } from "../acp/runtime/session-identifiers.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
+import { migrateVirtualAccountsIfNeeded } from "../agents/auth-profiles/migrate-virtual-accounts.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
   bareModelRefError,
@@ -18,10 +19,11 @@ import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
 import { initModelRouter, resolveRoute } from "../agents/routing/router.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
-import { cleanStaleLockFiles } from "../agents/session-write-lock.js";
+import { cleanStaleLockFilesAcrossDirs } from "../agents/session-write-lock.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
+import { dbGetMeta, dbSetMeta, sessionsDbReady } from "../config/sessions/sessions-db.js";
 import { startGmailWatcherWithLogs } from "../hooks/gmail-watcher-lifecycle.js";
 import { clearInternalHooks, createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { loadInternalHooks } from "../hooks/loader.js";
@@ -113,14 +115,34 @@ export async function startGatewaySidecars(params: {
   try {
     const stateDir = resolveStateDir(process.env);
     const sessionDirs = await resolveAgentSessionDirs(stateDir);
-    for (const sessionsDir of sessionDirs) {
-      await cleanStaleLockFiles({
-        sessionsDir,
-        staleMs: SESSION_LOCK_STALE_MS,
-        removeStale: true,
-        log: { warn: (message) => params.log.warn(message) },
-      });
-    }
+    const cleanMetaKey = `session_write_lock_clean:v1:${stateDir}`;
+    await cleanStaleLockFilesAcrossDirs({
+      sessionsDirs: sessionDirs,
+      staleMs: SESSION_LOCK_STALE_MS,
+      readCleanMap: () => {
+        if (!sessionsDbReady()) {
+          return {};
+        }
+        const raw = dbGetMeta(cleanMetaKey);
+        if (!raw) {
+          return {};
+        }
+        try {
+          const parsed = JSON.parse(raw) as unknown;
+          return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+            ? (parsed as Record<string, string>)
+            : {};
+        } catch {
+          return {};
+        }
+      },
+      writeCleanMap: (map) => {
+        if (sessionsDbReady()) {
+          dbSetMeta(cleanMetaKey, JSON.stringify(map));
+        }
+      },
+      log: { warn: (message) => params.log.warn(message) },
+    });
   } catch (err) {
     params.log.warn(`session lock cleanup failed on startup: ${String(err)}`);
   }
@@ -151,6 +173,16 @@ export async function startGatewaySidecars(params: {
     });
   } catch (err) {
     params.log.warn(`provider boot warmup failed (will load on demand): ${String(err)}`);
+  }
+
+  // Atomic idempotent customer-install migration of legacy router-derived profiles
+  // (`cliproxy:aN`) to real upstream virtual accounts (`<provider>:via:<adapter>:<prefix>`).
+  // Offline-boot safe (leaves legacy profiles untouched when router is unreachable and
+  // retries cleanly on first successful sync) and zero full scans of sessions.db.
+  try {
+    await migrateVirtualAccountsIfNeeded();
+  } catch (err) {
+    params.log.warn(`virtual account migration failed at boot (will retry on first sync): ${String(err)}`);
   }
 
   // Voice: the prime runner over the gateway subagent runtime, and the

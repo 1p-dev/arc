@@ -51,7 +51,7 @@ export type TeammatePlaceResult =
       chatFolder?: { folder: string; filed: number } | { folder: string; error: string };
       undoes?: string;
     }
-  | { status: string; error: string };
+  | { status: string; error: string; message?: string };
 
 /** How long after a run ends its result may still be on its way up, while its announce is not done. */
 const RESULT_ON_ITS_WAY_MS = 10 * 60_000;

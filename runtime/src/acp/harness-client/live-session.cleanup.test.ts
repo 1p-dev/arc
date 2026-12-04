@@ -145,6 +145,7 @@ function makeDeps(transport: AcpTransport, pool: HarnessConnectionPool) {
       ensureHome: async () => "/home/sam/.player-one/agents/robin",
       writeFolder: async ({ harness, folder }: { harness: string; folder: string }) =>
         `/home/sam/.player-one/harnesses/${harness}/${folder}`,
+      launchEnv: async () => ({}),
     },
   };
 }

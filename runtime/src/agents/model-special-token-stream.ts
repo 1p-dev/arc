@@ -5,6 +5,7 @@ import {
   createModelSpecialTokenFilter,
   type ModelSpecialTokenFilter,
 } from "../shared/text/model-special-tokens.js";
+import { carryInternalServedModel } from "./providers/served-model-capture.js";
 
 const log = createSubsystemLogger("agents/model-special-tokens");
 
@@ -97,7 +98,12 @@ export function wrapAssistantStreamSpecialTokens<TStream extends AssistantMessag
       }
       return block;
     });
-    return changed ? { ...message, content } : message;
+    if (!changed) {
+      return message;
+    }
+    const cleaned = { ...message, content };
+    carryInternalServedModel(message, cleaned);
+    return cleaned;
   };
 
   /**

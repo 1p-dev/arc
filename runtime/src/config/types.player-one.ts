@@ -118,6 +118,14 @@ export type PlayerOneConfig = {
   mcp?: McpConfig;
   signedRequests?: SignedRequestsConfig;
   arc?: ArcConfig;
+  workspaces?: {
+    // Additional relative folder or path patterns skipped by the workspace file
+    // watcher (e.g. "arc-repos", "**/arc/arc-repos", or
+    // "websites-workspace-00000000/arc/arc-repos"). Skips synced repo mirrors
+    // or bulk generated folders inside workspaces without spending watch budget
+    // or firing spurious change storms.
+    watchIgnore?: string[];
+  };
 };
 
 export type ConfigValidationIssue = {

@@ -29,6 +29,21 @@ export const PushTestResultSchema = Type.Object(
 );
 
 /**
+ * `liveActivity` on `push.register`: the token is not the phone's own but a
+ * Live Activity's (APNs only). With `chatId` it is the token of the activity
+ * that shows the run in that chat; without, the phone's push-to-start token.
+ * `accountId` is the app's own name for the account, handed back in the
+ * attributes of an activity the instance starts.
+ */
+export const PushLiveActivitySchema = Type.Object(
+  {
+    chatId: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+    accountId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  },
+  { additionalProperties: false },
+);
+
+/**
  * `push.register`: a Sidekick phone app hands this instance its notification
  * token. The contract is read by apps that are not deployed with the runtime,
  * so it changes only by adding optional fields.
@@ -41,12 +56,26 @@ export const PushRegisterParamsSchema = Type.Object(
     deviceName: Type.Optional(Type.String({ maxLength: 256 })),
     locale: Type.Optional(Type.String({ maxLength: 64 })),
     preview: Type.Optional(Type.Boolean()),
+    liveActivity: Type.Optional(PushLiveActivitySchema),
+    /**
+     * The phone's device on the platform (the `device_id` of its platform
+     * token), for a phone signed in through the platform. A relayed send names
+     * it so the platform's relay refuses a device it ended.
+     */
+    platformDeviceId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: "^[\\x21-\\x7e]+$" })),
   },
   { additionalProperties: false },
 );
 
+/**
+ * `refKey` is the key a notification's `chatRef` is a digest under: 32 bytes,
+ * base64url. A notification never carries the chat's session key; the phone
+ * matches `chatRef` against HMAC-SHA256(refKey, sessionKey), base64url, first
+ * 22 characters, for the chats it knows. Optional in the schema only because
+ * an older instance answers without it.
+ */
 export const PushRegisterResultSchema = Type.Object(
-  { registered: Type.Literal(true) },
+  { registered: Type.Literal(true), refKey: Type.Optional(Type.String({ minLength: 43, maxLength: 43 })) },
   { additionalProperties: false },
 );
 

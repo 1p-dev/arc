@@ -12,6 +12,7 @@
 import { withTimeout } from "player-one/plugin-sdk/provider-usage";
 import type { ProviderReadRouterManagementContext, RouterManagementRead } from "player-one/plugin-sdk/router-provider";
 import { requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
+import { recordTransientRouterAccountHints } from "./usage.js";
 
 /** No router has more accounts worth listing; a longer list is cut, never read in full. */
 const MAX_ACCOUNTS = 64;
@@ -52,6 +53,7 @@ async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSi
   if (!isRecord(credentials) || !Array.isArray(credentials.files)) {
     return { ok: false, error: "Unsupported credentials shape" };
   }
+  recordTransientRouterAccountHints(root, credentials, Date.now());
   // The models query takes the account's file name (or its id); the answer is filed under the account's ref.
   const listedAccounts = credentials.files.filter(isRecord).slice(0, MAX_ACCOUNTS);
   const accounts = listedAccounts

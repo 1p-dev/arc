@@ -1,6 +1,7 @@
 import { forwardRef, memo, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
 import { AlertTriangle, ChevronDown, Cpu, Hourglass, Zap } from "lucide-react";
 import { chosenByChipWords, chosenBySentence } from "@/lib/modelChosenByWords";
+import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { SELECT_MODEL_EVENT } from "@/lib/selectModelEvent";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { ComposerActionTooltip, EXPANDING_CONTROL_TOOLTIP_DELAY_MS } from "@/components/chat/ComposerActionTooltip";
@@ -93,8 +94,14 @@ function ModelEffortPickerImpl({
               : `Choose which model ${harnessName} runs this chat on.`
           : state.fallback
           ? `${state.fallback.selectedLabel} isn't answering: runs are on ${state.fallback.activeLabel}${state.fallback.reason ? ` (${state.fallback.reason})` : ""}.`
+          : state.temporaryFallback?.active
+            ? `Pinned to ${state.temporaryFallback.pinnedLabel}; this turn ran on ${state.temporaryFallback.fallbackLabel}${state.temporaryFallback.reason ? ` (${state.temporaryFallback.reason})` : ""}${typeof state.temporaryFallback.retryAt === "number" ? ` until ${formatAvailabilityUntil(state.temporaryFallback.retryAt)}` : ""}. Your pin stays active.`
+          : state.modelRefusal
+            ? state.modelRefusal.message
           : state.pendingApply
             ? "Your change applies from the next turn."
+            : state.routeDecision && !state.needsSelection && !state.autoModel && (state.activeModel === null || state.routeDecision.source === "session_pin")
+              ? `${state.label} (${state.routeDecision.label}). Choose which model answers in this chat, and how much it thinks.`
             : state.chosenBy && !state.needsSelection
               ? `${chosenBySentence(state.chosenBy, state.label)} Choose which model answers in this chat, and how much it thinks.`
               : "Choose which model answers in this chat, and how much it thinks."
@@ -216,6 +223,7 @@ const PickerTrigger = forwardRef<
   // Operator ruling 2026-09-11: during a fallback the trigger names the model
   // that is SERVING, in the warn tone with the alert glyph; the panel's notice
   // and the tooltip say which model was selected.
+  const temporaryFallback = state.temporaryFallback?.active ? state.temporaryFallback : null;
   const modelText = state.needsSelection
     ? "Select a model"
     : state.fallback
@@ -224,6 +232,16 @@ const PickerTrigger = forwardRef<
         ? state.label
         : handoffModelLabel ?? state.label;
   const effortText = ready ? state.effortText : handoffEffortLabel ?? state.effortText;
+  const decisionLabel =
+    !state.needsSelection && !state.fallback && !state.autoModel
+      ? state.routeDecision &&
+        state.routeDecision.source !== "auto" &&
+        (state.activeModel === null || state.routeDecision.source === "session_pin")
+        ? state.routeDecision.label
+        : state.chosenBy
+          ? chosenByChipWords(state.chosenBy)
+          : null
+      : null;
   return (
     <button
       ref={ref}
@@ -270,9 +288,9 @@ const PickerTrigger = forwardRef<
           </span>
         </>
       )}
-      {/* What chose the model (lib/modelChosenByWords.ts), not shown while a
-          fallback serves: the trigger then names another model. */}
-      {state.chosenBy && !state.needsSelection && !state.fallback && (
+      {/* What chose the model (routeDecision.label or lib/modelChosenByWords.ts),
+          hidden while Auto or a legacy fallback serves. */}
+      {decisionLabel && (
         <>
           <span
             aria-hidden
@@ -280,7 +298,38 @@ const PickerTrigger = forwardRef<
           />
           <span className="sr-only">, </span>
           <span data-composer-model-actor className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
-            {chosenByChipWords(state.chosenBy)}
+            {decisionLabel}
+          </span>
+        </>
+      )}
+      {/* Per-turn temporary fallback: indicates the temporary fallback model
+          without erasing the session's pinned model label above. */}
+      {temporaryFallback && !state.fallback && (
+        <>
+          <span
+            aria-hidden
+            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+          />
+          <span className="sr-only">, </span>
+          <span
+            data-composer-temporary-fallback
+            className={cn("inline-flex shrink-0 items-center gap-1 font-normal", WARN_TEXT)}
+          >
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className={NARROW_ROOM_SR_ONLY}>Fallback: {temporaryFallback.fallbackLabel}</span>
+          </span>
+        </>
+      )}
+      {/* A model that bills for each use says so, fallback or not (T-01ba3cb8b672): no per-use turn is silent. */}
+      {state.servedBilling && !state.needsSelection && (
+        <>
+          <span
+            aria-hidden
+            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+          />
+          <span className="sr-only">, </span>
+          <span data-composer-model-billing className={cn("shrink-0 font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}>
+            {state.servedBilling}
           </span>
         </>
       )}

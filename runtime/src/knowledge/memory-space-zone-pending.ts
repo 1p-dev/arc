@@ -9,9 +9,10 @@
  * `memory-space-organized-manifest.ts`.
  */
 
+import { descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
 import { pendingEntryLimit } from "./memory-space-directory-listing.js";
-import { readOrganizedManifest } from "./memory-space-organized-manifest.js";
-import { walkZoneFiles, zoneTarget } from "./memory-space-zone-walk.js";
+import { readOrganizedManifest, readOrganizedManifestWithStamp } from "./memory-space-organized-manifest.js";
+import { walkZoneFiles, walkZoneNewFilesCached, zoneTarget } from "./memory-space-zone-walk.js";
 
 /**
  * The files under a zone that its manifest does not list, as memory-root-relative
@@ -28,8 +29,19 @@ export async function organizeOnceNewFiles(
   ownsPath: (relativeToMemory: string) => boolean,
   signal?: AbortSignal,
   admitted: readonly string[] = [],
+  policyFingerprint?: string,
 ): Promise<string[]> {
   const target = zoneTarget(memRoot, zonePath);
+  if (descriptorWalkAvailable() && admitted.length === 0 && policyFingerprint !== undefined) {
+    return await walkZoneNewFilesCached({
+      systemRoot,
+      target,
+      ownsPath,
+      signal,
+      policyFingerprint,
+      loadManifest: () => readOrganizedManifestWithStamp(systemRoot, target),
+    });
+  }
   const limit = pendingEntryLimit(admitted);
   const newFiles: string[] = [];
   let manifest: Set<string> | undefined;

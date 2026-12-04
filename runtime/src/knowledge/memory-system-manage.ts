@@ -446,7 +446,7 @@ export function createMemorySystemRegisterTool() {
     name: "memory_system_register",
     label: "Register Memory System",
     description:
-      "Register an existing on-disk memory system folder so context_search / save_memory / the Memories UI / the sleep scheduler all see it. Requires the four contract files to already exist on disk (README.md, READ.md, WRITE.md at the root + system/access.json — root-level access.json is also tolerated for legacy engrams). Idempotent: re-registering refreshes derived fields without breaking anything. Use this when an LLM has just hand-written contract files onto a legacy engram (per the 0.2.2 upgrade prompt). For NEW memory systems use memory_system_create instead.\n\n**Fold binding**: pass both the slug AND the UUID when you have them — the slug stays human-readable and feeds `fold:<slug>` source IDs; the UUID is the durable identity that survives Fold-side renames. If you only have one, the tool enriches the other from `context_sources`.",
+      "Register an existing on-disk memory system folder so context_search, save_memory, the Memories UI and the sleep scheduler see it. Requires README.md, READ.md, WRITE.md and system/access.json (or root access.json for legacy engrams). Idempotent: re-registering refreshes derived fields. For new memory systems use memory_system_create instead. Pass both `fold_project` and `fold_project_id` when known (the slug stays readable and feeds `fold:<slug>` source IDs; the UUID survives Fold-side renames); if only one is passed, the other is enriched from `context_sources`.",
     parameters: {
       type: "object",
       required: ["slug", "workspace_path", "system_root"],

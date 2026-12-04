@@ -1493,6 +1493,68 @@ describe("AcpSessionManager", () => {
     expect(manager.cancelTurnForStop("agent:claude:acp:session-1")).toBe(false);
   });
 
+  it("a stop or a halt between turns ends the harness's processes and keeps its session, never mid-turn", async () => {
+    // mai, 1 Dec 2026 (T-59c7588d86f3): idle harness sessions halted or killed kept their adapter process, each a
+    // process stream on the paired computer, until the computer's cap refused every new session.
+    const runtimeState = createRuntime();
+    const endProcesses = vi.fn(async (_input: { handle: { sessionKey: string }; reason: string }) => true);
+    const releaseHold = vi.fn();
+    const holdForTurn = vi.fn((_input: { handle: { sessionKey: string } }) => releaseHold);
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: { ...runtimeState.runtime, endProcesses, holdForTurn },
+    });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta({ agent: "codex" }),
+    });
+    let release: () => void = () => {};
+    let entered = false;
+    runtimeState.runTurn.mockImplementation(async function* () {
+      entered = true;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      yield { type: "done" as const, stopReason: "end_turn" };
+    });
+    const manager = new AcpSessionManager();
+    // Nothing held for it yet: nothing to end.
+    expect(manager.endSessionProcesses("agent:codex:acp:session-1", "halted")).toBe(false);
+
+    const running = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "work",
+      mode: "prompt",
+      requestId: "run-1",
+    });
+    await vi.waitFor(() => expect(entered).toBe(true));
+    // Held in use from the turn's start, before its key files and controls, until it ends (review of #733, P2-1).
+    expect(holdForTurn).toHaveBeenCalledTimes(1);
+    expect(holdForTurn.mock.calls[0]?.[0]).toMatchObject({ handle: { sessionKey: "agent:codex:acp:session-1" } });
+    expect(releaseHold).not.toHaveBeenCalled();
+    // A halt while the turn runs waits behind it: the turn is never cut by this.
+    expect(manager.endSessionProcesses("agent:codex:acp:session-1", "halted")).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(endProcesses).not.toHaveBeenCalled();
+    release();
+    await running;
+    expect(releaseHold).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(endProcesses).toHaveBeenCalledTimes(1));
+    expect(endProcesses.mock.calls[0]?.[0]).toMatchObject({
+      handle: { sessionKey: "agent:codex:acp:session-1" },
+      reason: "halted",
+    });
+
+    // A kill or a stop of the idle session: no turn to cut, and its processes end.
+    expect(manager.cancelTurnForStop("agent:codex:acp:session-1")).toBe(false);
+    await vi.waitFor(() => expect(endProcesses).toHaveBeenCalledTimes(2));
+    expect(endProcesses.mock.calls[1]?.[0]).toMatchObject({ reason: "stopped" });
+    // The session stays held, to resume at its manager's next message.
+    expect(runtimeState.close).not.toHaveBeenCalled();
+  });
+
   it("runs a message sent after a finished turn and a stalled one, even when the harness ignores the cancel", async () => {
     // Codex chat on mai, 2026-11-13: the first turn finished, the second message
     // never produced anything, and the next one, 40 s later, never started. A

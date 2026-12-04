@@ -13,10 +13,10 @@ import { migratePlayerOneDb, PLAYER_ONE_DB_SCHEMA_VERSION } from "./schema.js";
  */
 
 describe("the agent_mcp_servers schema", () => {
-  it("is a named constant chained after harness agents, never a literal, and the current one", () => {
+  it("is a named constant chained after harness agents, never a literal, and followed by the memory-accounts vault index", () => {
     const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
     expect(source).toMatch(/const AGENT_MCP_SERVERS_SCHEMA_VERSION = AGENT_HARNESS_SCHEMA_VERSION \+ 1;/);
-    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION;/);
+    expect(source).toMatch(/const MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION \+ 1;/);
     const db = new DatabaseSync(":memory:");
     try {
       migratePlayerOneDb(db);

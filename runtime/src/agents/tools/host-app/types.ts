@@ -85,12 +85,16 @@ export interface AppSpec {
 export type AppStatus = "starting" | "running" | "crashed" | "failed" | "stopped";
 
 /**
- * Durable failure/lifecycle state. The live pid is NOT here (memory only); the
- * restart counter IS persisted so a boot-loop across runtime restarts still
- * counts toward the cap.
+ * Durable failure/lifecycle state. The live child handle lives in memory, while
+ * `pid` records the last launched OS pid so another launch or status check can
+ * verify whether an original process is still serving. The restart counter is
+ * persisted so a boot-loop across runtime restarts still counts toward the cap.
  */
 export interface AppState {
   status: AppStatus;
+  pid?: number;
+  /** OS process start time (`/proc/<pid>/stat` field 22 on Linux) to guard against PID reuse. */
+  pidStartTime?: string;
   lastExitCode?: number | null;
   lastExitSignal?: string | null;
   lastExitAtMs?: number;

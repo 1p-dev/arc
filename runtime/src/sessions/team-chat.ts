@@ -141,6 +141,15 @@ export type TeamChatRecord = {
    * method is operator-level, as it is for `fromSessionKey`.
    */
   fromPlace?: TeamChatSenderPlace;
+  /**
+   * Optional paired reply target set on `teammate(action="start", pairWith=...)`
+   * (T-7425d2168ca9): when present on an incoming start message, reply guidance
+   * directs work exchanges to this partner session while reserving final
+   * outcomes and escalations for `fromSessionKey` (the lead).
+   */
+  replyTargetSessionKey?: string;
+  /** Clean label of `replyTargetSessionKey`, when it has one. */
+  replyTargetLabel?: string;
 };
 
 /** A team a chat works in, by id and name, and the chat's role in it. */
@@ -321,6 +330,8 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     team: normalizeTeamChatTeamPlace(record.team),
     // A sender on another instance sits nowhere here, whatever its record says.
     fromPlace: remoteAuthor ? undefined : normalizeTeamChatSenderPlace(record.fromPlace),
+    replyTargetSessionKey: remoteAuthor ? undefined : readOptionalString(record.replyTargetSessionKey),
+    replyTargetLabel: remoteAuthor ? undefined : placeText(record.replyTargetLabel),
   };
 }
 
@@ -472,7 +483,7 @@ export function buildTeamChatTranscriptMessage(
 export function buildTeamChatModelText(
   message: string,
   teamChat: TeamChatRecord,
-  options: { fromManager?: string } = {},
+  options: { fromManager?: string; fromPairedPeer?: { peerName: string; managerName: string } } = {},
 ): string {
   if (teamChat.direction !== "incoming") {
     return message;
@@ -494,11 +505,13 @@ export function buildTeamChatModelText(
   ]
     .filter(Boolean)
     .join(" ");
-  // A sender on another instance is never this session's manager.
+  // A sender on another instance is never this session's manager or paired peer.
   const prefix =
     options.fromManager && !teamChat.remoteAuthor
       ? buildHarnessManagerModelMarker(options.fromManager)
-      : buildTeamChatModelMarker(teamChat);
+      : options.fromPairedPeer && !teamChat.remoteAuthor
+        ? buildHarnessPairedPeerModelMarker(options.fromPairedPeer.peerName, options.fromPairedPeer.managerName)
+        : buildTeamChatModelMarker(teamChat);
   return `${prefix}\nTeam-chat metadata: ${metadata}.\n\n${message}`;
 }
 
@@ -510,6 +523,15 @@ export function buildTeamChatModelText(
  */
 export function buildHarnessManagerModelMarker(managerName: string): string {
   return `[From your manager ${JSON.stringify(managerName)}, who started you and directs this work. Not the operator.]`;
+}
+
+/**
+ * The tag on a message from a teammate paired with this session by its own
+ * manager for one job (T-7425d2168ca9). Confers paired-peer authorization for
+ * the job without manager or operator standing.
+ */
+export function buildHarnessPairedPeerModelMarker(peerName: string, managerName: string): string {
+  return `[From your paired teammate ${JSON.stringify(peerName)}, paired by your manager ${JSON.stringify(managerName)} for this job. Not your manager or the operator.]`;
 }
 
 export function buildTeamChatModelMarker(
@@ -646,21 +668,30 @@ export function buildTeamChatInboundSystemContext(
   const correlationNote = teamChat.replyId
     ? ` To link your reply to this message, add replyTo=${JSON.stringify([teamChat.replyId])}.`
     : "";
-  const call =
+  const replyTarget = !teamChat.remoteAuthor ? readOptionalString(teamChat.replyTargetSessionKey) : undefined;
+  const pairedReply =
+    replyTarget && replyTarget.toLowerCase() !== teamChat.fromSessionKey.trim().toLowerCase() ? replyTarget : undefined;
+  const sendCallFor = (targetKey: string) =>
     replyTool === TEAMMATE_SEND_TOOL_NAME
-      ? `${TEAMMATE_SEND_TOOL_NAME}(sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, `
-      : `teammate(action="send", sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, `;
+      ? `${TEAMMATE_SEND_TOOL_NAME}(sessionKey=${JSON.stringify(targetKey)}, `
+      : `teammate(action="send", sessionKey=${JSON.stringify(targetKey)}, `;
+  const call = sendCallFor(pairedReply ?? teamChat.fromSessionKey);
   // Who is writing and where they sit, when the runtime knows it (an arc's
   // sessions): so a worker reading a sibling's or a manager's message knows
   // which it is. Position only, never standing: whether the sender is the
   // receiver's own manager is the receiver's to know from its directive.
   const sender = teamChat.remoteAuthor ? undefined : describeTeamChatSenderPlace(teamChat.fromPlace);
-  const route =
-    place +
-    (sender ? `The sender is ${sender}. ` : "") +
-    `Use ${call}` +
-    'message="<reply>") to reply to me when I ask a question, request work, or you have important ' +
-    `new information.${correlationNote}`;
+  const partnerLabel = teamChat.replyTargetLabel ? ` (${JSON.stringify(teamChat.replyTargetLabel)})` : "";
+  const route = pairedReply
+    ? place +
+      (sender ? `The sender is ${sender}. ` : "") +
+      `For this paired job, send findings, questions, and follow-ups directly to your paired partner${partnerLabel} using ${call}message="<reply>"). ` +
+      `Report the final settled outcome (or escalate a blocker) once to your manager using ${sendCallFor(teamChat.fromSessionKey)}message="<outcome>").${correlationNote}`
+    : place +
+      (sender ? `The sender is ${sender}. ` : "") +
+      `Use ${call}` +
+      'message="<reply>") to reply to me when I ask a question, request work, or you have important ' +
+      `new information.${correlationNote}`;
   if (teamChat.replyGuidance === false) {
     return route;
   }

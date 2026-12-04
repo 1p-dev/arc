@@ -1,13 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { attemptAccounts, type AttemptOutcome } from "./protocol-proxy-account-attempts.js";
-import { createAccountWalk, type AccountWalk } from "./protocol-proxy-account-walk.js";
+import { createAccountWalk, type AccountAttempt, type AccountWalk } from "./protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "./protocol-proxy-carried-credentials.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { priceProtocolProxyModel } from "./protocol-proxy-pricing.js";
 import { relayRefusal, sendLimit } from "./protocol-proxy-responses-answers.js";
 import { sendResponsesAttempt, type ResponsesServed } from "./protocol-proxy-responses-attempt.js";
 import {
@@ -27,6 +29,7 @@ import {
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
 import { StreamStalledError, type StreamWriter } from "./protocol-proxy-stream-writer.js";
+import { buildVirtualResponsesHeaders, buildVirtualResponsesUrl } from "./protocol-proxy-virtual-transport.js";
 import type { PromptSummary } from "./usage-db/prompt-summary.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-responses-forward");
@@ -110,21 +113,86 @@ export async function forwardResponsesToOpenAi(params: {
     throw new Error("the upstream URL leaves the row's origin");
   }
   const provider = resolved.model.provider;
-  const send = (apiKey: string): Promise<AttemptOutcome<ResponsesServed>> =>
-    sendResponsesAttempt({
+
+  type ForwardedResponsesResult = ResponsesServed & {
+    forward: ProviderResponsesForward;
+    model: Model<Api>;
+    unpricedCost?: Model<Api>["cost"];
+    dropped: string[];
+  };
+
+  const send = async (account: AccountAttempt): Promise<AttemptOutcome<ForwardedResponsesResult>> => {
+    if (account.virtualTransport) {
+      const vt = account.virtualTransport;
+      const virtualUrl = buildVirtualResponsesUrl(vt.baseUrl);
+      if (!virtualUrl) {
+        return {
+          refusal: {
+            status: 503,
+            headers: new Headers({ "content-type": "application/json" }),
+            body: JSON.stringify({ error: { message: "Virtual account Responses URL could not be built." } }),
+          },
+        };
+      }
+      const virtualBody = upstreamResponsesBody(body, resolved.model, callingKey, forward, vt.wireModelId);
+      const outcome = await sendResponsesAttempt({
+        req,
+        url: virtualUrl,
+        body: virtualBody,
+        resolved,
+        forward,
+        apiKey: vt.token, // secret-scan-ok: resolved runtime credential
+        signal: abort.signal,
+        cfg: params.cfg,
+        limitProvider: provider,
+        isVirtualAttempt: true,
+        virtualHeaders: buildVirtualResponsesHeaders(virtualBody.streaming, vt),
+        onChunk: out.onUpstreamEvent,
+      });
+      if ("served" in outcome) {
+        return {
+          served: {
+            ...outcome.served,
+            forward,
+            model: { ...resolved.model, baseUrl: vt.baseUrl },
+            ...(resolved.unpricedCost ? { unpricedCost: resolved.unpricedCost } : {}),
+            dropped: virtualBody.dropped,
+          },
+        };
+      }
+      return outcome;
+    }
+
+    const outcome = await sendResponsesAttempt({
       req,
       url,
       body: upstreamBody,
       resolved,
       forward,
-      apiKey, // secret-scan-ok: the account's credential going into the upstream call, never logged
+      apiKey: account.apiKey, // secret-scan-ok: the account's credential going into the upstream call, never logged
       signal: abort.signal,
       cfg: params.cfg,
+      limitProvider: resolved.model.provider,
       onChunk: out.onUpstreamEvent,
     });
+    if ("served" in outcome) {
+      return {
+        served: {
+          ...outcome.served,
+          forward,
+          model: resolved.model,
+          ...(resolved.unpricedCost ? { unpricedCost: resolved.unpricedCost } : {}),
+          dropped: upstreamBody.dropped,
+        },
+      };
+    }
+    return outcome;
+  };
   const walk = createAccountWalk({
     provider,
     model: resolved.model,
+    modelId: resolved.model.id,
+    api: "openai-responses",
     cfg: params.cfg,
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,
@@ -133,14 +201,15 @@ export async function forwardResponsesToOpenAi(params: {
     apiKeyOnly: !carriesNonApiKeyCredential(resolved.model, params.cfg),
   });
   const attempts = (on: AccountWalk) =>
-    attemptAccounts<ResponsesServed>({
+    attemptAccounts<ForwardedResponsesResult>({
       provider,
+      modelId: resolved.model.id,
       cfg: params.cfg,
       pool,
       walk: on,
       modelCall: true,
       boundToAccount: carriesAccountState(body),
-      attempt: (account) => send(account.apiKey),
+      attempt: (account) => send(account),
     });
   let result = await attempts(walk);
   if ("none" in result && !pool.walkOptions.listed) {
@@ -151,11 +220,24 @@ export async function forwardResponsesToOpenAi(params: {
   }
 
   const scanner = new ResponsesReplyScanner();
+  const servedModel =
+    "served" in result &&
+    result.profileId &&
+    (result.profileId !== resolved.profileId || result.served.model.provider !== resolved.model.provider)
+      ? priceProtocolProxyModel(
+          result.served.model,
+          result.profileId,
+          { agentDir: walk.agentDir, loadStore: () => walk.store },
+          result.served.unpricedCost,
+        )
+      : "served" in result
+        ? result.served.model
+        : resolved.model;
   const record = (outcome: "ok" | "error" | "aborted", profileId?: string) => {
     recordProxyCall({
       apiKey: callingKey,
-      resolved,
-      usage: scanner.usage(resolved.model),
+      resolved: profileId ? { ...resolved, profileId, model: servedModel } : resolved,
+      usage: scanner.usage(servedModel),
       outcome,
       streaming,
       startedAt: params.startedAt,
@@ -181,17 +263,17 @@ export async function forwardResponsesToOpenAi(params: {
   if ("none" in result) {
     throw new Error("no account could be tried");
   }
-  const { upstream, lead } = result.served;
+  const { upstream, lead, forward: servedForward, dropped: servedDropped } = result.served;
   const servedBy = result.profileId;
 
   res.statusCode = upstream.status;
   for (const [name, value] of upstream.headers.entries()) {
-    if (isRelayedResponseHeader(name, forward)) {
+    if (isRelayedResponseHeader(name, servedForward)) {
       res.setHeader(name, value);
     }
   }
-  if (upstreamBody.dropped.length > 0) {
-    res.setHeader(PROXY_UNSUPPORTED_HEADER, upstreamBody.dropped.join(","));
+  if (servedDropped.length > 0) {
+    res.setHeader(PROXY_UNSUPPORTED_HEADER, servedDropped.join(","));
   }
   const contentType = upstream.headers.get("content-type");
   const isEventStream = lead !== undefined;
@@ -285,6 +367,7 @@ function onlyAccount(walk: AccountWalk, resolved: ProtocolProxyModel): AccountWa
       given = true;
       return {
         ...(resolved.profileId ? { profileId: resolved.profileId } : {}),
+        provider: resolved.model.provider,
         apiKey: resolved.apiKey, // secret-scan-ok: the resolved credential, never logged
         isProbe: false,
       };

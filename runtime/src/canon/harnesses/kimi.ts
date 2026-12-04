@@ -30,6 +30,7 @@ import type { HarnessDefinition } from "./types.js";
  */
 export const KIMI_HARNESS = {
   id: "kimi",
+  transportMode: "endpoint-routed",
   displayName: "Kimi Code",
   description:
     "Moonshot AI's coding agent for the terminal. Moonshot highlights multi-file refactoring and debugging, and it can run subagents for parallel work. Plan mode is its read-only setting.",

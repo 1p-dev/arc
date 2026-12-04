@@ -1,3 +1,5 @@
+import { createThrottledTask } from "@/lib/throttledTask";
+
 /**
  * The one place that says "what a chat's model and effort choice is made of
  * may have changed". Every input the composer's model and effort picker reads
@@ -76,6 +78,68 @@ export function routingEventInvalidatesModelCatalog(event: unknown): boolean {
   );
 }
 
+/** Config paths (the reload handler's hot reasons, `config.patch`'s
+ *  changedPaths) under which a write can move what a chat's model choice is
+ *  made of: the providers and models, an agent's or the defaults' model and
+ *  effort, credentials, the routing table, and env vars and secrets that hold
+ *  API keys. Anything else (hooks, cron, resources, browser, channels, ui,
+ *  logging) is not a model change, and every open tab used to re-read the
+ *  whole model set for it. */
+const MODEL_CONFIG_ROOTS = new Set(["models", "agents", "agent", "auth", "routing", "env", "secrets"]);
+
+function isModelConfigPath(path: unknown): boolean {
+  if (typeof path !== "string") return false;
+  // `catalog:<reason>` (a provider, account, place or router change) and
+  // `auth:providers.changed` are the runtime's own model-store signals.
+  if (path.startsWith("catalog:") || path.startsWith("auth:")) return true;
+  const root = path.split(".", 1)[0];
+  return MODEL_CONFIG_ROOTS.has(root);
+}
+
+/**
+ * Does this `config.changed` move what a chat's model choice is made of?
+ *
+ * The runtime sends three shapes: `{ reasons }` from a hot reload (changed
+ * config paths), `{ reasons: ["catalog:…"] }` from the provider store, and
+ * `{ changedPaths, hot }` from `config.patch`. A payload with neither list is
+ * read as a change, so an unknown shape never leaves the picker stale.
+ */
+export function configChangeMovesModelChoice(event: unknown): boolean {
+  const payload = event as { reasons?: unknown; changedPaths?: unknown } | null | undefined;
+  const reasons = Array.isArray(payload?.reasons) ? payload.reasons : null;
+  const paths = Array.isArray(payload?.changedPaths) ? payload.changedPaths : null;
+  if (!reasons && !paths) return true;
+  return [...(reasons ?? []), ...(paths ?? [])].some(isModelConfigPath);
+}
+
+/**
+ * How long a burst of model-choice events is gathered into one bump. Every
+ * bump sends `routing.test`, `chat.activity`, `models.list`, `onboard.status`
+ * and a `models.get` per chip from every open tab, and the events come in
+ * bursts: one provider edit is a `config.patch` broadcast plus the reload's,
+ * and one `usage.status` read that moves several cooldowns sends an event per
+ * account. On mai that was 1,287 slow `routing.test` calls in a day (whole-scan
+ * audit row 3, 1 Dec 2026). The window is fixed from the first event, so a
+ * steady stream still refreshes once per window.
+ */
+export const MODEL_CHOICE_COALESCE_MS = 750;
+
+const pendingChange = createThrottledTask(() => markModelCatalogChanged(), {
+  windowMs: MODEL_CHOICE_COALESCE_MS,
+  leading: false,
+});
+
+/** Bump once at the end of the current window (opening one if none is). */
+export function scheduleModelCatalogChange(): void {
+  pendingChange.request();
+}
+
+/** Bump now, folding in any bump still waiting (a reconnect). */
+function markModelCatalogChangedNow(): void {
+  pendingChange.cancel();
+  markModelCatalogChanged();
+}
+
 /** The two calls of the gateway client this module needs, so a test can drive
  *  it with a fake. */
 export interface ModelChoiceEventSource {
@@ -87,10 +151,12 @@ export interface ModelChoiceEventSource {
  * Bump the revision on every gateway event that can move a chat's model or
  * effort choice:
  *
- * - a (re)connect: anything may have changed while the socket was down;
- * - `config.changed`: providers and accounts added, removed, enabled or
- *   disabled (the `catalog:` reasons), a catalogue refresh, Admin effort
- *   defaults, model routing config;
+ * - a (re)connect, at once: anything may have changed while the socket was
+ *   down;
+ * - `config.changed` whose reasons or paths touch models, agents, credentials
+ *   or routing (`configChangeMovesModelChoice`): providers and accounts added,
+ *   removed, enabled or disabled (the `catalog:` reasons), a catalogue
+ *   refresh, Admin effort defaults, model routing config;
  * - `routing.event` of the table-shaped kinds (above): a rule or chain edit, a
  *   model ignored, quarantined or released;
  * - `cooldowns.changed`: an account cooling down or coming back moves
@@ -98,22 +164,27 @@ export interface ModelChoiceEventSource {
  *   this, nothing bumped on it, so a new cooldown was missing from the picker
  *   even after reopening it).
  *
- * Called once for the live client in gateway/store.ts, after the store's own
- * `config.changed` handler, so the provider projections are already refreshed
- * when the readers refetch. Returns the unsubscribe.
+ * All but the reconnect are coalesced (`scheduleModelCatalogChange`), so a
+ * burst costs each tab one round of reads. Called once for the live client in
+ * gateway/store.ts, after the store's own `config.changed` handler, so the
+ * provider projections are already refreshed when the readers refetch.
+ * Returns the unsubscribe, which also drops a bump still waiting.
  */
 export function wireModelChoiceEvents(client: ModelChoiceEventSource): () => void {
   const offs = [
     client.onStatus((status) => {
-      if (status === "connected") markModelCatalogChanged();
+      if (status === "connected") markModelCatalogChangedNow();
     }),
-    client.on("config.changed", () => markModelCatalogChanged()),
+    client.on("config.changed", (event) => {
+      if (configChangeMovesModelChoice(event)) scheduleModelCatalogChange();
+    }),
     client.on("routing.event", (event) => {
-      if (routingEventInvalidatesModelCatalog(event)) markModelCatalogChanged();
+      if (routingEventInvalidatesModelCatalog(event)) scheduleModelCatalogChange();
     }),
-    client.on("cooldowns.changed", () => markModelCatalogChanged()),
+    client.on("cooldowns.changed", () => scheduleModelCatalogChange()),
   ];
   return () => {
     for (const off of offs) off();
+    pendingChange.cancel();
   };
 }

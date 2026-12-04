@@ -6,13 +6,17 @@
  * in trouble. The words come from the same alert resolution the panel's detail uses (`resolveHeaderProviderAlert`),
  * so a tile and its detail never disagree. Pure, so each state is tested directly.
  */
-import { formatProviderUsageBalance, type ProviderAccountCooldown, type ProviderAccountIssue } from "@/gateway/providerUsage";
+import {
+  formatProviderUsageBalance,
+  type ProviderAccountCooldown,
+  type ProviderAccountIssue,
+  type ProviderUsageWindow,
+} from "@/gateway/providerUsage";
 import {
   formatRemaining,
   formatTokenCount,
   headerChipSuppliesUsage,
   isCpaKeyBillingUsage,
-  isRouterUsage,
   resolveHeaderProviderAlert,
   type HeaderChip,
 } from "./header-chips";
@@ -46,13 +50,16 @@ function isTokenChip(chip: HeaderChip): boolean {
 }
 
 /** The window with the most used, so a tile shows the limit closest to running out (a blocked window wins first). */
-function mostUsedWindow(chip: HeaderChip): {
+function mostUsedWindowOf(all: readonly ProviderUsageWindow[]): {
   percent: number;
   label: string;
   blocked?: boolean;
   retryAt?: number;
 } | null {
-  const windows = chip.provider?.windows ?? [];
+  // A spent model group (`accountWide: false`, Antigravity's "Claude and GPT models") leaves the account serving its
+  // other groups: the tile follows those, and the spent group shows in the detail (4.0.47 soak, A-1201-10).
+  const serving = all.filter((window) => !(window.accountWide === false && (window.blocked || window.usedPercent >= 100)));
+  const windows = serving.length > 0 ? serving : all;
   let best: { percent: number; label: string; blocked?: boolean; retryAt?: number } | null = null;
   for (const window of windows) {
     const percent = window.blocked ? 100 : Math.round(Math.max(0, Math.min(100, window.usedPercent)));
@@ -90,8 +97,10 @@ export function headerChipTileState(
     return count > 0 ? { kind: "tokens", count } : { kind: "idle" };
   }
   const provider = chip.provider;
-  if (!provider) return chip.account || chip.routerFamily || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
-  const window = mostUsedWindow(chip);
+  if (!provider) {
+    return chip.account || chip.routerAccount || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
+  }
+  const window = mostUsedWindowOf(provider.windows ?? []);
   if (window) {
     if (window.blocked) {
       return { kind: "blocked", label: window.label, ...(window.retryAt ? { retryAt: window.retryAt } : {}) };
@@ -106,8 +115,8 @@ export function headerChipTileState(
   if (isCpaKeyBillingUsage(provider) && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
     return { kind: "no-limits", label: provider.plan };
   }
-  // An active router family whose accounts have no observed windows yet reads Idle, matching direct accounts at 0%.
-  if (isRouterUsage(provider) && provider.routerAccounts?.some((account) => account.status === "active")) {
+  // An active derived router account with no observed windows yet reads Idle, matching direct accounts at 0%.
+  if (provider.routerAccountStatus === "active") {
     return { kind: "idle" };
   }
   const everRead = provider.lastSuccessAt !== undefined || provider.observedAt !== undefined;

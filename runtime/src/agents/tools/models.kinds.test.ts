@@ -12,12 +12,13 @@ import type { ModelPurposesPayload } from "../../gateway/server-methods/model-pu
 
 const state = vi.hoisted(() => ({
   purposes: {} as Record<string, unknown>,
+  pdfReading: undefined as Record<string, unknown> | undefined,
   catalog: [] as Record<string, unknown>[],
 }));
 
 const loopbackRequest = vi.fn(async (method: string): Promise<unknown> => {
   if (method === "models.purposes") {
-    return { revision: 1, purposes: state.purposes };
+    return { revision: 1, purposes: state.purposes, ...(state.pdfReading ? { pdfReading: state.pdfReading } : {}) };
   }
   if (method === "models.list") {
     return { models: state.catalog };
@@ -68,6 +69,7 @@ const fullRows = (result: ToolResult) => (groups(result)[0]?.models ?? []) as Re
 beforeEach(() => {
   loopbackRequest.mockClear();
   state.catalog = [];
+  state.pdfReading = undefined;
   state.purposes = {
     speech: {
       providers: [
@@ -275,6 +277,65 @@ describe("models list by kind", () => {
       routable: ["fixture-search · Free", "brave · Pay per use (cannot serve now)"],
       notRoutable: ["exa · Pay per use · not-routable:blocked"],
       setting: "the Web Search lists (routing store)",
+    });
+  });
+
+  it("lists pdf-reading from models.purposes pdfReading.lists, with provider, search and grade filters and unavailable handling", async () => {
+    expect(await run({ kind: "pdf-reading" })).toMatchObject({ status: "error", error: "kind_unavailable" });
+    const g = curatedModelGrades(FLAGSHIP.provider, FLAGSHIP.id)?.provider;
+    expect(g).toBeTruthy();
+    state.pdfReading = {
+      lists: {
+        routable: [
+          {
+            key: FLAGSHIP.ref,
+            provider: FLAGSHIP.provider,
+            id: FLAGSHIP.id,
+            name: FLAGSHIP.row.name,
+            accountKind: "subscription",
+            billing: "in_your_plan",
+            decidedBy: "nothing",
+            usable: true,
+            placed: false,
+          },
+        ],
+        notRoutable: [
+          {
+            key: "fixture-api/pdf-reader",
+            provider: "fixture-api",
+            id: "pdf-reader",
+            name: "Fixture PDF Reader",
+            accountKind: "api",
+            billing: "pay_per_use",
+            decidedBy: "account",
+            usable: true,
+            placed: false,
+          },
+        ],
+        off: [],
+        customised: false,
+      },
+    };
+    expect(await run({ kind: "pdf-reading" })).toMatchObject({
+      status: "ok",
+      kind: "pdf-reading",
+      setting: "the Image Models, Vision, PDFs lists (routing store)",
+      routable: [`${FLAGSHIP.ref} · In your plan`],
+      notRoutable: ["fixture-api/pdf-reader · Pay per use · not-routable:account"],
+    });
+    expect(await run({ kind: "pdf-reading", provider: FLAGSHIP.provider })).toMatchObject({
+      routable: [`${FLAGSHIP.ref} · In your plan`],
+      notRoutable: [],
+    });
+    expect(await run({ kind: "pdf-reading", minPower: (g?.power ?? 0) + 1 })).toMatchObject({
+      routable: [],
+      notRoutable: [],
+      note: "Nothing matched.",
+    });
+    expect(await run({ kind: "pdf-reading", search: "no-such-model" })).toMatchObject({
+      routable: [],
+      notRoutable: [],
+      note: "Nothing matched.",
     });
   });
 

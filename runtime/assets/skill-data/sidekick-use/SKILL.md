@@ -8,12 +8,9 @@ metadata:
   player-one:
     emoji: "⌨️"
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
 # Working on a computer through Sidekick
-
-Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
 
 The manual behind `sidekick-router`, which carries the standing line and the basics. What follows is every parameter, limit and rule, and worked examples. With more than one computer paired, the `node` parameter of `exec` and the nodes tool picks which one; the person's words ("the office PC", "the NAS") say which line they mean. One computer paired needs no `node` at all.
 

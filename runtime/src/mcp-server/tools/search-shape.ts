@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
+import { REGISTRY_PROBE_AGENT_ID } from "../../agents/tools/registry/probe-context.js";
 import { createContextSearchTool } from "../../search/context-search.js";
 import {
   HARNESS_FIELDS_LEFT_OUT,
@@ -20,7 +20,7 @@ import { zodShapeOf } from "./agent-tool-shape.js";
  */
 
 /** The agent tool's own parameters, the same for every agent: the schema both are cut from. */
-const AGENT_SHAPE = zodShapeOf(createContextSearchTool(DEFAULT_AGENT_ID).parameters);
+const AGENT_SHAPE = zodShapeOf(createContextSearchTool(REGISTRY_PROBE_AGENT_ID).parameters);
 
 function cut(left: ReadonlySet<string>): z.ZodRawShape {
   return Object.fromEntries(Object.entries(AGENT_SHAPE).filter(([name]) => !left.has(name)));

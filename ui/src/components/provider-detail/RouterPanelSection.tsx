@@ -6,6 +6,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, KeyRound, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useGateway } from "@/gateway/hooks";
@@ -13,20 +23,22 @@ import {
   clearRouterPanelManagementKey,
   getRouterPanelStatus,
   isRouterManagementLink,
+  nameRouterPanelAccounts,
   ROUTER_INSTANCE_ID_RE,
   routerPanelLaunchPath,
   setRouterPanelManagementKey,
+  type RouterNamingResult,
   type RouterPanelStatus,
 } from "@/gateway/routerPanelApi";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
 import { DETAIL_CARD } from "./DetailSection";
-import { RouterUnnamedAccounts } from "./RouterUnnamedAccounts";
 
 export function RouterPanelSection({ instanceId }: { instanceId: string }) {
   const gateway = useGateway();
   const [status, setStatus] = useState<RouterPanelStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"save" | "clear" | null>(null);
+  const [busy, setBusy] = useState<"save" | "clear" | "name" | null>(null);
+  const [askingAutoName, setAskingAutoName] = useState(false);
   const [keyInput, setKeyInput] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -112,19 +124,49 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
     }
   };
 
-  const launchHref = routerPanelLaunchPath(instanceId);
-  const managementHref = isRouterManagementLink(status.links?.management, "") ? status.links?.management : undefined;
+  // One-time operator consent for pre-existing routers that never named accounts (option a).
+  const handleEnableAutoNaming = async () => {
+    setAskingAutoName(false);
+    setBusy("name");
+    setError(null);
+    try {
+      const { naming, status: updated } = await nameRouterPanelAccounts(gateway, instanceId);
+      setStatus(updated);
+      const message = namingToast(naming);
+      if (naming.ok) {
+        toast.success(message);
+      } else {
+        setError(message);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not enable automatic naming.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // One "Open management": the built-in panel (key injected server-side) when it is ready, otherwise the
+  // router's own Management Center at its address. Setup of the built-in panel is never explained here.
+  const directManagementHref = isRouterManagementLink(status.links?.management, "")
+    ? status.links?.management
+    : undefined;
+  const managementHref = status.ready ? routerPanelLaunchPath(instanceId) : directManagementHref;
   const priorityHref = isRouterManagementLink(status.links?.priorityList, "#/routing")
     ? status.links?.priorityList
     : undefined;
+  const keyProblem =
+    !status.ready && (status.reason === "management_key_invalid" || status.reason === "vault_unavailable")
+      ? status.reasonDetail
+      : undefined;
+  const showAutoNamingPrompt = status.needsAutoNamingConsent === true && status.managementKeyLinked && !keyProblem;
 
   return (
     <section className="space-y-2" data-router-panel-section>
       <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Router management panel</h3>
       <div className={`${DETAIL_CARD} space-y-3 p-4`}>
         <p className="text-xs text-muted-foreground">
-          Opens CLIProxyAPI&apos;s Management Center in a separate tab on this instance&apos;s isolated router origin.
-          The management key stays in your Vault and is injected server-side.
+          Opens CLIProxyAPI&apos;s Management Center in a new tab. The router decides which account serves each
+          request, in the order set in its priority list. The management key stays in your Vault.
         </p>
 
         {status.managementKeyLinked ? (
@@ -171,10 +213,9 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
             </Button>
           </div>
         )}
-
-        {!status.ready && status.reasonDetail ? (
+        {keyProblem ? (
           <p className="text-xs text-muted-foreground" data-router-panel-reason={status.reason}>
-            {status.reasonDetail}
+            {keyProblem}
           </p>
         ) : null}
 
@@ -184,51 +225,94 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
           </p>
         ) : null}
 
-        <div className="flex items-center gap-2">
-          {status.ready && busy === null ? (
-            <Button asChild size="sm" className="h-8 text-xs">
-              <a href={launchHref} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                Open Router Panel
-              </a>
-            </Button>
-          ) : (
-            <Button type="button" size="sm" disabled className="h-8 text-xs">
-              <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              Open Router Panel
-            </Button>
-          )}
-        </div>
-
         {managementHref || priorityHref ? (
-          <div className="space-y-1.5 border-t border-border/60 pt-3" data-router-management-links>
-            <p className="text-xs text-muted-foreground">
-              CLIProxyAPI&apos;s own panel, at the router&apos;s address. The router decides which account serves
-              each request, in the order set in its priority list.
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              {managementHref ? (
-                <Button asChild size="sm" variant="secondary" className="h-8 text-xs">
-                  <a href={managementHref} target="_blank" rel="noopener noreferrer" data-router-link="management">
-                    <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Open management
-                  </a>
-                </Button>
-              ) : null}
-              {priorityHref ? (
-                <Button asChild size="sm" variant="secondary" className="h-8 text-xs">
-                  <a href={priorityHref} target="_blank" rel="noopener noreferrer" data-router-link="priority-list">
-                    <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Priority list
-                  </a>
-                </Button>
-              ) : null}
-            </div>
+          <div className="flex flex-wrap items-center gap-2" data-router-management-links>
+            {managementHref ? (
+              <Button asChild size="sm" className="h-8 text-xs">
+                <a
+                  href={managementHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-router-link="management"
+                  data-router-link-via={status.ready ? "panel" : "direct"}
+                >
+                  <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Open management
+                </a>
+              </Button>
+            ) : null}
+            {priorityHref ? (
+              <Button asChild size="sm" variant="secondary" className="h-8 text-xs">
+                <a href={priorityHref} target="_blank" rel="noopener noreferrer" data-router-link="priority-list">
+                  <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Priority list
+                </a>
+              </Button>
+            ) : null}
           </div>
         ) : null}
 
-        <RouterUnnamedAccounts view={status.accounts} />
+        {showAutoNamingPrompt ? (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3"
+            data-router-auto-naming-consent
+          >
+            <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+              This router has unnamed accounts and automatic naming is not enabled yet. Enable it once so Arc names
+              them automatically and shows each account on its own.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-7 shrink-0 text-xs"
+              disabled={busy !== null}
+              onClick={() => setAskingAutoName(true)}
+              data-router-enable-auto-naming
+            >
+              {busy === "name" ? "Enabling…" : "Enable automatic naming"}
+            </Button>
+            <AlertDialog open={askingAutoName} onOpenChange={(next) => (next ? undefined : setAskingAutoName(false))}>
+              <AlertDialogContent data-router-auto-naming-dialog>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Enable automatic naming?</AlertDialogTitle>
+                  <AlertDialogDescription asChild>
+                    <div className="space-y-3 text-left">
+                      <p>
+                        Arc will name unnamed accounts behind this router (a1, a2, and so on) now and automatically as
+                        new accounts are added, so each appears as its own account here.
+                      </p>
+                      <p data-router-auto-naming-shared>
+                        Other apps that use this router will see these names too: its model list will also show each
+                        model as a1/&lt;model&gt;, a2/&lt;model&gt;.
+                      </p>
+                      <p>Accounts that already have a name keep it. The router still decides their order.</p>
+                    </div>
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void handleEnableAutoNaming()}>
+                    Enable automatic naming
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        ) : null}
       </div>
     </section>
   );
+}
+
+/** One line on what enabling automatic naming did. */
+export function namingToast(naming: RouterNamingResult): string {
+  if (!naming.ok) {
+    return naming.message ?? "Could not enable automatic naming.";
+  }
+  const named = [...(naming.named ?? []), ...(naming.unverified ?? [])].map((n) => n.prefix);
+  if (named.length === 0) {
+    return "Automatic naming enabled. No account needed a name.";
+  }
+  return `Named ${named.length === 1 ? "1 account" : `${named.length} accounts`}: ${named.join(", ")}. Each starts switched off for every use.`;
 }

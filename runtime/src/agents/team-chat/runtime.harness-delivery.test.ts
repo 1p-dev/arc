@@ -103,13 +103,19 @@ describe("a teammate send to a coding harness", () => {
     );
   });
 
-  it("says it is queued when the working harness cannot take it into its turn", async () => {
-    hoisted.harnessDeliveryOutlook.mockReturnValue("own-turn");
+  it("says it is queued with queuedReason when the working harness cannot take it into its turn", async () => {
+    hoisted.harnessDeliveryOutlook.mockReturnValue({ queued: "origin_mismatch" });
 
     const answer = await sendToHarness();
 
-    expect(answer.details).toMatchObject({ status: "accepted", harnessDelivery: "queued" });
-    expect(answer.details?.harnessDeliveryNote).toEqual(expect.stringContaining("queued"));
+    expect(answer.details).toMatchObject({
+      status: "accepted",
+      harnessDelivery: "queued",
+      queuedReason: "origin_mismatch",
+    });
+    expect(answer.details?.harnessDeliveryNote).toEqual(
+      expect.stringContaining("working on a turn with a different origin"),
+    );
   });
 
   it("adds nothing for an idle harness or a session that is no harness", async () => {

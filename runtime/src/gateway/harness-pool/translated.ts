@@ -21,6 +21,7 @@
  */
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { normalizeProviderId } from "../../agents/provider-id.js";
 import { prepareProviderDispatch } from "../../agents/providers/provider-dispatch-prepare.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -28,6 +29,7 @@ import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "../protocol-proxy-carried-credentials.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
+import { priceProtocolProxyModel } from "../protocol-proxy-pricing.js";
 import type { HarnessCaller } from "./caller.js";
 import type { HarnessRequestView } from "./conversation.js";
 import { openHarnessPool, type HarnessPool } from "./pool.js";
@@ -77,6 +79,7 @@ export async function servedFromHarnessList(params: {
     provider: resolved.model.provider,
     // The account the list chooses is sent with this row: a sign-in only where it may (sign-in-destination.ts).
     model: resolved.model,
+    modelId: resolved.model.id,
     ...(cfg ? { cfg } : {}),
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,
@@ -95,11 +98,21 @@ export async function servedFromHarnessList(params: {
       `No account in this harness's list can serve ${resolved.model.provider} models now. Add one on Admin, Harnesses.`,
     );
   }
+  const targetProvider = normalizeProviderId(account.provider ?? resolved.model.provider);
+  const effectiveModel =
+    account.profileId !== resolved.profileId || targetProvider !== normalizeProviderId(resolved.model.provider)
+      ? priceProtocolProxyModel(
+          resolved.model,
+          account.profileId,
+          { agentDir: walk.agentDir, loadStore: () => walk.store },
+          resolved.unpricedCost,
+        )
+      : resolved.model;
   // What the provider needs read for the account the list chose, as resolution read it for the one it found (GitHub
   // Copilot: that account's API host; re-review of lane O, E).
   try {
     await prepareProviderDispatch({
-      provider: resolved.model.provider,
+      provider: targetProvider,
       apiKey: account.apiKey, // secret-scan-ok -- the walk's credential, read for its host, never logged
       profileId: account.profileId,
       agentDir: resolvePlayerOneCodingAgentDir(),
@@ -107,11 +120,17 @@ export async function servedFromHarnessList(params: {
   } catch {
     throw new ProtocolRequestError(
       503,
-      `The ${resolved.model.provider} account this harness's list chose was refused by the provider. Connect it again on Admin, Accounts.`,
+      `The ${targetProvider} account this harness's list chose was refused by the provider. Connect it again on Admin, Accounts.`,
     );
   }
   params.onPool?.(pool);
-  return { ...resolved, apiKey: account.apiKey, profileId: account.profileId }; // secret-scan-ok -- the walk's credential going into the call, never logged
+  return {
+    ...resolved,
+    id: resolved.id,
+    model: effectiveModel,
+    apiKey: account.apiKey, // secret-scan-ok -- the walk's credential going into the call, never logged
+    profileId: account.profileId,
+  };
 }
 
 /** The profile's next model after the asked one, of another provider, that an account in the list can serve now. */

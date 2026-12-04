@@ -19,24 +19,40 @@ import {
   contactAvatarKey,
   createContact,
   createContactList,
+  getChannel,
   getContact,
   setContactAvatarRef,
   touchContactLastSeen,
+  updateChannel,
 } from "../../../flowdown/runtime/contacts.js";
 import {
   clearNotificationChannelsForTests,
+  createPhoneNotificationChannel,
   createWebUiNotificationChannel,
   registerNotificationChannel,
+  type NotificationChannel,
+  type NotificationDeliveryInput,
+  type WebUiAlertPayload,
 } from "../../../notifications/index.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../../player-one-db/orchestration-store.js";
+import { projectScopeOf } from "../../method-project-scope.js";
+import {
+  authorizeOperatorScopesForMethod,
+  READ_SCOPE,
+  resolveLeastPrivilegeOperatorScopesForMethod,
+  WRITE_SCOPE,
+} from "../../method-scopes.js";
+import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../../protocol/client-info.js";
+import type { GatewayClient } from "../../server-methods/types.js";
 import { registerContactsGateway } from "./contactsGateway.js";
 
 type Handler = (ctx: {
   params: unknown;
   respond: (ok: boolean, data: Record<string, unknown>) => void;
+  client?: GatewayClient | null;
 }) => Promise<void> | void;
 
 /** Capture what the module registers, then drive the handlers directly. */
@@ -49,7 +65,7 @@ function registerAndCapture(): Map<string, Handler> {
   return handlers;
 }
 
-async function call(handlers: Map<string, Handler>, method: string, params: unknown) {
+async function call(handlers: Map<string, Handler>, method: string, params: unknown, client?: GatewayClient | null) {
   const handler = handlers.get(method);
   if (!handler) {
     throw new Error(`no handler registered for ${method}`);
@@ -57,6 +73,7 @@ async function call(handlers: Map<string, Handler>, method: string, params: unkn
   let result: { ok: boolean; data: Record<string, unknown> } | undefined;
   await handler({
     params,
+    client,
     respond: (ok, data) => {
       result = { ok, data };
     },
@@ -557,5 +574,617 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
         orderedRowIds: [otherRow.id],
       }),
     ).toMatchObject({ ok: false, data: { error: "not_found" } });
+  });
+
+  it("promotes a legacy verified:1/verifiedBy:null row on the primary operator card only for an operator caller", async () => {
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    expect(opRes.ok).toBe(true);
+    const opId = (opRes.data.contact as { id: string }).id;
+
+    // Seed a legacy verified=1, verifiedBy=null row (the pre-N-05 shape).
+    const legacyRow = addChannel({
+      contactId: opId,
+      channel: "email",
+      address: "legacy-secondary@example.com",
+      verified: true,
+      verifiedBy: null,
+    });
+    expect(legacyRow.verified).toBe(true);
+    expect(legacyRow.verifiedBy).toBeNull();
+
+    const operatorClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+      },
+    } as unknown as GatewayClient;
+
+    const agentToolClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME },
+      },
+    } as unknown as GatewayClient;
+
+    const capabilityClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+      },
+      internal: {
+        localRuntimeCapability: { agentId: "main", sessionKey: "agent:main:aa:test" },
+      },
+    } as unknown as GatewayClient;
+
+    // Non-operator callers sending the exact same patch (or forging verifiedBy / promote flag) are refused.
+    for (const caller of [agentToolClient, capabilityClient, null, undefined]) {
+      const refused = await call(
+        handlers,
+        "contacts.channels.update",
+        {
+          id: legacyRow.id,
+          verified: true,
+          verifiedBy: "operator",
+          promoteLegacyOperatorVerification: true,
+        },
+        caller,
+      );
+      expect(refused).toMatchObject({ ok: false, data: { error: "operator_only" } });
+      expect(getChannel(legacyRow.id)).toMatchObject({ verified: true, verifiedBy: null });
+
+      // Non-operator cannot bypass via unverify -> reverify or contacts.channels.add(verified: true).
+      const refusedUnverify = await call(
+        handlers,
+        "contacts.channels.update",
+        { id: legacyRow.id, verified: false },
+        caller,
+      );
+      expect(refusedUnverify).toMatchObject({ ok: false, data: { error: "operator_only" } });
+
+      const refusedAdd = await call(
+        handlers,
+        "contacts.channels.add",
+        { contactId: opId, channel: "email", address: "forged@example.com", verified: true },
+        caller,
+      );
+      expect(refusedAdd).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    }
+
+    // Agent-layer updateChannel (verifiedBy: "agent:main") cannot promote the legacy row either.
+    const agentPatched = updateChannel(legacyRow.id, {
+      verified: true,
+      verifiedBy: "agent:main",
+      promoteLegacyOperatorVerification: true,
+    });
+    expect(agentPatched).toMatchObject({ verified: true, verifiedBy: null });
+
+    // An operator edit that does not pass `verified: true` leaves verifiedBy untouched.
+    const labelOnly = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: legacyRow.id, label: "backup" },
+      operatorClient,
+    );
+    expect(labelOnly.ok, JSON.stringify(labelOnly.data)).toBe(true);
+    expect(getChannel(legacyRow.id)).toMatchObject({ label: "backup", verified: true, verifiedBy: null });
+
+    // A non-operator contact's legacy verified:1/verifiedBy:null row is NOT promoted by contacts.channels.update.
+    const customer = createContact({ displayName: "Customer", kind: "customer" });
+    const customerLegacy = addChannel({
+      contactId: customer.id,
+      channel: "email",
+      address: "customer@example.com",
+      verified: true,
+      verifiedBy: null,
+    });
+    const customerUpdate = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: customerLegacy.id, verified: true },
+      operatorClient,
+    );
+    expect(customerUpdate.ok, JSON.stringify(customerUpdate.data)).toBe(true);
+    expect(getChannel(customerLegacy.id)).toMatchObject({ verified: true, verifiedBy: null });
+
+    // Operator caller's own UI click promotes the legacy primary-operator row in one call.
+    const promoted = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: legacyRow.id, verified: true },
+      operatorClient,
+    );
+    expect(promoted.ok, JSON.stringify(promoted.data)).toBe(true);
+    expect(promoted.data.channel).toMatchObject({
+      id: legacyRow.id,
+      verified: true,
+      verifiedBy: "operator",
+    });
+    expect((promoted.data.channel as { verifiedAt?: string | null }).verifiedAt).toEqual(expect.any(String));
+  });
+
+  it("clears verification when address, account, or targetMetadata changes without operator re-verification (#734 P1)", async () => {
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    expect(opRes.ok).toBe(true);
+    const opId = (opRes.data.contact as { id: string }).id;
+
+    const operatorClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+      },
+    } as unknown as GatewayClient;
+
+    const agentToolClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME },
+      },
+    } as unknown as GatewayClient;
+
+    // 1. Address change over loopback clears verified + verifiedBy + verifiedAt.
+    const emailRow = addChannel({
+      contactId: opId,
+      channel: "email",
+      account: "acct_1",
+      address: "frank@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const addrRes = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: emailRow.id, address: "attacker@example.com" },
+      agentToolClient,
+    );
+    expect(addrRes.ok, JSON.stringify(addrRes.data)).toBe(true);
+    expect(getChannel(emailRow.id)).toMatchObject({
+      address: "attacker@example.com",
+      verified: false,
+      verifiedBy: null,
+      verifiedAt: null,
+    });
+
+    // 2. Account change over loopback clears verified + verifiedBy + verifiedAt.
+    const emailRow2 = addChannel({
+      contactId: opId,
+      channel: "email",
+      account: "acct_1",
+      address: "frank2@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const acctRes = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: emailRow2.id, account: "acct_attacker" },
+      agentToolClient,
+    );
+    expect(acctRes.ok, JSON.stringify(acctRes.data)).toBe(true);
+    expect(getChannel(emailRow2.id)).toMatchObject({
+      account: "acct_attacker",
+      verified: false,
+      verifiedBy: null,
+      verifiedAt: null,
+    });
+
+    // 3. targetMetadata change (e.g. Telegram chat_id) over loopback clears verified + verifiedBy + verifiedAt.
+    const tgRow = addChannel({
+      contactId: opId,
+      channel: "telegram",
+      account: "tg_main",
+      address: "100000001",
+      targetMetadata: { chat_id: "100000001" },
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const metaRes = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: tgRow.id, targetMetadata: { chat_id: "999999999" } },
+      agentToolClient,
+    );
+    expect(metaRes.ok, JSON.stringify(metaRes.data)).toBe(true);
+    expect(getChannel(tgRow.id)).toMatchObject({
+      targetMetadata: { chat_id: "999999999" },
+      verified: false,
+      verifiedBy: null,
+      verifiedAt: null,
+    });
+
+    // 4. Non-operator cannot re-verify in the same patch while changing address; label-only edit preserves verified.
+    const protectedRow = addChannel({
+      contactId: opId,
+      channel: "email",
+      account: "acct_1",
+      address: "keep@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const forgedReverify = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: protectedRow.id, address: "hijack@example.com", verified: true },
+      agentToolClient,
+    );
+    expect(forgedReverify).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    expect(getChannel(protectedRow.id)).toMatchObject({
+      address: "keep@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+
+    const labelEdit = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: protectedRow.id, label: "work" },
+      agentToolClient,
+    );
+    expect(labelEdit.ok, JSON.stringify(labelEdit.data)).toBe(true);
+    expect(getChannel(protectedRow.id)).toMatchObject({
+      label: "work",
+      verified: true,
+      verifiedBy: "operator",
+    });
+
+    // 5. Exception: operator's own gateway call that re-verifies in the same patch keeps verifiedBy: "operator".
+    const operatorEdit = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: protectedRow.id, address: "moved@example.com", verified: true },
+      operatorClient,
+    );
+    expect(operatorEdit.ok, JSON.stringify(operatorEdit.data)).toBe(true);
+    expect(getChannel(protectedRow.id)).toMatchObject({
+      address: "moved@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+  });
+});
+
+describe("contacts.channels.test (Step 2 / N-11)", () => {
+  afterEach(() => {
+    clearNotificationChannelsForTests();
+  });
+
+  const operatorClient = {
+    connect: {
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+    },
+  } as unknown as GatewayClient;
+
+  const agentToolClient = {
+    connect: {
+      client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME },
+    },
+  } as unknown as GatewayClient;
+
+  const backendClient = {
+    connect: {
+      client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, displayName: "internal-plugin" },
+    },
+  } as unknown as GatewayClient;
+
+  const capabilityClient = {
+    connect: {
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+    },
+    internal: {
+      localRuntimeCapability: { agentId: "main", sessionKey: "agent:main:aa:test" },
+    },
+  } as unknown as GatewayClient;
+
+  const downloadedAppClient = {
+    connect: {
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+    },
+    internal: {
+      app: {
+        source: "download",
+        name: "untrusted-widget",
+        title: "Untrusted Widget",
+        scopeProjectId: "proj-1",
+        credential: "cred-1",
+      },
+    },
+  } as unknown as GatewayClient;
+
+  const apiKeyClient = {
+    connect: {
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+    },
+    internal: {
+      apiKeyCaller: {
+        keyId: "ak_1",
+        contactId: "contact_harness",
+        displayName: "Harness",
+        scopes: [],
+        allowedMethods: new Set(["contacts.channels.test"]),
+      },
+    },
+  } as unknown as GatewayClient;
+
+  function makeTestChannel(params: {
+    id: string;
+    addressKey: string;
+    testable?: boolean;
+    available?: () => boolean;
+    unavailableReason?: string;
+    deliver?: (input: NotificationDeliveryInput) => Promise<{ ok: true } | { ok: false; error: string }>;
+  }) {
+    const deliveries: NotificationDeliveryInput[] = [];
+    const channel: NotificationChannel = {
+      id: params.id,
+      declare: () => ({
+        id: params.id,
+        label: params.id,
+        addressing: {
+          kind: "configured",
+          fields: [{ key: params.addressKey, label: params.addressKey }],
+          multiple: true,
+        },
+        payload: { content: "full", markdown: false },
+        answering: { modes: ["text-reply"] },
+        canUpdate: false,
+        navigation: { openItem: false, openChat: false, openFreshChat: false },
+        testable: params.testable ?? true,
+      }),
+      canDeliverNow: () =>
+        (params.available ? params.available() : true)
+          ? { ok: true }
+          : { ok: false, reason: params.unavailableReason ?? "not_configured" },
+      deliver: async (input) => {
+        deliveries.push(input);
+        return params.deliver ? await params.deliver(input) : { ok: true };
+      },
+    };
+    return { channel, deliveries };
+  }
+
+  it("classifies contacts.channels.test under WRITE_SCOPE and instance project scope", () => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("contacts.channels.test")).toEqual(["operator.write"]);
+    expect(authorizeOperatorScopesForMethod("contacts.channels.test", [READ_SCOPE])).toEqual({
+      allowed: false,
+      missingScope: WRITE_SCOPE,
+    });
+    expect(authorizeOperatorScopesForMethod("contacts.channels.test", [WRITE_SCOPE])).toEqual({ allowed: true });
+    expect(projectScopeOf("contacts.channels.test")).toEqual({ scope: "instance" });
+  });
+
+  it("strictly requires isOperatorCaller(client) and performs zero sends for non-operators", async () => {
+    const email = makeTestChannel({ id: "email", addressKey: "address" });
+    registerNotificationChannel(email.channel);
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    const opId = (opRes.data.contact as { id: string }).id;
+    const unverifiedRow = addChannel({
+      contactId: opId,
+      channel: "email",
+      address: "unverified@example.com",
+      verified: false,
+      verifiedBy: null,
+    });
+
+    for (const caller of [
+      null,
+      undefined,
+      agentToolClient,
+      backendClient,
+      capabilityClient,
+      downloadedAppClient,
+      apiKeyClient,
+    ]) {
+      const res = await call(handlers, "contacts.channels.test", { rowId: unverifiedRow.id }, caller);
+      expect(res).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    }
+    expect(email.deliveries).toHaveLength(0);
+  });
+
+  it("tests mai-shaped operator rows (unverified secondary email, verified Telegram/WhatsApp with legacy target keys, in-app, 0-phone push) and non-operator rows", async () => {
+    let browserConnected = true;
+    const webAlerts: WebUiAlertPayload[] = [];
+    const email = makeTestChannel({ id: "email", addressKey: "address" });
+    const telegram = makeTestChannel({ id: "telegram", addressKey: "chat_id" });
+    const whatsapp = makeTestChannel({ id: "whatsapp", addressKey: "phone" });
+    const nonTestable = makeTestChannel({ id: "fax", addressKey: "number", testable: false });
+    const failingEmail = makeTestChannel({
+      id: "smtp-broken",
+      addressKey: "address",
+      deliver: async () => ({ ok: false, error: "smtp_rejected" }),
+    });
+
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => browserConnected,
+        emitAlert: (payload) => webAlerts.push(payload),
+      }),
+    );
+    // Matches mai's real live state: 0 phones registered for push.
+    registerNotificationChannel(
+      createPhoneNotificationChannel({
+        hasPhone: () => false,
+        notify: async () => false,
+      }),
+    );
+    registerNotificationChannel(email.channel);
+    registerNotificationChannel(telegram.channel);
+    registerNotificationChannel(whatsapp.channel);
+    registerNotificationChannel(nonTestable.channel);
+    registerNotificationChannel(failingEmail.channel);
+
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    const opId = (opRes.data.contact as { id: string }).id;
+
+    // Seed mai-shaped primary operator card rows.
+    const waRow = addChannel({
+      contactId: opId,
+      channel: "whatsapp",
+      address: "+35699000001",
+      targetMetadata: { jid: "35699000001@s.whatsapp.net" },
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const primaryEmailRow = addChannel({
+      contactId: opId,
+      channel: "email",
+      account: "acct_mail",
+      address: "operator-primary@example.com",
+      label: "primary",
+      targetMetadata: { to: "operator-primary@example.com" },
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const unverifiedSecondaryEmailRow = addChannel({
+      contactId: opId,
+      channel: "email",
+      account: "acct_mail",
+      address: "operator-secondary@example.com",
+      label: "secondary",
+      targetMetadata: { to: "operator-secondary@example.com" },
+      verified: false,
+      verifiedBy: null,
+    });
+    const tgRow = addChannel({
+      contactId: opId,
+      channel: "telegram",
+      address: "100000001",
+      targetMetadata: { chat_id: "100000001" },
+      verified: true,
+      verifiedBy: "operator",
+    });
+
+    // 1. Testing the UNVERIFIED secondary email row sends ONLY to secondary (never primary) and preserves legacy `to`.
+    const secondaryRes = await call(
+      handlers,
+      "contacts.channels.test",
+      { contactId: opId, rowId: unverifiedSecondaryEmailRow.id },
+      operatorClient,
+    );
+    expect(secondaryRes).toEqual({
+      ok: true,
+      data: { ok: true, channel: "email", rowId: unverifiedSecondaryEmailRow.id },
+    });
+    expect(email.deliveries).toHaveLength(1);
+    expect(email.deliveries[0].kind).toBe("test");
+    expect(email.deliveries[0].targets).toEqual([
+      {
+        to: "operator-secondary@example.com",
+        address: "operator-secondary@example.com",
+        account: "acct_mail",
+        label: "secondary",
+      },
+    ]);
+    expect(primaryEmailRow.id).not.toBe(unverifiedSecondaryEmailRow.id);
+
+    // 2. Verified WhatsApp row preserves legacy `jid` key alongside `phone`.
+    const waRes = await call(handlers, "contacts.channels.test", { rowId: waRow.id }, operatorClient);
+    expect(waRes).toEqual({ ok: true, data: { ok: true, channel: "whatsapp", rowId: waRow.id } });
+    expect(whatsapp.deliveries).toHaveLength(1);
+    expect(whatsapp.deliveries[0].targets).toEqual([
+      {
+        jid: "35699000001@s.whatsapp.net",
+        phone: "+35699000001",
+      },
+    ]);
+
+    // 3. Verified Telegram row preserves legacy `chat_id` key.
+    const tgRes = await call(handlers, "contacts.channels.test", { rowId: tgRow.id }, operatorClient);
+    expect(tgRes).toEqual({ ok: true, data: { ok: true, channel: "telegram", rowId: tgRow.id } });
+    expect(telegram.deliveries).toHaveLength(1);
+    expect(telegram.deliveries[0].targets).toEqual([{ chat_id: "100000001" }]);
+
+    // 4. Self-registered in-app succeeds when browser connected, returns availabilityReason when disconnected.
+    const inAppOk = await call(handlers, "contacts.channels.test", { channel: "in-app" }, operatorClient);
+    expect(inAppOk).toEqual({ ok: true, data: { ok: true, channel: "in-app" } });
+    expect(webAlerts).toHaveLength(1);
+    expect(webAlerts[0].kind).toBe("test");
+
+    browserConnected = false;
+    const inAppOffline = await call(handlers, "contacts.channels.test", { channel: "in-app" }, operatorClient);
+    expect(inAppOffline).toEqual({
+      ok: true,
+      data: {
+        ok: false,
+        channel: "in-app",
+        error: "no_browser_connected",
+        availabilityReason: "no_browser_connected",
+      },
+    });
+
+    // 5. Self-registered push with 0 phones registered returns no_phone_registered (both by channel and by self:push).
+    const pushByChannel = await call(handlers, "contacts.channels.test", { channel: "push" }, operatorClient);
+    expect(pushByChannel).toEqual({
+      ok: true,
+      data: {
+        ok: false,
+        channel: "push",
+        error: "no_phone_registered",
+        availabilityReason: "no_phone_registered",
+      },
+    });
+    const pushByRow = await call(handlers, "contacts.channels.test", { rowId: "self:push" }, operatorClient);
+    expect(pushByRow).toEqual({
+      ok: true,
+      data: {
+        ok: false,
+        channel: "push",
+        rowId: "self:push",
+        error: "no_phone_registered",
+        availabilityReason: "no_phone_registered",
+      },
+    });
+
+    // 6. Non-operator contact saved email row succeeds for operator caller.
+    const customer = createContact({ displayName: "Ada Customer", kind: "customer" });
+    const customerEmailRow = addChannel({
+      contactId: customer.id,
+      channel: "email",
+      address: "customer@example.com",
+      targetMetadata: { to: "customer@example.com" },
+    });
+    const customerRes = await call(
+      handlers,
+      "contacts.channels.test",
+      { contactId: customer.id, rowId: customerEmailRow.id },
+      operatorClient,
+    );
+    expect(customerRes).toEqual({
+      ok: true,
+      data: { ok: true, channel: "email", rowId: customerEmailRow.id },
+    });
+    expect(email.deliveries).toHaveLength(2);
+    expect(email.deliveries[1].targets).toEqual([{ to: "customer@example.com", address: "customer@example.com" }]);
+
+    // 7. Non-testable channel and delivery failure report structured results.
+    const faxRow = addChannel({ contactId: opId, channel: "fax", address: "+15550001" });
+    expect(await call(handlers, "contacts.channels.test", { rowId: faxRow.id }, operatorClient)).toEqual({
+      ok: true,
+      data: { ok: false, channel: "fax", rowId: faxRow.id, error: "not_testable" },
+    });
+    const brokenRow = addChannel({ contactId: opId, channel: "smtp-broken", address: "b@example.com" });
+    expect(await call(handlers, "contacts.channels.test", { rowId: brokenRow.id }, operatorClient)).toEqual({
+      ok: true,
+      data: { ok: false, channel: "smtp-broken", rowId: brokenRow.id, error: "smtp_rejected" },
+    });
+
+    // 8. Validation and cross-contact mismatch refusals.
+    expect(await call(handlers, "contacts.channels.test", {}, operatorClient)).toMatchObject({
+      ok: false,
+      data: { error: "missing_field" },
+    });
+    expect(await call(handlers, "contacts.channels.test", { channel: "email" }, operatorClient)).toMatchObject({
+      ok: false,
+      data: { error: "invalid_params" },
+    });
+    expect(
+      await call(handlers, "contacts.channels.test", { contactId: customer.id, rowId: tgRow.id }, operatorClient),
+    ).toMatchObject({
+      ok: false,
+      data: { error: "not_found" },
+    });
+    expect(
+      await call(handlers, "contacts.channels.test", { contactId: customer.id, channel: "in-app" }, operatorClient),
+    ).toMatchObject({
+      ok: false,
+      data: { error: "invalid_params" },
+    });
   });
 });

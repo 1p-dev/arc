@@ -126,6 +126,8 @@ const BASE_METHODS = [
   "providers.available",
   "providers.set",
   "providers.delete",
+  "providers.plans.check",
+  "providers.plans.use",
   "providers.setEnabled",
   "providers.setAccountOrder",
   "providers.setAccountName",

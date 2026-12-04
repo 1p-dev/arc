@@ -141,6 +141,7 @@ describe("oc_subagents action compact", () => {
       confirmedPins: ["file:1111aaaa", "skill:arc-operator-chat"],
     });
     expect(own).toHaveBeenCalledOnce();
+    expect(own).toHaveBeenCalledWith("agent_requested", ["file:1111aaaa", "skill:arc-operator-chat"]);
   });
 
   it("compacts without confirmedPins when the session only has ordinary pins", async () => {
@@ -162,6 +163,7 @@ describe("oc_subagents action compact", () => {
     expect(result).toMatchObject({ status: "ok", action: "compact", sessionKey: CALLER });
     expect(result.confirmedPins).toBeUndefined();
     expect(own).toHaveBeenCalledOnce();
+    expect(own).toHaveBeenCalledWith("agent_requested", undefined);
   });
 });
 
@@ -203,5 +205,19 @@ describe("one seam, one change: a compaction and a model switch asked in one bat
       accepted: false,
       reason: "unavailable",
     });
+  });
+
+  it("carries confirmedPins onto the pending scheduler request", () => {
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries });
+    expect(
+      requestAgentCompaction({
+        switchPending: false,
+        scheduler,
+        boundaries,
+        cause: "agent_requested",
+        confirmedPins: ["file:1111aaaa", "skill:arc-operator-chat"],
+      }),
+    ).toEqual({ accepted: true });
+    expect(scheduler.getPendingRequest()?.confirmedPins).toEqual(["file:1111aaaa", "skill:arc-operator-chat"]);
   });
 });

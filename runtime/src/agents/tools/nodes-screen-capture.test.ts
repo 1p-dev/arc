@@ -2,7 +2,10 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { isSidekickRefusalCode } from "../../browser/cdp-relay/endpoint.js";
 import { SIDEKICK_VERBS_BY_TOOL } from "../../infra/sidekick-contract.js";
+import { parseNodeShellRunResult } from "../bash-tools.exec-node-shell-contract.js";
+import { isSidekickStaleElementRefusal } from "./nodes-control.js";
 import {
   compactDisplays,
   compactWindows,
@@ -13,9 +16,11 @@ import {
   pickSidekickComputer,
   resolveWindowId,
   SIDEKICK_MODE_NEEDED,
+  sidekickCodeInMessage,
   sidekickDetailInMessage,
   sidekickMessageFailure,
   sidekickPayloadFailure,
+  sidekickRefusalCode,
   sidekickScreenFailureText,
   SCREEN_CAPTURE_COMMAND,
   SCREEN_DISPLAYS_COMMAND,
@@ -617,5 +622,37 @@ describe("screen capture files", () => {
     const bytes = await fs.readFile(filePath);
     expect(bytes.subarray(0, 8)).toEqual(PNG_SIGNATURE);
     expect(bytes.length).toBe(written.bytes);
+  });
+});
+
+describe("retired Easy Rider refusal codes and driver names", () => {
+  it("ignores RIDER_* codes and easy-rider-driver helper wording while keeping SIDEKICK_* working", () => {
+    expect(sidekickRefusalCode("SIDEKICK_MODE_REFUSED")).toBe("SIDEKICK_MODE_REFUSED");
+    expect(sidekickRefusalCode("RIDER_MODE_REFUSED")).toBeUndefined();
+    expect(sidekickCodeInMessage("SIDEKICK_STOPPED: y")?.[0]).toBe("SIDEKICK_STOPPED");
+    expect(sidekickCodeInMessage("x RIDER_PAUSED_BY_USER: y")).toBeNull();
+    expect(sidekickMessageFailure("node invoke failed: RIDER_TOOL_NOT_GRANTED: off", "Control")).toBeNull();
+    expect(isSidekickStaleElementRefusal("SIDEKICK_STALE_ELEMENT: token 4 is gone")).toBe(true);
+    expect(isSidekickStaleElementRefusal("RIDER_STALE_ELEMENT: token 4 is gone")).toBe(false);
+    expect(isSidekickRefusalCode("SIDEKICK_PAUSED_BY_USER")).toBe(true);
+    expect(isSidekickRefusalCode("RIDER_PAUSED_BY_USER")).toBe(false);
+    expect(parseNodeShellRunResult({ ok: false, error: { code: "RIDER_MODE_REFUSED" } })?.error?.code).toBe(
+      "RIDER_MODE_REFUSED",
+    );
+
+    const noSidekickDriver = sidekickScreenFailureText({
+      code: "SIDEKICK_DRIVER_UNAVAILABLE",
+      message: "no sidekick-driver.exe beside C:\\Program Files\\Sidekick\\Sidekick.exe",
+    })?.replace(/ \(.*\)/u, "");
+    const fault = sidekickScreenFailureText({
+      code: "SIDEKICK_DRIVER_UNAVAILABLE",
+      message: "the helper stopped listening",
+    })?.replace(/ \(.*\)/u, "");
+    const oldDriverName = sidekickScreenFailureText({
+      code: "SIDEKICK_DRIVER_UNAVAILABLE",
+      message: "no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/Easy Rider",
+    })?.replace(/ \(.*\)/u, "");
+    expect(noSidekickDriver).not.toBe(fault);
+    expect(oldDriverName).toBe(fault);
   });
 });

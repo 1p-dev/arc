@@ -1,3 +1,5 @@
+import os from "node:os";
+
 /**
  * What a workspace tool tells the agent when the filesystem refuses.
  *
@@ -86,4 +88,26 @@ export function workspaceFailureMessage(error: unknown, relativePath?: string): 
 export function workspaceScopeSuffix(basePath?: string): string {
   const base = basePath?.trim();
   return base ? ` under basePath '${base}'` : "";
+}
+
+/**
+ * What `workspace_write_file` tells any caller when `source_path` cannot be
+ * found on the gateway's disk (A-1125-29 / D-1202-upload-error-plain).
+ *
+ * A harness on a paired computer frequently passes a path on its own machine
+ * and previously received only `'<path>': that path does not exist (ENOENT).`
+ * Naming the gateway host and the two paths that work (text via `content`;
+ * binaries committed/pushed or copied via `scp` to the gateway first) tells
+ * every caller plainly why the lookup failed and what to do next.
+ */
+export function sourcePathNotFoundMessage(sourcePath: string, gatewayHost = os.hostname()): string {
+  const named = sourcePath.trim() ? `'${sourcePath.trim()}'` : "the source_path you gave";
+  const host = gatewayHost.trim();
+  const gateway = host ? `the gateway (${host})` : "the gateway";
+  const scpTarget = host ? `${host}:<path>` : "the gateway";
+  return (
+    `${named}: that path does not exist (ENOENT). ` +
+    `source_path is read on ${gateway}, not your computer. ` +
+    `For text, pass content instead; for a binary, commit and push it, or scp it to ${scpTarget} first, then pass that path.`
+  );
 }

@@ -499,12 +499,13 @@ export async function cleanStaleLockFiles(params: {
   const removeStale = params.removeStale !== false;
   const nowMs = params.nowMs ?? Date.now();
 
-  let entries: fsSync.Dirent[] = [];
+  let names: string[] = [];
   try {
     // turn-path: whole-read allowed because this is the stale-lock sweep, a
     // maintenance pass over the whole directory by definition. No turn calls it;
-    // it runs on its own schedule.
-    entries = await fs.readdir(sessionsDir, { withFileTypes: true });
+    // it runs on its own schedule. Read plain filenames (no withFileTypes) so
+    // non-lock transcript entries never incur Dirent/stat overhead.
+    names = await fs.readdir(sessionsDir);
   } catch (err) {
     const code = (err as { code?: string }).code;
     if (code === "ENOENT") {
@@ -513,14 +514,40 @@ export async function cleanStaleLockFiles(params: {
     throw err;
   }
 
+  let normalizedDir = sessionsDir;
+  try {
+    normalizedDir = await fs.realpath(sessionsDir);
+  } catch {
+    // Fall back to resolved path if realpath fails.
+  }
+
   const locks: SessionLockInspection[] = [];
   const cleaned: SessionLockInspection[] = [];
-  const lockEntries = entries
-    .filter((entry) => entry.name.endsWith(".jsonl.lock"))
-    .toSorted((a, b) => a.name.localeCompare(b.name));
+  const lockNames = names.filter((name) => name.endsWith(".jsonl.lock")).toSorted((a, b) => a.localeCompare(b));
 
-  for (const entry of lockEntries) {
-    const lockPath = path.join(sessionsDir, entry.name);
+  for (const name of lockNames) {
+    const lockPath = path.join(sessionsDir, name);
+    const normalizedLockPath = path.join(normalizedDir, name);
+    const normalizedSessionFile = normalizedLockPath.slice(0, -".lock".length);
+    // Never remove a lock this process is currently creating or holding,
+    // and still record it in `locks` so watermarked sweeps know the dir is not lock-free.
+    if (
+      CREATING_LOCKS.has(lockPath) ||
+      CREATING_LOCKS.has(normalizedLockPath) ||
+      HELD_LOCKS.has(normalizedSessionFile)
+    ) {
+      locks.push({
+        lockPath,
+        pid: process.pid,
+        pidAlive: true,
+        createdAt: null,
+        ageMs: 0,
+        stale: false,
+        staleReasons: [],
+        removed: false,
+      });
+      continue;
+    }
     const payload = await readLockPayload(lockPath);
     const inspected = inspectLockPayload(payload, staleMs, nowMs);
     const lockInfo: SessionLockInspection = {
@@ -540,6 +567,98 @@ export async function cleanStaleLockFiles(params: {
   }
 
   return { locks, cleaned };
+}
+
+const DEFAULT_LOCK_CLEANUP_CONCURRENCY = 16;
+
+async function readDirSignature(dirPath: string): Promise<string | null> {
+  try {
+    const st = await fs.stat(dirPath);
+    return `${st.mtimeMs}:${st.size}:${st.ctimeMs}:${st.ino}`;
+  } catch (err) {
+    if ((err as { code?: string }).code === "ENOENT") {
+      return null;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Bounded parallel stale-lock sweep across all agent session directories on boot.
+ *
+ * Uses a per-directory stat watermark (`cleanDirSignatures`) so unchanged
+ * directories that were already proven lock-free skip `readdir` completely
+ * (creating or unlinking a `.jsonl.lock` always moves the parent directory's
+ * mtime/ctime, so any crashed lock invalidates the watermark). Stays awaited
+ * on startup so no turn can race against stale lock removal.
+ */
+export async function cleanStaleLockFilesAcrossDirs(params: {
+  sessionsDirs: readonly string[];
+  staleMs?: number;
+  concurrency?: number;
+  nowMs?: number;
+  readCleanMap?: () => Record<string, string>;
+  writeCleanMap?: (map: Record<string, string>) => void;
+  log?: {
+    warn?: (message: string) => void;
+    info?: (message: string) => void;
+  };
+}): Promise<{ scannedDirs: number; skippedDirs: number; cleanedCount: number }> {
+  const previousMap = params.readCleanMap?.() ?? {};
+  const nextMap: Record<string, string> = {};
+  const concurrency = Math.max(1, Math.floor(params.concurrency ?? DEFAULT_LOCK_CLEANUP_CONCURRENCY));
+  let scannedDirs = 0;
+  let skippedDirs = 0;
+  let cleanedCount = 0;
+  let nextIndex = 0;
+
+  const workers = Array.from({ length: Math.min(concurrency, params.sessionsDirs.length) }, async () => {
+    while (nextIndex < params.sessionsDirs.length) {
+      const dir = path.resolve(params.sessionsDirs[nextIndex++]);
+      const beforeSig = await readDirSignature(dir);
+      if (beforeSig === null) {
+        continue;
+      }
+      if (previousMap[dir] === beforeSig) {
+        skippedDirs += 1;
+        nextMap[dir] = beforeSig;
+        continue;
+      }
+      scannedDirs += 1;
+      const result = await cleanStaleLockFiles({
+        sessionsDir: dir,
+        staleMs: params.staleMs,
+        removeStale: true,
+        nowMs: params.nowMs,
+        log: params.log,
+      });
+      cleanedCount += result.cleaned.length;
+      const hasRemainingLiveLocks = result.locks.some((lock) => !lock.removed);
+      if (!hasRemainingLiveLocks) {
+        const afterSig = result.cleaned.length > 0 ? await readDirSignature(dir) : beforeSig;
+        if (afterSig !== null) {
+          nextMap[dir] = afterSig;
+        }
+      }
+    }
+  });
+
+  await Promise.all(workers);
+
+  if (params.writeCleanMap) {
+    const prevKeys = Object.keys(previousMap);
+    const nextKeys = Object.keys(nextMap);
+    const changed = prevKeys.length !== nextKeys.length || nextKeys.some((key) => previousMap[key] !== nextMap[key]);
+    if (changed) {
+      try {
+        params.writeCleanMap(nextMap);
+      } catch {
+        // Best-effort watermark write.
+      }
+    }
+  }
+
+  return { scannedDirs, skippedDirs, cleanedCount };
 }
 
 async function lockFileIdentity(lockPath: string): Promise<string | null> {

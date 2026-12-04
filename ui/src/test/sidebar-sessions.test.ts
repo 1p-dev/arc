@@ -636,6 +636,14 @@ describe("opening a chat keeps it in its folder (#779)", () => {
       entityId: "in-folder-c",
       payload: { action: "title", title: "Deliberate" },
     }));
+    // The rename is patched in place; it no longer re-reads the list.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length).toBe(callsBefore);
+    expect(result.current.prefetchedFolderPages["folder-a"]?.sessions.find((s) => s.key === "in-folder-c")?.label)
+      .toBe("Deliberate");
+
+    // And the next refresh, which reuses the cached pages, still keeps them.
+    act(() => result.current.refetch());
     await waitFor(() => expect(
       request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length,
     ).toBeGreaterThan(callsBefore));
@@ -829,3 +837,121 @@ describe("the list under a picked agent", () => {
     expect(request).not.toHaveBeenCalledWith("sidebar.chats.list", expect.objectContaining({ agentId: "arc-coder" }));
   });
 });
+
+describe("a message updates its own row, not the whole list (whole-scan audit row 5)", () => {
+  const listCalls = () => request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length;
+  const getCalls = () => request.mock.calls.filter(([method]) => method === "session_index.get").length;
+  const settle = (ms = 450) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+  const message = (entityId: string, payload: Record<string, unknown> = {}) =>
+    orchestration.handler?.({
+      type: "session_index.updated",
+      entityId,
+      payload: { action: "message", agentId: "main", leadKey: null, rootKey: entityId, ...payload },
+    });
+
+  function mockScope(listed: string[]) {
+    const index = new Map<string, ReturnType<typeof row> & { lastText: string | null; lastTextAt: string | null }>();
+    request.mockImplementation((method: string, params: Record<string, unknown>) => {
+      if (method === "sidebar.chats.list") {
+        return Promise.resolve({ ok: true, payload: { sessions: listed.map((key) => index.get(key) ?? row(key)) } });
+      }
+      if (method === "session_index.get") {
+        const key = params.sessionKey as string;
+        return Promise.resolve({ ok: true, payload: { session: index.get(key) ?? row(key) } });
+      }
+      return Promise.resolve({ ok: true, payload: { sessions: [] } });
+    });
+    return index;
+  }
+
+  it("re-reads only the row a message is about and moves it to the top", async () => {
+    const index = mockScope(["agent:main:a", "agent:main:b", "agent:main:c"]);
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.sessions.map((s) => s.key)).toEqual(["agent:main:a", "agent:main:b", "agent:main:c"]));
+    const listsBefore = listCalls();
+
+    index.set("agent:main:c", {
+      ...row("agent:main:c"),
+      lastText: "the newest answer",
+      lastTextAt: "2026-12-01T09:00:00.000Z",
+      unread: true,
+      unreadAgentCount: 1,
+    } as never);
+    act(() => {
+      for (let i = 0; i < 20; i += 1) message("agent:main:c");
+    });
+    await waitFor(() => expect(result.current.sessions[0]?.key).toBe("agent:main:c"));
+    await settle();
+
+    expect(listCalls()).toBe(listsBefore);
+    expect(getCalls()).toBe(1);
+    expect(result.current.sessions[0]).toEqual(expect.objectContaining({
+      lastMessagePreview: "the newest answer",
+      unread: true,
+      projectId: "project-a",
+    }));
+  });
+
+  it("ignores helpers' messages in a lead view and hidden keys in an all view", async () => {
+    mockScope(["agent:main:a"]);
+    const lead = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(lead.result.current.sessions).toHaveLength(1));
+    const before = request.mock.calls.length;
+    act(() => {
+      for (let i = 0; i < 300; i += 1) {
+        const agent = `a${i % 116}`;
+        message(`agent:${agent}:subagent:${i}`, { agentId: agent, leadKey: `agent:${agent}:main` });
+      }
+    });
+    await settle();
+    expect(request.mock.calls.length).toBe(before);
+    lead.unmount();
+
+    const all = renderHook(() => useScope({ ...projectScope, filter: { chats: "all", status: "any" } }), { wrapper });
+    await waitFor(() => expect(all.result.current.sessions).toHaveLength(1));
+    const beforeAll = request.mock.calls.length;
+    act(() => {
+      for (let i = 0; i < 300; i += 1) message(`agent:a${i % 116}:subagent:${i}`, { agentId: `a${i % 116}` });
+    });
+    await settle();
+    expect(request.mock.calls.length).toBe(beforeAll);
+  });
+
+  it("reads the list once for a chat it does not hold, then ignores that chat when the read did not list it", async () => {
+    mockScope(["agent:main:a"]);
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+    await settle();
+    const before = listCalls();
+
+    act(() => message("agent:main:elsewhere"));
+    await waitFor(() => expect(listCalls()).toBe(before + 1));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    // Past the throttle window: still nothing, the chat is known not to be here.
+    await settle(3_200);
+    act(() => {
+      for (let i = 0; i < 50; i += 1) message("agent:main:elsewhere");
+    });
+    await settle();
+    expect(listCalls()).toBe(before + 1);
+    expect(getCalls()).toBe(0);
+  }, 10_000);
+
+  it("reads the list once for a burst of structural changes", async () => {
+    mockScope(["agent:main:a"]);
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+    await settle();
+    const before = listCalls();
+    act(() => {
+      for (const key of ["agent:main:a", "agent:main:b", "agent:main:c"]) {
+        orchestration.handler?.({ type: "session_index.updated", entityId: key, payload: { action: "pin" } });
+      }
+    });
+    await waitFor(() => expect(listCalls()).toBe(before + 1));
+    await settle();
+    expect(listCalls()).toBe(before + 1);
+  }, 10_000);
+});
+

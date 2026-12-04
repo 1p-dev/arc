@@ -372,6 +372,29 @@ describe("agent tool allowlists", () => {
     });
   });
 
+  describe("notification modes", () => {
+    /**
+     * Notifications plan N-09 (D2, D3, D8): every non-sandboxed active agent
+     * reads and switches notification modes on the operator's contact card
+     * (confirm-token gated on non-operator turns and Urgent-goes-nowhere).
+     * Support and sandboxed agents never see or load it.
+     */
+    it("gives notification_modes to active roles and never support or jailed agents", () => {
+      expect(TOOLS_ANY_ACTIVE).toContain("notification_modes");
+      expect(MAIN_EXTRA_TOOLS).toContain("notification_modes");
+      expect(COORDINATOR_TOOLS).toContain("notification_modes");
+      expect(WORKER_TOOLS).toContain("notification_modes");
+      expect(SUPPORT_TOOLS).not.toContain("notification_modes");
+      expect(SANDBOX_BUILTINS).not.toContain("notification_modes");
+      expect(isWithinJailCeiling("kiosk", "notification_modes")).toBe(false);
+      const support = resolveTools("support");
+      expect([...(support.allow ?? []), ...(support.alsoAllow ?? [])]).not.toContain("notification_modes");
+      const passthrough = resolveTools("passthrough");
+      expect([...(passthrough.allow ?? []), ...(passthrough.alsoAllow ?? [])]).not.toContain("notification_modes");
+      expect(getToolset("operator")?.tools).toContain("notification_modes");
+    });
+  });
+
   describe("secure vault", () => {
     it("gives the basic vault tool to ordinary active agents only", () => {
       expect(TOOLS_ANY_ACTIVE).toContain("oc_vault");

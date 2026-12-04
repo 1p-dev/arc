@@ -1,3 +1,4 @@
+import { withoutPlanModelsMeta } from "../../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DECISIONS_META_KEYS } from "../../judge/decisions-endpoints.js";
 import { AMAZON_BEDROCK_PROVIDER_ID } from "../amazon-bedrock-region.js";
@@ -31,11 +32,14 @@ type ProviderConfig = ProvidersMap[string];
 /**
  * A connection's non-secret meta, as the overlay spreads it. A decisions
  * endpoint's model list, wire and rank are the judge's
- * (judge/decisions-endpoints.ts), never config keys. For Amazon Bedrock the
+ * (judge/decisions-endpoints.ts), never config keys, and a Player One AI
+ * plan's real model is the gateway's (canon/player-one-plans.ts). For Amazon Bedrock the
  * endpoint keys (`baseUrl`, `api`, `endpoint`) are dropped: only the checked
  * top-level fields may name where its key is sent (bedrock-connection.ts).
  */
-function overlayMeta(id: string, meta: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+function overlayMeta(id: string, rawMeta: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  // A Player One AI plan's real model is the gateway's alone: never in the config any reader may print.
+  const meta = withoutPlanModelsMeta(rawMeta);
   if (meta && DECISIONS_META_KEYS.some((key) => key in meta)) {
     const rest = Object.fromEntries(
       Object.entries(meta).filter(([key]) => !(DECISIONS_META_KEYS as readonly string[]).includes(key)),
@@ -55,6 +59,12 @@ export function applyProvidersOverlay(cfg: PlayerOneConfig): PlayerOneConfig {
   try {
     const providers = readProviders();
     const revision = providersStoreRevision();
+    // revision === 0 means the store is not open yet (re-entrant call while
+    // open() is migrating, or open failed): never cache a no-providers result
+    // in overlayMemo.
+    if (revision === 0) {
+      return cfg;
+    }
     const memo = overlayMemo.get(cfg);
     if (memo && memo.revision === revision) {
       return memo.merged;
@@ -73,11 +83,15 @@ export function applyProvidersOverlay(cfg: PlayerOneConfig): PlayerOneConfig {
       }
       const configured = mergedProviders[provider.id];
       if (configured) {
-        // Config wins in transition, except for an Amazon Bedrock connection's
-        // endpoint: its key works only in the region the card stored, so that
-        // region replaces the one a config block names (CLI onboarding writes
-        // us-east-1, and hand-written discovery-era blocks carry their own).
-        if (provider.id === AMAZON_BEDROCK_PROVIDER_ID && provider.baseUrl && configured.baseUrl !== provider.baseUrl) {
+        // Config wins in transition, except where the store's endpoint owns
+        // where the connection's bound key goes: Amazon Bedrock's region
+        // (CLI onboarding writes us-east-1) and CLIProxyAPI routers whose
+        // address moves in providers.db while legacy config blocks lag behind.
+        const storeEndpointWins =
+          provider.id === AMAZON_BEDROCK_PROVIDER_ID ||
+          provider.id.trim().toLowerCase() === "cliproxy" ||
+          provider.type.trim().toLowerCase() === "cliproxy";
+        if (storeEndpointWins && provider.baseUrl && configured.baseUrl !== provider.baseUrl) {
           mergedProviders[provider.id] = {
             ...configured,
             baseUrl: provider.baseUrl,

@@ -57,7 +57,10 @@ export function AccountAlertLine({
       icon(X),
       alert.error === "Signed out" ? (
         <>
-          <span className="font-semibold">Signed out:</span> the sign-in has expired. Reconnect it on the Accounts page.
+          <span className="font-semibold">Signed out:</span> the sign-in has expired.{" "}
+          {chip.routerAccount
+            ? `Reconnect it in ${chip.routerAccount.routerLabel}.`
+            : "Reconnect it on the Accounts page."}
         </>
       ) : (
         <>
@@ -67,11 +70,15 @@ export function AccountAlertLine({
     );
   }
   if (alert.kind === "cooldown") {
-    const { profileId, until } = alert.cooldown;
+    const { profileId, until, reason } = alert.cooldown;
+    const pauseCause =
+      reason === "router_unavailable"
+        ? `unavailable in ${chip.routerAccount?.routerLabel ?? "CLIProxyAPI"}`
+        : "over its usage limit";
     return line(
       icon(Snowflake),
       <>
-        <span className="font-semibold">Paused</span>, over its usage limit. Back{" "}
+        <span className="font-semibold">Paused</span>, {pauseCause}. Back{" "}
         {until > now ? (
           <>
             in <span className="whitespace-nowrap font-semibold tabular-nums">{formatRemaining(until - now)}</span>

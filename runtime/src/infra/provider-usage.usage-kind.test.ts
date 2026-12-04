@@ -17,7 +17,8 @@ const resolveRouterManagementUsageSnapshotWithPlugin = vi.hoisted(() =>
   vi.fn(async (_params?: unknown): Promise<unknown> => null),
 );
 
-vi.mock("../plugins/provider-runtime.js", () => ({
+vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
   resolveProviderUsageSnapshotWithPlugin,
   resolveRouterManagementUsageSnapshotWithPlugin,
 }));

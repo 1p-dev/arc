@@ -24,7 +24,14 @@ import type { ManagedRun } from "../process/supervisor/index.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { RunExit, TerminationReason } from "../process/supervisor/types.js";
 import { VAULT_ITEM_KINDS } from "../vault/types.js";
-import { addSession, appendOutput, createSessionSlug, markExited, tail } from "./bash-process-registry.js";
+import {
+  addSession,
+  appendOutput,
+  createSessionSlug,
+  flushPendingOutput,
+  markExited,
+  tail,
+} from "./bash-process-registry.js";
 import {
   createExecWakeSend,
   EXEC_COMPLETION_OWN_WORK_NOTE,
@@ -194,8 +201,7 @@ export const execSchema = Type.Object({
   ),
   yieldMs: Type.Optional(
     Type.Number({
-      description:
-        "Milliseconds to keep the command in this turn before backgrounding (default 10000). In ordinary interactive chat, use about 10000 or another short sensible window so the chat is free while the completion callback waits.",
+      description: "Milliseconds to keep the command in this turn before backgrounding (default 10000).",
     }),
   ),
   background: Type.Optional(
@@ -241,8 +247,7 @@ export const execSchema = Type.Object({
     }),
   ),
   host: optionalStringEnum(EXEC_HOST_VALUES, {
-    description:
-      "Exec host (sandbox|gateway|node). node runs on the user's own computer through Sidekick when one is attached: the shell persists across calls and Vault references work inline.",
+    description: "Exec host: sandbox, gateway, or node (user's computer via Sidekick; see description).",
   }),
   security: optionalStringEnum(EXEC_SECURITY_VALUES, {
     description: "Exec security mode (deny|allowlist|full).",
@@ -1026,6 +1031,7 @@ export async function runExecProcess(opts: {
     .wait()
     .then(async (exit): Promise<ExecProcessOutcome> => {
       await settleOutputFile();
+      flushPendingOutput(session);
       const durationMs = Date.now() - startedAt;
       const outcome = buildExecExitOutcome({
         exit,

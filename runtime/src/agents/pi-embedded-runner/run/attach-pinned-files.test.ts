@@ -1,7 +1,9 @@
 import { Agent, type AgentMessage, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { Type } from "@sinclair/typebox";
 import { describe, expect, it, vi } from "vitest";
+import { appendCompactionStatusToLiveSession } from "../../compaction-status.js";
 import {
   isAgentTurnContextMessage,
   isPinnedFilesMessage,
@@ -14,7 +16,7 @@ import {
   type PreparedPinnedFiles,
   renderPinnedFilesText,
 } from "../pinned-files-context.js";
-import { attachPinnedFiles } from "./attach-pinned-files.js";
+import { attachPinnedFiles, persistPostCompactionPinnedFiles } from "./attach-pinned-files.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 
 // A session's pinned files and notes reach its model before the first model
@@ -431,5 +433,165 @@ describe("the pinned files reach the model (attach-pinned-files)", () => {
 
     expect(queues.steeringQueue.drain).toBe(steeringDrain);
     expect(queues.followUpQueue.drain).toBe(followUpDrain);
+  });
+});
+
+describe("post-compaction pinned files ahead of a waiting message (persistPostCompactionPinnedFiles)", () => {
+  const checkpoint = (timestamp = 1_000): AgentMessage =>
+    ({
+      role: "compactionSummary",
+      summary: "<player-one-checkpoint>Earlier work.</player-one-checkpoint>",
+      tokensBefore: 9_000,
+      timestamp,
+    }) as unknown as AgentMessage;
+
+  it("places pinned files straight after the completed-compaction notice, ahead of a waiting message, with no duplicate", async () => {
+    const sessionManager = SessionManager.inMemory();
+    const { agent, requests } = agentWith([checkpoint(1_000)]);
+    const noticeResult = appendCompactionStatusToLiveSession({
+      sessionManager,
+      agent,
+      operationId: "cmp-order-1",
+      state: "completed",
+      loadedTools: ["journal"],
+    });
+    expect(noticeResult.ok).toBe(true);
+
+    attachPinnedFiles(agent, { prepared: V2() });
+    attachTrailingModelContext(agent, {
+      runId: "after-compact-run",
+      trailingModelContext: "[Active surfaces: web chat]",
+    });
+
+    const warn = vi.fn();
+    const persisted = persistPostCompactionPinnedFiles({
+      agentId: "main",
+      prepared: V2(),
+      sessionKey: "agent:main:aa:test",
+      sessionManager,
+      agent,
+      warn,
+    });
+    expect(persisted).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+
+    // Waiting message arrives right after compaction.
+    await agent.prompt("Waiting message from teammate.");
+
+    const first = requests[0];
+    const noticeIndex = first.findIndex((msg) => JSON.stringify(msg).includes("was compacted once, here"));
+    const pinsIndex = first.findIndex(isPinnedFilesMessage);
+    const waitingIndex = first.findIndex((msg) => JSON.stringify(msg).includes("Waiting message from teammate."));
+    const trailingIndex = first.findIndex(isAgentTurnContextMessage);
+
+    expect(noticeIndex).toBeGreaterThanOrEqual(0);
+    expect(pinsIndex).toBe(noticeIndex + 1);
+    expect(waitingIndex).toBe(pinsIndex + 1);
+    expect(trailingIndex).toBe(waitingIndex + 1);
+    expect(copiesIn(first)).toHaveLength(1);
+    expect(copiesIn(requests.at(-1) ?? [])).toHaveLength(1);
+
+    // Durable transcript order matches: completed notice, then pinned-files.
+    const transcriptTypes = sessionManager
+      .getEntries()
+      .filter((entry) => entry.type === "message")
+      .map((entry) => (entry.message as { playerOneSystem?: { type?: string } }).playerOneSystem?.type);
+    expect(transcriptTypes).toEqual(["compaction", "pinned-files"]);
+  });
+
+  it("stamps strictly after compactionSummary.timestamp so a same-millisecond write never duplicates", async () => {
+    const sessionManager = SessionManager.inMemory();
+    const futureTs = Date.now() + 5_000;
+    const { agent, requests } = agentWith([checkpoint(futureTs)]);
+    attachPinnedFiles(agent, { prepared: V1() });
+
+    expect(
+      persistPostCompactionPinnedFiles({
+        agentId: "main",
+        prepared: V1(),
+        sessionManager,
+        agent,
+        warn: vi.fn(),
+      }),
+    ).toBe(true);
+
+    await agent.prompt("Next turn.");
+    expect(copiesIn(requests[0])).toHaveLength(1);
+    const pinnedMsg = requests[0].find(isPinnedFilesMessage) as { timestamp?: number } | undefined;
+    expect(pinnedMsg?.timestamp).toBeGreaterThan(futureTs);
+  });
+
+  it("marks the post-compaction copy as replacing an older copy kept in the retained trail", async () => {
+    const sessionManager = SessionManager.inMemory();
+    const kept = { ...buildPinnedFilesEntry(BOTH_TEXT), timestamp: 200 } as AgentMessage;
+    const { agent, requests } = agentWith([checkpoint(1_000), kept]);
+    attachPinnedFiles(agent, { prepared: V1() });
+
+    expect(
+      persistPostCompactionPinnedFiles({
+        agentId: "main",
+        prepared: V1(),
+        sessionManager,
+        agent,
+        warn: vi.fn(),
+      }),
+    ).toBe(true);
+
+    await agent.prompt("Waiting message.");
+    const first = requests[0];
+    const waitingIndex = first.findIndex((msg) => JSON.stringify(msg).includes("Waiting message."));
+    const olderPinsIndex = first.findIndex(isPinnedFilesMessage);
+    const freshPinsIndex = first.findLastIndex(isPinnedFilesMessage);
+    expect(freshPinsIndex).toBeGreaterThan(olderPinsIndex);
+    expect(freshPinsIndex).toBeLessThan(waitingIndex);
+    expect(JSON.stringify(first[freshPinsIndex])).toContain("replaces every earlier copy");
+    expect(copiesIn(first)).toHaveLength(2);
+  });
+
+  it("does nothing at session start (no compaction yet), on a subsequent turn, or for Engram", () => {
+    const sessionManager = SessionManager.inMemory();
+    const warn = vi.fn();
+
+    // Session start: no compactionSummary in view -> stays on attachPinnedFiles after first message.
+    const start = agentWith([]);
+    expect(
+      persistPostCompactionPinnedFiles({
+        agentId: "main",
+        prepared: V1(),
+        sessionManager,
+        agent: start.agent,
+        warn,
+      }),
+    ).toBe(false);
+    expect(start.agent.state.messages).toHaveLength(0);
+
+    // Already delivered after compaction: no-op.
+    const alreadyDone = agentWith([
+      checkpoint(1_000),
+      { ...buildPinnedFilesEntry(DIRECTIVE_V1), timestamp: 1_500 } as AgentMessage,
+    ]);
+    expect(
+      persistPostCompactionPinnedFiles({
+        agentId: "main",
+        prepared: V1(),
+        sessionManager,
+        agent: alreadyDone.agent,
+        warn,
+      }),
+    ).toBe(false);
+    expect(copiesIn(alreadyDone.agent.state.messages)).toHaveLength(1);
+
+    // Engram: prompt-isolated, writes nothing.
+    const engram = agentWith([checkpoint(1_000)]);
+    expect(
+      persistPostCompactionPinnedFiles({
+        agentId: "engram",
+        prepared: V1(),
+        sessionManager,
+        agent: engram.agent,
+        warn,
+      }),
+    ).toBe(false);
+    expect(copiesIn(engram.agent.state.messages)).toHaveLength(0);
   });
 });

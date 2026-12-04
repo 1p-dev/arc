@@ -50,7 +50,7 @@ export function harnessListServes(params: {
 }): "ready" | "resting" | "none" {
   const { harness, provider } = params;
   // A listed entry that bills is usable only with the operator's yes for it as it bills now (`needsOk` is left out).
-  const listed = usableListedAccounts(params.list, provider);
+  const listed = usableListedAccounts(params.list, provider, params.store);
   // The harness's own provider is its family whatever its plugin answers: a plugin that cannot be read names no family,
   // and that must not let a key that bills start Claude Code or Codex on their own family's model. A harness with no
   // sign-in of its own in Arc (GitHub Copilot CLI, Gemini CLI) has no free login to keep, so an account that bills and

@@ -9,6 +9,7 @@ import type { PlayerOneCompactionRequest } from "../../compaction-scheduler.js";
 import type { ResolvedProviderAuth } from "../../model-auth.js";
 import type { MessagingToolSend } from "../../pi-embedded-messaging.js";
 import type { AuthProfilesCredentialStore, DiscoveredModelRegistry } from "../../pi-model-discovery.js";
+import type { VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
 import type { ToolErrorContext } from "../../tools/tool-error-context.js";
 import type { NormalizedUsage } from "../../usage.js";
 import type { CompactOnlySkipReason } from "./compact-only.js";
@@ -98,6 +99,8 @@ export type EmbeddedRunAttemptResult = {
   compactOnlySkipReason?: CompactOnlySkipReason;
   /** Conservative pre-call fit warning, confirmed only if the provider rejects the prompt. */
   preflightImpossibleFitReason?: "base_prompt_exceeds_model_window";
+  /** Structured failure trace (secrets/emails stripped) recorded when a virtual account failed. */
+  virtualAccountFailureTrace?: VirtualAccountFailureTrace;
   /** Client tool call detected (OpenResponses hosted tools). */
   clientToolCall?: { name: string; params: Record<string, unknown> };
   /** True when sessions_yield tool was called during this attempt. */

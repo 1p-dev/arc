@@ -1,7 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HarnessComputerFacts } from "../../../agents/harness-permissions/index.js";
 import { ensureRemoteAgentHome } from "../remote-home.js";
+import { LocalProcessTransport } from "../transport-local.js";
 import type { AcpLaunch, AcpTransport } from "../transport.js";
 import { GatewayPlace } from "./gateway-place.js";
 import { POSIX_PATHS } from "./posix.js";
@@ -117,5 +120,79 @@ describe("a POSIX place's home", () => {
   it("refuses an answer that is no absolute path", async () => {
     const { place } = placeOn(["relative/home"]);
     await expect(place.home()).rejects.toThrow(/could not be read/u);
+  });
+});
+
+describe("a POSIX place's launchEnv", () => {
+  it("learns PATH once per Sidekick connection, refreshes on reconnect, and fails open on errors", async () => {
+    let connection = "conn-1";
+    const { place, launches } = placeOn(
+      ["PATH=/home/sam/.local/bin:/usr/bin", "PATH=/home/sam2/.local/bin:/usr/bin"],
+      () => ({
+        connected: true,
+        connection,
+      }),
+    );
+    expect(await place.launchEnv()).toEqual({ PATH: "/home/sam/.local/bin:/usr/bin" });
+    expect(await place.launchEnv()).toEqual({ PATH: "/home/sam/.local/bin:/usr/bin" });
+    expect(launches).toHaveLength(1);
+
+    connection = "conn-2";
+    expect(await place.launchEnv()).toEqual({ PATH: "/home/sam2/.local/bin:/usr/bin" });
+    expect(launches).toHaveLength(2);
+
+    // Unexpected output (not prefixed with PATH=) fails open to {} instead of breaking launches.
+    const { place: bad } = placeOn(["/home/sam/.player-one/agents/agy"]);
+    expect(await bad.launchEnv()).toEqual({});
+  });
+
+  describe.skipIf(process.platform === "win32")("run with its real probe script", () => {
+    let home: string;
+
+    beforeEach(() => {
+      home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "posix-launch-env-")));
+    });
+
+    afterEach(() => {
+      fs.rmSync(home, { recursive: true, force: true });
+    });
+
+    function placeWithEnv(pathValue: string): SidekickPosixPlace {
+      const transport: AcpTransport = {
+        open: async (launch) =>
+          await new LocalProcessTransport().open({
+            ...launch,
+            command: launch.command === "node" ? process.execPath : launch.command,
+            env: { HOME: home, PATH: pathValue, ...launch.env },
+          }),
+      };
+      return new SidekickPosixPlace(
+        { name: "sams-server", nodeId: "node-7" },
+        { transport: () => transport, facts: () => ({ connected: true, connection: "c1" }) },
+      );
+    }
+
+    it("prepends $HOME/.local/bin when the directory exists and is absent from Sidekick's PATH", async () => {
+      const localBin = path.posix.join(home, ".local", "bin");
+      fs.mkdirSync(localBin, { recursive: true });
+      const place = placeWithEnv("/usr/sbin:/usr/bin:/bin");
+      expect(await place.launchEnv()).toEqual({ PATH: `${localBin}:/usr/sbin:/usr/bin:/bin` });
+    });
+
+    it("returns empty when $HOME/.local/bin is already on PATH or does not exist as a directory", async () => {
+      const localBin = path.posix.join(home, ".local", "bin");
+      // Missing directory -> {}
+      expect(await placeWithEnv("/usr/sbin:/usr/bin:/bin").launchEnv()).toEqual({});
+
+      // Regular file, not a directory -> {}
+      fs.mkdirSync(path.posix.join(home, ".local"), { recursive: true });
+      fs.writeFileSync(localBin, "not a dir");
+      expect(await placeWithEnv("/usr/sbin:/usr/bin:/bin").launchEnv()).toEqual({});
+      fs.rmSync(localBin);
+
+      // Existing directory already on PATH -> {} (no duplicate)
+      fs.mkdirSync(localBin, { recursive: true });
+      expect(await placeWithEnv(`/usr/bin:${localBin}:/bin`).launchEnv()).toEqual({});
+    });
   });
 });

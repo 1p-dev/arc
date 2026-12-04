@@ -2,11 +2,16 @@ import type { RoutableKind } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
+import { planRowAccounts } from "../providers/player-one-plan-in-use.js";
+import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
+import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool } from "../routing/pools-store.js";
 import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
+import { getActiveModelCooldown, isProfileModelInCooldown } from "./model-cooldowns.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import { type AccountUse, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
+import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
 
 export type AuthProfileEligibilityReasonCode =
   | AuthCredentialReasonCode
@@ -92,7 +97,69 @@ export type AuthProfileOrderParams = {
    * account goes after those that can serve, as in any explicit order.
    */
   listed?: readonly string[];
+  /** Optional model id for per-account/per-model `modelCooldowns` and virtual-account `servedModels` filtering (D-1203). */
+  modelId?: string;
+  /** Optional active pool id for active-pool flat `accountOrder` ordering (D-1203). */
+  poolId?: string;
+  /** Optional clock override for deterministic cooldown checks. */
+  now?: number;
 };
+
+/** True when a virtual account's parent router connection is currently in an unreachable hold (20 s backoff). */
+export function isVirtualConnectionUnreachable(
+  store: AuthProfileStore,
+  profileId: string,
+  now: number = Date.now(),
+): { unreachable: boolean; until?: number } {
+  const cred = store.profiles?.[profileId];
+  if (!cred || !isVirtualAccountCredential(cred)) {
+    return { unreachable: false };
+  }
+  const adapter = getVirtualAccountAdapter(cred.via.adapter);
+  if (!adapter) {
+    return { unreachable: false };
+  }
+  const health = adapter.connectionHealth(cred.via.connectionProfileId, now);
+  if (!health.healthy && Number.isFinite(health.until) && health.until > now) {
+    return { unreachable: true, until: health.until };
+  }
+  return { unreachable: false };
+}
+
+/** True when `profileId` is temporarily unavailable for `modelId` (account cooldown, per-model cooldown, or unreachable router). */
+export function isProfileUnavailableForModel(
+  store: AuthProfileStore,
+  profileId: string,
+  modelId?: string,
+  now: number = Date.now(),
+): boolean {
+  if (isProfileInCooldown(store, profileId, now)) {
+    return true;
+  }
+  if (modelId && isProfileModelInCooldown(store, profileId, modelId, now)) {
+    return true;
+  }
+  return isVirtualConnectionUnreachable(store, profileId, now).unreachable;
+}
+
+function resolveProfileModelUnusableUntil(
+  store: AuthProfileStore,
+  profileId: string,
+  modelId: string | undefined,
+  now: number,
+): number | undefined {
+  const accountUntil = resolveProfileUnusableUntil(store.usageStats?.[profileId] ?? {});
+  const modelUntil = modelId ? getActiveModelCooldown(store, profileId, modelId, now)?.until : undefined;
+  const conn = isVirtualConnectionUnreachable(store, profileId, now);
+  const candidates = [accountUntil, modelUntil, conn.unreachable ? conn.until : undefined].filter(
+    (value): value is number => typeof value === "number" && Number.isFinite(value) && value > now,
+  );
+  return candidates.length > 0 ? Math.max(...candidates) : undefined;
+}
+
+function virtualProfileServesModel(store: AuthProfileStore, profileId: string, modelId: string | undefined): boolean {
+  return virtualAccountServesModel(store.profiles?.[profileId], modelId);
+}
 
 export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   return resolveAuthProfileOrderForUse(params).order;
@@ -128,7 +195,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
  * not cooling down first. The partition takes the routable ones only when nothing in the order may serve the kind.
  */
 function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly string[]): string[] {
-  const now = Date.now();
+  const now = params.now ?? Date.now();
   const listed = new Set(full);
   const usable = listProfilesForProvider(params.store, params.provider).filter(
     (profileId) =>
@@ -143,8 +210,8 @@ function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly st
       }).eligible,
   );
   return [
-    ...usable.filter((profileId) => !isProfileInCooldown(params.store, profileId)),
-    ...usable.filter((profileId) => isProfileInCooldown(params.store, profileId)),
+    ...usable.filter((profileId) => !isProfileUnavailableForModel(params.store, profileId, params.modelId, now)),
+    ...usable.filter((profileId) => isProfileUnavailableForModel(params.store, profileId, params.modelId, now)),
   ];
 }
 
@@ -152,15 +219,44 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   const { cfg, store, provider, preferredProfile } = params;
   const providerKey = normalizeProviderId(provider);
   const providerAuthKey = normalizeProviderIdForAuth(provider);
-  const now = Date.now();
+  const now = params.now ?? Date.now();
 
   // Clear any cooldowns that have expired since the last check so profiles
   // get a fresh error count and are not immediately re-penalized on the
   // next transient failure. See #3604.
   clearExpiredCooldowns(store, now);
+  const poolOrderForProvider = (() => {
+    if (params.listed) {
+      return undefined;
+    }
+    try {
+      const pool = readAccountPool(params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID);
+      if (!pool) {
+        return undefined;
+      }
+      const inPool = pool.accountOrder.filter((id) => {
+        const cred = store.profiles?.[id];
+        return Boolean(cred && normalizeProviderIdForAuth(cred.provider) === providerAuthKey);
+      });
+      if (!pool.isDefault) {
+        return inPool;
+      }
+      if (inPool.length > 0) {
+        const rest = listProfilesForProvider(store, provider).filter((id) => !inPool.includes(id));
+        return [...inPool, ...rest];
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  })();
   const storedOrder = findNormalizedProviderValue(store.order, providerKey);
   const configuredOrder = findNormalizedProviderValue(cfg?.auth?.order, providerKey);
-  const explicitOrder = params.listed ? [...params.listed] : (storedOrder ?? configuredOrder);
+  const explicitOrder = params.listed
+    ? [...params.listed]
+    : poolOrderForProvider !== undefined
+      ? poolOrderForProvider
+      : (storedOrder ?? configuredOrder);
   const explicitProfiles = cfg?.auth?.profiles
     ? Object.entries(cfg.auth.profiles)
         .filter(([, profile]) => normalizeProviderIdForAuth(profile.provider) === providerAuthKey)
@@ -201,20 +297,24 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
     filtered = storeProfiles.filter(isValidProfile);
   }
 
-  const deduped = dedupeProfileIds(filtered);
+  // While a plan's model is offered, only that plan's account serves Player One Provider: the plan row sends its
+  // real model id, which another plan's key may not hold (trust review of #782, P3-1), and is priced at $0, which an
+  // operator's own key of the provider is not. Every other account of the provider leaves the order.
+  const modelServed = params.modelId
+    ? filtered.filter((profileId) => virtualProfileServesModel(store, profileId, params.modelId))
+    : filtered;
+  const deduped = planRowAccounts(provider, dedupeProfileIds(modelServed));
 
-  // If user specified explicit order (store override or config), respect it
-  // exactly, but still apply cooldown sorting to avoid repeatedly selecting
-  // known-bad/rate-limited keys as the first candidate.
+  // If user specified explicit order (pool accountOrder, store override or config), respect it
+  // exactly, but still apply cooldown sorting (account cooldown, per-model cooldown, or unreachable router)
+  // to avoid repeatedly selecting known-bad/rate-limited accounts as the first candidate.
   if (explicitOrder && explicitOrder.length > 0) {
-    // ...but still respect cooldown tracking to avoid repeatedly selecting a
-    // known-bad/rate-limited key as the first candidate.
     const available: string[] = [];
     const inCooldown: Array<{ profileId: string; cooldownUntil: number }> = [];
 
     for (const profileId of deduped) {
-      if (isProfileInCooldown(store, profileId)) {
-        const cooldownUntil = resolveProfileUnusableUntil(store.usageStats?.[profileId] ?? {}) ?? now;
+      if (isProfileUnavailableForModel(store, profileId, params.modelId, now)) {
+        const cooldownUntil = resolveProfileModelUnusableUntil(store, profileId, params.modelId, now) ?? now;
         inCooldown.push({ profileId, cooldownUntil });
       } else {
         available.push(profileId);
@@ -230,7 +330,11 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
     // Still put preferredProfile first if specified -- but only when it is NOT
     // itself in cooldown, so a stale preference can never outrank a healthy
     // account. (A cooled preference stays in its cooldown-sorted position.)
-    if (preferredProfile && ordered.includes(preferredProfile) && !isProfileInCooldown(store, preferredProfile)) {
+    if (
+      preferredProfile &&
+      ordered.includes(preferredProfile) &&
+      !isProfileUnavailableForModel(store, preferredProfile, params.modelId, now)
+    ) {
       return [preferredProfile, ...ordered.filter((e) => e !== preferredProfile)];
     }
     return ordered;
@@ -239,19 +343,23 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   // Otherwise, use round-robin: sort by lastUsed (oldest first)
   // preferredProfile goes first if specified (for explicit user choice)
   // lastGood is NOT prioritized - that would defeat round-robin
-  const sorted = orderProfilesByMode(deduped, store);
+  const sorted = orderProfilesByMode(deduped, store, params.modelId);
 
   // Only front-load an explicit preference that is not itself cooled, so a
   // cooled pin cannot outrank a healthy account (it keeps its cooldown-sorted
   // place in `sorted`).
-  if (preferredProfile && sorted.includes(preferredProfile) && !isProfileInCooldown(store, preferredProfile)) {
+  if (
+    preferredProfile &&
+    sorted.includes(preferredProfile) &&
+    !isProfileUnavailableForModel(store, preferredProfile, params.modelId, now)
+  ) {
     return [preferredProfile, ...sorted.filter((e) => e !== preferredProfile)];
   }
 
   return sorted;
 }
 
-function orderProfilesByMode(order: string[], store: AuthProfileStore): string[] {
+function orderProfilesByMode(order: string[], store: AuthProfileStore, modelId?: string): string[] {
   const now = Date.now();
 
   // Partition into available and in-cooldown
@@ -259,7 +367,7 @@ function orderProfilesByMode(order: string[], store: AuthProfileStore): string[]
   const inCooldown: string[] = [];
 
   for (const profileId of order) {
-    if (isProfileInCooldown(store, profileId)) {
+    if (isProfileUnavailableForModel(store, profileId, modelId, now)) {
       inCooldown.push(profileId);
     } else {
       available.push(profileId);
@@ -300,7 +408,7 @@ function orderProfilesByMode(order: string[], store: AuthProfileStore): string[]
   const cooldownSorted = inCooldown
     .map((profileId) => ({
       profileId,
-      cooldownUntil: resolveProfileUnusableUntil(store.usageStats?.[profileId] ?? {}) ?? now,
+      cooldownUntil: resolveProfileModelUnusableUntil(store, profileId, modelId, now) ?? now,
     }))
     .toSorted((a, b) => a.cooldownUntil - b.cooldownUntil)
     .map((entry) => entry.profileId);

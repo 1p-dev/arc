@@ -37,7 +37,7 @@ import {
   emitSessionIndexUpdated,
 } from "../../infra/domain-events/publishers.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
-import { getSessionContextUsage } from "../../sessions/context-usage.js";
+import { emptySessionContextUsage, getSessionContextUsage } from "../../sessions/context-usage.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import { CHAT_KINDS, type ChatKind } from "../../sessions/session-kind.js";
 import {
@@ -903,6 +903,10 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // client-side. Same shape as the `oc_context_usage` LLM tool returns, so
   // a UI and an agent see the same numbers. NOT throttled at the RPC layer
   // (the LLM tool wraps with a 60s cache; the UI fetches on poll cadence).
+  // A valid session key that has no `session_index` row or session entry yet
+  // (unsaved side chat, brand-new chat, or a race with deletion) answers
+  // `ok: true` with an empty zeroed snapshot rather than failing `not_found`,
+  // matching `session_index.get`.
   "session_index.context_usage": async ({ params, respond }: any) => {
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
@@ -911,11 +915,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
     try {
       const value = await getSessionContextUsage(sessionKey);
-      if (!value) {
-        respond(false, { error: "not_found", message: "no session_index row for this sessionKey" });
-        return;
-      }
-      respond(true, value);
+      respond(true, value ?? emptySessionContextUsage(sessionKey));
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to read context usage" });
     }

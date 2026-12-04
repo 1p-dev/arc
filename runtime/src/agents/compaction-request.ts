@@ -1,6 +1,9 @@
-import { loadConfig } from "../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import { appendSystemEntryWarm } from "../gateway/system-entry.js";
 import { clearAgentRunContext, registerAgentRunContext } from "../infra/agent-events.js";
+import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import type { SessionPin } from "../sessions/session-pins.js";
 import { type CompactionActivityOutcome, compactionBroadcastKey } from "./compaction-activity.js";
 import type { CompactionCallUsage } from "./compaction-cache-call.js";
 import { COMPACT_ONLY_TIMEOUT_MS } from "./compaction-deadlines.js";
@@ -17,6 +20,15 @@ import { readSessionLastTurn, type SessionLastTurn } from "./pi-embedded-runner/
 import { bindLastTurnToPlace, readSessionTurnPlace } from "./pi-embedded-runner/run/session-turn-place.js";
 import { hasPendingSessionTurn } from "./pi-embedded-runner/runs.js";
 import { isEmbeddedPiRunActive, runEmbeddedPiAgent } from "./pi-embedded.js";
+import {
+  formatPreCompactionNoticeText,
+  inspectPreCompactionCheckForSession,
+  PRE_COMPACTION_CHECK_NOTICE_SOURCE,
+  type PreCompactionCheckInspection,
+  type PreCompactionCheckOutcome,
+  type PreCompactionCheckSkipReason,
+  runPreCompactionCheck,
+} from "./pins/pre-compaction-check.js";
 
 /**
  * The one entry for a compaction someone asks for: "Compact now" (the gateway
@@ -69,6 +81,8 @@ export type SessionCompactionRequest = {
   joinRunningTurn?: boolean;
   /** Summary instructions (`/compact <instructions>`): only the separate compactor applies them. */
   instructions?: string;
+  /** Pin ids confirmed at the `oc_subagents compact` gate for an agent-asked compaction. */
+  confirmedPins?: readonly string[];
 };
 
 export type SessionCompactionOutcome =
@@ -89,7 +103,15 @@ export type SessionCompactionOutcome =
    * status entry tells the chat why. `benign`: of those, the ones where nothing needed
    * compacting (isNeedlessCompactionSkip), which are no failure to report.
    */
-  | { status: "not_compacted"; episodeId?: string; reason: string; declined?: true; benign?: true };
+  | {
+      status: "not_compacted";
+      episodeId?: string;
+      reason: string;
+      /** Redacted single-line error summary when `reason` is `"run_failed"`. */
+      error?: string;
+      declined?: true;
+      benign?: true;
+    };
 
 /** What the separate compactor made, for a caller that falls back to it: `ok` when it ran without failing. */
 export type CompactorFallbackResult = { ok: boolean; compacted: boolean; tokensAfter?: number; reason?: string };
@@ -118,11 +140,32 @@ export type SessionCompactionDeps = {
     episodeId: string;
   }) => Promise<CompactOnlyOutcome>;
   /** The separate compactor, under the same episode; omitted, a skip stays a skip. */
-  fallback?: (episodeId: string) => Promise<CompactorFallbackResult>;
+  fallback?: (episodeId: string, opts?: { confirmedPins?: readonly string[] }) => Promise<CompactorFallbackResult>;
   /** A compaction was made: the caller's bookkeeping (the session's compaction count). */
   onCompacted?: (tokensAfter: number | undefined) => Promise<void> | void;
   /** This request opened a new episode, which is now under way; for a caller that answers before it ends. */
   onStarted?: (episodeId: string) => void;
+  /** Inspect whether an operator-requested compaction has `pre-compaction` pins to run first. */
+  inspectPreCompactionCheck?: (params: {
+    sessionKey: string;
+    aliasKeys?: readonly string[];
+  }) => PreCompactionCheckInspection;
+  /** Emit one plain operator-visible notice strip (started or skipped) in the chat transcript. */
+  emitPreCompactionNotice?: (params: {
+    sessionKey: string;
+    episodeId: string;
+    event: "started" | "skipped";
+    text: string;
+    reason?: PreCompactionCheckSkipReason;
+  }) => Promise<void> | void;
+  /** Run one bounded hidden `pre-compaction-check` turn before compacting. */
+  runPreCompactionCheck?: (params: {
+    turn: SessionLastTurn;
+    request: SessionCompactionRequest;
+    episodeId: string;
+    pins: readonly SessionPin[];
+    loadedTools: readonly string[];
+  }) => Promise<PreCompactionCheckOutcome | { status: "skipped"; reason: PreCompactionCheckSkipReason }>;
 };
 
 function sessionKeysOf(request: SessionCompactionRequest): string[] {
@@ -148,17 +191,35 @@ export function chooseCompactOnlyTurn(params: {
   return turn.sessionId === params.sessionId ? { turn } : { turn: undefined, reason: "last_turn_stale" };
 }
 
+function summarizeCompactionError(error: unknown): string {
+  const sanitized = formatErrorMessage(error)
+    .replace(/SecretRef\s+"[^"]*"/g, "SecretRef")
+    .replace(/\s+/g, " ")
+    .trim();
+  const base = sanitized || (error instanceof Error ? error.name : typeof error);
+  return base.length > 240 ? `${base.slice(0, 239)}…` : base;
+}
+
 async function compactWithFallback(params: {
   deps: SessionCompactionDeps;
   episodeId: string;
   skipReason: string;
+  error?: string;
+  confirmedPins?: readonly string[];
 }): Promise<SessionCompactionOutcome> {
   const { deps, episodeId } = params;
   if (!deps.fallback) {
-    return { status: "not_compacted", episodeId, reason: params.skipReason };
+    return {
+      status: "not_compacted",
+      episodeId,
+      reason: params.skipReason,
+      ...(params.error ? { error: params.error } : {}),
+    };
   }
   log.info(`evt=compaction_request_fallback reason=${params.skipReason} episode=${episodeId}`);
-  const result = await deps.fallback(episodeId);
+  const result = params.confirmedPins?.length
+    ? await deps.fallback(episodeId, { confirmedPins: params.confirmedPins })
+    : await deps.fallback(episodeId);
   if (!result.compacted) {
     return {
       status: "not_compacted",
@@ -175,25 +236,100 @@ async function compactWithFallback(params: {
   return { status: "compacted", episodeId, by: "compactor", tokensAfter: result.tokensAfter };
 }
 
+async function emitPreCompactionNoticeSafe(
+  deps: SessionCompactionDeps,
+  params: {
+    sessionKey: string;
+    episodeId: string;
+    event: "started" | "skipped";
+    text: string;
+    reason?: PreCompactionCheckSkipReason;
+  },
+): Promise<void> {
+  if (!deps.emitPreCompactionNotice) {
+    return;
+  }
+  try {
+    await deps.emitPreCompactionNotice(params);
+  } catch (error) {
+    log.warn(
+      `evt=pre_compaction_notice_failed episode=${params.episodeId} event=${params.event} error=${JSON.stringify(summarizeCompactionError(error))}`,
+    );
+  }
+}
+
+function inspectPreCompactionCheckSafe(
+  deps: SessionCompactionDeps,
+  request: SessionCompactionRequest,
+): PreCompactionCheckInspection {
+  if (request.source !== "user" || !deps.inspectPreCompactionCheck) {
+    return { state: "none" };
+  }
+  try {
+    return deps.inspectPreCompactionCheck({ sessionKey: request.sessionKey, aliasKeys: request.aliasKeys });
+  } catch (error) {
+    log.warn(
+      `evt=pre_compaction_inspect_failed session=${request.sessionKey} error=${JSON.stringify(summarizeCompactionError(error))}`,
+    );
+    return { state: "none" };
+  }
+}
+
 /** Asks for a compaction of a session now. Never throws for an expected failure. */
 export async function requestSessionCompaction(
   request: SessionCompactionRequest,
   deps: SessionCompactionDeps,
 ): Promise<SessionCompactionOutcome> {
   const sessionKeys = sessionKeysOf(request);
+  const preCheck = inspectPreCompactionCheckSafe(deps, request);
+  // Only look up `lastTurn` ahead of `offerToRunningTurn` / `instructions` when
+  // an eligible pre-compaction check might run; otherwise keep the fast path
+  // untouched and let non-check sessions join a running turn at its next seam.
+  const preCheckChosen =
+    preCheck.state === "eligible"
+      ? chooseCompactOnlyTurn({
+          given: request.turn,
+          recorded: deps.readLastTurn(sessionKeys),
+          sessionId: request.sessionId,
+        })
+      : undefined;
+  const willRunPreCompactionCheck =
+    preCheck.state === "eligible" && Boolean(preCheckChosen?.turn) && Boolean(deps.runPreCompactionCheck);
+  const preCheckSkipReason: PreCompactionCheckSkipReason | undefined =
+    preCheck.state === "skipped"
+      ? preCheck.reason
+      : preCheck.state === "eligible" && preCheckChosen && !preCheckChosen.turn
+        ? preCheckChosen.reason
+        : undefined;
   // The new call cannot take summary instructions, and a running turn's seam
-  // makes the new call; with instructions the compactor waits on the lane.
+  // makes the new call; only when an eligible pre-compaction check will
+  // actually run do we bypass the running turn's seam so pinned saves run first.
   if (request.joinRunningTurn === false) {
     if (deps.turnUnderWay({ sessionId: request.sessionId, sessionKeys })) {
       return { status: "not_compacted", reason: "turn_under_way" };
     }
-  } else if (!request.instructions?.trim()) {
+  } else if (!request.instructions?.trim() && !willRunPreCompactionCheck) {
     const offer = deps.offerToRunningTurn(sessionKeys);
     if (offer.accepted) {
+      if (preCheckSkipReason && preCheck.state !== "none") {
+        await emitPreCompactionNoticeSafe(deps, {
+          sessionKey: request.sessionKey,
+          episodeId: `joined-turn-${request.sessionId}`,
+          event: "skipped",
+          reason: preCheckSkipReason,
+          text: formatPreCompactionNoticeText({
+            event: "skipped",
+            reason: preCheckSkipReason,
+            pinCount: preCheck.pins.length,
+          }),
+        });
+      }
       log.info(`evt=compaction_request outcome=joined_turn source=${request.source} session=${request.sessionKey}`);
       return { status: "joined_turn" };
     }
   }
+  const waitingForRunningTurn =
+    willRunPreCompactionCheck && deps.turnUnderWay({ sessionId: request.sessionId, sessionKeys });
   const recorded = deps.latchRequest(request.sessionKey, {
     requestSource: request.source,
     ...(request.autoCause ? { autoCause: request.autoCause } : {}),
@@ -206,7 +342,15 @@ export async function requestSessionCompaction(
   let settled: SessionCompactionOutcome | undefined;
   try {
     deps.onStarted?.(episodeId);
-    settled = await compactLatched({ request, deps, sessionKeys, episodeId });
+    settled = await compactLatched({
+      request,
+      deps,
+      sessionKeys,
+      episodeId,
+      preCheck,
+      preCheckChosen,
+      waitingForRunningTurn,
+    });
     return settled;
   } finally {
     // Every exit, once: the episode's end goes to the chat with its outcome,
@@ -239,35 +383,114 @@ async function compactLatched(params: {
   deps: SessionCompactionDeps;
   sessionKeys: readonly string[];
   episodeId: string;
+  preCheck: PreCompactionCheckInspection;
+  preCheckChosen?: ReturnType<typeof chooseCompactOnlyTurn>;
+  waitingForRunningTurn: boolean;
 }): Promise<SessionCompactionOutcome> {
-  const { request, deps, episodeId } = params;
-  if (request.instructions?.trim()) {
-    return await compactWithFallback({ deps, episodeId, skipReason: "instructions" });
+  const { request, deps, episodeId, preCheck } = params;
+  let confirmedPins = request.confirmedPins;
+  if (preCheck.state === "skipped") {
+    await emitPreCompactionNoticeSafe(deps, {
+      sessionKey: request.sessionKey,
+      episodeId,
+      event: "skipped",
+      reason: preCheck.reason,
+      text: formatPreCompactionNoticeText({
+        event: "skipped",
+        reason: preCheck.reason,
+        pinCount: preCheck.pins.length,
+      }),
+    });
+  } else if (preCheck.state === "eligible") {
+    const preChosen =
+      params.preCheckChosen ??
+      chooseCompactOnlyTurn({
+        given: request.turn,
+        recorded: deps.readLastTurn(params.sessionKeys),
+        sessionId: request.sessionId,
+      });
+    if (!preChosen.turn) {
+      await emitPreCompactionNoticeSafe(deps, {
+        sessionKey: request.sessionKey,
+        episodeId,
+        event: "skipped",
+        reason: preChosen.reason,
+        text: formatPreCompactionNoticeText({
+          event: "skipped",
+          reason: preChosen.reason,
+          pinCount: preCheck.pins.length,
+        }),
+      });
+    } else if (deps.runPreCompactionCheck) {
+      await emitPreCompactionNoticeSafe(deps, {
+        sessionKey: request.sessionKey,
+        episodeId,
+        event: "started",
+        text: formatPreCompactionNoticeText({
+          event: "started",
+          pinCount: preCheck.pins.length,
+          waitingForRunningTurn: params.waitingForRunningTurn,
+        }),
+      });
+      const checkOutcome = await deps.runPreCompactionCheck({
+        turn: preChosen.turn,
+        request,
+        episodeId,
+        pins: preCheck.pins,
+        loadedTools: preCheck.loadedTools,
+      });
+      if (checkOutcome.status === "skipped") {
+        await emitPreCompactionNoticeSafe(deps, {
+          sessionKey: request.sessionKey,
+          episodeId,
+          event: "skipped",
+          reason: checkOutcome.reason,
+          text: formatPreCompactionNoticeText({
+            event: "skipped",
+            reason: checkOutcome.reason,
+            pinCount: preCheck.pins.length,
+          }),
+        });
+      } else if (checkOutcome.confirmedPins.length > 0) {
+        confirmedPins = checkOutcome.confirmedPins;
+      }
+    }
   }
-  const chosen = chooseCompactOnlyTurn({
-    given: request.turn,
-    recorded: deps.readLastTurn(params.sessionKeys),
-    sessionId: request.sessionId,
-  });
+  const effectiveRequest: SessionCompactionRequest = confirmedPins?.length ? { ...request, confirmedPins } : request;
+  if (effectiveRequest.instructions?.trim()) {
+    return await compactWithFallback({ deps, episodeId, skipReason: "instructions", confirmedPins });
+  }
+  const chosen =
+    params.preCheckChosen ??
+    chooseCompactOnlyTurn({
+      given: request.turn,
+      recorded: deps.readLastTurn(params.sessionKeys),
+      sessionId: request.sessionId,
+    });
   if (!chosen.turn) {
-    return await compactWithFallback({ deps, episodeId, skipReason: chosen.reason });
+    return await compactWithFallback({ deps, episodeId, skipReason: chosen.reason, confirmedPins });
   }
   let outcome: CompactOnlyOutcome;
+  let runError: string | undefined;
   try {
-    outcome = await deps.runCompactOnly({ turn: chosen.turn, request, episodeId });
+    outcome = await deps.runCompactOnly({ turn: chosen.turn, request: effectiveRequest, episodeId });
   } catch (error) {
     // A run that throws before its outcome (no account for the route, a lane
-    // withdrawn) made no compaction.
-    const kind = error instanceof Error ? error.name : typeof error;
-    log.warn(`evt=compaction_request_run_failed episode=${episodeId} error=${kind}`);
-    outcome = { compacted: false, reason: "run_failed", detail: kind };
+    // withdrawn) made no compaction. Idle logs the failure once at warn with
+    // session, step and error; other callers log here.
+    runError = summarizeCompactionError(error);
+    if (request.autoCause !== "idle") {
+      log.warn(`evt=compaction_request_run_failed episode=${episodeId} error=${JSON.stringify(runError)}`);
+    }
+    outcome = { compacted: false, reason: "run_failed", detail: runError };
   }
   if (outcome.compacted) {
     await deps.onCompacted?.(outcome.tokensAfter);
     // The cache figures say whether the summary call read the conversation from the cache.
     const usage = outcome.usage;
     const figures = usage
-      ? ` cacheRead=${usage.cacheRead} cacheWrite=${usage.cacheWrite} input=${usage.input} output=${usage.output}`
+      ? ` cacheRead=${usage.cacheRead} cacheWrite=${usage.cacheWrite} input=${usage.input} output=${usage.output}` +
+        (usage.reasoning !== undefined ? ` reasoning=${usage.reasoning}` : "")
       : "";
     log.info(`evt=compaction_request outcome=compacted by=cache_call${figures} episode=${episodeId}`);
     return {
@@ -278,7 +501,7 @@ async function compactLatched(params: {
       ...(usage ? { usage } : {}),
     };
   }
-  return await compactWithFallback({ deps, episodeId, skipReason: outcome.reason });
+  return await compactWithFallback({ deps, episodeId, skipReason: outcome.reason, error: runError, confirmedPins });
 }
 
 /**
@@ -344,16 +567,93 @@ async function runRegisteredCompactOnly(params: {
       requestSource: request.source,
       ...(request.requestedBy ? { requestedBy: request.requestedBy } : {}),
       ...(request.autoCause ? { autoCause: request.autoCause } : {}),
+      ...(request.confirmedPins?.length ? { confirmedPins: request.confirmedPins } : {}),
       ...(request.onlyRoute ? { onlyRoute: true } : {}),
     },
   });
   return result.compactOnly ?? { compacted: false, reason: "call_not_made", detail: "no_outcome" };
 }
 
+/**
+ * One hidden, timeout-bounded `pre-compaction-check` turn ahead of an
+ * operator-requested compaction, using the session's last turn bound to its
+ * live place.
+ */
+async function runLivePreCompactionCheckTurn(params: {
+  config: PlayerOneConfig;
+  turn: SessionLastTurn;
+  request: SessionCompactionRequest;
+  episodeId: string;
+  pins: readonly SessionPin[];
+  loadedTools: readonly string[];
+}): Promise<PreCompactionCheckOutcome | { status: "skipped"; reason: PreCompactionCheckSkipReason }> {
+  const { config, request, episodeId } = params;
+  const place = readSessionTurnPlace({ config, sessionKeys: sessionKeysOf(request) });
+  const bound = place ? bindLastTurnToPlace(params.turn, place) : { ok: false as const, reason: "no_row" as const };
+  if (!bound.ok) {
+    log.warn(
+      `evt=pre_compaction_check_refused reason=${bound.reason} episode=${episodeId} session=${request.sessionKey}`,
+    );
+    return { status: "skipped", reason: "last_turn_refused" };
+  }
+  const boundTurn = bound.turn;
+  const route = request.route;
+  const runId = `pre-compaction-check-${episodeId}`;
+  return await runPreCompactionCheck({
+    sessionKey: request.sessionKey,
+    episodeId,
+    pins: params.pins,
+    loadedTools: params.loadedTools,
+    deferTimeoutUntilStarted: true,
+    runCheckTurn: async ({ inputSystemEntry, abortSignal, timeoutMs, onTurnStarted, onConfirmed }) => {
+      registerAgentRunContext(runId, {
+        sessionKey: compactionBroadcastKey(request.sessionKey),
+        inputSystemEntry,
+        isControlUiVisible: false,
+      });
+      try {
+        const result = await runEmbeddedPiAgent({
+          ...boundTurn,
+          config,
+          ...(route
+            ? {
+                provider: route.provider,
+                model: route.model,
+                authProfileId: route.authProfileId,
+                authProfileIdSource: route.authProfileId ? ("user" as const) : boundTurn.authProfileIdSource,
+              }
+            : {}),
+          prompt: "",
+          runId,
+          inputSystemEntry,
+          suppressAssistantDisplay: true,
+          suppressLifecycleEvents: true,
+          disableMessageTool: true,
+          clientTools: undefined,
+          hasRepliedRef: undefined,
+          closedToSteering: "compaction",
+          timeoutMs,
+          abortSignal,
+          withdrawSignal: abortSignal,
+          onRunStarted: onTurnStarted,
+          onPreCompactionConfirmed: onConfirmed,
+        });
+        if (result?.meta?.error) {
+          throw new Error(result.meta.error.message || result.meta.error.kind);
+        }
+      } finally {
+        clearAgentRunContext(runId);
+      }
+    },
+  });
+}
+
 /** The live effects, for a caller that supplies only its own fallback and bookkeeping. */
 export function liveSessionCompactionDeps(
-  own: Pick<SessionCompactionDeps, "fallback" | "onCompacted">,
+  own: Pick<SessionCompactionDeps, "fallback" | "onCompacted"> & { cfg?: PlayerOneConfig },
 ): SessionCompactionDeps {
+  const { cfg, ...rest } = own;
+  const resolveCfg = () => cfg ?? loadConfig();
   return {
     offerToRunningTurn: (sessionKeys) => offerRunCompaction(sessionKeys, "user_requested"),
     turnUnderWay: ({ sessionId, sessionKeys }) =>
@@ -361,10 +661,29 @@ export function liveSessionCompactionDeps(
     // The row's record after a restart, which a stale one cannot pass:
     // chooseCompactOnlyTurn refuses another transcript's.
     readLastTurn: (sessionKeys) =>
-      readSessionLastTurn(sessionKeys) ?? loadStoredSessionLastTurn({ config: loadConfig(), sessionKeys }),
+      readSessionLastTurn(sessionKeys) ?? loadStoredSessionLastTurn({ config: resolveCfg(), sessionKeys }),
     latchRequest: (sessionKey, origin) => latchCompactionRequest({ sessionKey, origin }),
     releaseRequest: releaseCompactionRequest,
     runCompactOnly: runCompactOnlyTurn,
-    ...own,
+    inspectPreCompactionCheck: ({ sessionKey, aliasKeys }) =>
+      inspectPreCompactionCheckForSession({ cfg: resolveCfg(), sessionKey, aliasKeys }),
+    emitPreCompactionNotice: async ({ sessionKey, episodeId, event, text, reason }) => {
+      await appendSystemEntryWarm({
+        sessionKey,
+        type: "system-notice",
+        severity: "info",
+        text,
+        data: {
+          source: PRE_COMPACTION_CHECK_NOTICE_SOURCE,
+          event,
+          episodeId,
+          ...(reason ? { reason } : {}),
+        },
+        idempotencyKey: `pre-compaction-check-notice:${episodeId}:${event}`,
+      });
+    },
+    runPreCompactionCheck: ({ turn, request, episodeId, pins, loadedTools }) =>
+      runLivePreCompactionCheckTurn({ config: resolveCfg(), turn, request, episodeId, pins, loadedTools }),
+    ...rest,
   };
 }

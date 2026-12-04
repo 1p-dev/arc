@@ -36,11 +36,41 @@ import type {
 } from "./types.js";
 
 /** What the place needs from the gateway: the computer deps a harness session on a computer already had. */
-export type SidekickPlaceDeps = Pick<HarnessComputerDeps, "transport" | "facts" | "ensureHome" | "writeFolder">;
+export type SidekickPlaceDeps = Pick<
+  HarnessComputerDeps,
+  "transport" | "facts" | "ensureHome" | "writeFolder" | "launchEnv"
+>;
 
 /** Prints the account's home there, and nothing else. */
 const HOME_SCRIPT = "process.stdout.write(require('node:os').homedir());";
 const HOME_ANSWER_BYTES = 4096;
+
+/** Prefix used to distinguish a valid PATH probe answer from unrelated output. */
+const LOCAL_BIN_PATH_PREFIX = "PATH=";
+const LAUNCH_ENV_ANSWER_BYTES = 16_384;
+const LAUNCH_ENV_TIMEOUT_MS = 10_000;
+
+/**
+ * Prints `PATH=<home>/.local/bin:<PATH>` when `$HOME/.local/bin` exists as a directory on the computer and is not
+ * already on `PATH`; prints nothing otherwise. Sidekick on POSIX/WSL runs under a non-login environment whose `PATH`
+ * omits `~/.local/bin` (where `gh` and user CLIs live), so harness child shells fail without it.
+ */
+export const POSIX_LOCAL_BIN_PATH_SCRIPT = [
+  "const fs = require('node:fs');",
+  "const os = require('node:os');",
+  "const path = require('node:path');",
+  "const home = os.homedir();",
+  "if (!home || !home.startsWith('/')) process.exit(0);",
+  "const localBin = path.posix.join(home, '.local', 'bin');",
+  "const current = process.env.PATH || '';",
+  "const entries = current.split(':').filter(Boolean);",
+  "if (entries.includes(localBin)) process.exit(0);",
+  "try {",
+  "  if (fs.statSync(localBin).isDirectory()) {",
+  `    process.stdout.write(${JSON.stringify(LOCAL_BIN_PATH_PREFIX)} + (current ? localBin + ':' + current : localBin));`,
+  "  }",
+  "} catch {}",
+].join(" ");
 
 export class SidekickPosixPlace implements HarnessPlace {
   readonly kind = "sidekick" as const;
@@ -48,6 +78,8 @@ export class SidekickPosixPlace implements HarnessPlace {
   readonly transport: AcpTransport;
   /** The home learnt there, and the connection it was learnt on. */
   private learnt: { connection: string | undefined; home: string } | undefined;
+  /** The extra launch environment learnt there (e.g. PATH with ~/.local/bin), and the connection it was learnt on. */
+  private learntLaunchEnv: { connection: string | undefined; env: Readonly<Record<string, string>> } | undefined;
 
   constructor(
     readonly computer: { name: string; nodeId: string },
@@ -116,6 +148,52 @@ export class SidekickPosixPlace implements HarnessPlace {
 
   adapterCommand(definition: HarnessDefinition): { command: string; args: string[] } {
     return harnessAdapterCommand(definition);
+  }
+
+  /**
+   * Extra launch environment for this POSIX computer: prepends `$HOME/.local/bin` to the computer's `PATH` when that
+   * directory exists and is not already on `PATH`. Cached per Sidekick connection; fails open to `{}` so a probe
+   * error never blocks starting a harness.
+   */
+  async launchEnv(): Promise<Readonly<Record<string, string>>> {
+    if (this.deps.launchEnv) {
+      return await this.deps.launchEnv();
+    }
+    const { connection } = this.deps.facts(this.computer.nodeId);
+    if (this.learntLaunchEnv && this.learntLaunchEnv.connection === connection) {
+      return this.learntLaunchEnv.env;
+    }
+    let result: PlaceRunResult;
+    try {
+      result = await this.run(
+        { script: POSIX_LOCAL_BIN_PATH_SCRIPT, args: [] },
+        { maxAnswerBytes: LAUNCH_ENV_ANSWER_BYTES, timeoutMs: LAUNCH_ENV_TIMEOUT_MS },
+      );
+    } catch {
+      return {};
+    }
+    if (result.code !== 0) {
+      return {};
+    }
+    const answer = result.answer;
+    if (answer === "") {
+      this.learntLaunchEnv = { connection, env: {} };
+      return {};
+    }
+    if (!answer.startsWith(LOCAL_BIN_PATH_PREFIX)) {
+      return {};
+    }
+    const nextPath = answer.slice(LOCAL_BIN_PATH_PREFIX.length);
+    if (
+      !nextPath ||
+      !this.paths.isAbsolute(nextPath) ||
+      ["\n", "\r", "\u0000"].some((character) => nextPath.includes(character))
+    ) {
+      return {};
+    }
+    const env: Readonly<Record<string, string>> = { PATH: nextPath };
+    this.learntLaunchEnv = { connection, env };
+    return env;
   }
 
   async findCli(definition: HarnessDefinition): Promise<string | undefined> {

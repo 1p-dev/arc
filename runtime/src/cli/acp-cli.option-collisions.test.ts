@@ -12,13 +12,13 @@ import { withTempSecretFiles } from "../test-utils/secret-file-fixture.js";
 const runAcpClientInteractive = vi.fn(async (_opts: unknown) => {});
 const serveAcpGateway = vi.fn(async (_opts: unknown) => {});
 
-const defaultRuntime = {
+const defaultRuntime = vi.hoisted(() => ({
   log: vi.fn(),
   error: vi.fn(),
   writeStdout: vi.fn(),
   writeJson: vi.fn(),
   exit: vi.fn(),
-};
+}));
 
 const passwordKey = () => ["pass", "word"].join("");
 

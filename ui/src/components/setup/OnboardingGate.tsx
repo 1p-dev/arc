@@ -20,6 +20,8 @@ const ReadinessContext = createContext<GatewayReadiness>({
   loading: true,
   hasModels: null,
   hasPlugin: null,
+  onboarded: null,
+  onboardingPending: false,
   error: null,
   recheck: () => {},
   forceSetup: () => {},

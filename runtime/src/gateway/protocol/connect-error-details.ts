@@ -32,6 +32,12 @@ export const ConnectErrorDetailCodes = {
   // An Arc app's credential that is unknown, ended or sent with anything else (`apps/app-credential.ts`). The page
   // mints a new one; nothing retries with it.
   APP_CREDENTIAL_INVALID: "APP_CREDENTIAL_INVALID",
+  // An instance token refused (`gateway/platform-token.ts`): `reason` says why. `expired` and `unavailable` mean
+  // exchange again (or wait) and reconnect; the rest will not get better by retrying the same frame.
+  PLATFORM_TOKEN_INVALID: "PLATFORM_TOKEN_INVALID",
+  // A device signed in to the platform presented something other than an instance token on a hosted gateway: there is
+  // no way back to pairing for it, so it exchanges for an instance token and connects with that.
+  PLATFORM_TOKEN_REQUIRED: "PLATFORM_TOKEN_REQUIRED",
 } as const;
 
 export type ConnectErrorDetailCode = (typeof ConnectErrorDetailCodes)[keyof typeof ConnectErrorDetailCodes];

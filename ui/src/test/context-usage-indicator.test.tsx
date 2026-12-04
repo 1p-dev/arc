@@ -35,11 +35,15 @@ const state = vi.hoisted(() => ({
     model: null as { contextWindow: number; name: string } | null,
     settled: true,
   },
+  useSessionContextUsageCalls: [] as Array<{ sessionKey: string | null | undefined; options?: { enabled?: boolean } }>,
 }));
 
 vi.mock("@/monitors/hooks", () => ({
   splitModelRef: (modelRef: string | null) => modelRef?.split("/", 2) ?? [null, null],
-  useSessionContextUsage: () => state.contextUsage,
+  useSessionContextUsage: (sessionKey: string | null | undefined, options?: { enabled?: boolean }) => {
+    state.useSessionContextUsageCalls.push({ sessionKey, options });
+    return options?.enabled === false ? null : state.contextUsage;
+  },
   useSingleModelLookup: () => state.activeModelLookup,
 }));
 
@@ -55,6 +59,7 @@ beforeEach(() => {
   };
   state.chatModel = null;
   state.activeModelLookup = { model: null, settled: true };
+  state.useSessionContextUsageCalls = [];
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -512,6 +517,41 @@ describe("the context gauge never divides across two models", () => {
     fireEvent.focus(trigger);
     const tooltip = await screen.findByRole("tooltip");
     expect(within(tooltip).getByText("64k / 128k (50%)")).toBeInTheDocument();
+  });
+
+  it("disables context-usage fetching while the chat has no saved session_index row", () => {
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:aa:unsaved-side-chat"
+        sessionExists={false}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    expect(state.useSessionContextUsageCalls).toContainEqual({
+      sessionKey: "agent:main:aa:unsaved-side-chat",
+      options: { enabled: false },
+    });
+    expect(screen.queryByRole("button", { name: /compaction confirmation/i })).not.toBeInTheDocument();
+  });
+
+  it("stays hidden when the server answers an empty zeroed usage snapshot", () => {
+    state.contextUsage = {
+      contextWindow: null as unknown as number,
+      effective: 0,
+      model: null as unknown as string,
+    };
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:aa:empty-usage"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /compaction confirmation/i })).not.toBeInTheDocument();
   });
 });
 

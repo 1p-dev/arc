@@ -32,6 +32,8 @@ The sweep runs `raw: true` because you judge every template yourself: a ranked s
 - **They pivot while in preview** -> `forge.back_to_gallery` FIRST (else the
   re-filter is invisible -- they still see the old card), then filter/select.
 - `forge.gallery.clear_filter` returns to the full gallery.
+- `forge.gallery.filter` also accepts `domains` (for example `["content", "frontend"]`) to filter by domain. If only one template clearly fits, skip filtering and call `forge.select_template` straight away.
+- `forge.select_template` takes the kebab-case template slug returned by the `forge_templates` search (for example `account-executive` or `blog-writer`) and works from any gallery state, whether a filter is active or not.
 
 The pane is read-only, so the forge editing verbs (`set_field`, `add_skill`,
 `remove_skill`, `suggest`, `highlight`, `commit_request`, `start_building`) are

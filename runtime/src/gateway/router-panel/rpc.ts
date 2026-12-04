@@ -5,8 +5,13 @@
  * - `routers.panel.setManagementKey`
  * - `routers.panel.clearManagementKey`
  * - `routers.panel.signin`
+ * - `routers.panel.nameAccounts`: Arc names the router's unnamed accounts (A-1201-12); the operator's dialog on the
+ *   router window is the confirm.
+ * - `routers.panel.sync`: Operator-only forced discovery & management sync for one router (T-1203).
  */
 
+import type { RouterNamingResult } from "../../agents/auth-profiles/adapter-naming.js";
+import { syncRouterProviderDiscoveryNow } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -18,6 +23,7 @@ import type { GatewayClient, GatewayRequestHandlers } from "../server-methods/ty
 import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
 import {
   DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
+  hasRouterAutoNamingConsent,
   isCliProxyProviderRecord,
   isValidRouterInstanceId,
   normalizePinnedSha256,
@@ -90,6 +96,11 @@ export interface RouterPanelStatusResponse {
   links?: RouterManagementLinks;
   /** The accounts behind the router by service, with 30-day turns and tokens, from core's cache (B-6). */
   accounts?: RouterAccountsView;
+  /**
+   * True only when a pre-existing router has a linked management key, unnamed accounts, and no saved or carried
+   * automatic-naming consent (T-cd04bbac9d57, option a). Gates the one-time opt-in prompt on the router row.
+   */
+  needsAutoNamingConsent?: boolean;
 }
 
 export interface RouterPanelRpcDeps {
@@ -98,7 +109,18 @@ export interface RouterPanelRpcDeps {
   upsertProvider?: typeof upsertProvider;
   validateVaultItem?: (itemId: string, check?: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
   readAccounts?: (provider: string) => RouterAccountsView | undefined;
+  nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
+  syncRouter?: (provider: string) => Promise<{ read: "ok" | "failed" } | void>;
   now?: () => number;
+}
+
+async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
+  const { nameAdapterAccounts } = await import("../../agents/auth-profiles/adapter-naming.js");
+  return await nameAdapterAccounts(provider, { ...params, grantConsent: true });
+}
+
+async function syncRouterThroughRuntime(provider: string): Promise<{ read: "ok" | "failed" }> {
+  return await syncRouterProviderDiscoveryNow(provider);
 }
 
 function readInstanceIdParam(params: unknown): string | null {
@@ -195,12 +217,18 @@ async function computeRouterPanelStatus(
       reasonDetail: "This router provider has no valid HTTP(S) base URL.",
     };
   }
+  const hasUnnamedAccounts = Boolean(
+    accounts?.upstreams.some((upstream) => upstream.accounts.some((account) => account.nameState === "unnamed")),
+  );
+  if (status.managementKeyLinked && hasUnnamedAccounts && !hasRouterAutoNamingConsent(record)) {
+    status.needsAutoNamingConsent = true;
+  }
   if (!routerOrigin) {
     return {
       ...status,
       reason: "router_origin_not_configured",
-      reasonDetail:
-        "Set PLAYER_ONE_ROUTER_URL to a dedicated isolated origin (separate from Arc UI and content origins) to open the router panel.",
+      // Shown to the operator (/admin/routers/<id>) and agents: what they get, never setup steps or env names.
+      reasonDetail: "The built-in panel is off here; Open management opens the router's own management page.",
     };
   }
   if (!status.managementKeyLinked) {
@@ -351,10 +379,10 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         return;
       }
       const existingMeta = readRouterPanelMeta(record.meta);
-      const updatedMeta = withRouterPanelMeta(
-        record.meta,
-        existingMeta?.pinnedSha256 ? { pinnedSha256: existingMeta.pinnedSha256 } : undefined,
-      );
+      const updatedMeta = withRouterPanelMeta(record.meta, {
+        ...(existingMeta?.pinnedSha256 ? { pinnedSha256: existingMeta.pinnedSha256 } : {}),
+        namingConsentRevoked: true,
+      });
       resolvedDeps.upsertProvider(
         {
           id: record.id,
@@ -372,6 +400,83 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       log.info(`evt=router_panel_key_cleared instanceId=${instanceId}`);
       const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
       respond(true, status, undefined);
+    },
+
+    "routers.panel.nameAccounts": async ({ params, respond, client }) => {
+      if (!isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const instanceId = readInstanceIdParam(params);
+      if (!instanceId) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "invalid routers.panel.nameAccounts params: valid instanceId required",
+          ),
+        );
+        return;
+      }
+      const record = resolvedDeps.getProvider(instanceId);
+      if (!record || !isCliProxyProviderRecord(record)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`),
+        );
+        return;
+      }
+      const naming = await (deps.nameAccounts ?? nameThroughRuntime)(instanceId, { by: "operator" });
+      const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      respond(true, { naming, status }, undefined);
+    },
+
+    "routers.panel.sync": async ({ params, respond, client }) => {
+      if (!isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const instanceId = readInstanceIdParam(params);
+      if (!instanceId) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.sync params: valid instanceId required"),
+        );
+        return;
+      }
+      const record = resolvedDeps.getProvider(instanceId);
+      if (!record || !isCliProxyProviderRecord(record)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`),
+        );
+        return;
+      }
+      if (!record.enabled) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "Enable this provider before refreshing its router accounts."),
+        );
+        return;
+      }
+      if (!normalizeRouterUpstreamRootUrl(record.baseUrl)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "This router provider has no valid HTTP(S) base URL."),
+        );
+        return;
+      }
+      const syncResult = await (deps.syncRouter ?? syncRouterThroughRuntime)(instanceId);
+      const read: "ok" | "failed" = syncResult?.read ?? "ok";
+      const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      log.info(`evt=router_panel_synced instanceId=${instanceId} read=${read}`);
+      respond(true, { ok: true, instanceId, read, status }, undefined);
     },
 
     "routers.panel.signin": async ({ params, respond, client }) => {

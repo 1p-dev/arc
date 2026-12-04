@@ -81,7 +81,7 @@ function isParentInsideTrustedRoot(parentURL: string | undefined): boolean {
 }
 
 function buildCompiledSdkAliasUrls(modulePath: string): Map<string, string> {
-  const rawMap = buildPluginLoaderAliasMap(modulePath);
+  const rawMap = buildPluginLoaderAliasMap(modulePath, { includeOperatorOnly: true });
   const compiled = new Map<string, string>();
   for (const [specifier, targetPath] of Object.entries(rawMap)) {
     if (!shouldPreferNativeJiti(targetPath)) {

@@ -6,11 +6,13 @@
  * `player-one/plugin-sdk/projects` seam, which re-exports `projects/store.ts`, so the
  * import beside it here is the same three functions.
  */
+import { getRun } from "../flowdown/store/runs.js";
 import { bulkMembership, getSessionProjectId, listProjectsForEntity } from "./store.js";
 
 type NotificationSource =
   | { kind: "agent"; sessionKey?: string }
   | { kind: "job"; jobId: string }
+  | { kind: "flow"; runId: string }
   | { kind: string; [key: string]: unknown };
 
 export function projectIdForJobNotification(jobId: string): string | undefined {
@@ -38,6 +40,11 @@ export function projectIdForOperatorRequest(source: NotificationSource): string 
   if (source.kind === "job") {
     const jobId = typeof source.jobId === "string" ? source.jobId : "";
     return projectIdForJobNotification(jobId);
+  }
+  if (source.kind === "flow") {
+    const runId = typeof source.runId === "string" ? source.runId.trim() : "";
+    const projectId = runId ? getRun(runId)?.projectId?.trim() : "";
+    return projectId || undefined;
   }
   return undefined;
 }

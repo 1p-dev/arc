@@ -68,4 +68,30 @@ describe("a provider's place in a kind's order", () => {
     });
     expect(failed.size).toBe(0);
   });
+
+  it("shares one in-flight read across concurrent callers and drops stale results after forgetProviderOrders", async () => {
+    let release!: (value: ModelPurposesPayload) => void;
+    const firstRead = vi.fn(
+      () =>
+        new Promise<ModelPurposesPayload>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const pending = Promise.all([
+      currentProviderOrders({ now: 3_000, read: firstRead }),
+      currentProviderOrders({ now: 3_000, read: firstRead }),
+      currentProviderOrders({ now: 3_000, read: firstRead }),
+    ]);
+    expect(firstRead).toHaveBeenCalledTimes(1);
+    forgetProviderOrders();
+    release(payload());
+    const [a, b, c] = await pending;
+    expect(a).toBe(b);
+    expect(b).toBe(c);
+    expect(providerPosition(a, "embedding", "google")).toBe(1);
+
+    const secondRead = vi.fn(payload);
+    await currentProviderOrders({ now: 3_050, read: secondRead });
+    expect(secondRead).toHaveBeenCalledTimes(1);
+  });
 });

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { autoModelUnavailable } from "../agents/auto-model/available.js";
+import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   formatNotRoutablePinRefusal,
@@ -17,6 +18,17 @@ import {
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import {
+  checkCrossPayerPoolAccess,
+  resolveActivePoolForContext,
+  resolveInheritedPoolIdForChild,
+} from "../agents/routing/active-pool.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  normalizeAccountPoolId,
+  readAccountPool,
+} from "../agents/routing/pools-store.js";
 import { isKnownRole } from "../agents/routing/roles.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {
@@ -35,16 +47,22 @@ import {
   reconcileThinkLevel,
   type ThinkLevel,
 } from "../auto-reply/thinking.js";
+import type { AvailabilityReasonCode } from "../canon/availability-verdict.js";
 import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CURRENT_PLAYER_ONE_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
 import { isTeamChatDisplayMode, TEAM_CHAT_DISPLAY_MODES } from "../infra/team-chat-display.js";
+import { getProject, getSessionProjectId } from "../projects/store.js";
 import {
   isAcpSessionKey,
   isSubagentSessionKey,
   normalizeAgentId,
   parseAgentSessionKey,
 } from "../routing/session-key.js";
+import {
+  readAncestorEntryForArcCompaction,
+  resolveArcChildIdleCompactionDefault,
+} from "../sessions/arc-compaction-default.js";
 import { applyVerboseOverride, parseVerboseOverride } from "../sessions/level-overrides.js";
 import { isMessageOrigin } from "../sessions/message-origin.js";
 import { assertSessionFitsCandidateModel, type ModelFitRefusal } from "../sessions/model-fit-check.js";
@@ -122,6 +140,24 @@ function normalizeSubagentControlScope(raw: string): "children" | "none" | undef
   return undefined;
 }
 
+export type AvailabilityPatchRefusal = {
+  kind: "PROVIDER_DISABLED" | "POOL_CAPABILITY_DISABLED" | "MODEL_DISABLED";
+  candidate: string;
+  reason?: AvailabilityReasonCode;
+  canBill?: boolean;
+  message: string;
+};
+
+export type SessionPatchModelRefusal = (
+  | ModelFitRefusal
+  | ModelPinRefusal
+  | AgentModelNotInCatalogueRefusal
+  | AvailabilityPatchRefusal
+) & {
+  reason?: AvailabilityReasonCode;
+  canBill?: boolean;
+};
+
 export async function applySessionsPatchToStore(params: {
   cfg: PlayerOneConfig;
   store: Record<string, SessionEntry>;
@@ -151,7 +187,7 @@ export async function applySessionsPatchToStore(params: {
       ok: true;
       entry: SessionEntry;
       changes?: SessionSettingsDelta;
-      modelRefused?: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal;
+      modelRefused?: SessionPatchModelRefusal;
       /**
        * The helper lineage this write left on the row, when it left one.
        *
@@ -201,7 +237,7 @@ export async function applySessionsPatchToStore(params: {
   // Set when a requested model switch was refused by the context-fit guard;
   // the switch is skipped (current model kept) and this is surfaced on the
   // result so the caller can notify without dropping the turn.
-  let modelRefused: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal | undefined;
+  let modelRefused: SessionPatchModelRefusal | undefined;
   let acceptedModelSelection = false;
   // Auto chooses the model and the effort, so a patch naming either beside it
   // is refused before any arm runs (the Auto arm itself is below the model's).
@@ -724,20 +760,48 @@ export async function applySessionsPatchToStore(params: {
       // picking the model that was currently the default stored nothing, and
       // the next chain move silently took the session elsewhere.
       const isDefault = false;
-      // The provider arm (#488) and the model arm (ruling 25): a pin on a
-      // provider the operator switched off, or on a model they ignored, is
-      // refused HERE, at write time, with the same calm sentence the run
-      // gate uses -- so no surface can report "done" about a pin dispatch
-      // will refuse one turn later. Same refuses-but-answers shape as the fit
-      // guard below: the refusal rides the result, the turn still runs on the
-      // current model. Clearing an override back to the default is not a pin.
+      const candidateCatalogEntry = catalog.find(
+        (entry) => entry.provider === resolved.ref.provider && entry.id === resolved.ref.model,
+      );
+      const availabilityVerdict = evaluateAvailability(
+        {
+          kind: "chat",
+          modelRef: { provider: resolved.ref.provider, model: resolved.ref.model },
+          ...(namedAccount ? { profileId: namedAccount } : {}),
+          caller: patch.initiatedBy === "agent" ? "agent" : "operator",
+          now,
+        },
+        candidateCatalogEntry?.name ? { modelLabel: candidateCatalogEntry.name } : undefined,
+      );
       if (!isDefault) {
         const pinRefusal = resolveModelPinRefusal({
           provider: resolved.ref.provider,
           model: resolved.ref.model,
         });
         if (pinRefusal) {
-          modelRefused = pinRefusal;
+          modelRefused = {
+            ...pinRefusal,
+            reason: availabilityVerdict.reason,
+            canBill: availabilityVerdict.canBill,
+          };
+        } else if (
+          !availabilityVerdict.enabled &&
+          (availabilityVerdict.reason === "disabled_provider" ||
+            availabilityVerdict.reason === "disabled_model_for_kind" ||
+            availabilityVerdict.reason === "disabled_capability_for_pool")
+        ) {
+          modelRefused = {
+            kind:
+              availabilityVerdict.reason === "disabled_provider"
+                ? "PROVIDER_DISABLED"
+                : availabilityVerdict.reason === "disabled_capability_for_pool"
+                  ? "POOL_CAPABILITY_DISABLED"
+                  : "MODEL_DISABLED",
+            candidate: resolved.key,
+            reason: availabilityVerdict.reason,
+            canBill: availabilityVerdict.canBill,
+            message: availabilityVerdict.explanation,
+          };
         }
       }
       // A third arm, agent-only: the operator's ruling is that an agent may
@@ -775,9 +839,17 @@ export async function applySessionsPatchToStore(params: {
       // the picker or /model, never meets this arm, and nor does one call that
       // merely names a model.
       if (!modelRefused && patch.initiatedBy === "agent") {
-        modelRefused =
-          resolveAgentNotRoutablePinRefusal({ provider: resolved.ref.provider, model: resolved.ref.model }) ??
-          undefined;
+        const agentRefusal = resolveAgentNotRoutablePinRefusal({
+          provider: resolved.ref.provider,
+          model: resolved.ref.model,
+        });
+        if (agentRefusal) {
+          modelRefused = {
+            ...agentRefusal,
+            reason: agentRefusal.reason ?? availabilityVerdict.reason,
+            canBill: agentRefusal.canBill ?? availabilityVerdict.canBill,
+          };
+        }
       }
       // Context-fit guard (same policy as the inline /model directive path):
       // when an existing conversation no longer fits a candidate model, SKIP
@@ -815,7 +887,19 @@ export async function applySessionsPatchToStore(params: {
         !spendAgentNotRoutablePinGrant({ provider: resolved.ref.provider, model: resolved.ref.model })
       ) {
         const candidate = `${resolved.ref.provider}/${resolved.ref.model}`;
-        modelRefused = { kind: "MODEL_NOT_ROUTABLE", candidate, message: formatNotRoutablePinRefusal(candidate) };
+        modelRefused = {
+          kind: "MODEL_NOT_ROUTABLE",
+          candidate,
+          reason: availabilityVerdict.reason,
+          canBill: availabilityVerdict.canBill,
+          message: formatNotRoutablePinRefusal(
+            candidate,
+            "model",
+            true,
+            false,
+            availabilityVerdict.accounts.length > 0 ? availabilityVerdict.canBill : undefined,
+          ),
+        };
       }
       if (!modelRefused) {
         const selectionBefore = `${next.providerOverride ?? ""}/${next.modelOverride ?? ""}`;
@@ -844,6 +928,139 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
+  // Account pool binding on the session/task (D-1203; `null` clears back to agent/project/default inheritance).
+  const readSessionProject = (key: string) => {
+    try {
+      const projectId = getSessionProjectId(key)?.trim();
+      return { projectId: projectId || undefined, project: projectId ? getProject(projectId) : null };
+    } catch {
+      return { projectId: undefined, project: null };
+    }
+  };
+  if ("poolId" in patch) {
+    const rawPool = patch.poolId;
+    if (rawPool === null) {
+      if (patch.initiatedBy === "agent") {
+        const { projectId, project } = readSessionProject(storeKey);
+        const fallback = resolveActivePoolForContext(
+          { agentId: sessionAgentId, projectId },
+          { readProjectDefaultPool: () => project?.defaultPoolId?.trim() || undefined },
+        );
+        const fallbackPool =
+          fallback.pool ??
+          (fallback.poolId === DEFAULT_ACCOUNT_POOL_ID
+            ? { id: DEFAULT_ACCOUNT_POOL_ID, name: DEFAULT_ACCOUNT_POOL_NAME, isDefault: true }
+            : { id: fallback.poolId, name: fallback.poolId, isDefault: false });
+        const access = checkCrossPayerPoolAccess({ requestedPool: fallbackPool, project });
+        if (!access.allowed) {
+          return invalid(
+            `cross_payer_confirmation_required: clearing this session's pool would fall back to "${access.requestedPoolName}" (${access.payerSummary}), which is outside this project's allowed pools (${access.allowedPools.join(", ")}); request operator confirmation before switching payers`,
+          );
+        }
+      }
+      delete next.poolId;
+      delete next.poolAssignedBy;
+      delete next.poolCoversChildren;
+    } else if (rawPool !== undefined) {
+      let normalizedPoolId: string;
+      try {
+        normalizedPoolId = normalizeAccountPoolId(rawPool);
+      } catch {
+        return invalid("invalid poolId");
+      }
+      const requestedAssignedBy =
+        "poolAssignedBy" in patch && patch.poolAssignedBy !== null && patch.poolAssignedBy !== undefined
+          ? patch.poolAssignedBy
+          : undefined;
+      // An agent-initiated patch (`initiatedBy: "agent"`) can never claim `"operator"` authority,
+      // and may only stamp `"inherited"` on a newly created child when the claimed pool matches
+      // what its parent session actually propagates (`resolveInheritedPoolIdForChild`).
+      const parentKey = leadKeyOf(next);
+      const isNewChildWithParentage = !existing && Boolean(parentKey);
+      let verifiedInherited = false;
+      if (
+        patch.initiatedBy === "agent" &&
+        requestedAssignedBy === "inherited" &&
+        isNewChildWithParentage &&
+        parentKey
+      ) {
+        const parentEntry = readAncestorEntryForArcCompaction({ cfg, store, sessionKey: parentKey });
+        const parentParsed = parseAgentSessionKey(parentKey);
+        const parentAgentId = normalizeAgentId(parentParsed?.agentId ?? resolveDefaultAgentId(cfg));
+        const { projectId: parentProjectId, project: parentProject } = readSessionProject(parentKey);
+        const expectedInherited = resolveInheritedPoolIdForChild(
+          {
+            parentSessionPoolId: parentEntry?.poolId,
+            parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
+            parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
+            parentAgentId,
+            parentProjectId,
+          },
+          { readProjectDefaultPool: () => parentProject?.defaultPoolId?.trim() || undefined },
+        );
+        verifiedInherited = expectedInherited !== undefined && expectedInherited === normalizedPoolId;
+      }
+      const assignedBy =
+        patch.initiatedBy === "agent"
+          ? verifiedInherited
+            ? "inherited"
+            : "agent"
+          : (requestedAssignedBy ?? "operator");
+      // Defense-in-depth cross-payer guard: an agent-initiated session patch may only pick a pool
+      // inside its project's allowedPools (or "default" when unset). Crossing outside requires an
+      // operator confirmation card (`pool-assign`), applied with poolAssignedBy: "operator".
+      if (assignedBy === "agent") {
+        const targetPool =
+          normalizedPoolId === DEFAULT_ACCOUNT_POOL_ID
+            ? (readAccountPool(DEFAULT_ACCOUNT_POOL_ID) ?? {
+                id: DEFAULT_ACCOUNT_POOL_ID,
+                name: DEFAULT_ACCOUNT_POOL_NAME,
+                isDefault: true,
+              })
+            : readAccountPool(normalizedPoolId);
+        if (!targetPool) {
+          return invalid(`account pool "${normalizedPoolId}" does not exist`);
+        }
+        const { project } = readSessionProject(storeKey);
+        const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
+        if (!access.allowed) {
+          return invalid(
+            `cross_payer_confirmation_required: account pool "${access.requestedPoolName}" (${access.payerSummary}) is outside this project's allowed pools (${access.allowedPools.join(", ")}); request operator confirmation before switching payers`,
+          );
+        }
+      }
+      next.poolId = normalizedPoolId;
+      next.poolAssignedBy = assignedBy;
+      if (patch.initiatedBy === "agent") {
+        delete next.poolCoversChildren;
+      } else if ("poolCoversChildren" in patch) {
+        if (patch.poolCoversChildren === null) {
+          delete next.poolCoversChildren;
+        } else if (typeof patch.poolCoversChildren === "boolean") {
+          next.poolCoversChildren = patch.poolCoversChildren;
+        }
+      }
+    }
+  } else if ("poolAssignedBy" in patch) {
+    if (patch.initiatedBy === "agent") {
+      return invalid("agents cannot change poolAssignedBy directly");
+    }
+    if (patch.poolAssignedBy === null) {
+      delete next.poolAssignedBy;
+    } else if (patch.poolAssignedBy !== undefined && next.poolId) {
+      next.poolAssignedBy = patch.poolAssignedBy;
+    }
+  } else if ("poolCoversChildren" in patch) {
+    if (patch.initiatedBy === "agent") {
+      return invalid("agents cannot change poolCoversChildren directly");
+    }
+    if (patch.poolCoversChildren === null) {
+      delete next.poolCoversChildren;
+    } else if (typeof patch.poolCoversChildren === "boolean" && next.poolId) {
+      next.poolCoversChildren = patch.poolCoversChildren;
+    }
+  }
+
   // Auto for a chat that has not chosen: its next turn asks the decision
   // model for its model and effort and pins the answer (commands/agent.ts).
   // The spawns start their chats on Auto through here, so the refusals live
@@ -853,7 +1070,13 @@ export async function applySessionsPatchToStore(params: {
       const pinned = `${next.providerOverride ? `${next.providerOverride}/` : ""}${next.modelOverride}`;
       return invalid(`this chat is pinned to ${pinned}; Auto chooses only for a chat with no pinned model.`);
     }
-    const unavailable = autoModelUnavailable({ cfg, agentId: sessionAgentId });
+    const { projectId: autoProjectId } = readSessionProject(storeKey);
+    const unavailable = autoModelUnavailable({
+      cfg,
+      agentId: sessionAgentId,
+      ...(next.poolId ? { poolId: next.poolId } : {}),
+      ...(autoProjectId ? { projectId: autoProjectId } : {}),
+    });
     if (unavailable) {
       return invalid(unavailable);
     }
@@ -984,6 +1207,26 @@ export async function applySessionsPatchToStore(params: {
   // knew them. It fills only what is missing, so an explicit stamp always wins
   // and the immutability rules above are never fought.
   const lineage = stampEntryLineage({ sessionKey: storeKey, entry: next });
+
+  // Every lead, worker and helper started inside an arc gets idle compaction on
+  // at 35% by default when its parentage is first recorded (Frank, 26 Nov 2026),
+  // unless the caller or operator config sets idle otherwise. Runs after
+  // `diffSessionSettings` so initial default stamping never emits a change notice.
+  const isInitialParentage =
+    (!existing?.spawnedBy && Boolean(next.spawnedBy)) ||
+    (!existing && Boolean(params.parentSessionKey) && !supportsSpawnLineage(storeKey));
+  const arcDefaultCompaction = resolveArcChildIdleCompactionDefault({
+    sessionKey: storeKey,
+    entry: next,
+    lineage,
+    patch,
+    cfg,
+    isInitialParentage,
+    readAncestor: (ancestorKey) => readAncestorEntryForArcCompaction({ cfg, store, sessionKey: ancestorKey }),
+  });
+  if (arcDefaultCompaction) {
+    next.compaction = arcDefaultCompaction;
+  }
 
   store[storeKey] = next;
   return {

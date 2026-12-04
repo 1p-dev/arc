@@ -2,7 +2,7 @@ import { normalizeProviderId } from "../agents/provider-id.js";
 import { getProvider, providersStoreAvailable, readProviders } from "../agents/providers/store.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import {
-  GOOGLE_ANTIGRAVITY_PROVIDER,
+  isBuiltInMachineSignInProvider,
   setMachineSignInProviderResolver,
   setRoutableProviderGuard,
 } from "../canon/machine-sign-in.js";
@@ -599,9 +599,10 @@ export function resolveSignInPluginScopeForCapability(params: {
  * (`webOAuth`, `deviceSignIn`, `accountIdentity`, `refreshOAuth`, or
  * `cliProjection`), plus any enabled non-bundled provider plugins, used for boot warmup.
  *
- * Bundled plugins that declare ONLY `harnessSignIn` (such as `google-antigravity`)
- * are deliberately excluded so a boot with no account for that harness never
- * loads its JS.
+ * Bundled plugins that declare ONLY Mode 2 `harnessSignIn` (for `credential.type === "machine"`
+ * accounts, such as the machine-held Antigravity CLI sign-in plugin) are deliberately excluded so
+ * a boot with no machine-held account for that harness never loads its JS; routed `:via:` accounts
+ * on the same upstream provider route through their virtual-account adapter instead.
  */
 export function resolveAllSignInPluginScope(
   params: {
@@ -683,7 +684,9 @@ function isProviderBlockedFromMachineSignIn(params: {
   normalizedPluginsConfig?: NormalizedPluginsConfig;
 }): boolean {
   const normalized = normalizeProviderId(params.provider);
-  if (!normalized || normalized === GOOGLE_ANTIGRAVITY_PROVIDER) {
+  // Built-in Mode 2 machine sign-in providers remain eligible for `credential.type === "machine"`
+  // manifests even when routed `:via:` accounts also exist under the same upstream provider id.
+  if (!normalized || isBuiltInMachineSignInProvider(normalized)) {
     return false;
   }
   if (curatedProviderRoutingKinds(normalized).length > 0) {
@@ -952,7 +955,7 @@ export function resolveProviderAgentUseFromManifests(params: {
 let resolvingMachineSignInProviders = false;
 setRoutableProviderGuard((provider) => {
   const normalized = normalizeProviderId(provider);
-  if (!normalized || normalized === GOOGLE_ANTIGRAVITY_PROVIDER) {
+  if (!normalized || isBuiltInMachineSignInProvider(normalized)) {
     return false;
   }
   if (curatedProviderRoutingKinds(normalized).length > 0) {

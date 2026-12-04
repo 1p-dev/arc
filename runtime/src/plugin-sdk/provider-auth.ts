@@ -69,6 +69,15 @@ export {
   type ProviderAccessReason,
   type ProviderAccessStatus,
 } from "../agents/providers/provider-access.js";
+export {
+  OutboundTransportError,
+  recordVirtualAccountFailureTrace,
+  resolveOutboundTransport,
+  type OutboundTransportFailureReason,
+  type OutboundTransportResolution,
+  type ResolveOutboundTransportOptions,
+  type ResolvedVirtualTransport,
+} from "../agents/providers/outbound-transport.js";
 export { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 export { deriveCodexAccountId } from "../agents/codex-account-id.js";
 export { formatApiKeyPreview, normalizeApiKeyInput, validateApiKeyInput } from "../plugins/provider-auth-input.js";

@@ -20,6 +20,7 @@ import {
 const view = (over: Partial<HarnessNudgeView> = {}): HarnessNudgeView => ({
   callsSinceSearch: 45,
   calls: 100,
+  steps: 100,
   hunting: false,
   generation: 0,
   ...over,

@@ -1019,31 +1019,69 @@ describe("progressive tool response wrapper ordering", () => {
   });
 });
 
-describe("modelSupportsDeferredToolUniverse (A-1125-72)", () => {
-  it("disables deferred tool universe on Bedrock Converse routes even if compat sets the flag", () => {
-    expect(
-      modelSupportsDeferredToolUniverse({
-        api: "bedrock-converse-stream",
-        compat: { supportsDeferredToolUniverse: true },
-      }),
-    ).toBe(false);
-    expect(
-      modelSupportsDeferredToolUniverse({
-        api: "player-one-bedrock-shaped:amazon-bedrock:https%3A%2F%2Fbedrock-runtime.us-east-1.amazonaws.com:off",
-        compat: { supportsDeferredToolUniverse: true },
-      }),
-    ).toBe(false);
+describe("modelSupportsDeferredToolUniverse (A-1125-72, T-1202)", () => {
+  it("disables deferred tool universe on Bedrock Converse and other non-Anthropic wires even if compat sets the flag", () => {
+    for (const api of [
+      "bedrock-converse-stream",
+      "player-one-bedrock-shaped:amazon-bedrock:https%3A%2F%2Fbedrock-runtime.us-east-1.amazonaws.com:off",
+      "openai-completions",
+      "openai-responses",
+      "google-generative-ai",
+    ]) {
+      expect(
+        modelSupportsDeferredToolUniverse({
+          provider: "anthropic",
+          id: "claude-sonnet-5-5",
+          api,
+          compat: { supportsDeferredToolUniverse: true },
+        }),
+        api,
+      ).toBe(false);
+    }
   });
 
-  it("enables deferred tool universe for anthropic-messages rows that set the flag", () => {
+  it("disables deferred tool universe on routes where the Anthropic wire wrapper does not apply RunToolPlan", () => {
+    for (const route of [
+      { provider: "anthropic-vertex", id: "claude-sonnet-5-5" },
+      { provider: "player-one-provider", id: "player-one-ai" },
+      { provider: "custom-self-hosted", id: "claude-sonnet-5-5" },
+    ]) {
+      expect(
+        modelSupportsDeferredToolUniverse({
+          ...route,
+          api: "anthropic-messages",
+          compat: { supportsDeferredToolUniverse: true },
+        }),
+        `${route.provider}/${route.id}`,
+      ).toBe(false);
+    }
+    // Missing provider/id fails closed so no caller can bypass the shared gate.
     expect(
       modelSupportsDeferredToolUniverse({
         api: "anthropic-messages",
         compat: { supportsDeferredToolUniverse: true },
       }),
-    ).toBe(true);
+    ).toBe(false);
+  });
+
+  it("enables deferred tool universe for direct Anthropic and unmasked player-one-provider rows that set the flag", () => {
+    for (const route of [
+      { provider: "anthropic", id: "claude-sonnet-5-5" },
+      { provider: "player-one-provider", id: "claude-sonnet-5-5" },
+    ]) {
+      expect(
+        modelSupportsDeferredToolUniverse({
+          ...route,
+          api: "anthropic-messages",
+          compat: { supportsDeferredToolUniverse: true },
+        }),
+        `${route.provider}/${route.id}`,
+      ).toBe(true);
+    }
     expect(
       modelSupportsDeferredToolUniverse({
+        provider: "anthropic",
+        id: "claude-sonnet-5-5",
         api: "anthropic-messages",
         compat: {},
       }),

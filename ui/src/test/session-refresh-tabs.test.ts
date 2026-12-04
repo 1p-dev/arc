@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TOKEN_STORAGE_KEY } from "@/gateway/device-identity";
 import { isConfigured, loadConfig, saveConfig } from "@/gateway/settings";
 import type { GatewayConfig } from "@/gateway/types";
 
@@ -18,10 +21,19 @@ import type { GatewayConfig } from "@/gateway/types";
 vi.mock("@/gateway/client", () => ({
   GatewayClient: class {
     readonly connects: GatewayConfig[] = [];
+    readonly connectOptions: Array<{ awaitBootstrapConfig?: () => Promise<GatewayConfig | null> } | undefined> = [];
+    readonly configUpdates: GatewayConfig[] = [];
     disconnects = 0;
     snapshot = null;
-    connect(config: GatewayConfig) {
+    connect(
+      config: GatewayConfig,
+      options?: { awaitBootstrapConfig?: () => Promise<GatewayConfig | null> },
+    ) {
       this.connects.push(config);
+      this.connectOptions.push(options);
+    }
+    updateConfig(config: GatewayConfig) {
+      this.configUpdates.push(config);
     }
     disconnect() {
       this.disconnects += 1;
@@ -59,7 +71,10 @@ const RENEWAL_MINUTE = 1152;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function signIn(sidecarToken: string): void {
+function signIn(
+  sidecarToken: string,
+  extra?: Partial<Pick<GatewayConfig, "sidecarIssuedAtMs" | "sidecarExpiresAtMs">>,
+): void {
   saveConfig({
     url: GATEWAY_URL,
     token: "",
@@ -68,15 +83,43 @@ function signIn(sidecarToken: string): void {
     language: "English",
     sidecarUrl: "",
     sidecarToken,
+    ...extra,
   });
+}
+
+function storeDeviceToken(deviceId = "dev-1", token = "device-token-0"): void { // secret-scan-ok: test fixture
+  localStorage.setItem(
+    "agency-device-identity-v1",
+    JSON.stringify({
+      version: 1,
+      deviceId,
+      publicKey: "pub-key-1",
+      privateKey: "priv-key-1",
+      createdAtMs: Date.now(),
+    }),
+  );
+  localStorage.setItem(
+    TOKEN_STORAGE_KEY,
+    JSON.stringify({
+      version: 1,
+      deviceId,
+      token,
+      role: "operator",
+      scopes: ["operator.admin"],
+      updatedAtMs: Date.now(),
+    }),
+  );
 }
 
 interface Tab {
   connects: GatewayConfig[];
+  connectOptions: Array<{ awaitBootstrapConfig?: () => Promise<GatewayConfig | null> } | undefined>;
+  configUpdates: GatewayConfig[];
   disconnects: () => number;
   loaded: Promise<void>;
   /** Settles once the tab's session renewal is running. */
   renewing: Promise<unknown>;
+  GatewayProvider: (typeof import("@/gateway/store"))["GatewayProvider"];
 }
 
 const openTabs: Array<Promise<() => void>> = [];
@@ -85,13 +128,21 @@ const openTabs: Array<Promise<() => void>> = [];
 async function openTab(): Promise<Tab> {
   vi.resetModules();
   const store = await import("@/gateway/store");
-  const client = store.gatewayClient as unknown as { connects: GatewayConfig[]; disconnects: number };
+  const client = store.gatewayClient as unknown as {
+    connects: GatewayConfig[];
+    connectOptions: Array<{ awaitBootstrapConfig?: () => Promise<GatewayConfig | null> } | undefined>;
+    configUpdates: GatewayConfig[];
+    disconnects: number;
+  };
   openTabs.push(store.sessionRenewal);
   return {
     connects: client.connects,
+    connectOptions: client.connectOptions,
+    configUpdates: client.configUpdates,
     disconnects: () => client.disconnects,
     loaded: store.initialConnectPromise,
     renewing: store.sessionRenewal,
+    GatewayProvider: store.GatewayProvider,
   };
 }
 
@@ -208,6 +259,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  cleanup();
   for (const stop of openTabs.splice(0)) (await stop)();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -465,5 +517,148 @@ describe("a tab left open", () => {
     expect(server.presented).toEqual(["session-0", "session-1"]);
     expect(isConfigured()).toBe(false);
     expect(tab.disconnects()).toBe(1);
+  });
+});
+
+describe("parallel connect with a stored device token (T-1201)", () => {
+  it("connects and renders GatewayProvider before POST /api/auth/refresh settles, then updates config in place", async () => {
+    installLocks();
+    const now = Date.now();
+    signIn("session-0", { sidecarIssuedAtMs: now - HOUR, sidecarExpiresAtMs: now + 23 * HOUR });
+    storeDeviceToken();
+    const server = authServer(["session-0"]);
+
+    // Server is still held: refresh has not answered yet.
+    const tab = await openTab();
+    expect(tab.connects).toEqual([expect.objectContaining({ sidecarToken: "session-0", url: GATEWAY_URL })]);
+    expect(tab.configUpdates).toEqual([]);
+
+    // GatewayProvider renders immediately instead of returning null while refresh is in flight.
+    render(createElement(tab.GatewayProvider, null, createElement("div", { "data-testid": "child" }, "ready")));
+    expect(screen.getByTestId("child")).toBeInTheDocument();
+
+    server.release();
+    await tab.loaded;
+
+    expect(server.presented).toEqual(["session-0"]);
+    expect(loadConfig().sidecarToken).toBe("session-1");
+    expect(tab.configUpdates).toEqual([
+      expect.objectContaining({ sidecarToken: "session-1", bootstrapToken: "bootstrap-1", url: GATEWAY_URL }),
+    ]);
+    expect(tab.disconnects()).toBe(0);
+  });
+
+  it("refreshes once across two returning tabs that both connect immediately", async () => {
+    installLocks();
+    const now = Date.now();
+    signIn("session-0", { sidecarIssuedAtMs: now - HOUR, sidecarExpiresAtMs: now + 23 * HOUR });
+    storeDeviceToken();
+    const server = authServer(["session-0"]);
+
+    const first = await openTab();
+    const second = await openTab();
+    // Both tabs opened their sockets immediately while the refresh is still held.
+    expect(first.connects).toHaveLength(1);
+    expect(second.connects).toHaveLength(1);
+
+    server.release();
+    await Promise.all([first.loaded, second.loaded]);
+
+    // Web Lock ensures only one POST /api/auth/refresh is sent.
+    expect(server.presented).toEqual(["session-0"]);
+    expect(loadConfig().sidecarToken).toBe("session-1");
+    expect(first.configUpdates).toEqual([expect.objectContaining({ sidecarToken: "session-1" })]);
+    expect(second.configUpdates).toEqual([expect.objectContaining({ sidecarToken: "session-1" })]);
+    expect(first.disconnects()).toBe(0);
+    expect(second.disconnects()).toBe(0);
+  });
+
+  it("disconnects both tabs and signs out once when the parallel refresh returns 401", async () => {
+    installLocks();
+    const now = Date.now();
+    signIn("session-0", { sidecarIssuedAtMs: now - HOUR, sidecarExpiresAtMs: now + 23 * HOUR });
+    storeDeviceToken();
+    const identityBefore = localStorage.getItem("agency-device-identity-v1");
+    expect(identityBefore).not.toBeNull();
+    const server = authServer([]); // session-0 was revoked server-side
+    const writes = vi.spyOn(Storage.prototype, "setItem");
+
+    const first = await openTab();
+    const second = await openTab();
+    server.release();
+    await Promise.all([first.loaded, second.loaded]);
+
+    expect(server.presented).toEqual(["session-0"]);
+    expect(writes.mock.calls.filter(([key]) => key === CONFIG_KEY)).toHaveLength(1);
+    expect(loadConfig()).toEqual(
+      expect.objectContaining({ sidecarToken: "", bootstrapToken: "", url: "" }),
+    );
+    expect(isConfigured()).toBe(false);
+    // Definitive 401 drops the stale device token so re-sign-in uses its fresh
+    // bootstrap token, while preserving the device identity keypair so the
+    // existing pairing is reused rather than orphaned.
+    expect(localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem("agency-device-identity-v1")).toBe(identityBefore);
+    expect(first.disconnects()).toBe(1);
+    expect(second.disconnects()).toBe(1);
+    await expect(first.connectOptions[0]?.awaitBootstrapConfig?.()).resolves.toBeNull();
+  });
+
+  it("waits for refresh and never connects when the stored session is already past sidecarExpiresAtMs", async () => {
+    installLocks();
+    const now = Date.now();
+    signIn("session-0", { sidecarIssuedAtMs: now - 25 * HOUR, sidecarExpiresAtMs: now - HOUR });
+    storeDeviceToken();
+    const server = authServer([]);
+
+    const tab = await openTab();
+    // Must not connect speculatively on a lapsed session, even with a stored device token.
+    expect(tab.connects).toEqual([]);
+    render(createElement(tab.GatewayProvider, null, createElement("div", { "data-testid": "child" }, "ready")));
+    expect(screen.queryByTestId("child")).not.toBeInTheDocument();
+
+    server.release();
+    await tab.loaded;
+
+    expect(server.presented).toEqual(["session-0"]);
+    expect(tab.connects).toEqual([]);
+    expect(isConfigured()).toBe(false);
+  });
+
+  it("waits for refresh when the stored session has no sidecarExpiresAtMs stamp", async () => {
+    installLocks();
+    signIn("session-0"); // legacy unstamped session
+    storeDeviceToken();
+    const server = authServer(["session-0"]);
+
+    const tab = await openTab();
+    expect(tab.connects).toEqual([]);
+
+    server.release();
+    await tab.loaded;
+
+    expect(server.presented).toEqual(["session-0"]);
+    expect(tab.connects).toEqual([expect.objectContaining({ sidecarToken: "session-1" })]);
+  });
+
+  it("keeps the live connection when the parallel refresh fails with 503", async () => {
+    installLocks();
+    const now = Date.now();
+    signIn("session-0", { sidecarIssuedAtMs: now - HOUR, sidecarExpiresAtMs: now + 23 * HOUR });
+    storeDeviceToken();
+    const server = authServer(["session-0"]);
+    server.failure = 503;
+
+    const tab = await openTab();
+    expect(tab.connects).toHaveLength(1);
+
+    server.release();
+    await tab.loaded;
+
+    expect(isConfigured()).toBe(true);
+    expect(loadConfig().sidecarToken).toBe("session-0");
+    expect(localStorage.getItem(TOKEN_STORAGE_KEY)).not.toBeNull();
+    expect(localStorage.getItem("agency-device-identity-v1")).not.toBeNull();
+    expect(tab.disconnects()).toBe(0);
   });
 });

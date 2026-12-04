@@ -6,11 +6,7 @@ import {
   sendApnsNotification,
   shouldInvalidateApnsRegistration,
 } from "../infra/push-apns.js";
-import {
-  resolveApnsRelayConfigFromEnv,
-  resolvePushRelayToken,
-  sendApnsRelayTokenPush,
-} from "../infra/push-apns.relay.js";
+import { resolveApnsRelayConfigFromEnv, sendApnsRelayTokenPush } from "../infra/push-apns.relay.js";
 import type { PushProviderFamily } from "../infra/push-apps.js";
 import {
   createFcmAccessTokenSource,
@@ -21,6 +17,7 @@ import {
 import { resolveFcmRelayConfigFromEnv, sendFcmRelayPush } from "../infra/push-fcm.relay.js";
 import type { PushRegistration } from "../infra/push-registrations.js";
 import type { ApnsPushMessage, BuiltPushMessage, FcmPushMessage } from "./notification.js";
+import { createPushRelayTokenSourceFromEnv, type PushRelayTokenSource } from "./relay-token.js";
 
 /**
  * The sender seam: one question, "send this to that phone", answered by APNs
@@ -53,9 +50,19 @@ export type PushSendOutcome =
       gone: boolean;
     };
 
+/**
+ * What a send needs of a token's row: a phone's own registration, or a Live
+ * Activity's. `platformDeviceId` rides along so a relayed send names the
+ * phone's platform device and the relay can refuse one the platform ended.
+ */
+export type PushSendTarget = Pick<
+  PushRegistration,
+  "deviceId" | "token" | "kind" | "appId" | "updatedAtMs" | "platformDeviceId"
+>;
+
 export type PushSender = {
   transport: PushTransport;
-  send: (registration: PushRegistration, message: BuiltPushMessage) => Promise<PushSendOutcome>;
+  send: (registration: PushSendTarget, message: BuiltPushMessage) => Promise<PushSendOutcome>;
 };
 
 export type PushSenderResolution = { ok: true; value: PushSender } | { ok: false; error: string };
@@ -73,10 +80,27 @@ export type PushProvidersDeps = {
   fetchImpl?: typeof fetch;
   now?: () => number;
   gatewayIdentity?: Pick<DeviceIdentity, "deviceId" | "privateKeyPem">;
+  /** The relays' bearer (`relay-token.ts`); by default the instance's own token for the audience `push`. */
+  relayToken?: PushRelayTokenSource;
 };
 
 /** Apple's reason for a token that is gone, which a relay may pass on with a status of its own. */
 const APNS_GONE_REASON = "Unregistered";
+/** Apple's suffix on the app id for a Live Activity's push. */
+export const APNS_LIVE_ACTIVITY_TOPIC_SUFFIX = ".push-type.liveactivity";
+
+/**
+ * The platform relay's own refusals of a phone, answered with HTTP 410: the
+ * platform ended the device (`device-ended`), its person may no longer use
+ * this instance (`no-access`), or the platform does not know the device
+ * (`unknown-device`). No later send to that phone can succeed, so its
+ * registration goes as a gone token's does. Never a provider's words.
+ */
+export const PUSH_RELAY_DEVICE_REFUSALS: ReadonlySet<string> = new Set(["device-ended", "no-access", "unknown-device"]);
+
+function isRelayDeviceRefusal(transport: PushTransport, result: { status: number; reason?: string }): boolean {
+  return transport === "relay" && result.status === 410 && PUSH_RELAY_DEVICE_REFUSALS.has(result.reason ?? "");
+}
 
 function apnsMessage(message: BuiltPushMessage): ApnsPushMessage {
   if (message.family !== "apns") {
@@ -92,6 +116,11 @@ function fcmMessage(message: BuiltPushMessage): FcmPushMessage {
   return message;
 }
 
+/** The topic a push goes on: the app id, with Apple's suffix for a Live Activity's push. */
+export function apnsTopicFor(appId: string, message: Pick<ApnsPushMessage, "pushType">): string {
+  return message.pushType === "liveactivity" ? `${appId}${APNS_LIVE_ACTIVITY_TOPIC_SUFFIX}` : appId;
+}
+
 function apnsOutcome(
   transport: PushTransport,
   result: { ok: boolean; status: number; reason?: string },
@@ -100,7 +129,10 @@ function apnsOutcome(
   if (result.ok) {
     return { ok: true, transport, providerId };
   }
-  const gone = shouldInvalidateApnsRegistration(result) || result.reason === APNS_GONE_REASON;
+  const gone =
+    shouldInvalidateApnsRegistration(result) ||
+    result.reason === APNS_GONE_REASON ||
+    isRelayDeviceRefusal(transport, result);
   return { ok: false, transport, status: result.status, reason: result.reason, gone };
 }
 
@@ -111,13 +143,21 @@ function fcmOutcome(
 ): PushSendOutcome {
   return result.ok
     ? { ok: true, transport, providerId }
-    : { ok: false, transport, status: result.status, reason: result.reason, gone: isFcmTokenGone(result) };
+    : {
+        ok: false,
+        transport,
+        status: result.status,
+        reason: result.reason,
+        gone: isFcmTokenGone(result) || isRelayDeviceRefusal(transport, result),
+      };
 }
 
 export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders {
   const env = deps.env ?? process.env;
   const gatewayConfig = () => deps.loadGatewayConfig?.();
   const fcmAccessToken = createFcmAccessTokenSource({ fetchImpl: deps.fetchImpl, now: deps.now }); // secret-scan-ok: the caller's value passed on, no literal
+  const relayToken =
+    deps.relayToken ?? createPushRelayTokenSourceFromEnv(env, { fetchImpl: deps.fetchImpl, now: deps.now }); // secret-scan-ok: the caller's value passed on, no literal
 
   const resolveApns = async (): Promise<PushSenderResolution> => {
     const auth = await resolveApnsAuthConfigFromEnv(env);
@@ -127,20 +167,23 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
         value: {
           transport: "direct",
           send: async (registration, message) => {
-            const { payload, collapseId, expiresAtSec } = apnsMessage(message);
+            const built = apnsMessage(message);
+            const { payload, collapseId, expiresAtSec } = built;
             const result = await sendApnsNotification({
               auth: auth.value,
               registration: {
                 nodeId: registration.deviceId,
                 transport: "direct",
                 token: registration.token, // secret-scan-ok: the caller's value passed on, no literal
-                topic: registration.appId,
+                topic: apnsTopicFor(registration.appId, built),
                 environment: registration.kind === "apns-sandbox" ? "sandbox" : "production",
                 updatedAtMs: registration.updatedAtMs,
               },
               payload,
-              delivery: { collapseId, expiresAtSec },
+              delivery: { ...(collapseId ? { collapseId } : {}), expiresAtSec },
               requestSender: deps.apnsRequestSender,
+              pushType: built.pushType ?? "alert",
+              priority: built.priority ?? "10",
             });
             return apnsOutcome("direct", result, result.apnsId);
           },
@@ -156,15 +199,17 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
       value: {
         transport: "relay",
         send: async (registration, message) => {
-          const { payload, collapseId, expiresAtSec } = apnsMessage(message);
+          const built = apnsMessage(message);
+          const { payload, collapseId, expiresAtSec } = built;
           const result = await sendApnsRelayTokenPush({
             relayConfig: relay.value,
-            bearerToken: resolvePushRelayToken(env), // secret-scan-ok: the caller's value passed on, no literal
+            bearerToken: await relayToken(), // secret-scan-ok: the caller's value passed on, no literal
+            platformDeviceId: registration.platformDeviceId,
             token: registration.token, // secret-scan-ok: the caller's value passed on, no literal
-            topic: registration.appId,
+            topic: apnsTopicFor(registration.appId, built),
             environment: registration.kind === "apns-sandbox" ? "sandbox" : "production",
-            pushType: "alert",
-            priority: "10",
+            pushType: built.pushType ?? "alert",
+            priority: built.priority ?? "10",
             payload,
             collapseId,
             expiresAtSec,
@@ -204,10 +249,11 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
       ok: true,
       value: {
         transport: "relay",
-        send: async (_registration, message) => {
+        send: async (registration, message) => {
           const result = await sendFcmRelayPush({
             relayConfig: relay.value,
-            bearerToken: resolvePushRelayToken(env), // secret-scan-ok: the caller's value passed on, no literal
+            bearerToken: await relayToken(), // secret-scan-ok: the caller's value passed on, no literal
+            platformDeviceId: registration.platformDeviceId,
             message: fcmMessage(message).message,
             gatewayIdentity: deps.gatewayIdentity,
             fetchImpl: deps.fetchImpl,

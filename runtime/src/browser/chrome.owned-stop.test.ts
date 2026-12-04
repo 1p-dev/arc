@@ -187,6 +187,36 @@ describe("owned Chromium recovery", () => {
     expect(closeCalls).toBe(1);
   });
 
+  it("sends SIGTERM only to the browser root PID and escalates SIGKILL to every captured PID", async () => {
+    const killSpy = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+      if (signal === "SIGKILL") {
+        processMocks.alivePids.delete(pid);
+      }
+      return true;
+    }) as typeof process.kill);
+
+    await withOwnedChromeCdpServer({
+      // Leave both browser (42) and renderer (43) alive after Browser.close so
+      // closeOwnedChromeByCdp exercises both SIGTERM and SIGKILL escalation.
+      onClose: () => {},
+      run: async (baseUrl) => {
+        const cdpPort = Number(new URL(baseUrl).port);
+        const stopped = await closeOwnedChromeByCdp({
+          cdpUrl: baseUrl,
+          cdpPort,
+          userDataDir: "/tmp/owned-profile",
+          timeoutMs: 80,
+        });
+        expect(stopped).toBe(true);
+      },
+    });
+
+    expect(killSpy).toHaveBeenCalledWith(42, "SIGTERM");
+    expect(killSpy).not.toHaveBeenCalledWith(43, "SIGTERM");
+    expect(killSpy).toHaveBeenCalledWith(42, "SIGKILL");
+    expect(killSpy).toHaveBeenCalledWith(43, "SIGKILL");
+  });
+
   it("reaps the owned process group after CDP reports its browser processes gone", async () => {
     const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
     Object.defineProperty(process, "platform", { value: "linux" });

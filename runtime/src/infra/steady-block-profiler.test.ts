@@ -22,7 +22,9 @@ import {
   STEADY_TOP_CHAINS,
   formatSteadyReport,
   observeSteadyLoopLag,
+  registerSteadyReportListener,
   resetSteadyBlockProfilerForTests,
+  type SteadyReportNotice,
 } from "./steady-block-profiler.js";
 
 // T-1480b818ebe6: mai blocked for 4-9 s in steady state and no line could name the loop. After a long block this
@@ -304,5 +306,48 @@ describe("the report's caller chains", () => {
     expect(report).toContain("z dist/store.js:1 <- Ot dist/pi-embedded.js:1 <- Kn dist/gateway-cli.js:1");
     expect(report).not.toContain("websocket.js:1 <-");
     expect(report).not.toContain("<- emit");
+  });
+
+  it("notifies a registered report listener with basename, byte size and block count only -- never a path or frame", async () => {
+    const received: SteadyReportNotice[] = [];
+    registerSteadyReportListener((notice) => {
+      received.push(notice);
+    });
+    const t0 = 7_000_000;
+    observeSteadyLoopLag(LONG, true, log, t0);
+    observeSteadyLoopLag(LONG, true, log, t0 + 30_000);
+    const running = runningCpuProfileCapture();
+    expect(running?.owner).toBe("steady-block");
+    observeSteadyLoopLag(1500, true, log, t0 + 31_000);
+    expect(stopCpuProfileCapture(running?.id ?? "").ok).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(received).toHaveLength(1);
+    const notice = received[0];
+    const reports = fs.readdirSync(dir).filter((name) => name.startsWith("steady-blocks-"));
+    expect(reports).toHaveLength(1);
+    const written = path.join(dir, reports[0]);
+    expect(notice.fileName).toBe(reports[0]);
+    expect(notice.fileName).not.toMatch(/[/\\]/);
+    expect(notice.fileName).not.toMatch(/ <- |dist\/|src\/|node:|\(native\)/);
+    expect(notice.bytes).toBe(fs.statSync(written).size);
+    expect(notice.blocks).toBe(1);
+    expect(Number.isFinite(notice.atMs)).toBe(true);
+  });
+
+  it("isolates a throwing report listener so writeReport still logs and completes cleanly", async () => {
+    registerSteadyReportListener(() => {
+      throw new Error("listener boom");
+    });
+    const t0 = 8_000_000;
+    observeSteadyLoopLag(LONG, true, log, t0);
+    observeSteadyLoopLag(LONG, true, log, t0 + 30_000);
+    const running = runningCpuProfileCapture();
+    expect(stopCpuProfileCapture(running?.id ?? "").ok).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(lines.some((line) => line.includes("steady cpu report written privately:"))).toBe(true);
+    expect(lines.some((line) => line.includes("steady cpu report notify failed: Error: listener boom"))).toBe(true);
   });
 });

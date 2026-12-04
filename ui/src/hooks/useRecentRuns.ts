@@ -9,6 +9,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { GatewayContext } from "@/gateway/store";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "@/gateway/orchestrationEvents";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import type { JobSummary, JobView } from "@/gateway/jobsApi";
 import type { FlowRun, FlowRunStatus } from "@flowdown/types.js";
 import type { CronRunLogEntry } from "@/components/cron/cron-utils";
@@ -85,9 +86,12 @@ export function useRecentRuns(scope: AutomationsFeedScope & { refreshKey?: strin
       timer = setTimeout(() => { void load(); }, 1500);
     });
     const offStatus = gw.onStatus((status) => { if (status === "connected") void load(); });
-    const poll = setInterval(() => { void load(); }, POLL_MS);
-    return () => { clearTimeout(timer); clearInterval(poll); unsub(); offStatus(); };
+    return () => { clearTimeout(timer); unsub(); offStatus(); };
   }, [gw, load, ready]);
+
+  useVisiblePolling(() => {
+    if (gw.status === "connected") void load();
+  }, ready, POLL_MS);
 
   const current = loadedScopeKey === scopeKey;
   return { runs: current ? runs : [], loading: !current };

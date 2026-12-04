@@ -159,7 +159,7 @@ describe("R3: a lead's send that starts a turn on a coder carrying a large conte
 
     expect(answer.status).toBe("accepted");
     expect(answer.harnessReuseAdvice).toBe(
-      "This coder carries 612k. A new piece of work does better on a fresh coder; send it to this one only for a follow-up.",
+      "This coder carries 612k. A new piece of work does better on a fresh coder; a follow-up on this coder's own work still goes to this coder.",
     );
     expect(hoisted.logs).toEqual([
       expect.stringMatching(/^evt=harness-nudge rule=R3 session=\S+ used=612400 size=1000000$/u),
