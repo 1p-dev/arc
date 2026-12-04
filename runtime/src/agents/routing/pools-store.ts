@@ -495,6 +495,154 @@ export function seedDefaultAccountPoolFromLegacy(params?: {
   return { seeded: false, pool: readAccountPool(DEFAULT_ACCOUNT_POOL_ID) };
 }
 
+/**
+ * Append newly synced profile IDs to the end of the built-in `Default Pool`
+ * without ever reordering existing accounts. Seeds `Default Pool` first when
+ * `account_pools` is still empty.
+ */
+export function appendProfilesToDefaultPool(
+  profileIds: readonly string[],
+  seedParams?: Parameters<typeof seedDefaultAccountPoolFromLegacy>[0],
+): { changed: boolean; pool: AccountPool | undefined } {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return { changed: false, pool: undefined };
+  }
+  const toAdd = normalizeAccountPoolOrder(profileIds);
+  const existingDefault = readAccountPool(DEFAULT_ACCOUNT_POOL_ID);
+  if (!existingDefault) {
+    const seeded = seedDefaultAccountPoolFromLegacy(seedParams);
+    const pool = seeded.pool;
+    if (!pool || toAdd.length === 0) {
+      return { changed: seeded.seeded, pool };
+    }
+    const existingSet = new Set(pool.accountOrder);
+    const missing = toAdd.filter((id) => !existingSet.has(id));
+    if (missing.length === 0) {
+      return { changed: seeded.seeded, pool };
+    }
+    const updated = writeAccountPool(
+      { ...pool, accountOrder: [...pool.accountOrder, ...missing] },
+      { now: seedParams?.now },
+    );
+    return { changed: true, pool: updated };
+  }
+  if (toAdd.length === 0) {
+    return { changed: false, pool: existingDefault };
+  }
+  const existingSet = new Set(existingDefault.accountOrder);
+  const missing = toAdd.filter((id) => !existingSet.has(id));
+  if (missing.length === 0) {
+    return { changed: false, pool: existingDefault };
+  }
+  const updated = writeAccountPool(
+    { ...existingDefault, accountOrder: [...existingDefault.accountOrder, ...missing] },
+    { now: seedParams?.now },
+  );
+  return { changed: true, pool: updated };
+}
+
+/**
+ * Remove deleted profile IDs from every account pool's `accountOrder` atomically.
+ * Returns the number of pools updated.
+ */
+export function removeProfilesFromAccountPools(profileIds: readonly string[], now: number = Date.now()): number {
+  const removeSet = new Set(normalizeAccountPoolOrder(profileIds));
+  if (removeSet.size === 0) {
+    return 0;
+  }
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return 0;
+  }
+  let updatedPools = 0;
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as Array<{
+      id: string;
+      account_order_json: string;
+    }>;
+    const updateStmt = handle.db.prepare(
+      `UPDATE account_pools SET account_order_json = ?, updated_at = ? WHERE id = ?`,
+    );
+    for (const row of rows) {
+      const current = parseStoredAccountOrder(row.account_order_json);
+      const next = current.filter((id) => !removeSet.has(id));
+      if (next.length !== current.length) {
+        updateStmt.run(JSON.stringify(next), now, row.id);
+        updatedPools += 1;
+      }
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (updatedPools > 0) {
+    handle.bump();
+  }
+  return updatedPools;
+}
+
+/**
+ * Rewrite migrated profile IDs across all `account_pools` rows atomically while
+ * preserving exact pool priority order, and append any newly migrated profiles
+ * not yet in `Default Pool` at the end.
+ */
+export function rewriteProfilesInAccountPools(
+  mapping: Readonly<Record<string, string>>,
+  opts?: { appendToDefault?: readonly string[]; now?: number },
+): number {
+  const handle = openRoutingStoreHandle();
+  if (!handle) {
+    return 0;
+  }
+  const map = new Map<string, string>();
+  for (const [oldId, newId] of Object.entries(mapping)) {
+    const o = oldId.trim();
+    const n = newId.trim();
+    if (o && n && o !== n) {
+      map.set(o, n);
+    }
+  }
+  const appendList = normalizeAccountPoolOrder(opts?.appendToDefault ?? []);
+  if (map.size === 0 && appendList.length === 0) {
+    return 0;
+  }
+  const now = opts?.now ?? Date.now();
+  let updatedPools = 0;
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as Array<{
+      id: string;
+      account_order_json: string;
+    }>;
+    const updateStmt = handle.db.prepare(
+      `UPDATE account_pools SET account_order_json = ?, updated_at = ? WHERE id = ?`,
+    );
+    for (const row of rows) {
+      const current = parseStoredAccountOrder(row.account_order_json);
+      const mapped = normalizeAccountPoolOrder(current.map((id) => map.get(id) ?? id));
+      const next =
+        row.id === DEFAULT_ACCOUNT_POOL_ID && appendList.length > 0
+          ? normalizeAccountPoolOrder([...mapped, ...appendList])
+          : mapped;
+      if (next.length !== current.length || next.some((id, idx) => id !== current[idx])) {
+        updateStmt.run(JSON.stringify(next), now, row.id);
+        updatedPools += 1;
+      }
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (updatedPools > 0) {
+    handle.bump();
+  }
+  return updatedPools;
+}
+
 // ── agent_pools point-read / write / clear ──────────────────────────────────
 
 function normalizeAgentId(agentId: string): string {
