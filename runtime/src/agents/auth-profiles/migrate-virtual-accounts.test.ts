@@ -577,12 +577,8 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       throw new Error("expected open routing store handle");
     }
     handle.db
-      .prepare("INSERT OR REPLACE INTO routing_settings (key, value, updated_at) VALUES (?, ?, ?)")
-      .run(
-        "harnessPool:claude",
-        JSON.stringify({ accounts: [{ profileId: "cliproxy:a1", label: "a1" }], out: [] }),
-        NOW,
-      );
+      .prepare("INSERT OR REPLACE INTO routing_settings (key, value_json) VALUES (?, ?)")
+      .run("harnessPool:claude", JSON.stringify({ accounts: [{ profileId: "cliproxy:a1", label: "a1" }], out: [] }));
 
     writeStore({
       version: 1,
@@ -605,9 +601,9 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
     expect(readVirtualAccountMigrationMarker()).toBeUndefined();
     expect(lookupMigratedProfile("cliproxy:a1")).toBe("anthropic:via:cliproxy:a1");
     const harnessBeforeRestart = handle.db
-      .prepare("SELECT value FROM routing_settings WHERE key = ?")
-      .get("harnessPool:claude") as { value: string };
-    expect(JSON.parse(harnessBeforeRestart.value).accounts[0].profileId).toBe("cliproxy:a1");
+      .prepare("SELECT value_json FROM routing_settings WHERE key = ?")
+      .get("harnessPool:claude") as { value_json: string };
+    expect(JSON.parse(harnessBeforeRestart.value_json).accounts[0].profileId).toBe("cliproxy:a1");
 
     // Simulated restart with healthy routing.db replays Step 3 from durable migrated_profiles and stamps marker.
     resetVirtualAccountMigrationForTests();
@@ -619,9 +615,9 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
     expect(replay.status).toBe("noop_no_legacy");
     expect(readVirtualAccountMigrationMarker()?.version).toBe(1);
     const harnessAfterRestart = handle.db
-      .prepare("SELECT value FROM routing_settings WHERE key = ?")
-      .get("harnessPool:claude") as { value: string };
-    expect(JSON.parse(harnessAfterRestart.value).accounts[0].profileId).toBe("anthropic:via:cliproxy:a1");
+      .prepare("SELECT value_json FROM routing_settings WHERE key = ?")
+      .get("harnessPool:claude") as { value_json: string };
+    expect(JSON.parse(harnessAfterRestart.value_json).accounts[0].profileId).toBe("anthropic:via:cliproxy:a1");
     expect(readDefaultAccountPool()?.accountOrder).toContain("anthropic:via:cliproxy:a1");
   });
 
@@ -704,7 +700,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
 
     const res = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW });
     expect(res.status).toBe("migrated");
-    expect(res.failedClosedIds).toEqual(["cliproxy:a9"]);
+    expect(res.failedClosedIds).toEqual(["cliproxy:via:cliproxy:a9"]);
     const store = readStore();
     const migrated = store.profiles["cliproxy:via:cliproxy:a9"] as VirtualAccountCredential;
     expect(migrated).toBeDefined();
@@ -744,7 +740,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       now: NOW,
     });
 
-    expect(res.failedClosedIds).toEqual(["cliproxy:a1"]);
+    expect(res.failedClosedIds).toEqual(["cliproxy:via:cliproxy:a1"]);
     expect(store.profiles["anthropic:via:cliproxy:a1"]).toBeUndefined();
     expect(store.profiles["cliproxy:via:cliproxy:a1"]).toBeDefined();
     expect(readAccountPlace(store, "cliproxy:via:cliproxy:a1", "chat")).toBe("not_routable");

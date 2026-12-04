@@ -599,40 +599,60 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     applyAdapterAccountsToStore(store, {
       adapterId: "cliproxy",
       provider: "cliproxy",
-      snapshots: [claudeSnapshot({ ref: "ref-old", prefix: "a1" })],
+      snapshots: [
+        claudeSnapshot({ ref: "ref-old", prefix: "a1" }),
+        openaiApiSnapshot({ ref: "ref-api-old", prefix: "a7" }),
+      ],
       now: NOW,
     });
-    const id = "anthropic:via:cliproxy:a1";
-    const existing = store.profiles[id] as VirtualAccountCredential;
-    store.profiles[id] = {
-      ...existing,
-      metadata: { displayName: "Old Owner Name" },
+    const subId = "anthropic:via:cliproxy:a1";
+    const apiId = "openai:via:cliproxy:a7";
+    const existingSub = store.profiles[subId] as VirtualAccountCredential;
+    const existingApi = store.profiles[apiId] as VirtualAccountCredential;
+    store.profiles[subId] = { ...existingSub, metadata: { displayName: "Old Claude Owner" } };
+    store.profiles[apiId] = { ...existingApi, metadata: { displayName: "Old OpenAI Key" } };
+    store.accountYes = {
+      [subId]: { chat: { at: NOW, by: "operator", via: "page", phrase: "in_your_plan" } },
+      [apiId]: { chat: { at: NOW, by: "operator", via: "page", phrase: "in_your_plan" } },
     };
-    store.accountYes = { [id]: { chat: { at: NOW, by: "operator", via: "page", phrase: "in_your_plan" } } };
-    store.ownerBilling = { [id]: { default: { mode: "pay_per_use", at: NOW_ISO, by: "operator" } } };
-    store.accountPlace = { [id]: "routable" };
-    store.accountKindPlaces = { [id]: { places: { "image-description": "routable" } } };
-    store.operatorDisabled = { [id]: { setAt: NOW } };
-    store.usageStats = { [id]: { lastUsed: NOW - 500 } };
+    store.ownerBilling = {
+      [subId]: { default: { mode: "pay_per_use", at: NOW_ISO, by: "operator" } },
+      [apiId]: { default: { mode: "flat_rate", at: NOW_ISO, by: "operator" } },
+    };
+    store.accountPlace = { [subId]: "routable", [apiId]: "routable" };
+    store.accountKindPlaces = { [subId]: { places: { "image-description": "routable" } } };
+    store.operatorDisabled = { [subId]: { setAt: NOW }, [apiId]: { setAt: NOW } };
+    store.usageStats = { [subId]: { lastUsed: NOW - 500 }, [apiId]: { lastUsed: NOW - 500 } };
 
-    // A different upstream account (`ref-new`) takes the exact same provider + prefix (`a1`).
+    // Different upstream accounts take the exact same providers + prefixes.
     const res = applyAdapterAccountsToStore(store, {
       adapterId: "cliproxy",
       provider: "cliproxy",
-      snapshots: [claudeSnapshot({ ref: "ref-new", prefix: "a1" })],
+      snapshots: [
+        claudeSnapshot({ ref: "ref-new", prefix: "a1" }),
+        openaiApiSnapshot({ ref: "ref-api-new", prefix: "a7" }),
+      ],
       now: NOW + 1000,
     });
 
-    expect(res.added).toEqual([id]);
-    const replaced = store.profiles[id] as VirtualAccountCredential;
-    expect(replaced.via.ref).toBe("ref-new");
-    expect(replaced.metadata?.displayName).toBeUndefined();
-    expect(store.accountYes?.[id]).toBeUndefined();
-    expect(store.ownerBilling?.[id]).toBeUndefined();
-    expect(store.operatorDisabled?.[id]).toBeUndefined();
-    expect(store.usageStats?.[id]).toBeUndefined();
-    // Freshly enrolled with holdBillingUses: true (held not_routable until operator confirms).
-    expect(readAccountPlace(store, id, "chat")).toBe("not_routable");
+    expect(res.added.toSorted()).toEqual([subId, apiId]);
+    const replacedSub = store.profiles[subId] as VirtualAccountCredential;
+    const replacedApi = store.profiles[apiId] as VirtualAccountCredential;
+    expect(replacedSub.via.ref).toBe("ref-new");
+    expect(replacedSub.metadata?.displayName).toBeUndefined();
+    expect(store.accountYes?.[subId]).toBeUndefined();
+    expect(store.ownerBilling?.[subId]).toBeUndefined();
+    expect(store.operatorDisabled?.[subId]).toBeUndefined();
+    expect(store.usageStats?.[subId]).toBeUndefined();
+
+    // Billing-capable API replacement is freshly enrolled with holdBillingUses: true (`not_routable`).
+    expect(replacedApi.via.ref).toBe("ref-api-new");
+    expect(replacedApi.metadata?.displayName).toBeUndefined();
+    expect(store.accountYes?.[apiId]).toBeUndefined();
+    expect(store.ownerBilling?.[apiId]).toBeUndefined();
+    expect(store.operatorDisabled?.[apiId]).toBeUndefined();
+    expect(store.usageStats?.[apiId]).toBeUndefined();
+    expect(readAccountPlace(store, apiId, "chat")).toBe("not_routable");
   });
 
   it("preserves operator accountKindPlaces on a 0-model snapshot with empty or reduced servedKinds", () => {
@@ -687,11 +707,10 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
       throw new Error("expected open routing store handle");
     }
     handle.db
-      .prepare("INSERT OR REPLACE INTO routing_settings (key, value, updated_at) VALUES (?, ?, ?)")
+      .prepare("INSERT OR REPLACE INTO routing_settings (key, value_json) VALUES (?, ?)")
       .run(
         "harnessPool:claude",
         JSON.stringify({ accounts: [{ profileId: "anthropic:via:cliproxy:a1", label: "a1" }], out: [] }),
-        NOW,
       );
 
     const poolBefore = readDefaultAccountPool()?.accountOrder ?? [];
@@ -712,9 +731,9 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     expect(poolAfter).not.toContain("anthropic:via:cliproxy:a1");
     expect(lookupMigratedProfile("anthropic:via:cliproxy:a1")).toBe("anthropic:via:cliproxy:a9");
     const harnessRow = handle.db
-      .prepare("SELECT value FROM routing_settings WHERE key = ?")
-      .get("harnessPool:claude") as { value: string };
-    expect(JSON.parse(harnessRow.value).accounts[0].profileId).toBe("anthropic:via:cliproxy:a9");
+      .prepare("SELECT value_json FROM routing_settings WHERE key = ?")
+      .get("harnessPool:claude") as { value_json: string };
+    expect(JSON.parse(harnessRow.value_json).accounts[0].profileId).toBe("anthropic:via:cliproxy:a9");
   });
 
   it("stops normal sync when migration for the current parent fails or stays pending, and refuses mismatched key.routerRoot", async () => {
