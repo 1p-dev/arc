@@ -9,7 +9,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
-import { inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
+import { getSessionProjectId, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
 import {
@@ -35,6 +35,7 @@ import type { Team } from "../../teams/types.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { HaltedInput } from "../halted-inputs.js";
 import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
+import { resolveInheritedPoolIdForChild } from "../routing/active-pool.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
@@ -520,6 +521,9 @@ async function createTeamChatSession(params: {
   handOver?: SessionHandOver;
   /** The project the start named, already checked (`start-project.ts`); left out, the new chat takes the starter's. */
   projectId?: string;
+  /** Explicit account pool assigned on start (already cross-payer checked); omitted inherits parent pool. */
+  poolId?: string;
+  poolAssignedBy?: "operator" | "agent" | "inherited";
   /** Optional paired partner session (`pairWith`), already validated. */
   pairWith?: ResolvedPairTarget;
   cfg: AgentChatToolContext["cfg"];
@@ -676,6 +680,36 @@ async function createTeamChatSession(params: {
         "The new session's pairing could not be recorded: the session store has no row for it. No session was created.",
       );
     }
+    const parentEntry = (() => {
+      try {
+        return loadSessionEntry(parentKey).entry;
+      } catch {
+        return undefined;
+      }
+    })();
+    const parentProjectId =
+      params.projectId ??
+      (() => {
+        try {
+          return getSessionProjectId(parentKey)?.trim();
+        } catch {
+          return undefined;
+        }
+      })();
+    const childPoolId =
+      params.poolId ??
+      resolveInheritedPoolIdForChild({
+        parentSessionPoolId: parentEntry?.poolId,
+        parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
+        parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
+        parentAgentId: params.oriented.senderAgentId,
+        parentProjectId,
+      });
+    const childPoolAssignedBy = params.poolId
+      ? (params.poolAssignedBy ?? "agent")
+      : childPoolId
+        ? "inherited"
+        : undefined;
     const patched = await params.deps.callGateway<
       { modelRefused?: { message?: string; candidate?: string } } | undefined
     >({
@@ -683,6 +717,7 @@ async function createTeamChatSession(params: {
       params: {
         key: params.oriented.recipientSessionKey,
         spawnedBy: parentKey,
+        ...(childPoolId ? { poolId: childPoolId, poolAssignedBy: childPoolAssignedBy } : {}),
         // Where the turn that starts it came from, with its parentage, so every
         // later turn of the new chat is judged by it, not only the one this
         // message wakes.
@@ -916,6 +951,9 @@ export async function startTeamChatExchange(params: {
   oriented: OrientedThread;
   /** The project a start named for its new chat (`start-project.ts`), already checked. */
   projectId?: string;
+  /** Explicit account pool assigned on start (already cross-payer checked); omitted inherits parent pool. */
+  poolId?: string;
+  poolAssignedBy?: "operator" | "agent" | "inherited";
   message: string;
   context: AgentChatToolContext;
   options: AgentChatRuntimeOptions;
@@ -1014,6 +1052,7 @@ export async function startTeamChatExchange(params: {
             identity: params.identity,
             handOver: params.handOver,
             ...(params.projectId ? { projectId: params.projectId } : {}),
+            ...(params.poolId ? { poolId: params.poolId, poolAssignedBy: params.poolAssignedBy } : {}),
             ...(params.pairWith ? { pairWith: params.pairWith } : {}),
             cfg: params.context.cfg,
             origin: originToRecord(params.senderOrigin),

@@ -1,13 +1,11 @@
 import type { IncomingMessage } from "node:http";
 import type { ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
-import { isGeminiModelId, type GeminiMethod } from "./protocol-proxy-google-path.js";
+import { isGeminiModelId, type GeminiMethod } from "./protocol-proxy-google-wire.js";
 
 /**
- * Shared additive virtual-account (`profile.via`) transport helpers for the three
+ * Shared virtual-account (`profile.via`) transport helpers for the three
  * endpoint-routed protocol proxies (`/proxy/anthropic`, `/proxy/responses`, `/proxy/google`).
- *
- * Legacy `routerRoute` branches remain untouched during Phase 1 (deleted in Phase 3).
  */
 
 export const VIRTUAL_TRANSPORT_ERROR_HEADER = "x-arc-virtual-transport-error";

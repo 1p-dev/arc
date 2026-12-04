@@ -30,7 +30,7 @@ export {
   harnessOwnModelRef,
   harnessOwnModelValue,
 } from "./own-models.js";
-export { HARNESS_EFFORT_CATEGORY, HARNESS_IDS, HARNESS_LOGIN_KINDS } from "./types.js";
+export { HARNESS_EFFORT_CATEGORY, HARNESS_IDS, HARNESS_LOGIN_KINDS, HARNESS_TRANSPORT_MODES } from "./types.js";
 export type {
   HarnessArcMcpRoute,
   HarnessCapabilities,
@@ -53,6 +53,7 @@ export type {
   HarnessSettingDelivery,
   HarnessSteeringMode,
   HarnessSubagentSessionsForm,
+  HarnessTransportMode,
 } from "./types.js";
 
 const DEFINITIONS = {
@@ -131,7 +132,22 @@ export function harnessDefinitionOf(value: string | undefined): HarnessDefinitio
  * CLI): never through Arc's endpoint, and only on that computer. However the name is cased; false for any other.
  */
 export function harnessRunsOnOwnSignIn(value: string | undefined): boolean {
-  return harnessDefinitionOf(value)?.login.kind === "own-sign-in-on-machine";
+  return harnessDefinitionOf(value)?.transportMode === "machine-signed-in";
+}
+
+/** The technical transport mode declared for a harness, or undefined for an unknown harness id. */
+export function harnessTransportModeOf(value: string | undefined): "endpoint-routed" | "machine-signed-in" | undefined {
+  return harnessDefinitionOf(value)?.transportMode;
+}
+
+/** True for an endpoint-routed harness (Mode 1: consumes an Account Pool by reference). */
+export function isEndpointRoutedHarness(value: string | undefined): boolean {
+  return harnessDefinitionOf(value)?.transportMode === "endpoint-routed";
+}
+
+/** True for a machine-signed-in harness (Mode 2: runs on paired Sidekick machines). */
+export function isMachineSignedInHarness(value: string | undefined): boolean {
+  return harnessDefinitionOf(value)?.transportMode === "machine-signed-in";
 }
 
 /**

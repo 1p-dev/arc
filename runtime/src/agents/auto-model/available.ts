@@ -30,8 +30,11 @@ export const AUTO_NEEDS_ROUTABLE_MODEL =
  * (`autoProvidersInRoutingOrder`'s `routable`, the operator's ignored models left out). An Auto pick's listed models
  * narrow this further at choice time.
  */
-export function autoHasRoutableChoice(cfg: PlayerOneConfig): boolean {
-  const auto = autoProvidersInRoutingOrder(cfg);
+export function autoHasRoutableChoice(
+  cfg: PlayerOneConfig,
+  opts?: { poolId?: string; agentId?: string; projectId?: string },
+): boolean {
+  const auto = autoProvidersInRoutingOrder(cfg, opts);
   return (
     autoModelChoices({
       providers: auto.providers,
@@ -43,8 +46,19 @@ export function autoHasRoutableChoice(cfg: PlayerOneConfig): boolean {
 }
 
 /** Why a chat of this agent cannot start on Auto now, or undefined when it can. */
-export function autoModelUnavailable(params: { cfg: PlayerOneConfig; agentId: string }): string | undefined {
-  if (!autoHasRoutableChoice(params.cfg)) {
+export function autoModelUnavailable(params: {
+  cfg: PlayerOneConfig;
+  agentId: string;
+  poolId?: string;
+  projectId?: string;
+}): string | undefined {
+  if (
+    !autoHasRoutableChoice(params.cfg, {
+      agentId: params.agentId,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(params.projectId ? { projectId: params.projectId } : {}),
+    })
+  ) {
     return AUTO_NEEDS_ROUTABLE_MODEL;
   }
   const target = resolveJudgementTarget({ cfg: params.cfg, agentDir: resolveAgentDir(params.cfg, params.agentId) });

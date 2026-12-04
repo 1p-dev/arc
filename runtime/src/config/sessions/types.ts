@@ -521,6 +521,12 @@ export type SessionEntry = {
   /** Who assigned `poolId` (`operator`, `agent`, or `inherited` from parent task/session). */
   poolAssignedBy?: SessionPoolAssignedBy;
   /**
+   * Whether an explicit session `poolId` propagates to spawned child sessions/teammates.
+   * `false` means "this chat/task only" (set from a `pool-assign` card with `coversChildren: false`).
+   * Absent or `true` propagates to children.
+   */
+  poolCoversChildren?: boolean;
+  /**
    * Active after-compaction check hold armed when compaction completes on a
    * session with `post-compaction` pins (`agents/pins/post-compaction-hold.ts`).
    * Cleared once confirmed, after the check-turn escape cap, or on reset.

@@ -16,14 +16,13 @@ import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
 import { storedProfileCanBill } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown, resolveProfileUnusableUntil } from "../../agents/auth-profiles/usage.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import {
   hasTerminalOAuthRefreshEvidence,
   isOperatorDisableActive,
   isUsageCooldownActive,
 } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { hasMixedListedProviders, resolveMixedListedProfileOrder } from "./mixed-order.js";
-import { resolveRouterAccountFamily } from "./router-family.js";
 
 export type PoolAccount = {
   profileId: string;
@@ -63,18 +62,17 @@ export function readPoolStanding(params: {
 }): PoolStanding {
   const { store, provider, cfg, now } = params;
   const order = params.listed
-    ? hasMixedListedProviders(store, provider, params.listed)
-      ? resolveMixedListedProfileOrder({ cfg, store, listed: params.listed, now })
-      : resolveAuthProfileOrder({ cfg, store, provider, listed: params.listed })
+    ? resolveAuthProfileOrder({ cfg, store, provider, listed: params.listed })
     : resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" });
   const accounts: PoolAccount[] = [];
   for (const profileId of order) {
+    const cred = store.profiles[profileId];
     const stats = store.usageStats?.[profileId];
     const unusable = isProfileInCooldown(store, profileId, now);
     if (
       isOperatorDisableActive(store.operatorDisabled?.[profileId], now) ||
       (unusable && hasTerminalOAuthRefreshEvidence(stats?.oauthRefreshFailure)) ||
-      resolveRouterAccountFamily(store, profileId)?.disabledInRouter === true
+      (isVirtualAccountCredential(cred) && cred.display?.status === "not_serving")
     ) {
       continue;
     }

@@ -217,6 +217,14 @@ const TeammateToolSchema = Type.Object({
       description: "start only. A project (id or name) to file the chat under, one your agent is linked to.",
     }),
   ),
+  poolId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 120,
+      description:
+        "start only. Optional account pool id for the new teammate (inherits your active pool when omitted). Requesting a pool outside the project's allowedPools raises an operator confirmation card.",
+    }),
+  ),
   folder: Type.Optional(
     Type.String({
       minLength: 1,
