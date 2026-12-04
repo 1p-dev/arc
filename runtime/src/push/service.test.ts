@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PushRegistration } from "../infra/push-registrations.js";
 import { type BuiltPushMessage, pushChatRef } from "./notification.js";
 import { createPushOutbox } from "./outbox.js";
-import type { PushProviders, PushSendOutcome } from "./providers.js";
+import type { PushProviders, PushSendOutcome, PushSendTarget } from "./providers.js";
 import { createPushService, type OperatorPushRequest, type PushService } from "./service.js";
 
 /** 32 bytes, base64url, as `push.register` hands a phone its key. */
@@ -27,7 +27,7 @@ function phone(deviceId: string, overrides: Partial<PushRegistration> = {}): Pus
 
 const android = phone("android", { kind: "fcm", appId: "playerone.sidekick", userId: "alex" });
 
-type Sent = { registration: PushRegistration; message: BuiltPushMessage };
+type Sent = { registration: PushSendTarget; message: BuiltPushMessage };
 
 /** Everything the service touches, faked, with knobs a case turns. */
 function world() {

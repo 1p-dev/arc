@@ -4,6 +4,7 @@ import {
   isCuratedChatUnsupported,
 } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { withAuthProfileStoreReadScope } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { hasStaticProviderAuth } from "../model-auth.js";
 import { modelKey } from "../model-key.js";
@@ -98,32 +99,44 @@ function pdfRows(cfg: PlayerOneConfig): KindRow[] {
 }
 
 export function pdfReadingKindOrder(params: { cfg: PlayerOneConfig } & PdfKindDeps): KindOrder {
-  const { cfg } = params;
-  const sources = params.sources ?? productionKindSources("pdf-reading");
-  const stored = sources.stored();
-  const ignored = sources.ignored();
-  // A row the operator placed by hand on a provider that has readers (a model the catalogue does not list) is a row.
-  const rows = withHandWrittenRows(pdfRows(cfg), stored, (provider) =>
-    readerIds(provider).length > 0 ? provider : undefined,
-  );
-  const blockOf =
-    params.blockOf ??
-    ((provider: string): string | undefined => {
-      // Chat's own dispatch: a sign-in serves it, and the provider's switch holds.
-      if (isProviderSwitchedOff(provider)) {
-        return "switched-off";
+  return withAuthProfileStoreReadScope(() => {
+    const { cfg } = params;
+    const sources = params.sources ?? productionKindSources("pdf-reading");
+    const stored = sources.stored();
+    const ignored = sources.ignored();
+    // A row the operator placed by hand on a provider that has readers (a model the catalogue does not list) is a row.
+    const rows = withHandWrittenRows(pdfRows(cfg), stored, (provider) =>
+      readerIds(provider).length > 0 ? provider : undefined,
+    );
+    const rawBlockOf =
+      params.blockOf ??
+      ((provider: string): string | undefined => {
+        // Chat's own dispatch: a sign-in serves it, and the provider's switch holds.
+        if (isProviderSwitchedOff(provider)) {
+          return "switched-off";
+        }
+        return hasStaticProviderAuth({ provider, cfg, agentDir: params.agentDir }) ? undefined : "not-connected";
+      });
+    // Call-local memo: evaluate each provider once for this resolution, never across calls or agents.
+    const blockCache = new Map<string, string | undefined>();
+    const blockOf = (provider: string): string | undefined => {
+      if (blockCache.has(provider)) {
+        return blockCache.get(provider);
       }
-      return hasStaticProviderAuth({ provider, cfg, agentDir: params.agentDir }) ? undefined : "not-connected";
+      const verdict = rawBlockOf(provider);
+      blockCache.set(provider, verdict);
+      return verdict;
+    };
+    return resolveKindOrder({
+      kind: "pdf-reading",
+      rows,
+      stored,
+      facts: {
+        providerOrder: sources.providerOrder(),
+        providerBlock: (row) => blockOf(row.provider),
+        ignored: (row) => ignored.has(row.key),
+        ...kindAccountFacts({ kind: "pdf-reading", authStore: params.authStore, agentDir: params.agentDir }),
+      },
     });
-  return resolveKindOrder({
-    kind: "pdf-reading",
-    rows,
-    stored,
-    facts: {
-      providerOrder: sources.providerOrder(),
-      providerBlock: (row) => blockOf(row.provider),
-      ignored: (row) => ignored.has(row.key),
-      ...kindAccountFacts({ kind: "pdf-reading", authStore: params.authStore, agentDir: params.agentDir }),
-    },
   });
 }

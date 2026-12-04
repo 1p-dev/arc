@@ -15,6 +15,7 @@ import {
   SESSION_TOOLS_CALL_NAME,
   SESSION_TOOLS_LOAD_NAME,
   SESSION_TOOLS_SEARCH_NAME,
+  stripHarnessMcpToolPrefix,
 } from "./session-tool-loading-names.js";
 
 /**
@@ -46,10 +47,16 @@ const STANDING_REFUSAL =
 export type SessionToolLoadingParams = {
   actor: McpSessionActor;
   /**
-   * Every tool this session is served beyond the session tools it always lists: its agent's tools as its door serves
-   * them, and the session tools it needs only now and then (`server.runtime.ts`).
+   * Every loadable tool this session is served beyond the session tools it always lists: its agent's tools as its door
+   * serves them, and the session tools it needs only now and then (`server.runtime.ts`).
    */
   universe: readonly McpSessionToolDefinition[];
+  /**
+   * Session tools always listed in `tools/list` (`HARNESS_SESSION_TOOLS` less `ON_DEMAND_SESSION_TOOL_NAMES`):
+   * searchable by `tools_search` (reported as already in the tool list), callable through `tools_call`, and treated as
+   * already listed by `tools_load` without writing them to `SessionEntry.loadedTools`.
+   */
+  eagerTools?: readonly McpSessionToolDefinition[];
   /** Says the session's tool list changed, once a load added to it. */
   onListChanged: () => void;
   deps?: SessionListedToolsDeps;
@@ -86,8 +93,12 @@ function summaryOf(tool: McpSessionToolDefinition): string {
 /** The three session tools, bound to this request's door. */
 export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): McpSessionToolDefinition[] {
   const { actor, universe, onListChanged } = params;
+  const eagerTools = params.eagerTools ?? [];
   const deps = params.deps ?? DEFAULT_SESSION_LISTED_TOOLS_DEPS;
-  const byName = new Map(universe.map((tool) => [tool.name, tool]));
+  const universeNames = new Set(universe.map((tool) => tool.name));
+  const eagerNames = new Set(eagerTools.map((tool) => tool.name));
+  const searchableTools = [...eagerTools.filter((tool) => !universeNames.has(tool.name)), ...universe];
+  const byName = new Map(searchableTools.map((tool) => [tool.name, tool]));
   const listed = () => sessionListedToolNames(actor.agentId, actor.sessionKey, deps);
 
   const search = defineMcpSessionTool({
@@ -106,25 +117,28 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
     async run(ctx, args) {
       ctx.actor.requireStanding(STANDING_REFUSAL);
       const shown = await listed();
+      const isListed = (name: string) => eagerNames.has(name) || shown.has(name);
       if (args.name !== undefined) {
-        const tool = byName.get(args.name);
+        const lookupName = stripHarnessMcpToolPrefix(args.name);
+        const tool = byName.get(lookupName);
         if (!tool) {
-          throw new McpToolError("not_found", notServedSentence([args.name], universe));
+          throw new McpToolError("not_found", notServedSentence([args.name], searchableTools));
         }
         const inputSchema = inputJsonSchemaOf(tool);
+        const alreadyListed = isListed(tool.name);
         return {
-          text: `${tool.name}${shown.has(tool.name) ? " (in your tool list)" : ""}: ${tool.description}\n\nArguments (JSON Schema): ${JSON.stringify(inputSchema ?? {})}`,
-          structured: { name: tool.name, description: tool.description, inputSchema, listed: shown.has(tool.name) },
+          text: `${tool.name}${alreadyListed ? " (in your tool list)" : ""}: ${tool.description}\n\nArguments (JSON Schema): ${JSON.stringify(inputSchema ?? {})}`,
+          structured: { name: tool.name, description: tool.description, inputSchema, listed: alreadyListed },
         };
       }
       const query = args.query?.trim() ?? "";
       const found = query
-        ? searchTools(query, 500, entriesOf(universe))
+        ? searchTools(query, 500, entriesOf(searchableTools))
             .map((entry) => byName.get(entry.name))
             .filter((tool): tool is McpSessionToolDefinition => Boolean(tool))
             .slice(0, args.limit ?? SEARCH_LIMIT.default)
-        : [...universe].toSorted((a, b) => a.name.localeCompare(b.name));
-      const tools = found.map((tool) => ({ name: tool.name, summary: summaryOf(tool), listed: shown.has(tool.name) }));
+        : [...searchableTools].toSorted((a, b) => a.name.localeCompare(b.name));
+      const tools = found.map((tool) => ({ name: tool.name, summary: summaryOf(tool), listed: isListed(tool.name) }));
       const lines = tools.map(
         (tool) =>
           `- ${tool.name}${tool.listed ? " (in your tool list)" : ""}${tool.summary ? `: ${tool.summary}` : ""}`,
@@ -152,12 +166,12 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
     },
     async run(ctx, args) {
       ctx.actor.requireStanding(STANDING_REFUSAL);
-      const names = [...new Set(args.tools)];
+      const names = [...new Set(args.tools.map(stripHarnessMcpToolPrefix))];
       const notServed = names.filter((name) => !byName.has(name));
       if (notServed.length > 0) {
-        throw new McpToolError("not_found", notServedSentence(notServed, universe));
+        throw new McpToolError("not_found", notServedSentence(notServed, searchableTools));
       }
-      const shown = await listed();
+      const shown = new Set([...(await listed()), ...eagerNames]);
       const toAdd = names.filter((name) => !shown.has(name));
       const stored =
         toAdd.length > 0 ? await deps.load(actor.agentId, actor.sessionKey, toAdd) : { added: [], alreadyPresent: [] };
@@ -197,9 +211,10 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
       arguments: z.looseObject({}).optional().describe("Its arguments, as its schema says."),
     },
     async run(ctx, args) {
-      const tool = byName.get(args.name);
+      const callName = stripHarnessMcpToolPrefix(args.name);
+      const tool = byName.get(callName);
       if (!tool) {
-        throw new McpToolError("not_found", notServedSentence([args.name], universe));
+        throw new McpToolError("not_found", notServedSentence([args.name], searchableTools));
       }
       const checked = prepareCheckedMcpToolArguments(tool, args.arguments ?? {}, {
         schemaErrorSuffix: `tools_search with name "${tool.name}" gives its arguments.`,

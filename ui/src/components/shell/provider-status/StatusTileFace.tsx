@@ -282,7 +282,7 @@ export function ProviderStatusTileFace({
           family={tab.chip.family}
           providerId={tab.chip.provider?.provider ?? headerChipProviderId(tab.chip)}
           usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
-          company={tab.chip.routerFamily?.company ?? tab.chip.routerAccount?.company}
+          company={tab.chip.routerAccount?.company}
         />
       }
       name={tab.label}

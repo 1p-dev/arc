@@ -55,4 +55,29 @@ describe("startBrowserControlServiceFromConfig (#847)", () => {
     await expect(startBrowserControlServiceFromConfig()).resolves.toBe(built);
     expect(mocks.createBrowserRuntimeState).toHaveBeenCalledTimes(2);
   });
+
+  it("shares a single in-flight stop across concurrent callers", async () => {
+    const built = { profiles: new Map() } as unknown as BrowserServerState;
+    mocks.createBrowserRuntimeState.mockResolvedValueOnce(built);
+    await startBrowserControlServiceFromConfig();
+
+    let finishStop: () => void = () => {};
+    mocks.stopBrowserRuntime.mockClear();
+    mocks.stopBrowserRuntime.mockImplementationOnce(
+      (params: { clearState: () => void }) =>
+        new Promise<void>((resolve) => {
+          finishStop = () => {
+            params.clearState();
+            resolve();
+          };
+        }),
+    );
+
+    const first = stopBrowserControlService();
+    const second = stopBrowserControlService();
+    expect(mocks.stopBrowserRuntime).toHaveBeenCalledTimes(1);
+
+    finishStop();
+    await Promise.all([first, second]);
+  });
 });

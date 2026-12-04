@@ -41,7 +41,14 @@ export type VoiceConnectionStatus =
   | { provider: string; connected: false; reason: ProviderAccessReason; message: string };
 
 /** What a connected voice provider gives a call: its key, the API root its paths start under, and the account chosen. */
-export type VoiceConnection = { provider: string; apiKey: string; baseUrl?: string; profileId: string };
+export type VoiceConnection = {
+  provider: string;
+  apiKey: string;
+  baseUrl?: string;
+  profileId: string;
+  wireModelId?: string;
+  fetch?: typeof fetch;
+};
 
 /** A voice provider's connection cannot serve: the seam's reason as a value, and the sentence for the operator. */
 export class VoiceConnectionError extends Error {
@@ -164,12 +171,17 @@ export async function resolveVoiceConnection(
   if (!access.ok) {
     throw new VoiceConnectionError(access.provider, access.reason);
   }
-  const baseUrl = voiceEndpoint(access.provider, access.baseUrl);
+  // Preserve `/v1` on proxied virtual-account transports instead of stripping it via `voiceApiRoot`.
+  const baseUrl = access.fetch
+    ? access.baseUrl?.trim().replace(/\/+$/, "") || undefined
+    : voiceEndpoint(access.provider, access.baseUrl);
   return {
     provider: access.provider,
     apiKey: access.apiKey, // secret-scan-ok: the seam's key passed on, no literal
     profileId: access.profileId,
     ...(baseUrl ? { baseUrl } : {}),
+    ...(access.wireModelId ? { wireModelId: access.wireModelId } : {}),
+    ...(access.fetch ? { fetch: access.fetch } : {}),
   };
 }
 

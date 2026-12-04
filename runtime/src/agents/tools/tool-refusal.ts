@@ -320,10 +320,13 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "outside_routing_off",
   "ask_refused",
   // `models` allow or block on a model the operator turned off for the kind
-  // (`turned_off`): it serves nothing there, named or not, and the sentence
-  // says only the operator turns it back on, under Turned off on the kind's
-  // page. Nothing was changed.
+  // (`turned_off`, `disabled_model_for_kind`, `disabled_provider`, `disabled_capability_for_pool`):
+  // it serves nothing there, named or not, and the sentence says only the
+  // operator turns it back on. Nothing was changed.
   "turned_off",
+  "disabled_model_for_kind",
+  "disabled_provider",
+  "disabled_capability_for_pool",
   // `task_spawn_worker` with `auto`: no decision model can answer, so Auto
   // cannot choose the worker's model; the sentence says to spawn without it.
   "auto_unavailable",
@@ -738,6 +741,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_ends_at",
   "invalid_mode_switch",
   "invalid_mode_actor",
+  // `providers` action=use_plan: a sandboxed session cannot restore a Player One AI plan.
+  "sandboxed",
 ]);
 
 /**

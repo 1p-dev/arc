@@ -53,11 +53,25 @@ export type HarnessPoolListed = {
   fingerprint?: string;
 };
 
+/** Router-derived account facts carried on `harnesses.pool.get` entries (runtime/src/gateway/harness-pool/view-list.ts). */
+export type HarnessPoolRouterAccount = {
+  prefix: string;
+  type?: string;
+  plan?: string;
+  email?: string;
+  routerLabel?: string;
+  disabledInRouter?: true;
+  notServing?: true;
+  routerDown?: true;
+};
+
 export type HarnessPoolEntryState = "ready" | "cooling" | "parked" | "signed-out" | "needs-ok";
 
 /** One account of the list as the page draws it: the listed account and where it stands now. */
 export type HarnessPoolListEntry = HarnessPoolListed & {
   label?: string;
+  /** Enriched from onboard.status (`row.account.planLabel`) for router accounts when available. */
+  planLabel?: string;
   /** The harness's models come from this account's provider; false: it serves nothing until a model of it is chosen. */
   served: boolean;
   state: HarnessPoolEntryState;
@@ -65,6 +79,7 @@ export type HarnessPoolListEntry = HarnessPoolListed & {
   restingUntil?: number;
   /** A usage limit's reason, with `cooling`. */
   reason?: string;
+  routerAccount?: HarnessPoolRouterAccount;
 };
 
 /** An account that could be added: any provider's that serves chat. */
@@ -72,10 +87,13 @@ export type HarnessPoolAddable = {
   profileId: string;
   provider: string;
   label?: string;
+  /** Enriched from onboard.status (`row.account.planLabel`) for router accounts when available. */
+  planLabel?: string;
   phrase: BillingPhrase;
   canBill: boolean;
   served: boolean;
   fingerprint?: string;
+  routerAccount?: HarnessPoolRouterAccount;
 };
 
 export type HarnessSessionState = "idle" | "running" | "error";

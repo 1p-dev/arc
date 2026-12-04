@@ -1,226 +1,711 @@
-import { isDynamicProgramWord, programNameOf } from "../../canon/exec-permission-modes.js";
-import { bare, lexLine, type Piece } from "./line-pieces.js";
-import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces } from "./program-places.js";
-import { isPythonDataBody } from "./python-data-body.js";
+import { isDynamicProgramWord, programNameOf, runsCode, SHELL_PROGRAMS } from "../../canon/exec-permission-modes.js";
+import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces, wordsWithoutRedirects } from "./program-places.js";
 
 /**
- * The parts of a line that are only data to the shell, blanked so that the
- * recursive-delete scans do not read them as code (T-8048b4f2041e, 20 to 23
- * Nov 2026). Until then the text scan dropped every quote, so `grep -rn "rm
- * -rf" src` read as `grep -rn rm -rf src`, and the loose scan read a
- * here-document fed to python as shell, so a script that only wrote "rm -rf
- * build" into a JSON file was a recursive forced delete.
+ * Blank shell text that is data rather than a command before the
+ * recursive-delete text scans read the line (T-8048b4f2041e; T-5e1f0c7a9b24;
+ * T-1202-guard-delete-false-holds).
  *
- * Two kinds of region are data, and only on a line that runs no other code:
+ * The delete guard is a speed bump, not a security boundary (rules.md, 2 Dec
+ * 2026): text inside quoted string arguments and heredoc bodies is data, not a
+ * command, so it should not trigger a confirm. Real recursive forced deletes —
+ * including `rm` itself, shell `-c`/heredoc/`| sh`, `eval`, and `$(...)` or
+ * backtick substitutions inside double quotes or unquoted heredocs — stay
+ * unblanked.
  *
- * - A quoted argument of grep, egrep, fgrep or rg (without `--pre`): the
- *   pattern is matched, never run. The whole word must be one single-quoted
- *   string, or one double-quoted string with no `$`, backquote or backslash.
- * - The body of a here-document fed to python, when every statement in it
- *   only binds literals or writes them (`isPythonDataBody`, an allow-list;
- *   the review of #180 found standard-library routes to a command that a list
- *   of ways to run one missed), and, for an unquoted delimiter, no `$`,
- *   backquote or backslash-newline. No other language: node, perl, ruby, php
- *   and lua bodies are read as code, as before.
- *
- * The line runs no other code when every other simple command runs only
- * programs that read, filter or print (`INERT_PROGRAMS`), none of them built
- * at run time; it defines no function or alias and sets no `PATH`; and, for a
- * here-document, nothing is piped and the interpreter takes no argument but
- * `-`, so it runs the body itself rather than handing it to `-c` code or a
- * script. Any `$(...)`, backquote or process
- * substitution outside the regions leaves the whole line as it is, since the
- * shell's reading of what follows is then too hard to follow here.
- *
- * Blanking keeps the length and every newline and quote, so a segment's raw
- * text is found at the same place, and the scans see a quoted string or an
- * empty line where the data was. This only ever stops a scan reading data:
- * the parsed rm segments are judged as before, from the parse.
+ * Blanking replaces characters with spaces while keeping length, quotes and
+ * newlines intact so segment raw slices still align with the original command.
  */
 
-const GREP_PROGRAMS = new Set(["grep", "egrep", "fgrep", "rg"]);
-/**
- * The only programs another command on the line may run for its data to be
- * blanked: they read, filter or print, and run nothing they are handed. An
- * allow-list, because the ways to run text are open-ended (awk's `system`,
- * sed's `e`, `make`, a script the line wrote run by its path); any other
- * program keeps the whole line as it is.
- */
-const INERT_PROGRAMS = new Set([
-  ...GREP_PROGRAMS,
-  "head",
-  "tail",
-  "wc",
-  "cut",
-  "cat",
-  "tac",
-  "tr",
-  "nl",
-  "uniq",
-  "sort",
-  "column",
-  "echo",
-  "printf",
-  "true",
-  "false",
-  "test",
-  "[",
-  "pwd",
-  "cd",
-  "ls",
+const MAX_DEPTH = 6;
+const MAX_NEST_DEPTH = 32;
+/** Programs whose quoted arguments may be code, deletions or variable definitions. */
+const KEEP_QUOTED_ARGS = new Set([
+  "alias",
+  "declare",
+  "eval",
+  "export",
+  "local",
+  "read",
+  "readonly",
+  "rm",
+  "ssh",
+  "typeset",
 ]);
-/** The inert programs' options that run a program: sort's compressor (any abbreviation getopt takes), ripgrep's preprocessor. */
-const OPTION_RUNS_A_PROGRAM: Readonly<Record<string, RegExp>> = { sort: /^--co/u, rg: /^--pre/u };
-/** A function or alias definition, or any mention of `PATH` (`PATH=`, `printf -v PATH`), anywhere in the line's text. */
-const REDEFINES = /\b(?:alias|function|enable|hash)\b|\w\s*\(\s*\)|\bPATH\b/u;
-/** A quoted grep argument, with an option glued in front (`--regexp='rm -rf'`). */
-const QUOTED_ARGUMENT = /^(-[\w-]*=)?('[^']*'|"[^"$`\\]*")$/u;
 
-/** The names of the programs a simple command runs, past launchers and `find -exec`. */
-function programsOf(piece: Piece): { name: string; dynamic: boolean; index: number }[] {
-  const words = piece.words.map((word) => word.text);
-  return programPlaces(words).map((index) => ({
-    name: programNameOf(bare(words[index] ?? "")),
-    dynamic: isDynamicProgramWord(words[index] ?? ""),
-    index,
-  }));
+type QuotedSpan = { open: number; close: number; kind: "single" | "double" };
+type Word = { text: string; start: number; quotes: QuotedSpan[] };
+type Heredoc = {
+  delimiter: string;
+  quoted: boolean;
+  strip: boolean;
+  unreadable: boolean;
+  body: [number, number];
+  closed: boolean;
+};
+type Piece = {
+  words: Word[];
+  heredocs: Heredoc[];
+  pipedTo: boolean;
+  substitutions: Array<[number, number]>;
+};
+
+function isShellProgram(name: string): boolean {
+  return SHELL_PROGRAMS.has(name) || name === "pwsh" || name === "powershell";
 }
 
-/** A word that only sets a name (`p=notes.md`). */
-const ASSIGNMENT = /^[A-Za-z_]\w*=/u;
+function bare(word: string): string {
+  return word.replace(/['"\\]/gu, "");
+}
 
-/**
- * A simple command that may run code: one whose first word is not its program
- * (a launcher such as `watch`, `env -S` or `xargs env` runs its words or its
- * input, and a prefix assignment may change how the program runs), a program
- * outside the inert list, or one built at run time. A command of assignments
- * alone runs nothing.
- */
-function runsOtherCode(piece: Piece): boolean {
-  const programs = programsOf(piece);
-  if (programs.length === 0) {
-    return !piece.words.every((word) => ASSIGNMENT.test(word.text));
+function unquoteDelimiter(raw: string): string {
+  let out = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i] ?? "";
+    if (ch === "'") {
+      const end = raw.indexOf("'", i + 1);
+      if (end < 0) {
+        out += raw.slice(i + 1);
+        break;
+      }
+      out += raw.slice(i + 1, end);
+      i = end;
+    } else if (ch === '"') {
+      i += 1;
+      while (i < raw.length && raw[i] !== '"') {
+        if (raw[i] === "\\" && i + 1 < raw.length && /[$`"\\]/u.test(raw[i + 1] ?? "")) {
+          out += raw[i + 1];
+          i += 2;
+        } else {
+          out += raw[i];
+          i += 1;
+        }
+      }
+    } else if (ch === "\\" && i + 1 < raw.length) {
+      out += raw[i + 1];
+      i += 1;
+    } else {
+      out += ch;
+    }
   }
-  return programs.some(
-    ({ name, dynamic, index }) =>
-      dynamic ||
-      index !== 0 ||
-      !INERT_PROGRAMS.has(name) ||
-      piece.words.slice(index + 1).some((word) => OPTION_RUNS_A_PROGRAM[name]?.test(bare(word.text)) === true),
-  );
+  return out;
 }
 
-/**
- * True when the interpreter reads its here-document as its own program: no
- * word after it but `-`, `--` and redirections. A `-c` or `-e` argument, a
- * script or a module may read the body as input and run it (`python3 -c
- * "os.system(sys.stdin.read())" <<EOF`), so the body is code then.
- */
-function readsBodyAsProgram(piece: Piece, programIndex: number): boolean {
-  const words = piece.words.slice(programIndex + 1).map((word) => word.text);
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index] ?? "";
-    if (BARE_REDIRECT.test(word) || word === "<<-") {
+function findBacktickClose(text: string, start: number, limit: number): number {
+  let i = start + 1;
+  while (i < limit) {
+    if (text[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (text[i] === "`") {
+      return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function findDoubleClose(text: string, open: number, limit: number, depth = 0): number {
+  if (depth > MAX_NEST_DEPTH) {
+    return -1;
+  }
+  let i = open + 1;
+  while (i < limit) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "$" && text[i + 1] === "(") {
+      const end = findBalancedClose(text, i + 1, "(", ")", limit, depth + 1);
+      if (end < 0) {
+        return -1;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (ch === "`") {
+      const end = findBacktickClose(text, i, limit);
+      if (end < 0) {
+        return -1;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"') {
+      return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function findBalancedClose(text: string, start: number, open: string, close: string, limit: number, depth = 0): number {
+  if (depth > MAX_NEST_DEPTH) {
+    return -1;
+  }
+  let level = 0;
+  let i = start;
+  let pendingHeredocs: Array<{ delimiter: string; strip: boolean }> = [];
+  while (i < limit) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "$" && text[i + 1] === "'") {
+      let end = i + 2;
+      while (end < limit && text[end] !== "'") {
+        end += text[end] === "\\" ? 2 : 1;
+      }
+      if (end >= limit) {
+        return -1;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (ch === "'") {
+      const end = text.indexOf("'", i + 1);
+      if (end < 0 || end >= limit) {
+        return -1;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"') {
+      const end = findDoubleClose(text, i, limit, depth + 1);
+      if (end < 0) {
+        return -1;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (open === "(" && ch === "<" && text[i + 1] === "<") {
+      if (i + 2 < limit && text[i + 2] === "<") {
+        i += 3;
+        continue;
+      }
+      const strip = i + 2 < limit && text[i + 2] === "-";
+      let j = i + (strip ? 3 : 2);
+      while (j < limit && (text[j] === " " || text[j] === "\t")) {
+        j += 1;
+      }
+      let raw = "";
+      while (j < limit) {
+        const dch = text[j] ?? "";
+        if (dch === "'") {
+          const end = text.indexOf("'", j + 1);
+          if (end < 0 || end >= limit) {
+            return -1;
+          }
+          raw += text.slice(j, end + 1);
+          j = end + 1;
+        } else if (dch === '"') {
+          const end = findDoubleClose(text, j, limit, depth + 1);
+          if (end < 0) {
+            return -1;
+          }
+          raw += text.slice(j, end + 1);
+          j = end + 1;
+        } else if (dch === "\\" && j + 1 < limit && text[j + 1] !== "\n") {
+          raw += text.slice(j, j + 2);
+          j += 2;
+        } else if (/[\s<>&|;()]/u.test(dch)) {
+          break;
+        } else {
+          raw += dch;
+          j += 1;
+        }
+      }
+      if (raw.length > 0 && !/[\n$]/u.test(raw)) {
+        pendingHeredocs.push({ delimiter: unquoteDelimiter(raw), strip });
+      }
+      i = j;
+      continue;
+    }
+    if (open === "(" && ch === "\n" && pendingHeredocs.length > 0) {
+      let at = i + 1;
+      for (const heredoc of pendingHeredocs) {
+        let closed = false;
+        while (at <= limit) {
+          const nl = text.indexOf("\n", at);
+          const stop = nl < 0 || nl >= limit ? limit : nl;
+          const line = text.slice(at, stop);
+          if ((heredoc.strip ? line.replace(/^\t+/u, "") : line) === heredoc.delimiter) {
+            at = nl < 0 || nl >= limit ? limit : nl + 1;
+            closed = true;
+            break;
+          }
+          if (nl < 0 || nl >= limit) {
+            at = limit;
+            break;
+          }
+          at = nl + 1;
+        }
+        if (!closed) {
+          return -1;
+        }
+      }
+      pendingHeredocs = [];
+      i = at;
+      continue;
+    }
+    if (ch === open) {
+      level += 1;
+    } else if (ch === close) {
+      level -= 1;
+      if (level === 0) {
+        return i;
+      }
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] {
+  const pieces: Piece[] = [];
+  let piece: Piece = { words: [], heredocs: [], pipedTo: false, substitutions: [] };
+  let word = "";
+  let wordStart = -1;
+  let wordQuotes: QuotedSpan[] = [];
+  let pending: Array<{ heredoc: Omit<Heredoc, "body" | "closed">; owner: Piece }> = [];
+  let expectDelimiter: { strip: boolean } | null = null;
+
+  const endWord = () => {
+    if (wordStart >= 0) {
+      if (expectDelimiter) {
+        // A `$` in a delimiter (such as `<<$'PY'`) is literal in bash, not ANSI-C quoted.
+        pending.push({
+          heredoc: {
+            delimiter: unquoteDelimiter(word),
+            quoted: /['"\\]/u.test(word),
+            strip: expectDelimiter.strip,
+            unreadable: /[\n$]/u.test(word),
+          },
+          owner: piece,
+        });
+        expectDelimiter = null;
+      }
+      piece.words.push({ text: word, start: wordStart, quotes: wordQuotes });
+    }
+    word = "";
+    wordStart = -1;
+    wordQuotes = [];
+  };
+
+  const endPiece = (pipe: boolean) => {
+    endWord();
+    expectDelimiter = null;
+    if (piece.words.length > 0 || piece.heredocs.length > 0 || piece.substitutions.length > 0) {
+      piece.pipedTo = pipe;
+      pieces.push(piece);
+      piece = { words: [], heredocs: [], pipedTo: false, substitutions: [] };
+    }
+  };
+
+  const take = (from: number, to: number) => {
+    if (wordStart < 0) {
+      wordStart = from;
+    }
+    word += text.slice(from, to + 1);
+  };
+
+  let index = rangeStart;
+  while (index < rangeEnd) {
+    const ch = text[index] ?? "";
+    const next = index + 1 < rangeEnd ? text[index + 1] : undefined;
+
+    if (ch === "\\") {
+      if (next === "\n") {
+        index += 2;
+        continue;
+      }
+      if (index + 1 < rangeEnd) {
+        take(index, index + 1);
+        index += 2;
+      } else {
+        take(index, index);
+        index += 1;
+      }
+      continue;
+    }
+
+    if (ch === "$" && next === "'") {
+      let end = index + 2;
+      while (end < rangeEnd && text[end] !== "'") {
+        end += text[end] === "\\" ? 2 : 1;
+      }
+      if (end >= rangeEnd) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      wordQuotes.push({ open: index + 1, close: end, kind: "single" });
+      index = end + 1;
+      continue;
+    }
+
+    if (ch === "'") {
+      const end = text.indexOf("'", index + 1);
+      if (end < 0 || end >= rangeEnd) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      wordQuotes.push({ open: index, close: end, kind: "single" });
+      index = end + 1;
+      continue;
+    }
+
+    if (ch === '"' || (ch === "$" && next === '"')) {
+      const open = ch === "$" ? index + 1 : index;
+      const close = findDoubleClose(text, open, rangeEnd);
+      if (close < 0) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, close);
+      wordQuotes.push({ open, close, kind: "double" });
+      index = close + 1;
+      continue;
+    }
+
+    if (ch === "$" && next === "(") {
+      const end = findBalancedClose(text, index + 1, "(", ")", rangeEnd);
+      if (end < 0) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      piece.substitutions.push([index + 2, end]);
+      index = end + 1;
+      continue;
+    }
+
+    if (ch === "`") {
+      const end = findBacktickClose(text, index, rangeEnd);
+      if (end < 0) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      piece.substitutions.push([index + 1, end]);
+      index = end + 1;
+      continue;
+    }
+
+    if (ch === "$" && next === "{") {
+      const end = findBalancedClose(text, index + 1, "{", "}", rangeEnd);
+      if (end < 0) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      index = end + 1;
+      continue;
+    }
+
+    if ((ch === "<" || ch === ">") && next === "(") {
+      endWord();
+      const end = findBalancedClose(text, index + 1, "(", ")", rangeEnd);
+      if (end < 0) {
+        take(index, rangeEnd - 1);
+        index = rangeEnd;
+        continue;
+      }
+      take(index, end);
+      piece.substitutions.push([index + 2, end]);
+      endWord();
+      index = end + 1;
+      continue;
+    }
+
+    if (ch === "#" && wordStart < 0) {
+      const nl = text.indexOf("\n", index);
+      index = nl < 0 || nl >= rangeEnd ? rangeEnd : nl;
+      continue;
+    }
+
+    if (ch === "<" && next === "<") {
+      if (wordStart >= 0 && !/^\d+$/u.test(word)) {
+        endWord();
+      }
+      if (index + 2 < rangeEnd && text[index + 2] === "<") {
+        take(index, index + 2);
+        endWord();
+        index += 3;
+        continue;
+      }
+      const strip = index + 2 < rangeEnd && text[index + 2] === "-";
+      take(index, index + (strip ? 2 : 1));
+      endWord();
+      expectDelimiter = { strip };
+      index += strip ? 3 : 2;
+      continue;
+    }
+
+    if (ch === "&" && next === ">") {
+      endWord();
+      const append = index + 2 < rangeEnd && text[index + 2] === ">";
+      take(index, index + (append ? 2 : 1));
+      endWord();
+      index += append ? 3 : 2;
+      continue;
+    }
+
+    if (ch === ">" || ch === "<") {
+      if (wordStart >= 0 && !/^\d+$/u.test(word)) {
+        endWord();
+      }
+      const two =
+        (ch === ">" && (next === ">" || next === "|" || next === "&")) ||
+        (ch === "<" && (next === "&" || next === ">"));
+      take(index, index + (two ? 1 : 0));
+      endWord();
+      index += two ? 2 : 1;
+      continue;
+    }
+
+    if (ch === "\n") {
+      endWord();
+      expectDelimiter = null;
+      if (pending.length > 0) {
+        let at = index + 1;
+        for (const { heredoc, owner } of pending) {
+          const bodyStart = at;
+          let bodyEnd = rangeEnd;
+          let closed = false;
+          while (at <= rangeEnd) {
+            const nl = text.indexOf("\n", at);
+            const stop = nl < 0 || nl >= rangeEnd ? rangeEnd : nl;
+            const line = text.slice(at, stop);
+            if ((heredoc.strip ? line.replace(/^\t+/u, "") : line) === heredoc.delimiter) {
+              bodyEnd = at;
+              at = nl < 0 || nl >= rangeEnd ? rangeEnd : nl + 1;
+              closed = true;
+              break;
+            }
+            if (nl < 0 || nl >= rangeEnd) {
+              at = rangeEnd;
+              break;
+            }
+            at = nl + 1;
+          }
+          // bash joins `\<newline>` before matching an unquoted delimiter (`P\` + `Y` ends `<<PY`).
+          const unreadable = heredoc.unreadable || (!heredoc.quoted && text.slice(bodyStart, bodyEnd).includes("\\\n"));
+          owner.heredocs.push({
+            ...heredoc,
+            unreadable,
+            body: [bodyStart, Math.max(bodyStart, bodyEnd)],
+            closed,
+          });
+        }
+        pending = [];
+        index = at;
+        endPiece(false);
+        continue;
+      }
+      endPiece(false);
       index += 1;
-    } else if (!ATTACHED_REDIRECT.test(word) && word !== "-" && word !== "--") {
+      continue;
+    }
+
+    if (/\s/u.test(ch)) {
+      endWord();
+      index += 1;
+      continue;
+    }
+
+    if (ch === "|" && next === "&") {
+      endPiece(true);
+      index += 2;
+      continue;
+    }
+
+    if (";&|()".includes(ch)) {
+      endPiece(ch === "|" && next !== "|");
+      index += ch === next && (ch === "|" || ch === "&" || ch === ";") ? 2 : 1;
+      continue;
+    }
+
+    take(index, index);
+    index += 1;
+  }
+
+  endWord();
+  if (piece.words.length > 0 || piece.heredocs.length > 0 || piece.substitutions.length > 0) {
+    pieces.push(piece);
+  }
+  return pieces;
+}
+
+function pieceProgramWords(piece: Piece): { places: number[]; words: string[] } {
+  const texts = piece.words.map((word) => word.text);
+  const places = programPlaces(texts);
+  return { places, words: places.map((place) => texts[place] ?? "") };
+}
+
+function pieceRunsShell(piece: Piece): boolean {
+  if (
+    pieceProgramWords(piece).words.some((word) => {
+      const name = programNameOf(bare(word));
+      return isShellProgram(name) || name === "eval" || name === "ssh";
+    })
+  ) {
+    return true;
+  }
+  const texts = piece.words.map((word) => word.text);
+  return wordsWithoutRedirects(texts).some((index) => {
+    const word = piece.words[index];
+    if (!word || word.quotes.length > 0) {
       return false;
     }
-  }
-  return true;
+    const name = programNameOf(bare(word.text));
+    return isShellProgram(name) || name === "ssh";
+  });
 }
 
-/** Python under its usual names (`python`, `python3`, `python3.12`): the one interpreter whose bodies are read as data. */
-function isDataInterpreter(name: string): boolean {
-  return /^python(?:\d+(?:\.\d+)?)?$/u.test(name);
+function pipedToShell(pieces: readonly Piece[], index: number): boolean {
+  let at = index;
+  while (pieces[at]?.pipedTo && at + 1 < pieces.length) {
+    at += 1;
+    const downstream = pieces[at];
+    if (downstream && pieceRunsShell(downstream)) {
+      return true;
+    }
+  }
+  return false;
 }
 
-/** Where a grep's quoted pattern words sit, as `[start, end)` ranges of their text inside the quotes. */
-function grepDataRanges(piece: Piece): [number, number][] {
-  const program = programsOf(piece)[0];
-  if (!program || program.dynamic || program.index !== 0 || !GREP_PROGRAMS.has(program.name)) {
-    return [];
+function blankChar(units: string[], index: number): void {
+  if (units[index] !== "\n") {
+    units[index] = " ";
   }
-  const words = piece.words.slice(program.index + 1);
-  if (program.name === "rg" && words.some((word) => bare(word.text).startsWith("--pre"))) {
-    return [];
+}
+
+function blankLiteralRange(units: string[], start: number, end: number): void {
+  for (let i = start; i < end; i += 1) {
+    blankChar(units, i);
   }
-  const ranges: [number, number][] = [];
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index];
-    if (!word) {
+}
+
+function blankExpandableRange(text: string, units: string[], start: number, end: number, depth: number): void {
+  let i = start;
+  while (i < end) {
+    const ch = text[i];
+    if (ch === "\\") {
+      blankChar(units, i);
+      if (i + 1 < end) {
+        blankChar(units, i + 1);
+      }
+      i += 2;
       continue;
     }
-    if (BARE_REDIRECT.test(word.text)) {
-      index += 1;
+    if (ch === "$" && text[i + 1] === "(") {
+      const close = findBalancedClose(text, i + 1, "(", ")", end);
+      if (close < 0) {
+        break;
+      }
+      blankRange(text, units, i + 2, close, depth + 1);
+      i = close + 1;
       continue;
     }
-    if (ATTACHED_REDIRECT.test(word.text)) {
+    if (ch === "`") {
+      const close = findBacktickClose(text, i, end);
+      if (close < 0) {
+        break;
+      }
+      blankRange(text, units, i + 1, close, depth + 1);
+      i = close + 1;
       continue;
     }
-    const quoted = QUOTED_ARGUMENT.exec(word.text);
-    if (quoted) {
-      const open = word.start + (quoted[1]?.length ?? 0) + 1;
-      ranges.push([open, word.start + word.text.length - 1]);
+    blankChar(units, i);
+    i += 1;
+  }
+}
+
+function blankRange(text: string, units: string[], start: number, end: number, depth: number): void {
+  if (depth > MAX_DEPTH || start >= end) {
+    return;
+  }
+  const pieces = lexPieces(text, start, end);
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index];
+    if (!piece) {
+      continue;
     }
-  }
-  return ranges;
-}
+    for (const [subStart, subEnd] of piece.substitutions) {
+      blankRange(text, units, subStart, subEnd, depth + 1);
+    }
 
-function heredocDataRanges(text: string, piece: Piece): [number, number][] {
-  const program = programsOf(piece)[0];
-  if (
-    !program ||
-    program.dynamic ||
-    program.index !== 0 ||
-    !isDataInterpreter(program.name) ||
-    piece.pipedTo ||
-    piece.pipedFrom ||
-    !readsBodyAsProgram(piece, program.index)
-  ) {
-    return [];
-  }
-  return piece.heredocs
-    .filter(({ heredoc, body }) => {
-      const content = text.slice(body[0], body[1]);
-      return isPythonDataBody(content) && (heredoc.quoted || !/[$`]|\\\n/u.test(content));
-    })
-    .map(({ body }) => body);
-}
+    const toShell = pipedToShell(pieces, index);
+    if (!toShell && !pieceRunsShell(piece)) {
+      for (const heredoc of piece.heredocs) {
+        if (!heredoc.closed || heredoc.unreadable) {
+          continue;
+        }
+        const [bodyStart, bodyEnd] = heredoc.body;
+        if (heredoc.quoted) {
+          blankLiteralRange(units, bodyStart, bodyEnd);
+        } else {
+          blankExpandableRange(text, units, bodyStart, bodyEnd, depth);
+        }
+      }
+    }
 
-/** `text` with each `[start, end)` range turned to spaces, newlines kept; by UTF-16 unit, so the length stays. */
-function blank(text: string, ranges: readonly [number, number][]): string {
-  const units = text.split("");
-  for (const [start, end] of ranges) {
-    for (let at = start; at < end; at += 1) {
-      if (units[at] !== "\n") {
-        units[at] = " ";
+    const { places, words: programWords } = pieceProgramWords(piece);
+    const keepQuotes =
+      toShell ||
+      places.length === 0 ||
+      programWords.some(
+        (word) =>
+          isDynamicProgramWord(word) ||
+          runsCode(programNameOf(bare(word))) ||
+          KEEP_QUOTED_ARGS.has(programNameOf(bare(word))),
+      );
+    if (keepQuotes) {
+      continue;
+    }
+
+    const firstProgram = places[0] ?? 0;
+    for (let wordIndex = firstProgram + 1; wordIndex < piece.words.length; wordIndex += 1) {
+      const word = piece.words[wordIndex];
+      if (!word) {
+        continue;
+      }
+      if (BARE_REDIRECT.test(word.text)) {
+        wordIndex += 1;
+        continue;
+      }
+      if (ATTACHED_REDIRECT.test(word.text)) {
+        continue;
+      }
+      for (const span of word.quotes) {
+        if (span.kind === "single") {
+          blankLiteralRange(units, span.open + 1, span.close);
+        } else {
+          blankExpandableRange(text, units, span.open + 1, span.close, depth);
+        }
       }
     }
   }
-  return units.join("");
 }
 
-/** The line with its data regions blanked to spaces (newlines kept), or the line itself when it has none. */
+/** The line with its data regions (quoted arguments and non-shell heredoc bodies) blanked to spaces, newlines kept. */
 export function blankShellData(command: string): string {
-  const pieces = lexLine(command);
-  if (!pieces) {
+  try {
+    const units = command.split("");
+    blankRange(command, units, 0, command.length, 0);
+    return units.join("");
+  } catch {
     return command;
   }
-  // Judged on the shell's own text: a body's `main()` defines nothing.
-  const bodies = pieces.flatMap((piece) => piece.heredocs.map(({ body }) => body));
-  if (REDEFINES.test(blank(command, bodies).replace(/['"\\]/gu, ""))) {
-    return command;
-  }
-  const ranges: [number, number][] = [];
-  for (const [index, piece] of pieces.entries()) {
-    const others = pieces.filter((_, at) => at !== index);
-    if (others.some(runsOtherCode)) {
-      continue;
-    }
-    ranges.push(...grepDataRanges(piece), ...heredocDataRanges(command, piece));
-  }
-  if (ranges.length === 0) {
-    return command;
-  }
-  return blank(command, ranges);
 }

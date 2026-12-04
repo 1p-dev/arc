@@ -4,6 +4,7 @@ import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
+import { unnamedRouterAccountRefs } from "../auth-profiles/adapter-naming.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
 import {
@@ -21,6 +22,7 @@ import type { RouterClaudeListedName } from "./router-model-names.js";
 import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
 import { type ProviderRecord, readProviders } from "./store.js";
+import type { VirtualAccountSnapshot } from "./virtual-account-adapter.js";
 
 const log = createSubsystemLogger("providers-discovery");
 
@@ -114,6 +116,7 @@ interface BackoffEntry {
 
 const cache = new Map<string, CacheEntry>();
 const backoff = new Map<string, BackoffEntry>();
+const passReadOutcomes = new WeakMap<Promise<void>, Map<string, "ok" | "failed">>();
 let refreshInFlight: Promise<void> | null = null;
 let lastRefreshAt = 0;
 
@@ -435,44 +438,91 @@ async function discoverForProvider(
   };
 }
 
+type ManagementReadResult = {
+  view: RouterManagementView | undefined;
+  status: "ok" | "cached" | "failed" | "unlinked";
+};
+
 /** The router's management view, or undefined; never throws (a failure is the model-list fallback). */
 async function readManagementView(
   providerId: string,
-  read?: (providerId: string) => Promise<RouterManagementView | undefined>,
-): Promise<RouterManagementView | undefined> {
+  read?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>,
+  force = false,
+  preserveLastGoodView = false,
+  now?: number,
+): Promise<ManagementReadResult> {
   try {
     if (read) {
-      return await read(providerId);
+      const view = force ? await read(providerId, { force: true }) : await read(providerId);
+      return { view, status: view ? "ok" : "failed" };
     }
-    const { readRouterManagementView } = await import("./router-management-read.runtime.js");
-    return await readRouterManagementView(providerId);
+    const runtime = await import("./router-management-read.runtime.js");
+    const deps = now !== undefined ? { now: () => now } : undefined;
+    if (force) {
+      return await runtime.forceRouterManagementReadWithStatus(providerId, deps);
+    }
+    if (preserveLastGoodView) {
+      return await runtime.readRouterManagementViewWithStatus(providerId, deps);
+    }
+    const view = await runtime.readRouterManagementView(providerId, deps);
+    return { view, status: view ? "ok" : "failed" };
   } catch (err) {
     log.warn(`router management read failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
-    return undefined;
+    return { view: undefined, status: "failed" };
   }
 }
 
-/** Brings the router's derived accounts in line with the read; a failed read changes nothing. Never throws. */
+/** Names unnamed accounts behind a consented adapter connection after a management read; never throws. */
+async function autoNameAccounts(
+  providerId: string,
+  view: RouterManagementView | undefined,
+  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>,
+): Promise<{ view: RouterManagementView | undefined; snapshots?: readonly VirtualAccountSnapshot[] }> {
+  if (!view) {
+    return { view: undefined };
+  }
+  try {
+    if (autoName) {
+      return { view: await autoName(providerId, view) };
+    }
+    // Tests inject autoName; the real job reads providers.db, Vault and writes to the adapter.
+    if (process.env.VITEST || process.env.NODE_ENV === "test") {
+      return { view };
+    }
+    if (unnamedRouterAccountRefs(view).length === 0) {
+      return { view };
+    }
+    const { autoNameAdapterAccountsAfterRead } = await import("../auth-profiles/adapter-naming.js");
+    return await autoNameAdapterAccountsAfterRead(providerId, view);
+  } catch (err) {
+    log.warn(`adapter auto-naming failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
+    return { view };
+  }
+}
+
+/** Brings the adapter's virtual accounts in line with the read; a failed read changes nothing. Never throws. */
 async function syncDerivedAccounts(
   providerId: string,
   view: RouterManagementView | undefined,
   sync?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>,
+  snapshots?: readonly VirtualAccountSnapshot[],
 ): Promise<void> {
   try {
     if (sync) {
       await sync(providerId, view);
       return;
     }
-    // Tests inject the sync; the real one writes the account store.
+    // Tests inject the sync; the real one reconciles auth-profiles.json + Default Pool via VirtualAccountAdapter.
     if (!view || process.env.VITEST || process.env.NODE_ENV === "test") {
       return;
     }
-    const { syncRouterDerivedProfiles } = await import("./router-derived-sync.runtime.js");
-    await syncRouterDerivedProfiles({ provider: providerId, view });
+    const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
+    await syncAdapterAccounts({
+      provider: providerId,
+      ...(snapshots ? { snapshots } : { fallbackView: view }),
+    });
   } catch (err) {
-    log.warn(
-      `router derived accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    log.warn(`adapter accounts sync failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -486,7 +536,13 @@ export function refreshProviderDiscovery(opts?: {
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
-  readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
+  /** Bypass the 5-minute router management read floor via `forceRouterManagementRead` (keeps 401/403 holds). */
+  forceManagementRead?: boolean;
+  /** Keep any previous good router management view when a management read fails, without bypassing the 5-minute floor. */
+  preserveManagementViewOnFailure?: boolean;
+  /** Router accounts rework slice 6: automatic naming after a management read (tests inject it). */
+  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   /** Router full integration S3: the derived-accounts sync after each management read (tests inject it). */
   syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
   now?: number;
@@ -497,6 +553,9 @@ export function refreshProviderDiscovery(opts?: {
   const discover = opts?.discover ?? realDiscover;
   const providers = opts?.providers ?? discoverableProviders();
   const stamp = opts?.now ?? Date.now();
+  const forceManagementRead = opts?.forceManagementRead === true;
+  const preserveManagementView = forceManagementRead || opts?.preserveManagementViewOnFailure === true;
+  const outcomes = new Map<string, "ok" | "failed">();
   refreshInFlight = (async () => {
     // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
     const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(providers));
@@ -505,6 +564,7 @@ export function refreshProviderDiscovery(opts?: {
       // A provider inside its back-off window is not asked at all. This is the
       // whole point of the back-off: skipping the fetch, not making it cheaper.
       if (isBackedOff(rec.id, stamp)) {
+        outcomes.set(rec.id, "failed");
         continue;
       }
       try {
@@ -529,26 +589,51 @@ export function refreshProviderDiscovery(opts?: {
           );
           backoff.delete(rec.id);
           changed = true;
-          if (isCliProxyRecord(rec)) {
+          if (cliproxy) {
             // What is behind the router, from its management API when a key is linked (router plan v2, B-2); a
-            // failed read drops the view, so this router alone declares from its model list until the next pass.
-            const view = await readManagementView(rec.id, opts?.readManagement);
-            setRouterManagementView(rec.id, view);
-            // One Arc account per account behind it that carries a prefix (router full integration, S3).
-            await syncDerivedAccounts(rec.id, view, opts?.syncDerived);
-            // Without it, the router's names for its Claude ids come from its Claude-shaped list (B-4).
-            const claudeListed =
-              view || !discover.claudeNames || !rec.baseUrl
-                ? undefined
-                : await discover.claudeNames({
-                    baseUrl: normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl,
-                    apiKey: resolved?.apiKey, // secret-scan-ok: the resolved client key, passed on, not a literal
-                  });
-            if (claudeListed) {
-              cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), claudeListed, fetchedAt: stamp });
+            // failed unforced discovery read drops the view so this router declares from its model list until the next
+            // pass. A forced or background router read preserves any existing good view instead of blanking it for 5
+            // minutes (T-1203 P2).
+            const mgmt = await readManagementView(
+              rec.id,
+              opts?.readManagement,
+              forceManagementRead,
+              preserveManagementView,
+              opts?.now,
+            );
+            if (preserveManagementView && mgmt.status === "failed") {
+              outcomes.set(rec.id, "failed");
+              if (mgmt.view) {
+                setRouterManagementView(rec.id, mgmt.view);
+              }
+            } else if (preserveManagementView && mgmt.status === "cached") {
+              outcomes.set(rec.id, "ok");
+              if (mgmt.view) {
+                setRouterManagementView(rec.id, mgmt.view);
+              }
+            } else {
+              outcomes.set(rec.id, "ok");
+              // Adapter Name job: name unnamed accounts once under connect consent via VirtualAccountAdapter.nameAccounts.
+              const namedOutcome = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
+              const view = namedOutcome.view;
+              setRouterManagementView(rec.id, view);
+              // Reconcile virtual accounts (`<upstream>:via:<adapter>:<prefix>`) + Default Pool.
+              await syncDerivedAccounts(rec.id, view, opts?.syncDerived, namedOutcome.snapshots);
+              // Without it, the router's names for its Claude ids come from its Claude-shaped list (B-4).
+              const claudeListed =
+                view || !discover.claudeNames || !rec.baseUrl
+                  ? undefined
+                  : await discover.claudeNames({
+                      baseUrl: normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl,
+                      apiKey: resolved?.apiKey, // secret-scan-ok: the resolved client key, passed on, not a literal
+                    });
+              if (claudeListed) {
+                cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), claudeListed, fetchedAt: stamp });
+              }
             }
           }
         } else if (failure) {
+          outcomes.set(rec.id, "failed");
           recordDiscoveryFailure({
             providerId: rec.id,
             profileId: resolved?.profileId,
@@ -556,8 +641,29 @@ export function refreshProviderDiscovery(opts?: {
             credentialSent,
             now: stamp,
           });
+        } else if (cliproxy && preserveManagementView) {
+          // Explicit or background router sync when the router returned 0 models (e.g. a newly added account with no
+          // listed models yet, or the last account removed in CLIProxyAPI): sync derived accounts only when a fresh
+          // management read succeeds, without wiping prior state if the management read failed, was held, or stayed
+          // inside the 5-minute floor.
+          const mgmt = await readManagementView(rec.id, opts?.readManagement, forceManagementRead, true, opts?.now);
+          if (mgmt.status === "ok" && mgmt.view) {
+            outcomes.set(rec.id, "ok");
+            const namedOutcome = await autoNameAccounts(rec.id, mgmt.view, opts?.autoName);
+            const view = namedOutcome.view;
+            setRouterManagementView(rec.id, view);
+            await syncDerivedAccounts(rec.id, view, opts?.syncDerived, namedOutcome.snapshots);
+            changed = true;
+          } else if (mgmt.status === "cached") {
+            outcomes.set(rec.id, "ok");
+          } else {
+            outcomes.set(rec.id, "failed");
+          }
+        } else {
+          outcomes.set(rec.id, "failed");
         }
       } catch (err) {
+        outcomes.set(rec.id, "failed");
         const detail = err instanceof Error ? err.message : String(err);
         recordDiscoveryFailure({
           providerId: rec.id,
@@ -596,6 +702,7 @@ export function refreshProviderDiscovery(opts?: {
     }
   })();
   const done = refreshInFlight;
+  passReadOutcomes.set(done, outcomes);
   void done.finally(() => {
     if (refreshInFlight === done) {
       refreshInFlight = null;
@@ -668,10 +775,13 @@ export function listDiscoverableProviderSnapshots(): Array<{
  */
 export async function refreshProviderDiscoveryNow(opts?: {
   providerIds?: string[];
+  /** Bypass the post-wait cached-models early return and the 5-minute router management read floor. */
+  force?: boolean;
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
-  readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
+  readManagement?: (providerId: string, opts?: { force?: boolean }) => Promise<RouterManagementView | undefined>;
+  autoName?: (providerId: string, view: RouterManagementView | undefined) => Promise<RouterManagementView | undefined>;
   syncDerived?: (providerId: string, view: RouterManagementView | undefined) => Promise<void>;
   now?: number;
 }): Promise<void> {
@@ -707,7 +817,7 @@ export async function refreshProviderDiscoveryNow(opts?: {
     }
     if (refreshInFlight) {
       await refreshInFlight.catch(() => {});
-      if (targets && targets.length > 0 && targets.every((id) => getDiscoveredModels(id).length > 0)) {
+      if (!opts?.force && targets && targets.length > 0 && targets.every((id) => getDiscoveredModels(id).length > 0)) {
         return;
       }
       clearTransientTargets();
@@ -715,16 +825,126 @@ export async function refreshProviderDiscoveryNow(opts?: {
         return;
       }
     }
-    await refreshProviderDiscovery({
+    const pass = refreshProviderDiscovery({
       discover: opts?.discover,
       providers: selectedProviders,
       resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
       readManagement: opts?.readManagement,
+      forceManagementRead: opts?.force,
+      autoName: opts?.autoName,
       syncDerived: opts?.syncDerived,
       now: stamp,
     });
+    await pass;
   } catch {
     // Fail-open: callers never crash on a discovery refresh fault.
+  }
+}
+
+/**
+ * Operator-triggered forced router sync returning whether this forced read actually succeeded (`"ok"`) or failed /
+ * was held (`"failed"`, even if a prior good management view was preserved).
+ */
+export async function syncRouterProviderDiscoveryNow(
+  providerId: string,
+  opts?: Omit<NonNullable<Parameters<typeof refreshProviderDiscoveryNow>[0]>, "providerIds" | "force">,
+): Promise<{ read: "ok" | "failed" }> {
+  const id = providerId.trim();
+  if (!id) {
+    return { read: "failed" };
+  }
+  const stamp = opts?.now ?? Date.now();
+  const clearTransient = () => {
+    const entry = backoff.get(id);
+    if (entry && !entry.authRefused) {
+      backoff.delete(id);
+    }
+  };
+  try {
+    clearTransient();
+    const allProviders = opts?.providers ?? discoverableProviders();
+    const selectedProviders = allProviders.filter((p) => p.id === id);
+    if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+      return { read: "failed" };
+    }
+    if (refreshInFlight) {
+      await refreshInFlight.catch(() => {});
+      clearTransient();
+      if (selectedProviders.every((p) => isBackedOff(p.id, stamp))) {
+        return { read: "failed" };
+      }
+    }
+    const pass = refreshProviderDiscovery({
+      discover: opts?.discover,
+      providers: selectedProviders,
+      resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
+      readManagement: opts?.readManagement,
+      forceManagementRead: true,
+      autoName: opts?.autoName,
+      syncDerived: opts?.syncDerived,
+      now: stamp,
+    });
+    await pass;
+    return { read: passReadOutcomes.get(pass)?.get(id) === "ok" ? "ok" : "failed" };
+  } catch {
+    return { read: "failed" };
+  }
+}
+
+/**
+ * Low-rate background router sync reusing the same discovery + naming + derived-accounts sync path as Refresh
+ * (D-1130 off-by-default, never touches placement), while strictly respecting the 5-minute management read floor,
+ * the 401/403 ban hold, single-flight dedupe, and last-good-view preservation on failed reads. Never throws.
+ */
+export async function syncRouterProviderBackground(
+  providerId: string,
+  opts?: Omit<NonNullable<Parameters<typeof refreshProviderDiscoveryNow>[0]>, "providerIds" | "force"> & {
+    /** Test hook: override the 5-minute management read floor check. */
+    isWithinFloor?: (providerId: string, now: number) => boolean;
+  },
+): Promise<{ read: "ok" | "failed" | "skipped" }> {
+  const id = providerId.trim();
+  if (!id) {
+    return { read: "skipped" };
+  }
+  const stamp = opts?.now ?? Date.now();
+  const checkWithinFloor = async (): Promise<boolean> => {
+    if (opts?.isWithinFloor) {
+      return opts.isWithinFloor(id, stamp);
+    }
+    const runtime = await import("./router-management-read.runtime.js");
+    return runtime.isRouterManagementReadWithinFloor(id, { now: () => stamp });
+  };
+  try {
+    const allProviders = opts?.providers ?? discoverableProviders();
+    const selectedProviders = allProviders.filter((p) => p.id === id);
+    if (selectedProviders.length === 0) {
+      return { read: "skipped" };
+    }
+    if (isBackedOff(id, stamp) || (await checkWithinFloor())) {
+      return { read: "skipped" };
+    }
+    if (refreshInFlight) {
+      await refreshInFlight.catch(() => {});
+      if (isBackedOff(id, stamp) || (await checkWithinFloor())) {
+        return { read: "skipped" };
+      }
+    }
+    const pass = refreshProviderDiscovery({
+      discover: opts?.discover,
+      providers: selectedProviders,
+      resolveApiKeys: opts?.resolveApiKeys, // secret-scan-ok: forwards optional test key-resolver callback
+      readManagement: opts?.readManagement,
+      forceManagementRead: false,
+      preserveManagementViewOnFailure: true,
+      autoName: opts?.autoName,
+      syncDerived: opts?.syncDerived,
+      now: stamp,
+    });
+    await pass;
+    return { read: passReadOutcomes.get(pass)?.get(id) === "ok" ? "ok" : "failed" };
+  } catch {
+    return { read: "failed" };
   }
 }
 

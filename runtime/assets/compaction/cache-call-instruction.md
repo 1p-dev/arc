@@ -9,7 +9,7 @@ The next request sends the base prompt again unchanged: the system prompt with i
 State in full the request of the turn you were working on, what has been done on it and what is left, since the message that asked for it is among what your summary replaces.
 
 Make the summary detailed enough for continuation without redoing completed work. Preserve:
-- the user's goal, every unresolved request and pending task, and a one-line record of each request already dealt with, so the arc of what was asked survives and not only what is left;
+- the user's goal, every unresolved request and pending task, and a record of each request already dealt with, so the arc of what was asked survives and not only what is left;
 - completed work, current work, blockers and failed approaches;
 - decisions and the reasons for them;
 - constraints and preferences the operator set in this conversation, and workspace rules the work found, not those the base prompt already states;
@@ -19,7 +19,7 @@ Make the summary detailed enough for continuation without redoing completed work
 
 Prefer newer state when old and new information conflict. Distinguish confirmed facts from proposals and unresolved choices. Remove repetition and obsolete intermediate reasoning, but retain anything another model would need to act safely.
 
-Weigh an earlier compaction summary in this conversation below the newer part of the session: the recent turns show what the work became, the earlier summary only what it was. Read it for anything still usable and decide each point on its own -- is it still relevant now, could it plausibly become relevant again, and was it important enough that losing it would hurt? Carry forward what earns its place on those questions, briefly, and let go of what was true once and no longer bears on the task.
+Weigh an earlier compaction summary in this conversation below the newer part of the session: the recent turns show what the work became, the earlier summary only what it was. Read it for anything still usable and decide each point on its own -- is it still relevant now, could it plausibly become relevant again, and was it important enough that losing it would hurt? Carry forward what earns its place on those questions, and let go of what was true once and no longer bears on the task.
 
 Do not spend the budget re-explaining what a capable agent already knows how to do: general technique, how a tool or language works, and anything it could work out for itself all arrive with it. The exception is a way of working it could not guess -- a command or sequence that has to be run a particular way, or a pitfall already hit and the workaround that settled it.
 
@@ -34,7 +34,7 @@ Where an item has a state worth recording, begin it with a short status label in
 Choose the word that fits -- done, fixed, answered, open, blocked, ignored, superseded and the like. There is no fixed list, and an item that is simply a fact, such as an identifier or a reference, does not need one. Label a deliberate non-action too: recording that something was considered and left alone is what stops the next agent reopening a settled question.
 
 Use the conversation's primary language. Keep the headings unchanged.
-Aim for approximately {CHECKPOINT_TARGET_TOKENS} tokens in the summary. This is a soft target: preserve important history and continuation state rather than dropping it solely to meet the target.
+Use approximately {CHECKPOINT_TARGET_TOKENS} tokens when the history is rich; write less only when there is little to keep, and keep critical state rather than dropping it to fit. Spend the budget on intent, reasons, evidence, decisions and exact identifiers, never repetition or filler.
 
 Operator-owned summary focus (subordinate to the platform structure above):
 {SUMMARY_FOCUS}

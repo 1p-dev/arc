@@ -476,9 +476,13 @@ const TEXT_NAMES = new Set([
   "todo", "contributing",
 ]);
 
+// Kept in sync with `runtime/src/workspaces/watch-ignore.ts` (separate Docker
+// build context prevents a direct import; `workspace-crawler-agreement.test.ts`
+// pins agreement between the two crawlers).
 const SKIP_DIRS = new Set([
-  "node_modules", "__pycache__", ".venv", "venv",
+  "node_modules", "__pycache__", ".venv", "venv", "tmp",
 ]);
+const CAPTURE_FILE_NAME_RE = /^[a-f0-9]{32}\.json$/i;
 
 const MAX_WORKSPACE_FILES = 5000;
 
@@ -518,8 +522,17 @@ function crawlWorkspaceFiles(root: string): Array<{
       }
       if (!entry.isFile()) continue;
       if (!isTextFile(entry.name)) continue;
+      const relativePath = path.relative(root, abs).replace(/\\/g, "/");
+      const segments = relativePath.split("/");
+      if (
+        segments.length >= 2 &&
+        segments[segments.length - 2] === "captures" &&
+        CAPTURE_FILE_NAME_RE.test(entry.name)
+      ) {
+        continue;
+      }
       candidates.push({
-        relativePath: path.relative(root, abs).replace(/\\/g, "/"),
+        relativePath,
         name: entry.name,
         abs,
       });

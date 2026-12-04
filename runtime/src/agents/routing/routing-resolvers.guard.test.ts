@@ -71,8 +71,6 @@ const VERDICTS =
 const ORDERING: Allowed = new Map([
   ["src/agents/routing/router.ts", "resolver: resolveRoute, chat's resolver"],
   ["src/catalog/curated-models.ts", "resolver: the catalogue's default orders, which the two resolvers read"],
-  ["src/canon/provider-preference.ts", "resolver: the subscription step, the canon's order that resolveRoute takes"],
-  ["src/agents/model-fallback.ts", "resolver: the walk takes resolveRoute's own same-model step again for a pin"],
   [
     "src/agents/auto-model/run.ts",
     "resolver: Auto's candidates in resolveRoute's provider order, each asked of the rule",
@@ -136,6 +134,10 @@ const PICKING: Allowed = new Map([
 
 const JUDGING: Allowed = new Map([
   ["src/agents/routing/store.ts", "resolver: the store the switches live in"],
+  [
+    "src/agents/availability/evaluate.ts",
+    "resolver: unified availability evaluator hands switches to canon/availability-verdict",
+  ],
   ["src/agents/routing/router.ts", "resolver: resolveRoute reads the switches once and hands them to the canon"],
   ["src/agents/routing/chat-row-routability.ts", "resolver: chat's one judge, which hands the canon its facts"],
   ["src/agents/routing/kept-out-providers.ts", "resolver: the account level for chat, through the one reader"],

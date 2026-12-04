@@ -128,4 +128,77 @@ describe("setting an account's switch", () => {
     ).toEqual({ ok: false, error: "no_switch" });
     expect(held.agentUse).toBeUndefined();
   });
+
+  it("keeps google-antigravity agentUseDefault 'off' scoped to type: 'machine', while routed :via: accounts follow accountKind and operator settings", () => {
+    const routedSubscription = {
+      type: "api_key" as const,
+      provider: "google-antigravity",
+      accountKind: "subscription" as const,
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a8",
+        ref: "auth-a8",
+        label: "CLIProxyAPI",
+      },
+    };
+    const routedApiKey = {
+      type: "api_key" as const,
+      provider: "google-antigravity",
+      accountKind: "api" as const,
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a9",
+        ref: "auth-a9",
+        label: "CLIProxyAPI",
+      },
+    };
+    const routedKimiSubscription = {
+      type: "api_key" as const,
+      provider: "kimi",
+      accountKind: "subscription" as const,
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a10",
+        ref: "auth-a10",
+        label: "CLIProxyAPI",
+      },
+    };
+    const held: AuthProfileStore = {
+      ...store(),
+      profiles: {
+        ...store().profiles,
+        "google-antigravity:via:cliproxy:a8": routedSubscription,
+        "google-antigravity:via:cliproxy:a9": routedApiKey,
+        "kimi:via:cliproxy:a10": routedKimiSubscription,
+      },
+    };
+
+    // Mode 2 machine-held sign-in keeps its catalogue off-by-default switch.
+    expect(accountAgentUse(held, "google-antigravity:node-1")?.allowed).toBe(false);
+    expect(accountAgentUse(held, "google-antigravity:node-1")?.default).toBe("off");
+
+    // Routed :via: google-antigravity subscription follows standard default ("on"), not machine-only "off".
+    expect(accountAgentUse(held, "google-antigravity:via:cliproxy:a8")).toEqual({ allowed: true, default: "on" });
+    expect(agentsMayUseAccount(held, "google-antigravity:via:cliproxy:a8")).toBe(true);
+
+    // Operator setting on a routed :via: subscription is respected.
+    const operatorOff: AuthProfileStore = {
+      ...held,
+      agentUse: {
+        "google-antigravity:via:cliproxy:a8": { allowed: false, by: "operator", at: "2026-12-03T22:00:00.000Z" },
+      },
+    };
+    expect(agentsMayUseAccount(operatorOff, "google-antigravity:via:cliproxy:a8")).toBe(false);
+
+    // Routed :via: API key has no sign-in switch and is usable by agents.
+    expect(accountAgentUse(held, "google-antigravity:via:cliproxy:a9")).toBeUndefined();
+    expect(agentsMayUseAccount(held, "google-antigravity:via:cliproxy:a9")).toBe(true);
+
+    // Non-machine-sign-in provider routed :via: subscription still follows its provider default.
+    expect(accountAgentUse(held, "kimi:via:cliproxy:a10")?.default).toBe("off");
+    expect(agentsMayUseAccount(held, "kimi:via:cliproxy:a10")).toBe(false);
+  });
 });

@@ -28,9 +28,13 @@ export function drainPendingTeamChatPostsIntoSessionManager(
   if (!sessionKey) {
     return 0;
   }
+  const pending = listPendingTeamChatPosts(sessionKey);
+  if (pending.length === 0) {
+    return 0;
+  }
   const persisted = collectPersistedPostIds(sessionManager);
   let delivered = 0;
-  for (const post of listPendingTeamChatPosts(sessionKey)) {
+  for (const post of pending) {
     const idempotencyKey = `team-chat-post:${post.postId}`;
     const contextIdempotencyKey = `${idempotencyKey}:context`;
     try {

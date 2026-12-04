@@ -65,7 +65,12 @@ import { ShareCopyBox } from "@/components/sharing/ShareCopyBox";
 import { ShareChangeDetail, ShareChangeIcon, ShareChangeWhat } from "@/components/sharing/share-permission-change";
 import { readShareChange, type ShareChange } from "@/components/sharing/share-permission-change-read";
 import { AccountPlaceTerms, readAccountPlaceChange, type AccountPlaceChange } from "./AccountPlaceTerms";
-import { readHarnessPoolChange, type HarnessPoolChange } from "./harness-pool-change";
+import {
+  harnessPoolChangeBiller,
+  harnessPoolChangeLogoId,
+  readHarnessPoolChange,
+  type HarnessPoolChange,
+} from "./harness-pool-change";
 import { HarnessPoolTerms } from "./HarnessPoolTerms";
 import { InstructionsEditText } from "./InstructionsEditText";
 
@@ -247,12 +252,21 @@ function ChangeIcon({ change }: { change: Change }) {
   if (change.kind === "share") {
     return <ShareChangeIcon />;
   }
+  if (change.kind === "harness-pool") {
+    const logoId = harnessPoolChangeLogoId(change);
+    return (
+      <ProviderLogo
+        providerId={logoId}
+        name={harnessPoolChangeBiller(change)}
+        className="h-5 w-5 rounded-md text-[9px]"
+      />
+    );
+  }
   if (
     change.kind === "model-default" ||
     change.kind === "model-pin" ||
     change.kind === "account-place" ||
-    change.kind === "account-billing" ||
-    change.kind === "harness-pool"
+    change.kind === "account-billing"
   ) {
     return <ProviderLogo
         providerId={change.provider}
@@ -300,8 +314,8 @@ function ChangeDetail({ change }: { change: Change }) {
     return <AccountPlaceTerms change={change} biller={resolveProviderFamily(change.provider).label} />;
   }
   if (change.kind === "harness-pool") {
-    // Named as Accounts names the provider, which the page's own dialog says too.
-    return <HarnessPoolTerms change={change} biller={providerDisplayName(change.provider)} />;
+    // Named as Accounts names the provider (or "<Service> via <Router>" for router-derived accounts), matching the dialog.
+    return <HarnessPoolTerms change={change} biller={harnessPoolChangeBiller(change)} />;
   }
   if (change.kind === "account-billing") {
     return (

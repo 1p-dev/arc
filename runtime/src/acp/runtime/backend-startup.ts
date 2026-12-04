@@ -22,12 +22,17 @@ import type { AcpRuntimeBackend } from "./registry.js";
 /** How long from the start of a boot an ACP turn may wait for its backend. */
 export const ACP_BACKEND_STARTUP_MAX_WAIT_MS = 120_000;
 
+/** How long from the start of a boot an ACP turn on a paired computer may wait for its Sidekick node to reconnect. */
+export const ACP_COMPUTER_STARTUP_MAX_WAIT_MS = 60_000;
+
 const POLL_MS = 250;
 
 type StartupWindow = {
   /** Plugin services are still starting, so a missing backend may yet register. */
   starting: boolean;
   deadline: number;
+  /** Until when a turn on a paired computer may wait for its Sidekick node to reconnect after a restart. */
+  computerDeadline: number;
 };
 
 type StartupState = { window?: StartupWindow };
@@ -42,12 +47,18 @@ function startupState(): StartupState {
  * Opens the window, for the boot that starts now. The returned function says
  * plugin services have started: from then on a backend that is still missing
  * never will be, so a turn fails at once, while one that is registered but not
- * ready yet is still waited for until the window ends.
+ * ready yet is still waited for until the window ends. Paired-computer Sidekick
+ * reconnect waits run against `computerDeadline`, since Sidekick reconnects over
+ * the network independently of local plugin services.
  */
-export function holdAcpBackendsForStartup(params: { now?: number; maxWaitMs?: number } = {}): () => void {
+export function holdAcpBackendsForStartup(
+  params: { now?: number; maxWaitMs?: number; computerMaxWaitMs?: number } = {},
+): () => void {
+  const startedAt = params.now ?? Date.now();
   const window: StartupWindow = {
     starting: true,
-    deadline: (params.now ?? Date.now()) + (params.maxWaitMs ?? ACP_BACKEND_STARTUP_MAX_WAIT_MS),
+    deadline: startedAt + (params.maxWaitMs ?? ACP_BACKEND_STARTUP_MAX_WAIT_MS),
+    computerDeadline: startedAt + (params.computerMaxWaitMs ?? ACP_COMPUTER_STARTUP_MAX_WAIT_MS),
   };
   startupState().window = window;
   return () => {
@@ -62,6 +73,15 @@ export function acpBackendStartupWaitMs(params: { missing: boolean; now?: number
     return 0;
   }
   return Math.max(0, window.deadline - (params.now ?? Date.now()));
+}
+
+/** How much longer a turn at boot may wait for a paired computer's Sidekick node to reconnect, in ms: 0 means fail now. */
+export function acpComputerStartupWaitMs(params: { now?: number } = {}): number {
+  const window = startupState().window;
+  if (!window) {
+    return 0;
+  }
+  return Math.max(0, window.computerDeadline - (params.now ?? Date.now()));
 }
 
 /** Resolves after `ms`, or as soon as `signal` aborts. */

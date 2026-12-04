@@ -7,18 +7,29 @@ import { buildRemoteBaseUrlPolicy } from "./remote-http.js";
  * Embeddings keep no key, endpoint or header setting of their own (retired
  * 2026-11-12, plan one-provider-connection phase 1).
  */
-export type EmbeddingConnection = { apiKey: string; baseUrl: string };
+export type EmbeddingConnection = {
+  apiKey: string;
+  baseUrl: string;
+  wireModelId?: string;
+  fetch?: typeof fetch;
+};
 
 /** A remote embedding client that sends the connection's key as a bearer token, held to the connection's own host. */
 export function remoteEmbeddingBearerClient(connection: EmbeddingConnection): {
   baseUrl: string;
   headers: Record<string, string>;
   ssrfPolicy?: SsrFPolicy;
+  fetchFn?: typeof fetch;
 } {
   const baseUrl = connection.baseUrl.trim();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${connection.apiKey}`,
   };
-  return { baseUrl, headers, ssrfPolicy: buildRemoteBaseUrlPolicy(baseUrl) };
+  return {
+    baseUrl,
+    headers,
+    ssrfPolicy: buildRemoteBaseUrlPolicy(baseUrl),
+    ...(connection.fetch ? { fetchFn: connection.fetch } : {}),
+  };
 }

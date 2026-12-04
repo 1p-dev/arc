@@ -6,18 +6,30 @@
 // runtime/src/agents/mcp-stdio.test.ts.
 process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
 
+import { spawn as nodeSpawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import * as fsSync from "node:fs";
+import * as net from "node:net";
+import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { build as esbuild } from "esbuild";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isHostAppProcessAlive, readProcessStartTime } from "../../runtime/src/agents/tools/host-app/process-alive.js";
+import {
+  isHostAppProcessAlive,
+  isLoopbackPortOccupied,
+  readProcessStartTime,
+} from "../../runtime/src/agents/tools/host-app/process-alive.js";
 import { markHostAppsGatewayShuttingDown } from "../../runtime/src/agents/tools/host-app/shutdown-state.js";
 import {
   __resetSupervisorForTests,
   appLogs,
   appRuntime,
+  defaultSpawn,
   launchApp,
   restartApp,
+  signalAllHostAppsForGatewayShutdownSync,
+  stopAllHostAppsForGatewayShutdown,
   stopApp,
   type AppMountView,
   type SpawnedChild,
@@ -674,5 +686,476 @@ describe("host-app supervisor", () => {
     expect(isHostAppProcessAlive(process.pid, [cmdBase.slice(1)], startTime)).toBe(false);
     // Exact command match with valid start time succeeds.
     expect(isHostAppProcessAlive(process.pid, [cmdBase], startTime)).toBe(true);
+  });
+
+  it("keeps a defaultSpawn child alive across SIGTERM until post-drain gateway shutdown runs", async () => {
+    vi.useRealTimers();
+    const mount = appMount({
+      id: "drain-router",
+      name: "cliproxyapi-local",
+      app: {
+        argv: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+        autostart: true,
+        respawn: { maxRetries: 5, windowMs: 600_000 },
+      },
+    });
+    const states: AppState[] = [];
+    const deps: SupervisorDeps = {
+      spawn: defaultSpawn,
+      resolveCwd: async () => process.cwd(),
+      prepareLaunch: async ({ argv, cwd, env }) => ({ command: argv[0]!, args: argv.slice(1), cwd, env }),
+      persistAppState: async (_id, state) => {
+        states.push({ ...state });
+      },
+      notifyOwner: async () => {},
+      now: () => Date.now(),
+      random: () => 0.5,
+    };
+
+    const launched = await launchApp(mount, deps);
+    expect("pid" in launched && typeof launched.pid === "number").toBe(true);
+    const pid = "pid" in launched ? launched.pid! : -1;
+
+    try {
+      // Simulate gateway receiving SIGTERM at t = 0 ms while STOP_DRAIN_MS is active.
+      // Attach a no-op listener so emitting SIGTERM in-process does not kill vitest.
+      const noop = () => {};
+      process.on("SIGTERM", noop);
+      try {
+        process.emit("SIGTERM", "SIGTERM");
+      } finally {
+        process.off("SIGTERM", noop);
+      }
+
+      // Give the child a moment to react if anything forwarded SIGTERM at t = 0 ms.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(appRuntime(mount.id).running).toBe(true);
+      expect(() => process.kill(pid, 0)).not.toThrow();
+
+      // Post-drain teardown from server-close.ts stops the child cleanly without writing "stopped".
+      await stopAllHostAppsForGatewayShutdown({ graceMs: 1_500, killGraceMs: 500 });
+      expect(appRuntime(mount.id).running).toBe(false);
+      expect(states.at(-1)?.status).toBe("running");
+      expect(states.some((s) => s.status === "stopped")).toBe(false);
+    } finally {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // already exited
+      }
+    }
+  });
+
+  it("cancels pending respawn timers and blocks late launches once gateway shutdown starts", async () => {
+    const first = new FakeChild();
+    const second = new FakeChild();
+    const h = harness([first, second]);
+    h.deps.isPortOccupied = async () => false;
+    const mount = appMount({ id: "respawn-cancel" });
+
+    await launchApp(mount, h.deps);
+    first.emit("exit", 1, null);
+    for (let i = 0; i < 10 && !appRuntime(mount.id).awaitingRespawn; i += 1) {
+      await Promise.resolve();
+    }
+    expect(appRuntime(mount.id).awaitingRespawn).toBe(true);
+
+    await stopAllHostAppsForGatewayShutdown({ graceMs: 200, killGraceMs: 100 });
+    await vi.runAllTimersAsync();
+    expect(h.spawnCount()).toBe(1);
+    expect(appRuntime(mount.id).awaitingRespawn).toBe(false);
+
+    const late = await launchApp(mount, h.deps);
+    expect("error" in late).toBe(true);
+    expect(h.spawnCount()).toBe(1);
+  });
+
+  it("signals live children synchronously on force-exit without writing stopped", async () => {
+    const child = new FakeChild();
+    const killSpy = vi.spyOn(child, "kill");
+    const h = harness([child]);
+    const mount = appMount({ id: "force-exit-router" });
+
+    await launchApp(mount, h.deps);
+    signalAllHostAppsForGatewayShutdownSync();
+    await vi.runAllTimersAsync();
+
+    expect(killSpy).toHaveBeenCalledWith("SIGTERM");
+    expect(h.states.at(-1)?.status).toBe("running");
+    expect(h.states.some((s) => s.status === "stopped")).toBe(false);
+  });
+});
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function waitForPidExit(pid: number, timeoutMs = 4_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isPidAlive(pid)) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  return !isPidAlive(pid);
+}
+
+async function assertLoopbackPortBindable(port: number, timeoutMs = 3_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let lastErr: unknown;
+  while (Date.now() < deadline) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const srv = net.createServer();
+        srv.once("error", reject);
+        srv.listen(port, "127.0.0.1", () => {
+          srv.close((closeErr) => (closeErr ? reject(closeErr) : resolve()));
+        });
+      });
+      return;
+    } catch (err) {
+      lastErr = err;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+  }
+  throw new Error(`127.0.0.1:${port} remained occupied after ${timeoutMs}ms: ${String(lastErr)}`);
+}
+
+async function waitForLogMatch(appId: string, pattern: RegExp, timeoutMs = 4_000): Promise<RegExpMatchArray> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    for (const line of appLogs(appId, 50)) {
+      const m = line.match(pattern);
+      if (m) {
+        return m;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  throw new Error(
+    `timed out waiting for ${String(pattern)} in logs of ${appId}: ${JSON.stringify(appLogs(appId, 20))}`,
+  );
+}
+
+describe("host-app supervisor real OS crash, hard-kill, and port release", () => {
+  const testDir = path.dirname(fileURLToPath(import.meta.url));
+  const supervisorTsPath = path.resolve(testDir, "../../runtime/src/agents/tools/host-app/supervisor.ts");
+  const childBridgeTsPath = path.resolve(testDir, "../../runtime/src/process/child-process-bridge.ts");
+  const tempDirs: string[] = [];
+
+  beforeEach(() => {
+    vi.useRealTimers();
+    __resetSupervisorForTests();
+  });
+
+  afterEach(() => {
+    __resetSupervisorForTests();
+    while (tempDirs.length > 0) {
+      fsSync.rmSync(tempDirs.pop()!, { recursive: true, force: true });
+    }
+  });
+
+  it("stops router and sibling hosted children and releases their TCP ports when the gateway process crashes", async () => {
+    const tmpDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "p1-host-app-crash-"));
+    tempDirs.push(tmpDir);
+    const outFile = path.join(tmpDir, "gateway-crash-harness.mjs");
+
+    const tcpChildScript =
+      'const net = require("node:net");' +
+      'const s = net.createServer((sock) => sock.end("ok"));' +
+      's.listen(0, "127.0.0.1", () => console.log("LISTENING " + s.address().port));' +
+      'process.on("SIGTERM", () => s.close(() => process.exit(0)));';
+
+    const harnessSource = `
+import { appLogs, defaultSpawn, launchApp } from ${JSON.stringify(supervisorTsPath)};
+const childCode = ${JSON.stringify(tcpChildScript)};
+const deps = {
+  spawn: defaultSpawn,
+  resolveCwd: async () => process.cwd(),
+  prepareLaunch: async ({ argv, cwd, env }) => ({ command: argv[0], args: argv.slice(1), cwd, env }),
+  persistAppState: async () => {},
+  notifyOwner: async () => {},
+  now: () => Date.now(),
+  random: () => 0.5,
+};
+async function startChild(id) {
+  const res = await launchApp({
+    id,
+    name: id,
+    app: {
+      argv: [process.execPath, "-e", childCode],
+      autostart: true,
+      respawn: { maxRetries: 3, windowMs: 600_000 },
+    },
+  }, deps);
+  if (!("pid" in res) || typeof res.pid !== "number") {
+    throw new Error("failed to launch " + id + ": " + JSON.stringify(res));
+  }
+  const deadline = Date.now() + 4_000;
+  while (Date.now() < deadline) {
+    for (const line of appLogs(id, 20)) {
+      const m = line.match(/^LISTENING (\\d+)$/);
+      if (m) return { pid: res.pid, port: Number(m[1]) };
+    }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error("child did not bind port: " + id);
+}
+const router = await startChild("router-child");
+const sibling = await startChild("sibling-child");
+process.stdout.write(JSON.stringify({ router, sibling }) + "\\n", () => {
+  process.exit(1);
+});
+`;
+    await esbuild({
+      stdin: { contents: harnessSource, resolveDir: path.dirname(supervisorTsPath), loader: "ts" },
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      outfile: outFile,
+    });
+
+    const child = nodeSpawn(process.execPath, [outFile], { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf8");
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
+
+    const exitCode = await new Promise<number | null>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`crash harness timed out; stderr=${stderr}`)), 10_000);
+      child.once("exit", (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+      child.once("error", (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+
+    expect(exitCode, `stderr: ${stderr}`).toBe(1);
+    const parsed = JSON.parse(stdout.trim()) as {
+      router: { pid: number; port: number };
+      sibling: { pid: number; port: number };
+    };
+    try {
+      expect(await waitForPidExit(parsed.router.pid)).toBe(true);
+      expect(await waitForPidExit(parsed.sibling.pid)).toBe(true);
+      await assertLoopbackPortBindable(parsed.router.port);
+      await assertLoopbackPortBindable(parsed.sibling.port);
+    } finally {
+      for (const pid of [parsed.router.pid, parsed.sibling.pid]) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // already exited
+        }
+      }
+    }
+  });
+
+  it("escalates post-drain shutdown to SIGKILL for a child ignoring SIGTERM and frees its TCP port", async () => {
+    const stubbornServerCode =
+      'const net = require("node:net");' +
+      'process.on("SIGTERM", () => {});' +
+      'const s = net.createServer((sock) => sock.end("ok"));' +
+      's.listen(0, "127.0.0.1", () => console.log("LISTENING " + s.address().port));';
+    const mount = appMount({
+      id: "stubborn-router",
+      name: "stubborn-router",
+      app: {
+        argv: [process.execPath, "-e", stubbornServerCode],
+        autostart: true,
+        respawn: { maxRetries: 5, windowMs: 600_000 },
+      },
+    });
+    const states: AppState[] = [];
+    const deps: SupervisorDeps = {
+      spawn: defaultSpawn,
+      resolveCwd: async () => process.cwd(),
+      prepareLaunch: async ({ argv, cwd, env }) => ({ command: argv[0]!, args: argv.slice(1), cwd, env }),
+      persistAppState: async (_id, state) => {
+        states.push({ ...state });
+      },
+      notifyOwner: async () => {},
+      now: () => Date.now(),
+      random: () => 0.5,
+    };
+
+    const launched = await launchApp(mount, deps);
+    expect("pid" in launched && typeof launched.pid === "number").toBe(true);
+    const pid = "pid" in launched ? launched.pid! : -1;
+    try {
+      const match = await waitForLogMatch(mount.id, /^LISTENING (\d+)$/);
+      const port = Number(match[1]);
+      expect(await isLoopbackPortOccupied(port)).toBe(true);
+
+      await stopAllHostAppsForGatewayShutdown({ graceMs: 150, killGraceMs: 1_500 });
+
+      expect(appRuntime(mount.id).running).toBe(false);
+      expect(await waitForPidExit(pid)).toBe(true);
+      await assertLoopbackPortBindable(port);
+      expect(states.at(-1)?.status).toBe("running");
+      expect(states.some((s) => s.status === "stopped")).toBe(false);
+    } finally {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // already exited
+      }
+    }
+  });
+
+  it("exits the entry.ts child-bridge wrapper immediately when the gateway child is SIGKILLed", async () => {
+    const tmpDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "p1-entry-bridge-kill-"));
+    tempDirs.push(tmpDir);
+    const outFile = path.join(tmpDir, "entry-bridge-harness.mjs");
+    const harnessSource = `
+import { spawn } from "node:child_process";
+import { attachChildProcessBridge } from ${JSON.stringify(childBridgeTsPath)};
+const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
+attachChildProcessBridge(child);
+child.once("exit", (code, signal) => {
+  if (signal) {
+    process.exitCode = 1;
+    return;
+  }
+  process.exit(code ?? 1);
+});
+console.log(JSON.stringify({ childPid: child.pid }));
+`;
+    await esbuild({
+      stdin: { contents: harnessSource, resolveDir: path.dirname(supervisorTsPath), loader: "ts" },
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      outfile: outFile,
+    });
+
+    const wrapper = nodeSpawn(process.execPath, [outFile], { stdio: ["ignore", "pipe", "pipe"] });
+    let childPid = -1;
+    let stderr = "";
+    wrapper.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
+
+    try {
+      childPid = await new Promise<number>((resolve, reject) => {
+        let buf = "";
+        const timer = setTimeout(() => reject(new Error(`wrapper did not report childPid; stderr=${stderr}`)), 5_000);
+        wrapper.stdout.on("data", (chunk: Buffer) => {
+          buf += chunk.toString("utf8");
+          const nl = buf.indexOf("\n");
+          if (nl !== -1) {
+            clearTimeout(timer);
+            const data = JSON.parse(buf.slice(0, nl)) as { childPid: number };
+            resolve(data.childPid);
+          }
+        });
+        wrapper.once("exit", (code) => {
+          clearTimeout(timer);
+          reject(new Error(`wrapper exited prematurely with code ${String(code)}; stderr=${stderr}`));
+        });
+      });
+
+      const wrapperExited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("wrapper hung after gateway child SIGKILL")), 4_000);
+        wrapper.once("exit", (code, signal) => {
+          clearTimeout(timer);
+          resolve({ code, signal });
+        });
+      });
+
+      process.kill(childPid, "SIGKILL");
+      const res = await wrapperExited;
+      expect(res.code).toBe(1);
+      expect(res.signal).toBeNull();
+    } finally {
+      for (const pid of [childPid, wrapper.pid ?? -1]) {
+        if (pid > 0) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // already exited
+          }
+        }
+      }
+    }
+  });
+
+  it("adopts a surviving router after a non-systemd SIGKILL instead of colliding on EADDRINUSE", async () => {
+    const serverCode =
+      'const net = require("node:net");' +
+      'const s = net.createServer((sock) => sock.end("ok"));' +
+      's.listen(0, "127.0.0.1", () => console.log("LISTENING " + s.address().port));';
+    const argv = [process.execPath, "-e", serverCode];
+    const mount = appMount({
+      id: "surviving-router",
+      name: "surviving-router",
+      app: {
+        argv,
+        autostart: true,
+        respawn: { maxRetries: 5, windowMs: 600_000 },
+      },
+    });
+    const deps: SupervisorDeps = {
+      spawn: defaultSpawn,
+      resolveCwd: async () => process.cwd(),
+      prepareLaunch: async ({ argv: a, cwd, env }) => ({ command: a[0]!, args: a.slice(1), cwd, env }),
+      persistAppState: async () => {},
+      notifyOwner: async () => {},
+      now: () => Date.now(),
+      random: () => 0.5,
+    };
+
+    const launched = await launchApp(mount, deps);
+    expect("pid" in launched && typeof launched.pid === "number").toBe(true);
+    const pid = "pid" in launched ? launched.pid! : -1;
+    try {
+      const match = await waitForLogMatch(mount.id, /^LISTENING (\d+)$/);
+      const port = Number(match[1]);
+      const pidStartTime = readProcessStartTime(pid);
+
+      // Simulate a fresh gateway process starting after the prior gateway was SIGKILLed outside systemd.
+      __resetSupervisorForTests();
+      const nextSpawn = vi.fn(() => {
+        throw new Error("must adopt surviving router instead of spawning a duplicate");
+      });
+      const nextStates: AppState[] = [];
+      const adopted = await launchApp(
+        {
+          ...mount,
+          appState: { status: "running", pid, ...(pidStartTime !== undefined ? { pidStartTime } : {}) },
+        },
+        {
+          ...deps,
+          spawn: nextSpawn,
+          persistAppState: async (_id, state) => {
+            nextStates.push({ ...state });
+          },
+        },
+      );
+
+      expect(adopted).toEqual({ pid });
+      expect(nextSpawn).not.toHaveBeenCalled();
+      expect(await isLoopbackPortOccupied(port)).toBe(true);
+      expect(nextStates.some((s) => s.status === "failed")).toBe(false);
+    } finally {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // already exited
+      }
+    }
   });
 });

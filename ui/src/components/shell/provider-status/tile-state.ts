@@ -11,18 +11,15 @@ import {
   type ProviderAccountCooldown,
   type ProviderAccountIssue,
   type ProviderUsageWindow,
-  type RouterUsageAccount,
 } from "@/gateway/providerUsage";
 import {
   formatRemaining,
   formatTokenCount,
   headerChipSuppliesUsage,
   isCpaKeyBillingUsage,
-  isRouterUsage,
   resolveHeaderProviderAlert,
   type HeaderChip,
 } from "./header-chips";
-import { routerAccountAsServing } from "./router-family-chips";
 
 export type HeaderTileState =
   /** The most-used limit, as a meter with its percentage. */
@@ -84,53 +81,6 @@ function mostUsedWindowOf(all: readonly ProviderUsageWindow[]): {
   return best;
 }
 
-export type RouterAccountState =
-  | HeaderTileState
-  | { kind: "disabled" }
-  | { kind: "paused"; until?: number };
-
-/**
- * One router account's state, from the same window and alert rules the header tile uses (`headerChipTileState`).
- * Both the tile's face and the account's row in the detail panel derive their words from this, so an active account
- * at 0% (or with no observed windows yet) reads Idle in both places, and cooling / needs-sign-in use the panel's own
- * Paused / Signed out vocabulary everywhere in the panel.
- */
-export function routerAccountState(raw: RouterUsageAccount): RouterAccountState {
-  const account = routerAccountAsServing(raw);
-  switch (account.status) {
-    case "disabled":
-      return { kind: "disabled" };
-    case "needs-sign-in":
-      return { kind: "signed-out" };
-    case "error":
-      return { kind: "problem", title: "Error" };
-    case "cooling":
-      return account.retryAt !== undefined ? { kind: "paused", until: account.retryAt } : { kind: "paused" };
-    case "blocked":
-      return {
-        kind: "blocked",
-        label: account.plan,
-        ...(account.retryAt !== undefined ? { retryAt: account.retryAt } : {}),
-      };
-    case "active": {
-      const window = mostUsedWindowOf(account.windows);
-      if (window) {
-        if (window.blocked) {
-          return {
-            kind: "blocked",
-            label: window.label,
-            ...(window.retryAt !== undefined ? { retryAt: window.retryAt } : {}),
-          };
-        }
-        return window.percent === 0
-          ? { kind: "idle" }
-          : { kind: "meter", percent: window.percent, label: window.label };
-      }
-      return { kind: "idle" };
-    }
-  }
-}
-
 /** One tile's state. The alert states lead, in the panel's own order: a problem, then a cooldown, then the usage. */
 export function headerChipTileState(
   chip: HeaderChip,
@@ -148,15 +98,7 @@ export function headerChipTileState(
   }
   const provider = chip.provider;
   if (!provider) {
-    return chip.account || chip.routerFamily || chip.routerAccount || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
-  }
-  if (chip.routerAccountRef && provider.routerAccounts?.length === 1) {
-    const state = routerAccountState(provider.routerAccounts[0]);
-    if (state.kind !== "disabled") {
-      return state.kind === "paused"
-        ? { kind: "paused", until: state.until ?? cooled?.until ?? 0 }
-        : state;
-    }
+    return chip.account || chip.routerAccount || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
   }
   const window = mostUsedWindowOf(provider.windows ?? []);
   if (window) {
@@ -173,11 +115,8 @@ export function headerChipTileState(
   if (isCpaKeyBillingUsage(provider) && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
     return { kind: "no-limits", label: provider.plan };
   }
-  // An active router family or derived router account with no observed windows yet reads Idle, matching direct accounts at 0%.
-  if (
-    (isRouterUsage(provider) && provider.routerAccounts?.some((account) => account.status === "active")) ||
-    provider.routerAccountStatus === "active"
-  ) {
+  // An active derived router account with no observed windows yet reads Idle, matching direct accounts at 0%.
+  if (provider.routerAccountStatus === "active") {
     return { kind: "idle" };
   }
   const everRead = provider.lastSuccessAt !== undefined || provider.observedAt !== undefined;

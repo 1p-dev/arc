@@ -20,6 +20,7 @@
  * through the real rule (`useServerPinSync`), its settings through
  * `restoreSettings`, and a live chat's turn-boundary queue through a fake.
  */
+import { useLayoutEffect } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -378,12 +379,16 @@ describe("the picker against the chat's own session", () => {
   });
 
   /** A live chat: started, with a session key and a turn-boundary queue that
-   *  records each change it is handed. */
-  function LiveChat() {
+   *  records each change it is handed while a run is active. */
+  function LiveChat({ running = false }: { running?: boolean }) {
+    const chat = useChatModel();
     const queueRef = useChatModelSessionSettingsQueueRef();
     const cancelRef = useChatModelSessionSettingsCancelRef();
     useChatModelChatStartedRef().current = true;
     useChatModelSessionKeyRef().current = SESSION;
+    useLayoutEffect(() => {
+      chat.notifyRunState(running);
+    }, [chat, running]);
     queueRef.current = (patch) => {
       queued.push({ ...patch });
       return true;
@@ -409,11 +414,11 @@ describe("the picker against the chat's own session", () => {
     return null;
   }
 
-  async function renderChat(options: { live?: boolean } = {}) {
+  async function renderChat(options: { live?: boolean; running?: boolean } = {}) {
     const tree = (serverPin: string | null) => (
       <MemoryRouter>
         <ChatModelProvider agentId="main">
-          {options.live && <LiveChat />}
+          {options.live && <LiveChat running={options.running} />}
           <PinSync serverPin={serverPin} />
           <Probe />
           <ModelEffortPicker />
@@ -476,7 +481,7 @@ describe("the picker against the chat's own session", () => {
   });
 
   it("keeps a queued pick on screen when the server reports another pin before the turn boundary", async () => {
-    const { setServerPin } = await renderChat({ live: true });
+    const { setServerPin } = await renderChat({ live: true, running: true });
     setServerPin(ref(FLAGSHIP));
     await waitFor(() => expect(context!.activeModel).toBe(ref(FLAGSHIP)));
     act(() => context!.selectModel(ref(OTHER)));
@@ -675,7 +680,7 @@ describe("the picker against the chat's own session", () => {
   });
 
   it("takes a queued level off a live chat's waiting change when the new model lacks it", async () => {
-    await renderChat({ live: true });
+    await renderChat({ live: true, running: true });
     act(() => context!.restoreSettings({ thinkingLevel: "medium", thinkingLevelIsOverride: false, thinkingLevelSource: "global-default" }));
     await openPanel();
     fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
@@ -698,7 +703,7 @@ describe("the picker against the chat's own session", () => {
     state.list = (state.list as ModelChoice[]).map((m) =>
       m.id === FLAGSHIP.id ? { ...m, effort: { ...m.effort!, toggles: { fast: true } } } : m,
     );
-    await renderChat({ live: true });
+    await renderChat({ live: true, running: true });
     act(() => context!.restoreSettings({ thinkingLevel: "medium", thinkingLevelIsOverride: false, thinkingLevelSource: "global-default", fastMode: false }));
     await waitFor(() => expect(effortLabel()).toBe("Medium"));
     await openPanel();
@@ -725,7 +730,7 @@ describe("the picker against the chat's own session", () => {
     state.list = (state.list as ModelChoice[]).map((m) =>
       m.id === FLAGSHIP.id ? { ...m, effort: { ...m.effort!, toggles: { fast: true } } } : m,
     );
-    await renderChat({ live: true });
+    await renderChat({ live: true, running: true });
     act(() => context!.restoreSettings({ thinkingLevel: "medium", thinkingLevelIsOverride: false, fastMode: false }));
     await openPanel();
     fireEvent.click(screen.getByRole("radio", { name: "Max" }));
@@ -754,7 +759,7 @@ describe("the picker against the chat's own session", () => {
       configuredEffort: "high",
     } as ModelChoice;
     state.list = [ASTRA, ...(state.list as ModelChoice[])];
-    const { setServerPin } = await renderChat({ live: true });
+    const { setServerPin } = await renderChat({ live: true, running: true });
     setServerPin(ref(ASTRA));
     act(() => context!.restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false, thinkingLevelSource: "model-default" }));
     await waitFor(() => expect(modelLabel()).toBe("GPT-6.2 Astra"));
@@ -794,7 +799,7 @@ describe("the picker against the chat's own session", () => {
   });
 
   it("stages effort on a second effort-capable model following routing and records once on Use without pinning (T-f8dd85d45328)", async () => {
-    await renderChat({ live: true });
+    await renderChat({ live: true, running: true });
     act(() => context!.restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false, thinkingLevelSource: "model-default" }));
     await waitFor(() => expect(effortLabel()).toBe("High"));
 

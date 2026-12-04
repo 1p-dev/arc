@@ -48,52 +48,12 @@ export interface RouterPanelStatus {
   reasonDetail?: string;
   /** Links to the router's own Management Center and its priority list, built server-side from the stored address. */
   links?: RouterManagementLinks;
-  /** The accounts behind the router, by the service each signs in to (router full integration S6). */
-  accounts?: RouterAccountsView;
-}
-
-export type RouterAccountStatus = "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
-
-export type RouterAccountUsage = {
-  turns: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  totalTokens: number;
-  costUsd: number;
-};
-
-export type RouterAccountView = {
-  ref: string;
-  label: string;
-  status: RouterAccountStatus;
-  retryAt?: number;
-  /** The Arc account derived from it; absent when the router gives it no prefix ("not named yet"). */
-  profileId?: string;
   /**
-   * Without an Arc account: `unnamed` when Arc can name it (Name accounts), `unknown` when the router lists no plain
-   * models for it, so Arc leaves it alone.
+   * True only when a pre-existing router has a linked management key, unnamed accounts, and neither saved nor carried
+   * automatic-naming consent (option a). Absent or false on consented routers (including mai).
    */
-  nameState?: "unnamed" | "unknown";
-  usage?: RouterAccountUsage;
-};
-
-export type RouterUpstreamView = {
-  id: string;
-  company: string;
-  kind: string;
-  label: string;
-  plan?: string;
-  source: string;
-  modelCount: number;
-  accounts: RouterAccountView[];
-};
-
-export type RouterAccountsView = {
-  usageDays: number;
-  upstreams: RouterUpstreamView[];
-};
+  needsAutoNamingConsent?: boolean;
+}
 
 export interface RouterManagementLinks {
   management: string;
@@ -212,7 +172,7 @@ export type RouterNamingResult = {
   leftNamed?: Array<{ ref: string; prefix: string }>;
 };
 
-/** Arc names the router's unnamed accounts (A-1201-12); the caller's dialog is the operator's confirm. */
+/** Enables automatic naming and names unnamed accounts behind a pre-existing router after operator confirmation. */
 export async function nameRouterPanelAccounts(
   gateway: RouterPanelGateway,
   instanceId: string,
@@ -220,6 +180,18 @@ export async function nameRouterPanelAccounts(
   return requestOrThrow<{ naming: RouterNamingResult; status: RouterPanelStatus }>(
     gateway,
     "routers.panel.nameAccounts",
+    { instanceId },
+  );
+}
+
+/** Forces a fresh router discovery and management read for `instanceId` (operator-only, T-1203). */
+export async function syncRouterPanel(
+  gateway: RouterPanelGateway,
+  instanceId: string,
+): Promise<{ ok: true; instanceId: string; read?: "ok" | "failed"; status: RouterPanelStatus }> {
+  return requestOrThrow<{ ok: true; instanceId: string; read?: "ok" | "failed"; status: RouterPanelStatus }>(
+    gateway,
+    "routers.panel.sync",
     { instanceId },
   );
 }

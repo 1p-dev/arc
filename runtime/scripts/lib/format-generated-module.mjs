@@ -13,8 +13,8 @@ export function formatGeneratedModule(source, { repoRoot, outputPath, errorLabel
   const useDirectFormatter = process.platform !== "win32" && fs.existsSync(directFormatterPath);
   const command = useDirectFormatter ? directFormatterPath : "pnpm";
   const args = useDirectFormatter
-    ? ["--stdin-filepath", formatterPath]
-    : ["exec", "oxfmt", "--stdin-filepath", formatterPath];
+    ? ["--threads=1", "--stdin-filepath", formatterPath]
+    : ["exec", "oxfmt", "--threads=1", "--stdin-filepath", formatterPath];
   const formatter = spawnSync(command, args, {
     cwd: resolvedRepoRoot,
     input: source,

@@ -26,6 +26,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { arcMcpMissingError } from "../runtime/arc-mcp-missing.js";
+import { acpComputerStartupWaitMs } from "../runtime/backend-startup.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type {
   AcpAgentSource,
@@ -117,6 +118,8 @@ export type ArcHarnessRuntimeDeps = {
   subagents?: LiveSessionDeps["subagents"];
   /** How a memory nudge is steered into a running turn (`acp/harness-nudge/deliver.ts`); none sends no nudges. */
   nudge?: LiveSessionDeps["nudge"];
+  /** Whether a session belongs to an arc (for the periodic drift reminder); omitted means not in an arc. */
+  isInArc?: LiveSessionDeps["isInArc"];
   /**
    * The clock of a harness on its own sign-in (its sign-in hook, `agents/harnesses/sign-in.ts`), and where what its
    * turns find of the sign-in is written (its account); tests give their own.
@@ -180,6 +183,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.ownTurns ? { ownTurns: deps.ownTurns } : {}),
       ...(deps.subagents ? { subagents: deps.subagents } : {}),
       ...(deps.nudge ? { nudge: deps.nudge } : {}),
+      ...(deps.isInArc ? { isInArc: deps.isInArc } : {}),
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
       reporting: deps.reporting ?? ((harness) => readHarnessSessionReporting(harness)),
     };
@@ -241,8 +245,51 @@ export class ArcHarnessRuntime implements AcpRuntime {
     // is refused here too, so a start says so in its own answer and leaves no session (A-1125-48: `teammate start`
     // answered "accepted" and the first turn was refused). `facts` is the node registry's own record, read in memory,
     // so the check costs nothing per turn; `HarnessComputerSide.place()` checks again at the open.
+    // During a gateway boot window, a turn (`waitForComputer`) whose Sidekick node has not reconnected yet waits once,
+    // event-driven and bounded, before failing and losing a consume-on-claim restart continuation (T-1203).
     if (plan.computer && this.sessionDeps.computer) {
-      const verdict = sidekickPlace(plan.computer, this.sessionDeps.computer).check(definition, {
+      const computerDeps = this.sessionDeps.computer;
+      if (
+        input.waitForComputer &&
+        computerDeps.waitForConnected &&
+        !computerDeps.facts(plan.computer.nodeId).connected
+      ) {
+        if (input.waitForComputer.signal?.aborted) {
+          throw new AcpRuntimeError("ACP_TURN_FAILED", "ACP operation aborted.");
+        }
+        const budgetMs =
+          input.waitForComputer.maxWaitMs !== undefined
+            ? Math.max(0, input.waitForComputer.maxWaitMs)
+            : acpComputerStartupWaitMs();
+        if (budgetMs > 0) {
+          const startedAt = Date.now();
+          const connected = await computerDeps.waitForConnected(plan.computer.nodeId, {
+            timeoutMs: budgetMs,
+            ...(input.waitForComputer.signal ? { signal: input.waitForComputer.signal } : {}),
+          });
+          const waitedMs = Math.max(0, Date.now() - startedAt);
+          if (input.waitForComputer.signal?.aborted) {
+            log.info(
+              `evt=acp-computer-startup-wait outcome=aborted waitedMs=${waitedMs} session=${sessionKey} node=${plan.computer.nodeId}`,
+            );
+            throw new AcpRuntimeError("ACP_TURN_FAILED", "ACP operation aborted.");
+          }
+          const outcome = connected ? "ready" : "gave-up";
+          const line = `evt=acp-computer-startup-wait outcome=${outcome} waitedMs=${waitedMs} session=${sessionKey} node=${plan.computer.nodeId}`;
+          if (connected) {
+            log.info(line);
+          } else {
+            log.warn(line);
+          }
+          if (!connected) {
+            const waitedSec = Math.max(1, Math.round(waitedMs / 1000));
+            throw initError(
+              `${plan.computer.name} did not reconnect within ${waitedSec}s after gateway startup, so ${definition.displayName} cannot start there. Open Sidekick on it, then send again.`,
+            );
+          }
+        }
+      }
+      const verdict = sidekickPlace(plan.computer, computerDeps).check(definition, {
         agentId: resolveAgentIdFromSessionKey(sessionKey),
         reach: plan.computer.reach,
       });

@@ -21,10 +21,15 @@ import {
   type PrepareAgentChildLaunchInput,
   type PreparedAgentChildLaunch,
 } from "../../child-runtime.js";
-import { attachChildProcessBridge } from "./child-bridge.js";
 import { isHostAppProcessAlive, isLoopbackPortOccupied, readProcessStartTime } from "./process-alive.js";
 import { decideRespawn, looksLikeDuplicateExit } from "./respawn-policy.js";
-import { isHostAppsGatewayShuttingDown, resetHostAppsGatewayShuttingDownForTests } from "./shutdown-state.js";
+import {
+  isHostAppsGatewayShuttingDown,
+  markHostAppsGatewayShuttingDown,
+  registerHostAppsShutdownHandlers,
+  resetHostAppsGatewayShuttingDownForTests,
+  type HostAppsShutdownOptions,
+} from "./shutdown-state.js";
 import { FAST_EXIT_RESET_MS, type AppSpec, type AppState } from "./types.js";
 
 /** The minimal child surface the supervisor needs. Real children satisfy it; tests fake it. */
@@ -87,6 +92,10 @@ export interface SupervisorDeps {
 export const DEFAULT_STOP_GRACE_MS = 5_000;
 /** Default bounded wait after SIGKILL escalation before failing closed. */
 export const DEFAULT_KILL_GRACE_MS = 2_000;
+/** Default bounded wait during post-drain gateway shutdown (fits inside CLOSE_STEP_BUDGET_MS). */
+export const DEFAULT_GATEWAY_SHUTDOWN_GRACE_MS = 2_000;
+/** Default bounded wait after SIGKILL during post-drain gateway shutdown. */
+export const DEFAULT_GATEWAY_SHUTDOWN_KILL_GRACE_MS = 500;
 
 interface RunningApp {
   id: string;
@@ -132,30 +141,46 @@ function launching(): Map<string, Promise<{ pid?: number } | { error: string }>>
   return g.__hostAppLaunching;
 }
 
-/** Default spawner: a real child process with the shutdown-signal bridge attached. */
+const EXIT_SAFETY_NET_KEY = Symbol.for("player-one.host-app.exit-safety-net");
+
+function ensureExitSafetyNetInstalled(): void {
+  const g = globalThis as Record<PropertyKey, unknown>;
+  if (g[EXIT_SAFETY_NET_KEY]) {
+    return;
+  }
+  g[EXIT_SAFETY_NET_KEY] = true;
+  process.on("exit", () => {
+    signalAllHostAppsForGatewayShutdownSync();
+  });
+}
+
+function ensureShutdownHandlersRegistered(): void {
+  registerHostAppsShutdownHandlers({
+    stopAll: stopAllHostAppsForGatewayShutdown,
+    signalAllSync: signalAllHostAppsForGatewayShutdownSync,
+  });
+}
+
+/**
+ * Default spawner: a real child process whose teardown is owned by the
+ * gateway's post-drain close path (`stopAllHostAppsForGatewayShutdown` from
+ * `server-close.ts` / `run-loop.ts`), NOT immediate `SIGTERM` forwarding at
+ * `t = 0 ms`, so hosted local routers stay alive while `STOP_DRAIN_MS` drains
+ * in-flight turns. A single `process.on("exit")` hook remains as an orphan
+ * safety net if the process exits unexpectedly without closing cleanly.
+ */
 export function defaultSpawn(argv: string[], opts: SpawnOptions): SpawnedChild {
   const [cmd, ...args] = argv;
   if (!cmd) {
     throw new Error("app argv is empty");
   }
+  ensureExitSafetyNetInstalled();
   const child = nodeSpawn(cmd, args, {
     cwd: opts.cwd,
     env: opts.env ?? buildCleanAgentChildEnvironment(),
     stdio: ["ignore", "pipe", "pipe"],
   });
-  // Forward runtime termination signals to the child (no orphans on pod stop).
-  // Only SIGTERM/SIGINT/SIGBREAK shut the gateway down; SIGHUP/SIGQUIT leave
-  // the gateway running so children killed by them must still respawn.
-  const bridge = attachChildProcessBridge(child, {
-    onSignal: (signal) => {
-      if (signal === "SIGTERM" || signal === "SIGINT" || signal === "SIGBREAK") {
-        opts.onShutdownSignal?.();
-      }
-    },
-  });
-  const spawned = child as unknown as SpawnedChild;
-  childDetachHandles.set(spawned, bridge.detach);
-  return spawned;
+  return child as unknown as SpawnedChild;
 }
 
 function pushLog(entry: RunningApp, chunk: Buffer | string): void {
@@ -192,6 +217,10 @@ export async function launchApp(
   if (isRestoreHoldActive()) {
     return { error: RESTORE_HOLD_APP_ERROR };
   }
+  if (isHostAppsGatewayShuttingDown()) {
+    return { error: "gateway is shutting down" };
+  }
+  ensureShutdownHandlersRegistered();
   const cur = running().get(mount.id);
   if (cur && !cur.exited) {
     return { pid: cur.pid };
@@ -284,6 +313,9 @@ async function spawnAndWire(
       cwd: cwd ?? workspaceRoot,
       env: cleanEnv,
     });
+    if (isHostAppsGatewayShuttingDown()) {
+      return { error: "gateway is shutting down" };
+    }
     child = deps.spawn([prepared.command, ...prepared.args], {
       cwd: prepared.cwd,
       env: prepared.env,
@@ -635,6 +667,10 @@ export async function restartApp(
   if (isRestoreHoldActive()) {
     return { error: RESTORE_HOLD_APP_ERROR };
   }
+  if (isHostAppsGatewayShuttingDown()) {
+    return { error: "gateway is shutting down" };
+  }
+  ensureShutdownHandlersRegistered();
   const stopDeps: SupervisorDeps = deps.resolveMount
     ? deps
     : { ...deps, resolveMount: (targetId) => (targetId === mount.id ? mount : undefined) };
@@ -686,6 +722,107 @@ export function appLogs(id: string, lines = 100): string[] {
   return entry.logBuffer.slice(-lines);
 }
 
+/**
+ * Best-effort synchronous teardown for force-exit and unexpected process exit:
+ * marks every supervised app as gateway-shutting-down, cancels pending respawn
+ * timers, and sends `SIGTERM` without overwriting durable `"running"` state.
+ */
+export function signalAllHostAppsForGatewayShutdownSync(): void {
+  markHostAppsGatewayShuttingDown();
+  for (const entry of running().values()) {
+    entry.gatewayShuttingDown = true;
+    if (entry.respawnTimer) {
+      clearTimeout(entry.respawnTimer);
+      entry.respawnTimer = undefined;
+    }
+    entry.detach?.();
+    if (!entry.exited) {
+      try {
+        entry.child.kill("SIGTERM");
+      } catch {
+        // already gone
+      }
+    }
+  }
+}
+
+/**
+ * Post-drain gateway shutdown teardown (called from `server-close.ts` on full
+ * stop and from `run-loop.ts` before full-process `SIGUSR1` respawn).
+ *
+ * Cancels pending respawn timers and stops every live managed child with a
+ * bounded `SIGTERM` -> `SIGKILL` grace window, without setting
+ * `intentionalStop` or overwriting durable `status: "running"` to `"stopped"`
+ * so the next boot autostarts every app cleanly.
+ */
+export async function stopAllHostAppsForGatewayShutdown(opts?: HostAppsShutdownOptions): Promise<void> {
+  markHostAppsGatewayShuttingDown();
+  const graceMs = opts?.graceMs ?? DEFAULT_GATEWAY_SHUTDOWN_GRACE_MS;
+  const killGraceMs = opts?.killGraceMs ?? DEFAULT_GATEWAY_SHUTDOWN_KILL_GRACE_MS;
+  const entries = [...running().values()];
+  await Promise.all(
+    entries.map(async (entry) => {
+      entry.gatewayShuttingDown = true;
+      if (entry.respawnTimer) {
+        clearTimeout(entry.respawnTimer);
+        entry.respawnTimer = undefined;
+      }
+      entry.detach?.();
+      if (entry.exited) {
+        if (running().get(entry.id) === entry) {
+          running().delete(entry.id);
+        }
+        return;
+      }
+      let signalFailed = false;
+      try {
+        entry.child.kill("SIGTERM");
+      } catch {
+        signalFailed = true;
+      }
+      if (!signalFailed && !entry.exited) {
+        try {
+          await withTimeout(() => entry.processExitedPromise, {
+            timeoutMs: graceMs,
+            label: `host-app gateway shutdown ${entry.id}`,
+          });
+        } catch (err) {
+          if (!TimeoutError.is(err)) {
+            throw err;
+          }
+        }
+      }
+      if (!signalFailed && !entry.exited) {
+        try {
+          entry.child.kill("SIGKILL");
+        } catch {
+          // already gone
+        }
+        if (!entry.exited) {
+          try {
+            await withTimeout(() => entry.processExitedPromise, {
+              timeoutMs: killGraceMs,
+              label: `host-app gateway kill ${entry.id}`,
+            });
+          } catch (err) {
+            if (!TimeoutError.is(err)) {
+              throw err;
+            }
+          }
+        }
+      }
+      if (entry.exited) {
+        await entry.exitHandledPromise.catch(() => undefined);
+      }
+      if (running().get(entry.id) === entry) {
+        running().delete(entry.id);
+      }
+    }),
+  );
+}
+
+ensureShutdownHandlersRegistered();
+
 /** Test-only: clear the in-memory running and in-flight launch maps. */
 export function __resetSupervisorForTests(): void {
   const g = globalThis as unknown as SupervisorGlobal;
@@ -697,4 +834,5 @@ export function __resetSupervisorForTests(): void {
   g.__hostAppRunning = new Map();
   g.__hostAppLaunching = new Map();
   resetHostAppsGatewayShuttingDownForTests();
+  ensureShutdownHandlersRegistered();
 }

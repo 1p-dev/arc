@@ -463,6 +463,8 @@ export const FIELD_LABELS: Record<string, string> = {
   "mcp.servers.*.resident": "MCP Server Tools On Every Turn",
   arc: "Live arc",
   "arc.pretendProjectIds": "Pretend Arc Projects",
+  workspaces: "Workspaces",
+  "workspaces.watchIgnore": "Workspace Watch Ignore Patterns",
   signedRequests: "Signed Requests",
   "signedRequests.destinations": "Signed Request Destinations",
   ui: "UI",

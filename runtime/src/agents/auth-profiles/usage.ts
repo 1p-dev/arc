@@ -10,10 +10,13 @@ import {
 import { formatApproxDuration } from "../../canon/duration.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
+import { parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
+import { applyModelCooldownUpdate, normalizeModelCooldownKey, pruneModelCooldowns } from "./model-cooldowns.js";
 import { logAuthProfileFailureStateChange } from "./state-observation.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileFailureReason, AuthProfileStore, ProfileUsageStats } from "./types.js";
+import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 const authProfileUsageDeps = {
   updateAuthProfileStoreWithLock,
@@ -240,14 +243,37 @@ export type ActiveUsageCooldown = {
   reason?: string;
 };
 
-/** Operator display name, else the signed-in email, else the profile slot name. */
+/** Operator display name, else the signed-in email, else the profile slot name (human-formatted for `:via:` profiles). */
 export function usageAccountLabel(
   store: AuthProfileStore,
   profileId: string,
   accounts: ReturnType<typeof readStoredAccounts> = readStoredAccounts(store),
 ): string {
+  const profile = store.profiles[profileId];
+  const virtualProfile = isVirtualAccountCredential(profile) ? profile : undefined;
+  const via = virtualProfile?.via;
+  const parsedVia = parseVirtualAccountProfileId(profileId);
+  if (via || parsedVia) {
+    const viaLabel = via?.label.trim() || parsedVia?.adapter || "";
+    const displayEmail = virtualProfile?.display?.email?.trim();
+    const baseName =
+      authProfileDisplayName(profile) ??
+      accounts[profileId]?.email ??
+      displayEmail ??
+      profile?.email?.trim() ??
+      via?.prefix ??
+      parsedVia?.prefix ??
+      profileId;
+    if (!viaLabel) {
+      return baseName;
+    }
+    if (baseName.toLowerCase().includes(`via ${viaLabel.toLowerCase()}`)) {
+      return baseName;
+    }
+    return `${baseName} · via ${viaLabel}`;
+  }
   const slotName = profileId.split(":").slice(1).join(":");
-  return authProfileDisplayName(store.profiles[profileId]) ?? accounts[profileId]?.email ?? (slotName || profileId);
+  return authProfileDisplayName(profile) ?? accounts[profileId]?.email ?? (slotName || profileId);
 }
 
 /**
@@ -619,6 +645,15 @@ export function clearExpiredCooldowns(store: AuthProfileStore, now?: number): bo
     ) {
       stats.nextProbeAt = undefined;
       profileMutated = true;
+    }
+    if (stats.modelCooldowns) {
+      const beforeCount = Object.keys(stats.modelCooldowns).length;
+      const pruned = pruneModelCooldowns(stats.modelCooldowns, ts);
+      const afterCount = pruned ? Object.keys(pruned).length : 0;
+      if (afterCount !== beforeCount) {
+        stats.modelCooldowns = pruned;
+        profileMutated = true;
+      }
     }
 
     // Reset error counters when ALL cooldowns have expired so the profile gets
@@ -1014,6 +1049,7 @@ export async function clearAuthProfileCooldown(params: {
           usageCooldownUntil: undefined,
           usageCooldownReason: undefined,
           nextProbeAt: undefined,
+          modelCooldowns: undefined,
         }),
       );
       return true;
@@ -1032,6 +1068,7 @@ export async function clearAuthProfileCooldown(params: {
       usageCooldownUntil: undefined,
       usageCooldownReason: undefined,
       nextProbeAt: undefined,
+      modelCooldowns: undefined,
     }),
   );
 }
@@ -1137,4 +1174,106 @@ export async function clearProfileUsageCooldown(params: {
     return;
   }
   updateUsageStatsEntry(store, profileId, clear);
+}
+
+/**
+ * Record a bounded per-model cooldown on `(profileId, modelId)`, pruning expired entries on write.
+ * Separate from account-wide `cooldownUntil` so a single model's limit never benches other models
+ * served by the same account.
+ */
+export async function recordProfileModelCooldown(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  modelId: string;
+  until: number;
+  reason: string;
+  traceId?: string;
+  upstreamError?: string;
+  now?: number;
+  agentDir?: string;
+}): Promise<void> {
+  const now = params.now ?? Date.now();
+  if (!params.store.profiles[params.profileId]) {
+    return;
+  }
+  const probe = applyModelCooldownUpdate(undefined, {
+    modelId: params.modelId,
+    until: params.until,
+    reason: params.reason,
+    traceId: params.traceId,
+    upstreamError: params.upstreamError,
+    now,
+  });
+  if (!probe) {
+    return;
+  }
+
+  const apply = (existing: ProfileUsageStats | undefined): ProfileUsageStats =>
+    applyModelCooldownUpdate(existing, {
+      modelId: params.modelId,
+      until: params.until,
+      reason: params.reason,
+      traceId: params.traceId,
+      upstreamError: params.upstreamError,
+      now,
+    }) ??
+    existing ??
+    {};
+
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    updater: (freshStore) => {
+      if (!freshStore.profiles[params.profileId]) {
+        return false;
+      }
+      updateUsageStatsEntry(freshStore, params.profileId, apply);
+      return true;
+    },
+  });
+  if (updated) {
+    params.store.usageStats = updated.usageStats;
+    return;
+  }
+  if (!params.store.profiles[params.profileId]) {
+    return;
+  }
+  updateUsageStatsEntry(params.store, params.profileId, apply);
+}
+
+/** Clear one model's cooldown (or all `modelCooldowns` when `modelId` is omitted) on a profile. */
+export async function clearProfileModelCooldown(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  modelId?: string;
+  agentDir?: string;
+}): Promise<void> {
+  const key = params.modelId ? normalizeModelCooldownKey(params.modelId) : undefined;
+  const clearOnStore = (target: AuthProfileStore): boolean => {
+    const stats = target.usageStats?.[params.profileId];
+    if (!stats?.modelCooldowns) {
+      return false;
+    }
+    if (!key) {
+      stats.modelCooldowns = undefined;
+      return true;
+    }
+    if (!Object.hasOwn(stats.modelCooldowns, key)) {
+      return false;
+    }
+    delete stats.modelCooldowns[key];
+    if (Object.keys(stats.modelCooldowns).length === 0) {
+      stats.modelCooldowns = undefined;
+    }
+    return true;
+  };
+
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    updater: (freshStore) => clearOnStore(freshStore),
+  });
+  if (updated) {
+    params.store.usageStats = updated.usageStats;
+    return;
+  }
+  clearOnStore(params.store);
 }

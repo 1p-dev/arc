@@ -74,6 +74,8 @@ export function upstreamResponsesBody(
   model: Model<Api>,
   callingKey: ProxyUsageKey | undefined,
   forward: ProviderResponsesForward,
+  /** Optional wire-level model override applied last (e.g. `aN/<model>` for a derived router account). */
+  modelOverride?: string,
 ): { json: string; cacheKey: string | undefined; dropped: string[]; streaming: boolean } {
   const edited: JsonObject = { ...body };
   const dropped = forward.prepareBody?.({ model, body: edited })?.dropped ?? [];
@@ -86,6 +88,9 @@ export function upstreamResponsesBody(
     delete edited.prompt_cache_key;
   }
   holdRequestForModel(model, edited);
+  if (modelOverride) {
+    edited.model = modelOverride;
+  }
   return { json: JSON.stringify(edited), cacheKey, dropped, streaming: edited.stream === true };
 }
 

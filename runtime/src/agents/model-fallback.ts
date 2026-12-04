@@ -7,7 +7,6 @@ import {
   type TraceStep,
 } from "../canon/displacement.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
-import { orderSameModelRows } from "../canon/provider-preference.js";
 import { doesReasonStopWalk, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -44,6 +43,8 @@ import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
+import { isProfileModelInCooldown } from "./auth-profiles/model-cooldowns.js";
+import { isVirtualConnectionUnreachable } from "./auth-profiles/order.js";
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import { resolveContextTokensForModel } from "./context.js";
@@ -78,13 +79,12 @@ import {
   normalizeModelRef,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
-  sameModelRotationFor,
-  subscriptionAlternativeFor,
 } from "./model-selection.js";
 import { noModelToRunOnFailure } from "./no-model-failure.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
+import { playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
@@ -852,29 +852,9 @@ function resolveFallbackCandidates(params: {
     addExplicitCandidate({ provider: primary.provider, model: primary.model });
   }
 
-  // No per-token key is tried before a subscription that serves the same model
-  // and that the operator's provider order puts first; the key stays in the
-  // walk after it (canon/provider-preference.ts). The router took the same step
-  // for the route's chain, so this changes only a pin, which no chain carried.
-  // A picked model (a chat's pin) is more: it is tried on every account row
-  // that serves it, in the one Accounts order, before any other model (D-1201;
-  // Frank 1 Dec 13:29; T-15b94974f8f3). A route's own chain keeps its order.
-  const toCandidate = (ref: { provider: string; model: string }): ModelCandidate => ({
-    provider: ref.provider,
-    model: ref.model,
-  });
-  return orderSameModelRows(candidates, {
-    key: (candidate) => modelKey(candidate.provider, candidate.model),
-    rowsFor: (candidate) => {
-      const facts = params.judge ? { judge: params.judge } : {};
-      if (params.pickedModel && sameModelCandidate(candidate, normalizedPrimary)) {
-        const { ahead, behind } = sameModelRotationFor(candidate, params.cfg, facts);
-        return { ahead: ahead.map(toCandidate), behind: behind.map(toCandidate) };
-      }
-      const alternative = subscriptionAlternativeFor(candidate, params.cfg, facts);
-      return { ahead: alternative ? [toCandidate(alternative)] : [], behind: [] };
-    },
-  });
+  // No cross-provider model folding (D-1203): direct and `via` accounts of the same
+  // canonical service rotate within the provider's active pool account order.
+  return candidates;
 }
 
 const lastProbeAttempt = new Map<string, number>();
@@ -1230,6 +1210,8 @@ export async function runWithModelFallback<T>(params: {
    * a choice on purpose: it serves even when it is not routable.
    */
   namedProfileId?: string;
+  /** Active account pool id for pool-ordered same-model failover (D-1203). */
+  poolId?: string;
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -1478,21 +1460,30 @@ export async function runWithModelFallback<T>(params: {
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     if (authStore) {
+      const nowCheck = Date.now();
       const profileIds = resolveAuthProfileOrder({
         cfg: params.cfg,
         store: authStore,
         provider: candidate.provider,
+        modelId: candidate.model,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
         routableFor: "chat",
         ...(params.namedProfileId ? { named: [params.namedProfileId] } : {}),
       });
       for (const id of profileIds) {
         consideredProfileIds.add(id);
       }
-      const isAnyProfileAvailable = profileIds.some((id) => !isProfileInCooldown(authStore, id));
+      const isAnyProfileAvailable = profileIds.some(
+        (id) =>
+          !isProfileInCooldown(authStore, id) &&
+          !isProfileModelInCooldown(authStore, id, candidate.model, nowCheck) &&
+          !isVirtualConnectionUnreachable(authStore, id, nowCheck).unreachable,
+      );
 
       if (profileIds.length > 0 && !isAnyProfileAvailable) {
-        // All profiles for this provider are in cooldown.
-        const now = Date.now();
+        // All eligible accounts for this model are in cooldown (account-wide, per-model Retry-After,
+        // or shared router connection unreachable). Switch model only now.
+        const now = nowCheck;
         const probeThrottleKey = resolveProbeThrottleKey(candidate.provider, params.agentDir);
         const decision = resolveCooldownDecision({
           candidate,
@@ -1507,12 +1498,29 @@ export async function runWithModelFallback<T>(params: {
 
         if (decision.type === "skip") {
           const soonest = getSoonestCooldownExpiry(authStore, profileIds);
+          // A Player One AI plan resting on its used-up window: the walk ends with the used-up card (A3).
+          const planUsedUp = playerOnePlanUsedUpWhileResting({
+            store: authStore,
+            profileIds,
+            model: candidate.model,
+            now,
+          });
+          if (planUsedUp) {
+            lastError = planUsedUp;
+          }
+          const attemptUntil =
+            planUsedUp && planUsedUp.retryAfterMs !== undefined
+              ? now + planUsedUp.retryAfterMs
+              : soonest !== null && Number.isFinite(soonest)
+                ? soonest
+                : undefined;
           attempts.push({
             provider: candidate.provider,
             model: candidate.model,
-            error: decision.error,
+            error: planUsedUp ? planUsedUp.message : decision.error,
             reason: decision.reason,
-            ...(soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {}),
+            ...(planUsedUp?.code ? { code: planUsedUp.code } : {}),
+            ...(attemptUntil !== undefined ? { until: attemptUntil } : {}),
           });
           logModelFallbackDecision({
             decision: "skip_candidate",

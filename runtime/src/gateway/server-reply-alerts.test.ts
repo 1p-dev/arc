@@ -107,6 +107,61 @@ describe("who is looking at a chat", () => {
       { deviceId: "sams-laptop", userId: null },
     ]);
   });
+
+  it("counts the live chat-UI connection that started the turn even if it momentarily unsubscribed", () => {
+    signedIn({ "franks-laptop": "frank" });
+    const liveUi = connection("conn-active-turn", GATEWAY_CLIENT_IDS.WEBCHAT_UI, "franks-laptop");
+    expect(
+      listChatViewers(
+        {
+          connections: () => [liveUi],
+          messageSubscribersOf: () => new Set(),
+        },
+        CHAT,
+        { initiatorConnId: "conn-active-turn" },
+      ),
+    ).toEqual([{ deviceId: "franks-laptop", userId: "frank" }]);
+  });
+
+  it("does not count the turn initiator once that chat-UI connection disconnects or if it is not a chat UI", () => {
+    signedIn({ "franks-laptop": "frank" });
+    expect(
+      listChatViewers(
+        {
+          connections: () => [],
+          messageSubscribersOf: () => new Set(),
+        },
+        CHAT,
+        { initiatorConnId: "conn-closed-tab" },
+      ),
+    ).toEqual([]);
+
+    const cli = connection("conn-cli", GATEWAY_CLIENT_IDS.CLI, "franks-laptop");
+    expect(
+      listChatViewers(
+        {
+          connections: () => [cli],
+          messageSubscribersOf: () => new Set(),
+        },
+        CHAT,
+        { initiatorConnId: "conn-cli" },
+      ),
+    ).toEqual([]);
+  });
+
+  it("finds subscribers stored under the canonical lowercase sessionKey when queried with mixed case", () => {
+    signedIn({ "franks-laptop": "frank" });
+    const liveUi = connection("c1", GATEWAY_CLIENT_IDS.WEBCHAT_UI, "franks-laptop");
+    expect(
+      listChatViewers(
+        {
+          connections: () => [liveUi],
+          messageSubscribersOf: (key) => new Set(key === CHAT ? ["c1"] : []),
+        },
+        CHAT.toUpperCase(),
+      ),
+    ).toEqual([{ deviceId: "franks-laptop", userId: "frank" }]);
+  });
 });
 
 describe("what kind of chat a reply finished in", () => {

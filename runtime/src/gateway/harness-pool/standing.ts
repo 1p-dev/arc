@@ -22,6 +22,8 @@ import {
   isUsageCooldownActive,
 } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { hasMixedListedProviders, resolveMixedListedProfileOrder } from "./mixed-order.js";
+import { resolveRouterAccountFamily } from "./router-family.js";
 
 export type PoolAccount = {
   profileId: string;
@@ -61,7 +63,9 @@ export function readPoolStanding(params: {
 }): PoolStanding {
   const { store, provider, cfg, now } = params;
   const order = params.listed
-    ? resolveAuthProfileOrder({ cfg, store, provider, listed: params.listed })
+    ? hasMixedListedProviders(store, provider, params.listed)
+      ? resolveMixedListedProfileOrder({ cfg, store, listed: params.listed, now })
+      : resolveAuthProfileOrder({ cfg, store, provider, listed: params.listed })
     : resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" });
   const accounts: PoolAccount[] = [];
   for (const profileId of order) {
@@ -69,7 +73,8 @@ export function readPoolStanding(params: {
     const unusable = isProfileInCooldown(store, profileId, now);
     if (
       isOperatorDisableActive(store.operatorDisabled?.[profileId], now) ||
-      (unusable && hasTerminalOAuthRefreshEvidence(stats?.oauthRefreshFailure))
+      (unusable && hasTerminalOAuthRefreshEvidence(stats?.oauthRefreshFailure)) ||
+      resolveRouterAccountFamily(store, profileId)?.disabledInRouter === true
     ) {
       continue;
     }
