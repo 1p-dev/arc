@@ -41,10 +41,15 @@ function prune(now: number): void {
   }
 }
 
+export type SharedRouterClearApproval = {
+  token: string;
+  expiresAtMs: number;
+};
+
 export function issueSharedRouterClearApproval(params: {
   profileIds: readonly string[];
   now?: number;
-}): { token: string; expiresAtMs: number } {
+}): SharedRouterClearApproval {
   const now = params.now ?? Date.now();
   prune(now);
   const normalized = new Set(params.profileIds.map((id) => id.trim()).filter(Boolean));

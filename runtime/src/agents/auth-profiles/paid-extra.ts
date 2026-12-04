@@ -70,12 +70,12 @@ function matchesExpectedAccount(
   }
   const expectedAccountId = expected?.accountId?.trim() || snapshot.accountId?.trim();
   if (expectedAccountId) {
-    const actualAccountId =
-      actualVirtual
-        ? cred.display?.accountId?.trim()
-        : cred.type === "oauth" && "accountId" in cred && typeof cred.accountId === "string"
-          ? cred.accountId.trim()
-          : undefined;
+    let actualAccountId: string | undefined;
+    if (actualVirtual) {
+      actualAccountId = cred.display?.accountId?.trim();
+    } else if (cred.type === "oauth" && "accountId" in cred && typeof cred.accountId === "string") {
+      actualAccountId = cred.accountId.trim();
+    }
     if (actualAccountId && actualAccountId !== expectedAccountId) {
       return false;
     }

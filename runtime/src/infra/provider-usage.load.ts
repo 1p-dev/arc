@@ -274,26 +274,23 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     now,
     force: opts.force,
     onCommit: async (snapshot, auth) => {
-      if (
-        snapshot.profileId &&
-        snapshot.extraUsage &&
-        !snapshot.error &&
-        !snapshot.refreshIssue &&
-        snapshot.stale !== true
-      ) {
-        await syncProfilePaidExtraFromUsageSnapshot({
-          snapshot,
-          agentDir: opts.agentDir,
-          expectedIdentity: {
-            provider: auth.provider,
-            isVirtual: Boolean(auth.virtualAccount),
-            ...(auth.virtualAccount?.via.ref ? { viaRef: auth.virtualAccount.via.ref } : {}),
-            ...(auth.account?.accountId ?? auth.accountId ?? snapshot.accountId
-              ? { accountId: auth.account?.accountId ?? auth.accountId ?? snapshot.accountId }
-              : {}),
-          },
-        }).catch(() => {});
+      if (!snapshot.profileId || !snapshot.extraUsage || snapshot.error || snapshot.refreshIssue) {
+        return;
       }
+      if (snapshot.stale === true) {
+        return;
+      }
+      const accountId = auth.account?.accountId ?? auth.accountId ?? snapshot.accountId;
+      await syncProfilePaidExtraFromUsageSnapshot({
+        snapshot,
+        agentDir: opts.agentDir,
+        expectedIdentity: {
+          provider: auth.provider,
+          isVirtual: Boolean(auth.virtualAccount),
+          ...(auth.virtualAccount?.via.ref ? { viaRef: auth.virtualAccount.via.ref } : {}),
+          ...(accountId ? { accountId } : {}),
+        },
+      }).catch(() => {});
     },
     read: async (auth) => {
       const displayName = resolveUsageProviderLabel(auth.provider, {
