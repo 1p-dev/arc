@@ -254,34 +254,22 @@ describe("Timeline: dense 24-row / 8-milestone cap", () => {
   });
 });
 
-describe("Timeline CSS partial hygiene (styles/cards.test.ts readiness)", () => {
-  const cssPath = path.resolve(__dirname, "../styles/partials/timeline.css");
-  const rawCss = readFileSync(cssPath, "utf8");
-  const stripped = rawCss.replace(/\/\*[\s\S]*?\*\//g, "");
+describe("Timeline folded CSS rules (styles/components.css & styles/motion.css)", () => {
+  const compCss = readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const motionCss = readFileSync(path.resolve(__dirname, "../styles/motion.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const source =
     readFileSync(path.resolve(__dirname, "Timeline.tsx"), "utf8") +
     "\n" +
     readFileSync(path.resolve(__dirname, "timeline-lazy.tsx"), "utf8");
 
-  it("uses only --uc-* tokens under .ui-card with zero raw hex, zero custom-property defs, zero transition: all, zero will-change", () => {
-    expect(stripped).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(stripped).not.toMatch(/transition:\s*all/);
-    expect(stripped).not.toMatch(/will-change/);
-    expect(stripped).not.toMatch(/corner-shape:/);
-    expect(stripped).not.toMatch(/@import\b/);
-    // No custom property definitions outside tokens.css.
-    expect(stripped.match(/--[a-z0-9-]+\s*:/g) ?? []).toEqual([]);
-    // Only --uc-* custom property reads.
-    expect(stripped.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? []).toEqual([]);
-    // Only @container uic (max-width: 440px).
-    const containers = [...stripped.matchAll(/@container\s+[^{]+/g)].map((m) => m[0].trim());
-    expect(containers).toEqual(["@container uic (max-width: 440px)"]);
-    // Reduced motion turns off bar animation.
-    expect(stripped).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  it("folds .uc-timeline* layout rules into components.css and bar entrance + reduced-motion override into motion.css", () => {
+    expect(compCss).toContain(".ui-card .uc-timeline-axis-row");
+    expect(motionCss).toContain(".ui-card [data-entrance=\"move\"] .uc-timeline-bar");
+    expect(motionCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.uc-timeline-bar[\s\S]*animation:\s*none/);
   });
 
   it("styles only .uc-timeline* classes that exist literally in Timeline.tsx or timeline-lazy.tsx", () => {
-    const classes = [...new Set([...stripped.matchAll(/\.(uc-[a-z0-9-]+)/g)].map((m) => m[1]))];
+    const classes = [...new Set([...`${compCss}\n${motionCss}`.matchAll(/\.(uc-timeline[a-z0-9-]*)/g)].map((m) => m[1]))];
     expect(classes.length).toBeGreaterThan(15);
     const dead = classes.filter((name) => !new RegExp(`["'\` ]${name}["'\` ]`).test(source));
     expect(dead).toEqual([]);

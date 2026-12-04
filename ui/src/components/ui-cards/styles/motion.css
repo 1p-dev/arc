@@ -231,3 +231,59 @@
     animation: none;
   }
 }
+
+
+/* ── Added under T-1204 / D-1204 (five visualisations) ─────────────────── */
+.ui-card [data-entrance="move"] .uc-stack-bar {
+  animation: uc-stack-wipe 0.28s var(--uc-ease) backwards;
+}
+@keyframes uc-stack-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.ui-card [data-entrance="move"] .uc-spark-line {
+  stroke-dasharray: 1;
+  animation: uc-chart-draw 0.28s var(--uc-ease) backwards;
+}
+.ui-card [data-entrance="move"] .uc-spark-area,
+.ui-card [data-entrance="move"] .uc-spark-dot {
+  animation: uc-chart-late 0.1s linear 0.18s backwards;
+}
+.ui-card .uc-meter-fill {
+  transition: width 0.45s var(--uc-ease);
+}
+.ui-card .uc-org::before,
+.ui-card .uc-org::after {
+  transition: opacity 0.15s var(--uc-ease);
+}
+.ui-card [data-entrance="move"] .uc-flow-enter {
+  animation: uc-flow-in 0.22s var(--uc-ease) backwards;
+}
+@keyframes uc-flow-in {
+  from {
+    opacity: 0;
+  }
+}
+.ui-card [data-entrance="move"] .uc-timeline-bar {
+  animation: uc-timeline-grow 0.22s var(--uc-ease) backwards;
+}
+@keyframes uc-timeline-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-card :is(.uc-stack-bar, .uc-spark-line, .uc-spark-area, .uc-spark-dot, .uc-timeline-bar),
+  .ui-card [data-entrance="move"] .uc-flow-enter {
+    animation: none;
+  }
+  .ui-card .uc-meter-fill,
+  .ui-card .uc-org::before,
+  .ui-card .uc-org::after {
+    transition: none;
+  }
+}

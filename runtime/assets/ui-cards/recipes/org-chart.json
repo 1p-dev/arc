@@ -2,7 +2,7 @@
   "name": "org-chart",
   "hint": "hierarchy: reporting, teams, ownership",
   "when": "A top-down tree hierarchy: reporting lines, team structure, company ownership, or nested taxonomy (up to 4 levels, 30 nodes). Flat grouped items, sections; a linear status snapshot, progress; directed steps with arrows, flow-diagram.",
-  "vary": "Fill: data shaped like the sample (org: title, subtitle, note, badge, tone, children; caption); root is accented by default (tone neutral opts out); omit unused optional fields.",
+  "vary": "Fill: data shaped like the sample (org, caption); each org node takes title, subtitle, note, badge, tone, children; root is accented by default (tone neutral opts out); omit unused optional fields.",
   "title": "Engineering organisation",
   "summary": "3 levels · 24 engineers across 3 groups",
   "components": [

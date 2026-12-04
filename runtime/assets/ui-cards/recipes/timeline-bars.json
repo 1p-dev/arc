@@ -18,17 +18,11 @@
     }
   ],
   "data": {
-    "today": "2026-05-11",
-    "todayLabel": "Today",
-    "milestones": [
-      { "label": "Design lock", "at": "2026-05-10", "tone": "brand" },
-      { "label": "Public launch", "at": "2026-05-22", "tone": "success" }
-    ],
     "rows": [
       {
-        "group": "Discovery & design",
         "label": "Wireframes & user interviews",
         "sublabel": "Design team",
+        "group": "Discovery & design",
         "start": "2026-05-04",
         "end": "2026-05-09",
         "progress": 1,
@@ -36,17 +30,17 @@
         "milestone": false
       },
       {
-        "group": "Discovery & design",
         "label": "Design sign-off",
         "sublabel": "Product lead",
+        "group": "Discovery & design",
         "start": "2026-05-10",
         "tone": "brand",
         "milestone": true
       },
       {
-        "group": "Build & launch",
         "label": "Component library & pages",
         "sublabel": "Frontend",
+        "group": "Build & launch",
         "start": "2026-05-11",
         "end": "2026-05-17",
         "progress": 0.45,
@@ -54,9 +48,9 @@
         "milestone": false
       },
       {
-        "group": "Build & launch",
         "label": "Content migration & SEO",
         "sublabel": "Marketing",
+        "group": "Build & launch",
         "start": "2026-05-13",
         "end": "2026-05-19",
         "progress": 0.2,
@@ -64,23 +58,29 @@
         "milestone": false
       },
       {
-        "group": "Build & launch",
         "label": "QA & accessibility audit",
         "sublabel": "QA team",
+        "group": "Build & launch",
         "start": "2026-05-19",
         "end": "2026-05-21",
         "tone": "neutral",
         "milestone": false
       },
       {
-        "group": "Build & launch",
         "label": "Production launch",
         "sublabel": "Release crew",
+        "group": "Build & launch",
         "start": "2026-05-22",
         "tone": "success",
         "milestone": true
       }
     ],
+    "milestones": [
+      { "label": "Design lock", "at": "2026-05-10", "tone": "brand" },
+      { "label": "Public launch", "at": "2026-05-22", "tone": "success" }
+    ],
+    "today": "2026-05-11",
+    "todayLabel": "Today",
     "caption": "Dates in UTC; milestone dates are inclusive."
   }
 }

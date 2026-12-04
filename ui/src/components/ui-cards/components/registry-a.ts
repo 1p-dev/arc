@@ -21,6 +21,8 @@ import Icon from "./Icon";
 import Link from "./Link";
 import List from "./List";
 import Mark from "./Mark";
+import Meter from "./Meter";
+import OrgChart from "./OrgChart";
 import Rating from "./Rating";
 import Route from "./Route";
 import Row from "./Row";
@@ -63,6 +65,8 @@ export const registryA: Readonly<Record<string, CardComponent>> = Object.freeze(
   Mark,
   Table,
   Chart,
+  OrgChart,
+  Meter,
 });
 
 export default registryA;

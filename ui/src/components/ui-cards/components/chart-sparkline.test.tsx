@@ -213,31 +213,16 @@ describe("SparklineChart", () => {
   });
 });
 
-describe("sparkline-meter CSS partial contract", () => {
-  const cssPath = path.resolve(__dirname, "../styles/partials/sparkline-meter.css");
-  const raw = readFileSync(cssPath, "utf8");
-  const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+describe("sparkline and meter folded CSS rules (styles/components.css & styles/motion.css)", () => {
+  const compCss = readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const motionCss = readFileSync(path.resolve(__dirname, "../styles/motion.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-  it("uses only --uc-* tokens under .ui-card with zero raw hex, zero transition: all, zero will-change, and split motion", () => {
-    expect(raw.trimStart().startsWith("/*")).toBe(true);
-    expect(raw.slice(0, raw.indexOf("*/"))).toMatch(/Owns /);
-    expect(stripped).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(stripped).not.toMatch(/transition:\s*all/);
-    expect(stripped).not.toMatch(/will-change/);
-    expect(stripped).not.toMatch(/animation:[^;]*infinite/);
-    // Zero custom property definitions outside tokens.css
-    expect(stripped.match(/--uc-[a-z0-9-]+\s*:/g) ?? []).toEqual([]);
-    // Zero un-prefixed app custom property reads
-    expect(stripped.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? []).toEqual([]);
-    // Components section has no transition; motion section disables animations & transitions under reduced motion
-    const splitMarker = "/* ── Section 2: fold into styles/motion.css";
-    const splitAt = raw.indexOf(splitMarker);
-    expect(splitAt).toBeGreaterThan(0);
-    const componentsHalf = raw.slice(0, splitAt).replace(/\/\*[\s\S]*?\*\//g, "");
-    const motionHalf = raw.slice(splitAt).replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(componentsHalf).not.toMatch(/transition/);
-    expect(motionHalf).toContain("@media (prefers-reduced-motion: reduce)");
-    expect(motionHalf).toContain("animation: none");
-    expect(motionHalf).toContain("transition: none");
+  it("folds sparkline and meter layout rules into components.css and motion + reduced-motion overrides into motion.css", () => {
+    expect(compCss).toContain(".ui-card .uc-sparkline");
+    expect(compCss).toContain(".ui-card .uc-meter-track");
+    expect(motionCss).toContain(".ui-card [data-entrance=\"move\"] .uc-spark-line");
+    expect(motionCss).toContain(".ui-card .uc-meter-fill");
+    expect(motionCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.uc-spark-line[\s\S]*animation:\s*none/);
+    expect(motionCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.uc-meter-fill[\s\S]*transition:\s*none/);
   });
 });

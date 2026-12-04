@@ -252,24 +252,19 @@ describe("OrgChart: accessibility (.uc-sr tree outline)", () => {
   });
 });
 
-describe("OrgChart CSS partial (styles/partials/org-chart.css)", () => {
-  const partial = readFileSync(path.resolve(__dirname, "../styles/partials/org-chart.css"), "utf8");
-  const stripped = partial.replace(/\/\*[\s\S]*?\*\//g, "");
+describe("OrgChart folded CSS rules (styles/components.css & styles/motion.css)", () => {
+  const compCss = readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const motionCss = readFileSync(path.resolve(__dirname, "../styles/motion.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const source = readFileSync(path.resolve(__dirname, "OrgChart.tsx"), "utf8");
 
-  it("uses only --uc-* tokens under .ui-card, zero raw hex, zero unsafe motion rules, and reduced-motion switch", () => {
-    expect(stripped).not.toMatch(/@import\b/);
-    expect(stripped).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(stripped).not.toMatch(/var\(--(?!uc-)[a-z0-9-]+/);
-    expect(stripped).not.toMatch(/transition:\s*all/);
-    expect(stripped).not.toMatch(/will-change/);
-    expect(stripped).not.toMatch(/^\s*opacity:\s*0?\.\d+;/m);
-    expect(stripped).toContain("@media (prefers-reduced-motion: reduce)");
-    expect(stripped).toContain("transition: none");
+  it("folds .uc-org* layout rules into components.css and fade transition + reduced-motion override into motion.css", () => {
+    expect(compCss).toContain(".ui-card .uc-org-node");
+    expect(motionCss).toContain(".ui-card .uc-org::before");
+    expect(motionCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.uc-org::before[\s\S]*transition:\s*none/);
   });
 
   it("styles only .uc-org* classes literally drawn by OrgChart.tsx", () => {
-    const classes = [...new Set([...stripped.matchAll(/\.(uc-org[a-z0-9-]*)/g)].map((m) => m[1]))];
+    const classes = [...new Set([...`${compCss}\n${motionCss}`.matchAll(/\.(uc-org[a-z0-9-]*)/g)].map((m) => m[1]))];
     expect(classes.length).toBeGreaterThanOrEqual(10);
     const unused = classes.filter((name) => !new RegExp(`["'\` ]${name}["'\` ]`).test(source));
     expect(unused).toEqual([]);

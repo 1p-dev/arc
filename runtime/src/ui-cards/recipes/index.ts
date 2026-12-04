@@ -273,10 +273,11 @@ export const RECIPE_SHAPE_GROUPS: readonly (readonly string[])[] = Object.freeze
   Object.freeze(["picture-tiles", "tabbed-detail", "rows-that-open", "product-tiles", "linked-rows"]),
   Object.freeze(["route-rows"]),
   Object.freeze(["spec-table", "table-rows"]),
-  Object.freeze(["figures", "bar-chart", "line-chart"]),
+  Object.freeze(["figures", "metric-tiles", "bar-chart", "grouped-bars", "stacked-bars", "line-chart"]),
   Object.freeze(["progress"]),
+  Object.freeze(["org-chart", "flow-diagram"]),
   Object.freeze(["checklist", "method-card", "sections"]),
-  Object.freeze(["time-slots"]),
+  Object.freeze(["time-slots", "timeline-bars"]),
   Object.freeze(["pictures", "one-thing"]),
   Object.freeze(["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"]),
 ]);

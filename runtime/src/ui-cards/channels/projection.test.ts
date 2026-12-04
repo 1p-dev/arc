@@ -1505,3 +1505,57 @@ describe("a compose window (hideTitle, labelStyle, collapsed)", () => {
     ).toBe(true);
   });
 });
+
+describe("the five new visualisations end-to-end (T-1204 / D-1204)", () => {
+  it("projects OrgChart via org-chart recipe with tree connectors and caption", () => {
+    const projected = projectCard(fromRecipe("org-chart"));
+    expect(projected.kind).toBe("display");
+    expect(projected.text).toContain("**Elena Vance** (24) — VP Engineering");
+    expect(projected.text).toContain("├─ Platform — Marcus Cole");
+    expect(projected.text).toContain("│  ├─ Runtime — 4 engineers · Gateway & tools");
+    expect(projected.text).toContain("Direct reporting lines effective January 2027.");
+  });
+
+  it("projects Flow via flow-diagram recipe with status marks, branch arrows and return edge", () => {
+    const projected = projectCard(fromRecipe("flow-diagram"));
+    expect(projected.kind).toBe("display");
+    expect(projected.text).toContain("✓ **Submit claim** · Receipt & category");
+    expect(projected.text).toContain("▸ **Manager review** · Budget owner");
+    expect(projected.text).toContain("↩ Resubmit: Submit claim");
+    expect(projected.text).toContain("Standard operating expenses; travel claims use a separate cap.");
+  });
+
+  it("projects groupedBar and stackedBar charts with bound series and highlight", () => {
+    const grouped = projectCard(fromRecipe("grouped-bars"));
+    expect(grouped.kind).toBe("display");
+    expect(grouped.text).toContain("Q1: Direct £42, Partner £28, Self-serve £19");
+    expect(grouped.text).toContain("**Q3: Direct £61, Partner £36, Self-serve £33**");
+    expect(grouped.text).toContain("Finance close, FY2026 (figures in thousands)");
+
+    const stacked = projectCard(fromRecipe("stacked-bars"));
+    expect(stacked.kind).toBe("display");
+    expect(stacked.text).toContain("**Q3: Web");
+    expect(stacked.text).toContain("890 tickets)");
+    expect(stacked.text).toContain("Support queue export, 2026 (normalised to 100% per quarter)");
+  });
+
+  it("projects Timeline via timeline-bars recipe with today line, milestones and grouped rows", () => {
+    const projected = projectCard(fromRecipe("timeline-bars"));
+    expect(projected.kind).toBe("display");
+    expect(projected.text).toContain("Today: 11 May");
+    expect(projected.text).toContain("◆ Design lock (10 May)");
+    expect(projected.text).toContain("**Discovery & design**");
+    expect(projected.text).toContain("**Wireframes & user interviews** · 4 May–9 May · 100% · Design team");
+    expect(projected.text).toContain("◆ **Production launch** · 22 May · Release crew");
+  });
+
+  it("projects sparkline Chart and Meter inside metric-tiles recipe", () => {
+    const projected = projectCard(fromRecipe("metric-tiles"));
+    expect(projected.kind).toBe("display");
+    expect(projected.text).toContain("Monthly quota");
+    expect(projected.text).toContain("▰▰▰▰▰▰▰▰▱▱ 84% · £8,420 / £10,000 (Plan £8k)");
+    expect(projected.text).toContain("£9,800 → £12,480");
+    expect(projected.text).toContain("▰▰▰▰▰▰▰▰▰▰ 118% · 11.8 / 10 GB (118%)");
+    expect(projected.text).toContain("0.9% → 1.8% (0.8%–1.9%)");
+  });
+});

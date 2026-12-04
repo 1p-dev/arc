@@ -224,30 +224,24 @@ describe("Flow", () => {
     }
   });
 
-  it("never draws a reserved icon and obeys styles/cards.test.ts rules in partials/flow.css", () => {
+  it("never draws a reserved icon and has every .uc-flow* class in components.css/motion.css backed by source", () => {
     const { container } = draw({
       nodes: [{ id: "sec", label: "Check", icon: "lock" }],
       edges: [],
     });
     expect(container.querySelector(".uc-flow-node-icon")).toBeNull();
 
-    const cssPath = path.resolve(__dirname, "../styles/partials/flow.css");
-    const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(css).not.toMatch(/var\(--(?!uc-)[a-z0-9-]+/);
-    expect(css).not.toMatch(/transition:\s*all/);
-    expect(css).not.toMatch(/will-change/);
-    expect(css).not.toMatch(/corner-shape:/);
-    expect(css).not.toMatch(/animation:[^;]*infinite/);
-    expect(css).not.toMatch(/--uc-[a-z0-9-]+\s*:/);
+    const compCss = readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const motionCss = readFileSync(path.resolve(__dirname, "../styles/motion.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const css = `${compCss}\n${motionCss}`;
 
     const flowSource =
       readFileSync(path.resolve(__dirname, "./Flow.tsx"), "utf8") +
       "\n" +
       readFileSync(path.resolve(__dirname, "./flow-lazy.tsx"), "utf8");
-    const partialClasses = [...new Set([...css.matchAll(/\.(uc-flow[a-z0-9-]*)/g)].map((m) => m[1]))];
-    expect(partialClasses.length).toBeGreaterThan(10);
-    const dead = partialClasses.filter((cls) => !new RegExp(`["'\` ]${cls}["'\` ]`).test(flowSource));
+    const flowClasses = [...new Set([...css.matchAll(/\.(uc-flow[a-z0-9-]*)/g)].map((m) => m[1]))];
+    expect(flowClasses.length).toBeGreaterThan(10);
+    const dead = flowClasses.filter((cls) => !new RegExp(`["'\` ]${cls}["'\` ]`).test(flowSource));
     expect(dead).toEqual([]);
   });
 });

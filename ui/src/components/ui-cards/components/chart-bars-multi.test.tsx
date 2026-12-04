@@ -352,86 +352,21 @@ describe("MultiSeriesBarChart: empty and null guards", () => {
   });
 });
 
-describe("bars-multi.css partial hygiene (ready for S6 fold into components.css & motion.css)", () => {
-  const partialPath = path.resolve(__dirname, "../styles/partials/bars-multi.css");
-  const partialRaw = readFileSync(partialPath, "utf8");
+describe("multi-series bar CSS folded into components.css & motion.css", () => {
   const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "");
-  const partial = stripComments(partialRaw);
-  const [compPart, motionPart = ""] = partialRaw.split("/* === motion.css === */");
-  const compCss = stripComments(compPart);
-  const motionCss = stripComments(motionPart);
+  const compCss = stripComments(readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8"));
+  const motionCss = stripComments(readFileSync(path.resolve(__dirname, "../styles/motion.css"), "utf8"));
 
-  function extractRules(text: string, context = ""): Array<{ context: string; selector: string; body: string }> {
-    const out: Array<{ context: string; selector: string; body: string }> = [];
-    let index = 0;
-    for (;;) {
-      const open = text.indexOf("{", index);
-      if (open < 0) return out;
-      const head = text.slice(index, open).trim().replace(/\s+/g, " ");
-      let depth = 1;
-      let cursor = open + 1;
-      for (; depth > 0; cursor += 1) {
-        if (text[cursor] === "{") depth += 1;
-        if (text[cursor] === "}") depth -= 1;
-      }
-      const body = text.slice(open + 1, cursor - 1);
-      if (/^@(media|container|supports)/.test(head)) out.push(...extractRules(body, head));
-      else if (!head.startsWith("@keyframes")) out.push({ context, selector: head, body });
-      index = cursor;
+  it("folds series swatch/bar rules and .uc-stack-* rules into components.css and reduced-motion wipe into motion.css", () => {
+    for (let i = 0; i < 5; i += 1) {
+      expect(compCss).toContain(`.ui-card .uc-chart-bar[data-series="${i}"]`);
+      expect(compCss).toContain(`.ui-card .uc-stack-seg[data-series="${i}"]`);
     }
-  }
-
-  it("passes cards.test.ts invariants: .ui-card scoped, --uc-* tokens only, zero raw hex, zero transition:all/will-change/opacity-dimming, zero duplicate selectors", () => {
-    expect(partialRaw.trimStart().startsWith("/*")).toBe(true);
-    expect(partialRaw.slice(0, partialRaw.indexOf("*/"))).toMatch(/Owns /);
-
-    // Zero raw hex, zero @import, zero unprefixed app vars, zero transition:all, zero will-change, zero infinite
-    expect(partial).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(partial).not.toMatch(/@import\b/);
-    expect(partial.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? []).toEqual([]);
-    expect(partial).not.toMatch(/transition:\s*all/);
-    expect(partial).not.toMatch(/will-change/);
-    expect(partial).not.toMatch(/animation:[^;]*infinite/);
-    // No transition in components section
-    expect(compCss).not.toMatch(/transition/);
-
-    const partialRules = extractRules(partial);
-    expect(partialRules.length).toBeGreaterThan(15);
-    for (const rule of partialRules) {
-      for (const part of rule.selector.split(/,(?![^(]*\))/)) {
-        expect(part.trim(), rule.selector).toMatch(/\.ui-card/);
-      }
-      // No fractional opacity dimming outside keyframes
-      expect(rule.body.match(/^\s*opacity:\s*0?\.\d+;/gm) ?? [], rule.selector).toEqual([]);
-    }
-
-    // No selector duplicates against existing components.css or motion.css
-    const existingComp = extractRules(
-      stripComments(readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8")),
-    );
-    const existingMotion = extractRules(
-      stripComments(readFileSync(path.resolve(__dirname, "../styles/motion.css"), "utf8")),
-    );
-    const compKeys = new Set(existingComp.map((r) => `${r.context} ${r.selector}`));
-    const motionKeys = new Set(existingMotion.map((r) => `${r.context} ${r.selector}`));
-    for (const rule of extractRules(compCss)) {
-      const key = `${rule.context} ${rule.selector}`;
-      expect(compKeys.has(key), `duplicate in components.css: ${key}`).toBe(false);
-      compKeys.add(key);
-    }
-    for (const rule of extractRules(motionCss)) {
-      const key = `${rule.context} ${rule.selector}`;
-      expect(motionKeys.has(key), `duplicate in motion.css: ${key}`).toBe(false);
-      motionKeys.add(key);
-    }
-
-    // Every uc-* class styled in bars-multi.css is drawn literally in chart-bars-multi.tsx
     const componentSource = readFileSync(path.resolve(__dirname, "chart-bars-multi.tsx"), "utf8");
-    const classes = [...new Set([...partial.matchAll(/\.(uc-[a-z0-9-]+)/g)].map((m) => m[1]))];
+    const classes = [...new Set([...`${compCss}\n${motionCss}`.matchAll(/\.(uc-stack[a-z0-9-]*)/g)].map((m) => m[1]))];
+    expect(classes.length).toBeGreaterThanOrEqual(7);
     const dead = classes.filter((name) => !new RegExp(`["'\` ]${name}["'\` ]`).test(componentSource));
     expect(dead).toEqual([]);
-
-    // Reduced motion turns off stacked bar entrance wipe
     expect(motionCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.uc-stack-bar[\s\S]*animation:\s*none/);
   });
 });
