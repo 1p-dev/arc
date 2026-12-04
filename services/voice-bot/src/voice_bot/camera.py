@@ -33,6 +33,15 @@ CAMERA_FRAME_MAX_AGE_S = 15.0
 CAMERA_FRAME_MAX_BYTES = 1_500_000
 CAMERA_FRAME_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 
+
+def _is_picture(mime: str, raw: bytes) -> bool:
+    """Whether the bytes start as the type says: a cut or corrupt still would fail every turn until it expired."""
+    if mime == "image/jpeg":
+        return raw.startswith(b"\xff\xd8\xff")
+    if mime == "image/png":
+        return raw.startswith(b"\x89PNG\r\n\x1a\n")
+    return len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
+
 logger = logging.getLogger(__name__)
 
 
@@ -50,8 +59,10 @@ class CameraFrameTracker:
         if len(data) > CAMERA_FRAME_MAX_BYTES * 4 // 3 + 4:
             return False
         try:
-            base64.b64decode(data, validate=True)
+            raw = base64.b64decode(data, validate=True)
         except (ValueError, TypeError):
+            return False
+        if not _is_picture(mime, raw):
             return False
         if self._frame is None:
             logger.info("camera: on, first still %d KB", len(data) * 3 // 4 // 1024)

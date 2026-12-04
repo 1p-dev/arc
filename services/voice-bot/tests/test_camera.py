@@ -9,7 +9,7 @@ from pipecat.frames.frames import InputTransportMessageFrame
 from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.openai.llm import OpenAILLMService
 
-from voice_bot.bot import NonSpeechFilter, _InterruptedTextTracker
+from voice_bot.bot import CameraMessageDrop, NonSpeechFilter, _InterruptedTextTracker
 from voice_bot.camera import CAMERA_FRAME_MAX_AGE_S, CameraFrameTracker, with_camera_frame
 from voice_bot.chat.player_one import RESUME_PLACEHOLDER, TunnelLLMService
 from voice_bot.wire import VOICE_CAMERA_HEADER, VOICE_RESUME_HEADER
@@ -43,6 +43,13 @@ class CameraFrameTrackerTests(unittest.TestCase):
         self.assertFalse(camera.set("image/jpeg", ""))
         self.assertFalse(camera.set("image/jpeg", "A" * 3_000_000))
         self.assertIsNone(camera.fresh())
+
+    def test_bytes_that_do_not_start_as_their_type_are_refused(self):
+        camera = CameraFrameTracker()
+        self.assertFalse(camera.set("image/jpeg", base64.b64encode(b"cut off").decode()), "a corrupt still would fail every turn")
+        self.assertFalse(camera.set("image/png", STILL), "a JPEG is not a PNG")
+        self.assertTrue(camera.set("image/png", base64.b64encode(b"\x89PNG\r\n\x1a\n data").decode()))
+        self.assertTrue(camera.set("image/webp", base64.b64encode(b"RIFF\x00\x00\x00\x00WEBPVP8 ").decode()))
 
 
 class WithCameraFrameTests(unittest.TestCase):
@@ -117,6 +124,25 @@ class CameraMessagesTests(unittest.IsolatedAsyncioTestCase):
         await non_speech.process_frame(client_message("camera-off"), FrameDirection.DOWNSTREAM)
         self.assertIsNone(camera.fresh())
         non_speech.push_frame.assert_not_awaited()
+
+    async def test_a_still_that_is_not_an_object_is_still_swallowed(self):
+        camera = CameraFrameTracker()
+        non_speech = NonSpeechFilter(interrupted_tracker=_InterruptedTextTracker(), camera=camera)
+        non_speech.push_frame = AsyncMock()
+        frame = InputTransportMessageFrame(message={"label": "rtvi-ai", "type": "client-message", "data": {"t": "camera-frame", "d": "not an object"}})
+        await non_speech.process_frame(frame, FrameDirection.DOWNSTREAM)
+        self.assertIsNone(camera.fresh())
+        non_speech.push_frame.assert_not_awaited()
+
+    async def test_a_realtime_call_drops_camera_messages_and_passes_the_rest(self):
+        drop = CameraMessageDrop()
+        drop.push_frame = AsyncMock()
+        await drop.process_frame(client_message("camera-frame", {"mime": "image/jpeg", "data": STILL}), FrameDirection.DOWNSTREAM)
+        await drop.process_frame(client_message("camera-off"), FrameDirection.DOWNSTREAM)
+        drop.push_frame.assert_not_awaited()
+        other = client_message("interrupted-text", {"text": "hi"})
+        await drop.process_frame(other, FrameDirection.DOWNSTREAM)
+        drop.push_frame.assert_awaited_once_with(other, FrameDirection.DOWNSTREAM)
 
     async def test_a_call_whose_model_takes_no_pictures_drops_the_still(self):
         non_speech = NonSpeechFilter(interrupted_tracker=_InterruptedTextTracker())

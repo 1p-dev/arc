@@ -150,6 +150,30 @@ def _strip_non_speech(text: str) -> str:
         return ""
     return cleaned
 
+def _camera_message(frame: Frame) -> bool:
+    """Whether the frame is the phone's camera-frame or camera-off client message."""
+    if not isinstance(frame, InputTransportMessageFrame):
+        return False
+    try:
+        msg = frame.message if isinstance(frame.message, dict) else __import__("json").loads(frame.message)
+    except Exception:
+        return False
+    if not isinstance(msg, dict) or msg.get("type") != "client-message":
+        return False
+    inner = msg.get("data")
+    return isinstance(inner, dict) and inner.get("t") in ("camera-frame", "camera-off")
+
+
+class CameraMessageDrop(FrameProcessor):
+    """A realtime call takes no stills: the phone's camera messages stop here, never reaching the model."""
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if _camera_message(frame):
+            return
+        await self.push_frame(frame, direction)
+
+
 class NonSpeechFilter(FrameProcessor):
     """Drops non-speech transcriptions and extracts interrupted-text messages.
 
@@ -210,8 +234,9 @@ class NonSpeechFilter(FrameProcessor):
                             if inner.get("t") == "camera-off":
                                 self._camera.clear()
                             else:
-                                still = inner.get("d") or {}
-                                self._camera.set(still.get("mime"), still.get("data"))
+                                still = inner.get("d")
+                                if isinstance(still, dict):
+                                    self._camera.set(still.get("mime"), still.get("data"))
                         return
                     if inner.get("t") == "interrupted-text":
                         text = (inner.get("d") or {}).get("text", "")
@@ -2447,6 +2472,7 @@ async def _run_realtime_session(
     pipeline = Pipeline(
         [
             transport.input(),
+            CameraMessageDrop(),
             # OpenAI Realtime emits ErrorFrame upstream too, so the handler must
             # sit before the service rather than after it.
             upstream_error_handler,
