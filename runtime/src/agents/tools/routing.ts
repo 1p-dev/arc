@@ -535,8 +535,14 @@ async function gateRouteOutsideRouting(params: {
         verdict.reason === "disabled_capability_for_pool"),
   );
   if (hardDisabled) {
+    const disabledCode =
+      hardDisabled.reason === "disabled_provider"
+        ? "disabled_provider"
+        : hardDisabled.reason === "disabled_capability_for_pool"
+          ? "disabled_capability_for_pool"
+          : "disabled_model_for_kind";
     return {
-      answer: err(hardDisabled.reason, hardDisabled.explanation, {
+      answer: err(disabledCode, hardDisabled.explanation, {
         reason: hardDisabled.reason,
         canBill: hardDisabled.canBill,
       }),

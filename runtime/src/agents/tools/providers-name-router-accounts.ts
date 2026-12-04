@@ -6,7 +6,7 @@
  *
  * Refused for a sandboxed session. The confirm says what the decision asks it to (D-1201-router-accounts-named-at-
  * connect): other apps using the router will see the names. It is bound to the router's row, address and linked key,
- * so a key or address changed in between asks again. The run itself is `agents/providers/router-account-naming.ts`.
+ * so a key or address changed in between asks again. The run itself is `agents/auth-profiles/adapter-naming.ts`.
  */
 
 import {
@@ -14,6 +14,7 @@ import {
   normalizeRouterUpstreamRootUrl,
   readRouterPanelMeta,
 } from "../../gateway/router-panel/config.js";
+import { unnamedRouterAccountRefs, type RouterNamingResult } from "../auth-profiles/adapter-naming.js";
 import {
   type ToolCallConfirm,
   confirmReasonRequiredMessage,
@@ -23,8 +24,6 @@ import {
 import { cleanConfirmReason } from "../confirm/reason.js";
 import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
-import { unnamedRouterAccountRefs } from "../providers/router-account-names.js";
-import type { RouterNamingResult } from "../providers/router-account-naming.js";
 import { getRouterManagementView } from "../providers/router-management-view.js";
 import type { RouterManagementView } from "../providers/router-provider.types.js";
 import { getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
@@ -48,8 +47,8 @@ function err(code: string, message: string) {
 }
 
 async function nameThroughRuntime(provider: string, params: { by: string }): Promise<RouterNamingResult> {
-  const { nameRouterAccounts } = await import("../providers/router-account-naming.runtime.js");
-  return await nameRouterAccounts(provider, { ...params, grantConsent: true });
+  const { nameAdapterAccounts } = await import("../auth-profiles/adapter-naming.js");
+  return await nameAdapterAccounts(provider, { ...params, grantConsent: true });
 }
 
 export async function executeNameRouterAccounts(

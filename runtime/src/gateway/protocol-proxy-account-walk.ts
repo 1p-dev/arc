@@ -193,6 +193,18 @@ export function createAccountWalk(
 
   const next = async (): Promise<AccountAttempt | undefined> => {
     narrow();
+    const walkNow = params.now?.() ?? Date.now();
+    const targetProvider = normalizeProviderIdForAuth(params.provider);
+    for (const [id, cred] of Object.entries(store.profiles)) {
+      if (
+        isVirtualAccountCredential(cred) &&
+        normalizeProviderIdForAuth(cred.provider) === targetProvider &&
+        isVirtualConnectionUnreachable(store, id, walkNow).unreachable
+      ) {
+        skippedUnreachableRouter = true;
+        unreachableRouters.add(cred.via.connectionProfileId);
+      }
+    }
     while (!done) {
       const exclude = held ? new Set([...tried, ...held]) : tried;
       const selection = selectAuthProfile({

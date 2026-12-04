@@ -17,9 +17,11 @@
  */
 
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../agents/availability/evaluate.js";
+import { modelKey } from "../agents/model-key.js";
 import { chatRoutingContext } from "../agents/routing/chat-context.js";
 import type { RepinNotice, TemporaryFallbackNotice } from "../agents/routing/route-decision.js";
 import { type ResolvedRoute, resolveRoute } from "../agents/routing/router.js";
+import { readOperatorIgnoredModelKeys } from "../agents/routing/store.js";
 import type { AvailabilityQuery, AvailabilityReasonCode, AvailabilityVerdict } from "../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
@@ -58,6 +60,26 @@ export type ReconcileSessionModelPinResult = {
 
 function isTemporaryLimitReason(reason: AvailabilityReasonCode): boolean {
   return reason === "cooldown_account_model" || reason === "cooldown_account" || reason === "connection_unreachable";
+}
+
+/**
+ * Availability reasons where `reconcileSessionModelPin` lazily repins once to the
+ * active enabled default and emits `repinNotice`.
+ *
+ * Deliberately excludes:
+ * - `not_connected` (CLI backends, unseeded test stores, or `player-one-provider` which keeps its pin),
+ * - `disabled_provider` and `model_ignored` (`commands/agent.ts` #488 and ruling 25 keep the pin
+ *   and emit `preDispatchFallbackTransition` so the chat returns automatically when re-enabled).
+ */
+function shouldLazilyRepinReason(reason: AvailabilityReasonCode): boolean {
+  return (
+    reason === "disabled_model_for_kind" ||
+    reason === "disabled_capability_for_pool" ||
+    reason === "disabled_account" ||
+    reason === "disabled_upstream" ||
+    reason === "not_in_pool" ||
+    reason === "model_not_served_by_account"
+  );
 }
 
 function readPinRef(entry: SessionEntry): { provider: string; model: string } | undefined {
@@ -319,9 +341,21 @@ export function reconcileSessionModelPinDetailed(params: {
     };
   }
 
-  // Case 3: Pin is genuinely disabled or removed (`verdict.enabled === false`).
+  // Case 3: Pin is genuinely disabled by kind/account/pool state (`verdict.enabled === false`).
   // Lazily repin once to the active enabled default and emit `repinNotice` (never mass-scan).
-  if (!verdict.enabled) {
+  // Operator-ignored models (ruling 25) keep their pin so `commands/agent.ts` routes around them
+  // with `preDispatchFallbackTransition` and returns automatically when unignored.
+  const isOperatorIgnored = (() => {
+    if (verdict.reason !== "disabled_model_for_kind") {
+      return false;
+    }
+    try {
+      return readOperatorIgnoredModelKeys().has(modelKey(pin.provider, pin.model));
+    } catch {
+      return false;
+    }
+  })();
+  if (!verdict.enabled && shouldLazilyRepinReason(verdict.reason) && !isOperatorIgnored) {
     const defaultRoute = defaultRouteFor({
       cfg: params.cfg,
       entry,

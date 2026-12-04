@@ -43,10 +43,10 @@ import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
-import { isProfileUnavailableForModel } from "./auth-profiles/order.js";
+import { isProfileModelInCooldown } from "./auth-profiles/model-cooldowns.js";
+import { isVirtualConnectionUnreachable } from "./auth-profiles/order.js";
 import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
-import { evaluateAvailability } from "./availability/evaluate.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -1473,22 +1473,12 @@ export async function runWithModelFallback<T>(params: {
       for (const id of profileIds) {
         consideredProfileIds.add(id);
       }
-      const availVerdict =
-        profileIds.length > 0
-          ? evaluateAvailability(
-              {
-                kind: "chat",
-                modelRef: { provider: candidate.provider, model: candidate.model },
-                ...(params.poolId ? { poolId: params.poolId } : {}),
-                caller: requestedModel ? "operator" : "automatic",
-                now: nowCheck,
-              },
-              { store: authStore },
-            )
-          : undefined;
-      const isAnyProfileAvailable =
-        (availVerdict !== undefined && availVerdict.readyProfiles.length > 0) ||
-        profileIds.some((id) => !isProfileUnavailableForModel(authStore, id, candidate.model, nowCheck));
+      const isAnyProfileAvailable = profileIds.some(
+        (id) =>
+          !isProfileInCooldown(authStore, id) &&
+          !isProfileModelInCooldown(authStore, id, candidate.model, nowCheck) &&
+          !isVirtualConnectionUnreachable(authStore, id, nowCheck).unreachable,
+      );
 
       if (profileIds.length > 0 && !isAnyProfileAvailable) {
         // All eligible accounts for this model are in cooldown (account-wide, per-model Retry-After,

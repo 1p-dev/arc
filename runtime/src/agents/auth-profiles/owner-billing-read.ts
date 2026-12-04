@@ -26,7 +26,7 @@ import {
 import type { RouterManagementAccount, RouterManagementView } from "../providers/router-provider.types.js";
 import { routerDerivedProfileId } from "../providers/router-upstreams.js";
 
-type StoredProfileLike = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown> };
+type StoredProfileLike = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown>; via?: unknown };
 
 /**
  * Router account service types whose OAuth sign-ins represent a subscription
@@ -125,6 +125,14 @@ export function supportsOwnerBillingProvider(provider: string, entry?: StoredPro
   }
   if (entry?.type === "machine" || isFixtureProvider(normalized) || isVoiceOnlyProvider(normalized)) {
     return false;
+  }
+  // Virtual accounts backed by a router/adapter (`credential.via`) carry their
+  // real upstream provider (e.g. `anthropic`, `openai-codex`) and may carry an
+  // explicit `ownerBilling` override (such as `pay_per_use` preserved across
+  // migration or set by the operator). Honor it rather than discarding it on
+  // curated upstream provider IDs.
+  if (entry?.via !== undefined && entry.via !== null) {
+    return true;
   }
   return curatedProviderBillingFacts(normalized) === undefined;
 }
