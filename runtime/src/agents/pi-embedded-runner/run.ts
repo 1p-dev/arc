@@ -50,12 +50,13 @@ import {
   listReconnectNeededAccounts,
   markAuthProfileGood,
   markAuthProfileUsed,
+  resolveAuthProfileOrder,
+  resolveAuthProfileOrderForUse,
   resolveProfilesUnavailableReason,
   selectAuthProfile,
 } from "../auth-profiles.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
-import { resolveAuthProfileOrderForUse } from "../auth-profiles/order.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import {
@@ -812,22 +813,60 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             const activePoolId = params.poolId?.trim() || undefined;
             const hasHardPoolFence = isHardPoolFenceId(activePoolId);
             const allowedProfileIds = params.allowedProfileIds;
-            const { order: allProfileCandidates, poolFenced } = resolveAuthProfileOrderForUse({
-              cfg: params.config,
-              store: authStore,
-              provider,
-              modelId,
-              ...(activePoolId ? { poolId: activePoolId } : {}),
-              ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
-              // Chat picks an account by itself, so one kept out of automatic
-              // use leaves the order, unless the user named it for this chat.
-              routableFor: "chat",
-              ...(preferredProfileId &&
+            const namedPreferred =
+              preferredProfileId &&
               preferredSource === "user" &&
               (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId))
-                ? { named: [preferredProfileId] }
-                : {}),
-            });
+                ? [preferredProfileId]
+                : undefined;
+            let allProfileCandidates: string[];
+            let poolFenced = false;
+            if (hasHardPoolFence) {
+              const fenced = resolveAuthProfileOrderForUse({
+                cfg: params.config,
+                store: authStore,
+                provider,
+                modelId,
+                ...(activePoolId ? { poolId: activePoolId } : {}),
+                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                // Chat picks an account by itself, so one kept out of automatic
+                // use leaves the order, unless the user named it for this chat.
+                routableFor: "chat",
+                ...(namedPreferred ? { named: namedPreferred } : {}),
+              });
+              allProfileCandidates = fenced.order;
+              poolFenced = fenced.poolFenced === true;
+            } else {
+              allProfileCandidates = resolveAuthProfileOrder({
+                cfg: params.config,
+                store: authStore,
+                provider,
+                modelId,
+                ...(activePoolId ? { poolId: activePoolId } : {}),
+                ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                // Chat picks an account by itself, so one kept out of automatic
+                // use leaves the order, unless the user named it for this chat.
+                routableFor: "chat",
+                ...(namedPreferred ? { named: namedPreferred } : {}),
+              });
+              if (
+                allProfileCandidates.length === 0 &&
+                authStore?.profiles &&
+                Object.keys(authStore.profiles).length > 0
+              ) {
+                poolFenced =
+                  resolveAuthProfileOrderForUse({
+                    cfg: params.config,
+                    store: authStore,
+                    provider,
+                    modelId,
+                    ...(activePoolId ? { poolId: activePoolId } : {}),
+                    ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
+                    routableFor: "chat",
+                    ...(namedPreferred ? { named: namedPreferred } : {}),
+                  }).poolFenced === true;
+              }
+            }
             const effectivePreferredProfileId =
               preferredProfileId &&
               (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
