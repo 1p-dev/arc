@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
+import { stripEffortFromModelName } from "../../agents/providers/effort-variant-folding.js";
 import { curatedProviderBilling, harnessModelIdFor, isCuratedModel } from "../../catalog/curated-models.js";
 import { ANTIGRAVITY_HARNESS, HARNESSES, HARNESS_IDS } from "./index.js";
 import {
@@ -42,7 +43,7 @@ describe("Antigravity CLI's models, matched to the catalogue", () => {
   it.each(plans)("knows every model agy offers on %s, by its model option's values and names", (_plan, live) => {
     const names = new Map<string, string>(known.map((model) => [model.value, model.name]));
     for (const entry of option(live, "model").options) {
-      expect(names.get(entry.value), entry.value).toBe(entry.name);
+      expect(names.get(entry.value), entry.value).toBe(stripEffortFromModelName(entry.name));
     }
   });
 
