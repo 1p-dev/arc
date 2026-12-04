@@ -11,6 +11,10 @@ import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
+import {
+  foldEffortVariantEntries,
+  stripEffortFromModelName,
+} from "../../agents/providers/effort-variant-folding.js";
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import { providersStoreRevision } from "../../agents/providers/store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
@@ -206,17 +210,18 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
     caller: "operator",
     deps: { agentDir },
   });
-  const models = base.map((entry) => {
+  const annotated = base.map((entry) => {
     const availability = availabilityFor(entry.provider, entry.id);
     const notRoutable = notRoutableFor(entry.provider, entry.id);
     const decision = decisionFor(entry.provider, entry.id, {
       off: availability?.state === "unavailable" && availability.source === "operator",
     });
-    const fullVerdict = evaluateVerdict({ provider: entry.provider, model: entry.id }, entry.name);
+    const cleanEntryName = stripEffortFromModelName(entry.name);
+    const fullVerdict = evaluateVerdict({ provider: entry.provider, model: entry.id }, cleanEntryName);
     const verdict = toWireModelVerdict(fullVerdict);
     return {
       // A Player One AI plan row shows nothing that names or prices its real model (trust review of #782, P1-1).
-      ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
+      ...withoutPlanModelIdentity(withConfiguredEffort({ entry: { ...entry, name: cleanEntryName }, cfg, catalog })),
       connected: connectedByProvider.get(entry.provider) ?? false,
       ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
       ...(availability ? { availability } : {}),
@@ -231,6 +236,9 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
       ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
     };
   });
+  // Fold effort-suffixed siblings within the same (provider, upstream) group into one display row with Option A
+  // effort-to-id mapping; every underlying id stays registered so saved pins/routes/rules keep resolving.
+  const { folded: models } = foldEffortVariantEntries(annotated);
   return { models };
 }
 
@@ -361,13 +369,24 @@ export const modelsHandlers: GatewayRequestHandlers = {
       const entry = catalog.find((e) => e.provider === provider && e.id === id);
       const model = entry
         ? withAuthProfileStoreReadScope(() => {
+            const sameProvider = catalog.filter((e) => e.provider === provider);
+            const { groupByMemberKey } = foldEffortVariantEntries(sameProvider);
+            const foldedGroup = groupByMemberKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
+            const cleanName = foldedGroup?.name ?? stripEffortFromModelName(entry.name);
             const fullVerdict = evaluateAvailability(
               { kind: "chat", modelRef: { provider, model: id }, caller: "operator" },
-              { modelLabel: entry.name },
+              { modelLabel: cleanName },
             );
             const verdict = toWireModelVerdict(fullVerdict);
+            const baseEntry: ModelCatalogEntry = {
+              ...entry,
+              name: cleanName,
+              ...(foldedGroup?.effort ? { effort: foldedGroup.effort } : {}),
+              ...(foldedGroup?.effortVariants ? { effortVariants: foldedGroup.effortVariants } : {}),
+              ...(foldedGroup?.foldedIds ? { foldedIds: foldedGroup.foldedIds } : {}),
+            };
             return {
-              ...withoutPlanModelIdentity(withConfiguredEffort({ entry, cfg, catalog })),
+              ...withoutPlanModelIdentity(withConfiguredEffort({ entry: baseEntry, cfg, catalog })),
               ...billingOf(provider, id),
               verdict,
               off: !verdict.enabled,

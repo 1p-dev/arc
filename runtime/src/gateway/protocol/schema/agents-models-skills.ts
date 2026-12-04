@@ -176,6 +176,10 @@ export const ModelChoiceSchema = Type.Object(
     verdict: Type.Optional(ModelChoiceVerdictSchema),
     /** True whenever `!verdict.enabled` (D-1203 shared wire contract). */
     off: Type.Optional(Type.Boolean()),
+    /** Option A effort-to-id dispatch map when effort-suffixed variants fold into one row. */
+    effortVariants: Type.Optional(Type.Record(NonEmptyString, NonEmptyString)),
+    /** Underlying sibling model ids folded into this display row (includes `id`). */
+    foldedIds: Type.Optional(Type.Array(NonEmptyString)),
   },
   { additionalProperties: false },
 );

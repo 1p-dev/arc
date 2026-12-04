@@ -37,6 +37,7 @@ import {
 import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
 import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
+import { stripEffortFromModelName } from "./providers/effort-variant-folding.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
 import {
   filterSameOriginWireBaseUrls,
@@ -533,8 +534,13 @@ export function sanitizeEnrichedRouterModels(params: {
     const canonicalInput = canonicalRow?.input?.filter(
       (modality): modality is "text" | "image" => modality === "text" || modality === "image",
     );
-    const name =
+    const rawName =
       (typeof model.name === "string" && model.name.trim()) || rawModel.displayName || rawModel.name || rawModel.id;
+    const name = rawName === rawModel.id ? rawName : stripEffortFromModelName(rawName);
+    const routerEffortLevels =
+      canonicalRef && Array.isArray(model.routerEffortLevels)
+        ? model.routerEffortLevels.filter(isRouterEffortCeiling)
+        : undefined;
     out.push({
       id: rawModel.id,
       name,
@@ -564,6 +570,7 @@ export function sanitizeEnrichedRouterModels(params: {
       // A ceiling only means something on a matched row, whose canonical ladder it cuts.
       ...(canonicalRef && isRouterEffortCeiling(model.effortCeiling) ? { effortCeiling: model.effortCeiling } : {}),
       ...(canonicalRef && model.effortWithoutOff === true ? { effortWithoutOff: true } : {}),
+      ...(routerEffortLevels && routerEffortLevels.length > 0 ? { routerEffortLevels } : {}),
       ...(canonicalRef && model.variant === true ? { variant: true } : {}),
       // Capabilities come strictly from the signed curated catalogue; hooks can never self-promote.
       ...(canonicalRow?.capabilities ? { capabilities: canonicalRow.capabilities } : {}),
@@ -661,6 +668,7 @@ function registerEachDiscoveredProvider(
             ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
             ...(model.effortCeiling ? { effortCeiling: model.effortCeiling } : {}),
             ...(model.effortWithoutOff ? { effortWithoutOff: true } : {}),
+            ...(model.routerEffortLevels?.length ? { routerEffortLevels: model.routerEffortLevels } : {}),
             ...(model.variant ? { variant: true } : {}),
             ...(model.capabilities ? { capabilities: model.capabilities } : {}),
             ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),

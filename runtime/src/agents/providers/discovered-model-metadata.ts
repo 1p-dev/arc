@@ -43,6 +43,7 @@ export type DiscoveredModelMetadata = {
   effortCeiling?: EnrichedRouterModel["effortCeiling"];
   variant?: EnrichedRouterModel["variant"];
   effortWithoutOff?: EnrichedRouterModel["effortWithoutOff"];
+  routerEffortLevels?: EnrichedRouterModel["routerEffortLevels"];
   upstream?: EnrichedRouterModel["upstream"];
   upstreams?: EnrichedRouterModel["upstreams"];
   capabilities?: EnrichedRouterModel["capabilities"];

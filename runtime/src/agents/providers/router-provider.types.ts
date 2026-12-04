@@ -86,6 +86,8 @@ export type EnrichedRouterModel = ModelDefinitionConfig & {
   effortCeiling?: EffortLevel;
   /** True when this router id cannot switch thinking off: `off` leaves its ladder. */
   effortWithoutOff?: boolean;
+  /** Discrete effort levels explicitly declared by the router/channel for this id. */
+  routerEffortLevels?: EffortLevel[];
   /**
    * True when this router id is a variant of its canonical model rather than the model itself (an upstream channel's
    * `-tiered` or `-thinking` id): it keeps the maker's identity for its facts, but never stands in for a pick of the

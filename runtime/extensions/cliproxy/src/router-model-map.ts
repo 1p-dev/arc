@@ -78,6 +78,22 @@ export type RouterCatalogueLookup = {
 
 const SAFE_PROVIDER_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const THINKING_SUFFIX_RE = /^(?<base>.+?)\((?<effort>off|minimal|low|medium|high|xhigh|max|adaptive)\)$/i;
+const TRAILING_EFFORT_BRACKET_RE =
+  /(?:\s*(?:\(\s*(?:off|minimal|low|medium|high|xhigh|extra\s*high|max|adaptive|thinking)\s*\)|\[\s*(?:off|minimal|low|medium|high|xhigh|extra\s*high|max|adaptive|thinking)\s*\]))+$/iu;
+
+/**
+ * Strip trailing parenthesised/bracketed effort words (`(High)`, `(XHigh)`,
+ * `(Medium)`, `(Low)`, `(Thinking)`, `[high]`) from a model display name while
+ * preserving non-effort qualifiers (`(Tiered)`, `(Nano Banana 2)`, `(Custom Tools)`).
+ */
+export function stripEffortFromModelName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return trimmed;
+  }
+  const cleaned = trimmed.replace(TRAILING_EFFORT_BRACKET_RE, "").trim();
+  return cleaned || trimmed;
+}
 
 const OWNED_BY_TO_PROVIDER: ReadonlyMap<string, string> = new Map<string, string>([
   ["anthropic", "anthropic"],
@@ -96,18 +112,6 @@ const OWNED_BY_TO_PROVIDER: ReadonlyMap<string, string> = new Map<string, string
   ["zai", "zai"],
   ["zhipu", "zai"],
 ]);
-
-/** What a person reads for a level pinned in a router id (`model(xhigh)`). */
-const PINNED_EFFORT_LABELS: Readonly<Record<string, string>> = {
-  off: "Off",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "XHigh",
-  max: "Max",
-  adaptive: "Auto",
-};
 
 const DEFAULT_MATCHERS: Required<RouterModelMapMatchers> = {
   stripThinkingSuffix: true,
@@ -364,16 +368,13 @@ export function resolveRouterModelMapping(params: {
           ? defaultApi
           : "openai-completions";
   const wireBaseUrl = getOwnWireBaseUrl(wireBaseUrls, chosenApi);
-  const routerGivenName =
+  const rawRouterName =
     rawModel.displayName?.trim() ||
     (rawModel.name && rawModel.name.trim() !== routerId ? rawModel.name.trim() : undefined);
-  // A pinned id (`claude-opus-5-5(high)`) named from its canonical row says its level, so it never reads as the
-  // adjustable row beside it.
-  const pinnedLabel = stripped.pinnedEffort ? PINNED_EFFORT_LABELS[stripped.pinnedEffort] : undefined;
-  const displayName =
-    routerGivenName ||
-    (canonicalRow?.name && pinnedLabel ? `${canonicalRow.name} (${pinnedLabel})` : canonicalRow?.name) ||
-    routerId;
+  const routerGivenName = rawRouterName ? stripEffortFromModelName(rawRouterName) : undefined;
+  // Effort levels never appear in model names (Frank, 4 Dec 2026); pinned ids
+  // express their level solely through their fixed effort spec.
+  const displayName = routerGivenName || canonicalRow?.name || routerId;
 
   const routerContext =
     typeof rawModel.contextWindow === "number" && Number.isFinite(rawModel.contextWindow) && rawModel.contextWindow > 0
