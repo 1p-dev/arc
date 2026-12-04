@@ -116,7 +116,7 @@ function isRealtimeCallLine(message: Record<string, unknown>): boolean {
 
 export function shouldCloseInterruptedTurnForAttempt(params: {
   resumeFailedTurn?: boolean;
-  compactOnly?: boolean;
+  compactOnly?: unknown;
   inputSystemEntry?: { type?: string };
 }): boolean {
   return !params.resumeFailedTurn && !params.compactOnly && params.inputSystemEntry?.type !== "pre-compaction-check";
