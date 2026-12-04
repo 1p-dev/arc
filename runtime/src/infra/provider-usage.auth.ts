@@ -32,7 +32,11 @@ import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { resolveRouterManagementUsageKey, type RouterManagementUsageKey } from "../gateway/router-panel/usage-key.js";
 import { resolveProviderUsageAuthWithPlugin } from "../plugins/provider-runtime.js";
-import { resolveProviderUsageMetadataFromManifests } from "../plugins/providers.js";
+import {
+  resolveOwningPluginIdsForProvider,
+  resolveProviderUsageMetadataFromManifests,
+  resolveProviderUsagePluginScope,
+} from "../plugins/providers.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { resolveUsageProviderId } from "./provider-usage.shared.js";
@@ -751,10 +755,29 @@ async function resolveProviderAuthsForState(params: {
       );
       continue;
     }
-    if (
-      usageMeta ||
-      resolveUsageProviderId(provider, { config: params.state.cfg, env: params.state.env }) !== undefined
-    ) {
+    // Skip cold-loading bundled/operator plugins whose manifests explicitly own
+    // `provider` without declaring `providerUsage` (e.g. `google-antigravity`
+    // machine sign-ins paired with `:via:` virtual accounts), while still
+    // consulting non-bundled/custom/unregistered providers that supply a
+    // runtime `resolveUsageAuth` hook.
+    const owningPluginIds = usageMeta
+      ? undefined
+      : resolveOwningPluginIdsForProvider({
+          provider,
+          config: params.state.cfg,
+          env: params.state.env,
+        });
+    const shouldQueryPluginUsageAuth =
+      Boolean(usageMeta) ||
+      !owningPluginIds ||
+      Boolean(
+        resolveProviderUsagePluginScope({
+          provider,
+          config: params.state.cfg,
+          env: params.state.env,
+        })?.pluginIds.length,
+      );
+    if (shouldQueryPluginUsageAuth) {
       const pluginAuth = await resolveProviderUsageAuthViaPlugin({
         state: params.state,
         provider,

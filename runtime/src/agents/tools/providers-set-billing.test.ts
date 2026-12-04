@@ -401,7 +401,7 @@ describe("set_billing: Flat rate and Free, on the operator's card", () => {
     expect(writers.setModelOwnerBilling).not.toHaveBeenCalled();
   });
 
-  it("review-813 P2-2: names inheriting sign-in accounts on the router Allow card and agent confirm facts", async () => {
+  it("does not report inheriting router accounts after router billing inheritance removal", async () => {
     setRouterManagementView("cliproxy", {
       observedAt: 1,
       accounts: [
@@ -447,39 +447,57 @@ describe("set_billing: Flat rate and Free, on the operator's card", () => {
     });
     const baseProfiles = {
       "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "fake-test-key" }, // secret-scan-ok: fake
-      "cliproxy:a1": {
+      "anthropic:via:cliproxy:a1": {
         type: "api_key",
-        provider: "cliproxy",
+        provider: "anthropic",
         key: "fake-test-key", // secret-scan-ok: fake
-        metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1" },
+        accountKind: "subscription",
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a1",
+          ref: "ref-a1",
+          label: "CLIProxyAPI",
+        },
       },
-      "cliproxy:a2": {
+      "google-antigravity:via:cliproxy:a2": {
         type: "api_key",
-        provider: "cliproxy",
+        provider: "google-antigravity",
         key: "fake-test-key", // secret-scan-ok: fake
-        metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a2" },
+        accountKind: "subscription",
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a2",
+          ref: "ref-a2",
+          label: "CLIProxyAPI",
+        },
       },
-      "cliproxy:a7": {
+      "anthropic:via:cliproxy:a7": {
         type: "api_key",
-        provider: "cliproxy",
+        provider: "anthropic",
         key: "fake-test-key", // secret-scan-ok: fake
-        metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a7" },
+        accountKind: "api",
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a7",
+          ref: "ref-a7",
+          label: "CLIProxyAPI",
+        },
       },
     };
 
-    // Flat rate on router -> operator Allow card lists a1 Claude and a2 Antigravity (never key a7).
+    // Flat rate on router -> operator Allow card carries no inheritingAccounts list (each :via: account owns its own kind/billing).
     const cardRes = await run(
       { profileId: "cliproxy:default", billing: "flat_rate" },
       deps({ version: 1, profiles: baseProfiles }),
     );
     expect(cardRes.asked).toBe(true);
-    expect(askedChange(0)).toMatchObject({
-      profileId: "cliproxy:default",
-      mode: "flat_rate",
-      inheritingAccounts: ["a1 Claude", "a2 Antigravity"],
-    });
+    expect(askedChange(0)).toMatchObject({ profileId: "cliproxy:default", mode: "flat_rate" });
+    expect(askedChange(0)).not.toHaveProperty("inheritingAccounts");
 
-    // Pay per use on flat-rate router -> agent confirm facts also name the inheriting sign-ins.
+    // Pay per use on flat-rate router -> agent confirm facts do not claim any accounts inherit router billing.
     const confirmRes = await run(
       { profileId: "cliproxy:default", billing: "pay_per_use" },
       deps({
@@ -489,9 +507,7 @@ describe("set_billing: Flat rate and Free, on the operator's card", () => {
       }),
     );
     expect(confirmRes.error).toBe("confirm_required");
-    expect(String(confirmRes.message)).toContain(
-      "and the 2 sign-in accounts behind it that have no setting of their own (a1 Claude, a2 Antigravity); API-key accounts stay as they are",
-    );
+    expect(String(confirmRes.message)).not.toContain("sign-in accounts behind it");
   });
 
   it("formats :via: profiles with human display name + via label and never raw via:cliproxy:a1", () => {

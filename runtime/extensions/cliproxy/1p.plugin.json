@@ -1,6 +1,7 @@
 {
   "id": "cliproxy",
   "providers": ["cliproxy"],
+  "providerMessagesForward": true,
   "providerLabels": {
     "cliproxy": "CLIProxyAPI"
   },
