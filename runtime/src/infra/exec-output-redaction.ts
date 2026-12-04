@@ -193,11 +193,7 @@ function isRedactedMarkerOrCompleteRef(value: string): boolean {
   ) {
     return true;
   }
-  return (
-    VAULT_REF_VALUE.test(value) ||
-    SHELL_VAR_EXPANSION_VALUE.test(value) ||
-    ANGLE_PLACEHOLDER_VALUE.test(value)
-  );
+  return VAULT_REF_VALUE.test(value) || SHELL_VAR_EXPANSION_VALUE.test(value) || ANGLE_PLACEHOLDER_VALUE.test(value);
 }
 
 /**
@@ -668,15 +664,12 @@ function runValueRedactionPass(
       continue;
     }
     const { name, quote, valueStart } = spec;
-    const { end: valueEnd, escaped, pendingSingleQuote, endedWithSpace } = findValueEnd(
-      text,
-      valueStart,
-      quote,
-      false,
-      mode,
-      allowEofState,
-      mode === "yaml",
-    );
+    const {
+      end: valueEnd,
+      escaped,
+      pendingSingleQuote,
+      endedWithSpace,
+    } = findValueEnd(text, valueStart, quote, false, mode, allowEofState, mode === "yaml");
     const value = text.slice(valueStart, valueEnd);
     const reachedEof = valueEnd === text.length || pendingSingleQuote;
 
