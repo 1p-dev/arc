@@ -65,7 +65,7 @@ export type HarnessPoolListEntry = {
   state: HarnessPoolEntryState;
   restingUntil?: number;
   reason?: string;
-  via?: { label?: string };
+  via?: { adapter?: string; label?: string; ref?: string };
   routerAccount?: {
     prefix?: string;
     type?: string;
