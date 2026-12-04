@@ -2,6 +2,7 @@ import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth-api-key";
 import { applyProviderConfigWithDefaultModels, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { probeRouterCapabilitiesDefault } from "player-one/plugin-sdk/router-provider";
+import { registerVirtualAccountAdapter } from "player-one/plugin-sdk/virtual-account-adapter";
 import { cliproxyMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { readCliProxyManagement } from "./src/management-read.js";
 import { assignCliProxyAccountPrefixes } from "./src/management-write.js";
@@ -26,6 +27,7 @@ import {
 import { describeCliProxyUpstreams } from "./src/upstreams.js";
 import { fetchCliProxyUsageSnapshot } from "./src/usage.js";
 import { fetchCliProxyAccountUsageSnapshot } from "./src/vendor-usage.js";
+import { createCliProxyVirtualAccountAdapter } from "./src/virtual-account-adapter.js";
 import {
   buildCliProxyWireBaseUrls,
   CLIPROXY_DEFAULT_BASE_URL,
@@ -39,6 +41,7 @@ export {
   CLIPROXY_DEFAULT_BASE_URL,
   CLIPROXY_PROVIDER_ID,
   createCliProxyStreamWrapper,
+  createCliProxyVirtualAccountAdapter,
   enrichCliProxyDiscoveredModels,
   generateCliProxyModelAliasesYaml,
   getBundledCliProxyModelMap,
@@ -171,5 +174,6 @@ export default definePluginEntry({
             }),
     });
     api.registerMediaUnderstandingProvider?.(cliproxyMediaUnderstandingProvider);
+    registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
   },
 });
