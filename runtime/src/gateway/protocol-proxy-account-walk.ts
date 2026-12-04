@@ -345,6 +345,10 @@ export function createAccountWalk(
           release();
           continue;
         }
+        if (storedCred.display?.status === "not_serving") {
+          release();
+          continue;
+        }
         if (storedCred.servedModels.length > 0 && !storedCred.servedModels.includes(requestedModelId)) {
           release();
           continue;

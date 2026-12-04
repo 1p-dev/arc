@@ -24,6 +24,7 @@ import {
 import {
   providerAccessDepsForStore,
   providerAccessStatus,
+  resolveAccountConnection,
   resolveProviderAccess,
   type ProviderAccessDeps,
 } from "./provider-access.js";
@@ -694,5 +695,196 @@ describe("outbound-transport choke-point", () => {
     // 6. Media-understanding and embeddings reference checks (sanity that imports & fail-closed shapes stay aligned).
     expect(typeof createRemoteEmbeddingOnConnection).toBe("function");
     expect(typeof resolveMediaConnection).toBe("function");
+  });
+
+  it("fails closed in resolveAccountConnection on virtual accounts", async () => {
+    const resolveKeySpy = vi.fn(async () => CLIENT_KEY);
+    const store = makeStore({
+      "openai:via:cliproxy:a2": makeVirtualProfile({
+        provider: "openai",
+        accountKind: "api",
+        servedModels: ["gpt-6-luna"],
+        servedKinds: ["chat", "embedding"],
+        via: makeVia({ prefix: "a2" }),
+      }),
+      "anthropic:via:cliproxy:a1": makeVirtualProfile({
+        provider: "anthropic",
+        accountKind: "subscription",
+        servedModels: ["claude-sonnet-5-5"],
+        servedKinds: ["chat"],
+        via: makeVia({ prefix: "a1" }),
+      }),
+    });
+    const deps: ProviderAccessDeps = { ...depsFor(store), resolveKey: resolveKeySpy };
+
+    const apiVia = await resolveAccountConnection({ provider: "openai", profileId: "openai:via:cliproxy:a2" }, deps);
+    expect(apiVia).toEqual({ ok: false, provider: "openai", reason: "unavailable" });
+    expect(resolveKeySpy).not.toHaveBeenCalled();
+
+    const subVia = await resolveAccountConnection(
+      { provider: "anthropic", profileId: "anthropic:via:cliproxy:a1" },
+      deps,
+    );
+    expect(subVia).toEqual({ ok: false, provider: "anthropic", reason: "needs-api-key" });
+    expect(resolveKeySpy).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on empty servedKinds, unreadable second authStore read, or missing virtual profile", async () => {
+    const store = makeStore({
+      "openai:via:cliproxy:a2": makeVirtualProfile({
+        provider: "openai",
+        accountKind: "api",
+        servedModels: ["gpt-6-luna"],
+        servedKinds: [],
+        via: makeVia({ prefix: "a2" }),
+      }),
+    });
+    const emptyKinds = resolveOutboundTransport(store, "openai:via:cliproxy:a2", "openai/gpt-6-luna", "chat", {
+      baseUrl: ROUTER_BASE_URL,
+      clientToken: CLIENT_KEY,
+    });
+    expect(emptyKinds.ok).toBe(false);
+    if (emptyKinds.ok) {
+      throw new Error("expected kind_not_served failure");
+    }
+    expect(emptyKinds.reason).toBe("kind_not_served");
+
+    // Second authStore read throwing in resolveProviderAccess must fail closed instead of pairing router key with direct host.
+    const validStore = makeStore({
+      "openai:via:cliproxy:a2": makeVirtualProfile({
+        provider: "openai",
+        accountKind: "api",
+        servedModels: ["text-embedding-3-small"],
+        servedKinds: ["embedding"],
+        via: makeVia({ prefix: "a2" }),
+      }),
+    });
+    let reads = 0;
+    const throwingDeps: ProviderAccessDeps = {
+      ...depsFor(validStore),
+      authStore: () => {
+        reads += 1;
+        if (reads >= 2) {
+          throw new Error("store temporarily unreadable");
+        }
+        return validStore;
+      },
+    };
+    const unreadable = await resolveProviderAccess(
+      { provider: "openai", kind: "embedding", modelId: "text-embedding-3-small", onPurpose: true },
+      throwingDeps,
+    );
+    expect(unreadable).toEqual({ ok: false, provider: "openai", reason: "unavailable" });
+
+    // Virtual profile disappearing between status check and second authStore read must fail closed.
+    let disappearReads = 0;
+    const emptyStore = makeStore({});
+    const disappearingDeps: ProviderAccessDeps = {
+      ...depsFor(validStore),
+      authStore: () => {
+        disappearReads += 1;
+        return disappearReads >= 2 ? emptyStore : validStore;
+      },
+    };
+    const disappeared = await resolveProviderAccess(
+      { provider: "openai", kind: "embedding", modelId: "text-embedding-3-small", onPurpose: true },
+      disappearingDeps,
+    );
+    expect(disappeared).toEqual({ ok: false, provider: "openai", reason: "unavailable" });
+  });
+
+  it("preserves Gemini models/ prefix without double-rewriting and rewrites Request inputs", async () => {
+    const store = makeStore({
+      "google:via:cliproxy:a4": makeVirtualProfile({
+        provider: "google",
+        accountKind: "api",
+        servedModels: ["gemini-embedding-001"],
+        servedKinds: ["embedding"],
+        via: makeVia({ prefix: "a4", ref: "auth-g4" }),
+      }),
+    });
+    const seen: Array<{ url: string; body?: string }> = [];
+    const baseFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      if (input instanceof Request) {
+        const bodyText = input.body ? await input.clone().text() : undefined;
+        seen.push({ url: input.url, body: bodyText });
+      } else {
+        seen.push({ url: String(input), body: typeof init?.body === "string" ? init.body : undefined });
+      }
+      return new Response(JSON.stringify({ embedding: { values: [0.1] } }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const resolved = resolveOutboundTransport(
+      store,
+      "google:via:cliproxy:a4",
+      "google/gemini-embedding-001",
+      "embedding",
+      {
+        baseUrl: ROUTER_BASE_URL,
+        clientToken: CLIENT_KEY,
+        fetchFn: baseFetch,
+      },
+    );
+    expect(resolved.ok && resolved.mode === "virtual").toBe(true);
+    if (!resolved.ok || resolved.mode !== "virtual") {
+      throw new Error("expected virtual transport");
+    }
+
+    // Top-level Gemini body.model keeps the `models/` prefix (not stripped by adapter-internal fetch).
+    await resolved.fetch("http://127.0.0.1:8317/v1beta/models/gemini-embedding-001:embedContent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "models/gemini-embedding-001", content: { parts: [{ text: "hi" }] } }),
+    });
+    expect(seen[0]?.url).toBe("http://127.0.0.1:8317/v1beta/models/a4%2Fgemini-embedding-001:embedContent");
+    expect(JSON.parse(seen[0]?.body ?? "{}")).toMatchObject({ model: "models/a4/gemini-embedding-001" });
+
+    // Request inputs also have both URL and JSON body rewritten.
+    const req = new Request("http://127.0.0.1:8317/v1beta/models/gemini-embedding-001:embedContent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "models/gemini-embedding-001", content: { parts: [{ text: "req" }] } }),
+    });
+    await resolved.fetch(req);
+    expect(seen[1]?.url).toBe("http://127.0.0.1:8317/v1beta/models/a4%2Fgemini-embedding-001:embedContent");
+    expect(JSON.parse(seen[1]?.body ?? "{}")).toMatchObject({ model: "models/a4/gemini-embedding-001" });
+  });
+
+  it("excludes not_serving virtual accounts in status and marks modelServedByAccount false", () => {
+    const store = makeStore({
+      "openai:via:cliproxy:a2": makeVirtualProfile({
+        provider: "openai",
+        accountKind: "api",
+        servedModels: [],
+        servedKinds: ["chat", "embedding"],
+        via: makeVia({ prefix: "a2" }),
+        display: { status: "not_serving" },
+      }),
+    });
+    const status = providerAccessStatus(
+      { provider: "openai", kind: "embedding", modelId: "text-embedding-3-small" },
+      depsFor(store),
+    );
+    expect(status).toEqual({ ok: false, provider: "openai", reason: "unavailable" });
+
+    const resolved = resolveOutboundTransport(
+      store,
+      "openai:via:cliproxy:a2",
+      "openai/text-embedding-3-small",
+      "embedding",
+      {
+        baseUrl: ROUTER_BASE_URL,
+        clientToken: CLIENT_KEY,
+      },
+    );
+    expect(resolved.ok && resolved.mode === "virtual").toBe(true);
+    if (!resolved.ok || resolved.mode !== "virtual") {
+      throw new Error("expected virtual transport");
+    }
+    const classified = resolved.classifyError({
+      status: 404,
+      message: "model not found",
+    });
+    expect(classified.kind).toBe("model_not_found");
   });
 });

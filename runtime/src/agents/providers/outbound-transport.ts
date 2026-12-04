@@ -300,7 +300,11 @@ export function createOutboundTransportFetch(params: {
   onFailureTrace?: (trace: VirtualAccountFailureTrace) => void;
 }): typeof fetch {
   const { adapter, conn, via, profileId, modelId, prepared } = params;
-  const delegateFetch = prepared.fetch ?? conn.fetchFn ?? fetch;
+  // Use the underlying connection fetch directly: this wrapper owns all URL/body
+  // rewriting (preserving Gemini `models/` prefixes and `requests[].model`), trace
+  // capture, and failure-trace recording so adapter-internal rewriting wrappers cannot
+  // double-rewrite or strip `models/` prefixes.
+  const delegateFetch = conn.fetchFn ?? fetch;
 
   return (async (input: string | URL | Request, init?: RequestInit) => {
     let nextInput = input;
@@ -309,6 +313,27 @@ export function createOutboundTransportFetch(params: {
       nextInput = rewriteProxiedUrl(input, prepared.baseUrl, prepared.api, prepared.wireModelId);
     } else if (input instanceof URL) {
       nextInput = new URL(rewriteProxiedUrl(input.href, prepared.baseUrl, prepared.api, prepared.wireModelId));
+    } else if (typeof Request !== "undefined" && input instanceof Request) {
+      const rewrittenUrl = rewriteProxiedUrl(input.url, prepared.baseUrl, prepared.api, prepared.wireModelId);
+      const contentType = input.headers.get("content-type")?.toLowerCase() ?? "";
+      let rewrittenReqBody: string | undefined;
+      if (init?.body === undefined && contentType.includes("application/json") && input.body !== null) {
+        try {
+          rewrittenReqBody = rewriteProxiedJsonBody(await input.clone().text(), prepared.wireModelId, prepared.api);
+        } catch {
+          rewrittenReqBody = undefined;
+        }
+      }
+      if (rewrittenReqBody !== undefined) {
+        nextInput = new Request(rewrittenUrl, {
+          method: input.method,
+          headers: input.headers,
+          body: rewrittenReqBody,
+          signal: input.signal,
+        });
+      } else if (rewrittenUrl !== input.url) {
+        nextInput = new Request(rewrittenUrl, input);
+      }
     }
     if (init?.body !== undefined) {
       const rewritten = rewriteProxiedJsonBody(init.body, prepared.wireModelId, prepared.api);
@@ -427,7 +452,7 @@ export function resolveOutboundTransport(
     );
   }
 
-  if (profile.servedKinds.length > 0 && !profile.servedKinds.includes(kind)) {
+  if (!profile.servedKinds.includes(kind)) {
     return fail(
       "kind_not_served",
       `Virtual account ${trimmedProfileId} does not serve routing kind "${kind}" over ${via.label}.`,
@@ -481,7 +506,9 @@ export function resolveOutboundTransport(
     );
   }
 
-  const modelServedByAccount = profile.servedModels.length === 0 || profile.servedModels.includes(modelId);
+  const modelServedByAccount =
+    profile.display?.status !== "not_serving" &&
+    (profile.servedModels.length === 0 || profile.servedModels.includes(modelId));
   const wrappedFetch = createOutboundTransportFetch({
     adapter,
     conn,

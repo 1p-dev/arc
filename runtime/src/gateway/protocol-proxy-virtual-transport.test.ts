@@ -365,4 +365,43 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
     expect(cd?.until).toBe(now + 90_000);
     expect(cd?.reason).toBe("rate_limit");
   });
+
+  it("skips not_serving virtual accounts in the proxy walk and falls through", async () => {
+    const now = Date.now();
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: CLIENT_KEY },
+        "anthropic:via:cliproxy:a1": {
+          ...makeViaProfile({
+            provider: "anthropic",
+            prefix: "a1",
+            ref: "auth-empty",
+            servedModels: [],
+          }),
+          display: { status: "not_serving" },
+        },
+        "anthropic:direct": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "direct-anthropic-key",
+        },
+      },
+      order: { anthropic: ["anthropic:via:cliproxy:a1", "anthropic:direct"] },
+    };
+    saveAuthProfileStore(store, tempAgentDir);
+
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      model: { provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" },
+      modelId: "claude-sonnet-5-5",
+      api: "anthropic-messages",
+      cfg: ROUTER_CFG,
+      agentDir: tempAgentDir,
+      store,
+      now: () => now,
+    });
+    const first = await walk.next();
+    expect(first?.profileId).toBe("anthropic:direct");
+  });
 });

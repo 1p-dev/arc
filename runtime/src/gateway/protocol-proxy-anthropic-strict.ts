@@ -29,6 +29,7 @@ import { createAccountWalk } from "./protocol-proxy-account-walk.js";
 import { holdSwappedAnthropicBody } from "./protocol-proxy-anthropic-swap.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { withoutSecret } from "./protocol-proxy-relay-scrub.js";
 import {
   createRouterProxyTargetCache,
   priceProtocolProxyModel,
@@ -671,6 +672,7 @@ async function tryAnthropicAccounts(params: {
             method: "POST",
             headers: buildVirtualAnthropicHeaders(params.req, vt),
             body: virtualBody,
+            redirect: "error",
             signal: params.scope.signal,
           });
         } catch (error) {
@@ -690,7 +692,8 @@ async function tryAnthropicAccounts(params: {
             },
           };
         }
-        return { refusal: { status: response.status, headers: response.headers, body: await response.text() } };
+        const errorText = withoutSecret(await response.text(), vt.token);
+        return { refusal: { status: response.status, headers: response.headers, body: errorText } };
       }
 
       const routerRoute = account.routerRoute;

@@ -16,7 +16,7 @@ import { resolveOutboundTransport } from "./outbound-transport.js";
 import { derivedProfilesNotServingModel } from "./router-derived-models.js";
 import { getRouterManagementView, isRouterDerivedProfile } from "./router-management-view.js";
 import { getProvider, type ProviderRecord } from "./store.js";
-import { getVirtualAccountAdapter } from "./virtual-account-adapter.js";
+import { getVirtualAccountAdapter, isVirtualAccountProfileId } from "./virtual-account-adapter.js";
 
 /**
  * THE ONE WAY a part other than chat's own dispatch asks for a provider: "this
@@ -347,6 +347,10 @@ export function providerAccessStatus(
     if (!isVirtualAccountCredential(credential)) {
       continue;
     }
+    if (credential.display?.status === "not_serving") {
+      excluded.add(profileId);
+      continue;
+    }
     const adapter = getVirtualAccountAdapter(credential.via.adapter);
     if (!adapter || !adapter.connectionHealth(credential.via.connectionProfileId, now).healthy) {
       excluded.add(profileId);
@@ -437,14 +441,19 @@ export async function resolveProviderAccess(
   if (!apiKey?.trim()) {
     return { ok: false, provider, reason: "unavailable" };
   }
-  let store: AuthProfileStore | undefined;
+  let store: AuthProfileStore;
   try {
     store = deps.authStore(params.agentDir);
-  } catch {
-    store = undefined;
+  } catch (err) {
+    log.warn(`evt=provider_access_store_unreadable provider=${provider} error=${formatErrorMessage(err)}`);
+    return { ok: false, provider, reason: "unavailable" };
   }
-  const selectedProfile = store?.profiles[profileId];
-  if (store && isVirtualAccountCredential(selectedProfile)) {
+  const selectedProfile = store.profiles[profileId];
+  if (isVirtualAccountProfileId(profileId) && !isVirtualAccountCredential(selectedProfile)) {
+    log.warn(`evt=provider_access_virtual_profile_missing provider=${provider} profile=${profileId}`);
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  if (isVirtualAccountCredential(selectedProfile)) {
     const modelRef = params.modelId?.trim() ? `${provider}/${params.modelId.trim()}` : `${provider}/`;
     const parentProvider =
       store.profiles[selectedProfile.via.connectionProfileId]?.provider ?? selectedProfile.via.adapter;
@@ -455,23 +464,20 @@ export async function resolveProviderAccess(
       cfg: params.cfg,
       now: deps.now,
     });
-    if (!transport.ok) {
-      log.warn(
-        `evt=provider_access_transport_refused provider=${provider} profile=${profileId} reason=${transport.reason}`,
-      );
+    if (!transport.ok || transport.mode !== "virtual") {
+      const reason = !transport.ok ? transport.reason : "unexpected_direct_mode";
+      log.warn(`evt=provider_access_transport_refused provider=${provider} profile=${profileId} reason=${reason}`);
       return { ok: false, provider, reason: "unavailable" };
     }
-    if (transport.mode === "virtual") {
-      return {
-        ok: true,
-        provider,
-        apiKey: transport.token, // secret-scan-ok: resolved runtime credential
-        baseUrl: transport.baseUrl,
-        profileId,
-        wireModelId: transport.wireModelId,
-        fetch: transport.fetch,
-      };
-    }
+    return {
+      ok: true,
+      provider,
+      apiKey: transport.token, // secret-scan-ok: resolved runtime credential
+      baseUrl: transport.baseUrl,
+      profileId,
+      wireModelId: transport.wireModelId,
+      fetch: transport.fetch,
+    };
   }
   const baseUrl = providerEndpoint(provider, deps);
   return { ok: true, provider, apiKey, profileId, ...(baseUrl ? { baseUrl } : {}) };
@@ -503,8 +509,13 @@ export async function resolveAccountConnection(
   if (!listProfilesForProvider(store, provider).includes(profileId)) {
     return { ok: false, provider, reason: "not-connected" };
   }
-  if (!isApiKeyCredentialForAccess(store.profiles[profileId], undefined)) {
+  const selectedProfile = store.profiles[profileId];
+  if (!isApiKeyCredentialForAccess(selectedProfile, undefined)) {
     return { ok: false, provider, reason: "needs-api-key" };
+  }
+  if (isVirtualAccountCredential(selectedProfile) || isVirtualAccountProfileId(profileId)) {
+    // Never pair a virtual account's router client token with a direct upstream providerEndpoint.
+    return { ok: false, provider, reason: "unavailable" };
   }
   let apiKey: string | undefined;
   try {
