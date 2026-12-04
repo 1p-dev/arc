@@ -94,9 +94,7 @@ vi.mock("../../agents/routing/store.js", async (importOriginal) => ({
     if (world.list === "unreadable") {
       return { status: "unavailable" as const, error: new Error("routing store fault") };
     }
-    return world.list === undefined
-      ? { status: "absent" as const }
-      : { status: "present" as const, value: world.list };
+    return world.list === undefined ? { status: "absent" as const } : { status: "present" as const, value: world.list };
   },
 }));
 vi.mock("./limit-option.js", () => ({ readHarnessOnLimit: () => world.onLimit }));
