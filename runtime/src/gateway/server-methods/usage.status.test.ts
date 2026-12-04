@@ -120,98 +120,39 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
   });
 });
 
-// T-49ef6bd6b11d: the accounts behind a router carry the router's labels, which for a sign-in is the email. usage.status
-// is READ-scoped, so only the operator's own client keeps them; everyone else gets "<plan> account <n>".
-const ONE = "one@example.test"; // pii-ok: fake address
-const TWO = "two@example.test"; // pii-ok: fake address
-const THREE = "three@example.test"; // pii-ok: fake address
-
-describe("usage.status: the accounts behind a router", () => {
-  const ROUTER: UsageSummary = {
+describe("usage.status: virtual accounts behind a router are ordinary per-profile snapshots", () => {
+  const VIRTUAL_SUMMARY: UsageSummary = {
     updatedAt: 1_700_000_000_000,
     providers: [
       {
-        provider: "cliproxy",
-        displayName: "CLIProxyAPI",
-        usageKind: "router-accounts",
-        windows: [],
-        routerAccounts: [
-          {
-            ref: "8640a1b2c3d4e5f6",
-            label: ONE,
-            type: "claude",
-            plan: "Claude Code",
-            status: "active",
-            windows: [],
-          }, // pii-ok: fake address
-          {
-            ref: "5820a1b2c3d4e5f6",
-            label: TWO,
-            type: "claude",
-            plan: "Claude Code",
-            status: "cooling",
-            windows: [],
-          }, // pii-ok: fake address
-          {
-            ref: "2910a1b2c3d4e5f6",
-            label: THREE,
-            type: "codex",
-            plan: "Codex",
-            tier: "plus",
-            status: "active",
-            windows: [],
-          }, // pii-ok: fake address
-        ],
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a1",
+        accountLabel: "a1",
+        viaLabel: "CLIProxyAPI",
+        plan: "max",
+        status: "active",
+        windows: [{ label: "5h", usedPercent: 18, resetAt: 1_700_010_000_000 }],
       },
       ...SUMMARY.providers,
     ],
   };
 
-  function client(kind: "operator" | "read-only" | "agent"): GatewayClient {
-    if (kind === "agent") {
-      // An agent over the loopback gateway, trusted or sandboxed alike: the gateway can't tell them apart.
-      return {
-        connect: { client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME } },
-      } as unknown as GatewayClient;
-    }
-    return {
-      connect: {
-        role: "operator",
-        scopes: kind === "operator" ? [ADMIN_SCOPE] : [READ_SCOPE],
-        client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
-      },
-    } as unknown as GatewayClient;
-  }
-
-  async function accountsFor(who: GatewayClient | undefined) {
-    mocks.loadProviderUsageSummaryCached.mockResolvedValue(ROUTER);
-    const { respond } = await invokeUsageStatus({}, who);
+  it("returns standard per-profile snapshots with separate viaLabel and no routerAccounts or usageKind", async () => {
+    mocks.loadProviderUsageSummaryCached.mockResolvedValue(VIRTUAL_SUMMARY);
+    const { respond } = await invokeUsageStatus({});
     const payload = respond.mock.calls[0]?.[1] as UsageSummary;
-    return { payload, accounts: payload.providers.find((p) => p.provider === "cliproxy")?.routerAccounts ?? [] };
-  }
-
-  it("gives the operator's own client the router's labels", async () => {
-    const { accounts } = await accountsFor(client("operator"));
-    expect(accounts.map((a) => a.label)).toEqual([ONE, TWO, THREE]); // pii-ok: fake addresses
-  });
-
-  it.each([
-    ["a read-only client", client("read-only")],
-    ["an agent over the loopback gateway (trusted or sandboxed)", client("agent")],
-    ["a caller with no client", undefined],
-  ])("names each account by plan and number for %s, and changes nothing else", async (_label, who) => {
-    const { payload, accounts } = await accountsFor(who);
-    expect(accounts.map((a) => a.label)).toEqual(["Claude Code account 1", "Claude Code account 2", "Codex account 1"]);
-    expect(JSON.stringify(payload)).not.toContain("@example.test");
-    // Everything else the tile shows stays.
-    expect(accounts.map((a) => [a.ref, a.plan, a.status])).toEqual([
-      ["8640a1b2c3d4e5f6", "Claude Code", "active"],
-      ["5820a1b2c3d4e5f6", "Claude Code", "cooling"],
-      ["2910a1b2c3d4e5f6", "Codex", "active"],
-    ]);
-    expect(payload.providers.find((p) => p.provider === "openai-codex")).toEqual(SUMMARY.providers[0]);
-    // The reconciler still saw the snapshot as the router gave it.
-    expect(mocks.reconcileProviderUsageCooldowns).toHaveBeenCalledWith(ROUTER);
+    const virtual = payload.providers.find((p) => p.profileId === "anthropic:via:cliproxy:a1");
+    expect(virtual).toMatchObject({
+      provider: "anthropic",
+      profileId: "anthropic:via:cliproxy:a1",
+      accountLabel: "a1",
+      viaLabel: "CLIProxyAPI",
+      status: "active",
+    });
+    expect(virtual?.usageKind).toBeUndefined();
+    expect("routerAccounts" in (virtual ?? {})).toBe(false);
+    expect(mocks.reconcileProviderUsageCooldowns).toHaveBeenCalledWith(VIRTUAL_SUMMARY);
   });
 });
 

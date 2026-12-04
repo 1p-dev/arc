@@ -8,16 +8,16 @@ import { registerDiscoveredProviders } from "../../agents/pi-model-discovery.js"
 import { checkProviderAddress } from "../../agents/providers/account-test/address.js";
 import { runAccountTest } from "../../agents/providers/account-test/run.js";
 import {
+  clearDiscoveredModelMetadata,
+  discoveredRowsServingCanonical,
+  setDiscoveredModelMetadata,
+} from "../../agents/providers/discovered-model-metadata.js";
+import {
   getDiscoveredModels,
   refreshProviderDiscovery,
   resetDiscoveryCacheForTests,
 } from "../../agents/providers/discovery-cache.js";
 import { providerEndpoint } from "../../agents/providers/provider-access.js";
-import {
-  clearDiscoveredModelMetadata,
-  discoveredRowsServingCanonical,
-  setDiscoveredModelMetadata,
-} from "../../agents/providers/router-feature-carry.js";
 import {
   closeProvidersStore,
   getProvider,

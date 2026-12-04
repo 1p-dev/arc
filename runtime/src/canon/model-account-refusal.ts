@@ -100,7 +100,28 @@ export function profilesRefusingModel(params: {
   );
 }
 
-/** Test-only: drop every memo. Production has no clear -- expiry is the only exit. */
+/**
+ * Clear every in-memory model-account refusal recorded for one account.
+ * Called by explicit operator cooldown clear so a retried account is not
+ * silently skipped by a 24-hour refusal memo.
+ */
+export function clearModelAccountRefusalsForProfile(profileId: string): number {
+  const trimmed = profileId.trim();
+  if (!trimmed) {
+    return 0;
+  }
+  let removed = 0;
+  for (const key of Array.from(refusals.keys())) {
+    const sep = key.indexOf("\0");
+    if (sep > 0 && key.slice(0, sep) === trimmed) {
+      refusals.delete(key);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
+/** Test-only: drop every memo. */
 export function clearModelAccountRefusals(): void {
   refusals.clear();
 }

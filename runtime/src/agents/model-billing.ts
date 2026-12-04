@@ -267,14 +267,25 @@ export function ownerBillingPhraseOfProvider(
     servedKindsOfDisplayProfile(store, profileId, credential, provider).includes(kind),
   );
   const explicitPhrases: BillingPhrase[] = [];
-  for (const [profileId] of serving) {
+  for (const [profileId, credential] of serving) {
     const setting = accountOwnerBillingSetting(store, profileId);
     if (!setting) {
       continue;
     }
     const resolved = resolveOwnerBilling(setting, modelId);
     if (resolved.mode !== "not_set") {
-      explicitPhrases.push(billingPhraseOfRow({ accountKind: undefined, ownerBilling: resolved.mode }));
+      const accountProvider =
+        typeof credential.provider === "string" && credential.provider ? credential.provider : provider;
+      explicitPhrases.push(
+        billingPhraseOfRow({
+          accountKind: accountKindForCredential(provider, credential, setting, modelId),
+          ownerBilling: resolved.mode,
+          chargedApart: credentialDrawsPaidExtra({
+            provider: accountProvider,
+            ...(credential.metadata ? { metadata: credential.metadata } : {}),
+          }),
+        }),
+      );
     }
   }
   if (explicitPhrases.length === 0) {
@@ -337,18 +348,23 @@ export function billingPhraseOfAccount(
   const [id, credential] = stored;
   const setting = accountOwnerBillingSetting(store, id);
   const explicit = setting ? resolveOwnerBilling(setting, modelId) : undefined;
-  if (explicit && explicit.mode !== "not_set") {
-    return billingPhraseOfRow({ accountKind: undefined, ownerBilling: explicit.mode });
-  }
   const accountProvider =
     typeof credential.provider === "string" && credential.provider ? credential.provider : provider;
+  const chargedApart = credentialDrawsPaidExtra({
+    provider: accountProvider,
+    ...(credential.metadata ? { metadata: credential.metadata } : {}),
+  });
+  if (explicit && explicit.mode !== "not_set") {
+    return billingPhraseOfRow({
+      accountKind: accountKindForCredential(provider, credential, setting, modelId),
+      ownerBilling: explicit.mode,
+      chargedApart,
+    });
+  }
   return billingPhraseOfRow({
     accountKind: accountKindForCredential(provider, credential, setting, modelId),
     keyless: false,
-    chargedApart: credentialDrawsPaidExtra({
-      provider: accountProvider,
-      ...(credential.metadata ? { metadata: credential.metadata } : {}),
-    }),
+    chargedApart,
   });
 }
 

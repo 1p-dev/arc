@@ -73,17 +73,17 @@ Answer from what the runtime says, in this order, and stop when one answers:
 
 | Kind | Page | Its name in the tools | On a failure |
 | --- | --- | --- | --- |
-| Chat | Agent Models (`/admin/models`) | `chat`, the `models` list's default; routes are `routing`'s | the route's next row |
-| Decisions | Decision Models | `judgement` | the next row on an account, sign-in or passing failure; a model the call names does not fall back |
-| Web search | Agent Models, Web Search tab | `web-search` (a provider) | the next provider, with a notice |
-| Making images | Image Models, Generation | `image-generation` | the next row; a model the call names is the only one tried |
-| Describing images | Image Models, Vision, Images | `image-description` | the next row |
-| Describing video | Image Models, Vision, Video | `video-description` | the next row |
-| Reading PDFs | Image Models, Vision, PDFs | `pdf-reading` | the same walk as describing images |
-| Transcription | Voice Models, Transcription | `transcription` (`audio-description` lists the same models) | the next provider, on account failures only |
-| Spoken replies | Voice Models, Speech | `spoken-replies` for the list and `reorder`; `speech` and `narration` for each provider's voice model in `models` `list` and `set` | the next row, with a notice; an agent's own voice goes unspoken and says so |
-| Live calls | Voice Models, Calls | `live-voice` lists it and its switches (`block`, `allow`) still hold for every step of a call; its order decides no call, so `reorder` refuses it | none: a call reads the lists below |
-| Listening on calls (a call's own list) | Voice Models, Transcription, Listening on calls | `call-listening` for the list, `reorder`, `allow` and `block`; `realtime-transcription` for each provider's pick, which leads its rows | fixed when the call starts; for a chained call whose agent has no "listens with" of its own; an account's Live calls use is its permission |
+| Chat | Routing & Models: Chat & Rules (`/admin/routing`) | `chat`, the `models` list's default; routes are `routing`'s | the route's next row |
+| Decisions | Routing & Models: Decisions (`/admin/routing/other/decisions`) | `judgement` | the next row on an account, sign-in or passing failure; a model the call names does not fall back |
+| Web search | Routing & Models: Web Search (`/admin/routing/other/web-search`) | `web-search` (a provider) | the next provider, with a notice |
+| Making images | Routing & Models: Images (`/admin/routing/other/images`) | `image-generation` | the next row; a model the call names is the only one tried |
+| Describing images | Routing & Models: Vision & PDFs (`/admin/routing/other/vision`) | `image-description` | the next row |
+| Describing video | Routing & Models: Vision & PDFs (`/admin/routing/other/vision`) | `video-description` | the next row |
+| Reading PDFs | Routing & Models: Vision & PDFs (`/admin/routing/other/vision`) | `pdf-reading` | the same walk as describing images |
+| Transcription | Routing & Models: Voice & Audio, Transcription (`/admin/routing/other/voice/transcription`) | `transcription` (`audio-description` lists the same models) | the next provider, on account failures only |
+| Spoken replies | Routing & Models: Voice & Audio, Speech (`/admin/routing/other/voice`) | `spoken-replies` for the list and `reorder`; `speech` and `narration` for each provider's voice model in `models` `list` and `set` | the next row, with a notice; an agent's own voice goes unspoken and says so |
+| Live calls | Routing & Models: Voice & Audio, Calls (`/admin/routing/other/voice/calls`) | `live-voice` lists it and its switches (`block`, `allow`) still hold for every step of a call; its order decides no call, so `reorder` refuses it | none: a call reads the lists below |
+| Listening on calls (a call's own list) | Routing & Models: Voice & Audio, Transcription (`/admin/routing/other/voice/transcription`) | `call-listening` for the list, `reorder`, `allow` and `block`; `realtime-transcription` for each provider's pick, which leads its rows | fixed when the call starts; for a chained call whose agent has no "listens with" of its own; an account's Live calls use is its permission |
 | Realtime (a call's own list) | Voice Models, Calls, Realtime | `realtime` for the list, `reorder`, `allow` and `block`; `realtime-voice` for each provider's pick, which leads its rows | fixed when the call starts; only for a call whose mode is realtime (the agent's `callMode`, else `agents.defaults.callMode`); an account's Live calls use is its permission |
 | Embeddings | Embedding Models | `embedding` | a new index takes the next row; a built index stays on its model and fails with the reason |
 

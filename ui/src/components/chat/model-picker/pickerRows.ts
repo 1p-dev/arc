@@ -18,7 +18,7 @@ import {
 } from "@/lib/modelAvailability";
 import { sanitizeUiModelLabel } from "@/lib/chatModelNotices";
 import { effortName, effortShape, topEffortLevel } from "@/lib/effort";
-import { matchesModelRef } from "@/hooks/useModelEffortState";
+import { modelRowMatchesRef } from "@/lib/foldedModelRef";
 import { modelUpstreamTag, ROUTER_PICKS_MARK } from "@/lib/modelUpstream";
 
 /** One provider in the picker's left column: a display family (ChatGPT,
@@ -109,13 +109,14 @@ export function harnessPickerRows(
   });
 }
 
-/** Display name or raw id contains the query; an empty query matches all. */
+/** Display name, raw id, or any folded sibling id contains the query; an empty query matches all. */
 export function modelMatchesQuery(model: ModelChoice, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   return (
     displayModelName(model).toLowerCase().includes(needle) ||
-    model.id.toLowerCase().includes(needle)
+    model.id.toLowerCase().includes(needle) ||
+    Boolean(model.foldedIds?.some((fid) => fid.toLowerCase().includes(needle)))
   );
 }
 
@@ -152,7 +153,7 @@ export function splitByAgentic(
     else agentic.push(m);
   }
   for (const list of [agentic, nonAgentic]) {
-    const i = list.findIndex((m) => matchesModelRef(`${m.provider}/${m.id}`, routingModel));
+    const i = list.findIndex((m) => modelRowMatchesRef(m, routingModel));
     if (i > 0) list.unshift(...list.splice(i, 1));
   }
   return { agentic, nonAgentic };
@@ -223,10 +224,10 @@ export function modelRowFacts(
 ): ModelRowFacts {
   const fullId = `${m.provider}/${m.id}`;
   const name = sanitizeUiModelLabel(displayModelName(m)) || displayModelName(m);
-  const inUse = matchesModelRef(fullId, params.effectiveModel);
-  const isPinned = !params.harness && matchesModelRef(fullId, params.activeModel);
+  const inUse = modelRowMatchesRef(m, params.effectiveModel);
+  const isPinned = !params.harness && modelRowMatchesRef(m, params.activeModel);
   const isSelected = params.harness ? inUse : isPinned;
-  const isDefault = !params.harness && matchesModelRef(fullId, params.routingModel);
+  const isDefault = !params.harness && modelRowMatchesRef(m, params.routingModel);
   const current = params.currentRow;
   // The row in use (pinned or routed) is never blocked: a thread that outgrew
   // its window after the pick still has to be able to stay or move away. A

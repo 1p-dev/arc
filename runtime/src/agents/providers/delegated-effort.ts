@@ -8,14 +8,15 @@ import {
 } from "../../catalog/curated-models.js";
 import { hasRouterEffortLimits, limitEffortSpecForRouterId, routerPinnedEffort } from "../../catalog/effort-ladder.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { getCachedRouterCapabilities } from "./router-capabilities.js";
 import {
   getConfiguredModelMetadata,
   getDiscoveredModelMetadata,
+  normalizeVerifiedCanonicalRef,
   resolveConfiguredMetadataFromConfig,
-  resolveEffectiveModelIdentity,
-} from "./router-feature-carry.js";
-import { splitCanonicalRef } from "./router-model-map.js";
+  resolveCuratedCanonicalTarget,
+} from "./discovered-model-metadata.js";
+import { splitCanonicalRef } from "./discovered-model-metadata.js";
+import { getCachedRouterCapabilities } from "./router-capabilities.js";
 import type { RouterCapabilityReport } from "./router-provider.types.js";
 
 export type EffectiveEffortTarget = {
@@ -52,22 +53,12 @@ export function resolveEffectiveEffortTarget(params: {
   if (curatedEffortSpec(provider, modelId)) {
     return { provider, modelId, delegated: false };
   }
-  const identity = resolveEffectiveModelIdentity({
-    provider,
-    modelId,
-    ...(params.canonicalRef ? { canonicalRef: params.canonicalRef } : {}),
-    ...(params.routerCapabilities ? { routerCapabilities: params.routerCapabilities } : {}),
-    ...(params.cfg !== undefined ? { cfg: params.cfg } : {}),
-  });
-  if (identity.isDelegated) {
-    if (identity.routerCapabilities?.thinking === "dropped") {
-      return undefined;
-    }
+  const curatedTarget = resolveCuratedCanonicalTarget(provider, modelId);
+  if (curatedTarget) {
     return {
-      provider: identity.effectiveProvider,
-      modelId: identity.effectiveModelId,
+      provider: curatedTarget.provider,
+      modelId: curatedTarget.modelId,
       delegated: true,
-      ...(identity.routerCapabilities ? { routerCapabilities: identity.routerCapabilities } : {}),
     };
   }
   const discovered = getDiscoveredModelMetadata(provider, modelId);
@@ -76,13 +67,28 @@ export function resolveEffectiveEffortTarget(params: {
   if (routerCapabilities?.thinking === "dropped") {
     return undefined;
   }
-  if (params.api !== undefined && params.api !== "anthropic-messages") {
-    return undefined;
-  }
   const configured =
     params.cfg !== undefined
       ? resolveConfiguredMetadataFromConfig(params.cfg, provider, modelId)
       : getConfiguredModelMetadata(provider, modelId);
+  const discoveredOrExplicitRef =
+    normalizeVerifiedCanonicalRef(params.canonicalRef) ??
+    normalizeVerifiedCanonicalRef(discovered?.canonicalRef) ??
+    normalizeVerifiedCanonicalRef(configured?.canonicalRef);
+  if (discoveredOrExplicitRef) {
+    const parsed = splitCanonicalRef(discoveredOrExplicitRef);
+    if (parsed) {
+      return {
+        provider: parsed.provider,
+        modelId: parsed.modelId,
+        delegated: true,
+        ...(routerCapabilities ? { routerCapabilities } : {}),
+      };
+    }
+  }
+  if (params.api !== undefined && params.api !== "anthropic-messages") {
+    return undefined;
+  }
   const anthropicRef = configured?.anthropicEffortCanonicalRef;
   if (!anthropicRef) {
     return undefined;

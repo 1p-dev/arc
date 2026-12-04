@@ -26,6 +26,7 @@ import { sameModelServedVia } from "@/lib/provider-display";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
 import { nearestModelAvailabilityDeadline } from "@/lib/modelAvailability";
+import { modelRowMatchesRef } from "@/lib/foldedModelRef";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import { splitModelRef } from "@/monitors/hooks";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
@@ -237,7 +238,7 @@ export function ModelPickerPanel({
     resolveModelRow(models, effectiveModel, { servingProvider: splitModelRef(routingModel)[0] }) ??
     state.current;
   const holderFamilyId =
-    families.find((f) => f.models.some((m) => matchesModelRef(`${m.provider}/${m.id}`, effectiveModel)))?.id ?? null;
+    families.find((f) => f.models.some((m) => modelRowMatchesRef(m, effectiveModel)))?.id ?? null;
   const shownFamily: PickerFamily | undefined =
     families.find((f) => f.id === (chosenFamily ?? holderFamilyId)) ?? families[0];
 
@@ -267,10 +268,16 @@ export function ModelPickerPanel({
   }, [families, q]);
   const visibleFamilies = matches ? [...new Set(matches.map((r) => r.family))] : families;
 
-  const rowOf = (ref: string) => models.find((m) => `${m.provider}/${m.id}` === ref);
-  const routingRow = routingModel
-    ? models.find((m) => matchesModelRef(`${m.provider}/${m.id}`, routingModel))
-    : undefined;
+  const rowOf = (ref: string) =>
+    models.find((m) => `${m.provider}/${m.id}` === ref) ?? models.find((m) => modelRowMatchesRef(m, ref));
+  const sameModelOrFoldedChoice = (a: PickerChoice, b: PickerChoice): boolean => {
+    if (sameChoice(a, b)) return true;
+    if (a.kind !== "model" || b.kind !== "model") return false;
+    const rowA = rowOf(a.ref);
+    const rowB = rowOf(b.ref);
+    return Boolean(rowA && rowB && rowA.provider === rowB.provider && rowA.id === rowB.id);
+  };
+  const routingRow = routingModel ? models.find((m) => modelRowMatchesRef(m, routingModel)) : undefined;
   const routingLabel = routingRow
     ? displayModelName(routingRow)
     : routingModel === effectiveModel
@@ -328,9 +335,9 @@ export function ModelPickerPanel({
     choice.kind === "model"
       ? choice.ref
       : choice.kind === "routing"
-        ? routingModel ?? (sameChoice(choice, current) ? effectiveModel : null)
+        ? routingModel ?? (sameModelOrFoldedChoice(choice, current) ? effectiveModel : null)
         : null;
-  const draftIsCurrent = sameChoice(draft, current);
+  const draftIsCurrent = sameModelOrFoldedChoice(draft, current);
   const effortRef = effortRefOf(draft);
   const edit = effortRef && activeEffortEdit?.ref === effortRef ? activeEffortEdit : null;
   const stagedCurrentLevel =
@@ -341,7 +348,7 @@ export function ModelPickerPanel({
   const apply = (choice: PickerChoice) => {
     const ref = effortRefOf(choice);
     const pendingEdit = ref && activeEffortEdit?.ref === ref ? activeEffortEdit : null;
-    if (sameChoice(choice, current)) {
+    if (sameModelOrFoldedChoice(choice, current)) {
       if (pendingEdit?.level !== undefined && pendingEdit.level !== state.level) {
         state.pickEffort(pendingEdit.level);
       }
@@ -357,7 +364,7 @@ export function ModelPickerPanel({
   };
   /** Enter on a row, and the Use button: apply what is highlighted, then close. */
   const use = (choice: PickerChoice) => {
-    const same = sameChoice(choice, current);
+    const same = sameModelOrFoldedChoice(choice, current);
     const ref = effortRefOf(choice);
     const pendingEdit = ref && activeEffortEdit?.ref === ref ? activeEffortEdit : null;
     const hasPendingForCurrent =
@@ -471,7 +478,7 @@ export function ModelPickerPanel({
 
   const rowsFor = (list: { family: PickerFamily; model: ModelChoice }[], showProvider: boolean) => {
     const defaultStop =
-      list.find(({ model }) => matchesModelRef(`${model.provider}/${model.id}`, effectiveModel))?.model ?? list[0]?.model;
+      list.find(({ model }) => modelRowMatchesRef(model, effectiveModel))?.model ?? list[0]?.model;
     const stopKey = list.some(({ model }) => `${model.provider}/${model.id}` === modelStop)
       ? modelStop
       : defaultStop
@@ -487,7 +494,7 @@ export function ModelPickerPanel({
           accountKind={accountKindOf(model.provider)}
           expanded={expanded === facts.fullId}
           onToggleExpanded={() => setExpanded((cur) => (cur === facts.fullId ? null : facts.fullId))}
-          highlighted={draft.kind === "model" && matchesModelRef(facts.fullId, draft.ref)}
+          highlighted={draft.kind === "model" && modelRowMatchesRef(model, draft.ref)}
           onPick={() => choose({ kind: "model", ref: facts.fullId })}
           onApply={() => use({ kind: "model", ref: facts.fullId })}
           onCompact={
@@ -581,7 +588,7 @@ export function ModelPickerPanel({
     // The catalogue's models first; the ones it doesn't know behind a "More models" fold, muted (Frank, 30 Nov).
     // A model in use (this chat's pick or pin, the routed model) is never folded.
     const inUse = (m: ModelChoice) =>
-      [effectiveModel, activeModel, routingModel].some((ref) => matchesModelRef(`${m.provider}/${m.id}`, ref));
+      [effectiveModel, activeModel, routingModel].some((ref) => modelRowMatchesRef(m, ref));
     const { main, folded } = splitUnclassified(live, inUse);
     const { agentic, nonAgentic } = splitByAgentic(main, routingModel);
     const kind = shownFamily.accountKind;

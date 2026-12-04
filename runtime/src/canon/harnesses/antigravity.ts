@@ -71,9 +71,9 @@ const OWN_MODELS = [
     catalogue: "anthropic/claude-sonnet-5-5",
     levels: ["low", "medium", "high"],
   },
-  { value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6 (Thinking)", levels: [] },
-  { value: "claude-opus-4-6-thinking", name: "Claude Opus 4.6 (Thinking)", levels: [] },
-  { value: "gpt-oss-120b-medium", name: "GPT-OSS 120B (Medium)", levels: [] },
+  { value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", levels: [] },
+  { value: "claude-opus-4-6-thinking", name: "Claude Opus 4.6", levels: [] },
+  { value: "gpt-oss-120b-medium", name: "GPT-OSS 120B", levels: [] },
 ] as const satisfies readonly HarnessOwnModel[];
 
 /**

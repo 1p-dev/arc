@@ -343,6 +343,7 @@ export function formatAvailabilityExplanation(params: {
   provider: string;
   modelLabel: string;
   poolName: string;
+  billingPhrase?: BillingPhrase;
 }): string {
   const kindLabel = ROUTING_KIND_LABELS[params.kind];
   switch (params.reason) {
@@ -367,7 +368,9 @@ export function formatAvailabilityExplanation(params: {
     case "model_not_served_by_account":
       return `No account in ${params.poolName} serves ${params.modelLabel} for ${kindLabel}.`;
     case "billing_hold":
-      return `${params.modelLabel} can bill per use and needs your approval before automatic use for ${kindLabel}.`;
+      return params.billingPhrase === "plan_can_cost_extra"
+        ? `${params.modelLabel} is on a plan that can cost extra and needs your approval before automatic use for ${kindLabel}.`
+        : `${params.modelLabel} can bill per use and needs your approval before automatic use for ${kindLabel}.`;
     case "cooldown_account_model":
       return `${params.modelLabel} is temporarily cooling on its accounts.`;
     case "cooldown_account":
@@ -534,6 +537,7 @@ export function decideAvailabilityVerdict(input: AvailabilityEvaluationInput): A
       provider,
       modelLabel,
       poolName,
+      billingPhrase: primary.billingPhrase,
     }),
     ...(retryAt !== undefined ? { retryAt } : {}),
     readyProfiles,

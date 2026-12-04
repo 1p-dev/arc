@@ -45,9 +45,13 @@ import {
   type ProviderCredentialRefusedEvent,
 } from "./events.js";
 import { KNOWN_PROVIDERS } from "./known-providers.js";
-import { getRouterManagementView, setRouterManagementView } from "./router-management-view.js";
 import type { RouterManagementView } from "./router-provider.types.js";
 import type { ProviderRecord } from "./store.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+} from "./virtual-account-adapter.js";
 
 const model = (id: string): ModelDefinitionConfig => ({
   id,
@@ -463,16 +467,46 @@ describe("a CLIProxyAPI router's per-account prefixed copies (router full integr
   };
 
   it("keeps one row per model in a CLIProxyAPI router's cached list, raw rows too", async () => {
-    await refreshProviderDiscovery({
-      discover,
-      providers: [rec({ id: "cliproxy", type: "cliproxy" }), rec({ id: "vllm-box" })],
-      readManagement: async () => undefined,
-      now: 1,
-    });
-    expect(getDiscoveredModels("cliproxy").map((row) => row.id)).toEqual(["claude-opus-5-5", "gpt-6-sol"]);
-    expect(getDiscoveredRawModels("cliproxy").map((row) => row.id)).toEqual(["claude-opus-5-5", "gpt-6-sol"]);
-    // Another router's slashes mean what that router says: its list is kept as it came.
-    expect(getDiscoveredModels("vllm-box").map((row) => row.id)).toEqual(listed);
+    const adapterStub: VirtualAccountAdapter = {
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({
+        provider: "anthropic",
+        displayName: "Anthropic",
+        windows: [],
+      }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: true,
+        reason: "stub",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+      filterDiscoveredModels: <T extends { id: string }>(rows: readonly T[]): T[] => {
+        const plain = new Set(rows.map((r) => r.id));
+        return rows.filter((r) => {
+          const slash = r.id.indexOf("/");
+          return slash < 0 || !plain.has(r.id.slice(slash + 1));
+        });
+      },
+    };
+    registerVirtualAccountAdapter(adapterStub);
+    try {
+      await refreshProviderDiscovery({
+        discover,
+        providers: [rec({ id: "cliproxy", type: "cliproxy" }), rec({ id: "vllm-box" })],
+        readManagement: async () => undefined,
+        now: 1,
+      });
+      expect(getDiscoveredModels("cliproxy").map((row) => row.id)).toEqual(["claude-opus-5-5", "gpt-6-sol"]);
+      expect(getDiscoveredRawModels("cliproxy").map((row) => row.id)).toEqual(["claude-opus-5-5", "gpt-6-sol"]);
+      // Another router's slashes mean what that router says: its list is kept as it came.
+      expect(getDiscoveredModels("vllm-box").map((row) => row.id)).toEqual(listed);
+    } finally {
+      clearVirtualAccountAdaptersForTests();
+    }
   });
 });
 
@@ -493,11 +527,9 @@ describe("the router's management view rides the discovery pass (router plan v2,
       now: 1,
     });
     expect(readManagement.mock.calls.map(([id]) => id)).toEqual(["cliproxy", "router-b"]);
-    expect(getRouterManagementView("cliproxy")).toBe(VIEW);
-    expect(getRouterManagementView("vllm-box")).toBeUndefined();
   });
 
-  it("syncs each router's derived accounts with its read, a failed read handed on as nothing (router S3)", async () => {
+  it("syncs each router's derived accounts when management read succeeds and skips failed reads", async () => {
     const syncDerived = vi.fn(async (_id: string, _view: unknown) => {});
     await refreshProviderDiscovery({
       discover,
@@ -510,10 +542,7 @@ describe("the router's management view rides the discovery pass (router plan v2,
       syncDerived,
       now: 1,
     });
-    expect(syncDerived.mock.calls).toEqual([
-      ["cliproxy", VIEW],
-      ["router-b", undefined],
-    ]);
+    expect(syncDerived.mock.calls).toEqual([["cliproxy", VIEW]]);
   });
 
   it("keeps discovering when the derived-accounts sync throws", async () => {
@@ -527,12 +556,9 @@ describe("the router's management view rides the discovery pass (router plan v2,
       now: 1,
     });
     expect(getDiscoveredModels("cliproxy").map((row) => row.id)).toEqual(["claude-haiku-5-5"]);
-    expect(getRouterManagementView("cliproxy")).toBe(VIEW);
   });
 
-  it("drops it when the read fails or throws, for that router only", async () => {
-    setRouterManagementView("cliproxy", VIEW);
-    setRouterManagementView("router-b", VIEW);
+  it("keeps discovered models when management read fails or throws", async () => {
     await refreshProviderDiscovery({
       discover,
       providers: [rec({ id: "cliproxy", type: "cliproxy" }), rec({ id: "router-b", type: "cliproxy" })],
@@ -544,25 +570,10 @@ describe("the router's management view rides the discovery pass (router plan v2,
       },
       now: 1,
     });
-    expect(getRouterManagementView("cliproxy")).toBeUndefined();
-    expect(getRouterManagementView("router-b")).toBeUndefined();
     expect(getDiscoveredModels("router-b").map((m) => m.id)).toEqual(["claude-haiku-5-5"]);
   });
 
-  it("never lets one router's failed read blank another's view", async () => {
-    const other = { observedAt: 2, accounts: [] };
-    await refreshProviderDiscovery({
-      discover,
-      providers: [rec({ id: "router-b", type: "cliproxy" }), rec({ id: "cliproxy", type: "cliproxy" })],
-      readManagement: async (id) => (id === "router-b" ? other : undefined),
-      now: 1,
-    });
-    expect(getRouterManagementView("router-b")).toBe(other);
-    expect(getRouterManagementView("cliproxy")).toBeUndefined();
-  });
-
-  it("keeps it, and reads nothing, when the router's model list didn't land", async () => {
-    setRouterManagementView("cliproxy", VIEW);
+  it("reads nothing when the router's model list didn't land", async () => {
     const readManagement = vi.fn(async (_id: string) => undefined);
     await refreshProviderDiscovery({
       discover: { ollama: async () => [], openaiCompat: async () => [] },
@@ -571,10 +582,9 @@ describe("the router's management view rides the discovery pass (router plan v2,
       now: 1,
     });
     expect(readManagement).not.toHaveBeenCalled();
-    expect(getRouterManagementView("cliproxy")).toBe(VIEW);
   });
 
-  it("runs autoName after readManagement and hands the named view to setRouterManagementView and syncDerived", async () => {
+  it("runs autoName after readManagement and hands the named view to syncDerived", async () => {
     const NAMED = { observedAt: 2, accounts: [] };
     const order: string[] = [];
     const syncDerived = vi.fn(async (_id: string, _view: unknown) => {
@@ -596,7 +606,6 @@ describe("the router's management view rides the discovery pass (router plan v2,
       now: 1,
     });
     expect(order).toEqual(["readManagement", "autoName", "syncDerived"]);
-    expect(getRouterManagementView("cliproxy")).toBe(NAMED);
     expect(syncDerived).toHaveBeenCalledWith("cliproxy", NAMED);
   });
 
@@ -612,7 +621,6 @@ describe("the router's management view rides the discovery pass (router plan v2,
       syncDerived,
       now: 1,
     });
-    expect(getRouterManagementView("cliproxy")).toBe(VIEW);
     expect(syncDerived).toHaveBeenCalledWith("cliproxy", VIEW);
   });
 
@@ -656,7 +664,6 @@ describe("the router's management view rides the discovery pass (router plan v2,
       expect(readManagement).toHaveBeenCalledWith("cliproxy", { force: true });
       expect(autoName).toHaveBeenCalledWith("cliproxy", VIEW);
       expect(syncDerived).toHaveBeenCalledWith("cliproxy", AFTER_ADD);
-      expect(getRouterManagementView("cliproxy")).toBe(AFTER_ADD);
       expect(events).toEqual(["discovery"]);
     } finally {
       setCatalogChangedSink(null);
@@ -766,11 +773,10 @@ describe("the router's management view rides the discovery pass (router plan v2,
       now: 100,
     });
     expect(okRes).toEqual({ read: "ok" });
-    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
     expect(syncDerived).toHaveBeenCalledTimes(1);
 
     // 2. Subsequent forced sync where /v1/models returns models>0 but management read fails:
-    //    must keep GOOD_VIEW intact, skip syncDerived(undefined), and report read: "failed".
+    //    must skip syncDerived(undefined) and report read: "failed".
     const failRes = await syncRouterProviderDiscoveryNow("cliproxy", {
       discover,
       providers: [provider],
@@ -779,7 +785,6 @@ describe("the router's management view rides the discovery pass (router plan v2,
       now: 200,
     });
     expect(failRes).toEqual({ read: "failed" });
-    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
     expect(syncDerived).toHaveBeenCalledTimes(1);
   });
 
@@ -839,9 +844,8 @@ describe("the router's management view rides the discovery pass (router plan v2,
     expect(readManagement).toHaveBeenCalledWith("cliproxy");
     expect(autoName).toHaveBeenCalledWith("cliproxy", GOOD_VIEW);
     expect(syncDerived).toHaveBeenCalledWith("cliproxy", GOOD_VIEW);
-    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
 
-    // 3. Subsequent background read where management read fails keeps GOOD_VIEW and skips syncDerived.
+    // 3. Subsequent background read where management read fails skips syncDerived.
     const failRes = await syncRouterProviderBackground("cliproxy", {
       discover: discoverSpy,
       providers: [provider],
@@ -852,11 +856,10 @@ describe("the router's management view rides the discovery pass (router plan v2,
       now: 300,
     });
     expect(failRes).toEqual({ read: "failed" });
-    expect(getRouterManagementView("cliproxy")).toBe(GOOD_VIEW);
     expect(syncDerived).toHaveBeenCalledTimes(1);
   });
 
-  it("syncRouterProviderBackground syncs on 0 models when management succeeds and keeps prior view when it fails", async () => {
+  it("syncRouterProviderBackground syncs on 0 models when management succeeds and reports failed when it fails", async () => {
     const EMPTY_MODELS = { ollama: async () => [], openaiCompat: async () => [] };
     const provider = rec({ id: "cliproxy", type: "cliproxy" });
     const syncDerived = vi.fn(async () => {});
@@ -872,7 +875,6 @@ describe("the router's management view rides the discovery pass (router plan v2,
         now: 100,
       });
       expect(okRes).toEqual({ read: "ok" });
-      expect(getRouterManagementView("cliproxy")).toBe(VIEW);
       expect(syncDerived).toHaveBeenCalledWith("cliproxy", VIEW);
       expect(events).toEqual(["discovery"]);
 
@@ -885,7 +887,6 @@ describe("the router's management view rides the discovery pass (router plan v2,
         now: 200,
       });
       expect(failRes).toEqual({ read: "failed" });
-      expect(getRouterManagementView("cliproxy")).toBe(VIEW);
       expect(syncDerived).toHaveBeenCalledTimes(1);
     } finally {
       setCatalogChangedSink(null);

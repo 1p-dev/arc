@@ -47,7 +47,7 @@ describe("an order row whose provider is not connected", () => {
 
   it("keeps the minus: Remove from order takes it out", () => {
     const onChange = renderOrder(["openai/gpt-6-sol", "moonshot/kimi-k3"]);
-    fireEvent.click(screen.getByRole("button", { name: "Remove from order: kimi-k3" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove from order: Kimi K 3" }));
     expect(onChange).toHaveBeenCalledWith(["openai/gpt-6-sol"]);
   });
 

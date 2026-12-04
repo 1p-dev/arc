@@ -22,6 +22,8 @@ export type ResolvableModelRow = {
   id: string;
   provider: string;
   name?: string;
+  foldedIds?: readonly string[];
+  effortVariants?: Readonly<Record<string, string>>;
 };
 
 export function resolveModelRow<T extends ResolvableModelRow>(
@@ -41,11 +43,18 @@ export function resolveModelRow<T extends ResolvableModelRow>(
   if (slash > 0) {
     const provider = wanted.slice(0, slash);
     const id = wanted.slice(slash + 1);
-    return rows.find((r) => r.provider === provider && r.id === id) ?? null;
+    return (
+      rows.find((r) => r.provider === provider && r.id === id) ??
+      rows.find((r) => r.provider === provider && Boolean(r.foldedIds?.includes(id))) ??
+      null
+    );
   }
 
   const matches = rows.filter(
-    (r) => r.id === wanted || (options?.matchName === true && r.name === wanted),
+    (r) =>
+      r.id === wanted ||
+      Boolean(r.foldedIds?.includes(wanted)) ||
+      (options?.matchName === true && r.name === wanted),
   );
   if (matches.length === 1) return matches[0]!;
   if (matches.length === 0) return null;

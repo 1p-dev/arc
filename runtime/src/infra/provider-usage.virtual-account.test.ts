@@ -182,12 +182,73 @@ describe("provider-usage via virtual account delegation", () => {
     expect(byProfile.get("openai-codex:via:cliproxy:a6")?.windows).toEqual([{ label: "5h", usedPercent: 12 }]);
     expect(byProfile.get("google-antigravity:via:cliproxy:a8")?.windows).toEqual([{ label: "5h", usedPercent: 12 }]);
 
-    // PII redaction: operator email / orgName from display must never leak into usage snapshots.
+    // PII redaction & clean fallback label: no email/orgName, no `· via ...` clutter, separate viaLabel.
     for (const snap of byProfile.values()) {
       expect(snap.accountLabel).not.toContain("private-operator@example.test"); // pii-ok: synthetic redaction fixture
+      expect(snap.accountLabel).not.toContain("· via ");
+      expect(snap.viaLabel).toBe("CLIProxyAPI");
       expect(JSON.stringify(snap)).not.toContain("private-operator@example.test"); // pii-ok: synthetic redaction fixture
       expect(JSON.stringify(snap)).not.toContain("Secret Org");
     }
+  });
+
+  it("passes accountKind: api to adapter.fetchAccountUsage and keeps API-key virtual accounts visible", async () => {
+    mocks.usageKey.mockResolvedValue({
+      ok: true,
+      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
+      routerRoot: "https://router.example.test",
+    });
+
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "cliproxy:default": { type: "api_key", provider: "cliproxy", key: ROUTER_CLIENT_KEY },
+            "anthropic:via:cliproxy:a9": makeVirtualProfile({
+              accountKind: "api",
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "a9",
+                ref: "auth_idx_9",
+                label: "CLIProxyAPI",
+              },
+            }),
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+
+    const observedKinds: Array<string | undefined> = [];
+    registerVirtualAccountAdapter(
+      makeStubAdapter(async (conn) => {
+        observedKinds.push(conn.accountKind);
+        return {
+          provider: conn.upstreamProvider ?? "anthropic",
+          displayName: "Claude",
+          status: "active",
+          windows: [],
+        };
+      }),
+    );
+
+    const summary = await loadProviderUsageSummary({
+      providers: ["anthropic"],
+      config: {},
+      now: Date.parse("2026-12-04T00:00:00Z"),
+      fetch: (async () => new Response("{}")) as typeof fetch,
+    });
+
+    expect(observedKinds).toEqual(["api"]);
+    const apiVirtual = summary.providers.find((p) => p.profileId === "anthropic:via:cliproxy:a9");
+    expect(apiVirtual).toMatchObject({
+      provider: "anthropic",
+      profileId: "anthropic:via:cliproxy:a9",
+      accountLabel: "a9",
+      viaLabel: "CLIProxyAPI",
+      status: "active",
+    });
   });
 
   it("never passes router client key to direct api-key or plugin usage auth when management key is unlinked", async () => {
@@ -378,5 +439,70 @@ describe("provider-usage via virtual account delegation", () => {
     const auths = await resolveProviderAuths({ providers: ["kimi"], config: {} });
     expect(auths).toEqual([]);
     expect(mocks.usageAuthWithPlugin).not.toHaveBeenCalled();
+  });
+
+  it("loads google-antigravity:via:cliproxy accounts directly without cold-loading a plugin or metering Mode 2 machine sign-ins", async () => {
+    mocks.usageKey.mockResolvedValue({
+      ok: true,
+      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
+      routerRoot: "https://router.example.test",
+    });
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "cliproxy:default": { type: "api_key", provider: "cliproxy", key: ROUTER_CLIENT_KEY },
+            "google-antigravity:via:cliproxy:a8": makeVirtualProfile({
+              provider: "google-antigravity",
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "a8",
+                ref: "d2-ref",
+                label: "CLIProxyAPI",
+              },
+            }),
+            "google-antigravity:node-pc": {
+              type: "machine",
+              provider: "google-antigravity",
+              nodeId: "node-pc",
+              status: "signed-in",
+              statusAt: Date.parse("2026-12-04T09:16:00Z"),
+            },
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+
+    registerVirtualAccountAdapter(
+      makeStubAdapter(async (conn, via) => ({
+        provider: conn.upstreamProvider ?? "google-antigravity",
+        displayName: "Antigravity",
+        viaLabel: via.label,
+        windows: [
+          { label: "Gemini Models · 5h", usedPercent: 0, accountWide: false },
+          { label: "Gemini Models · Week", usedPercent: 45, accountWide: false },
+        ],
+      })),
+    );
+
+    const summary = await loadProviderUsageSummary({
+      providers: ["google-antigravity"],
+      config: {},
+      now: Date.parse("2026-12-04T09:16:00Z"),
+    });
+
+    expect(mocks.usageAuthWithPlugin).not.toHaveBeenCalled();
+    expect(summary.providers).toHaveLength(1);
+    expect(summary.providers[0]).toMatchObject({
+      provider: "google-antigravity",
+      profileId: "google-antigravity:via:cliproxy:a8",
+      viaLabel: "CLIProxyAPI",
+      windows: [
+        { label: "Gemini Models · 5h", usedPercent: 0, accountWide: false },
+        { label: "Gemini Models · Week", usedPercent: 45, accountWide: false },
+      ],
+    });
   });
 });

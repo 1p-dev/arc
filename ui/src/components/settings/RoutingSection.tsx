@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useLocation } from "react-router-dom";
+import { Link, useInRouterContext, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Check,
@@ -25,6 +25,10 @@ import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
+import { WhatDecidesTrace } from "@/components/settings/WhatDecidesTrace";
+import { buildWhatDecidesTrace } from "@/components/settings/what-decides-trace";
+import { useProjectOptional } from "@/contexts/ProjectContext";
+import { DEFAULT_POOL_ID, useAccountPools, type AccountPool } from "@/gateway/accountPools";
 import { providerProfileIds, withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
 import { setUsedForPlace } from "@/gateway/accountUsedFor";
 import {
@@ -72,7 +76,7 @@ import {
   type RoutingTestContext,
   type RoutingUnavailableModel,
 } from "@/gateway/routing";
-import { refreshConnectedModels, useAgentList, useConnectedModels } from "@/monitors/hooks";
+import { refreshConnectedModels, useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import {
   FLOWDOWN_PREVIEW_SCENARIOS,
@@ -265,23 +269,32 @@ function PredicateEditor(props: {
   predicate: RoutingPredicate;
   providers: RoutingPredicateProviderInfo[];
   agents: { id: string }[];
+  pools?: readonly AccountPool[];
+  projects?: readonly { id: string; name: string }[];
   onChange: (next: RoutingPredicate) => void;
   onRemove: () => void;
 }) {
-  const { predicate, providers, agents, onChange, onRemove } = props;
+  const { predicate, providers, agents, pools = [], projects = [], onChange, onRemove } = props;
   const provider = providers.find((p) => p.id === predicate.provider);
   const valueText = predicateValueText(predicate.value);
 
-  const valueOptions: string[] | null =
-    provider?.options === "agents"
-      ? agents.map((a) => a.id)
-      : provider?.options === "surfaces"
-        ? SURFACE_OPTIONS
-        : provider?.options === "taskKinds"
-          ? TASK_OPTIONS
-          : provider?.options === "boolean"
-            ? ["on", "off"]
-            : null;
+  const namedOptions: Array<{ value: string; label: string }> | null =
+    predicate.provider === "pool" && pools.length > 0
+      ? pools.map((pool) => ({ value: pool.id, label: pool.name }))
+      : predicate.provider === "project" && projects.length > 0
+        ? projects.map((project) => ({ value: project.id, label: project.name }))
+        : provider?.options === "agents"
+          ? agents.map((a) => ({ value: a.id, label: a.id }))
+          : provider?.options === "surfaces"
+            ? SURFACE_OPTIONS.map((s) => ({ value: s, label: SURFACE_LABELS[s] ?? s }))
+            : provider?.options === "taskKinds"
+              ? TASK_OPTIONS.map((t) => ({ value: t, label: TASK_LABELS[t] ?? t }))
+              : provider?.options === "boolean"
+                ? [
+                    { value: "on", label: "on" },
+                    { value: "off", label: "off" },
+                  ]
+                : null;
 
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
@@ -308,16 +321,18 @@ function PredicateEditor(props: {
         <option value="in">is any of</option>
         <option value="matches">matches</option>
       </select>
-      {valueOptions && (predicate.op ?? "eq") === "eq" ? (
+      {namedOptions && (predicate.op ?? "eq") === "eq" ? (
         <select
           value={valueText}
           onChange={(e) => onChange({ ...predicate, value: e.target.value })}
-          className="h-9 rounded-lg border border-border bg-background px-2.5 text-sm font-mono focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+          className="h-9 rounded-lg border border-border bg-background px-2.5 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
         >
-          {!valueOptions.includes(valueText) && <option value={valueText}>{valueText || "—"}</option>}
-          {valueOptions.map((v) => (
-            <option key={v} value={v}>
-              {v}
+          {!namedOptions.some((opt) => opt.value === valueText) && (
+            <option value={valueText}>{valueText ? "Choose…" : "—"}</option>
+          )}
+          {namedOptions.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
             </option>
           ))}
         </select>
@@ -365,6 +380,8 @@ function RuleEditModal(props: {
   providers: RoutingPredicateProviderInfo[];
   roles: readonly string[];
   agents: { id: string }[];
+  pools?: readonly AccountPool[];
+  projects?: readonly { id: string; name: string }[];
   /** routing_unavailable flags -- rows the router skips get an "Ignored" pill. */
   unavailableModels?: RoutingUnavailableModel[];
   /** The chat switches the page holds, and the write of one ("Use it automatically" on a refused fallback). */
@@ -375,7 +392,7 @@ function RuleEditModal(props: {
   /** Header label — "Add Rule" for a brand-new rule, "Edit Rule" otherwise. */
   title?: string;
 }) {
-  const { table, providers, roles, agents, onSave, onClose, title = "Edit Rule" } = props;
+  const { table, providers, roles, agents, pools, projects, onSave, onClose, title = "Edit Rule" } = props;
   const [draft, setDraft] = useState<RoutingRule>(() => clone(props.rule));
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
   const chain = listRefModels(table, draft.use);
@@ -499,6 +516,8 @@ function RuleEditModal(props: {
                     predicate={pred}
                     providers={providers}
                     agents={agents}
+                    pools={pools}
+                    projects={projects}
                     onChange={(next) => {
                       const when = [...draft.when];
                       when[i] = next;
@@ -653,12 +672,22 @@ export function SimulateBox(props: {
   agents: { id: string }[];
   /** The kind of account behind a chain entry's provider, for the label beside it. */
   accountKindOf: (raw: string) => AccountKind | undefined;
+  pools?: readonly AccountPool[];
+  projects?: readonly { id: string; name: string }[];
+  table?: RoutingTable;
+  connectedModels?: readonly ModelChoice[];
+  unavailable?: readonly RoutingUnavailableModel[];
+  initialRoute?: ResolvedRoute | null;
 }) {
   const routing = useRoutingApi();
+  const inRouter = useInRouterContext();
   const [agentId, setAgentId] = useState("");
   const [surface, setSurface] = useState("");
   const [taskKind, setTaskKind] = useState("");
   const [scope, setScope] = useState("");
+  const [poolId, setPoolId] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [sessionPin, setSessionPin] = useState("");
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ResolvedRoute | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -686,9 +715,11 @@ export function SimulateBox(props: {
         surface: surface || undefined,
         taskKind: taskKind || undefined,
         scope: scope || undefined,
+        poolId: poolId || undefined,
+        projectId: projectId || undefined,
         voiceMode: surface === "voice" ? true : undefined,
       }),
-    [runContext, agentId, surface, taskKind, scope],
+    [runContext, agentId, surface, taskKind, scope, poolId, projectId],
   );
 
   const runPreview = useCallback(
@@ -697,13 +728,33 @@ export function SimulateBox(props: {
       setSurface(context.surface ?? "");
       setTaskKind(context.taskKind ?? "");
       setScope(context.scope ?? "");
+      setPoolId(context.poolId ?? "");
+      setProjectId(context.projectId ?? "");
+      setSessionPin("");
       void runContext(context);
     },
     [runContext],
   );
 
+  const activeRoute = result ?? props.initialRoute ?? null;
+  const trace = useMemo(
+    () =>
+      buildWhatDecidesTrace({
+        route: activeRoute,
+        table: props.table ?? {},
+        pools: props.pools ?? [],
+        activePoolId: poolId || DEFAULT_POOL_ID,
+        connectedModels: props.connectedModels ?? [],
+        unavailable: props.unavailable ?? [],
+        sessionPinModel: sessionPin || undefined,
+      }),
+    [activeRoute, props.table, props.pools, poolId, props.connectedModels, props.unavailable, sessionPin],
+  );
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" data-routing-simulate>
+      <WhatDecidesTrace trace={trace} loading={running} />
+
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-xs font-medium text-muted-foreground">Quick preview</span>
         {FLOWDOWN_PREVIEW_SCENARIOS.map((scenario) => (
@@ -720,7 +771,7 @@ export function SimulateBox(props: {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
         <label className="block">
           <span className="block text-xs font-medium text-muted-foreground mb-1.5">Agent</span>
           <select
@@ -785,11 +836,75 @@ export function SimulateBox(props: {
             ))}
           </select>
         </label>
+        {(props.pools?.length ?? 0) > 0 && (
+          <label className="block">
+            <span className="block text-xs font-medium text-muted-foreground mb-1.5">Account pool</span>
+            <select
+              value={poolId}
+              onChange={(e) => setPoolId(e.target.value)}
+              data-simulate-pool-select
+              className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+            >
+              <option value="">Default Pool</option>
+              {(props.pools ?? []).map((pool) => (
+                <option key={pool.id} value={pool.id}>
+                  {pool.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {(props.projects?.length ?? 0) > 0 && (
+          <label className="block">
+            <span className="block text-xs font-medium text-muted-foreground mb-1.5">Project</span>
+            <select
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              data-simulate-project-select
+              className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+            >
+              <option value="">Any project</option>
+              {(props.projects ?? []).map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {(props.connectedModels?.length ?? 0) > 0 && (
+          <label className="block">
+            <span className="block text-xs font-medium text-muted-foreground mb-1.5">Session pin (optional)</span>
+            <select
+              value={sessionPin}
+              onChange={(e) => setSessionPin(e.target.value)}
+              data-simulate-pin-select
+              className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+            >
+              <option value="">No pin</option>
+              {(props.connectedModels ?? []).map((model) => {
+                const key = `${model.provider}/${model.id}`;
+                return (
+                  <option key={key} value={key}>
+                    {model.name || model.id}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+        )}
       </div>
 
       <p className="text-xs text-muted-foreground">
-        With nothing configured, the answer is the built-in default: your first
-        provider's first model (drag the order under Admin → Accounts).
+        With no pin, rule, or explicit default chain, routing follows your active pool's account order (drag order under{" "}
+        {inRouter ? (
+          <Link to="/admin/accounts" className="font-medium text-foreground underline underline-offset-2">
+            Accounts &amp; Pools
+          </Link>
+        ) : (
+          <span className="font-medium text-foreground">Accounts &amp; Pools</span>
+        )}
+        ).
       </p>
 
       <button
@@ -1050,12 +1165,22 @@ const SUBTAB_TO_ASSIST_ID: Record<ModelsSubTab, string> = {
 
 // ── Section ─────────────────────────────────────────────────────────────────
 
-export function RoutingSection() {
+export function RoutingSection({
+  viewMode = "legacy",
+}: {
+  viewMode?: "chat-and-rules" | "effort" | "legacy";
+} = {}) {
   const routing = useRoutingApi();
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const agents = useAgentList();
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
+  const { pools } = useAccountPools();
+  const projectCtx = useProjectOptional();
+  const projects = useMemo(
+    () => (projectCtx?.projects ?? []).map((project) => ({ id: project.id, name: project.name })),
+    [projectCtx?.projects],
+  );
   // The kind of account a chain entry runs on ("API", "Subscription" or
   // "Included"): the pinned account's own for `provider/model@profile`, else
   // the provider's, from the same onboard.status rows the pickers read; a bare
@@ -1066,10 +1191,47 @@ export function RoutingSection() {
     [connectedModels, connectedProviders],
   );
 
-  // URL-driven sub-tabs under /admin/models. Each is its own route, and the
-  // page owns the tab strip that navigates between them.
+  // URL-driven sub-tabs for legacy `/admin/models*`, or unified viewMode under `/admin/routing`.
   const location = useLocation();
-  const subTab = modelsSubTabFromPath(location.pathname);
+  const legacySubTab = modelsSubTabFromPath(location.pathname);
+  const subTab: ModelsSubTab =
+    viewMode === "effort" ? "effort" : viewMode === "chat-and-rules" ? "default" : legacySubTab;
+  const showDefault = viewMode === "chat-and-rules" || subTab === "default";
+  const showEffort = viewMode === "effort" || (viewMode === "legacy" && subTab === "effort");
+  const showRules = viewMode === "chat-and-rules" || (viewMode === "legacy" && subTab === "advanced");
+  const showSimulate = viewMode === "chat-and-rules" || (viewMode === "legacy" && subTab === "simulate");
+
+  // Support deep-link focus when redirected from `/admin/models/routing` or `/admin/models/simulate`.
+  const focusSection = useMemo(() => {
+    try {
+      return new URLSearchParams(location.search).get("section");
+    } catch {
+      return null;
+    }
+  }, [location.search]);
+
+  useEffect(() => {
+    if (viewMode !== "chat-and-rules" || !focusSection) return;
+    const id = focusSection === "rules" ? "routing-rules" : focusSection === "simulate" ? "routing-simulate" : null;
+    if (!id) return;
+    const el = document.getElementById(id);
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [viewMode, focusSection]);
+
+  const humanPredicateValue = useCallback(
+    (provider: string, value: string): string => {
+      if (provider === "pool") {
+        return pools.find((pool) => pool.id === value)?.name ?? "Account pool";
+      }
+      if (provider === "project") {
+        return projects.find((project) => project.id === value)?.name ?? "Project";
+      }
+      return predicateValueLabel(provider, value);
+    },
+    [pools, projects],
+  );
 
   // Publish the ACTIVE sub-tab's assist definition while mounted (the panel
   // re-themes and the site-context marker re-anchors as the operator moves
@@ -1408,8 +1570,16 @@ export function RoutingSection() {
       <div className={`${assistOpen ? "lg:col-span-3" : "lg:col-span-2"} space-y-6`}>
 
       {/* ── Default: the catch-all chain ──────────────────── */}
-      {subTab === "default" && (
-        <div className="space-y-4">
+      {showDefault && (
+        <section id="routing-default-strategy" data-routing-section="default-strategy" className="space-y-4">
+          {viewMode === "chat-and-rules" && (
+            <div>
+              <h2 className="text-base font-semibold text-foreground">Default strategy</h2>
+              <p className="text-xs text-muted-foreground">
+                Set an explicit model chain, let Auto pick, or leave the list empty to follow Default Pool account order.
+              </p>
+            </div>
+          )}
           {(defaultBlocked.length > 0 || defaultCooling.length > 0) && (
             <Notice tone="warning" accent>
               <TriangleAlert aria-hidden="true" />
@@ -1463,21 +1633,24 @@ export function RoutingSection() {
             </Notice>
           )}
           {noDefaultConfigured && (
-            <Notice tone="info" accent>
+            <Notice tone="info" accent data-routing-follow-default-pool>
               <Info aria-hidden="true" />
               <NoticeText>
-                Nothing is in the default order, so your first provider's first model is used:
+                Following <span className="font-semibold">Default Pool</span> account order — no explicit default chain is set, so the first ready account serves:
                 {implicitDefault ? (
                   <span className="font-mono font-semibold"> {implicitDefault}</span>
                 ) : noProviderConnected ? (
-                  " none yet, because no provider is connected. Connect one under Admin → Accounts."
+                  " none yet, because no account is connected. Connect one under Accounts & Pools."
                 ) : (
                   " resolving…"
                 )}
               </NoticeText>
               <NoticeText className="text-muted-foreground">
-                This follows the provider order (drag it under Admin → Accounts). Add a
-                model below if you want an explicit default instead.
+                Drag account priority or manage pools in{" "}
+                <Link to="/admin/accounts" className="font-medium text-foreground underline underline-offset-2">
+                  Accounts &amp; Pools
+                </Link>
+                , or add models below to set an explicit default chain.
               </NoticeText>
             </Notice>
           )}
@@ -1498,17 +1671,25 @@ export function RoutingSection() {
             agentsMayAsk={agentsMayAsk}
             onAgentsMayAsk={async (on) => setAgentsMayAskState(await routing.setAgentsMayAsk(on))}
           />
-        </div>
+        </section>
       )}
 
       {/* ── Effort: instance-wide defaults ───────────────── */}
-      {subTab === "effort" && (
+      {showEffort && (
         <DefaultEffortCard connectedModels={connectedModels} connectedProviders={connectedProviders} />
       )}
 
-      {/* ── Advanced Routing: rules, lists, simulate ──────── */}
-      {subTab === "advanced" && (
-        <>
+      {/* ── Advanced Routing: rules, lists ──────── */}
+      {showRules && (
+        <section id="routing-rules" data-routing-section="rules" className={cn("space-y-4", viewMode === "chat-and-rules" && "pt-4 border-t border-border/60")}>
+          {viewMode === "chat-and-rules" && (
+            <div>
+              <h2 className="text-base font-semibold text-foreground">Advanced Routing rules</h2>
+              <p className="text-xs text-muted-foreground">
+                Send specific agents, pools, projects, surfaces, or tasks to their own model chain. First matching rule wins.
+              </p>
+            </div>
+          )}
           <div className="space-y-4">
             <ListScopeNote scope="advanced-routing">
               A chat's own pick comes before every rule, and the first rule that matches a run serves it.
@@ -1598,9 +1779,9 @@ export function RoutingSection() {
                                         : "matches";
                                   const value = Array.isArray(pred.value)
                                     ? pred.value
-                                        .map((v) => predicateValueLabel(pred.provider, v))
+                                        .map((v) => humanPredicateValue(pred.provider, v))
                                         .join(", ")
-                                    : predicateValueLabel(pred.provider, pred.value);
+                                    : humanPredicateValue(pred.provider, pred.value);
                                   return `${label} ${op} ${value}`;
                                 })
                                 .join(" and ");
@@ -1742,11 +1923,32 @@ export function RoutingSection() {
                 ))}
             </div>
           )}
-        </>
+        </section>
       )}
 
-      {/* ── Simulate ──────────────────────────────────────── */}
-      {subTab === "simulate" && <SimulateBox agents={agents} accountKindOf={chainAccountKind} />}
+      {/* ── Simulate & "What decides?" trace ──────────────── */}
+      {showSimulate && (
+        <section id="routing-simulate" data-routing-section="simulate" className={cn("space-y-4", viewMode === "chat-and-rules" && "pt-4 border-t border-border/60")}>
+          {viewMode === "chat-and-rules" && (
+            <div>
+              <h2 className="text-base font-semibold text-foreground">Simulate &amp; “What decides?”</h2>
+              <p className="text-xs text-muted-foreground">
+                Inspect the exact resolution order for any agent, pool, project, or surface without sending a message.
+              </p>
+            </div>
+          )}
+          <SimulateBox
+            agents={agents}
+            accountKindOf={chainAccountKind}
+            pools={pools}
+            projects={projects}
+            table={draft}
+            connectedModels={connectedModels}
+            unavailable={unavailable}
+            initialRoute={defaultRoute}
+          />
+        </section>
+      )}
 
       {/* Changes auto-save (debounced); a quiet indicator beats a missable Apply. */}
       {saving && (
@@ -1801,6 +2003,8 @@ export function RoutingSection() {
           providers={providersInfo}
           roles={roles}
           agents={agents}
+          pools={pools}
+          projects={projects}
           unavailableModels={unavailable}
           switches={switches}
           onSetSwitch={setModelSwitch}
@@ -1816,6 +2020,8 @@ export function RoutingSection() {
           providers={providersInfo}
           roles={roles}
           agents={agents}
+          pools={pools}
+          projects={projects}
           unavailableModels={unavailable}
           switches={switches}
           onSetSwitch={setModelSwitch}

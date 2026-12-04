@@ -128,6 +128,56 @@ describe("spread", () => {
     });
     expect(noProfile.profileId).toBe("x:model-meter-full");
   });
+
+  it("skips a week-full account even when the provider has no custom placementProfile", () => {
+    const chosen = placeAccount({
+      strategy: "spread",
+      candidates: [
+        candidate("openai-codex:via:cliproxy:a6", {
+          profile: DEFAULT_PLACEMENT_PROFILE,
+          windows: [
+            { label: "5h", usedPercent: 0, accountWide: true },
+            { label: "Week", usedPercent: 100, accountWide: true },
+          ],
+        }),
+        candidate("openai-codex:via:cliproxy:a7", {
+          profile: DEFAULT_PLACEMENT_PROFILE,
+          windows: [
+            { label: "5h", usedPercent: 25, accountWide: true },
+            { label: "Week", usedPercent: 40, accountWide: true },
+          ],
+        }),
+      ],
+    });
+    expect(chosen.profileId).toBe("openai-codex:via:cliproxy:a7");
+  });
+
+  it("skips a week-full multi-group Antigravity account (D1 a2) in favour of a sibling with room (D2 a8)", () => {
+    const chosen = placeAccount({
+      strategy: "spread",
+      candidates: [
+        candidate("google-antigravity:via:cliproxy:a2", {
+          profile: DEFAULT_PLACEMENT_PROFILE,
+          windows: [
+            { label: "Gemini Models · 5h", usedPercent: 0, accountWide: false },
+            { label: "Gemini Models · Week", usedPercent: 100, accountWide: false },
+            { label: "Claude and GPT models · 5h", usedPercent: 0, accountWide: false },
+            { label: "Claude and GPT models · Week", usedPercent: 20, accountWide: false },
+          ],
+        }),
+        candidate("google-antigravity:via:cliproxy:a8", {
+          profile: DEFAULT_PLACEMENT_PROFILE,
+          windows: [
+            { label: "Gemini Models · 5h", usedPercent: 0, accountWide: false },
+            { label: "Gemini Models · Week", usedPercent: 45, accountWide: false },
+            { label: "Claude and GPT models · 5h", usedPercent: 0, accountWide: false },
+            { label: "Claude and GPT models · Week", usedPercent: 10, accountWide: false },
+          ],
+        }),
+      ],
+    });
+    expect(chosen.profileId).toBe("google-antigravity:via:cliproxy:a8");
+  });
 });
 
 describe("fill", () => {

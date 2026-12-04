@@ -1,5 +1,5 @@
 import { buildProbeTarget, type ProbeInput, type ProbeTarget } from "./probe.js";
-import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
+import { getVirtualAccountAdapter } from "./virtual-account-adapter.js";
 
 // Synchronous model discovery for `providers.discover` (the Admin → Accounts
 // "add provider" confirm step). Where `probe.ts` answers "is this endpoint
@@ -87,11 +87,11 @@ export async function discoverProviderModels(
     if (response.ok) {
       try {
         const ids = parseModelIds(target.kind, await response.json());
-        // A CLIProxyAPI router's per-account prefixed copies (`a1/<id>`) are not models to confirm (router S4).
-        result.models =
-          rec.type.trim().toLowerCase() === "cliproxy"
-            ? dropRouterPrefixedCopies(ids.map((id) => ({ id }))).map((row) => row.id)
-            : ids;
+        // Let a registered virtual-account adapter filter per-account prefixed copies from its raw `/models` list.
+        const adapter = getVirtualAccountAdapter(rec.type);
+        result.models = adapter?.filterDiscoveredModels
+          ? adapter.filterDiscoveredModels(ids.map((id) => ({ id }))).map((row) => row.id)
+          : ids;
       } catch {
         // Body was not JSON; reachability is already proven, just no ids.
       }
