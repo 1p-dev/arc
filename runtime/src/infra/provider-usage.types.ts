@@ -158,9 +158,7 @@ export type ProviderUsageSnapshot = {
    * cooldowns so the UI and availability verdicts can explain a router-side hold truthfully).
    */
   externalCooldown?: ProviderUsageExternalCooldown;
-  /**
-   * The upstream account is resting on its own provider or harness cooldown until `until` (used by machine sign-ins).
-   */
+  /** The upstream account is resting on its own provider or harness cooldown until `until` (used by machine sign-ins). */
   resting?: { until: number; reason: string };
   // Per-account cooldown is NOT carried here: it is owned by the cooldown
   // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).
