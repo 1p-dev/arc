@@ -33,6 +33,7 @@ import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 
 const KEY_REF = { source: "vault" as const, provider: "player-one" as const, id: "item-cliproxy-client" };
 const NOW = Date.parse("2026-12-04T02:15:00Z");
+const NOW_ISO = "2026-12-04T02:15:00.000Z";
 
 function legacyDerived(prefix: string, ref?: string, extraMeta?: Record<string, string>) {
   return {
@@ -162,7 +163,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
         anthropic: ["anthropic:direct"],
       },
       ownerBilling: {
-        "cliproxy:default": { default: { mode: "flat_rate", setAt: NOW - 10_000, by: "operator" } },
+        "cliproxy:default": { default: { mode: "flat_rate", at: NOW_ISO, by: "operator" } },
       },
       accountPlace: {
         "cliproxy:default": "routable",
@@ -178,15 +179,15 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       },
       accountYesSince: NOW - 100_000,
       accountYes: {
-        "cliproxy:a1": { chat: { at: NOW - 50_000, by: "operator", via: "ui", billing: "flat_rate" } },
+        "cliproxy:a1": { chat: { at: NOW - 50_000, by: "operator", via: "page", billing: "flat_rate" } },
         "cliproxy:a6": {
-          chat: { at: NOW - 50_000, by: "operator", via: "ui", billing: "flat_rate" },
-          "image-generation": { at: NOW - 50_000, by: "operator", via: "ui", billing: "flat_rate" },
+          chat: { at: NOW - 50_000, by: "operator", via: "page", billing: "flat_rate" },
+          "image-generation": { at: NOW - 50_000, by: "operator", via: "page", billing: "flat_rate" },
         },
-        "cliproxy:a8": { chat: { at: NOW - 50_000, by: "operator", via: "ui", billing: "flat_rate" } },
+        "cliproxy:a8": { chat: { at: NOW - 50_000, by: "operator", via: "page", billing: "flat_rate" } },
       },
       agentUse: {
-        "cliproxy:a1": { allowed: true, setAt: NOW - 20_000, by: "operator" },
+        "cliproxy:a1": { allowed: true, at: NOW_ISO, by: "operator" },
       },
       operatorDisabled: {
         "cliproxy:a8": { setAt: NOW - 5_000 },
@@ -263,7 +264,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       ref: "ref-a1",
       label: "CLIProxyAPI",
     });
-    expect(store.agentUse?.["anthropic:via:cliproxy:a1"]).toEqual({ allowed: true, setAt: NOW - 20_000, by: "operator" });
+    expect(store.agentUse?.["anthropic:via:cliproxy:a1"]).toEqual({ allowed: true, at: NOW_ISO, by: "operator" });
     expect(store.operatorDisabled?.["google-antigravity:via:cliproxy:a8"]).toEqual({ setAt: NOW - 5_000 });
     expect(store.usageStats?.["anthropic:via:cliproxy:a1"]).toEqual({ lastUsed: NOW - 3_000, errorCount: 1 });
 
@@ -338,11 +339,11 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
       },
       accountYes: {
         // Even if a9 had an old accountYes, unverified fail-closed MUST NOT allow automatic routing!
-        "cliproxy:a9": { chat: { at: NOW - 5000, by: "operator", via: "ui", billing: "flat_rate" } },
+        "cliproxy:a9": { chat: { at: NOW - 5000, by: "operator", via: "page", billing: "flat_rate" } },
       },
       ownerBilling: {
-        "cliproxy:a2": { default: { mode: "pay_per_use", setAt: NOW - 1000, by: "operator" } },
-        "cliproxy:a7": { cleared: { at: NOW - 1000, by: "agent" } },
+        "cliproxy:a2": { default: { mode: "pay_per_use", at: NOW_ISO, by: "operator" } },
+        "cliproxy:a7": { cleared: { at: NOW_ISO, by: "agent" } },
       },
     };
     writeStore(store);
@@ -405,7 +406,7 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
         "cliproxy:a1": legacyDerived("a1", "ref-a1"),
       },
       ownerBilling: {
-        "cliproxy:default": { default: { mode: "pay_per_use", setAt: NOW - 1000, by: "operator" } },
+        "cliproxy:default": { default: { mode: "pay_per_use", at: NOW_ISO, by: "operator" } },
       },
     };
     const outcome = applyVirtualAccountMigrationToStore(store, {

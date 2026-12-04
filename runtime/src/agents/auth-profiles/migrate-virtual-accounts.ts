@@ -23,7 +23,8 @@
 
 import type { AccountKind } from "../../canon/account-kind.js";
 import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
-import { ROUTABLE_KINDS, type AccountPlace, type RoutableKind } from "../../canon/account-routability.js";
+import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
+import { ROUTING_KINDS } from "../../canon/routing-kinds.js";
 import type { OwnerBillingSetting } from "../../canon/owner-billing.js";
 import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { guardRouterManagementFetch } from "../../gateway/router-panel/management-hold.js";
@@ -547,7 +548,7 @@ function capturePreMigrationBillingState(store: AuthProfileStore, oldProfileId: 
   const preCanBill = storedProfileCanBill(store, oldProfileId);
   const preEffectivePlaces = new Map<RoutableKind, AccountPlace | undefined>();
   const kindsToCheck = new Set<RoutableKind>([
-    ...ROUTABLE_KINDS,
+    ...ROUTING_KINDS,
     ...((Object.keys(preKindPlaces?.places ?? {}) as RoutableKind[]) ?? []),
   ]);
   for (const kind of kindsToCheck) {

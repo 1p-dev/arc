@@ -45,6 +45,7 @@ import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 
 const KEY_REF = { source: "vault" as const, provider: "player-one" as const, id: "item-cliproxy-client" };
 const NOW = Date.parse("2026-12-04T02:00:00Z");
+const NOW_ISO = "2026-12-04T02:00:00.000Z";
 
 function makeAdapter(overrides: Partial<VirtualAccountAdapter> = {}): VirtualAccountAdapter {
   return {
@@ -272,7 +273,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
       metadata: { displayName: "Work Claude Max" },
     };
     customized.ownerBilling = {
-      "anthropic:via:cliproxy:a1": { default: { mode: "pay_per_use", setAt: NOW, by: "operator" } },
+      "anthropic:via:cliproxy:a1": { default: { mode: "pay_per_use", at: NOW_ISO, by: "operator" } },
     };
     customized.operatorDisabled = {
       "anthropic:via:cliproxy:a1": { setAt: NOW },
@@ -282,7 +283,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
       "anthropic:via:cliproxy:a1": "not_routable",
     };
     customized.agentUse = {
-      "anthropic:via:cliproxy:a1": { allowed: false, setAt: NOW, by: "operator" },
+      "anthropic:via:cliproxy:a1": { allowed: false, at: NOW_ISO, by: "operator" },
     };
     customized.usageStats = {
       "anthropic:via:cliproxy:a1": { lastUsed: NOW - 1000 },
@@ -325,7 +326,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     expect(after.ownerBilling?.["anthropic:via:cliproxy:a1"]?.default?.mode).toBe("pay_per_use");
     expect(after.operatorDisabled?.["anthropic:via:cliproxy:a1"]).toEqual({ setAt: NOW });
     expect(after.accountPlace?.["anthropic:via:cliproxy:a1"]).toBe("not_routable");
-    expect(after.agentUse?.["anthropic:via:cliproxy:a1"]).toEqual({ allowed: false, setAt: NOW, by: "operator" });
+    expect(after.agentUse?.["anthropic:via:cliproxy:a1"]).toEqual({ allowed: false, at: NOW_ISO, by: "operator" });
     expect(after.usageStats?.["anthropic:via:cliproxy:a1"]?.lastUsed).toBe(NOW - 1000);
     expect(readDefaultAccountPool()?.accountOrder).toEqual(poolBefore);
   });
@@ -443,7 +444,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     const res = await handleOnboardAuthRemove({
       profileId: "anthropic:via:cliproxy:a1",
       stateDir,
-      log: { info: () => {}, warn: () => {} },
+      log: { info: () => {}, warn: () => {}, error: () => {} },
     });
     expect(res).toEqual({ ok: false, error: ROUTER_DERIVED_REMOVE_REFUSED });
   });
@@ -460,6 +461,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
         api: "openai-completions",
         enabled: true,
         discovery: false,
+        position: 0,
         meta: {},
       },
       {
@@ -469,6 +471,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
         api: "openai-completions",
         enabled: false,
         discovery: false,
+        position: 1,
         meta: {},
       },
     ];
@@ -522,6 +525,7 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
       api: "openai-completions",
       enabled: true,
       discovery: true,
+      position: 0,
       meta: {
         routerPanel: {
           managementKeyVaultItemId: "item-mgmt",

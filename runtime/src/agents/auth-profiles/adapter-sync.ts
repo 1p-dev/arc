@@ -430,7 +430,7 @@ export function applyAdapterAccountsToStore(
 
     const prevProfileId = existingMatch?.profileId ?? targetProfileId;
     const prevCred = existingMatch?.credential ?? (existingAtTarget as ApiKeyCredential);
-    const mergedCred = carryForwardOperatorMetadata(prevCred, nextCred);
+    const mergedCred = carryForwardOperatorMetadata(prevCred, nextCred) as VirtualAccountCredential;
 
     if (prevProfileId !== targetProfileId) {
       store.profiles[targetProfileId] = mergedCred;
