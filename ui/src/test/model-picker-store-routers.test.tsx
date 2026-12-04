@@ -47,11 +47,11 @@ afterEach(() => {
 describe("the store-fed full-screen picker", () => {
   it("groups virtual via-router models under their real upstream services with no synthetic cliproxy/* groups", async () => {
     const models = [
-      { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", provider: "anthropic" },
-      { id: "gpt-5.4", name: "GPT-5.4", provider: "openai" },
-      { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", provider: "google" },
-      { id: "claude-opus-4-6-thinking", name: "Claude Opus 4.6 Thinking", provider: "google-antigravity" },
-      { id: "grok-4", name: "Grok 4", provider: "xai" },
+      { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", provider: "anthropic", connected: true },
+      { id: "gpt-5.4", name: "GPT-5.4", provider: "openai", connected: true },
+      { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", provider: "google", connected: true },
+      { id: "claude-opus-4-6-thinking", name: "Claude Opus 4.6 Thinking", provider: "google-antigravity", connected: true },
+      { id: "grok-4", name: "Grok 4", provider: "xai", connected: true },
     ];
     const via = {
       adapter: "cliproxy",
