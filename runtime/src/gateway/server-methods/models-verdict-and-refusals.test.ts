@@ -84,7 +84,9 @@ describe("models.list verdict & off annotations + truthful refusals (D-1203)", (
       context: ctx,
       respond: (ok, payload) => {
         expect(ok).toBe(true);
-        respondedPayload = payload as { models?: Array<Record<string, unknown>> };
+        respondedPayload = payload as {
+          models?: Array<{ provider: string; id: string; [key: string]: unknown }>;
+        };
       },
     } as Parameters<(typeof modelsHandlers)["models.list"]>[0]);
 
