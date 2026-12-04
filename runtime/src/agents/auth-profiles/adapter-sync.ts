@@ -216,39 +216,96 @@ function clearPerProfileStoreState(store: AuthProfileStore, profileId: string): 
   }
 }
 
-function movePerProfileStoreState(store: AuthProfileStore, fromId: string, toId: string): void {
-  if (fromId === toId) {
-    return;
+type CapturedPerProfileState = {
+  accountPlace?: NonNullable<AuthProfileStore["accountPlace"]>[string];
+  accountKindPlaces?: NonNullable<AuthProfileStore["accountKindPlaces"]>[string];
+  accountYes?: NonNullable<AuthProfileStore["accountYes"]>[string];
+  agentUse?: NonNullable<AuthProfileStore["agentUse"]>[string];
+  operatorDisabled?: NonNullable<AuthProfileStore["operatorDisabled"]>[string];
+  ownerBilling?: NonNullable<AuthProfileStore["ownerBilling"]>[string];
+  usageStats?: NonNullable<AuthProfileStore["usageStats"]>[string];
+};
+
+function capturePerProfileStoreState(store: AuthProfileStore, profileId: string): CapturedPerProfileState {
+  return {
+    ...(store.accountPlace?.[profileId] !== undefined ? { accountPlace: store.accountPlace[profileId] } : {}),
+    ...(store.accountKindPlaces?.[profileId] !== undefined
+      ? { accountKindPlaces: structuredClone(store.accountKindPlaces[profileId]) }
+      : {}),
+    ...(store.accountYes?.[profileId] !== undefined
+      ? { accountYes: structuredClone(store.accountYes[profileId]) }
+      : {}),
+    ...(store.agentUse?.[profileId] !== undefined ? { agentUse: structuredClone(store.agentUse[profileId]) } : {}),
+    ...(store.operatorDisabled?.[profileId] !== undefined
+      ? { operatorDisabled: structuredClone(store.operatorDisabled[profileId]) }
+      : {}),
+    ...(store.ownerBilling?.[profileId] !== undefined
+      ? { ownerBilling: structuredClone(store.ownerBilling[profileId]) }
+      : {}),
+    ...(store.usageStats?.[profileId] !== undefined
+      ? { usageStats: structuredClone(store.usageStats[profileId]) }
+      : {}),
+  };
+}
+
+function restorePerProfileStoreState(
+  store: AuthProfileStore,
+  profileId: string,
+  captured: CapturedPerProfileState,
+): void {
+  clearPerProfileStoreState(store, profileId);
+  if (captured.accountPlace !== undefined) {
+    store.accountPlace = { ...store.accountPlace, [profileId]: captured.accountPlace };
   }
-  clearPerProfileStoreState(store, toId);
-  if (store.accountPlace?.[fromId] !== undefined) {
-    store.accountPlace = { ...store.accountPlace, [toId]: store.accountPlace[fromId] };
-    delete store.accountPlace[fromId];
+  if (captured.accountKindPlaces !== undefined) {
+    store.accountKindPlaces = { ...store.accountKindPlaces, [profileId]: structuredClone(captured.accountKindPlaces) };
   }
-  if (store.accountKindPlaces?.[fromId] !== undefined) {
-    store.accountKindPlaces = { ...store.accountKindPlaces, [toId]: structuredClone(store.accountKindPlaces[fromId]) };
-    delete store.accountKindPlaces[fromId];
+  if (captured.accountYes !== undefined) {
+    store.accountYes = { ...store.accountYes, [profileId]: structuredClone(captured.accountYes) };
   }
-  if (store.accountYes?.[fromId] !== undefined) {
-    store.accountYes = { ...store.accountYes, [toId]: structuredClone(store.accountYes[fromId]) };
-    delete store.accountYes[fromId];
+  if (captured.agentUse !== undefined) {
+    store.agentUse = { ...store.agentUse, [profileId]: structuredClone(captured.agentUse) };
   }
-  if (store.agentUse?.[fromId] !== undefined) {
-    store.agentUse = { ...store.agentUse, [toId]: structuredClone(store.agentUse[fromId]) };
-    delete store.agentUse[fromId];
+  if (captured.operatorDisabled !== undefined) {
+    store.operatorDisabled = { ...store.operatorDisabled, [profileId]: structuredClone(captured.operatorDisabled) };
   }
-  if (store.operatorDisabled?.[fromId] !== undefined) {
-    store.operatorDisabled = { ...store.operatorDisabled, [toId]: structuredClone(store.operatorDisabled[fromId]) };
-    delete store.operatorDisabled[fromId];
+  if (captured.ownerBilling !== undefined) {
+    store.ownerBilling = { ...store.ownerBilling, [profileId]: structuredClone(captured.ownerBilling) };
   }
-  if (store.ownerBilling?.[fromId] !== undefined) {
-    store.ownerBilling = { ...store.ownerBilling, [toId]: structuredClone(store.ownerBilling[fromId]) };
-    delete store.ownerBilling[fromId];
+  if (captured.usageStats !== undefined) {
+    store.usageStats = { ...store.usageStats, [profileId]: structuredClone(captured.usageStats) };
   }
-  if (store.usageStats?.[fromId] !== undefined) {
-    store.usageStats = { ...store.usageStats, [toId]: structuredClone(store.usageStats[fromId]) };
-    delete store.usageStats[fromId];
+}
+
+/** Filter out cyclic or still-live source IDs before persisting `migrated_profiles` redirects. */
+function filterAcyclicRedirectsForStore(
+  renamed: Readonly<Record<string, string>>,
+  liveProfiles: Readonly<Record<string, AuthProfileCredential>> | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const maxHops = Object.keys(renamed).length + 1;
+  for (const [from, to] of Object.entries(renamed)) {
+    if (!from || !to || from === to) {
+      continue;
+    }
+    // Never redirect a profile ID that is still a live account (e.g. a1 <-> a2 prefix swap).
+    if (liveProfiles && Object.hasOwn(liveProfiles, from)) {
+      continue;
+    }
+    let cur: string | undefined = to;
+    let cyclic = false;
+    for (let hop = 0; hop < maxHops && cur; hop += 1) {
+      if (cur === from) {
+        cyclic = true;
+        break;
+      }
+      cur = renamed[cur];
+    }
+    if (!cyclic) {
+      out[from] = to;
+    }
   }
+  return out;
 }
 
 function pruneUnservedVirtualKindPlaces(
@@ -337,16 +394,27 @@ export function applyAdapterAccountsToStore(
   }
   result.connectionProfileId = connectionProfileId;
 
-  // Index existing virtual accounts belonging to this connection by `via.ref` so 0-model
-  // syncs preserve custom names, pool positions, billing, Used-for switches, and Turn off.
-  const existingByRef = new Map<string, { profileId: string; credential: VirtualAccountCredential }>();
+  // Phase 1 (snapshot & plan, zero store mutations):
+  // Index existing virtual accounts belonging to this connection by `via.ref` AND snapshot each
+  // profile's per-profile state up front so prefix swaps (`a1 <-> a2`) or multi-account moves
+  // never overwrite or cross-contaminate consent/billing regardless of snapshot enumeration order.
+  const existingByRef = new Map<
+    string,
+    { profileId: string; credential: VirtualAccountCredential; state: CapturedPerProfileState }
+  >();
+  const initialOwnedProfileIds = new Set<string>();
   for (const [profileId, credential] of Object.entries(store.profiles)) {
     if (
       isVirtualAccountCredential(credential) &&
       credential.via.adapter.trim().toLowerCase() === adapterId &&
       credential.via.connectionProfileId === connectionProfileId
     ) {
-      existingByRef.set(credential.via.ref, { profileId, credential });
+      initialOwnedProfileIds.add(profileId);
+      existingByRef.set(credential.via.ref, {
+        profileId,
+        credential,
+        state: capturePerProfileStoreState(store, profileId),
+      });
     }
   }
 
@@ -359,6 +427,34 @@ export function applyAdapterAccountsToStore(
     }
   }
 
+  type PlannedAccount =
+    | {
+        kind: "add";
+        targetProfileId: string;
+        nextCred: VirtualAccountCredential;
+        servedModelsLength: number;
+      }
+    | {
+        kind: "keep";
+        targetProfileId: string;
+        prevCred: VirtualAccountCredential;
+        mergedCred: VirtualAccountCredential;
+        nextCred: VirtualAccountCredential;
+        servedModelsLength: number;
+      }
+    | {
+        kind: "rename";
+        prevProfileId: string;
+        targetProfileId: string;
+        mergedCred: VirtualAccountCredential;
+        nextCred: VirtualAccountCredential;
+        state: CapturedPerProfileState;
+        servedModelsLength: number;
+      };
+
+  const planned: PlannedAccount[] = [];
+  const plannedTargetIds = new Set<string>();
+  const stayingInPlaceIds = new Set<string>();
   const keptProfileIds = new Set<string>();
   let prunedPlaces = false;
   let syncedCount = 0;
@@ -393,14 +489,12 @@ export function applyAdapterAccountsToStore(
 
     const targetProfileId = virtualAccountProfileId(upstreamProvider, adapterId, prefix);
     const existingAtTarget = store.profiles[targetProfileId];
-    const existingAtTargetOwned = Boolean(
-      existingAtTarget &&
-      isVirtualAccountCredential(existingAtTarget) &&
-      existingAtTarget.via.adapter.trim().toLowerCase() === adapterId &&
-      existingAtTarget.via.connectionProfileId === connectionProfileId,
-    );
-    if (existingAtTarget && !existingAtTargetOwned) {
+    if (existingAtTarget && !initialOwnedProfileIds.has(targetProfileId)) {
       result.refused.push({ profileId: targetProfileId, reason: "hand-made-profile" });
+      continue;
+    }
+    if (plannedTargetIds.has(targetProfileId)) {
+      result.refused.push({ profileId: targetProfileId, reason: "invalid-snapshot" });
       continue;
     }
 
@@ -435,22 +529,17 @@ export function applyAdapterAccountsToStore(
       },
     };
 
+    plannedTargetIds.add(targetProfileId);
     keptProfileIds.add(targetProfileId);
     syncedCount += 1;
 
-    // Gate identity strictly by `via.ref`: a new account or a DIFFERENT `auth_index` replacing an
-    // existing account at the same provider/prefix (whether in the same sync or after a prior
-    // removal) MUST clear any stale account-specific state before enrolling with holdBillingUses.
     if (!existingMatch) {
-      clearPerProfileStoreState(store, targetProfileId);
-      store.profiles[targetProfileId] = nextCred;
-      writeNewAccountPlacements({
-        store,
-        profileId: targetProfileId,
-        holdBillingUses: true,
-        now: params.now,
+      planned.push({
+        kind: "add",
+        targetProfileId,
+        nextCred,
+        servedModelsLength: snap.servedModels.length,
       });
-      result.added.push(targetProfileId);
       continue;
     }
 
@@ -459,37 +548,105 @@ export function applyAdapterAccountsToStore(
     const mergedCred = carryForwardOperatorMetadata(prevCred, nextCred) as VirtualAccountCredential;
 
     if (prevProfileId !== targetProfileId) {
-      clearPerProfileStoreState(store, targetProfileId);
-      store.profiles[targetProfileId] = mergedCred;
-      delete store.profiles[prevProfileId];
-      movePerProfileStoreState(store, prevProfileId, targetProfileId);
-      result.renamedProfiles[prevProfileId] = targetProfileId;
-      result.updated.push(targetProfileId);
-    } else if (!sameVirtualCredential(prevCred, mergedCred)) {
-      store.profiles[targetProfileId] = mergedCred;
-      result.updated.push(targetProfileId);
+      planned.push({
+        kind: "rename",
+        prevProfileId,
+        targetProfileId,
+        mergedCred,
+        nextCred,
+        state: existingMatch.state,
+        servedModelsLength: snap.servedModels.length,
+      });
+    } else {
+      stayingInPlaceIds.add(targetProfileId);
+      planned.push({
+        kind: "keep",
+        targetProfileId,
+        prevCred,
+        mergedCred,
+        nextCred,
+        servedModelsLength: snap.servedModels.length,
+      });
+    }
+  }
+
+  // Phase 2 (atomic apply, completely independent of snapshot enumeration order):
+  // 2a. Remove owned profiles that vanished or are vacating their slot, and clear stale per-profile
+  //     state for every vacated/added/renamed slot before writing the new ref-keyed state.
+  for (const oldProfileId of initialOwnedProfileIds) {
+    if (!stayingInPlaceIds.has(oldProfileId)) {
+      delete store.profiles[oldProfileId];
+      clearPerProfileStoreState(store, oldProfileId);
+      if (!keptProfileIds.has(oldProfileId)) {
+        result.removed.push(oldProfileId);
+      }
+    }
+  }
+  for (const item of planned) {
+    if (item.kind !== "keep") {
+      clearPerProfileStoreState(store, item.targetProfileId);
+    }
+  }
+
+  // 2b. Write every planned profile and restore ref-keyed state (or enroll fresh with holdBillingUses).
+  for (const item of planned) {
+    if (item.kind === "add") {
+      store.profiles[item.targetProfileId] = item.nextCred;
+      writeNewAccountPlacements({
+        store,
+        profileId: item.targetProfileId,
+        holdBillingUses: true,
+        now: params.now,
+      });
+      result.added.push(item.targetProfileId);
+      continue;
+    }
+
+    if (item.kind === "rename") {
+      store.profiles[item.targetProfileId] = item.mergedCred;
+      restorePerProfileStoreState(store, item.targetProfileId, item.state);
+      result.renamedProfiles[item.prevProfileId] = item.targetProfileId;
+      result.updated.push(item.targetProfileId);
+    } else if (!sameVirtualCredential(item.prevCred, item.mergedCred)) {
+      store.profiles[item.targetProfileId] = item.mergedCred;
+      result.updated.push(item.targetProfileId);
     }
 
     // Never prune operator kind switches on a 0-model snapshot (temporarily not serving).
     if (
-      snap.servedModels.length > 0 &&
-      nextCred.servedKinds.length > 0 &&
-      pruneUnservedVirtualKindPlaces(store, targetProfileId, nextCred.servedKinds)
+      item.servedModelsLength > 0 &&
+      item.nextCred.servedKinds.length > 0 &&
+      pruneUnservedVirtualKindPlaces(store, item.targetProfileId, item.nextCred.servedKinds)
     ) {
       prunedPlaces = true;
     }
   }
 
-  // Remove virtual accounts belonging to this connection that were not kept.
-  for (const [profileId, credential] of Object.entries(store.profiles)) {
-    if (
-      isVirtualAccountCredential(credential) &&
-      credential.via.adapter.trim().toLowerCase() === adapterId &&
-      credential.via.connectionProfileId === connectionProfileId &&
-      !keptProfileIds.has(profileId)
-    ) {
-      delete store.profiles[profileId];
-      result.removed.push(profileId);
+  // 2c. Simultaneously rewrite renamed IDs in `store.order` and `store.lastGood` so swaps stay intact.
+  if (Object.keys(result.renamedProfiles).length > 0) {
+    if (store.order) {
+      for (const [prov, list] of Object.entries(store.order)) {
+        if (!Array.isArray(list)) {
+          continue;
+        }
+        const seen = new Set<string>();
+        const mapped: string[] = [];
+        for (const id of list) {
+          const next = result.renamedProfiles[id] ?? id;
+          if (next && !seen.has(next)) {
+            seen.add(next);
+            mapped.push(next);
+          }
+        }
+        store.order[prov] = mapped;
+      }
+    }
+    if (store.lastGood) {
+      for (const [prov, id] of Object.entries(store.lastGood)) {
+        if (typeof id === "string" && Object.hasOwn(result.renamedProfiles, id)) {
+          store.lastGood[prov] = result.renamedProfiles[id];
+        }
+      }
     }
   }
 
@@ -830,11 +987,18 @@ export async function syncAdapterAccounts(
   }
 
   // Apply prefix/provider renames in routing.db (`account_pools`, `migrated_profiles`, `harnessPool:*`)
-  // so an existing account keeps its exact pool slot and active sessions lazily redirect.
+  // so an existing account keeps its exact pool slot and active sessions lazily redirect (without
+  // writing cyclic or still-live redirect rows such as an `a1 <-> a2` swap).
   if (Object.keys(syncResult.renamedProfiles).length > 0) {
+    const acyclicRedirects = filterAcyclicRedirectsForStore(
+      syncResult.renamedProfiles,
+      (postStoreSnapshot ?? initialStore).profiles,
+    );
     try {
       rewriteProfilesInAccountPools(syncResult.renamedProfiles, { now });
-      writeMigratedProfiles(syncResult.renamedProfiles, now);
+      if (Object.keys(acyclicRedirects).length > 0) {
+        writeMigratedProfiles(acyclicRedirects, now);
+      }
     } catch (err) {
       log.warn(`evt=adapter_sync_pool_rename_failed provider=${providerId} err=${String(err)}`);
     }

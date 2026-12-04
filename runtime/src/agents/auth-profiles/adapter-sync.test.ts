@@ -834,4 +834,101 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     const remaining = Object.keys(readStore().profiles).toSorted();
     expect(remaining).toEqual(["anthropic:direct", "anthropic:via:cliproxy:b1", "cliproxy-work:default"]);
   });
+
+  it("handles a1 <-> a2 prefix swap cleanly in both snapshot enumeration orders without cross-contaminating consent or writing cyclic redirects", async () => {
+    const idA1 = "anthropic:via:cliproxy:a1";
+    const idA2 = "anthropic:via:cliproxy:a2";
+    const snapAAtA2 = claudeSnapshot({ ref: "ref-a", prefix: "a2" });
+    const snapBAtA1 = claudeSnapshot({ ref: "ref-b", prefix: "a1" });
+
+    for (const order of [
+      [snapAAtA2, snapBAtA1],
+      [snapBAtA1, snapAAtA2],
+    ]) {
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        },
+      };
+      applyAdapterAccountsToStore(store, {
+        adapterId: "cliproxy",
+        provider: "cliproxy",
+        snapshots: [claudeSnapshot({ ref: "ref-a", prefix: "a1" }), claudeSnapshot({ ref: "ref-b", prefix: "a2" })],
+        now: NOW,
+      });
+      const credA = store.profiles[idA1] as VirtualAccountCredential;
+      const credB = store.profiles[idA2] as VirtualAccountCredential;
+      store.profiles[idA1] = { ...credA, metadata: { displayName: "Account A" } };
+      store.profiles[idA2] = { ...credB, metadata: { displayName: "Account B" } };
+      store.accountYes = {
+        [idA1]: { chat: { at: NOW - 1000, by: "operator", via: "page", phrase: "in_your_plan" } },
+      };
+      store.ownerBilling = {
+        [idA1]: { default: { mode: "flat_rate", at: NOW_ISO, by: "operator" } },
+        [idA2]: { default: { mode: "pay_per_use", at: NOW_ISO, by: "operator" } },
+      };
+      store.accountPlace = { [idA1]: "routable", [idA2]: "not_routable" };
+
+      const swapRes = applyAdapterAccountsToStore(store, {
+        adapterId: "cliproxy",
+        provider: "cliproxy",
+        snapshots: order,
+        now: NOW + 1000,
+      });
+      expect(swapRes.removed).toEqual([]);
+
+      const afterA = store.profiles[idA2] as VirtualAccountCredential;
+      const afterB = store.profiles[idA1] as VirtualAccountCredential;
+      expect(afterA?.via.ref).toBe("ref-a");
+      expect(afterA?.metadata?.displayName).toBe("Account A");
+      expect(store.accountYes?.[idA2]?.chat?.phrase).toBe("in_your_plan");
+      expect(store.ownerBilling?.[idA2]?.default?.mode).toBe("flat_rate");
+      expect(store.accountPlace?.[idA2]).toBe("routable");
+
+      expect(afterB?.via.ref).toBe("ref-b");
+      expect(afterB?.metadata?.displayName).toBe("Account B");
+      expect(store.accountYes?.[idA1]).toBeUndefined();
+      expect(store.ownerBilling?.[idA1]?.default?.mode).toBe("pay_per_use");
+      expect(store.accountPlace?.[idA1]).toBe("not_routable");
+    }
+
+    // End-to-end syncAdapterAccounts swap: swaps pool slots cleanly AND writes ZERO cyclic redirects.
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({
+        listAccounts: async () => [
+          claudeSnapshot({ ref: "ref-a", prefix: "a1" }),
+          claudeSnapshot({ ref: "ref-b", prefix: "a2" }),
+        ],
+      }),
+      conn,
+      now: () => NOW,
+    });
+    const poolBefore = readDefaultAccountPool()?.accountOrder ?? [];
+    const idxA1Before = poolBefore.indexOf(idA1);
+    const idxA2Before = poolBefore.indexOf(idA2);
+    expect(idxA1Before).toBeGreaterThanOrEqual(0);
+    expect(idxA2Before).toBeGreaterThanOrEqual(0);
+
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [snapAAtA2, snapBAtA1] }),
+      conn,
+      now: () => NOW + 2000,
+    });
+    const poolAfter = readDefaultAccountPool()?.accountOrder ?? [];
+    expect(poolAfter[idxA1Before]).toBe(idA2);
+    expect(poolAfter[idxA2Before]).toBe(idA1);
+    // Neither swapped live ID is written as a cyclic redirect in migrated_profiles.
+    expect(lookupMigratedProfile(idA1)).toBeUndefined();
+    expect(lookupMigratedProfile(idA2)).toBeUndefined();
+  });
 });
