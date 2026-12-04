@@ -8,8 +8,8 @@ import {
   runRouterBackgroundSync,
 } from "../../gateway/router-panel/background-sync.js";
 import { lastAccountProvider } from "../../gateway/server-methods/disconnect-references.js";
-import { clearAdapterSnapshotsForTests } from "../providers/virtual-account-adapter.js";
 import type { ProviderRecord } from "../providers/store.js";
+import { clearAdapterSnapshotsForTests } from "../providers/virtual-account-adapter.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,

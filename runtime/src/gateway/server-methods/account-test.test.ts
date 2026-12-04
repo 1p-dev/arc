@@ -67,7 +67,13 @@ function store(): AuthProfileStore {
           "claude-haiku-5-5",
         ],
         servedKinds: ["chat"],
-        via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a1", ref: "ref-a1", label: "CLIProxyAPI" },
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a1",
+          ref: "ref-a1",
+          label: "CLIProxyAPI",
+        },
       },
       "google-antigravity:via:cliproxy:a2": {
         type: "api_key",
@@ -76,7 +82,13 @@ function store(): AuthProfileStore {
         accountKind: "subscription",
         servedModels: ["gemini-3.1-flash-image", "gemini-3-flash", "gemini-3.8-flash-tiered", "gemini-4-neon-xhigh"],
         servedKinds: ["chat"],
-        via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a2", ref: "ref-a2", label: "CLIProxyAPI" },
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a2",
+          ref: "ref-a2",
+          label: "CLIProxyAPI",
+        },
       },
       "openai-codex:via:cliproxy:a6": {
         type: "api_key",
@@ -85,7 +97,13 @@ function store(): AuthProfileStore {
         accountKind: "subscription",
         servedModels: ["gpt-5.4", "gpt-5.4-mini", "codex-auto-review", "gpt-image-1.5", "gpt-6-luna", "gpt-6.2-sol"],
         servedKinds: ["chat"],
-        via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a6", ref: "ref-a6", label: "CLIProxyAPI" },
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a6",
+          ref: "ref-a6",
+          label: "CLIProxyAPI",
+        },
       },
       "anthropic:via:cliproxy:a9": {
         type: "api_key",
@@ -94,7 +112,13 @@ function store(): AuthProfileStore {
         accountKind: "subscription",
         servedModels: [],
         servedKinds: ["chat"],
-        via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a9", ref: "ref-a9", label: "CLIProxyAPI" },
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a9",
+          ref: "ref-a9",
+          label: "CLIProxyAPI",
+        },
       },
     },
   };

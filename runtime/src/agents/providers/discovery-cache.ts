@@ -514,9 +514,8 @@ async function syncViaVirtualAccountAdapter(params: {
     const { getAdapterSnapshots } = await import("./virtual-account-adapter.js");
     const snapshots = getAdapterSnapshots(params.providerId);
     if (snapshots && snapshots.length > 0) {
-      const { autoNameAdapterAccountsAfterRead, unnamedSnapshotAccountRefs } = await import(
-        "../auth-profiles/adapter-naming.js"
-      );
+      const { autoNameAdapterAccountsAfterRead, unnamedSnapshotAccountRefs } =
+        await import("../auth-profiles/adapter-naming.js");
       if (unnamedSnapshotAccountRefs(snapshots).length > 0) {
         const named = await autoNameAdapterAccountsAfterRead(params.providerId, undefined, undefined, snapshots);
         if (named.snapshots) {
@@ -526,7 +525,9 @@ async function syncViaVirtualAccountAdapter(params: {
     }
     return "ok";
   } catch (err) {
-    log.warn(`adapter accounts sync failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`);
+    log.warn(
+      `adapter accounts sync failed for ${params.providerId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
     return "failed";
   }
 }

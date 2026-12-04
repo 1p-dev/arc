@@ -2,6 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type {
+  DiscoveredRouterModelRaw,
+  RouterModelMapConfig,
+} from "../../src/agents/providers/router-provider.types.js";
 import {
   exportCliProxyModelAliases,
   operatorRouterModelMapPath,
@@ -11,7 +15,6 @@ import {
   type RouterCanonicalModelRow,
   type RouterCatalogueLookup,
 } from "./src/router-model-map.js";
-import type { DiscoveredRouterModelRaw, RouterModelMapConfig } from "../../src/agents/providers/router-provider.types.js";
 
 const tempDirs: string[] = [];
 

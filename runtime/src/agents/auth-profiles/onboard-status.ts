@@ -967,7 +967,11 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       sources.push(`profile:${profileId}`);
       const operatorDisable = store.operatorDisabled?.[profileId];
       const virtualDisplay = isVirtualAccountCredential(c as CoreAuthProfileCredential)
-        ? (c as CoreAuthProfileCredential & { display?: { email?: string; plan?: string; orgName?: string; accountId?: string } }).display
+        ? (
+            c as CoreAuthProfileCredential & {
+              display?: { email?: string; plan?: string; orgName?: string; accountId?: string };
+            }
+          ).display
         : undefined;
       const synthesizedAccount =
         !store.accounts?.[profileId] &&

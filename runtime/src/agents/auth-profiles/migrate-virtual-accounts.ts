@@ -296,7 +296,9 @@ export function hasLegacyRouterDerivedLink(
   if (!profiles || !Object.hasOwn(profiles, profileId)) {
     return false;
   }
-  const entry = profiles[profileId] as { type?: unknown; provider?: unknown; metadata?: { routerDerivedFrom?: unknown } } | undefined;
+  const entry = profiles[profileId] as
+    | { type?: unknown; provider?: unknown; metadata?: { routerDerivedFrom?: unknown } }
+    | undefined;
   if (!entry || entry.type !== "api_key" || typeof entry.provider !== "string") {
     return false;
   }
@@ -305,7 +307,12 @@ export function hasLegacyRouterDerivedLink(
     return false;
   }
   const parent = profiles[from] as { type?: unknown; provider?: unknown } | undefined;
-  if (!parent || parent.type !== "api_key" || typeof parent.provider !== "string" || hasLegacyRouterDerivedMarker(parent)) {
+  if (
+    !parent ||
+    parent.type !== "api_key" ||
+    typeof parent.provider !== "string" ||
+    hasLegacyRouterDerivedMarker(parent)
+  ) {
     return false;
   }
   return parent.provider.trim().toLowerCase() === entry.provider.trim().toLowerCase();

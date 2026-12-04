@@ -39,14 +39,10 @@ describe("executeNameAdapterAccounts (generic VirtualAccountAdapter naming)", ()
   });
 
   it("refuses providers without a registered VirtualAccountAdapter", async () => {
-    const res = await executeNameAdapterAccounts(
-      { provider: "openai" },
-      CTX,
-      {
-        getProvider: () => ({ ...RECORD, id: "openai", type: "openai" }),
-        resolveAdapter: () => undefined,
-      },
-    );
+    const res = await executeNameAdapterAccounts({ provider: "openai" }, CTX, {
+      getProvider: () => ({ ...RECORD, id: "openai", type: "openai" }),
+      resolveAdapter: () => undefined,
+    });
     expect(res).toMatchObject({ status: "error", error: "not_router" });
   });
 
