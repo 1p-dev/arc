@@ -205,6 +205,27 @@ describe("the bar for running work", () => {
     expect(queuedRunFromWaiter({ class: "background", enqueuedAtMs: NOW, position: 3 })).toBeNull();
   });
 
+  it("shows Paused: disk on a background waiter held by disk-critical (T-1202)", () => {
+    const holds = [{ key: "disk-critical", reason: "disk critical: free space is nearly exhausted", sinceMs: NOW - 5_000 }];
+    const held = queuedRunFromWaiter(
+      { class: "background", sessionKey: "agent:daedalus:subagent:a2a-roller", enqueuedAtMs: NOW, position: 1 },
+      holds,
+    )!;
+    expect(held.phase).toBe("paused");
+    expect(held.phaseLabel).toBe("Paused: disk");
+    expect(viewLiveRun(held, NOW)).toMatchObject({
+      tone: "paused",
+      bar: { shape: "held" },
+      status: "Paused: disk",
+    });
+
+    const operatorWaiter = queuedRunFromWaiter(
+      { class: "background", sessionKey: "agent:daedalus:subagent:a2a-roller", enqueuedAtMs: NOW, position: 2, operator: true },
+      holds,
+    )!;
+    expect(operatorWaiter.phase).toBe("queued");
+  });
+
   it("orders work waiting on the operator first, then newest, then the queue", () => {
     const at = (id: string, phase: LiveRun["phase"], startedAtMs: number, queuePosition?: number): LiveRun =>
       ({ id, kind: "job", title: id, href: "/", phase, startedAtMs, queuePosition });

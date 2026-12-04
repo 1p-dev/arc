@@ -21,6 +21,7 @@ export type TurnQueueWaiter = {
   enqueuedAtMs: number;
   position: number;
   priority?: boolean;
+  operator?: boolean;
 };
 
 export type TurnQueueInfo = {

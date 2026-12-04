@@ -58,6 +58,7 @@ import {
   CommandLaneWithdrawnError,
   getQueuedCommandCount,
 } from "../../process/command-queue.js";
+import { getTurnHoldForSession, isSessionWaitingInTurnBudget } from "../../process/turn-budget.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
@@ -768,6 +769,7 @@ function resolveQueuedRunPending(sessionKey: string, canonicalKey?: string, sess
       (key) =>
         getQueuedCommandCount(resolveSessionLane(key)) > 0 ||
         isSessionRunQueued({ sessionKey: key }) ||
+        isSessionWaitingInTurnBudget(key) ||
         hasQueuedSessionInput(getPlayerOneDb(), key),
     ) || isSessionRunQueued({ sessionId })
   );
@@ -894,6 +896,7 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     autoContinuationPending,
     status,
     messages: rawMessages.slice(-100),
+    hold: getTurnHoldForSession(canonicalKey) ?? getTurnHoldForSession(sessionKey) ?? null,
     // The stuck-turn notice (#778), under the key the run registered with.
     stuck: activeRunId ? (getStuckTurnNotice(canonicalKey ?? sessionKey) ?? getStuckTurnNotice(sessionKey)) : null,
   });
@@ -1103,6 +1106,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       autoContinuationPending,
       status,
       messages: rawMessages.slice(-100),
+      hold: getTurnHoldForSession(canonicalKey) ?? getTurnHoldForSession(sessionKey) ?? null,
     });
 
     respond(true, {
