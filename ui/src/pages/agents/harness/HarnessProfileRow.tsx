@@ -69,7 +69,7 @@ export function HarnessProfileRow({
         <p id={`${ids}-hint`} className="text-sm text-muted-foreground">
           {profile ? `${profileModelsLine(profile.models, modelLabel)} ` : null}
           The accounts stay {harness.displayName}&apos;s own list. Its sessions take a change when they next start.{" "}
-          <Link to="/admin/harnesses/profiles" className="underline underline-offset-2 hover:text-foreground">
+          <Link to="/admin/routing/profiles" className="underline underline-offset-2 hover:text-foreground">
             Manage profiles
           </Link>
         </p>

@@ -55,7 +55,7 @@ export function HarnessModelSection({
               The rule for {name} {line ?? "picks its models in its own way"}. Change it in Advanced Routing.
             </p>
             <Button asChild variant="outline" size="sm" className={ADMIN_ACTION_BUTTON_CLASS}>
-              <Link to="/admin/models/routing">Open Advanced Routing</Link>
+              <Link to="/admin/routing?section=rules">Open Advanced Routing</Link>
             </Button>
           </div>
         </div>

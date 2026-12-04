@@ -75,10 +75,6 @@ export function DecisionModelsSection() {
     [gw],
   );
 
-  if (error && !purposes) {
-    return <p className="text-sm text-destructive">{error}</p>;
-  }
-
   return (
     <section className="space-y-6" aria-label="Decision models">
       <ListScopeNote scope="decision-models">
@@ -89,6 +85,7 @@ export function DecisionModelsSection() {
         kind="judgement"
         lists={purposes?.purposes.judgement.lists}
         loading={loading && !purposes}
+        error={error}
         refresh={refresh}
         what="the decision models"
         use="Decisions"

@@ -193,14 +193,12 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
   const accountTests = useRowAccountTests();
   const { purposes, loading, error, refresh } = state;
   const answers = purposes?.purposes;
-  if (error && !purposes) {
-    return <p className="text-sm text-destructive">{error}</p>;
-  }
   // Each row says what it is used for, then, for a row that runs on an account, its Test's answer: the Accounts
   // page's own, on the account that would serve (never a real voice).
   const common = {
     lists: lists(purposes, tab),
     loading: loading && !purposes,
+    error,
     refresh,
     renderStatus: (row: PurposeListRow) => {
       const test = accountTests.status(row);

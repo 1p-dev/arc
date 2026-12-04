@@ -129,7 +129,7 @@ export function VoiceListScope({ tab }: { tab: "speech" }) {
         This list speaks spoken replies, narration and audio, and the calls of an agent with no voice of its own, on
         the first row that can serve a call (the free Microsoft voice speaks replies only). The call mode and the
         Realtime list are on{" "}
-        <Link to="/admin/voice/calls" className="font-medium text-primary hover:underline">
+        <Link to="/admin/routing/other/voice/calls" className="font-medium text-primary hover:underline">
           Calls
         </Link>
         .

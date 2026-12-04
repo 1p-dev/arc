@@ -41,12 +41,9 @@ import {
   harnessTransportMode,
   HARNESSES_ROUTE,
   isEndpointsTab,
-  isProfilesPath,
   MACHINE_HARNESSES,
   nextDeadline,
-  PROFILES_PATH,
 } from "./harnesses/model";
-import { RoutingProfilesSection } from "./harnesses/RoutingProfilesSection";
 import { useDeadlineTick } from "./harnesses/use-deadline-tick";
 
 /**
@@ -58,7 +55,7 @@ import { useDeadlineTick } from "./harnesses/use-deadline-tick";
  *     active vs stale sessions, and default machine selection.
  *   Preserves `/admin/harnesses/:harness` deep-links.
  * - Tab 2: LLM Endpoints (`/admin/harnesses?tab=endpoints`; `/admin/endpoints` redirects here).
- * - Profiles (`/admin/harnesses/profiles`): shared routing profiles until Phase 5 moves it into `/admin/routing`.
+ *   Shared routing profiles live at `/admin/routing/profiles` (`/admin/harnesses/profiles` redirects there).
  */
 const HARNESSES_ASSIST = defineAssist({
   id: "admin-harnesses",
@@ -69,12 +66,13 @@ const HARNESSES_ASSIST = defineAssist({
       "The agent can explain both technical harness modes (endpoint-routed vs machine-signed-in), inspect assigned pools, routing profiles, paired machines, and live sessions, and update harness settings when asked.",
   },
   summary:
-    "Admin > AI Providers > Harnesses has tabs for Harnesses, Profiles, and LLM Endpoints. Harnesses splits coding " +
+    "Admin > AI Providers > Harnesses has two tabs: Harnesses and LLM Endpoints. Harnesses splits coding " +
     "harnesses by technical mode: Endpoint-routed harnesses (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, " +
-    "GitHub Copilot) pick a shared Account Pool and a Routing Profile with a read-only preview of ready accounts, " +
-    "At a limit behavior, Model, Reporting, and Sessions; Machine-signed-in harnesses (Antigravity) show paired " +
-    "Sidekick machines, online and sign-in status, quota state, active vs stale sessions, and the default machine " +
-    "for new sessions. LLM Endpoints lists the OpenAI- and Anthropic-compatible direct HTTP endpoints.",
+    "GitHub Copilot) pick a shared Account Pool and a Routing Profile (managed under Routing & Models > Profiles) " +
+    "with a read-only preview of ready accounts, At a limit behavior, Model, Reporting, and Sessions; " +
+    "Machine-signed-in harnesses (Antigravity) show paired Sidekick machines, online and sign-in status, quota state, " +
+    "active vs stale sessions, and the default machine for new sessions. LLM Endpoints lists the OpenAI- and " +
+    "Anthropic-compatible direct HTTP endpoints.",
   skills: ["ui-harnesses"],
   panel: { title: "Harnesses", placeholder: "Ask about harnesses or endpoints…" },
   prompts: [
@@ -86,7 +84,7 @@ const HARNESSES_ASSIST = defineAssist({
   ],
 });
 
-type TopTab = "harnesses" | "profiles" | "endpoints";
+type TopTab = "harnesses" | "endpoints";
 
 function HarnessesTopTabs({ activeTab }: { activeTab: TopTab }) {
   return (
@@ -94,11 +92,6 @@ function HarnessesTopTabs({ activeTab }: { activeTab: TopTab }) {
       <ResponsiveTab asChild active={activeTab === "harnesses"}>
         <Link to={HARNESSES_ROUTE} aria-current={activeTab === "harnesses" ? "page" : undefined} data-harnesses-tab="harnesses">
           Harnesses
-        </Link>
-      </ResponsiveTab>
-      <ResponsiveTab asChild active={activeTab === "profiles"}>
-        <Link to={PROFILES_PATH} aria-current={activeTab === "profiles" ? "page" : undefined} data-harnesses-tab="profiles">
-          Profiles
         </Link>
       </ResponsiveTab>
       <ResponsiveTab asChild active={activeTab === "endpoints"}>
@@ -199,36 +192,7 @@ export default function AdminHarnesses() {
   if (isEndpointsTab(search)) {
     return <Endpoints stickyHeader={<HarnessesTopTabs activeTab="endpoints" />} />;
   }
-  if (isProfilesPath(pathname)) {
-    return <ProfilesTab />;
-  }
   return <HarnessTab harness={harnessFromPath(pathname)} />;
-}
-
-function ProfilesTab() {
-  return (
-    <PageShell
-      stickyHeader={<HarnessesTopTabs activeTab="profiles" />}
-      fullBleedHeader
-      pageHeader={(
-        <PageHeader
-          icon={SquareCode}
-          title="Routing profiles"
-          titleAction={
-            <AssistExplainButton
-              prompt="Explain routing profiles: what a profile is, how a harness agent uses one, which accounts it reaches, and what happens at a limit."
-              title="Help with this page"
-            />
-          }
-          description="Named lists of models your pools and harness agents run on, first model first, with what each does when an account reaches its limit."
-        />
-      )}
-    >
-      <div className="max-w-4xl space-y-10" data-admin-harnesses-page data-assist-surface="Admin › Harnesses › Profiles">
-        <RoutingProfilesSection />
-      </div>
-    </PageShell>
-  );
 }
 
 function HarnessTab({ harness }: { harness: string }) {

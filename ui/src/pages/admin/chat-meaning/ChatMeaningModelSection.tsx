@@ -69,7 +69,7 @@ export function ChatMeaningModelSection({
             </p>
           </div>
           <Button asChild size="sm" variant="outline" className={ACTION_CLASS}>
-            <Link to={billed ? "/admin/embedding-models" : "/admin/accounts"}>
+            <Link to={billed ? "/admin/routing/other/embeddings" : "/admin/accounts"}>
               {billed ? "Embedding Models" : "Open Accounts"}
             </Link>
           </Button>

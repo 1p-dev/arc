@@ -80,9 +80,6 @@ export function WebSearchSection() {
     [gw],
   );
 
-  if (error && !purposes) {
-    return <p className="text-sm text-destructive">{error}</p>;
-  }
   return (
     <section className="space-y-6" aria-label="Web search providers">
       <ListScopeNote scope="web-search">
@@ -93,6 +90,7 @@ export function WebSearchSection() {
         kind="web-search"
         lists={purposes?.purposes["web-search"].lists}
         loading={loading && !purposes}
+        error={error}
         refresh={refresh}
         what="the web search providers"
         use="Web search"
