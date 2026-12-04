@@ -9,7 +9,7 @@ import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
-import { normalizeProviderId } from "../agents/provider-id.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
 import type { AvailabilityCaller } from "../canon/availability-verdict.js";

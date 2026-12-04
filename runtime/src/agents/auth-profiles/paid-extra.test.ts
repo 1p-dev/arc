@@ -110,8 +110,8 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
     expect(credentialDrawsPaidExtra({ metadata: { paidExtra: true as unknown as string } })).toBe(true);
     expect(credentialDrawsPaidExtra({ metadata: { paidExtra: "off" } })).toBe(false);
     expect(credentialDrawsPaidExtra({ metadata: { paidExtra: false as unknown as string } })).toBe(false);
-    expect(credentialDrawsPaidExtra({ metadata: {} })).toBeUndefined();
-    expect(credentialDrawsPaidExtra(undefined)).toBeUndefined();
+    expect(credentialDrawsPaidExtra({ metadata: {} })).toBe(false);
+    expect(credentialDrawsPaidExtra(undefined)).toBe(false);
   });
 
   it("returns plan_can_cost_extra (canBill: true) even when ownerBilling is flat_rate", () => {
@@ -135,51 +135,51 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
   it("parses Codex paid credits into extraUsage and leaves unreported payloads undefined", () => {
     expect(
       parseCodexUsagePayload(
-        JSON.stringify({
+        {
           plan_type: "plus",
           credits: { has_credits: true, balance: "12.50" },
-        }),
+        },
         NOW,
       ).extraUsage,
-    ).toEqual({ enabled: true, canServe: true });
+    ).toEqual({ enabled: true, canServe: true, spendLimitReached: false, currency: "USD", decimalPlaces: 2 });
 
     expect(
       parseCodexUsagePayload(
-        JSON.stringify({
+        {
           plan_type: "pro",
           credits: { has_credits: true, unlimited: true },
-        }),
+        },
         NOW,
       ).extraUsage,
-    ).toEqual({ enabled: true, canServe: true });
+    ).toEqual({ enabled: true, canServe: true, spendLimitReached: false });
 
     expect(
       parseCodexUsagePayload(
-        JSON.stringify({
+        {
           plan_type: "plus",
           credits: { has_credits: true, balance: "0" },
-        }),
+        },
         NOW,
       ).extraUsage,
-    ).toEqual({ enabled: true, canServe: false, spendLimitReached: true });
+    ).toEqual({ enabled: true, canServe: false, spendLimitReached: true, currency: "USD", decimalPlaces: 2 });
 
     expect(
       parseCodexUsagePayload(
-        JSON.stringify({
+        {
           plan_type: "plus",
           credits: { has_credits: false, balance: "0" },
-        }),
+        },
         NOW,
       ).extraUsage,
-    ).toEqual({ enabled: false, canServe: false });
+    ).toEqual({ enabled: false, canServe: false, spendLimitReached: false, currency: "USD", decimalPlaces: 2 });
 
     // Unreported credits must stay undefined so Arc never invents a false block.
     expect(
       parseCodexUsagePayload(
-        JSON.stringify({
+        {
           plan_type: "plus",
           rate_limit: { primary_window: { used_percent: 25, reset_after_seconds: 3600 } },
-        }),
+        },
         NOW,
       ).extraUsage,
     ).toBeUndefined();
@@ -276,9 +276,11 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
     };
     store.accountYes = {
       "openai-codex:via:cliproxy:a6": {
-        at: NOW - 10_000,
-        phrase: "in_your_plan",
-        by: "operator",
+        chat: {
+          at: NOW - 10_000,
+          phrase: "in_your_plan",
+          by: "operator",
+        },
       },
     };
 
@@ -293,7 +295,7 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
         caller: "automatic",
         now: NOW,
       },
-      { readStore: () => store, readProviders: () => [] },
+      { store, providers: [] },
     );
     expect(heldAuto.automatic).toBe(false);
     expect(heldAuto.canBill).toBe(true);
@@ -309,16 +311,18 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
         caller: "operator",
         now: NOW,
       },
-      { readStore: () => store, readProviders: () => [] },
+      { store, providers: [] },
     );
     expect(heldOperator.pickable).toBe(true);
     expect(heldOperator.reason).toBe("billing_hold");
 
     // Once the operator grants one clear Allow for plan_can_cost_extra, automatic routing resumes.
     store.accountYes["openai-codex:via:cliproxy:a6"] = {
-      at: NOW,
-      phrase: "plan_can_cost_extra",
-      by: "operator",
+      chat: {
+        at: NOW,
+        phrase: "plan_can_cost_extra",
+        by: "operator",
+      },
     };
     const allowed = evaluateAvailability(
       {
@@ -328,7 +332,7 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
         caller: "automatic",
         now: NOW,
       },
-      { readStore: () => store, readProviders: () => [] },
+      { store, providers: [] },
     );
     expect(allowed.automatic).toBe(true);
     expect(allowed.canBill).toBe(true);
@@ -345,7 +349,7 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
         caller: "automatic",
         now: NOW,
       },
-      { readStore: () => store, readProviders: () => [] },
+      { store, providers: [] },
     );
     expect(reverted.automatic).toBe(true);
     expect(reverted.canBill).toBe(false);

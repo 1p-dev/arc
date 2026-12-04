@@ -32,6 +32,7 @@ import {
   normalizeVerifiedCanonicalRef,
   resolveCuratedCanonicalTarget,
 } from "./providers/discovered-model-metadata.js";
+import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
 
 /** A model as the contract reads it: its row is found by provider and id, its wire by api. */
@@ -77,6 +78,13 @@ function resolveContractForModel(model: ModelRef): RequestContract | undefined {
   const meta = getDiscoveredModelMetadata(model.provider, model.id);
   const discoveredRef = normalizeVerifiedCanonicalRef(meta?.canonicalRef);
   if (discoveredRef) {
+    const caps = meta?.routerCapabilities ?? getCachedRouterCapabilities(model.provider);
+    if (
+      caps?.thinking === "dropped" ||
+      (model.api === "anthropic-messages" && caps?.nativeAnthropicWire === "dropped")
+    ) {
+      return undefined;
+    }
     const parsed = splitCanonicalRef(discoveredRef);
     if (parsed) {
       const contract = curatedRequestContract(parsed.provider, parsed.modelId, model.api);

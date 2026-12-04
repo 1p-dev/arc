@@ -133,24 +133,38 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
  */
 export function withUsageMetadata(
   status: OnboardStatus,
-  _deps: { getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined } = {},
+  deps: { getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined } = {},
 ): OnboardStatus {
+  const readUpstreams = deps.getUpstreams ?? getRouterUpstreams;
   return {
     ...status,
     providers: status.providers.map((row) => {
       const provider = row.canonicalProvider ?? row.provider;
       const meta = resolveProviderUsageMetadataFromManifests({ provider });
       const usageKind = meta?.usageKind;
-      if (!usageKind) {
+      const isLinkedRouter = meta?.authMode === "router-management" && row.routerKeyLinked === true;
+      if (!usageKind && !isLinkedRouter) {
         return row;
       }
-      if (meta.authMode === "router-management" && !row.routerKeyLinked) {
+      if (meta?.authMode === "router-management" && !row.routerKeyLinked) {
         return row;
       }
+      const rawUpstreams = isLinkedRouter ? readUpstreams(provider) : undefined;
+      const routerUpstreams =
+        rawUpstreams && rawUpstreams.length > 0 && !rawUpstreams.every((u) => u.kind === "included")
+          ? rawUpstreams.map(({ id, company, kind, label, plan }) => ({
+              id,
+              company,
+              kind,
+              label,
+              ...(plan ? { plan } : {}),
+            }))
+          : undefined;
       return {
         ...row,
-        usageKind,
+        ...(usageKind ? { usageKind } : {}),
         usageLabel: resolveUsageProviderLabel(provider),
+        ...(routerUpstreams ? { routerUpstreams } : {}),
       };
     }),
   };

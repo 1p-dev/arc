@@ -89,7 +89,7 @@ export function readAccountPlace(
       beforeYes === undefined
         ? use === "chat"
           ? storedProfileBaseCanBill(store, profileId)
-          : storedProfileGainedKindCanBill(store, profileId, modelId)
+          : storedProfileGainedKindCanBill(store, profileId)
         : storedProfileCanBill(store, profileId, modelId),
   });
 }

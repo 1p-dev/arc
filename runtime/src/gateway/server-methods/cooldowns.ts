@@ -1,12 +1,10 @@
 import { authProfileDisplayName } from "../../agents/auth-profiles/accounts.js";
+import { isManagedInfrastructureCredential } from "../../agents/auth-profiles/credential-state.js";
 import { pruneModelCooldowns } from "../../agents/auth-profiles/model-cooldowns.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import type { ProfileUsageStats } from "../../agents/auth-profiles/types.js";
 import { clearAuthProfileCooldown } from "../../agents/auth-profiles/usage.js";
-import {
-  isManagedInfrastructureCredential,
-  isVirtualAccountCredential,
-} from "../../agents/auth-profiles/virtual-account-fields.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { emitCooldownEvent } from "../../agents/cooldown/events.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import {
@@ -15,8 +13,8 @@ import {
 } from "../../agents/providers/virtual-account-adapter.js";
 import { resolveVirtualAccountUsageAuthForProfile } from "../../infra/provider-usage.auth.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.load.js";
-import { guardRouterManagementFetch } from "../../infra/router-management-guard.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { guardRouterManagementFetch } from "../router-panel/management-hold.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**

@@ -225,7 +225,67 @@ export function clearConfiguredModelMetadata(): void {
   configuredMetadataByKey.clear();
 }
 
+type IndexedRouterRow = {
+  key: string;
+  owner: string;
+  provider: string;
+  id: string;
+  rank: readonly [number, number, number, string];
+};
+
+const discoveredRowsByCanonical = new Map<string, IndexedRouterRow[]>();
+const discoveredCanonicalByKey = new Map<string, string>();
+const CEILING_RANK: Readonly<Record<string, number>> = { max: 0, xhigh: 1, high: 2, medium: 3, low: 4, minimal: 5 };
+
+function indexedRowRank(
+  meta: DiscoveredModelMetadata,
+  modelId: string,
+  canonicalRef: string,
+): IndexedRouterRow["rank"] | undefined {
+  if (meta.pinnedEffort || meta.variant) {
+    return undefined;
+  }
+  const ceiling = meta.effortCeiling ? (CEILING_RANK[meta.effortCeiling] ?? Object.keys(CEILING_RANK).length) : -1;
+  const id = modelId.trim().toLowerCase();
+  const makerId = canonicalRef.slice(canonicalRef.indexOf("/") + 1).toLowerCase();
+  return [meta.effortCeiling ? 1 : 0, ceiling, id === makerId ? 0 : 1, id];
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function compareIndexedRows(a: IndexedRouterRow, b: IndexedRouterRow): number {
+  return (
+    compareText(a.owner, b.owner) ||
+    a.rank[0] - b.rank[0] ||
+    a.rank[1] - b.rank[1] ||
+    a.rank[2] - b.rank[2] ||
+    compareText(a.rank[3], b.rank[3])
+  );
+}
+
+function unindexDiscoveredRow(key: string): void {
+  const canonical = discoveredCanonicalByKey.get(key);
+  if (canonical === undefined) {
+    return;
+  }
+  discoveredCanonicalByKey.delete(key);
+  const rows = discoveredRowsByCanonical.get(canonical);
+  if (!rows) {
+    return;
+  }
+  const at = rows.findIndex((row) => row.key === key);
+  if (at >= 0) {
+    rows.splice(at, 1);
+  }
+  if (rows.length === 0) {
+    discoveredRowsByCanonical.delete(canonical);
+  }
+}
+
 function forgetDiscoveredKey(key: string): void {
+  unindexDiscoveredRow(key);
   discoveredMetadataByKey.delete(key);
   discoveredModelIdByKey.delete(key);
   const provider = key.slice(0, key.indexOf("::"));
@@ -238,6 +298,7 @@ function forgetDiscoveredKey(key: string): void {
 
 export function setDiscoveredModelMetadata(provider: string, modelId: string, meta: DiscoveredModelMetadata): void {
   const key = metaKey(provider, modelId);
+  unindexDiscoveredRow(key);
   discoveredMetadataByKey.set(key, meta);
   discoveredModelIdByKey.set(key, modelId.trim());
   const owner = providerKey(provider);
@@ -247,6 +308,39 @@ export function setDiscoveredModelMetadata(provider: string, modelId: string, me
     discoveredKeysByProvider.set(owner, keys);
   }
   keys.add(key);
+  const verified = meta.canonicalRef ? normalizeVerifiedCanonicalRef(meta.canonicalRef) : undefined;
+  const rank = verified ? indexedRowRank(meta, modelId, verified) : undefined;
+  if (!verified || !rank) {
+    return;
+  }
+  const row: IndexedRouterRow = { key, owner, provider: provider.trim(), id: modelId.trim(), rank };
+  let rows = discoveredRowsByCanonical.get(verified);
+  if (!rows) {
+    rows = [];
+    discoveredRowsByCanonical.set(verified, rows);
+  }
+  const at = rows.findIndex((other) => compareIndexedRows(row, other) < 0);
+  rows.splice(at < 0 ? rows.length : at, 0, row);
+  discoveredCanonicalByKey.set(key, verified);
+}
+
+/**
+ * The discovered rows whose verified canonical model is `canonicalRef` (`<maker>/<id>`).
+ * Sync map lookup; excludes pinned-effort and variant rows; ordered by provider id then rank.
+ */
+export function discoveredRowsServingCanonical(canonicalRef: string): Array<{ provider: string; id: string }> {
+  const wanted = normalizeVerifiedCanonicalRef(canonicalRef);
+  const rows = wanted ? discoveredRowsByCanonical.get(wanted) : undefined;
+  if (!rows) {
+    return [];
+  }
+  const out: Array<{ provider: string; id: string }> = [];
+  for (const row of rows) {
+    if (normalizeVerifiedCanonicalRef(discoveredMetadataByKey.get(row.key)?.canonicalRef) === wanted) {
+      out.push({ provider: row.provider, id: row.id });
+    }
+  }
+  return out;
 }
 
 export function getDiscoveredModelMetadata(provider: string, modelId: string): DiscoveredModelMetadata | undefined {
@@ -271,11 +365,13 @@ export function listDiscoveredModelIdsForProvider(provider: string): string[] {
 export function clearDiscoveredModelMetadata(provider?: string): void {
   if (!provider) {
     discoveredMetadataByKey.clear();
+    discoveredRowsByCanonical.clear();
+    discoveredCanonicalByKey.clear();
     discoveredKeysByProvider.clear();
     discoveredModelIdByKey.clear();
     return;
   }
-  for (const key of discoveredKeysByProvider.get(providerKey(provider)) ?? []) {
+  for (const key of Array.from(discoveredKeysByProvider.get(providerKey(provider)) ?? [])) {
     forgetDiscoveredKey(key);
   }
 }
