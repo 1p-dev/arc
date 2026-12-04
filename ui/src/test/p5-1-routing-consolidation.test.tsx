@@ -124,6 +124,8 @@ vi.mock("@/site-assist/AssistPrompt", () => ({
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
+import { GatewayContext } from "@/gateway/store";
+import type { GatewayClient } from "@/gateway/client";
 import AdminRouting from "@/pages/admin/AdminRouting";
 
 function resetGatewayInstance() {
@@ -211,16 +213,18 @@ function setupGateway() {
 
 function renderRoutingAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/admin/routing" element={<AdminRouting />} />
-        <Route path="/admin/routing/effort" element={<AdminRouting />} />
-        <Route path="/admin/routing/profiles" element={<AdminRouting />} />
-        <Route path="/admin/routing/other" element={<AdminRouting />} />
-        <Route path="/admin/routing/other/:otherTab" element={<AdminRouting />} />
-        <Route path="/admin/routing/other/voice/:voiceTab" element={<AdminRouting />} />
-      </Routes>
-    </MemoryRouter>,
+    <GatewayContext.Provider value={state.gateway as unknown as GatewayClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/admin/routing" element={<AdminRouting />} />
+          <Route path="/admin/routing/effort" element={<AdminRouting />} />
+          <Route path="/admin/routing/profiles" element={<AdminRouting />} />
+          <Route path="/admin/routing/other" element={<AdminRouting />} />
+          <Route path="/admin/routing/other/:otherTab" element={<AdminRouting />} />
+          <Route path="/admin/routing/other/voice/:voiceTab" element={<AdminRouting />} />
+        </Routes>
+      </MemoryRouter>
+    </GatewayContext.Provider>,
   );
 }
 
