@@ -1,6 +1,6 @@
 {
   "name": "figures",
-  "hint": "numbers by category",
+  "hint": "headline metrics, changes",
   "when": "A few figures at a glance (sales, traffic, an inbox): tiles with a label, the figure, a change pill and a line.",
   "vary": "Fill: data shaped like the sample (stats: label, value, change, description, changeLabel).",
   "title": "This week at the bakery",
