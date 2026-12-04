@@ -27,7 +27,12 @@ import {
 import { normalizeProviderId } from "../provider-id.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
-import { emptyFailClosedPool, resolveActivePoolForContext, UNREADABLE_ACTIVE_POOL_ID } from "./active-pool.js";
+import {
+  emptyFailClosedPool,
+  type ResolvedActivePool,
+  resolveActivePoolForContext,
+  UNREADABLE_ACTIVE_POOL_ID,
+} from "./active-pool.js";
 import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
 import {
@@ -40,6 +45,7 @@ import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { builtInJob } from "./needs.js";
 import {
   type AccountPool,
+  DEFAULT_ACCOUNT_POOL_ID,
   deriveProviderOrderFromPool,
   readAccountPool,
   readDefaultAccountPool,
@@ -247,6 +253,11 @@ export type NoRoute = {
   autoPick?: undefined;
   /** Why there is no model, in words: every empty answer says why, Simulate's included. */
   reason: string;
+  /**
+   * True when routing intentionally failed closed on an active pool boundary (disabled chat capability,
+   * missing/empty named pool, or unreadable pool binding) so callers surface `reason` directly to the operator.
+   */
+  poolRefused?: true;
   /**
    * A job by need that has no model: one no person watches, on an account
    * whose terms rule out background use, or one naming an account with
@@ -1479,12 +1490,13 @@ function autoProvidersInRoutingOrderInScope(
   routable: (row: { provider: string; model: string }) => boolean;
 } {
   const activePool = opts
-    ? resolveEffectivePool(opts)
+    ? resolveEffectivePoolWithMeta(opts).pool
     : (() => {
         try {
           return readDefaultAccountPool();
         } catch {
-          return emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID);
+          // No pool context -> Default Pool is in play: degrade to default provider order (store.ts:404).
+          return undefined;
         }
       })();
   if (activePool?.disabledKinds?.chat === true) {
@@ -1536,7 +1548,9 @@ function autoProvidersInRoutingOrderInScope(
  * no provider, the route has no model and the chat reads "Select a model":
  * routing does not fall back to a row kept out.
  */
-function resolveEffectivePool(ctx: Pick<RoutingContext, "poolId" | "agentId" | "projectId">): AccountPool | undefined {
+function resolveEffectivePoolWithMeta(
+  ctx: Pick<RoutingContext, "poolId" | "agentId" | "projectId">,
+): ResolvedActivePool {
   try {
     return resolveActivePoolForContext(
       {
@@ -1548,11 +1562,52 @@ function resolveEffectivePool(ctx: Pick<RoutingContext, "poolId" | "agentId" | "
         readPool: readAccountPool,
         readDefaultPool: readDefaultAccountPool,
       },
-    ).pool;
+    );
   } catch {
-    // Fail closed on any throwing pool-row read: never collapse to "no pool" / Default Pool.
-    return emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID);
+    const explicitPoolId = ctx.poolId?.trim().toLowerCase();
+    // Degrade to Default Pool ONLY when Default Pool is explicitly in play (store.ts:404).
+    // Any named pool or unreadable pool binding fails closed with a plain operator message.
+    if (explicitPoolId === DEFAULT_ACCOUNT_POOL_ID) {
+      return {
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        pool: undefined,
+        source: "session_explicit",
+        exists: true,
+      };
+    }
+    return {
+      poolId: UNREADABLE_ACTIVE_POOL_ID,
+      pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+      source: explicitPoolId ? "session_explicit" : ctx.agentId?.trim() ? "agent" : "default",
+      exists: false,
+    };
   }
+}
+
+function formatPoolRefusalReason(resolved: ResolvedActivePool): string | undefined {
+  const pool = resolved.pool;
+  if (!pool) {
+    return undefined;
+  }
+  if (pool.disabledKinds?.chat === true) {
+    return `Chat is turned off for ${pool.name}. Turn chat back on for that pool or choose another pool.`;
+  }
+  if (pool.id === UNREADABLE_ACTIVE_POOL_ID) {
+    if (resolved.source === "agent") {
+      return "Could not read this agent's account pool binding from the routing store, so chat paused instead of falling back to another payer's accounts. Retry once the routing store is readable or flush routing caches.";
+    }
+    if (resolved.source === "project") {
+      return "Could not read this project's account pool binding, so chat paused instead of falling back to another payer's accounts. Retry once the store is readable.";
+    }
+    return "Could not read the active account pool from the routing store, so chat paused instead of falling back to another payer's accounts. Retry once the routing store is readable or flush routing caches.";
+  }
+  if (!pool.isDefault && !resolved.exists) {
+    return `Account pool "${pool.name}" could not be found, so chat paused instead of falling back to another payer's accounts. Choose an active pool or restore it.`;
+  }
+  if (!pool.isDefault && pool.accountOrder.length === 0) {
+    return `Account pool "${pool.name}" has no accounts configured for chat. Add an account to that pool or choose another pool.`;
+  }
+  return undefined;
 }
 
 function providerServesChatInPool(
@@ -2106,9 +2161,10 @@ export function resolveRoute(params: { cfg: PlayerOneConfig | undefined; context
 function resolveRouteInScope(params: { cfg: PlayerOneConfig | undefined; context: RoutingContext }): ResolvedRoute {
   const cfg = params.cfg ?? {};
   const compiled = compileRoutes(cfg);
-  const activePool = resolveEffectivePool(params.context);
+  const resolvedPool = resolveEffectivePoolWithMeta(params.context);
+  const activePool = resolvedPool.pool;
   const facts = resolutionFacts(cfg, compiled, activePool);
-  const route = resolveRouteTier({ cfg, context: params.context, compiled, facts, activePool });
+  const route = resolveRouteTier({ cfg, context: params.context, compiled, facts, resolvedPool });
   const restored = appendLastResortQuarantined({
     route,
     retryable: compiled.retryableUnavailable,
@@ -2354,17 +2410,16 @@ function resolveRouteTier(params: {
   context: RoutingContext;
   compiled: CompiledRoutes;
   facts: ResolutionFacts;
-  activePool?: AccountPool;
+  resolvedPool: ResolvedActivePool;
 }): ResolvedRoute {
-  const { cfg, compiled, facts, activePool } = params;
+  const { cfg, compiled, facts, resolvedPool } = params;
+  const activePool = resolvedPool.pool;
   const ctx = params.context;
   const { connected, judge } = facts;
 
-  if (activePool?.disabledKinds?.chat === true) {
-    return noRoute([], `Chat is disabled in ${activePool.name}.`);
-  }
-  if (activePool && !activePool.isDefault && activePool.accountOrder.length === 0) {
-    return noRoute([], `Pool "${activePool.name}" has no eligible chat accounts.`);
+  const poolRefusal = formatPoolRefusalReason(resolvedPool);
+  if (poolRefusal) {
+    return { ...noRoute([], poolRefusal), poolRefused: true as const };
   }
 
   // Drops carried down from higher-precedence tiers that FULLY collapsed

@@ -6,6 +6,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { resolveCompactionAccount } from "../compaction-account.js";
 import { getApiKeyForModel } from "../model-auth.js";
 import { runWithModelFallback } from "../model-fallback.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
@@ -374,16 +375,130 @@ describe("chat-turn pool payer fence", () => {
     );
     expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([]);
 
-    // router.ts fails closed instead of collapsing to "no pool" / Default Pool.
+    // router.ts fails closed with a plain operator message (never exposing raw "__unreadable__" sentinel).
     const route = resolveRoute({
       cfg: {},
       context: { agentId: "main", sessionId: "agent:main:web:1", poolId: "pool-2" },
     });
     expect(route.source).toBe("none");
     expect(route.poolId).toBe(poolsStore.UNREADABLE_ACCOUNT_POOL_ID);
+    expect(route.poolRefused).toBe(true);
+    expect(route.reason).not.toContain("__unreadable__");
+    expect(route.reason).toMatch(/could not read/i);
 
     const auto = autoProvidersInRoutingOrder({}, { poolId: "pool-2" });
     expect(auto.providers).toEqual([]);
+  });
+
+  it("does not blank no-kind callers when chat is turned off in Default Pool (Fable P2)", () => {
+    poolsStore.writeAccountPool({
+      id: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+      name: poolsStore.DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:acct-a", "anthropic:acct-b"],
+      disabledKinds: { chat: true },
+      strategy: { kind: "inherit" },
+    });
+    const store = makeTwoAccountStore();
+
+    // Callers that omit `routableFor` (usage reads, discovery, labels) still see all accounts.
+    expect(resolveAuthProfileOrder({ store, provider: "anthropic" })).toEqual(["anthropic:acct-a", "anthropic:acct-b"]);
+    expect(
+      resolveAuthProfileOrder({ store, provider: "anthropic", poolId: poolsStore.DEFAULT_ACCOUNT_POOL_ID }),
+    ).toEqual(["anthropic:acct-a", "anthropic:acct-b"]);
+
+    // Callers that explicitly ask for `chat` are still fenced by `disabledKinds.chat`.
+    expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([]);
+  });
+
+  it("degrades to default chain when routing.db cannot open on Default Pool, but fails closed with plain message on named/unreadable pool binding (Arc Manager ruling)", async () => {
+    const unwritableDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-unreadable-routing-db-"));
+    try {
+      // Point routing.db at a directory path so openRoutingStoreHandle() catches and returns null (store.ts:404).
+      setRoutingDbPathForTests(unwritableDir);
+
+      // Default Pool explicitly in play -> degrades to default chain (does NOT refuse with poolRefused).
+      const defaultRoute = resolveRoute({
+        cfg: { agents: { defaults: { model: { primary: "anthropic/claude-sonnet-4-6" } } } },
+        context: {
+          agentId: "main",
+          sessionId: "agent:main:web:default-degrade",
+          poolId: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+        },
+      });
+      expect(defaultRoute.source).not.toBe("none");
+      expect(defaultRoute.primary).toMatchObject({ provider: "anthropic", model: "claude-sonnet-4-6" });
+
+      // Named pool active while routing.db cannot open -> fails closed with plain operator message.
+      const namedRoute = resolveRoute({
+        cfg: { agents: { defaults: { model: { primary: "anthropic/claude-sonnet-4-6" } } } },
+        context: { agentId: "main", sessionId: "agent:main:web:named-closed", poolId: "pool-2" },
+      });
+      expect(namedRoute.source).toBe("none");
+      expect(namedRoute.poolId).toBe("pool-2");
+      expect(namedRoute.poolRefused).toBe(true);
+      expect(namedRoute.reason).toMatch(/pool "pool-2" could not be found/i);
+
+      // Unreadable agent pool binding while routing.db cannot open -> fails closed with plain operator message (no raw sentinel).
+      const unreadableBindingRoute = resolveRoute({
+        cfg: { agents: { defaults: { model: { primary: "anthropic/claude-sonnet-4-6" } } } },
+        context: { agentId: "main", sessionId: "agent:main:web:unreadable-binding" },
+      });
+      expect(unreadableBindingRoute.source).toBe("none");
+      expect(unreadableBindingRoute.poolId).toBe(poolsStore.UNREADABLE_ACCOUNT_POOL_ID);
+      expect(unreadableBindingRoute.poolRefused).toBe(true);
+      expect(unreadableBindingRoute.reason).not.toContain("__unreadable__");
+      expect(unreadableBindingRoute.reason).toMatch(/agent's account pool binding/i);
+    } finally {
+      setRoutingDbPathForTests(null);
+      await fs.rm(unwritableDir, { recursive: true, force: true });
+    }
+  });
+
+  it("fences manual compaction account selection (resolveCompactionAccount) strictly to the active named pool", async () => {
+    seedDefaultAndPool2();
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-pool-compaction-"));
+    try {
+      await fs.writeFile(path.join(tmpDir, "auth-profiles.json"), JSON.stringify(makeTwoAccountStore()));
+
+      // Stale out-of-pool override (acct-a) on a Pool #2 session must pick acct-b, never acct-a.
+      const staleEntry: SessionEntry = {
+        sessionId: "compact-sess-1",
+        updatedAt: Date.now(),
+        poolId: "pool-2",
+        authProfileOverride: "anthropic:acct-a",
+        authProfileOverrideSource: "auto",
+      };
+      expect(
+        resolveCompactionAccount({
+          cfg: {},
+          entry: staleEntry,
+          provider: "anthropic",
+          agentDir: tmpDir,
+          personsOwnChat: true,
+          poolId: "pool-2",
+        }),
+      ).toEqual({ profileId: "anthropic:acct-b" });
+
+      // Unplaced Pool #2 session on a provider absent from Pool #2 skips instead of falling open to {}.
+      const unplacedEntry: SessionEntry = {
+        sessionId: "compact-sess-2",
+        updatedAt: Date.now(),
+        poolId: "pool-2",
+      };
+      expect(
+        resolveCompactionAccount({
+          cfg: {},
+          entry: unplacedEntry,
+          provider: "openai",
+          agentDir: tmpDir,
+          personsOwnChat: true,
+          poolId: "pool-2",
+        }),
+      ).toEqual({ skip: "account_unavailable" });
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("rejects stale out-of-pool authProfileOverride in session-override.ts and place-session-account.ts", async () => {

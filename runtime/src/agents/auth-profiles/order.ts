@@ -264,7 +264,6 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   }
   const requestedPoolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
   const isNonDefaultPool = isHardPoolFenceId(requestedPoolId);
-  const effectiveKind = params.routableFor ?? "chat";
   const poolInfo: { order: string[]; hardFence: boolean } | undefined = (() => {
     if (params.listed) {
       return undefined;
@@ -279,7 +278,9 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     if (!pool) {
       return isNonDefaultPool ? { order: [], hardFence: true } : undefined;
     }
-    if (pool.disabledKinds?.[effectiveKind] === true) {
+    // Only apply per-pool capability switches when the caller explicitly names the kind:
+    // no-kind callers (usage reads, discovery, labels) must not be blanked when chat is off in Default Pool.
+    if (params.routableFor && pool.disabledKinds?.[params.routableFor] === true) {
       return { order: [], hardFence: true };
     }
     const inPool = pool.accountOrder.filter((id) => {

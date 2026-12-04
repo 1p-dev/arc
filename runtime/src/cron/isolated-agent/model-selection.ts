@@ -441,6 +441,9 @@ export async function resolveCronModelSelection(
   }
 
   if (!resolvedDefault) {
+    if (route.source === "none" && route.poolRefused) {
+      return { ok: false, error: route.reason };
+    }
     // Nothing names a model: no route (no provider connected), no job model,
     // no pin. The fire refuses before dispatch, with the terminal failure's
     // auth arm every other turn path gives; it never picks a model.

@@ -7,6 +7,7 @@ import {
   type SessionCompactionOutcome,
 } from "../../agents/compaction-request.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
+import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
 import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { appSenderFields } from "../../apps/permissions/index.js";
 import { normalizeThinkLevel } from "../../auto-reply/thinking.shared.js";
@@ -18,6 +19,7 @@ import {
 } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionModelRef } from "../session-utils.js";
 import { resolveSessionStoreAgentId } from "../session-utils.lookup.js";
@@ -89,12 +91,19 @@ async function compactWithSeparateCompactor(params: {
   const { cfg, entry, agentId } = params;
   const model = resolveSessionModelRef(cfg, entry, agentId);
   const agentDir = resolveAgentDir(cfg, agentId);
+  const activePoolId = resolveActivePoolForContext({
+    sessionPoolId: entry.poolId,
+    sessionPoolAssignedBy: entry.poolAssignedBy,
+    agentId,
+    projectId: readSessionProjectId(params.sessionKey),
+  }).poolId;
   const account = resolveCompactionAccount({
     cfg,
     entry,
     provider: model.provider,
     agentDir,
     personsOwnChat: params.personsOwnChat,
+    poolId: activePoolId,
   });
   if ("skip" in account) {
     log.info(`evt=chat_compact_skipped reason=${account.skip} episode=${params.episodeId}`);
@@ -116,6 +125,7 @@ async function compactWithSeparateCompactor(params: {
     provider: model.provider,
     model: model.model,
     authProfileId: account.profileId,
+    poolId: activePoolId,
     thinkLevel: normalizeThinkLevel(entry.thinkingLevel),
     trigger: "manual",
     // The operator's own request, on a connection the method's scope admitted.

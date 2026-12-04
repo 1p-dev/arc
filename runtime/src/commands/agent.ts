@@ -2286,6 +2286,9 @@ async function agentCommandInternalAdmitted(
     // with the terminal failure's auth arm, naming no provider: the refusal an
     // unconnected turn already reached, without trying a model first.
     if (!model) {
+      if (route.source === "none" && route.poolRefused) {
+        throw new Error(route.reason);
+      }
       throw noModelToRunOnFailure(cfg);
     }
     if (
