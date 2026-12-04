@@ -3699,7 +3699,7 @@ const PROP_HINTS = Object.freeze({
   "Card.href":
     'the page the card is about: "https://..." or a path in Player One such as /chat/..., or { "path": "href" } per item',
   "Chart.kind":
-    '"bar" or "line" for single/two-line charts, "groupedBar" or "stackedBar" for multi-series bars, "sparkline" for a mini KPI trend',
+    '"bar" for categories, "line" for values over time, "groupedBar" or "stackedBar" for multi-series bars, or "sparkline" for a mini KPI trend',
   "Chart.unit": 'a currency sign drawn before the figures ("£"), or what follows them ("%", "kg", "votes")',
   "Chart.series": CHART_SERIES_HINT,
   "OrgChart.root": '{ "title": "CEO", "subtitle": "Executive", "children": [{ "title": "Engineering" }] }',

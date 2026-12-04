@@ -156,6 +156,12 @@ describe("every capped list a component reads", () => {
         "Chart.points",
         // A line's second series (lanes/chart.md, "Second series"), at the line's cap; its shape in the ruling-92 suite.
         "Chart.compare",
+        // T-1204 / D-1204: bindable series labels on Chart, plus Flow and Timeline bound lists.
+        "Chart.series",
+        "Flow.nodes",
+        "Flow.edges",
+        "Timeline.rows",
+        "Timeline.milestones",
       ].toSorted(),
     );
   });
@@ -167,10 +173,25 @@ describe("every capped list a component reads", () => {
         { id: "it", component: name, [prop]: { path: "/list" } },
       ];
       // A KeyValueField's value is a map: its entries are its items.
-      const list = (count: number) =>
-        name === "KeyValueField"
-          ? Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, "v"]))
-          : items(count);
+      // Flow and Timeline also run semantic item validation in checkBoundLists, so supply valid items for them.
+      const list = (count: number) => {
+        if (name === "KeyValueField") {
+          return Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, "v"]));
+        }
+        if (name === "Flow" && prop === "nodes") {
+          return Array.from({ length: count }, (_, i) => ({ id: `n${i}`, label: `Node ${i}` }));
+        }
+        if (name === "Flow" && prop === "edges") {
+          return Array.from({ length: count }, (_, i) => ({ from: `n${i}`, to: `n${i + 1}` }));
+        }
+        if (name === "Timeline" && prop === "rows") {
+          return Array.from({ length: count }, (_, i) => ({ label: `Row ${i}`, start: i, end: i + 1 }));
+        }
+        if (name === "Timeline" && prop === "milestones") {
+          return Array.from({ length: count }, (_, i) => ({ label: `M${i}`, at: i }));
+        }
+        return items(count);
+      };
       expect(checkBoundLists({ components }, { list: list(cap) })).toEqual({ ok: true });
       const over = checkBoundLists({ components }, { list: list(cap + 1) });
       expect(over).toEqual({
