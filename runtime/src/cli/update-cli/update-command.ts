@@ -4,6 +4,7 @@ import { checkShellCompletionStatus, ensureCompletionCacheExists } from "../../c
 import { readConfigFileSnapshot, resolveGatewayPort, writeConfigFile } from "../../config/config.js";
 import { formatConfigIssueLines } from "../../config/issue-format.js";
 import { resolveGatewayService } from "../../daemon/service.js";
+import { ensureSystemdKillModeDropIn } from "../../daemon/systemd.js";
 import {
   channelToNpmTag,
   DEFAULT_GIT_CHANNEL,
@@ -546,6 +547,9 @@ async function maybeRestartService(params: {
               theme.warn(`Failed to refresh gateway service environment from updated install: ${String(err)}`),
             );
           }
+          if (process.platform === "linux") {
+            await ensureSystemdKillModeDropIn(process.env);
+          }
         }
       }
       if (params.restartScriptPath) {
@@ -608,6 +612,13 @@ async function maybeRestartService(params: {
       }
     }
     return;
+  }
+
+  if (process.platform === "linux") {
+    const killModeResult = await ensureSystemdKillModeDropIn(process.env);
+    if (killModeResult.status === "applied" && !params.opts.json) {
+      defaultRuntime.log(theme.muted("Applied systemd KillMode=mixed drop-in (60-killmode-mixed.conf)."));
+    }
   }
 
   if (!params.opts.json) {

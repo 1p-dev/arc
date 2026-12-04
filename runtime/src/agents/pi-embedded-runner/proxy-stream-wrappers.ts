@@ -1,5 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { isPlayerOneAiModel } from "../../canon/player-one-plans.js";
 import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
@@ -938,6 +939,43 @@ export function appliesAnthropicNativeCacheControl(provider: string, modelId: st
     return true;
   }
   return isInterimAnthropicMessagesCuratedModel(provider, api, modelId);
+}
+
+/**
+ * Single shared gate deciding whether a route actually runs `applyRunToolPlanToAnthropicTools`
+ * to stamp `defer_loading: true` on the outgoing Anthropic Messages wire (T-1202).
+ *
+ * Both `attempt.ts` (`modelSupportsDeferredToolUniverse`, which appends deferred tool schemas to
+ * `context.tools`) and `extra-params.ts` (which passes `toolPlan` into
+ * `createAnthropicNativeCacheControlWrapper`) read this one gate, so no plan, Vertex, Bedrock,
+ * router or self-hosted route can ever emit deferred tool definitions without `defer_loading: true`.
+ */
+export function appliesAnthropicRunToolPlan(provider: string, modelId: string, api?: string): boolean {
+  if (api !== undefined && api !== "anthropic-messages") {
+    return false;
+  }
+  const normalizedProvider = provider.trim().toLowerCase();
+  // Deferred tool loading is off on Vertex, Bedrock, the masked Player One AI plan row
+  // (until defer_loading billing through providers.1p.dev is proven — T-1202; unmasked
+  // player-one-provider rows stay unchanged), the loopback test harness, and non-delegated
+  // interim custom anthropic-messages endpoints (PR #614).
+  if (
+    normalizedProvider === "anthropic-vertex" ||
+    normalizedProvider === "amazon-bedrock" ||
+    isPlayerOneAiModel(provider, modelId)
+  ) {
+    return false;
+  }
+  if (isTestHarnessAnthropicModel(provider, modelId)) {
+    return false;
+  }
+  if (
+    !resolveEffectiveModelIdentity({ provider, modelId }).isDelegated &&
+    isInterimAnthropicMessagesCuratedModel(provider, api, modelId)
+  ) {
+    return false;
+  }
+  return appliesAnthropicNativeCacheControl(provider, modelId, api) && isDirectAnthropicFamily(provider, modelId, api);
 }
 
 /**

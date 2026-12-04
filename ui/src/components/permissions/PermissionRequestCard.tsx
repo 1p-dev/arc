@@ -49,6 +49,7 @@ import { ACCOUNT_KINDS, type AccountKind } from "@/lib/accountKind";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import {
   MODEL_DEFAULT_SETTING_LABELS,
+  PermissionRequestStaleError,
   resolvePermissionRequest,
   type PermissionRequestDecision,
 } from "@/gateway/permissionRequests";
@@ -64,7 +65,12 @@ import { ShareCopyBox } from "@/components/sharing/ShareCopyBox";
 import { ShareChangeDetail, ShareChangeIcon, ShareChangeWhat } from "@/components/sharing/share-permission-change";
 import { readShareChange, type ShareChange } from "@/components/sharing/share-permission-change-read";
 import { AccountPlaceTerms, readAccountPlaceChange, type AccountPlaceChange } from "./AccountPlaceTerms";
-import { readHarnessPoolChange, type HarnessPoolChange } from "./harness-pool-change";
+import {
+  harnessPoolChangeBiller,
+  harnessPoolChangeLogoId,
+  readHarnessPoolChange,
+  type HarnessPoolChange,
+} from "./harness-pool-change";
 import { HarnessPoolTerms } from "./HarnessPoolTerms";
 import { InstructionsEditText } from "./InstructionsEditText";
 
@@ -246,12 +252,21 @@ function ChangeIcon({ change }: { change: Change }) {
   if (change.kind === "share") {
     return <ShareChangeIcon />;
   }
+  if (change.kind === "harness-pool") {
+    const logoId = harnessPoolChangeLogoId(change);
+    return (
+      <ProviderLogo
+        providerId={logoId}
+        name={harnessPoolChangeBiller(change)}
+        className="h-5 w-5 rounded-md text-[9px]"
+      />
+    );
+  }
   if (
     change.kind === "model-default" ||
     change.kind === "model-pin" ||
     change.kind === "account-place" ||
-    change.kind === "account-billing" ||
-    change.kind === "harness-pool"
+    change.kind === "account-billing"
   ) {
     return <ProviderLogo
         providerId={change.provider}
@@ -299,8 +314,8 @@ function ChangeDetail({ change }: { change: Change }) {
     return <AccountPlaceTerms change={change} biller={resolveProviderFamily(change.provider).label} />;
   }
   if (change.kind === "harness-pool") {
-    // Named as Accounts names the provider, which the page's own dialog says too.
-    return <HarnessPoolTerms change={change} biller={providerDisplayName(change.provider)} />;
+    // Named as Accounts names the provider (or "<Service> via <Router>" for router-derived accounts), matching the dialog.
+    return <HarnessPoolTerms change={change} biller={harnessPoolChangeBiller(change)} />;
   }
   if (change.kind === "account-billing") {
     return (
@@ -516,6 +531,9 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   const [answered, setAnswered] = useState<"approved" | "denied" | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  // Allow refused because what the card shows no longer holds (an account's billing changed since it was asked):
+  // Allow goes, and the card says so where the buttons were (A-1201).
+  const [stale, setStale] = useState<{ what: "billing" | "uses"; message: string } | undefined>(undefined);
 
   const live = event === "requested" && answered === undefined;
   const now = useNowAt(live && expiresAtMs !== undefined ? [expiresAtMs - EXPIRES_SOON_MS, expiresAtMs] : []);
@@ -529,6 +547,10 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
       await resolvePermissionRequest(gateway, requestId, decision);
       setAnswered(decision === "approve" ? "approved" : "denied");
     } catch (error) {
+      if (error instanceof PermissionRequestStaleError) {
+        setStale({ what: error.what, message: error.message });
+        return;
+      }
       // No answer in time is not a no: the change may still be running (a long purge), and the card follows it.
       setFailure(
         error instanceof GatewayRequestError && error.reason === "timeout"
@@ -609,7 +631,13 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           {promptedBy ? <PromptedByLine promptedBy={promptedBy} /> : null}
           {reason ? <p className="mt-0.5 text-[11px] text-muted-foreground">{reason}</p> : null}
           <ChangeDetail change={change} />
+          {stale ? (
+            <p role="alert" data-permission-request-stale className="mt-2 text-xs font-medium text-foreground">
+              {stale.what === "billing" ? "Billing changed since this was asked. Ask again." : stale.message}
+            </p>
+          ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {stale ? null : (
             <DecisionButton
               icon={deletes ? Trash2 : Check}
               label={deletes ? "Delete" : asksForYes ? "Allow" : "Approve"}
@@ -632,6 +660,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               disabled={busy}
               onClick={() => void decide("approve")}
             />
+            )}
             <DecisionButton
               icon={X}
               label={asksForYes ? "Not now" : "No"}

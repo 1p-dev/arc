@@ -29,8 +29,8 @@ import {
   type PlatformLinkSnapshot,
   type PlatformUpgradeStartResult,
 } from "../../platform/platform-link.js";
+import { connectionUser } from "../connection-user.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "../control-plane-audit.js";
-import { peekProcessPlayerOneAuthService } from "../player-one-auth-process.js";
 import type { GatewayClient, GatewayRequestHandlers } from "./types.js";
 
 export const PLATFORM_UPGRADE_STATUS_METHOD = "platform.upgrade.status";
@@ -49,15 +49,12 @@ export type PlatformUpgradeHandlerDeps = {
 
 /**
  * The signed-in user behind an operator connection, or undefined. The same
- * lookup `instance.overview` makes: the device id on the connection, then the
- * process auth service's session for that device.
+ * lookup `instance.overview` makes (`connection-user.ts`): the person an
+ * instance token named, else the process auth service's session for the
+ * connection's device.
  */
 export function resolvePlatformUpgradeActor(client: GatewayClient | null): PlatformUpgradeActor | undefined {
-  const deviceId = client?.connect?.device?.id?.trim();
-  if (!deviceId) {
-    return undefined;
-  }
-  const user = peekProcessPlayerOneAuthService()?.getUserByDeviceId(deviceId);
+  const user = connectionUser(client);
   return user ? { id: user.id, username: user.username } : undefined;
 }
 

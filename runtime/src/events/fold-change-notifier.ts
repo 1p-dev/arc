@@ -43,7 +43,9 @@ const MAX_FILES = 50;
 const RETRY_DELAY_MS = 60_000;
 const MAX_RETRIES = 5;
 
-type BindingTarget = { kind: "workspace"; workspaceId: string } | { kind: "memory-system"; slug: string };
+export type FoldBindingTarget = { kind: "workspace"; workspaceId: string } | { kind: "memory-system"; slug: string };
+
+type BindingTarget = FoldBindingTarget;
 
 type PendingBatch = {
   key: string;
@@ -62,13 +64,42 @@ export type FoldChangeNotifierStats = {
   pendingWorkspaces: number;
   totalPendingFiles: number;
   flushCount: number;
+  inFlightFlushes?: number;
+  retryingBatches?: number;
+  failureCount?: number;
 };
 
-export function createFoldChangeNotifier(logger?: PluginLogger) {
+export type FoldDeliveryFailureInfo = {
+  key: string;
+  target: FoldBindingTarget;
+  indexedRoot: string;
+  reason: string;
+};
+
+export type FoldChangeNotifierCallbacks = {
+  /** Invoked when pending batches, in-flight sends, and retry timers all reach zero cleanly. */
+  onIdle?: () => void;
+  /** Invoked when a batch is dropped after retries or fails with a transport error. */
+  onDeliveryFailure?: (info: FoldDeliveryFailureInfo) => void;
+};
+
+export function createFoldChangeNotifier(logger?: PluginLogger, callbacks?: FoldChangeNotifierCallbacks) {
   const batches = new Map<string, PendingBatch>();
   const retryTimers = new Set<ReturnType<typeof setTimeout>>();
   let stopped = false;
   let flushCount = 0;
+  let inFlightCount = 0;
+  let failureCount = 0;
+
+  function isQuiescent(): boolean {
+    return batches.size === 0 && inFlightCount === 0 && retryTimers.size === 0;
+  }
+
+  function maybeNotifyIdle(): void {
+    if (!stopped && isQuiescent()) {
+      callbacks?.onIdle?.();
+    }
+  }
 
   function targetKey(target: BindingTarget): string {
     return target.kind === "workspace" ? `ws:${target.workspaceId}` : `ms:${target.slug}`;
@@ -118,6 +149,7 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
       return;
     }
 
+    inFlightCount += 1;
     send(batch.target, { changed, removed })
       .then((result) => {
         if (!result) {
@@ -127,14 +159,20 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
         // project, our file list was DROPPED (the pre-existing job may not
         // cover it). Re-queue the batch so the changes land once the running
         // job finishes. After MAX_RETRIES the batch is genuinely given up and
-        // said so in the warning below: no boot-time sweep picks it up any
-        // more, because nothing reindexes off a health reading (#681). The
-        // next change to those files, or an explicit rebuild, carries them.
+        // said so in the warning below: snapshot commits freeze and a bounded
+        // incremental reindex is retried with backoff until Fold accepts it.
         if (/already in progress/i.test(result.message ?? "")) {
           if (batch.retryCount >= MAX_RETRIES) {
+            failureCount += 1;
             logger?.warn?.(
               `[fold-notify] dropped ${describe(batch.target)} after ${MAX_RETRIES} retries (Fold busy); ${changed.length + removed.length} file(s) await the next reindex`,
             );
+            callbacks?.onDeliveryFailure?.({
+              key: batch.key,
+              target: batch.target,
+              indexedRoot: batch.indexedRoot,
+              reason: "dropped_after_retries",
+            });
             return;
           }
           logger?.info?.(
@@ -162,9 +200,19 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
         );
       })
       .catch((err) => {
-        logger?.warn?.(
-          `[fold-notify] failed ${describe(batch.target)}: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        failureCount += 1;
+        const msg = err instanceof Error ? err.message : String(err);
+        logger?.warn?.(`[fold-notify] failed ${describe(batch.target)}: ${msg}`);
+        callbacks?.onDeliveryFailure?.({
+          key: batch.key,
+          target: batch.target,
+          indexedRoot: batch.indexedRoot,
+          reason: msg,
+        });
+      })
+      .finally(() => {
+        inFlightCount = Math.max(0, inFlightCount - 1);
+        maybeNotifyIdle();
       });
   }
 
@@ -230,11 +278,21 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
     }
   }
 
-  function record(target: BindingTarget, indexedRoot: string, absolutePath: string, kind: "changed" | "removed"): void {
-    const rel = toRelativePath(absolutePath, indexedRoot);
-    // path-comparison-allow: `rel` is the remainder `toRelativePath` already
-    // measured through the canon API; `".."` is its "outside" sentinel.
-    if (!rel || rel.startsWith("..")) {
+  function record(
+    target: BindingTarget,
+    indexedRoot: string,
+    absolutePath: string,
+    kind: "changed" | "removed",
+    precomputedRelativePath?: string,
+  ): void {
+    const rel =
+      precomputedRelativePath !== undefined
+        ? precomputedRelativePath.replace(/\\/g, "/")
+        : toRelativePath(absolutePath, indexedRoot);
+    // path-comparison-allow: `rel` is the remainder `toRelativePath` (or the
+    // caller's `ContainingPathIndex.match`) already measured through the canon
+    // API; `".."` is its "outside" sentinel.
+    if (!rel || rel === "." || rel === ".." || rel.startsWith("../")) {
       return;
     }
     // Never send job data to Fold -- it should not be indexed
@@ -249,11 +307,19 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
      * Record a file change for a WORKSPACE fold binding. `indexedRoot` is the
      * fold project's root — `<localPath>/<foldSubdir>` when a subdir is
      * attached, the workspace root otherwise. Paths sent to Fold are relative
-     * to it.
+     * to it. Callers that already resolved the relative path via
+     * `ContainingPathIndex` can pass `precomputedRelativePath` to avoid a
+     * redundant per-event `relativeWithin` / `realpathSync`.
      */
-    recordChange(workspaceId: string, indexedRoot: string, absolutePath: string, eventType: "rename" | "change"): void {
+    recordChange(
+      workspaceId: string,
+      indexedRoot: string,
+      absolutePath: string,
+      eventType: "rename" | "change",
+      precomputedRelativePath?: string,
+    ): void {
       void eventType; // both map to "changed"; deletions go via recordRemoval
-      record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "changed");
+      record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "changed", precomputedRelativePath);
     },
 
     /**
@@ -261,8 +327,13 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
      * source knows the file was deleted — Fold drops the file's memories
      * instead of warn-skipping an unreadable path.
      */
-    recordRemoval(workspaceId: string, indexedRoot: string, absolutePath: string): void {
-      record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "removed");
+    recordRemoval(
+      workspaceId: string,
+      indexedRoot: string,
+      absolutePath: string,
+      precomputedRelativePath?: string,
+    ): void {
+      record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "removed", precomputedRelativePath);
     },
 
     /**
@@ -271,13 +342,23 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
      * row at flush time, so a heal/re-attach between record and flush is
      * picked up automatically.
      */
-    recordMemorySystemChange(slug: string, indexedRoot: string, absolutePath: string): void {
-      record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "changed");
+    recordMemorySystemChange(
+      slug: string,
+      indexedRoot: string,
+      absolutePath: string,
+      precomputedRelativePath?: string,
+    ): void {
+      record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "changed", precomputedRelativePath);
     },
 
     /** Removal twin of recordMemorySystemChange. */
-    recordMemorySystemRemoval(slug: string, indexedRoot: string, absolutePath: string): void {
-      record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "removed");
+    recordMemorySystemRemoval(
+      slug: string,
+      indexedRoot: string,
+      absolutePath: string,
+      precomputedRelativePath?: string,
+    ): void {
+      record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "removed", precomputedRelativePath);
     },
 
     /** Flush every pending batch immediately (test hook). */
@@ -286,6 +367,12 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
       for (const key of [...batches.keys()]) {
         flush(key);
       }
+    },
+
+    isQuiescent,
+
+    failureSeq(): number {
+      return failureCount;
     },
 
     stats(): FoldChangeNotifierStats {
@@ -297,6 +384,9 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
         pendingWorkspaces: batches.size,
         totalPendingFiles,
         flushCount,
+        ...(inFlightCount > 0 ? { inFlightFlushes: inFlightCount } : {}),
+        ...(retryTimers.size > 0 ? { retryingBatches: retryTimers.size } : {}),
+        ...(failureCount > 0 ? { failureCount } : {}),
       };
     },
 

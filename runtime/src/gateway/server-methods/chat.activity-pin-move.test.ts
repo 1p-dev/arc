@@ -13,7 +13,6 @@ import type { GatewayRequestContext } from "./types.js";
 
 const state = vi.hoisted(() => ({
   stored: {} as Record<string, SessionEntry>,
-  alternative: undefined as { provider: string; model: string } | undefined,
   updates: 0,
   /** Holds the store's locked update back, to put an operator's pick in front of it. */
   gate: Promise.resolve(),
@@ -58,14 +57,6 @@ vi.mock("../../config/sessions/store.runtime.js", () => ({
   },
 }));
 
-// The move's direction is pinned in sessions/subscription-preferred-pin.test.ts; here the plan cannot bill.
-vi.mock("../../sessions/pin-move-target.js", () => ({ pinMoveTargetCannotBill: () => true }));
-vi.mock("../../agents/model-selection.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../agents/model-selection.js")>()),
-  subscriptionAlternativeFor: (ref: { provider: string; model: string }) =>
-    ref.provider === "openai" ? state.alternative : undefined,
-}));
-
 const { resolveChatActivitySnapshot } = await import("./chat.js");
 
 function context(): GatewayRequestContext {
@@ -89,7 +80,6 @@ function pinned(provider: string, model: string): SessionEntry {
 
 beforeEach(() => {
   state.stored = {};
-  state.alternative = undefined;
   state.updates = 0;
   state.gate = Promise.resolve();
 });
@@ -133,18 +123,18 @@ describe("opening a chat brings its pin up to date", () => {
     expect(state.updates).toBe(0);
   });
 
-  it("shows an API-key pin as the subscription its next turn runs on, and persists it", async () => {
+  it("never folds an API-key pin across providers when opening a chat", async () => {
     const key = "agent:main:aa:api-pin-open";
     state.stored[key] = { ...pinned("openai", "gpt-6-sol"), authProfileOverride: "openai:default" } as SessionEntry;
-    state.alternative = { provider: "openai-codex", model: "gpt-6-sol" };
 
     const opened = await resolveChatActivitySnapshot(key, context());
-    expect(opened.providerOverride).toBe("openai-codex");
+    expect(opened.providerOverride).toBe("openai");
     expect(opened.modelOverride).toBe("gpt-6-sol");
 
-    await vi.waitFor(() => expect(state.stored[key].providerOverride).toBe("openai-codex"));
-    expect(state.stored[key].authProfileOverride).toBeUndefined();
-    expect(state.updates).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.stored[key].providerOverride).toBe("openai");
+    expect(state.stored[key].authProfileOverride).toBe("openai:default");
+    expect(state.updates).toBe(0);
   });
 
   it("reports a current pin, and an unpinned chat, as stored and writes nothing", async () => {
@@ -209,7 +199,6 @@ describe("opening a chat brings its pin up to date", () => {
         runtimeOptions: { model: "openai/gpt-6-sol" },
       },
     } as SessionEntry;
-    state.alternative = { provider: "openai-codex", model: "gpt-6-sol" };
 
     const supersededOpen = await resolveChatActivitySnapshot(supersededKey, context());
     expect(supersededOpen.providerOverride).toBe("anthropic");

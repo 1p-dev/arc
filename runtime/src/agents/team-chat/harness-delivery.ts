@@ -7,21 +7,46 @@
  * use a fresh coder for new work (`harnessReuseAdviceFor`, the memory-nudge plan's R3, `acp/harness-nudges.ts`).
  */
 
-import { readHarnessContextFill } from "../../acp/harness-client/context-fill.js";
-import { harnessReuseAdvice } from "../../acp/harness-nudges.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { getJournalDb } from "../../journal/database.js";
+import { countSessionJournalTasks } from "../../journal/open-waits.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
+import { workerReuseAdvice } from "../worker-overload-check.js";
+
+export type QueuedDeliveryReason = "origin_mismatch" | "busy";
 
 /** `{ refused }`: the harness agent's account takes only a person's own chat, with the sentence that says so. */
-export type HarnessDeliveryOutlook = "joins-turn" | "next-turn" | "own-turn" | { refused: string };
+export type HarnessDeliveryOutlook =
+  | "joins-turn"
+  | "next-turn"
+  | "own-turn"
+  | { queued: QueuedDeliveryReason }
+  | { refused: string };
 
 export function harnessDeliveryFields(outlook: HarnessDeliveryOutlook): {
   harnessDelivery: string;
   harnessDeliveryNote: string;
+  queuedReason?: QueuedDeliveryReason;
 } {
   if (typeof outlook === "object") {
-    return { harnessDelivery: "refused", harnessDeliveryNote: outlook.refused };
+    if ("refused" in outlook) {
+      return { harnessDelivery: "refused", harnessDeliveryNote: outlook.refused };
+    }
+    return outlook.queued === "origin_mismatch"
+      ? {
+          harnessDelivery: "queued",
+          queuedReason: "origin_mismatch",
+          harnessDeliveryNote:
+            "The harness is working on a turn with a different origin and cannot take your message into its running turn. It is queued, and the harness gets it as a turn of its own: after the running turn ends, or by cutting a turn that started before your message.",
+        }
+      : {
+          harnessDelivery: "queued",
+          queuedReason: "busy",
+          harnessDeliveryNote:
+            "The harness is working and cannot take your message into its running turn right now. It is queued, and the harness gets it as a turn of its own: after the running turn ends, or by cutting a turn that started before your message.",
+        };
   }
   if (outlook === "next-turn") {
     return {
@@ -42,27 +67,49 @@ export function harnessDeliveryFields(outlook: HarnessDeliveryOutlook): {
       };
 }
 
+function safeCountSessionTasks(sessionKey: string): number {
+  try {
+    return countSessionJournalTasks(getJournalDb(), sessionKey);
+  } catch {
+    return 0;
+  }
+}
+
 /**
- * R3: the advice for a send from `fromSessionKey` to the harness session `sessionKey`, or undefined. A send starts a
- * turn when it takes a turn of its own (`own-turn`) or finds the harness idle (no outlook); one that joins a running or
- * coming turn is a follow-up, and a refused one runs nothing. Only the harness's lead is told: it is the one who
- * chooses between a fresh coder and this one.
+ * R3 (extended): reuse advice for a send from `fromSessionKey` to a worker session `sessionKey`, or undefined.
+ * Covers both coding harnesses and embedded workers (tokens, context fill ratio, compactions, and distinct journal
+ * tasks). A send starts a turn when it takes a turn of its own (`own-turn` or `{ queued }`) or finds the target idle
+ * (no outlook); one that joins a running or coming turn is a follow-up, and a refused one runs nothing. Only the
+ * worker's lead is told, and division leads (`role: "manager"`) are never flagged.
  */
 export function harnessReuseAdviceFor(params: {
   outlook: HarnessDeliveryOutlook | undefined;
   sessionKey: string;
   fromSessionKey: string;
   readEntry?: (sessionKey: string) => SessionEntry | undefined;
+  countTasks?: (sessionKey: string) => number;
 }): string | undefined {
-  if (params.outlook !== undefined && params.outlook !== "own-turn") {
+  const startsOwnTurn =
+    params.outlook === undefined ||
+    params.outlook === "own-turn" ||
+    (typeof params.outlook === "object" && "queued" in params.outlook);
+  if (!startsOwnTurn) {
     return undefined;
   }
-  const entry = (params.readEntry ?? ((key) => readAcpSessionEntry({ sessionKey: key })?.entry))(params.sessionKey);
+  const entry = (
+    params.readEntry ?? ((key) => readAcpSessionEntry({ sessionKey: key })?.entry ?? loadSessionEntry(key).entry)
+  )(params.sessionKey);
   const lead = harnessSessionStarter(entry);
-  return harnessReuseAdvice({
-    fromLead: lead !== undefined && lead.toLowerCase() === params.fromSessionKey.trim().toLowerCase(),
+  const fromLead = lead !== undefined && lead.toLowerCase() === params.fromSessionKey.trim().toLowerCase();
+  if (!fromLead) {
+    return undefined;
+  }
+  const taskCount = (params.countTasks ?? safeCountSessionTasks)(params.sessionKey);
+  return workerReuseAdvice({
+    fromLead,
     startsTurn: true,
-    fill: readHarnessContextFill(entry),
     sessionKey: params.sessionKey,
+    entry,
+    taskCount,
   });
 }

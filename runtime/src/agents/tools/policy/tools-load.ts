@@ -250,12 +250,10 @@ export function createToolsLoadTool(
     name: "tools_load",
     label: "Load Tools",
     description:
-      "Attach tool schemas for the rest of this session.\n\n" +
-      "Name what you need: `tools_load({ tools: ['<name>', ...] })`, every name you already know you need in one call. Attached tools are callable at once, in this same turn, and stay attached for the session; never re-load one that is already live.\n\n" +
-      "A toolset (`tools_load({ toolsets: ['<id>'] })`) attaches every tool in a named group, and each of those schemas then rides every later turn. Load one only when the work ahead needs most of the group; to reach one tool, name that tool.\n\n" +
-      "Silent to the user: continue the task with the new tools. Never `exec` to imitate a tool you just loaded, never spawn a placeholder helper for it, never end the turn to wait for it.\n\n" +
-      'RECOVERY: when a named tool is absent from the live tool list, or a call answers "Tool not found", load it by name ONCE and retry the call in the same turn. If the result says it could not attach to the current run, it is available next turn. If it says the tool is denied or unknown, stop calling it and say so.\n\n' +
-      "`call` is an optional shortcut for exactly one tool: `tools_load({ tools: ['<name>'], call: { ... } })` loads it, runs it with those arguments and returns that tool's result. Beside several names or a toolset, everything still loads and `call` does not run.",
+      "Attach tool schemas on demand. Name every tool you already know you need in one call (`tools: ['<name>', ...]`); attached tools are callable immediately in this same turn and stay attached for the session, so never re-load one that is already live.\n\n" +
+      "A toolset (`tools_load({ toolsets: ['<id>'] })`) attaches every tool in a named group, and each schema then rides every later turn; load a toolset only when the work needs most of the group; to reach one tool, name that tool.\n\n" +
+      "Silent to the user: continue the task with the new tools. Never `exec` to imitate a loaded tool, spawn a placeholder helper for it, or end the turn to wait for it.\n\n" +
+      'RECOVERY: when a tool is absent or returns "Tool not found", load it by name ONCE and retry in the same turn. If the result says it could not attach to this run, it is available next turn. If denied or unknown, stop calling it and say so.',
     parameters: {
       type: "object",
       properties: {

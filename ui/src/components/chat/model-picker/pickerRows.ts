@@ -12,7 +12,12 @@ import {
   NON_REASONING_AGENTIC_WARNING,
 } from "@/components/modelProviders";
 import { formatContextWindow, getModelFitStatus, isModelFresh } from "@/components/ModelPickerModal";
-import { availabilityPresentation, type AvailabilityPresentation } from "@/lib/modelAvailability";
+import {
+  isModelSwitchedOff,
+  modelAvailabilityPresentation,
+  type AvailabilityPresentation,
+} from "@/lib/modelAvailability";
+import { sanitizeUiModelLabel } from "@/lib/chatModelNotices";
 import { effortName, effortShape, topEffortLevel } from "@/lib/effort";
 import { matchesModelRef } from "@/hooks/useModelEffortState";
 import { modelUpstreamTag, ROUTER_PICKS_MARK } from "@/lib/modelUpstream";
@@ -157,6 +162,24 @@ export function splitByAgentic(
   return { agentic, nonAgentic };
 }
 
+/**
+ * Split a group's models into live runnable models and switched-off models
+ * (`off === true` or `verdict?.enabled === false`). Switched-off models belong
+ * under a collapsed "Switched off (N)" disclosure and are never mixed into the
+ * live runnable list.
+ */
+export function splitSwitchedOff<T extends Pick<ModelChoice, "off" | "verdict">>(
+  models: readonly T[],
+): { live: T[]; switchedOff: T[] } {
+  const live: T[] = [];
+  const switchedOff: T[] = [];
+  for (const model of models) {
+    if (isModelSwitchedOff(model)) switchedOff.push(model);
+    else live.push(model);
+  }
+  return { live, switchedOff };
+}
+
 /** Everything a model row shows and does, decided outside the JSX. */
 export interface ModelRowFacts {
   fullId: string;
@@ -173,10 +196,11 @@ export interface ModelRowFacts {
   /** The thread no longer fits this model's window: "Compaction needed",
    *  and a click offers to compact instead of switching. */
   tooSmall: boolean;
-  /** Ruling 23: why the row is off, and whether the operator's choice makes
-   *  it unusable. */
+  /** Ruling 23 / Unified verdict: why the row is off or cooling, and whether it is unusable. */
   availability: AvailabilityPresentation | null;
-  /** Cannot be picked: an operator turned it off. */
+  /** Exact explanation shown on rows folded under "Switched off (N)". */
+  switchedOffReason: string | null;
+  /** Cannot be picked: switched off or operator turned it off. */
   disabled: boolean;
   /** Says what a click will do (operator: name the gesture). */
   title: string;
@@ -202,7 +226,7 @@ export function modelRowFacts(
   },
 ): ModelRowFacts {
   const fullId = `${m.provider}/${m.id}`;
-  const name = displayModelName(m);
+  const name = sanitizeUiModelLabel(displayModelName(m)) || displayModelName(m);
   const inUse = matchesModelRef(fullId, params.effectiveModel);
   const isPinned = !params.harness && matchesModelRef(fullId, params.activeModel);
   const isSelected = params.harness ? inUse : isPinned;
@@ -221,8 +245,12 @@ export function modelRowFacts(
       current?.tokenizerFamily ?? current?.provider,
     ) === "too-small";
   // An account's cooldown or switch-off is about Arc's own use of the model; a harness reaches it through its own.
-  const availability = params.harness ? null : availabilityPresentation(m.availability, params.now);
-  const disabled = !!availability?.unusable && !tooSmall;
+  const availability = params.harness ? null : modelAvailabilityPresentation(m, params.now);
+  const switchedOff = !params.harness && isModelSwitchedOff(m);
+  const switchedOffReason = switchedOff
+    ? sanitizeUiModelLabel(m.verdict?.explanation || availability?.chip?.title || "Switched off for chat.")
+    : null;
+  const disabled = (!!availability?.unusable || switchedOff) && !tooSmall;
   const effectiveTokens =
     params.currentSessionTokens && current?.contextWindow
       ? Math.min(params.currentSessionTokens, current.contextWindow)
@@ -248,6 +276,7 @@ export function modelRowFacts(
     isDefault,
     tooSmall,
     availability,
+    switchedOffReason,
     disabled,
     title,
     spec: top ? `${ctx} · ${effortName(top)}` : ctx,
@@ -279,7 +308,7 @@ export function capabilityChips(
   if (options.routerPicks) {
     chips.push({ key: "router-picks", label: ROUTER_PICKS_MARK.label, title: ROUTER_PICKS_MARK.title, tone: "neutral" });
   }
-  const billing = billingPhraseFromWire(m.billing);
+  const billing = billingPhraseFromWire(m.verdict?.billingPhrase ?? m.billing);
   if (billing) {
     chips.push({
       key: "billing",
@@ -399,7 +428,7 @@ function money(n: number): string {
 /** Per-model billing phrase when carried on the row (so flat-rate and free
  *  overrides reflect accurately), else falls back to the account kind. */
 export function modelCostLine(m: ModelChoice, accountKind: AccountKind | undefined): string | null {
-  const billing = billingPhraseFromWire(m.billing);
+  const billing = billingPhraseFromWire(m.verdict?.billingPhrase ?? m.billing);
   if (billing === "in_your_plan") return "In your plan";
   if (billing === "included") return "Included with Player One";
   if (billing === "free") return "Free";
@@ -409,7 +438,9 @@ export function modelCostLine(m: ModelChoice, accountKind: AccountKind | undefin
   }
   const input = m.cost?.input;
   const output = m.cost?.output;
-  if (typeof input !== "number" || typeof output !== "number" || (input <= 0 && output <= 0)) return null;
+  if (typeof input !== "number" || typeof output !== "number" || (input <= 0 && output <= 0)) {
+    return billing === "plan_can_cost_extra" ? BILLING_LABELS.plan_can_cost_extra : null;
+  }
   return `${money(input)} in · ${money(output)} out per 1M tokens`;
 }
 

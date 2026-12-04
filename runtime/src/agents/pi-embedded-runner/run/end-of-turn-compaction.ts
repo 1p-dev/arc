@@ -41,6 +41,8 @@ export type EndOfTurnCompactionParams = {
   route: CompactionRoute;
   /** Who asked, for a compaction the turn did not serve; omitted, the session's trigger asked. */
   askedBy?: Exclude<CompactionRequestSource, "auto">;
+  /** Pin ids confirmed at the `oc_subagents compact` gate for an agent-asked compaction. */
+  confirmedPins?: readonly string[];
   /** The separate compactor for this session, as the turn would have called it. */
   compactor: Omit<CompactEmbeddedPiSessionParams, "operationId" | "requestSource" | "autoCause">;
 };
@@ -85,7 +87,12 @@ export function queueEndOfTurnCompaction(
     ? { requestSource: params.askedBy }
     : { requestSource: "auto" as const, autoCause: "trigger" as const };
   const fallback = async (episodeId: string): Promise<CompactorFallbackResult> => {
-    const result = await deps.compact({ ...params.compactor, operationId: episodeId, ...origin });
+    const result = await deps.compact({
+      ...params.compactor,
+      operationId: episodeId,
+      ...origin,
+      ...(params.confirmedPins?.length ? { confirmedPins: params.confirmedPins } : {}),
+    });
     return {
       ok: result.ok,
       compacted: result.ok && result.compacted,
@@ -116,6 +123,7 @@ export function queueEndOfTurnCompaction(
         sessionId: params.sessionId,
         source: origin.requestSource,
         ...("autoCause" in origin ? { autoCause: origin.autoCause } : {}),
+        ...(params.confirmedPins?.length ? { confirmedPins: params.confirmedPins } : {}),
         route: params.route,
       },
       sessionDeps,

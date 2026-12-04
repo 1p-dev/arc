@@ -15,6 +15,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { providerRoutability } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 
 const log = createSubsystemLogger("model-router");
 
@@ -69,11 +70,13 @@ export function resolveKeptOutForModel(params: {
   modelId?: string;
   kind?: RoutableKind;
   now?: number;
+  /** The store a caller that judges many rows already read (routerChatJudge); read here when absent. */
+  store?: AuthProfileStore;
 }): { hasModelOverride: boolean; keptOut?: KeptOutProvider } {
   const kind = params.kind ?? "chat";
   const now = params.now ?? Date.now();
   try {
-    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    const store = params.store ?? ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
     if (!store.ownerBilling || Object.keys(store.ownerBilling).length === 0) {
       return { hasModelOverride: false };
     }

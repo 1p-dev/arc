@@ -2,12 +2,14 @@ import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
 import { FALLBACK_AGENT_ID } from "../gateway/http-utils.js";
+import { recordLoopHolderAround } from "../infra/loop-holders.js";
 import { resolvePluginTools } from "../plugins/tools.js";
 import { getActiveRuntimeWebToolsMetadata } from "../secrets/runtime.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { createWebPictures } from "../web-pictures/store.js";
 import { resolveSessionAgentId, resolveSessionAgentIds } from "./agent-scope.js";
+import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import { isAgentJailed } from "./policy/local-resource-principal.js";
 import type { SandboxBackendHandle } from "./sandbox/backend.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
@@ -83,6 +85,8 @@ export function createPlayerOneTools(
     modelProvider?: string;
     /** Model serving the current attempt. */
     modelId?: string;
+    /** The provider account (auth profile id) serving the current attempt. */
+    authProfileId?: string;
     agentChannel?: GatewayMessageChannel;
     agentAccountId?: string;
     /** Delivery target (e.g. telegram:group:123:topic:456) for topic/thread routing. */
@@ -151,6 +155,13 @@ export function createPlayerOneTools(
     operatorDeviceTurn?: OperatorDeviceTurn;
   } & SpawnedToolContext,
 ): AnyAgentTool[] {
+  return recordLoopHolderAround(
+    () => "tools:create-player-one",
+    () => withAuthProfileStoreReadScope(() => buildPlayerOneTools(options)),
+  );
+}
+
+function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0]): AnyAgentTool[] {
   const resolvedConfig = options?.config ?? playerOneToolsDeps.config;
   // A test dependency override is deliberately static. Production callers
   // pass the current attempt snapshot in options.config, while team-chat tools
@@ -577,6 +588,7 @@ export function createPlayerOneTools(
       sessionKey: options?.agentSessionKey,
       modelProvider: options?.modelProvider,
       modelId: options?.modelId,
+      ...(options?.authProfileId ? { authProfileId: options.authProfileId } : {}),
       sessionId: options?.sessionId,
       runId: options?.runId,
       teamChatChain: options?.teamChatChain,

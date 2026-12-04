@@ -223,6 +223,12 @@ describe("buildGatewayReloadPlan", () => {
     expect(buildGatewayReloadPlan(["diagnostics.otel"]).restartGateway).toBe(true);
   });
 
+  it("treats diagnostics.reportOwner as no-op for gateway restart planning", () => {
+    const plan = buildGatewayReloadPlan(["diagnostics.reportOwner"]);
+    expect(plan.restartGateway).toBe(false);
+    expect(plan.noopPaths).toContain("diagnostics.reportOwner");
+  });
+
   it("defaults unknown paths to restart", () => {
     const plan = buildGatewayReloadPlan(["unknownField"]);
     expect(plan.restartGateway).toBe(true);

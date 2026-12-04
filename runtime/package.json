@@ -240,6 +240,10 @@
       "types": "./dist/plugin-sdk/hook-runtime.d.ts",
       "default": "./dist/plugin-sdk/hook-runtime.js"
     },
+    "./plugin-sdk/host-apps": {
+      "types": "./dist/plugin-sdk/host-apps.d.ts",
+      "default": "./dist/plugin-sdk/host-apps.js"
+    },
     "./plugin-sdk/image-generation": {
       "types": "./dist/plugin-sdk/image-generation.d.ts",
       "default": "./dist/plugin-sdk/image-generation.js"
@@ -359,6 +363,10 @@
     "./plugin-sdk/player-one-filesystem-migrations": {
       "types": "./dist/plugin-sdk/player-one-filesystem-migrations.d.ts",
       "default": "./dist/plugin-sdk/player-one-filesystem-migrations.js"
+    },
+    "./plugin-sdk/player-one-plans": {
+      "types": "./dist/plugin-sdk/player-one-plans.d.ts",
+      "default": "./dist/plugin-sdk/player-one-plans.js"
     },
     "./plugin-sdk/plugin-entry": {
       "types": "./dist/plugin-sdk/plugin-entry.d.ts",
@@ -624,6 +632,10 @@
       "types": "./dist/plugin-sdk/vault.d.ts",
       "default": "./dist/plugin-sdk/vault.js"
     },
+    "./plugin-sdk/virtual-account-adapter": {
+      "types": "./dist/plugin-sdk/virtual-account-adapter.d.ts",
+      "default": "./dist/plugin-sdk/virtual-account-adapter.js"
+    },
     "./plugin-sdk/voice-call": {
       "types": "./dist/plugin-sdk/voice-call.d.ts",
       "default": "./dist/plugin-sdk/voice-call.js"
@@ -671,7 +683,7 @@
     "build:docker": "node scripts/sync-bootstrap-template.mjs && node --import tsx scripts/check-models-catalogue.ts && node scripts/tsdown-build.mjs && node scripts/runtime-postbuild.mjs && node scripts/build-stamp.mjs && node --import tsx scripts/copy-hook-metadata.ts && node --import tsx scripts/copy-export-html-templates.ts && node --import tsx scripts/copy-bootstrap-templates.ts && node --import tsx scripts/copy-engram-assets.ts && node --import tsx scripts/copy-compaction-assets.ts && node --import tsx scripts/copy-job-prompt-assets.ts && node --import tsx scripts/copy-workspace-template-assets.ts && node --import tsx scripts/copy-sandbox-cli.ts && node --import tsx scripts/build-skills-index.mjs && node --import tsx scripts/write-build-info.ts && node --import tsx scripts/write-cli-startup-metadata.ts",
     "build:plugin-sdk:dts": "node ./node_modules/typescript/bin/tsc -p tsconfig.plugin-sdk.dts.json",
     "build:strict-smoke": "node scripts/tsdown-build.mjs && node scripts/runtime-postbuild.mjs && node scripts/build-stamp.mjs && pnpm build:plugin-sdk:dts",
-    "check": "pnpm check:no-conflict-markers && pnpm check:base-config-schema && pnpm config:docs:check && pnpm check:rpc-methods-doc && pnpm check:pi-patch-pins && pnpm check:bundled-plugin-metadata && pnpm check:bundled-provider-auth-env-vars && pnpm format:check && pnpm typecheck && pnpm plugin-sdk:check-exports && pnpm lint && pnpm lint:tmp:no-random-messaging && pnpm lint:tmp:channel-agnostic-boundaries && pnpm lint:tmp:no-raw-channel-fetch && pnpm lint:agent:ingress-owner && pnpm lint:plugins:no-register-http-handler && pnpm lint:plugins:no-monolithic-plugin-sdk-entry-imports && pnpm lint:plugins:no-extension-src-imports && pnpm lint:plugins:no-extension-test-core-imports && pnpm lint:plugins:no-extension-imports && pnpm lint:plugins:plugin-sdk-subpaths-exported && pnpm lint:extensions:no-src-outside-plugin-sdk && pnpm lint:extensions:no-plugin-sdk-internal && pnpm lint:extensions:no-relative-outside-package && pnpm lint:web-search-provider-boundaries && pnpm lint:webhook:no-low-level-body-read && pnpm lint:auth:no-pairing-store-group && pnpm lint:auth:pairing-account-scope && pnpm lint:paths:comparison-centralised && pnpm lint:search:scope-centralised && pnpm lint:sessions:no-turn-path-whole-reads && pnpm lint:wire:header-names",
+    "check": "pnpm check:no-conflict-markers && pnpm check:base-config-schema && pnpm config:docs:check && pnpm check:rpc-methods-doc && pnpm check:pi-patch-pins && pnpm check:bundled-plugin-metadata && pnpm check:bundled-provider-auth-env-vars && pnpm format:check && pnpm typecheck && pnpm plugin-sdk:check-exports && pnpm lint && pnpm lint:tmp:no-random-messaging && pnpm lint:tmp:channel-agnostic-boundaries && pnpm lint:tmp:no-raw-channel-fetch && pnpm lint:agent:ingress-owner && pnpm lint:plugins:no-register-http-handler && pnpm lint:plugins:no-monolithic-plugin-sdk-entry-imports && pnpm lint:plugins:no-extension-src-imports && pnpm lint:plugins:no-extension-test-core-imports && pnpm lint:plugins:no-extension-imports && pnpm lint:plugins:plugin-sdk-subpaths-exported && pnpm lint:extensions:no-src-outside-plugin-sdk && pnpm lint:extensions:no-plugin-sdk-internal && pnpm lint:extensions:no-relative-outside-package && pnpm lint:web-search-provider-boundaries && pnpm lint:webhook:no-low-level-body-read && pnpm lint:auth:no-pairing-store-group && pnpm lint:auth:pairing-account-scope && pnpm lint:paths:comparison-centralised && pnpm lint:search:scope-centralised && pnpm lint:sessions:no-turn-path-whole-reads && pnpm lint:runtime:no-whole-scans && pnpm lint:wire:header-names",
     "check:base-config-schema": "node --import tsx scripts/generate-base-config-schema.ts --check",
     "check:boundaries": "node scripts/run-check-boundaries.mjs",
     "check:bundled-plugin-metadata": "node scripts/generate-bundled-plugin-metadata.mjs --check",
@@ -723,6 +735,7 @@
     "lint:plugins:no-monolithic-plugin-sdk-entry-imports": "node --import tsx scripts/check-no-monolithic-plugin-sdk-entry-imports.ts",
     "lint:plugins:no-register-http-handler": "node scripts/check-no-register-http-handler.mjs",
     "lint:plugins:plugin-sdk-subpaths-exported": "node scripts/check-plugin-sdk-subpath-exports.mjs",
+    "lint:runtime:no-whole-scans": "node scripts/check-runtime-whole-scans.mjs",
     "lint:search:scope-centralised": "node scripts/check-search-scope-centralised.mjs",
     "lint:sessions:no-turn-path-whole-reads": "node scripts/check-turn-path-whole-reads.mjs",
     "lint:tmp:channel-agnostic-boundaries": "node scripts/check-channel-agnostic-boundaries.mjs",
@@ -821,6 +834,7 @@
     "@lydell/node-pty": "1.2.0-beta.3",
     "@modelcontextprotocol/sdk": "1.27.1",
     "@mozilla/readability": "^0.6.0",
+    "@parcel/watcher": "2.6.0",
     "@sinclair/typebox": "0.34.48",
     "ajv": "^8.20.0",
     "archiver": "^7.0.1",
@@ -838,6 +852,7 @@
     "http-message-signatures": "1.0.6",
     "ipaddr.js": "^2.4.0",
     "jiti": "^2.7.0",
+    "jose": "6.2.12",
     "json5": "^2.2.3",
     "jszip": "^3.10.1",
     "libphonenumber-js": "^1.13.12",
@@ -933,6 +948,7 @@
     ],
     "ignoredBuiltDependencies": [
       "@discordjs/opus",
+      "@parcel/watcher",
       "koffi"
     ],
     "packageExtensions": {

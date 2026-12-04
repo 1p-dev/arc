@@ -3,6 +3,8 @@ import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "../agents/model-au
 import { normalizeModelRef } from "../agents/model-selection.js";
 import { ensurePlayerOneModelsJson } from "../agents/models-config.js";
 import { complete } from "../agents/pi-api-registry.js";
+import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js";
+import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import { coerceImageAssistantText } from "../agents/tools/image-tool.helpers.js";
 import type {
@@ -35,7 +37,7 @@ async function resolveImageRuntime(params: {
   preferredProfile?: string;
   onPurpose?: boolean;
   allowed?: boolean;
-}): Promise<{ apiKey: string | undefined; model: Model<Api> }> {
+}): Promise<{ apiKey: string | undefined; model: Model<Api>; profileId: string | undefined }> {
   await ensurePlayerOneModelsJson(params.cfg, params.agentDir);
   const { discoverAuthStorage, discoverModels } = await loadPiModelDiscoveryRuntime();
   const authStorage = discoverAuthStorage(params.agentDir);
@@ -70,7 +72,7 @@ async function resolveImageRuntime(params: {
   // (simple-completion-transport.ts).
   const sendModel =
     model.api === "bedrock-converse-stream" ? prepareModelForSimpleCompletion({ model, cfg: params.cfg }) : model;
-  return { apiKey, model: sendModel };
+  return { apiKey, model: sendModel, profileId: apiKeyInfo.profileId };
 }
 
 function buildImageContext(prompt: string, images: Array<{ buffer: Buffer; mime?: string }>): Context {
@@ -94,7 +96,7 @@ function buildImageContext(prompt: string, images: Array<{ buffer: Buffer; mime?
 
 export async function describeImagesWithModel(params: ImagesDescriptionRequest): Promise<ImagesDescriptionResult> {
   const prompt = params.prompt ?? "Describe the image.";
-  const { apiKey, model } = await resolveImageRuntime(params);
+  const { apiKey, model, profileId } = await resolveImageRuntime(params);
 
   const context = buildImageContext(prompt, params.images);
   const controller = new AbortController();
@@ -102,11 +104,21 @@ export async function describeImagesWithModel(params: ImagesDescriptionRequest):
     typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs) && params.timeoutMs > 0
       ? setTimeout(() => controller.abort(), params.timeoutMs)
       : undefined;
-  const message = await complete(model, context, {
-    apiKey,
-    maxTokens: resolveImageToolMaxTokens(model.maxTokens, params.maxTokens ?? 512),
-    signal: controller.signal,
-  }).finally(() => {
+  const message = await complete(
+    model,
+    context,
+    withStreamRoutingKind(
+      withStreamAuthProfileId(
+        {
+          apiKey,
+          maxTokens: resolveImageToolMaxTokens(model.maxTokens, params.maxTokens ?? 512), // secret-scan-ok: output token cap
+          signal: controller.signal,
+        },
+        profileId,
+      ),
+      "image-description",
+    ),
+  ).finally(() => {
     clearTimeout(timeout);
   });
   const text = coerceImageAssistantText({

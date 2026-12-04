@@ -45,13 +45,12 @@ function aliasesMayDelete(command: string): boolean {
 }
 
 function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
-  // The text scans read the line with its data blanked: a grep's quoted
-  // pattern, a here-document a non-shell interpreter only reads as data
-  // (data-regions.ts). Until 2026-11-23 `grep -rn "rm -rf" src` and a python
-  // here-document writing "rm -rf build" into JSON were recursive forced
-  // deletes. The parsed segments below are judged from the parse as before.
+  // The text scans read the line with its data blanked: quoted arguments of
+  // non-code/non-rm commands and non-shell here-document bodies
+  // (data-regions.ts). The parsed segments below are judged from the parse as
+  // before.
   const text = blankShellData(line.command);
-  if (mentionsRecursiveForceDelete(text) || aliasesMayDelete(line.command)) {
+  if (mentionsRecursiveForceDelete(text) || aliasesMayDelete(text)) {
     return true;
   }
   const segments = line.segments ?? [];

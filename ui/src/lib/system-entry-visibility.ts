@@ -87,6 +87,7 @@ export const ENTRY_TYPES_WITH_NO_CARD: ReadonlySet<string> = new Set([
   "notification-event",
   // A watched place's arrival or departure: the agent's reply is the report.
   "place-event",
+  "pre-compaction-check",
   "prepared-agent-attachment",
   "prepared-agent-result",
   "prepared-agent-task",

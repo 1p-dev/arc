@@ -463,9 +463,12 @@ async function initSessionStateInner(params: {
       todos: undefined,
       hydrated: undefined,
       harnessAccounts: undefined,
+      postCompactionHold: undefined,
     }));
     delete sessionEntry.harnessAccounts;
     delete sessionStore[sessionKey]?.harnessAccounts;
+    delete sessionEntry.postCompactionHold;
+    delete sessionStore[sessionKey]?.postCompactionHold;
     forgetSessionStickyAccounts(sessionKey);
   }
   if (retiredLegacyMainDelivery) {

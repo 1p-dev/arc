@@ -1,0 +1,546 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  AlertTriangle,
+  Ban,
+  CheckCircle2,
+  Layers,
+  Plus,
+  Settings2,
+  Snowflake,
+  UserX,
+  WifiOff,
+} from "lucide-react";
+import { toast } from "sonner";
+import EmptyState from "@/components/EmptyState";
+import { ProviderLogo } from "@/components/ProviderLogo";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { BillingChip } from "@/components/routing-list/BillingChip";
+import { ADMIN_ACTION_BUTTON_CLASS, AdminSettingRow } from "@/components/settings/AdminSettingRow";
+import {
+  PoolSettingsModal,
+  type PoolSelectableAccount,
+  type PoolSettingsPayload,
+} from "@/components/settings/pools/PoolSettingsModal";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  createAccountPool,
+  DEFAULT_POOL_ID,
+  updateAccountPool,
+  useAccountPools,
+  type AccountPool,
+} from "@/gateway/accountPools";
+import {
+  setHarnessPoolBinding,
+  type HarnessPoolView,
+  type HarnessReadyAccount,
+} from "@/gateway/harnessPool";
+import { useGateway } from "@/gateway/hooks";
+import {
+  getCachedProviderAccounts,
+  loadProviderAccounts,
+  subscribeProviderAccountsRefresh,
+  type ProviderAccount,
+} from "@/gateway/providerAccounts";
+import { useRoutingProfiles } from "@/gateway/routingProfiles";
+import { accountDisplayName } from "@/lib/accountName";
+import {
+  accountRowTag,
+  accountServiceLogoId,
+  nextDefaultPoolName,
+} from "@/lib/accountPoolDisplay";
+import { formatExactInstant } from "@/lib/duration";
+import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { providerDisplayName } from "@/lib/provider-display";
+import { routerAccountFamilyLabel, routerAccountLogoId } from "@/lib/routerDerivedAccount";
+import { cn } from "@/lib/utils";
+import {
+  coolingChipText,
+  coolingLine,
+  harnessLabel,
+  PROFILES_PATH,
+  standingOf,
+} from "./model";
+
+const CREATE_POOL_SENTINEL = "__create_new_pool__";
+const STATUS_CHIP = "inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium";
+
+function ReadyAccountStatusBadge({
+  account,
+  now,
+}: {
+  account: HarnessReadyAccount;
+  now: number;
+}) {
+  const standing = standingOf(account, now);
+  switch (standing) {
+    case "ready":
+      return (
+        <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-[color-mix(in_srgb,hsl(var(--tone-ok,142_71%_45%))_12%,hsl(var(--card)))] px-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Ready
+        </span>
+      );
+    case "cooling":
+      return (
+        <span
+          title={`${coolingLine(account, now)} ${formatExactInstant(account.restingUntil ?? now)}`}
+          className={cn(STATUS_CHIP, availabilityToneClasses("intent"))}
+        >
+          <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {coolingChipText(account.restingUntil ?? now, now)}
+        </span>
+      );
+    case "parked":
+      return (
+        <span className={cn(STATUS_CHIP, availabilityToneClasses("intent"))}>
+          <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Turned off
+        </span>
+      );
+    case "disabled-in-router":
+      return (
+        <span className={cn(STATUS_CHIP, availabilityToneClasses("automatic"))}>
+          <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Disabled in router
+        </span>
+      );
+    case "router-down":
+      return (
+        <span className={cn(STATUS_CHIP, availabilityToneClasses("automatic"))}>
+          <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Router unreachable
+        </span>
+      );
+    case "not-serving":
+      return (
+        <span className={cn(STATUS_CHIP, availabilityToneClasses("automatic"))}>
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Not serving
+        </span>
+      );
+    case "signed-out":
+      return (
+        <span className={cn(STATUS_CHIP, "bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] text-destructive")}>
+          <UserX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Signed out
+        </span>
+      );
+    case "needs-ok":
+      return (
+        <span className={cn(STATUS_CHIP, availabilityToneClasses("automatic"))}>
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Needs OK
+        </span>
+      );
+    default:
+      return null;
+  }
+}
+
+/**
+ * Derive read-only ready-account preview rows from `view.readyAccounts` (P3-1),
+ * falling back cleanly to `view.list` or the selected pool's accounts so the
+ * screen stays truthful whether P3-1 is live or running in parallel.
+ */
+function resolvePreviewAccounts(
+  view: HarnessPoolView,
+  selectedPool: AccountPool | undefined,
+  byProfile: Readonly<Record<string, ProviderAccount>>,
+): HarnessReadyAccount[] {
+  if (Array.isArray(view.readyAccounts) && view.readyAccounts.length > 0) {
+    return view.readyAccounts;
+  }
+  if (view.list.length > 0) {
+    return view.list.map((entry) => {
+      const viaLabel = entry.via?.label ?? entry.routerAccount?.routerLabel;
+      const standing = standingOf(entry, view.now);
+      return {
+        profileId: entry.profileId,
+        provider: entry.provider,
+        label: entry.label,
+        planLabel: entry.planLabel,
+        viaLabel,
+        phrase: entry.phrase,
+        canBill: entry.canBill,
+        state: standing,
+        restingUntil: entry.restingUntil,
+        reason: entry.reason,
+      };
+    });
+  }
+  if (selectedPool && selectedPool.accountOrder.length > 0) {
+    return selectedPool.accountOrder.map((profileId) => {
+      const info = byProfile[profileId];
+      const provider = info?.provider ?? profileId.split(":")[0] ?? "provider";
+      return {
+        profileId,
+        provider,
+        label: info?.customName ?? info?.email ?? undefined,
+        planLabel: info?.planLabel,
+        viaLabel: info?.routerAccount ? providerDisplayName(info.provider) : undefined,
+        state: "ready" as const,
+      };
+    });
+  }
+  return [];
+}
+
+function previewLogoAndTag(
+  entry: HarnessReadyAccount,
+  byProfile: Readonly<Record<string, ProviderAccount>>,
+): { logoId: string; name: string; tag: string } {
+  const cached = byProfile[entry.profileId];
+  const serviceName =
+    cached?.routerAccount?.type
+      ? (routerAccountFamilyLabel(cached.routerAccount.type) ?? providerDisplayName(entry.provider))
+      : entry.provider.toLowerCase() === "google-antigravity"
+        ? "Antigravity"
+        : providerDisplayName(entry.provider);
+  const logoId =
+    (cached?.routerAccount?.type ? routerAccountLogoId(cached.routerAccount.type) : undefined) ??
+    accountServiceLogoId({ provider: entry.provider });
+  const name = accountDisplayName({
+    accountName: entry.label ?? cached?.customName,
+    email: cached?.email,
+    providerName: serviceName,
+  });
+  const transport = entry.viaLabel ? `via ${entry.viaLabel}` : "Direct";
+  const tag = [serviceName, transport, entry.planLabel ?? cached?.planLabel]
+    .filter((part): part is string => Boolean(part))
+    .join(" · ");
+  return { logoId, name, tag };
+}
+
+/**
+ * Mode 1 (Endpoint-routed) harness configuration:
+ * - Assigned Account Pool dropdown (Default Pool, custom pools, or "+ Create pool…") + Edit pool button
+ * - Assigned Routing Profile dropdown linking to Profiles
+ * - Read-only preview of ready accounts in the assigned pool (zero duplicate per-harness list editors)
+ */
+export function HarnessPoolBindingSection({
+  view,
+  now,
+  reload,
+}: {
+  view: HarnessPoolView;
+  now: number;
+  reload: () => Promise<boolean>;
+}) {
+  const gw = useGateway();
+  const name = harnessLabel(view.harness);
+  const { pools, defaultPoolId, reload: reloadPools, setPools } = useAccountPools();
+  const { profiles } = useRoutingProfiles();
+
+  const [byProfile, setByProfile] = useState<Record<string, ProviderAccount>>(
+    () => getCachedProviderAccounts()?.byProfile ?? {},
+  );
+  useEffect(() => {
+    let active = true;
+    const load = (force = false) => {
+      void loadProviderAccounts(gw, { force }).then((data) => {
+        if (active && data) setByProfile(data.byProfile);
+      });
+    };
+    load(false);
+    const unsub = subscribeProviderAccountsRefresh(() => load(true));
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [gw]);
+
+  const [savingBinding, setSavingBinding] = useState(false);
+  const [poolModal, setPoolModal] = useState<{ mode: "create" | "edit"; pool?: AccountPool } | null>(null);
+  const [savingPool, setSavingPool] = useState(false);
+
+  const assignedPoolId = view.poolId ?? defaultPoolId ?? DEFAULT_POOL_ID;
+  const assignedPool = pools.find((p) => p.id === assignedPoolId) ?? pools[0];
+  const assignedProfileId = view.routingProfile ?? view.profile ?? "";
+
+  const previewAccounts = useMemo(
+    () => resolvePreviewAccounts(view, assignedPool, byProfile),
+    [view, assignedPool, byProfile],
+  );
+  const readyCount = previewAccounts.filter((item) => standingOf(item, now) === "ready").length;
+  const coolingCount = previewAccounts.filter((item) => standingOf(item, now) === "cooling").length;
+
+  const selectableAccounts: PoolSelectableAccount[] = useMemo(
+    () =>
+      Object.entries(byProfile)
+        .filter(([, row]) => row.provider.toLowerCase() !== "cliproxy" || Boolean(row.routerAccount))
+        .map(([id, row]) => ({
+          id,
+          name: accountDisplayName({
+            accountName: row.customName,
+            email: row.email,
+            providerName: providerDisplayName(row.provider),
+          }),
+          logoId: accountServiceLogoId({ provider: row.provider, routerAccount: row.routerAccount }),
+          tag: accountRowTag({
+            id,
+            provider: row.provider,
+            customName: row.customName,
+            account: { email: row.email, planLabel: row.planLabel },
+            routerAccount: row.routerAccount,
+          }),
+        })),
+    [byProfile],
+  );
+
+  const handlePoolChange = async (nextValue: string) => {
+    if (nextValue === CREATE_POOL_SENTINEL) {
+      setPoolModal({ mode: "create" });
+      return;
+    }
+    if (nextValue === assignedPoolId) return;
+    setSavingBinding(true);
+    try {
+      await setHarnessPoolBinding(gw, view.harness, { poolId: nextValue });
+      await reload();
+      const targetName = pools.find((p) => p.id === nextValue)?.name ?? "pool";
+      toast.success(`${name} now uses ${targetName}.`);
+    } catch (err) {
+      toast.error(`Couldn't change ${name}'s pool: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingBinding(false);
+    }
+  };
+
+  const handleProfileChange = async (nextProfileId: string) => {
+    if (nextProfileId === assignedProfileId) return;
+    setSavingBinding(true);
+    try {
+      await setHarnessPoolBinding(gw, view.harness, { routingProfile: nextProfileId });
+      await reload();
+      const profileName = profiles?.find((p) => p.id === nextProfileId)?.label ?? nextProfileId;
+      toast.success(`${name} now uses ${profileName}.`);
+    } catch (err) {
+      toast.error(`Couldn't change ${name}'s routing profile: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingBinding(false);
+    }
+  };
+
+  const handleSavePoolModal = async (payload: PoolSettingsPayload) => {
+    if (!poolModal) return;
+    setSavingPool(true);
+    try {
+      if (poolModal.mode === "create") {
+        const created = await createAccountPool(gw, payload);
+        setPools((prev) => [...prev.filter((p) => p.id !== created.id), created]);
+        await setHarnessPoolBinding(gw, view.harness, { poolId: created.id });
+        await Promise.all([reloadPools(), reload()]);
+        setPoolModal(null);
+        toast.success(`Created ${created.name} and assigned it to ${name}.`);
+      } else if (poolModal.pool) {
+        const updated = await updateAccountPool(gw, { id: poolModal.pool.id, ...payload });
+        setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        await reload();
+        setPoolModal(null);
+        toast.success(`Saved ${updated.name}.`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save pool.");
+    } finally {
+      setSavingPool(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby="harness-pool-binding-heading" data-harness-pool-binding className="space-y-4">
+      <SectionHeader
+        headingId="harness-pool-binding-heading"
+        title="Account pool & routing"
+        testId="harness-pool-header"
+        count={
+          previewAccounts.length > 0 ? (
+            <>
+              <SectionCount value={readyCount} label="ready" />
+              {coolingCount > 0 ? `, ${coolingCount} cooling` : ""}
+              {previewAccounts.length > readyCount ? ` of ${previewAccounts.length}` : ""}
+            </>
+          ) : undefined
+        }
+        description={`${name} routes through Arc's endpoint using the accounts in its assigned pool, in that pool's priority order.`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {assignedPool ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={ADMIN_ACTION_BUTTON_CLASS}
+                onClick={() => setPoolModal({ mode: "edit", pool: assignedPool })}
+                data-harness-edit-pool
+              >
+                <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Edit pool
+              </Button>
+            ) : null}
+            <Button asChild variant="outline" size="sm" className={ADMIN_ACTION_BUTTON_CLASS}>
+              <Link to={`/admin/accounts?pool=${encodeURIComponent(assignedPoolId)}`}>
+                Manage in Accounts
+              </Link>
+            </Button>
+          </div>
+        }
+      />
+
+      {/* Pool & Routing Profile pickers */}
+      <div className={SECTION_LIST_CLASS}>
+        <AdminSettingRow
+          title="Account pool"
+          help="Which pool's accounts may run and pay for this harness."
+          data-harness-pool-picker-row
+          control={() => (
+            <Select
+              value={assignedPoolId}
+              disabled={savingBinding}
+              onValueChange={(value) => void handlePoolChange(value)}
+            >
+              <SelectTrigger
+                aria-label={`${name} account pool`}
+                className="h-9 w-56 text-sm"
+                data-harness-pool-select
+              >
+                <SelectValue placeholder={view.poolName ?? "Default Pool"} />
+              </SelectTrigger>
+              <SelectContent>
+                {pools.map((pool) => (
+                  <SelectItem key={pool.id} value={pool.id}>
+                    {pool.name}
+                  </SelectItem>
+                ))}
+                <SelectSeparator />
+                <SelectItem value={CREATE_POOL_SENTINEL}>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-primary">
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Create pool…
+                  </span>
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+        />
+
+        <AdminSettingRow
+          title="Routing profile"
+          help={
+            <>
+              Which ordered model list {name} follows inside this pool.{" "}
+              <Link to={PROFILES_PATH} className="font-medium text-foreground underline underline-offset-2">
+                Edit profiles
+              </Link>
+            </>
+          }
+          data-harness-profile-picker-row
+          control={() => (
+            <Select
+              value={assignedProfileId}
+              disabled={savingBinding || !profiles || profiles.length === 0}
+              onValueChange={(value) => void handleProfileChange(value)}
+            >
+              <SelectTrigger
+                aria-label={`${name} routing profile`}
+                className="h-9 w-56 text-sm"
+                data-harness-profile-select
+              >
+                <SelectValue placeholder="Built-in profile" />
+              </SelectTrigger>
+              <SelectContent>
+                {(profiles ?? []).map((profile) => (
+                  <SelectItem key={profile.id} value={profile.id}>
+                    {profile.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+      </div>
+
+      {/* Read-only preview of accounts in the assigned pool */}
+      <div className="space-y-2" data-harness-ready-accounts>
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            Accounts in {view.poolName ?? assignedPool?.name ?? "Default Pool"}
+          </h3>
+          <span className="text-xs text-muted-foreground">Read-only preview · ordered by pool priority</span>
+        </div>
+
+        {previewAccounts.length === 0 ? (
+          <div className={SECTION_LIST_CLASS}>
+            <EmptyState
+              icon={Layers}
+              title={`No accounts in ${view.poolName ?? assignedPool?.name ?? "this pool"}`}
+              description={`Add accounts to this pool in Accounts & Pools so ${name} can run.`}
+              action={
+                <Button asChild variant="outline" size="sm" className={ADMIN_ACTION_BUTTON_CLASS}>
+                  <Link to={`/admin/accounts?pool=${encodeURIComponent(assignedPoolId)}`}>Open Accounts</Link>
+                </Button>
+              }
+            />
+          </div>
+        ) : (
+          <ul
+            aria-label={`Accounts in ${view.poolName ?? assignedPool?.name ?? "Default Pool"}`}
+            className={cn(SECTION_LIST_CLASS, "divide-y divide-border")}
+          >
+            {previewAccounts.map((entry, idx) => {
+              const display = previewLogoAndTag(entry, byProfile);
+              return (
+                <li
+                  key={entry.profileId}
+                  data-harness-preview-account={entry.profileId}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                      {idx + 1}
+                    </span>
+                    <ProviderLogo
+                      providerId={display.logoId}
+                      name={display.name}
+                      className="h-5 w-5 shrink-0 rounded"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">{display.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">{display.tag}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ReadyAccountStatusBadge account={entry} now={now} />
+                    {entry.phrase ? <BillingChip phrase={entry.phrase} /> : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <PoolSettingsModal
+        open={poolModal !== null}
+        mode={poolModal?.mode ?? "create"}
+        pool={poolModal?.pool ?? null}
+        defaultName={nextDefaultPoolName(pools)}
+        accounts={selectableAccounts}
+        profiles={profiles ?? []}
+        busy={savingPool}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPoolModal(null);
+        }}
+        onSave={handleSavePoolModal}
+      />
+    </section>
+  );
+}

@@ -203,4 +203,61 @@ describe("a system entry steered into an inside running turn", () => {
     expect(timer("operator")).toBe(true);
     release();
   });
+
+  it("a stampless session-end, or a stampless run-result/wait-ended with originRecorded, waits for its own turn instead of joining an operator turn", () => {
+    setActiveEmbeddedRun("sid-builder", runHandle(), B_SESSION, "builder");
+    const release = holdRunTurnOrigin(B_RUN, { origin: "operator", passedOn: false }, B_SESSION);
+    expect(
+      steerSystemEntryIntoActiveRun(
+        "sid-builder",
+        { type: "session-end", text: "Worker died.", idempotencyKey: "se-unstamped" },
+        { sessionKey: B_SESSION },
+      ),
+    ).toBe(false);
+    expect(
+      steerSystemEntryIntoActiveRun(
+        "sid-builder",
+        {
+          type: "run-result",
+          text: "Run passed.",
+          idempotencyKey: "rr-unstamped",
+          data: { originRecorded: true },
+        },
+        { sessionKey: B_SESSION },
+      ),
+    ).toBe(false);
+    expect(
+      steerSystemEntryIntoActiveRun(
+        "sid-builder",
+        {
+          type: "wait-ended",
+          text: "Wait ended.",
+          idempotencyKey: "we-unstamped",
+          data: { originRecorded: true },
+        },
+        { sessionKey: B_SESSION },
+      ),
+    ).toBe(false);
+    // Stamped inside notices still join cleanly mid-turn.
+    expect(
+      steerSystemEntryIntoActiveRun(
+        "sid-builder",
+        { type: "session-end", text: "Operator worker died.", idempotencyKey: "se-operator" },
+        { sessionKey: B_SESSION, messageOrigin: "operator" },
+      ),
+    ).toBe(true);
+    expect(
+      steerSystemEntryIntoActiveRun(
+        "sid-builder",
+        {
+          type: "run-result",
+          text: "Operator run passed.",
+          idempotencyKey: "rr-operator",
+          data: { originRecorded: true },
+        },
+        { sessionKey: B_SESSION, messageOrigin: "operator" },
+      ),
+    ).toBe(true);
+    release();
+  });
 });

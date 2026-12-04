@@ -11,6 +11,7 @@ import { createConfigRuntimeEnv } from "../config/env-vars.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { planPlayerOneModelsJson } from "./models-config.plan.js";
+import { applyProvidersOverlay } from "./providers/overlay.js";
 import { syncConfiguredModelMetadata } from "./providers/router-feature-carry.js";
 
 const log = createSubsystemLogger("models-config");
@@ -101,19 +102,23 @@ function resolveModelsConfigInput(config?: PlayerOneConfig): {
   if (!config) {
     const loaded = loadConfig();
     return {
-      config: runtimeSource ?? loaded,
+      // Apply the providers-store overlay onto the source snapshot too so
+      // models.json rebuilds always see connected store addresses (and treat
+      // them as explicit baseUrls during merge), rather than falling back to
+      // plugin defaults or preserving a stale models.json baseUrl.
+      config: runtimeSource ? applyProvidersOverlay(runtimeSource) : loaded,
       sourceConfigForSecrets: runtimeSource ?? loaded,
     };
   }
   if (!runtimeSource) {
     return {
-      config,
+      config: applyProvidersOverlay(config),
       sourceConfigForSecrets: config,
     };
   }
   const projected = projectConfigOntoRuntimeSourceSnapshot(config);
   return {
-    config: projected,
+    config: applyProvidersOverlay(projected),
     // If projection is skipped (for example incompatible top-level shape),
     // keep managed secret persistence anchored to the active source snapshot.
     sourceConfigForSecrets: projected === config ? runtimeSource : projected,

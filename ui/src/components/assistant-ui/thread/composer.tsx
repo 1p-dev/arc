@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { ComposerTextInput } from "./composer-input";
+import { isModalOpen } from "@/lib/modal-open";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
@@ -24,6 +25,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
+import { ChatModelNotices } from "@/components/chat/model-picker/ChatModelNotices";
 import { useModelEffortState } from "@/hooks/useModelEffortState";
 import { useIsHarnessChat } from "@/lib/harness-chat";
 import { type HarnessChatModels, useHarnessChatModels } from "@/lib/harness-chat-models";
@@ -971,7 +973,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     // (desktop only -- refocusing on mobile would re-pop the OS keyboard).
     if (!isMobile) {
       requestAnimationFrame(() => {
-        composerRef.current?.querySelector("textarea")?.focus();
+        if (!isModalOpen()) composerRef.current?.querySelector("textarea")?.focus();
       });
     }
   }, [aui, onSend, isMobile]);
@@ -1617,6 +1619,13 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                 )}
               >
                 <SlashCommandPalette harnessChat={harnessChat} />
+                {!harnessChat && modelState && (modelState.modelRefusal || modelState.repinNotice) && (
+                  <ChatModelNotices
+                    state={modelState}
+                    compact
+                    className={cn("pt-2", compact ? "px-1.5" : "px-3")}
+                  />
+                )}
                 {uploadProgress.active && (
                   <div className="px-4 pt-1 pb-2">
                     <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
@@ -1750,6 +1759,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                         <ContextUsageIndicator
                           sessionRow={currentSessionRow}
                           sessionKey={composerSessionKey}
+                          sessionExists={Boolean(currentSessionRow)}
                           confirmOpen={compactConfirmOpen}
                           onConfirmOpenChange={setCompactConfirmOpen}
                           onNewChat={startNewChatWithAgent}

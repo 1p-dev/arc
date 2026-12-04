@@ -74,6 +74,22 @@ describe("createPlayerOneTools plugin context", () => {
     );
   });
 
+  it("forwards the attempt's account through coding tools to plugin tool context, for whoami (T-15b94974f8f3)", () => {
+    createPlayerOneCodingTools({
+      config: {} as never,
+      sessionKey: "agent:main:main",
+      modelProvider: "anthropic",
+      modelId: "claude-x",
+      authProfileId: "anthropic:api",
+    });
+
+    expect(resolvePluginToolsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({ modelProvider: "anthropic", authProfileId: "anthropic:api" }),
+      }),
+    );
+  });
+
   it("forwards gateway subagent binding for plugin tools", () => {
     createPlayerOneTools({
       config: {} as never,

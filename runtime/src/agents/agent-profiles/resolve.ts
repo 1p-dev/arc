@@ -31,6 +31,7 @@
  */
 
 import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { REGISTRY_PROBE_AGENT_ID } from "../tools/registry/probe-context.js";
 import { guessAgentProfileId, reservedAgentProfile } from "./guess.js";
 import { agentProfileOfRow, profileOfRow, type StoredProfileRow } from "./row.js";
 import { AGENT_PROFILES, type AgentProfileId, type PromptBlocks } from "./table.js";
@@ -51,6 +52,24 @@ export function resolveAgentProfileIdFromRow(agentId: string, row: StoredProfile
 /** The base prompt blocks an agent's profile allows. */
 export function resolveAgentPromptBlocks(agentId: string): PromptBlocks {
   return AGENT_PROFILES[resolveAgentProfileId(agentId)].blocks;
+}
+
+/**
+ * Whether this agent's profile always force-loads the named baseline nano-skill,
+ * so a tool schema need not repeat sentences the base prompt already carries on
+ * every turn. Absent, probe, or unresolvable agent ids answer false so catalogue
+ * probes and profiles without that skill (coding, harness, public) keep the full
+ * self-contained tool text.
+ */
+export function agentProfileForceLoadsSkill(agentId: string | undefined, skill: string): boolean {
+  if (!agentId || agentId === REGISTRY_PROBE_AGENT_ID) {
+    return false;
+  }
+  try {
+    return AGENT_PROFILES[resolveAgentProfileId(agentId)].forceLoadedSkills.includes(skill);
+  } catch {
+    return false;
+  }
 }
 
 function resolveInOrder(agentId: string, rowProfile: () => AgentProfileId | undefined): AgentProfileId {

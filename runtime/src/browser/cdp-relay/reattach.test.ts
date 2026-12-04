@@ -17,7 +17,8 @@ const taken = "SIDEKICK_TARGET_NOT_FOUND: Player One is not attached to a tab.";
 describe("which ended relays are attached again", () => {
   it.each([
     ["SIDEKICK_TARGET_NOT_FOUND: Player One is not attached to a tab. Attach first.", true],
-    ["RIDER_TARGET_NOT_FOUND: Easy Rider is not attached to a tab", true],
+    // Easy Rider refusal codes are no longer accepted.
+    ["RIDER_TARGET_NOT_FOUND: Easy Rider is not attached to a tab", false],
     // The person's own Cancel on the banner, a closed tab or DevTools looks the same: not ours to undo.
     ["the browser detached the tab", false],
     ["SIDEKICK_TARGET_NOT_FOUND: tab 12 is closed", false],

@@ -176,18 +176,17 @@ describe("the agent tools a harness session is served", () => {
   });
 });
 
-// Security review of arc/ha-int, M6 and M4.
-describe("its one messaging tool", () => {
-  // host.example.com, 21 Nov: a harness held both its session's `teammate_send` and its agent's `teammate`, tried the one
-  // whose reach it lacked first, and only then sent with the other.
-  it("is teammate: teammate_send is not served beside it", () => {
+// Security review of arc/ha-int, M6 and M4; updated under B2 option b so worker harnesses list teammate_send up front
+// and can load full teammate on demand via tools_load.
+describe("its messaging tools", () => {
+  it("serves both teammate and teammate_send when policy permits both, so teammate loads on demand", () => {
     const { deps } = depsWith([agentTool("teammate"), agentTool("teammate_send"), agentTool("agents_list")]);
     const names = buildSessionAgentTools(actorFor(operatorTurn), RESERVED, deps).map((tool) => tool.name);
 
-    expect(names).toEqual(["teammate", "agents_list"]);
+    expect(names).toEqual(["teammate", "teammate_send", "agents_list"]);
   });
 
-  it("is teammate_send for an agent whose policy holds it in teammate's place", () => {
+  it("serves teammate_send alone for an agent whose policy holds it in teammate's place", () => {
     const { deps } = depsWith([agentTool("teammate_send")]);
     const names = buildSessionAgentTools(actorFor(operatorTurn), RESERVED, deps).map((tool) => tool.name);
 

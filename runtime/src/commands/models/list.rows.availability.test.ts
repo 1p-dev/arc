@@ -1,10 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import playerOneModelsPlugin from "../../../extensions/player-one-models/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles.js";
 import type { ModelAvailabilityLookup } from "../../agents/availability-annotation.js";
 import { recommendedModelForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { appendDiscoveredRows } from "./list.rows.js";
 import type { ModelRow } from "./list.types.js";
+
+// Bundled plugins through vitest's own import, not the plugin loader:
+// appendDiscoveredRows asks shouldSuppressBuiltInModel, which loads
+// player-one-models through jiti on one core, 40-120 s on a busy runner
+// (test/helpers/bundled-provider-plugins.ts).
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([playerOneModelsPlugin]);
 
 // The CLI `models list` is a SEPARATE consumer of the availability collector
 // from the agent's models tool (#488): both render the same verdict, and both

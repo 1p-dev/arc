@@ -50,6 +50,7 @@ import {
   dbListCombinedEntriesChunk,
   dbReadEntriesByLabel,
   dbReadEntriesByParent,
+  dbReadEntriesByParents,
   dbReadChildKeysByParents,
   dbReadEntriesBySessionFile,
   dbReadEntriesBySessionId,
@@ -905,6 +906,50 @@ export function findSessionEntriesByParent(
         ]
       : [];
   });
+}
+
+/**
+ * Reverse-query child entries for many parents in batched SQL queries. Ensures
+ * store migration ONCE per target list (not once per parent node) and groups
+ * matching rows by trimmed parent key.
+ */
+export function findSessionEntriesByParents(
+  targets: readonly SessionParentLookupTarget[],
+  parentSessionKeys: readonly string[],
+): Map<string, SessionParentLookupEntry[]> {
+  const out = new Map<string, SessionParentLookupEntry[]>();
+  const parents = [...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean))];
+  if (parents.length === 0 || targets.length === 0) {
+    return out;
+  }
+  const targetByNamespace = new Map<string, SessionParentLookupTarget>();
+  for (const target of targets) {
+    ensureSessionStoreMigrated(target.storePath);
+    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
+  }
+  const rows = dbReadEntriesByParents(
+    [...targetByNamespace.values()].map((target) => target.storePath),
+    parents,
+  );
+  for (const row of rows) {
+    const target = targetByNamespace.get(row.namespace);
+    if (!target) {
+      continue;
+    }
+    const item: SessionParentLookupEntry = {
+      agentId: target.agentId,
+      storePath: target.storePath,
+      sessionKey: row.sessionKey,
+      entry: row.entry,
+    };
+    const bucket = out.get(row.parentKey);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      out.set(row.parentKey, [item]);
+    }
+  }
+  return out;
 }
 
 /** Reverse lookups over the v5 expression indexes, shaped like the parent one. */
@@ -1766,10 +1811,15 @@ function changedPluginSessionState(
       "conversationModes",
       "todos",
       "pins",
+      "postCompactionHold",
       "arcTeamsLed",
       "arcApprovedAt",
       "harnessKeys",
       "harnessAccounts",
+      "poolId",
+      "poolAssignedBy",
+      "poolCoversChildren",
+      "pairedWith",
       ...LIVE_ROW_PLACE_FIELDS,
     ] as const
   ).filter((field) => existing[field] === undefined && next[field] !== undefined);
@@ -1798,12 +1848,20 @@ function changedPluginSessionState(
   const hydratedChanged =
     (existing.hydrated !== undefined && !isDeepStrictEqual(existing.hydrated, next.hydrated)) ||
     (existing.pins !== undefined && !isDeepStrictEqual(existing.pins, next.pins)) ||
+    (existing.postCompactionHold !== undefined &&
+      !isDeepStrictEqual(existing.postCompactionHold, next.postCompactionHold)) ||
     (existing.arcTeamsLed !== undefined && !isDeepStrictEqual(existing.arcTeamsLed, next.arcTeamsLed)) ||
     (existing.arcApprovedAt !== undefined && existing.arcApprovedAt !== next.arcApprovedAt) ||
     // The keys a harness was started with, written once in the spawn.
     (existing.harnessKeys !== undefined && !isDeepStrictEqual(existing.harnessKeys, next.harnessKeys)) ||
     // The harness pool's account for the session, written while the harness runs.
-    (existing.harnessAccounts !== undefined && !isDeepStrictEqual(existing.harnessAccounts, next.harnessAccounts));
+    (existing.harnessAccounts !== undefined && !isDeepStrictEqual(existing.harnessAccounts, next.harnessAccounts)) ||
+    // The session's account pool assignment, written out of band via partial updates.
+    (existing.poolId !== undefined && existing.poolId !== next.poolId) ||
+    (existing.poolAssignedBy !== undefined && existing.poolAssignedBy !== next.poolAssignedBy) ||
+    (existing.poolCoversChildren !== undefined && existing.poolCoversChildren !== next.poolCoversChildren) ||
+    // One-job peer pairing written at `teammate(action="start", pairWith=...)` (`sessions/paired-session-store.ts`).
+    (existing.pairedWith !== undefined && !isDeepStrictEqual(existing.pairedWith, next.pairedWith));
   // A session's place, which only a move changes, and through the partial
   // update: a full-value write that differs from a set place is a stale one.
   const placeChanged = LIVE_ROW_PLACE_FIELDS.filter(

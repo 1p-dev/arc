@@ -39,8 +39,7 @@ import {
 import { completeSimple } from "./pi-api-registry.js";
 import { resolveModelAsync } from "./pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
-import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
-import { resolveRouterAccountRouteForAgent } from "./providers/router-account-route.js";
+import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
 export type SimpleCompletionParams = {
@@ -164,14 +163,6 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     agentDir,
   });
 
-  // A derived router account (cliproxy:a1) is called on its own account: the one Arc books the call to, by the profile
-  // it resolved, is the one that serves it (full-integration S5). Any other account sends the plain id.
-  const routerAccount = resolveRouterAccountRouteForAgent({
-    provider: completionModel.provider,
-    profileId: resolvedAuth.profileId,
-    modelId: completionModel.id,
-    agentDir,
-  });
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   let result: Awaited<ReturnType<typeof completeSimple>>;
@@ -187,14 +178,16 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
           },
         ],
       },
-      {
-        apiKey,
-        maxTokens,
-        ...(temperature !== undefined ? { temperature } : {}),
-        ...(simpleReasoning(thinking) ? { reasoning: simpleReasoning(thinking) } : {}),
-        signal: controller.signal,
-        ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
-      },
+      withStreamAuthProfileId(
+        {
+          apiKey,
+          maxTokens,
+          ...(temperature !== undefined ? { temperature } : {}),
+          ...(simpleReasoning(thinking) ? { reasoning: simpleReasoning(thinking) } : {}),
+          signal: controller.signal,
+        },
+        resolvedAuth.profileId,
+      ),
     );
   } catch (err) {
     if (!controller.signal.aborted && !isAbortLikeError(err)) {

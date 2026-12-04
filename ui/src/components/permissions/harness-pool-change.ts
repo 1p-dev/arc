@@ -1,4 +1,6 @@
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import { providerDisplayName } from "@/lib/provider-display";
+import { routerAccountFamilyLabel, routerAccountLogoId } from "@/lib/routerDerivedAccount";
 
 /**
  * A `harness-pool` permission request's change, as the card reads it off the wire: the `harness_pools` tool's add of an
@@ -18,6 +20,10 @@ export interface HarnessPoolChange {
   phrase: BillingPhrase;
   /** Where it goes in the list, from 0; absent: the end. */
   position?: number;
+  /** Upstream service type behind a router ("claude", "codex", ...), when router-derived. */
+  routerType?: string;
+  /** Router display name ("CLIProxyAPI"), when router-derived. */
+  routerLabel?: string;
 }
 
 const line = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
@@ -32,7 +38,35 @@ export function readHarnessPoolChange(raw: Record<string, unknown>): HarnessPool
   const phrase = billingPhraseFromWire(raw.phrase);
   if (!harness || !harnessLabel || !profileId || !provider || !label || !phrase) return undefined;
   const position = typeof raw.position === "number" && Number.isInteger(raw.position) && raw.position >= 0 ? raw.position : undefined;
-  return { kind: "harness-pool", harness, harnessLabel, profileId, provider, label, phrase, ...(position !== undefined ? { position } : {}) };
+  const routerType = line(raw.routerType) || undefined;
+  const routerLabel = line(raw.routerLabel) || undefined;
+  return {
+    kind: "harness-pool",
+    harness,
+    harnessLabel,
+    profileId,
+    provider,
+    label,
+    phrase,
+    ...(position !== undefined ? { position } : {}),
+    ...(routerType ? { routerType } : {}),
+    ...(routerLabel ? { routerLabel } : {}),
+  };
+}
+
+/** Provider logo id for a `harness-pool` card: upstream service logo when router-derived, else provider id. */
+export function harnessPoolChangeLogoId(change: Pick<HarnessPoolChange, "provider" | "routerType">): string {
+  return routerAccountLogoId(change.routerType) ?? change.provider;
+}
+
+/** Who bills, as shown on the `harness-pool` permission card: `<Service> via CLIProxyAPI` or provider name. */
+export function harnessPoolChangeBiller(change: Pick<HarnessPoolChange, "provider" | "routerType" | "routerLabel">): string {
+  if (change.routerType) {
+    const service = routerAccountFamilyLabel(change.routerType);
+    const router = change.routerLabel || providerDisplayName(change.provider);
+    return service ? `${service} via ${router}` : router;
+  }
+  return providerDisplayName(change.provider);
 }
 
 /** Where the account goes, as the card says it: the end of the list, or a place in it (from 1, as a person counts). */

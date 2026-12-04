@@ -2,9 +2,8 @@ import type { RoutableKind } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { resolveAuthProfileOrder } from "./order.js";
+import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore } from "./types.js";
-import { isProfileInCooldown } from "./usage.js";
 
 /**
  * Where the preferred account came from. A `"user"` preference is an explicit
@@ -82,6 +81,10 @@ export interface SelectAuthProfileParams {
    * an answer outside `available` is ignored.
    */
   chooseMove?: (available: readonly string[]) => string | undefined;
+  /** Optional model id for per-model cooldown and virtual-account servedModels filtering (D-1203). */
+  modelId?: string;
+  /** Optional active pool id for active-pool flat `accountOrder` ordering (D-1203). */
+  poolId?: string;
   now?: number;
 }
 
@@ -109,6 +112,8 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     routableFor,
     listed,
     chooseMove,
+    modelId,
+    poolId,
     now,
   } = params;
   const ts = now ?? Date.now();
@@ -121,7 +126,10 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     cfg,
     store,
     provider,
+    now: ts,
     ...(listed ? { listed } : {}),
+    ...(modelId ? { modelId } : {}),
+    ...(poolId ? { poolId } : {}),
     ...(routableFor
       ? { routableFor, ...(preferredProfile && preferredSource === "user" ? { named: [preferredProfile] } : {}) }
       : {}),
@@ -132,7 +140,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     return { profileId: undefined, allInCooldown: false, isProbe: false, order };
   }
 
-  const available = order.filter((id) => !isProfileInCooldown(store, id, ts));
+  const available = order.filter((id) => !isProfileUnavailableForModel(store, id, modelId, ts));
   const preferredEligible = Boolean(preferredProfile && order.includes(preferredProfile));
 
   // 1. Preferred account is healthy -> honour the preference.

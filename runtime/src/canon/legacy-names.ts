@@ -360,7 +360,7 @@ export const LEGACY_CODEX_PLUGIN_SESSION_PREFIXES: readonly string[] = [
 // ---------------------------------------------------------------------------
 // D7. Sidekick (formerly Easy Rider) and gateway client values.
 
-/** Chat surfaces a Sidekick reports, and that session entries and system entries store. */
+/** Chat surfaces older session entries and system entries stored before the Sidekick rename. */
 export const LEGACY_SIDEKICK_SURFACES: Readonly<Record<string, string>> = {
   "rider-desktop": "sidekick-desktop",
   "rider-browser": "sidekick-browser",
@@ -384,18 +384,12 @@ export const LEGACY_SIDEKICK_KEY_PREFIXES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The capability namespace a Sidekick node declares (`rider.mode:`,
- * `rider.tool:`, `rider.shell:`, `rider.files:`, `rider.files.all:`,
- * `rider.surface:`), on the wire from an older app and in `nodes/paired.json`.
+ * The capability namespace an older Sidekick node stored in `nodes/paired.json`
+ * (`rider.mode:`, `rider.tool:`, `rider.shell:`, `rider.files:`,
+ * `rider.files.all:`, `rider.surface:`).
  */
 export const LEGACY_NODE_CAP_PREFIXES: Readonly<Record<string, string>> = {
   "rider.": "sidekick.",
-};
-
-/** Node events an older Sidekick sends. */
-export const LEGACY_NODE_EVENTS: Readonly<Record<string, string>> = {
-  "rider.mode.changed": "sidekick.mode.changed",
-  "rider.cdp.event": "sidekick.cdp.event",
 };
 
 /** Gateway client ids an older client connects with, and `devices/paired.json` stores. */
@@ -408,7 +402,7 @@ export const LEGACY_GATEWAY_CLIENT_IDS: Readonly<Record<string, string>> = {
   "openclaw-probe": "player-one-probe",
 };
 
-/** A chat surface (`origin.surface`, a system entry's `data.surface`). */
+/** A stored chat surface (`origin.surface`, a system entry's `data.surface`). */
 export function normalizeLegacySidekickSurface(surface: string): string {
   return lookup(LEGACY_SIDEKICK_SURFACES, surface) ?? surface;
 }
@@ -433,54 +427,9 @@ export function normalizeLegacyNodeCaps(caps: readonly string[]): string[] {
   return mapUnique(caps, normalizeLegacyNodeCap);
 }
 
-/** A node event name. */
-export function normalizeLegacyNodeEvent(event: string): string {
-  return lookup(LEGACY_NODE_EVENTS, event) ?? event;
-}
-
 /** A gateway client id. */
 export function normalizeLegacyGatewayClientId(id: string): string {
   return lookup(LEGACY_GATEWAY_CLIENT_IDS, id) ?? id;
-}
-
-/**
- * The side panel's route as an Easy Rider build loads it: `/rider`,
- * `/rider/<agentId>/<sessionId>`, and the viewer at `/rider/view`. Served as
- * an alias of `/sidekick`. While an Easy Rider build hosts the panel the page
- * stays on this base, because that build keeps its panel on this path and
- * hands any other one to the default browser.
- */
-export const LEGACY_SIDEKICK_ROUTE = "/rider";
-
-/**
- * The type prefix of the messages an Easy Rider extension and its framed panel
- * exchange (`easy-rider:sign-in`). The panel reads either family, and answers
- * an Easy Rider host in this one, the only one that host understands.
- */
-export const LEGACY_SIDEKICK_FRAME_MESSAGE_PREFIXES: Readonly<Record<string, string>> = {
-  "easy-rider:": "sidekick:",
-};
-
-/** The prefix of the refusal codes an Easy Rider build answers with (`RIDER_MODE_REFUSED`). */
-export const LEGACY_SIDEKICK_ERROR_CODE_PREFIXES: Readonly<Record<string, string>> = {
-  RIDER_: "SIDEKICK_",
-};
-
-/**
- * The desktop driver helper an Easy Rider build installs beside the app. Its
- * refusal names it when the helper is missing: `no easy-rider-driver beside
- * <path>` (`easy-rider-driver.exe` on Windows).
- */
-export const LEGACY_SIDEKICK_DRIVER_NAME = "easy-rider-driver";
-
-/** A frame message type (`easy-rider:sign-in`). */
-export function normalizeLegacySidekickFrameMessageType(type: string): string {
-  return swapPrefix(type, LEGACY_SIDEKICK_FRAME_MESSAGE_PREFIXES);
-}
-
-/** A refusal code a Sidekick node answers with (`RIDER_MODE_REFUSED`). */
-export function normalizeLegacySidekickErrorCode(code: string): string {
-  return swapPrefix(code, LEGACY_SIDEKICK_ERROR_CODE_PREFIXES);
 }
 
 // ---------------------------------------------------------------------------

@@ -30,8 +30,7 @@ const STANDING_REFUSAL =
 
 const DESCRIPTION =
   "Finds what Arc knows about the work in front of you: memory, past chats and jobs, files, and the code indexes this agent can search. Call it before each new step or file, and again when the task changes. " +
-  "Write the brief as you would ask a colleague: what you are doing, what you need, exact names or error text; `query` and `keywords` decide what can be found. " +
-  '`sources` narrows to a code index such as ["fold:1p"] or a memory space by its ref. Results are pointers; `action: "read"` with `source` (a row\'s ref), `path` and `lines` opens a hit, and `action: "named_sources"` lists named-only sources this chat can search. `raw: true` is for an exact lookup.';
+  '`query` and `keywords` decide what can be found; `brief` ranks the hits. Results are pointers: use `action: "read"` with `source`, `path` and `lines` to open a hit, or `action: "named_sources"` to list named-only sources.';
 
 export const SESSION_CONTEXT_SEARCH_TOOL: McpSessionToolDefinition = {
   name: "context_search",

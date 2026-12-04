@@ -21,6 +21,7 @@ import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } fro
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { endpointServesProvider, prepareProviderDispatch } from "../agents/providers/provider-dispatch-prepare.js";
 import { onConnectionWire } from "../agents/providers/row-wire.js";
+import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { withRequestContract } from "../agents/request-contract.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
@@ -36,6 +37,12 @@ const log = createSubsystemLogger("gateway/protocol-proxy-inference");
 export type ProtocolProxyModel = {
   id: string;
   model: Model<Api>;
+  /**
+   * The wire row's pre-plan cost before `applyAccountPlanCost` zeroed it for the initially
+   * resolved account, so a walk that lands on another account (e.g. a billable router key or
+   * direct API key with an operator yes) can restore real pricing rather than booking $0.
+   */
+  unpricedCost?: Model<Api>["cost"];
   apiKey: string;
   /** The account that serves the call, when the runtime's selector named one. */
   profileId?: string;
@@ -172,36 +179,83 @@ async function resolveEligibleModel(params: {
   if (!auth?.apiKey || !(await preparedForDispatch(params.model, auth, params.agentDir))) {
     return undefined;
   }
-  const model = applyAccountPlanCost(applyLocalNoAuthHeaderOverride(params.model, auth), auth, {
+  const wireModel = applyLocalNoAuthHeaderOverride(params.model, auth);
+  const model = applyAccountPlanCost(wireModel, auth, {
     agentDir: params.agentDir,
   });
   return {
     id: `${model.provider}/${model.id}`,
     model,
+    ...(model !== wireModel ? { unpricedCost: wireModel.cost } : {}),
     apiKey: auth.apiKey,
     ...(auth.profileId ? { profileId: auth.profileId } : {}),
     stream: provider.stream,
   };
 }
 
+export type ProtocolProxyModelFilter = {
+  /** Only resolve rows whose `model.provider` matches this exact provider id. */
+  provider?: string;
+  /** Only resolve rows whose connection-wire `model.api` matches this wire. */
+  api?: string;
+  /** Only resolve rows whose `model.id` is in this set. */
+  modelIds?: readonly string[];
+  /** Exclude providers matching this predicate before resolving auth. */
+  excludeProvider?: (provider: string) => boolean;
+  /** Stop after the first eligible model is resolved (existence checks). */
+  stopAtFirst?: boolean;
+};
+
 /**
  * The models the endpoint serves the calling key. A provider whose accounts serve only harness sessions (GitHub
  * Copilot) is left out for any other key; with no caller named, the caller is not a harness.
+ *
+ * When `filter` is provided, rows outside the filter are dropped BEFORE any
+ * credential/auth-store lookup, and a qualified `(provider, modelIds)` filter
+ * uses direct `registry.find` lookup instead of scanning the full catalogue.
  */
 export async function listProtocolProxyModels(
   cfg?: PlayerOneConfig,
   caller: ProtocolProxyCaller = { harness: false },
+  filter?: ProtocolProxyModelFilter,
 ): Promise<ProtocolProxyModel[]> {
   const agentDir = resolvePlayerOneCodingAgentDir();
   const registry = await loadRawRegistry();
   const unique = new Map<string, Model<Api>>();
-  for (const row of registry.getAll()) {
+  const modelIdSet = filter?.modelIds ? new Set(filter.modelIds) : undefined;
+
+  const considerRow = (row: Model<Api>) => {
+    if (filter?.provider && row.provider !== filter.provider) {
+      return;
+    }
+    if (modelIdSet && !modelIdSet.has(row.id)) {
+      return;
+    }
+    if (filter?.excludeProvider?.(row.provider)) {
+      return;
+    }
     // Each row on the region, base URL and API its provider's connection chose, as on an agent's turn (#165).
     const model = onConnectionWire(row, cfg);
+    if (filter?.api && model.api !== filter.api) {
+      return;
+    }
     if (!hasImmutableTransport(model) || !endpointServesProvider(model.provider, caller)) {
-      continue;
+      return;
     }
     unique.set(`${model.provider}/${model.id}`, model);
+  };
+
+  if (filter?.provider && filter.modelIds && filter.modelIds.length > 0) {
+    for (const modelId of new Set(filter.modelIds)) {
+      const row = registry.find(filter.provider, modelId) as Model<Api> | null;
+      if (row && row.provider === filter.provider && row.id === modelId) {
+        considerRow(row);
+      }
+    }
+  } else {
+    for (const row of registry.getAll()) {
+      considerRow(row);
+    }
   }
 
   // One resolution per provider AND per answer to "may a sign-in be carried
@@ -236,16 +290,21 @@ export async function listProtocolProxyModels(
     if (!auth?.apiKey || !provider) {
       continue;
     }
-    const resolvedModel = applyAccountPlanCost(applyLocalNoAuthHeaderOverride(model, auth), auth, {
+    const wireModel = applyLocalNoAuthHeaderOverride(model, auth);
+    const resolvedModel = applyAccountPlanCost(wireModel, auth, {
       agentDir,
       loadStore: loadPlanStore,
     });
     eligible.push({
       id,
       model: resolvedModel,
+      ...(resolvedModel !== wireModel ? { unpricedCost: wireModel.cost } : {}),
       apiKey: auth.apiKey,
       stream: provider.stream,
     });
+    if (filter?.stopAtFirst) {
+      break;
+    }
   }
   return eligible.toSorted((a, b) => a.id.localeCompare(b.id));
 }
@@ -351,7 +410,11 @@ export function runProtocolProxyModel(params: {
     delete options.headers;
   }
   const transport: ProtocolProxyModel["stream"] = (model, context, streamOptions) =>
-    params.resolved.stream(model, context, withRequestContract(model, streamOptions));
+    params.resolved.stream(
+      model,
+      context,
+      withStreamAuthProfileId(withRequestContract(model, streamOptions), params.resolved.profileId),
+    );
   const effort = options.thinkingEnabled === true ? options.effort : undefined;
   // Amazon Bedrock (a vault or environment Bedrock API key; host AWS
   // credentials are never forwardable): pinned to the region of the key's

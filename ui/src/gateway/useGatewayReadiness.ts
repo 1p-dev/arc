@@ -8,6 +8,10 @@ export interface GatewayReadiness {
   hasModels: boolean | null;
   /** Whether the team-orchestration plugin is loaded. null = not yet checked. */
   hasPlugin: boolean | null;
+  /** Whether first-run user onboarding is complete, from hello-ok or parallel onboarding.status. */
+  onboarded?: boolean | null;
+  /** True while a parallel onboarding.status probe started by ReadinessProvider is in flight. */
+  onboardingPending?: boolean;
   /** Error message from the readiness check, if any. */
   error: string | null;
   /** Re-run the readiness check (e.g. after config.patch + reconnect). */
@@ -85,21 +89,60 @@ export function useGatewayReadiness(): GatewayReadiness {
   // genuinely-unconfigured tenant is a brief spinner; we never wrongly assert
   // "configured" from cache (that would skip onboarding into a chat that can't run).
   const cached = useRef(loadReadinessCache()).current;
-  const seedHasModels = cached?.hasModels === true ? true : null;
-  const [loading, setLoading] = useState(seedHasModels === true ? false : true);
+  const initialHelloOnboarding = status === "connected" ? gw.snapshot?.onboarding : undefined;
+  const seedHasModels =
+    typeof initialHelloOnboarding?.hasCredentials === "boolean"
+      ? initialHelloOnboarding.hasCredentials
+      : cached?.hasModels === true
+        ? true
+        : null;
+  const seedOnboarded =
+    typeof initialHelloOnboarding?.onboarded === "boolean"
+      ? initialHelloOnboarding.onboarded
+      : null;
+  const [loading, setLoading] = useState(seedHasModels !== null ? false : true);
   const [hasModels, setHasModels] = useState<boolean | null>(seedHasModels);
-  const [hasPlugin, setHasPlugin] = useState<boolean | null>(cached?.hasPlugin ?? null);
+  const [hasPlugin, setHasPlugin] = useState<boolean | null>(
+    status === "connected" ? (gw.features?.methods ?? []).includes("job.list") : (cached?.hasPlugin ?? null),
+  );
+  const [onboarded, setOnboarded] = useState<boolean | null>(seedOnboarded);
+  const [onboardingPending, setOnboardingPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Derive readiness from hello-ok's snapshot.onboarding at render time so
+  // OnboardingGate and BootstrapGate open in the same commit as "connected",
+  // avoiding a blank frame and eliminating serial onboard.status -> onboarding.status
+  // round-trips on cold localStorage. Key on connId (falling back to the
+  // onboarding object reference in unit stubs) rather than gw.snapshot itself:
+  // periodic `health` events replace gw.snapshot with a shallow copy carrying
+  // the original connect-time onboarding block, which must never overwrite a
+  // later live recheck() or forceSetup().
+  const helloOnboarding = status === "connected" ? gw.snapshot?.onboarding : undefined;
+  const helloOnboardingKey = helloOnboarding ? (gw.serverInfo?.connId ?? helloOnboarding) : null;
+  const [appliedOnboardingKey, setAppliedOnboardingKey] = useState<string | object | null>(
+    initialHelloOnboarding ? (gw.serverInfo?.connId ?? initialHelloOnboarding) : null,
+  );
+  if (status === "connected" && helloOnboarding && appliedOnboardingKey !== helloOnboardingKey) {
+    setAppliedOnboardingKey(helloOnboardingKey);
+    setHasModels(helloOnboarding.hasCredentials);
+    setOnboarded(helloOnboarding.onboarded);
+    setHasPlugin((gw.features?.methods ?? []).includes("job.list"));
+    setOnboardingPending(false);
+    setLoading(false);
+    setError(null);
+  }
 
   // Track the check so we can skip stale responses after disconnect.
   const checkIdRef = useRef(0);
+  const hasModelsRef = useRef(hasModels);
+  hasModelsRef.current = hasModels;
 
-  const runCheck = useCallback(async () => {
+  const runLiveOnboardCheck = useCallback(async (probeOnboardingInParallel: boolean) => {
     if (gw.status !== "connected") return;
 
     const id = ++checkIdRef.current;
     // Only show loading spinner if we have no cached value to display.
-    if (hasModels === null) setLoading(true);
+    if (hasModelsRef.current === null) setLoading(true);
     setError(null);
 
     // Plugin detection: synchronous, from hello-ok features.
@@ -108,10 +151,27 @@ export function useGatewayReadiness(): GatewayReadiness {
     setHasPlugin(pluginDetected);
     console.debug(
       "[useGatewayReadiness] runCheck",
-      { id, pluginDetected, methodsCount: methods.length, cachedHasModels: hasModels },
+      { id, pluginDetected, methodsCount: methods.length, cachedHasModels: hasModelsRef.current },
     );
 
-    // Credential detection: call the plugin's onboard.status RPC.
+    if (probeOnboardingInParallel) {
+      setOnboardingPending(true);
+      void gw
+        .request("onboarding.status", {})
+        .then((res) => {
+          if (id !== checkIdRef.current || !res.ok) return;
+          const payload = res.payload as { onboarded?: boolean } | undefined;
+          setOnboarded(Boolean(payload?.onboarded));
+        })
+        .catch(() => {
+          // Leave onboarded null so BootstrapGate's own retry loop takes over.
+        })
+        .finally(() => {
+          if (id === checkIdRef.current) setOnboardingPending(false);
+        });
+    }
+
+    // Credential detection: call the runtime's onboard.status RPC.
     const t0 = Date.now();
     try {
       const res = await gw.request("onboard.status", {});
@@ -139,7 +199,7 @@ export function useGatewayReadiness(): GatewayReadiness {
           id,
           durationMs: Date.now() - t0,
           error: (res as { error?: unknown }).error,
-          currentHasModels: hasModels,
+          currentHasModels: hasModelsRef.current,
         });
       }
     } catch (err) {
@@ -151,19 +211,35 @@ export function useGatewayReadiness(): GatewayReadiness {
         id,
         durationMs: Date.now() - t0,
         error: err instanceof Error ? err.message : String(err),
-        currentHasModels: hasModels,
+        currentHasModels: hasModelsRef.current,
       });
     } finally {
       if (id === checkIdRef.current) {
         setLoading(false);
       }
     }
-  }, [gw, hasModels]);
+  }, [gw]);
+
+  // Explicit live recheck (e.g. after adding a provider on OnboardingGate).
+  const recheck = useCallback(() => {
+    void runLiveOnboardCheck(false);
+  }, [runLiveOnboardCheck]);
 
   // Run check when status transitions to "connected".
   useEffect(() => {
     if (status === "connected") {
-      void runCheck();
+      const snapOnboarding = gw.snapshot?.onboarding;
+      if (
+        typeof snapOnboarding?.hasCredentials === "boolean" &&
+        typeof snapOnboarding?.onboarded === "boolean"
+      ) {
+        const pluginDetected = (gw.features?.methods ?? []).includes("job.list");
+        saveReadinessCache(snapOnboarding.hasCredentials, pluginDetected);
+        return;
+      }
+      // Fallback when hello-ok omits snapshot.onboarding: run onboard.status
+      // and onboarding.status in parallel rather than serially across gates.
+      void runLiveOnboardCheck(true);
     } else if (status === "disconnected" || status === "error") {
       // Invalidate in-flight checks but keep the current hasModels/hasPlugin
       // values visible.  Resetting to null would unmount downstream components
@@ -172,14 +248,15 @@ export function useGatewayReadiness(): GatewayReadiness {
       // bug on fresh installs.  The live runCheck on the next "connected"
       // transition will update the values anyway.
       checkIdRef.current++;
+      setOnboardingPending(false);
       setError(null);
     }
-  }, [status, runCheck]);
+  }, [status, gw, runLiveOnboardCheck]);
 
   const forceSetup = useCallback(() => {
     try { localStorage.removeItem(READINESS_CACHE_KEY); } catch { /* best-effort */ }
     setHasModels(false);
   }, []);
 
-  return { loading, hasModels, hasPlugin, error, recheck: runCheck, forceSetup };
+  return { loading, hasModels, hasPlugin, onboarded, onboardingPending, error, recheck, forceSetup };
 }

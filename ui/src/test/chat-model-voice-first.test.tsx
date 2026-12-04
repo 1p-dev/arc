@@ -349,12 +349,18 @@ describe("ChatModelProvider voice-first session", () => {
     });
   });
 
-  it("queues an idle live-chat model change instead of applying it immediately", () => {
+  it("applies an idle live-chat model change immediately via sessions.patch instead of queueing", async () => {
     const queueSessionSettings = vi.fn(() => true);
+    state.request.mockResolvedValueOnce({
+      ok: true,
+      payload: {
+        entry: { providerOverride: "openai", modelOverride: "gpt-5.4" },
+      },
+    });
     render(
       <ChatModelProvider agentId="main">
         <Probe
-          liveSessionKey="agent:main:aa:idle-queued-model-change"
+          liveSessionKey="agent:main:aa:idle-immediate-model-change"
           queueSessionSettings={queueSessionSettings}
         />
       </ChatModelProvider>,
@@ -362,13 +368,18 @@ describe("ChatModelProvider voice-first session", () => {
     const context = modelContext;
     if (!context) throw new Error("Chat model context did not mount");
 
-    act(() => {
+    await act(async () => {
       context.selectModel("openai/gpt-5.4");
+      await Promise.resolve();
     });
 
-    expect(queueSessionSettings).toHaveBeenCalledWith({ model: "openai/gpt-5.4" });
-    expect(state.request).not.toHaveBeenCalledWith("sessions.patch", expect.anything());
-    expect(modelContext?.pendingApply).toBe(true);
+    expect(queueSessionSettings).not.toHaveBeenCalled();
+    expect(state.request).toHaveBeenCalledWith("sessions.patch", {
+      key: "agent:main:aa:idle-immediate-model-change",
+      model: "openai/gpt-5.4",
+    });
+    expect(modelContext?.pendingApply).toBe(false);
+    expect(modelContext?.activeModel).toBe("openai/gpt-5.4");
   });
 
   it("adopts the selected model's inherited effort from the patch response", async () => {

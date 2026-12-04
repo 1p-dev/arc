@@ -2,7 +2,6 @@ import { PRODUCT_NAME } from "../canon/product-name.js";
 import { type PushProviderFamily, pushFamilyOf } from "../infra/push-apps.js";
 import type { PushRegistration } from "../infra/push-registrations.js";
 import type { NotificationLevel } from "../notifications/contract.js";
-import type { ChatKind } from "../sessions/session-kind.js";
 import {
   buildApnsPushMessage,
   buildFcmPushMessage,
@@ -12,33 +11,20 @@ import {
 } from "./notification.js";
 import type { PushOutbox } from "./outbox.js";
 import type { PushProviders, PushSendOutcome } from "./providers.js";
-import { type ChatViewer, decideReplyPush } from "./reply-decision.js";
 
 /**
- * Phone notifications for the Sidekick apps: who is told what, and when.
+ * Phone notifications for the Sidekick apps: transport and delivery for the
+ * phone `NotificationChannel` (`notifications/phone.ts`, N-04, N-10).
  *
- * Two things reach a phone: an agent's finished reply in a chat nobody is
- * looking at (`replyFinished`, called from the chat `final` event), and an
- * operator request or an urgent notice (`operatorRequest`, called by the
- * operator channel's push adapter). Both only queue work on the outbox and
- * return: gathering the facts, deciding and sending all happen later, off the
- * path that produced the reply.
+ * Every phone notification — questions, notices, and unread reply alerts —
+ * enters through the unified notification router (`notifications/router.ts`)
+ * and lands here via `operatorRequest`, which queues onto the bounded outbox
+ * and returns at once.
  *
- * Every effect is a dep: the store, the senders, the chat catalogue, the live
- * connections and the clock. The rules themselves are pure and live beside
- * this file (`reply-decision.ts`, `notification.ts`).
+ * Every effect is a dep: the store, the senders, the unread counter and the
+ * clock. The wire formatting is pure and lives beside this file
+ * (`notification.ts`).
  */
-
-/** What the catalogue and the roster say about a chat, gathered once per reply. */
-export type PushChatFacts = {
-  chatKind: ChatKind;
-  /** The agent's name, which is the notification's title. */
-  agentName: string;
-  onChannel: boolean;
-  /** Another instance started the chat (the catalogue's shared and team rooms). */
-  startedElsewhere: boolean;
-  voiceCallLive: boolean;
-};
 
 export type PushServiceLogger = {
   info: (message: string, meta?: Record<string, unknown>) => void;
@@ -47,14 +33,13 @@ export type PushServiceLogger = {
 
 export type PushServiceDeps = {
   listRegistrations: () => Promise<PushRegistration[]>;
+  /** Live Activity tokens, when present, so device status reflects phones that registered one. */
+  listLiveActivities?: () => Promise<Array<Pick<PushRegistration, "deviceId" | "kind">>>;
   /** Drop the row that holds this token: the provider said it is gone. */
   pruneToken: (registration: Pick<PushRegistration, "token" | "kind">) => Promise<boolean>; // secret-scan-ok: the caller's value passed on, no literal
   providers: PushProviders;
   outbox: PushOutbox;
-  chatFacts: (sessionKey: string) => PushChatFacts;
-  /** Live chat-client connections that have this chat open, with the person signed in on each when known. */
-  chatViewers: (sessionKey: string) => ChatViewer[];
-  /** How many chats hold something unread; undefined when the catalogue cannot say. */
+  /** How many chats hold something unread (used as the badge on `reply` pushes); undefined when unknown. */
   unreadChatCount: () => number | undefined;
   instanceOrigin: () => string | undefined;
   allowPreviews: () => boolean;
@@ -62,28 +47,20 @@ export type PushServiceDeps = {
   log: PushServiceLogger;
 };
 
-export type FinishedReply = {
-  sessionKey: string;
-  runId: string;
-  /** The reply's visible text: the assistant's own words, never tool output. */
-  text: string;
-  aborted: boolean;
-};
-
 export type OperatorPushRequest = {
   requestId?: string;
-  /** Additive inbox item id (same value as `requestId`). */
+  /** Additive inbox item id (same value as `requestId`). Absent for non-inbox reply alerts. */
   itemId?: string;
-  kind: "request" | "notice";
+  kind: "request" | "notice" | "reply";
   /** Additive priority level (`urgent`, `normal`, `low`). */
   level?: NotificationLevel;
   /** Additive Urgent reason line (privacy-gated by `notification.ts`). */
   reason?: string;
-  /** Who asks: the agent's name, or the product's for a request from no agent. */
+  /** Who asks or replied: the agent's name, or the product's for a request from no agent. */
   title: string;
-  /** The chat that asked, when one did. */
+  /** The chat that asked or replied, when one did. */
   chatId?: string;
-  /** The question or the notice, for a phone that may show its first line. */
+  /** The question, notice, or reply prose, for a phone that may show its first line. */
   previewSource?: string;
   /** For a question: whether it offers options, and which, so the phone can answer from the banner. */
   request?: PushRequestShape;
@@ -100,10 +77,10 @@ export type PushTestResult = {
   reason?: string;
 };
 
+export type DevicePushStatus = "ready" | "not-configured";
+
 export type PushService = {
-  /** A reply finished. Returns at once; never throws. */
-  replyFinished: (reply: FinishedReply) => void;
-  /** An operator request or notice was raised. Returns at once; false when no phone is registered. */
+  /** Queue a routed notification (request, notice, or reply). Returns at once; false when no phone is registered. */
   operatorRequest: (request: OperatorPushRequest) => Promise<boolean>;
   /** Whether any phone is registered at all. */
   hasRegistrations: () => Promise<boolean>;
@@ -111,30 +88,16 @@ export type PushService = {
   sendTest: (deviceId: string) => Promise<PushTestResult[]>;
   /** One line saying which providers are configured, for the gateway's start. */
   logProviders: () => Promise<void>;
+  /** Per-device push delivery status for devices that registered a push token. */
+  devicePushStatus: () => Promise<Map<string, DevicePushStatus>>;
 };
 
-/** How long a finished run is remembered, so the same reply is never notified twice. */
-const RECENT_REPLY_TTL_MS = 10 * 60_000;
-const RECENT_REPLY_MAX = 512;
 export const PUSH_NOT_CONFIGURED_REASON = "not-configured";
+const MAX_UNCONFIGURED_LOGGED = 512;
 
 export function createPushService(deps: PushServiceDeps): PushService {
-  /** `sessionKey\nrunId` -> when it was queued. Bounded by age and by count. */
-  const recentReplies = new Map<string, number>();
-
-  const alreadyQueued = (reply: FinishedReply, nowMs: number): boolean => {
-    for (const [key, at] of recentReplies) {
-      if (nowMs - at > RECENT_REPLY_TTL_MS || recentReplies.size > RECENT_REPLY_MAX) {
-        recentReplies.delete(key);
-      }
-    }
-    const key = `${reply.sessionKey}\n${reply.runId}`;
-    if (recentReplies.has(key)) {
-      return true;
-    }
-    recentReplies.set(key, nowMs);
-    return false;
-  };
+  /** `${deviceId}:${family}` keys already warned about while their family is off. */
+  const unconfiguredLogged = new Set<string>();
 
   const instanceFacts = (): PushInstanceFacts => ({
     instanceOrigin: deps.instanceOrigin(),
@@ -149,10 +112,28 @@ export function createPushService(deps: PushServiceDeps): PushService {
     facts: PushInstanceFacts,
   ): Promise<PushSendOutcome | { ok: false; unconfigured: true; error: string }> => {
     const family: PushProviderFamily = pushFamilyOf(registration.kind);
+    const familyKey = `${registration.deviceId}:${family}`;
     const sender = await deps.providers.resolve(family);
     if (!sender.ok) {
+      if (!unconfiguredLogged.has(familyKey)) {
+        if (unconfiguredLogged.size >= MAX_UNCONFIGURED_LOGGED) {
+          const oldest = unconfiguredLogged.values().next().value;
+          if (oldest !== undefined) {
+            unconfiguredLogged.delete(oldest);
+          }
+        }
+        unconfiguredLogged.add(familyKey);
+        deps.log.warn("phone notification skipped: push family is not configured", {
+          evt: "push-family-off",
+          device: registration.deviceId,
+          family,
+          kind: registration.kind,
+          reason: sender.error.slice(0, 200),
+        });
+      }
       return { ok: false, unconfigured: true, error: sender.error };
     }
+    unconfiguredLogged.delete(familyKey);
     const message =
       family === "apns"
         ? buildApnsPushMessage(notification, registration, facts)
@@ -187,54 +168,13 @@ export function createPushService(deps: PushServiceDeps): PushService {
   };
 
   return {
-    replyFinished: (reply) => {
-      // The cheapest refusals happen here, before anything is queued.
-      if (!reply.sessionKey || !reply.text.trim() || reply.aborted || alreadyQueued(reply, deps.now())) {
-        return;
-      }
-      deps.outbox.submit("reply", async () => {
-        const registrations = await deps.listRegistrations();
-        if (registrations.length === 0) {
-          return;
-        }
-        const chat = deps.chatFacts(reply.sessionKey);
-        // A phone app has no browser session to name its person by; its registration does.
-        const userByDevice = new Map(registrations.map((row) => [row.deviceId, row.userId] as const));
-        const viewers = deps.chatViewers(reply.sessionKey).map((viewer) => ({
-          ...viewer,
-          userId: viewer.userId ?? (viewer.deviceId ? (userByDevice.get(viewer.deviceId) ?? null) : null),
-        }));
-        const decision = decideReplyPush({
-          text: reply.text,
-          aborted: reply.aborted,
-          chatKind: chat.chatKind,
-          onChannel: chat.onChannel,
-          startedElsewhere: chat.startedElsewhere,
-          voiceCallLive: chat.voiceCallLive,
-          viewers,
-          registrations,
-        });
-        if (!decision.notify) {
-          return;
-        }
-        const badge = deps.unreadChatCount();
-        await sendAll(decision.targets, {
-          kind: "reply",
-          title: chat.agentName,
-          chatId: reply.sessionKey,
-          previewSource: reply.text,
-          // A count of none while a reply is being announced would clear the badge it should raise.
-          ...(typeof badge === "number" && badge > 0 ? { badge } : {}),
-        });
-      });
-    },
-
     operatorRequest: async (request) => {
       const registrations = await deps.listRegistrations();
       if (registrations.length === 0) {
         return false;
       }
       deps.outbox.submit(request.kind, async () => {
+        const badge = request.kind === "reply" ? deps.unreadChatCount() : undefined;
         await sendAll(registrations, {
           kind: request.kind,
           title: request.title,
@@ -244,6 +184,8 @@ export function createPushService(deps: PushServiceDeps): PushService {
           ...(request.reason ? { reason: request.reason } : {}),
           ...(request.chatId ? { chatId: request.chatId } : {}),
           ...(request.previewSource ? { previewSource: request.previewSource } : {}),
+          // A count of none while a reply is being announced would clear the badge it should raise.
+          ...(typeof badge === "number" && badge > 0 ? { badge } : {}),
           ...(request.kind === "request" && request.request ? { request: request.request } : {}),
         });
       });
@@ -283,6 +225,45 @@ export function createPushService(deps: PushServiceDeps): PushService {
         ...(apns.ok ? {} : { apnsWhy: apns.error }),
         ...(fcm.ok ? {} : { fcmWhy: fcm.error }),
       });
+    },
+
+    devicePushStatus: async () => {
+      const [registrations, activities] = await Promise.all([
+        deps.listRegistrations(),
+        deps.listLiveActivities ? deps.listLiveActivities() : Promise.resolve([]),
+      ]);
+      const familiesByDevice = new Map<string, Set<PushProviderFamily>>();
+      for (const row of [...registrations, ...activities]) {
+        const family = pushFamilyOf(row.kind);
+        let families = familiesByDevice.get(row.deviceId);
+        if (!families) {
+          families = new Set();
+          familiesByDevice.set(row.deviceId, families);
+        }
+        families.add(family);
+      }
+      if (familiesByDevice.size === 0) {
+        return new Map();
+      }
+      const needed = new Set<PushProviderFamily>();
+      for (const families of familiesByDevice.values()) {
+        for (const family of families) {
+          needed.add(family);
+        }
+      }
+      const configured = new Map<PushProviderFamily, boolean>();
+      await Promise.all(
+        [...needed].map(async (family) => {
+          const sender = await deps.providers.resolve(family);
+          configured.set(family, sender.ok);
+        }),
+      );
+      const result = new Map<string, DevicePushStatus>();
+      for (const [deviceId, families] of familiesByDevice) {
+        const allReady = [...families].every((family) => configured.get(family) === true);
+        result.set(deviceId, allReady ? "ready" : "not-configured");
+      }
+      return result;
     },
   };
 }

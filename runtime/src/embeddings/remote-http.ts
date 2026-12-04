@@ -23,6 +23,7 @@ export async function withRemoteHttpResponse<T>(params: {
   url: string;
   init?: RequestInit;
   ssrfPolicy?: SsrFPolicy;
+  fetchFn?: typeof fetch;
   auditContext?: string;
   onResponse: (response: Response) => Promise<T>;
 }): Promise<T> {
@@ -30,6 +31,7 @@ export async function withRemoteHttpResponse<T>(params: {
     url: params.url,
     init: params.init,
     policy: params.ssrfPolicy,
+    ...(params.fetchFn ? { fetchImpl: params.fetchFn } : {}),
     auditContext: params.auditContext ?? "embeddings-remote",
   });
   try {

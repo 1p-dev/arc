@@ -2,6 +2,7 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { TimeoutError, withTimeout } from "../../../infra/timeout.js";
+import { isTailLoadedSessionManager } from "../../../sessions/session-manager-tail.js";
 
 const PERSISTENCE_LATCH_TIMEOUT_MS = 10_000;
 
@@ -104,7 +105,11 @@ export function observeTurnPersistence(params: {
       userWriteObserved = true;
       pendingUserEntryId = result;
       userWrite.resolve();
-      const hasAssistant = entries.some((entry) => entry.type === "message" && entry.message.role === "assistant");
+      const hasAssistant =
+        isTailLoadedSessionManager(params.sessionManager) ||
+        entries.some(
+          (entry) => entry.type === "compaction" || (entry.type === "message" && entry.message.role === "assistant"),
+        );
       if (hasAssistant) {
         notify();
       }

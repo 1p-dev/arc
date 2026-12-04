@@ -245,7 +245,6 @@ CURATED: dict[str, tuple[str, str, str]] = {
     "OPENCLAW_APNS_RELAY_BASE_URL": (SERVICE, "Push relay endpoint.", ""),
     "OPENCLAW_APNS_RELAY_ALLOW_HTTP": (SERVICE, "Allow an unencrypted push relay endpoint.", "off"),
     "OPENCLAW_APNS_RELAY_TIMEOUT_MS": (SERVICE, "Push relay request timeout.", "from config"),
-    "PLAYER_ONE_PUSH_RELAY_TOKEN": (SERVICE, "Credential a push relay knows this instance by, sent as the bearer on a relayed phone notification.", ""),
     "PLAYER_ONE_FCM_SERVICE_ACCOUNT_JSON": (SERVICE, "Firebase service account, inline, for sending Android notifications directly.", ""),
     "PLAYER_ONE_FCM_SERVICE_ACCOUNT_PATH": (SERVICE, "Path to the Firebase service account file.", ""),
     "PLAYER_ONE_FCM_RELAY_BASE_URL": (SERVICE, "Relay endpoint for Android notifications.", "from config"),

@@ -17,7 +17,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * read it from there.
  */
 
-const loggerMocks = vi.hoisted(() => ({ lines: [] as string[] }));
+const loggerMocks = vi.hoisted(() => ({
+  lines: [] as string[],
+  entries: [] as Array<{ level: string; line: string }>,
+}));
 
 // The diagnostic subsystem logger, recorded rather than rendered. `isEnabled`
 // answers true because the line under test is a debug line and the assertion is
@@ -25,19 +28,21 @@ const loggerMocks = vi.hoisted(() => ({ lines: [] as string[] }));
 vi.mock("../../logging/subsystem.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../logging/subsystem.js")>();
   const createSubsystemLogger = (subsystem: string): unknown => {
-    const record = (message: string) => {
-      loggerMocks.lines.push(`[${subsystem}] ${message}`);
+    const record = (level: string) => (message: string) => {
+      const line = `[${subsystem}] ${message}`;
+      loggerMocks.lines.push(line);
+      loggerMocks.entries.push({ level, line });
     };
     return {
       subsystem,
       isEnabled: () => true,
-      trace: record,
-      debug: record,
-      info: record,
-      warn: record,
-      error: record,
-      fatal: record,
-      raw: record,
+      trace: record("trace"),
+      debug: record("debug"),
+      info: record("info"),
+      warn: record("warn"),
+      error: record("error"),
+      fatal: record("fatal"),
+      raw: record("raw"),
       child: (name: string) => createSubsystemLogger(`${subsystem}:${name}`),
     };
   };
@@ -75,6 +80,7 @@ function steerRefusalLines(): string[] {
 
 beforeEach(() => {
   loggerMocks.lines.length = 0;
+  loggerMocks.entries.length = 0;
   __testing.resetActiveEmbeddedRuns();
   resetDiagnosticStateForTest();
 });
@@ -285,5 +291,111 @@ describe("the steer refusal diagnostic, from the drain that raised it", () => {
 
     expect(steerCustom).toHaveBeenCalledOnce();
     expect(steerRefusalLines()).toHaveLength(0);
+  });
+
+  it("logs active-run steer refusals at info once per delivery per reason, while keeping no_active_run and repeats at debug", () => {
+    // 1. no_active_run stays at debug.
+    steerCustomEmbeddedPiMessage(
+      SESSION_ID,
+      { customType: "probe", content: "idle" },
+      { sessionKey: SESSION_KEY, steerId: "delivery-idle" },
+    );
+    expect(
+      loggerMocks.entries.filter((e) => e.line.includes("steer batch failed:") && e.line.includes("no_active_run")),
+    ).toEqual([expect.objectContaining({ level: "debug" })]);
+
+    // 2. origin_mismatch (inside input into outside turn) logs at info on first refusal, debug on repeat for same delivery.
+    const release = holdRunTurnOrigin("run-outside-webhook", { origin: "hook", passedOn: false });
+    try {
+      setActiveEmbeddedRun(
+        SESSION_ID,
+        { ...streamingHandle(), runId: "run-outside-webhook" } as never,
+        SESSION_KEY,
+        "agent-test-1",
+      );
+      loggerMocks.entries.length = 0;
+      const item = queuedUserInput();
+      item.deliveryId = "delivery-origin-1";
+      item.payload = {
+        version: 1,
+        input: {
+          kind: "user",
+          text: "pool order",
+          inputProvenance: {
+            kind: "inter_session",
+            sourceSessionKey: "agent:ops-manager:subagent:lead",
+            sourceTool: "teammate",
+            origin: "operator",
+          },
+        },
+      } as QueuedSessionInput["payload"];
+      const refused: string[] = [];
+
+      expect(
+        gatewayTesting.steerQueuedSessionInputIntoActiveRun({
+          sessionId: SESSION_ID,
+          sessionKey: SESSION_KEY,
+          item,
+          callbacks: {
+            onDrained: () => undefined,
+            onLost: () => undefined,
+            onRefused: (reason) => refused.push(reason),
+          },
+        }),
+      ).toBe(false);
+      // Second attempt for the same delivery and same reason downgrades to debug.
+      expect(
+        gatewayTesting.steerQueuedSessionInputIntoActiveRun({
+          sessionId: SESSION_ID,
+          sessionKey: SESSION_KEY,
+          item,
+          callbacks: {
+            onDrained: () => undefined,
+            onLost: () => undefined,
+            onRefused: (reason) => refused.push(reason),
+          },
+        }),
+      ).toBe(false);
+
+      expect(refused).toEqual(["origin_mismatch", "origin_mismatch"]);
+      const originLogs = loggerMocks.entries.filter((e) => e.line.includes("steer batch failed:"));
+      expect(originLogs).toHaveLength(2);
+      expect(originLogs[0]).toMatchObject({
+        level: "info",
+        line: expect.stringContaining("reason=origin_mismatch (inside input, outside turn)"),
+      });
+      expect(originLogs[1]).toMatchObject({
+        level: "debug",
+        line: expect.stringContaining("reason=origin_mismatch (inside input, outside turn)"),
+      });
+
+      // 3. A different refusal reason for the same delivery logs once at info again.
+      loggerMocks.entries.length = 0;
+      setActiveEmbeddedRun(
+        SESSION_ID,
+        { ...streamingHandle(), isStreaming: () => false } as never,
+        SESSION_KEY,
+        "agent-test-1",
+      );
+      steerCustomEmbeddedPiMessage(
+        SESSION_ID,
+        { customType: "probe", content: "busy" },
+        { sessionKey: SESSION_KEY, steerId: "delivery-origin-1" },
+      );
+      expect(loggerMocks.entries.filter((e) => e.line.includes("steer batch failed:"))).toEqual([
+        expect.objectContaining({ level: "info", line: expect.stringContaining("reason=not_streaming") }),
+      ]);
+
+      // 4. quietRefusal stays silent (never logs at info).
+      loggerMocks.entries.length = 0;
+      steerCustomEmbeddedPiMessage(
+        SESSION_ID,
+        { customType: "probe", content: "quiet" },
+        { sessionKey: SESSION_KEY, steerId: "delivery-quiet", quietRefusal: true },
+      );
+      expect(loggerMocks.entries.filter((e) => e.line.includes("steer batch failed:"))).toHaveLength(0);
+    } finally {
+      release();
+    }
   });
 });

@@ -12,6 +12,7 @@ import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
 import { buildHarnessInputText } from "../acp/harness-input-text.js";
 import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
+import { isArcMcpMissingMessage } from "../acp/runtime/arc-mcp-missing.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { RESUME_HELD_LEAD } from "../acp/runtime/resume-held.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
@@ -31,6 +32,7 @@ import {
 } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
+import { getSessionProjectId } from "../projects/store.js";
 
 const log = createSubsystemLogger("commands/agent");
 const autoLog = createTaggedLogger(log, "auto-model");
@@ -194,7 +196,7 @@ import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
-import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { isReceivedSessionMessage, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
@@ -269,6 +271,8 @@ type OverrideFieldClearedByDelete =
   | "fallbackNoticeSelectedModel"
   | "fallbackNoticeActiveModel"
   | "fallbackNoticeReason"
+  | "temporaryFallback"
+  | "repinNotice"
   | "claudeCliSessionId"
   | "modelInitiatedBy"
   | "autoModelPending"
@@ -286,6 +290,8 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "fallbackNoticeSelectedModel",
   "fallbackNoticeActiveModel",
   "fallbackNoticeReason",
+  "temporaryFallback",
+  "repinNotice",
   "claudeCliSessionId",
   // Cleared with the pin it describes, so an operator's /model never inherits an agent's or Auto's attribution.
   "modelInitiatedBy",
@@ -1516,6 +1522,7 @@ async function agentCommandInternalAdmitted(
               body,
               sessionEntry,
               sessionAgentId,
+              sessionKey,
               ...(opts.teamChat ? { teamChat: opts.teamChat } : {}),
               ...(opts.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
               startsTurn: { sessionKey },
@@ -1614,12 +1621,18 @@ async function agentCommandInternalAdmitted(
         // A turn that ends with nothing to read, and was not stopped on purpose,
         // is a failure the chat says so: a blank turn left the operator's next
         // messages looking dead (Codex chat on mai, 2026-11-13).
+        // Input from another session (team-chat info messages, session sends,
+        // harness reports) is exempt: Arc's team-chat guidance tells the harness
+        // to stay silent when no reply is needed, so an empty turn is a normal
+        // quiet end rather than a failed run (T-1203).
         if (
           stopReason !== "cancelled" &&
           !turnCancelled &&
           !turnSkipped &&
           opts.abortSignal?.aborted !== true &&
           !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
+          !isReceivedSessionMessage(opts.inputProvenance) &&
+          opts.teamChat?.record.direction !== "incoming" &&
           !turnTranscript.hasOutput()
         ) {
           throw new AcpRuntimeError(
@@ -1674,9 +1687,10 @@ async function agentCommandInternalAdmitted(
             log.warn(`failed to persist ACP user turn before terminal event: ${String(persistError)}`);
           }
         }
-        // A turn that failed held (its own session could not be resumed) is told to the message's sender and the
-        // harness's lead, who would otherwise hear nothing (`acp/harness-held-notice.ts`).
-        if (acpError.message.startsWith(RESUME_HELD_LEAD)) {
+        // A turn that failed held (its own session could not be resumed) or stopped because Player One's MCP never
+        // attached is told to the message's sender and the harness's lead, who would otherwise hear nothing
+        // (`acp/harness-held-notice.ts`).
+        if (acpError.message.startsWith(RESUME_HELD_LEAD) || isArcMcpMissingMessage(acpError.message)) {
           void import("../acp/harness-held-notice.js")
             .then(({ tellOfHeldHarnessTurn }) =>
               tellOfHeldHarnessTurn({
@@ -1888,6 +1902,15 @@ async function agentCommandInternalAdmitted(
     const runContext = resolveAgentRunContext(opts);
     const messageChannel = resolveMessageChannel(runContext.messageChannel, opts.replyChannel ?? opts.channel);
     const derivedRouting = deriveRoutingContextFromSessionKey(sessionKey ?? sessionId);
+    const sessionProjectId = sessionKey
+      ? (() => {
+          try {
+            return getSessionProjectId(sessionKey)?.trim();
+          } catch {
+            return undefined;
+          }
+        })()
+      : undefined;
     const routingContext = {
       agentId: sessionAgentId,
       sessionId: sessionKey ?? sessionId,
@@ -1898,6 +1921,8 @@ async function agentCommandInternalAdmitted(
       jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
       flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
       scope: runContext.routing?.scope ?? derivedRouting.scope,
+      ...(sessionEntry?.poolId ? { poolId: sessionEntry.poolId } : {}),
+      ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
       ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
     };
     const route = resolveRoute({ cfg, context: routingContext });
@@ -2031,7 +2056,15 @@ async function agentCommandInternalAdmitted(
           // resolved primary after compile drops) or stops there if the chain
           // has none.
           const stickyIntent = stickyRefusal === "provider_switched_off" || stickyRefusal === "model_ignored";
-          const stickyDetail = formatDisplacementDetail({ reason: stickyRefusal, from: key });
+          // Player One AI gone with its plan: not the operator's doing and not a fault. The chat moves to the
+          // default with one plain sentence, and the pin is kept so it serves again if the plan comes back.
+          const stickyKept =
+            stickyIntent || stickyRefusal === "plan_model_gone" || stickyRefusal === "plan_hides_model";
+          const stickyDetail = formatDisplacementDetail({
+            reason: stickyRefusal,
+            from: key,
+            ...(defaultModel ? { to: modelKey(defaultProvider, defaultModel) } : {}),
+          });
           // With no route default (no provider connected) there is nothing to
           // substitute: the pin is passed over, and with nothing else naming a
           // model the turn refuses below.
@@ -2055,7 +2088,11 @@ async function agentCommandInternalAdmitted(
                     ? "Ignored by you"
                     : stickyRefusal === "not_allowed"
                       ? "Not allowed for this agent"
-                      : "Not in the model catalogue",
+                      : stickyRefusal === "plan_model_gone"
+                        ? "Player One AI is no longer on this install"
+                        : stickyRefusal === "plan_hides_model"
+                          ? "Not offered while Player One AI is on this install"
+                          : "Not in the model catalogue",
               // Operator intent reads as a calm substitution (#496) with the
               // complete second line canon owns (ruling 25); faults keep the
               // recovery framing.
@@ -2066,7 +2103,7 @@ async function agentCommandInternalAdmitted(
                 const explained = explainDisplacement({
                   selection: "pinned",
                   chosenRef: key,
-                  pinKept: stickyIntent,
+                  pinKept: stickyKept,
                   steps: stickyTrace,
                   now: Date.now(),
                 });
@@ -2075,7 +2112,7 @@ async function agentCommandInternalAdmitted(
               attempt: 1,
             };
           }
-          if (!stickyIntent) {
+          if (!stickyKept) {
             // Not allowed / not in the catalogue: the pin cannot ever serve
             // here, so it is cleared (today's behaviour).
             const { updated } = applyModelOverrideToSessionEntry({
@@ -2300,6 +2337,7 @@ async function agentCommandInternalAdmitted(
         cfg,
         store: ensureAuthProfileStore(),
         provider: authProfileProvider,
+        modelId: model,
         ...(runActive
           ? {}
           : { coldMove: { cacheColdAt: sessionCacheColdAt({ cfg, entry: sessionEntry, agentId: sessionAgentId }) } }),
@@ -2586,10 +2624,14 @@ async function agentCommandInternalAdmitted(
             allowGatewaySubagentBinding: opts.allowGatewaySubagentBinding,
           }),
       });
+      const effectiveTurnPoolId = sessionEntryForRun?.poolId ?? route.poolId;
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
         model,
+        // The chat's own pin rotates through every account that serves it before another model (T-15b94974f8f3).
+        ...(pinRan ? { pickedModel: true } : {}),
+        ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         runId,
         agentDir,
         includeFallbackTransition: true,

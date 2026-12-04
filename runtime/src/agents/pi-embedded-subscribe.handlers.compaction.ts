@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
+import { type CompactionStartedBy, upsertCompactionReportFromEntry } from "../gateway/compaction-reports-store.js";
+import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
@@ -11,6 +13,7 @@ import {
   isOpenCompactionStatusState,
 } from "./compaction-status.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
+import { armPostCompactionHold } from "./pins/post-compaction-hold.js";
 import { forgetRepoRulesTold } from "./repo-rules/told.js";
 import { makeZeroUsageSnapshot } from "./usage.js";
 
@@ -52,11 +55,25 @@ function appendDurableCompactionStatus(params: {
   }
 }
 
+const activeAutoCompactionTriggers = new WeakMap<EmbeddedPiSubscribeContext, string>();
+
+function autoCompactionStartedBy(trigger: string | undefined): CompactionStartedBy | undefined {
+  if (trigger === "overflow" || trigger === "overflow_recovery") {
+    return "overflow";
+  }
+  return trigger === "threshold" ? "trigger" : undefined;
+}
+
 export function handleAutoCompactionStart(ctx: EmbeddedPiSubscribeContext, evt?: { reason?: unknown }) {
   ctx.state.compactionInFlight = true;
   const operationId = `${ctx.params.runId}:${randomUUID()}`;
   ctx.state.activeCompactionOperationId = operationId;
   const trigger = typeof evt?.reason === "string" ? evt.reason : undefined;
+  if (trigger) {
+    activeAutoCompactionTriggers.set(ctx, trigger);
+  } else {
+    activeAutoCompactionTriggers.delete(ctx);
+  }
   appendDurableCompactionStatus({
     ctx,
     operationId,
@@ -123,17 +140,36 @@ export function handleAutoCompactionEnd(
         ? "failed"
         : "skipped";
   const operationId = ctx.state.activeCompactionOperationId;
+  const activeTrigger = activeAutoCompactionTriggers.get(ctx);
+  activeAutoCompactionTriggers.delete(ctx);
   if (operationId) {
     appendDurableCompactionStatus({ ctx, operationId, state: status });
   }
   ctx.state.activeCompactionOperationId = undefined;
   if (hasResult && !wasAborted) {
+    const reportSessionKey = canonicalSessionKeyForBroadcast(ctx.params.sessionKey?.trim());
+    const sessionManager = ctx.params.sessionManager;
+    if (reportSessionKey && sessionManager && typeof sessionManager.getBranch === "function") {
+      try {
+        const entry = sessionManager.getBranch().findLast((candidate) => candidate.type === "compaction");
+        if (entry) {
+          const startedBy = autoCompactionStartedBy(activeTrigger);
+          upsertCompactionReportFromEntry(reportSessionKey, entry, startedBy ? { startedBy } : undefined);
+        }
+      } catch {
+        // Best-effort derived cache write-through; never interrupt compaction completion.
+      }
+    }
     ctx.incrementCompactionCount?.();
     // Pi's own compaction does not pass the compaction service's completed
     // edge, which clears the hydrated search's record; clear it here too.
     void forgetHydratedRecord(ctx.params.sessionKey, { agentId: ctx.params.agentId });
     // The summary keeps neither the rule-file line nor what was read: point to them again.
     forgetRepoRulesTold(ctx.params.sessionKey);
+    void armPostCompactionHold({
+      sessionKey: ctx.params.sessionKey,
+      operationId: operationId ?? `pi-auto:${Date.now()}`,
+    }).catch(() => undefined);
   }
   if (willRetry) {
     ctx.noteCompactionRetry();
@@ -178,6 +214,7 @@ export function handleAutoCompactionEnd(
 
 /** Close the durable status before an active subscription is torn down. */
 export function handleAutoCompactionSubscriptionClosed(ctx: EmbeddedPiSubscribeContext): void {
+  activeAutoCompactionTriggers.delete(ctx);
   const operationId = ctx.state.activeCompactionOperationId;
   if (!operationId) {
     return;

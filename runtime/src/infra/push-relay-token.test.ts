@@ -7,7 +7,7 @@ import {
   APNS_RELAY_SIGNED_AT_HEADER,
 } from "../canon/wire-headers.js";
 import { deriveDeviceIdFromPublicKey, publicKeyRawBase64UrlFromPem, verifyDeviceSignature } from "./device-identity.js";
-import { resolvePushRelayToken, sendApnsRelayTokenPush } from "./push-apns.relay.js";
+import { sendApnsRelayTokenPush } from "./push-apns.relay.js";
 import { resolveFcmRelayConfigFromEnv, sendFcmRelayPush } from "./push-fcm.relay.js";
 
 /**
@@ -73,7 +73,7 @@ function signatureVerifies(request: Sent): boolean {
 
 const apnsPayload = {
   aps: { alert: { title: "Ready", body: "New message" }, sound: "default" },
-  chatId: "agent:main:main",
+  chatRef: "s0mEoPaQuEdIgEsT_0123a",
 };
 
 describe("an APNs send through the relay with the phone's own token", () => {
@@ -187,7 +187,7 @@ describe("an FCM send through the relay", () => {
   const message = {
     token: "fcm-device-token", // secret-scan-ok: a made-up value for the test
     notification: { title: "Ready", body: "New message" },
-    data: { chatId: "agent:main:main" },
+    data: { chatRef: "s0mEoPaQuEdIgEsT_0123a" },
     android: { collapse_key: "c".repeat(32), notification: { channel_id: "messages", tag: "c".repeat(32) } },
   };
 
@@ -266,10 +266,36 @@ describe("where the FCM relay is", () => {
   });
 });
 
-describe("the credential a relay knows the instance by", () => {
-  it("is PLAYER_ONE_PUSH_RELAY_TOKEN, trimmed, and absent when blank", () => {
-    expect(resolvePushRelayToken({ PLAYER_ONE_PUSH_RELAY_TOKEN: " tok " } as NodeJS.ProcessEnv)).toBe("tok");
-    expect(resolvePushRelayToken({ PLAYER_ONE_PUSH_RELAY_TOKEN: "  " } as NodeJS.ProcessEnv)).toBeUndefined();
-    expect(resolvePushRelayToken({} as NodeJS.ProcessEnv)).toBeUndefined();
+describe("the phone's platform device", () => {
+  it("is the signed body's first field, as deviceId, beside the token for APNs and the message for FCM", async () => {
+    const apns = fakeRelay({ body: { ok: true, status: 200 } });
+    await sendApnsRelayTokenPush({
+      relayConfig,
+      platformDeviceId: "dev_7Hq2",
+      token: "ab".repeat(32),
+      topic: "playerone.sidekick",
+      environment: "production",
+      pushType: "alert",
+      priority: "10",
+      payload: apnsPayload,
+      gatewayIdentity: gateway,
+      fetchImpl: apns.fetchImpl,
+    });
+    const apnsBody = JSON.parse(apns.sent[0]?.body ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(apnsBody).slice(0, 2)).toEqual(["deviceId", "token"]);
+    expect(apnsBody.deviceId).toBe("dev_7Hq2");
+    expect(apns.sent[0] && signatureVerifies(apns.sent[0])).toBe(true);
+
+    const fcm = fakeRelay({ body: { ok: true, status: 200 } });
+    const message = { token: "fcm-device-token", data: { kind: "test" } }; // secret-scan-ok: a made-up value for the test
+    await sendFcmRelayPush({
+      relayConfig,
+      platformDeviceId: "dev_9Pz4",
+      message,
+      gatewayIdentity: gateway,
+      fetchImpl: fcm.fetchImpl,
+    });
+    expect(fcm.sent[0]?.body).toBe(JSON.stringify({ deviceId: "dev_9Pz4", message }));
+    expect(fcm.sent[0] && signatureVerifies(fcm.sent[0])).toBe(true);
   });
 });

@@ -1,5 +1,13 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { longestKnownCredentialLength, redactKnownCredentials } from "../infra/exec-output-redaction.js";
+import {
+  consumeOpenCredentialAssignment,
+  type KnownCredential,
+  knownCredentials,
+  longestKnownCredentialLength,
+  type OpenRedactedAssignment,
+  redactCredentialAssignments,
+  redactKnownCredentials,
+} from "../infra/exec-output-redaction.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSessionSlug as createSessionSlugId } from "./session-slug.js";
 
@@ -96,6 +104,8 @@ export interface ProcessSession {
   exited: boolean;
   truncated: boolean;
   backgrounded: boolean;
+  /** Per-stream state for redacting secrets split across streaming output chunks. */
+  streamRedaction?: Partial<Record<"stdout" | "stderr", StreamRedactionState>>;
   /**
    * Keep the first characters rather than the last when the cap is reached.
    *
@@ -205,21 +215,153 @@ export function deleteSession(id: string) {
   prunedSessions.delete(id);
 }
 
-export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr", rawChunk: string) {
-  // A credential the gateway holds never reaches a transcript through a
-  // command's output (infra/exec-output-redaction.ts): the chunk is redacted
-  // before any buffer takes it, and the joined output is re-checked over the
-  // window where a value could straddle two chunks.
-  const chunk = redactKnownCredentials(rawChunk);
+const MIN_STREAM_LINE_TAIL = 256;
+
+type StreamRedactionState = {
+  /** Unredacted tail held back when a chunk ended on a short/known-prefix assignment value. */
+  held: string;
+  /** Already-emitted tail of the current unfinished line on this stream, for split-key recognition. */
+  lineTail: string;
+  /** True when `lineTail` starts mid-line (after truncating a long line without a newline). */
+  lineTailMidLine: boolean;
+  /** Open secret-named assignment whose value hit EOF without a terminator. */
+  openAssignment: OpenRedactedAssignment | null;
+};
+
+function getStreamRedactionState(session: ProcessSession, stream: "stdout" | "stderr"): StreamRedactionState {
+  session.streamRedaction ??= {};
+  let state = session.streamRedaction[stream];
+  if (!state) {
+    state = { held: "", lineTail: "", lineTailMidLine: false, openAssignment: null };
+    session.streamRedaction[stream] = state;
+  }
+  return state;
+}
+
+function commonPrefixLength(a: string, b: string): number {
+  const limit = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < limit && a[i] === b[i]) {
+    i += 1;
+  }
+  return i;
+}
+
+function redactStreamChunk(
+  state: StreamRedactionState,
+  rawChunk: string,
+  credentials: readonly KnownCredential[],
+  flush = false,
+): { emit: string; removedPrior: string } {
+  let chunk = redactKnownCredentials(rawChunk, credentials);
+  if (state.openAssignment) {
+    const continued = consumeOpenCredentialAssignment(chunk, state.openAssignment);
+    chunk = continued.text;
+    state.openAssignment = continued.openAssignment;
+    if (state.openAssignment !== null) {
+      state.lineTail = "";
+      state.lineTailMidLine = true;
+      return { emit: chunk, removedPrior: "" };
+    }
+    // We resumed mid-line after finishing the open assignment's value.
+    state.lineTailMidLine = true;
+  }
+  const input = state.held + chunk;
+  state.held = "";
+  if (!input) {
+    return { emit: "", removedPrior: "" };
+  }
+
+  const prior = state.lineTail;
+  const combined = prior + input;
+  const knownRedacted = redactKnownCredentials(combined, credentials);
+  const assigned = redactCredentialAssignments(knownRedacted, {
+    deferKnownPrefixes: flush ? undefined : credentials,
+    flush,
+    startsAtLineStart: !state.lineTailMidLine,
+  });
+  state.openAssignment = assigned.openAssignment;
+  state.held = assigned.deferredTail;
+
+  let emit: string;
+  let removedPrior = "";
+  if (assigned.text.startsWith(prior)) {
+    emit = assigned.text.slice(prior.length);
+  } else {
+    const keep = commonPrefixLength(prior, assigned.text);
+    removedPrior = prior.slice(keep);
+    emit = assigned.text.slice(keep);
+  }
+
+  if (state.openAssignment !== null) {
+    state.lineTail = "";
+    state.lineTailMidLine = true;
+  } else {
+    const maxTail = Math.max(MIN_STREAM_LINE_TAIL, longestKnownCredentialLength(credentials));
+    const lastNl = assigned.text.lastIndexOf("\n");
+    const lineTail = lastNl >= 0 ? assigned.text.slice(lastNl + 1) : assigned.text;
+    const startedAtLine = lastNl >= 0 || !state.lineTailMidLine;
+    if (lineTail.length <= maxTail) {
+      state.lineTail = lineTail;
+      state.lineTailMidLine = !startedAtLine;
+    } else {
+      let cut = lineTail.length - maxTail;
+      // Never start lineTail mid-identifier, or a non-secret name such as
+      // `COMPASS` could be truncated into `PASS` on the next chunk.
+      if (cut > 0 && /[A-Za-z0-9_.-]/u.test(lineTail[cut - 1])) {
+        while (cut < lineTail.length && /[A-Za-z0-9_.-]/u.test(lineTail[cut])) {
+          cut += 1;
+        }
+      }
+      state.lineTail = lineTail.slice(cut);
+      state.lineTailMidLine = true;
+    }
+  }
+
+  return { emit, removedPrior };
+}
+
+function trimBufferTail(buffer: string[], chars: number): number {
+  let remaining = chars;
+  let removed = 0;
+  while (remaining > 0 && buffer.length > 0) {
+    const last = buffer[buffer.length - 1];
+    if (last.length <= remaining) {
+      buffer.pop();
+      remaining -= last.length;
+      removed += last.length;
+    } else {
+      buffer[buffer.length - 1] = last.slice(0, last.length - remaining);
+      removed += remaining;
+      remaining = 0;
+    }
+  }
+  return removed;
+}
+
+function applyRedactedStreamOutput(
+  session: ProcessSession,
+  stream: "stdout" | "stderr",
+  emit: string,
+  removedPrior: string,
+) {
+  if (!emit && !removedPrior) {
+    return;
+  }
   session.pendingStdout ??= [];
   session.pendingStderr ??= [];
   session.pendingStdoutChars ??= sumPendingChars(session.pendingStdout);
   session.pendingStderrChars ??= sumPendingChars(session.pendingStderr);
   const buffer = stream === "stdout" ? session.pendingStdout : session.pendingStderr;
-  const bufferChars = stream === "stdout" ? session.pendingStdoutChars : session.pendingStderrChars;
+  let pendingChars = stream === "stdout" ? session.pendingStdoutChars : session.pendingStderrChars;
+  if (removedPrior.length > 0) {
+    pendingChars -= trimBufferTail(buffer, removedPrior.length);
+  }
+  if (emit.length > 0) {
+    buffer.push(emit);
+    pendingChars += emit.length;
+  }
   const pendingCap = Math.min(session.pendingMaxOutputChars ?? DEFAULT_PENDING_OUTPUT_CHARS, session.maxOutputChars);
-  buffer.push(chunk);
-  let pendingChars = bufferChars + chunk.length;
   if (pendingChars > pendingCap) {
     session.truncated = true;
     pendingChars = capPendingBuffer(buffer, pendingChars, pendingCap);
@@ -229,28 +371,57 @@ export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr
   } else {
     session.pendingStderrChars = pendingChars;
   }
-  session.totalOutputChars += chunk.length;
-  const joined = redactStraddlingCredentials(session.aggregated, chunk);
+  session.totalOutputChars = Math.max(0, session.totalOutputChars - removedPrior.length + emit.length);
+  const baseAggregated =
+    removedPrior.length > 0 && session.aggregated.endsWith(removedPrior)
+      ? session.aggregated.slice(0, -removedPrior.length)
+      : session.aggregated;
+  const joined = baseAggregated + emit;
   const aggregated = session.retainHead
     ? capTextHead(joined, session.maxOutputChars)
     : trimWithCap(joined, session.maxOutputChars);
-  session.truncated = session.truncated || aggregated.length < session.aggregated.length + chunk.length;
+  session.truncated = session.truncated || aggregated.length < joined.length;
   session.aggregated = aggregated;
   session.tail = tail(session.aggregated, 2000);
 }
 
-/**
- * `previous + chunk`, with a credential value that straddles the boundary
- * redacted too. Only the tail of `previous` that could hold the start of one
- * is re-checked, so the cost stays with the chunk, not the whole output.
- */
-function redactStraddlingCredentials(previous: string, chunk: string): string {
-  const reach = longestKnownCredentialLength() - 1;
-  if (reach <= 0 || previous.length === 0) {
-    return previous + chunk;
+export function flushPendingOutput(session: ProcessSession) {
+  flushHeldStreamRedaction(session);
+}
+
+function flushHeldStreamRedaction(session: ProcessSession) {
+  const streams = session.streamRedaction;
+  if (!streams) {
+    return;
   }
-  const cut = Math.max(0, previous.length - reach);
-  return previous.slice(0, cut) + redactKnownCredentials(previous.slice(cut) + chunk);
+  const credentials = knownCredentials();
+  for (const stream of ["stdout", "stderr"] as const) {
+    const state = streams[stream];
+    if (!state) {
+      continue;
+    }
+    if (state.openAssignment?.pendingSingleQuote) {
+      state.openAssignment = null;
+      applyRedactedStreamOutput(session, stream, "'", "");
+    }
+    if (!state.held) {
+      continue;
+    }
+    const { emit, removedPrior } = redactStreamChunk(state, "", credentials, true);
+    applyRedactedStreamOutput(session, stream, emit, removedPrior);
+  }
+}
+
+export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr", rawChunk: string) {
+  // A credential the gateway holds never reaches a transcript through a
+  // command's output (infra/exec-output-redaction.ts): each stream redacts
+  // known values and secret-named `KEY=value` assignments before either
+  // pending poll buffers or `aggregated` take them, handling splits across
+  // chunks without cross-contaminating stdout and stderr.
+  const credentials = knownCredentials();
+  const state = getStreamRedactionState(session, stream);
+  const { emit, removedPrior } = redactStreamChunk(state, rawChunk, credentials);
+  applyRedactedStreamOutput(session, stream, emit, removedPrior);
 }
 
 export function drainSession(session: ProcessSession) {
@@ -303,6 +474,7 @@ export function markExited(
     status = "killed";
     exitFailure = describeHaltEnd(session.endedByHalt);
   }
+  flushHeldStreamRedaction(session);
   session.exited = true;
   session.exitCode = exitCode;
   session.exitSignal = exitSignal;

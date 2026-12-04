@@ -8,7 +8,7 @@ import {
 import type { GatewayConfig } from "../config/types.gateway.js";
 import { loadOrCreateDeviceIdentity, signDevicePayload, type DeviceIdentity } from "./device-identity.js";
 
-export type ApnsRelayPushType = "alert" | "background";
+export type ApnsRelayPushType = "alert" | "background" | "liveactivity";
 
 export type ApnsRelayConfig = {
   baseUrl: string;
@@ -182,15 +182,6 @@ export function resolveApnsRelayConfigFromEnv(
   });
 }
 
-/**
- * The credential a relay knows this instance by, for a send that carries the
- * phone's own token. A hosted instance is given it with the relay's address;
- * the relay refuses a send without the one it issued.
- */
-export function resolvePushRelayToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return normalizeNonEmptyString(env.PLAYER_ONE_PUSH_RELAY_TOKEN) ?? undefined;
-}
-
 export type PushRelayHttpResponse = {
   httpStatus: number;
   /** The relay answered with a redirect, which is never followed: the body went to the address configured. */
@@ -303,6 +294,12 @@ export const APNS_RELAY_SEND_PATH = "/v1/push/send";
 export async function sendApnsRelayTokenPush(params: {
   relayConfig: ApnsRelayConfig;
   bearerToken?: string;
+  /**
+   * The phone's platform device (`push.register`'s `platformDeviceId`), first
+   * in the signed body as `deviceId`, so the relay can refuse a send to a
+   * device the platform has ended. Left out for a phone paired on the instance.
+   */
+  platformDeviceId?: string;
   token: string;
   topic: string;
   environment: "sandbox" | "production";
@@ -319,6 +316,7 @@ export async function sendApnsRelayTokenPush(params: {
     path: APNS_RELAY_SEND_PATH,
     bearerToken: params.bearerToken, // secret-scan-ok: the caller's value passed on, no literal
     body: {
+      ...(params.platformDeviceId ? { deviceId: params.platformDeviceId } : {}),
       token: params.token, // secret-scan-ok: the caller's value passed on, no literal
       topic: params.topic,
       environment: params.environment,

@@ -27,7 +27,7 @@ import {
   revokeHarnessSessionCredential,
 } from "../../mcp-server/harness-session/credential.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
-import { buildHarnessManagerModelMarker } from "../../sessions/team-chat.js";
+import { buildHarnessManagerModelMarker, buildHarnessPairedPeerModelMarker } from "../../sessions/team-chat.js";
 import type { HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import type { AcpRuntime } from "../runtime/types.js";
 
@@ -40,6 +40,28 @@ const log = createSubsystemLogger("mcp");
  */
 export const MANAGER_RESPOND_BRIEF =
   "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP: what you write in this chat stays here. Use it for results and real blockers, not progress chatter.";
+
+/** Who this harness session was paired with for one job (`teammate(action="start", pairWith=...)`, T-7425d2168ca9). */
+export type HarnessPairedPartner = {
+  sessionKey: string;
+  name: string;
+  managerName: string;
+};
+
+/**
+ * Paired-job reporting brief, used in place of the bare `MANAGER_RESPOND_BRIEF`
+ * when a lead starts a harness paired with another worker: directs findings,
+ * questions, and re-checks to the partner via `teammate`, reserving
+ * `manager_respond` for the single settled outcome or an escalation.
+ */
+export function pairedPartnerBrief(partner: HarnessPairedPartner): string {
+  return (
+    `For this job, your manager paired you with ${JSON.stringify(partner.name)} (sessionKey: ${JSON.stringify(partner.sessionKey)}). ` +
+    `Send findings, questions, and follow-ups directly to them using \`teammate(action="send", sessionKey=${JSON.stringify(partner.sessionKey)}, message="...")\` on the Player One MCP, not \`manager_respond\`. ` +
+    `Messages from them open with ${buildHarnessPairedPeerModelMarker(partner.name, partner.managerName)} ahead of any team-chat metadata. ` +
+    "Call `manager_respond` only once when the pair settles (the final verdict/outcome), or immediately on an unresolved serious finding or blocker only your manager can clear."
+  );
+}
 
 /**
  * That it searches before it starts and journals its start and end: said once
@@ -192,6 +214,14 @@ export function arcWorkerBrief(skill: string): string {
 }
 
 /**
+ * The worker section of `arc-coding`, carried beside `arc-worker` for every harness worker in an arc so coding rules
+ * travel with the session and refresh on resume through `handOverHash`.
+ */
+export function arcCodingBrief(skill: string): string {
+  return `<arc-coding skill>\n${skill.trim()}\n</arc-coding skill>`;
+}
+
+/**
  * The keys a harness was started with, said once on its first prompt: each is
  * a file, named by the environment variable that holds its path, never by its
  * value, which the prompt does not have. The files last for the session, across
@@ -251,6 +281,10 @@ export function withHarnessFirstPromptBrief(
     keys?: readonly HarnessKeyRef[];
     /** The `arc-worker` skill with its notes, for a harness in an arc (`loadArcWorkerSkill`). */
     arcSkill?: string;
+    /** The worker section of `arc-coding` with any attached notes, for a harness in an arc (`loadArcCodingWorkerSkill`). */
+    arcCodingSkill?: string;
+    /** Optional paired teammate set by `teammate(action="start", pairWith=...)` for this job. */
+    pairedPartner?: HarnessPairedPartner;
   },
 ): string {
   const handOver = params.handOver?.trim() || undefined;
@@ -260,14 +294,21 @@ export function withHarnessFirstPromptBrief(
     ? `${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}`
     : undefined;
   const arcSkill = params.arcSkill?.trim() || undefined;
+  const arcCodingSkill = params.arcCodingSkill?.trim() || undefined;
+  const reportBrief = params.connected
+    ? params.pairedPartner
+      ? pairedPartnerBrief(params.pairedPartner)
+      : MANAGER_RESPOND_BRIEF
+    : NO_PLAYER_ONE_MCP_BRIEF;
   const lead = params.managerName
     ? [
         harnessManagerBrief(params.managerName),
         keys,
-        params.connected ? MANAGER_RESPOND_BRIEF : NO_PLAYER_ONE_MCP_BRIEF,
+        reportBrief,
         memory,
         // Last, as the longest: the lines a harness acts on first stay at the top.
         arcSkill ? arcWorkerBrief(arcSkill) : undefined,
+        arcCodingSkill ? arcCodingBrief(arcCodingSkill) : undefined,
       ]
     : // No manager: a chat opened with the agent directly. A turn is still its whole run.
       [HARNESS_TURN_ENDS_BRIEF, keys, params.connected ? NO_MANAGER_MCP_BRIEF : NO_PLAYER_ONE_MCP_BRIEF, memory];

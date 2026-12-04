@@ -47,6 +47,8 @@ export type PlayerOneCompactionRequest = {
   /** The provider's count of the request whose reply crossed the threshold. Only the trigger's request has one. */
   measuredPromptTokens?: number;
   boundaries: CompactionBoundaries;
+  /** Pin ids confirmed at the `oc_subagents compact` gate for an `agent_requested` compaction. */
+  confirmedPins?: readonly string[];
 };
 
 export type PlayerOneCompactionScheduler = {
@@ -58,6 +60,7 @@ export type PlayerOneCompactionScheduler = {
   requestImmediateCompaction: (
     cause: Exclude<PlayerOneCompactionRequestCause, "measured_threshold">,
     boundaries?: CompactionBoundaries,
+    confirmedPins?: readonly string[],
   ) => PlayerOneCompactionRequest | undefined;
   getPendingRequest: () => PlayerOneCompactionRequest | undefined;
 };
@@ -233,12 +236,18 @@ export function createPlayerOneCompactionScheduler(params: {
         boundaries,
       });
     },
-    requestImmediateCompaction(cause, nextBoundaries) {
+    requestImmediateCompaction(cause, nextBoundaries, confirmedPins) {
       const boundaries = nextBoundaries ?? params.boundaries;
       if (boundaries.suppression !== undefined || boundaries.impossibleFitReason !== undefined) {
         return undefined;
       }
+      const normalizedConfirmedPins =
+        confirmedPins && confirmedPins.length > 0 ? [...new Set(confirmedPins)] : undefined;
       if (pendingRequest?.cause === cause && pendingRequest.boundaries === boundaries) {
+        if (normalizedConfirmedPins) {
+          const merged = [...new Set([...(pendingRequest.confirmedPins ?? []), ...normalizedConfirmedPins])];
+          pendingRequest = { ...pendingRequest, confirmedPins: merged };
+        }
         return pendingRequest;
       }
       // The agent or the operator asking while another compaction is already
@@ -254,6 +263,7 @@ export function createPlayerOneCompactionScheduler(params: {
         mechanism: "local_player_one",
         cause,
         boundaries,
+        ...(normalizedConfirmedPins ? { confirmedPins: normalizedConfirmedPins } : {}),
       });
     },
     getPendingRequest() {

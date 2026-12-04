@@ -4,7 +4,8 @@ import type { DatabaseSync } from "node:sqlite";
  * Memory accounts in 1p.db (private-repo/1p/plans/memory-space-providers/
  * sections/03-accounts-billing-and-access.md). Called once from
  * `migratePlayerOneDb`, the one migration owner, after `ensureSeatKeysSchema`.
- * A new table and one index only, so a fresh database and a migrated one take
+ * A table and its two indexes (`idx_memory_accounts_address` and
+ * `idx_memory_accounts_vault_item`), so a fresh database and a migrated one take
  * the same path and no existing row is touched.
  * `memory-providers/accounts/store.ts` is the only module that reads or writes
  * it.
@@ -42,4 +43,14 @@ export function ensureMemoryAccountsSchema(db: DatabaseSync): void {
   `);
   // One account for each address of a provider: adding the same server again reaches the account it already has.
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_accounts_address ON memory_accounts(provider, url)");
+  // Targeted lookup for vault deletion checks: finds accounts referencing a vault item without scanning every row.
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_memory_accounts_vault_item
+       ON memory_accounts(json_extract(credential_ref, '$.id'))
+       WHERE credential_ref IS NOT NULL
+         AND json_valid(credential_ref)
+         AND json_extract(credential_ref, '$.source') = 'vault'
+         AND json_extract(credential_ref, '$.provider') = 'player-one'
+         AND json_extract(credential_ref, '$.id') IS NOT NULL`,
+  );
 }

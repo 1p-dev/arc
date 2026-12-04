@@ -263,6 +263,7 @@ export function createFollowupRunner(params: {
           cfg: queued.run.config,
           provider: queued.run.provider,
           model: queued.run.model,
+          ...(queued.run.pickedModel ? { pickedModel: true } : {}),
           runId,
           agentDir: queued.run.agentDir,
           includeFallbackTransition: true,

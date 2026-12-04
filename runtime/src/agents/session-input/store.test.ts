@@ -783,3 +783,78 @@ describe("what still waits for a session after a run of it ended", () => {
     expect(countWaitingSessionInputsForSession(db, WORKER, { runStartedAt: 2, now: 50 })).toBe(2);
   });
 });
+
+describe("claiming expired leases", () => {
+  it("claims only rows with expired leases, respecting exclusions and limit", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const input = (text: string) => ({ kind: "user" as const, text });
+
+    const unleased = store.enqueue(
+      { sessionKey: "agent:main:s1", idempotencyKey: "unleased", input: input("Waiting") },
+      { now: 1 },
+    );
+    const expiredA = store.enqueue(
+      { sessionKey: "agent:main:s2", idempotencyKey: "expired-a", input: input("Stale A") },
+      { now: 2 },
+    );
+    const expiredB = store.enqueue(
+      { sessionKey: "agent:main:s3", idempotencyKey: "expired-b", input: input("Stale B") },
+      { now: 3 },
+    );
+    const live = store.enqueue(
+      { sessionKey: "agent:main:s4", idempotencyKey: "live", input: input("Active") },
+      { now: 4 },
+    );
+
+    store.claimReadyHeads({
+      owner: "old-owner",
+      now: 10,
+      leaseMs: 50,
+      limit: 3,
+      excludeSessionKeys: ["agent:main:s1"],
+    });
+    // Extend s4's lease so it is still live at t=100.
+    store.extendLease({ deliveryId: live.deliveryId, owner: "old-owner", now: 80, leaseMs: 50 });
+
+    // At t=59 no lease has expired yet.
+    expect(store.claimExpiredLeases({ owner: "reconciler", now: 59, leaseMs: 50, limit: 10 })).toEqual([]);
+
+    // At t=100, s2 and s3 are expired; excluding s2's deliveryId leaves only s3, and limit=1 bounds the batch.
+    const claimed = store.claimExpiredLeases({
+      owner: "reconciler",
+      now: 100,
+      leaseMs: 50,
+      limit: 1,
+      excludeDeliveryIds: [expiredA.deliveryId],
+    });
+    expect(claimed.map((row) => row.deliveryId)).toEqual([expiredB.deliveryId]);
+    expect(store.get(expiredB.deliveryId)).toMatchObject({ leaseOwner: "reconciler", leaseExpiresAt: 150 });
+    expect(store.get(unleased.deliveryId)?.leaseOwner).toBeUndefined();
+    expect(store.get(live.deliveryId)).toMatchObject({ leaseOwner: "old-owner", leaseExpiresAt: 130 });
+
+    // Excluding s2 by sessionKey skips it; without exclusions it is claimed.
+    expect(
+      store.claimExpiredLeases({
+        owner: "reconciler",
+        now: 100,
+        leaseMs: 50,
+        limit: 10,
+        excludeSessionKeys: ["agent:main:s2"],
+      }),
+    ).toEqual([]);
+    const second = store.claimExpiredLeases({ owner: "reconciler", now: 100, leaseMs: 50, limit: 10 });
+    expect(second.map((row) => row.deliveryId)).toEqual([expiredA.deliveryId]);
+
+    // claimReadyHeads also skips rows excluded by deliveryId (e.g. active reconciles).
+    expect(
+      store.claimReadyHeads({
+        owner: "worker",
+        now: 100,
+        leaseMs: 50,
+        limit: 10,
+        excludeDeliveryIds: [unleased.deliveryId],
+      }),
+    ).toEqual([]);
+  });
+});

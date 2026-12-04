@@ -2,8 +2,12 @@ import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { ApnsRequestSender } from "../infra/push-apns.js";
 import type { PushRegistration } from "../infra/push-registrations.js";
+import { buildLiveActivityPush } from "./live-activity.js";
 import { buildApnsPushMessage, buildFcmPushMessage, type PushNotification } from "./notification.js";
 import { createPushProviders, type PushSender } from "./providers.js";
+
+/** 32 bytes, base64url, as `push.register` hands a phone its key. */
+const REF_KEY = Buffer.alloc(32, 7).toString("base64url");
 
 const NOW_MS = 1_700_000_000_000;
 const facts = { instanceOrigin: "https://arc.example.com", allowPreviews: false, nowMs: NOW_MS };
@@ -43,6 +47,7 @@ function iphone(kind: "apns" | "apns-sandbox" = "apns"): PushRegistration {
     kind,
     appId: "playerone.sidekick",
     preview: false,
+    refKey: REF_KEY,
     createdAtMs: 1,
     updatedAtMs: 2,
   };
@@ -55,6 +60,7 @@ const android: PushRegistration = {
   kind: "fcm",
   appId: "playerone.sidekick",
   preview: false,
+  refKey: REF_KEY,
   createdAtMs: 1,
   updatedAtMs: 2,
 };
@@ -174,6 +180,28 @@ describe("APNs, direct", () => {
     expect(requestSender.mock.calls[0]?.[0].bearerToken).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
   });
 
+  it("a Live Activity's push goes on the app's liveactivity topic, with its own push type and priority", async () => {
+    const { requestSender, providers } = directApns({ status: 200 });
+    const registration = iphone();
+    const progress = {
+      chatId: "agent:main:main",
+      runId: "r1",
+      phase: "working" as const,
+      agentName: "Ready",
+      startedAtMs: NOW_MS - 10_000,
+    };
+    const update = buildLiveActivityPush({ event: "update", progress, previewAllowed: false, facts, refKey: REF_KEY });
+    await (await senderFor(providers, "apns")).send(registration, update);
+    const sent = requestSender.mock.calls[0]?.[0];
+    expect(sent).toMatchObject({
+      topic: "playerone.sidekick.push-type.liveactivity",
+      pushType: "liveactivity",
+      priority: "5",
+      payload: update.payload,
+    });
+    expect(sent?.collapseId).toBeUndefined();
+  });
+
   it("a sandbox token goes to Apple's sandbox", async () => {
     const { requestSender, providers } = directApns({ status: 200 });
     const registration = iphone("apns-sandbox");
@@ -208,18 +236,19 @@ describe("APNs, direct", () => {
   });
 });
 
+/** The instance's token for the audience `push`, as `relay-token.ts` would hand it over. */
+const relayToken = vi.fn(async () => "push-audience-token"); // secret-scan-ok: a made-up value for the test
+
 describe("APNs, through the relay", () => {
-  it("sends the phone's token with the instance's relay credential, and reads a gone token", async () => {
+  it("sends the phone's token with the instance's push token, and reads a gone token", async () => {
     const { calls, fetchImpl } = fakeFetch({
       "https://relay.example.com/v1/push/send": { body: { ok: false, status: 410, reason: "Unregistered" } },
     });
     const providers = createPushProviders({
-      env: {
-        PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com",
-        PLAYER_ONE_PUSH_RELAY_TOKEN: "instance-relay-token", // secret-scan-ok: a made-up value for the test
-      } as NodeJS.ProcessEnv,
+      env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
       fetchImpl,
       gatewayIdentity,
+      relayToken,
     });
     const registration = iphone("apns-sandbox");
     const message = buildApnsPushMessage(notification, registration, facts);
@@ -227,12 +256,105 @@ describe("APNs, through the relay", () => {
     const outcome = await (await senderFor(providers, "apns")).send(registration, message);
 
     expect(outcome).toEqual({ ok: false, transport: "relay", status: 410, reason: "Unregistered", gone: true });
-    expect(calls[0]?.headers.get("authorization")).toBe("Bearer instance-relay-token");
-    expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({
+    expect(calls[0]?.headers.get("authorization")).toBe("Bearer push-audience-token");
+    const body = JSON.parse(calls[0]?.body ?? "{}") as Record<string, unknown>;
+    expect(body).toMatchObject({
       token: registration.token, // secret-scan-ok: a made-up value for the test
       topic: "playerone.sidekick",
       environment: "sandbox",
       collapseId: message.collapseId,
+      payload: message.payload,
+    });
+    // A phone paired on the instance itself has no platform device, and the body names none.
+    expect(body).not.toHaveProperty("deviceId");
+  });
+
+  it("names the phone's platform device first in the body, beside the token", async () => {
+    const { calls, fetchImpl } = fakeFetch({
+      "https://relay.example.com/v1/push/send": { body: { ok: true, status: 200, apnsId: "a-1" } },
+    });
+    const providers = createPushProviders({
+      env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+      fetchImpl,
+      gatewayIdentity,
+      relayToken,
+    });
+    const registration = { ...iphone(), platformDeviceId: "dev_7Hq2" };
+    await (
+      await senderFor(providers, "apns")
+    ).send(registration, buildApnsPushMessage(notification, registration, facts));
+    const body = JSON.parse(calls[0]?.body ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(body).slice(0, 2)).toEqual(["deviceId", "token"]);
+    expect(body.deviceId).toBe("dev_7Hq2");
+  });
+
+  it.each(["device-ended", "no-access", "unknown-device"])(
+    "drops the registration when the relay refuses the phone's device: %s",
+    async (reason) => {
+      const { fetchImpl } = fakeFetch({
+        "https://relay.example.com/v1/push/send": { status: 410, body: { ok: false, status: 410, reason } },
+      });
+      const providers = createPushProviders({
+        env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+        fetchImpl,
+        gatewayIdentity,
+        relayToken,
+      });
+      const registration = { ...iphone(), platformDeviceId: "dev_7Hq2" };
+      const message = buildApnsPushMessage(notification, registration, facts);
+      expect(await (await senderFor(providers, "apns")).send(registration, message)).toEqual({
+        ok: false,
+        transport: "relay",
+        status: 410,
+        reason,
+        gone: true,
+      });
+    },
+  );
+
+  it("a relay that cannot get a token sends nothing and says why", async () => {
+    const { calls, fetchImpl } = fakeFetch({});
+    const providers = createPushProviders({
+      env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+      fetchImpl,
+      gatewayIdentity,
+      relayToken: async () => {
+        throw new Error("push relay token not issued: invalid_client (HTTP 401)");
+      },
+    });
+    const registration = iphone();
+    await expect(
+      (await senderFor(providers, "apns")).send(registration, buildApnsPushMessage(notification, registration, facts)),
+    ).rejects.toThrow("push relay token not issued");
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("APNs Live Activity, through the relay", () => {
+  it("hands the relay the liveactivity topic and push type, and the activity's platform device", async () => {
+    const { calls, fetchImpl } = fakeFetch({
+      "https://relay.example.com/v1/push/send": { body: { ok: true, status: 200 } },
+    });
+    const providers = createPushProviders({
+      env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+      fetchImpl,
+      gatewayIdentity,
+    });
+    const message = buildLiveActivityPush({
+      event: "end",
+      progress: { chatId: "c", runId: "r", phase: "done", agentName: "Ready", startedAtMs: NOW_MS, endedAtMs: NOW_MS },
+      previewAllowed: false,
+      facts,
+      refKey: REF_KEY,
+    });
+    // A Live Activity's row, as `run-push.ts` hands it over: the phone's platform device rides along.
+    const activityRow = { ...iphone(), token: "cd".repeat(40), platformDeviceId: "dev_7Hq2" };
+    await (await senderFor(providers, "apns")).send(activityRow, message);
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({
+      deviceId: "dev_7Hq2",
+      topic: "playerone.sidekick.push-type.liveactivity",
+      pushType: "liveactivity",
+      priority: 10,
       payload: message.payload,
     });
   });
@@ -304,12 +426,51 @@ describe("FCM, through the relay", () => {
       env: { PLAYER_ONE_FCM_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
       fetchImpl,
       gatewayIdentity,
+      relayToken,
     });
     const message = buildFcmPushMessage(notification, android, facts);
 
     const outcome = await (await senderFor(providers, "fcm")).send(android, message);
 
     expect(outcome).toEqual({ ok: true, transport: "relay", providerId: "m-1" });
+    expect(calls[0]?.headers.get("authorization")).toBe("Bearer push-audience-token");
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ message: message.message });
+  });
+
+  it("names the phone's platform device first, beside the message", async () => {
+    const { calls, fetchImpl } = fakeFetch({
+      "https://relay.example.com/v1/push/fcm/send": { body: { ok: true, status: 200, messageName: "m-1" } },
+    });
+    const providers = createPushProviders({
+      env: { PLAYER_ONE_FCM_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+      fetchImpl,
+      gatewayIdentity,
+      relayToken,
+    });
+    const registration = { ...android, platformDeviceId: "dev_9Pz4" };
+    const message = buildFcmPushMessage(notification, registration, facts);
+    await (await senderFor(providers, "fcm")).send(registration, message);
+    const body = JSON.parse(calls[0]?.body ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(["deviceId", "message"]);
+    expect(body).toEqual({ deviceId: "dev_9Pz4", message: message.message });
+  });
+
+  it("drops the registration on the relay's device refusal, and on nothing else it says with 410", async () => {
+    const send = async (reason: string) => {
+      const { fetchImpl } = fakeFetch({
+        "https://relay.example.com/v1/push/fcm/send": { status: 410, body: { ok: false, status: 410, reason } },
+      });
+      const providers = createPushProviders({
+        env: { PLAYER_ONE_FCM_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+        fetchImpl,
+        gatewayIdentity,
+        relayToken,
+      });
+      return await (await senderFor(providers, "fcm")).send(android, buildFcmPushMessage(notification, android, facts));
+    };
+    expect(await send("device-ended")).toMatchObject({ ok: false, status: 410, gone: true });
+    expect(await send("no-access")).toMatchObject({ gone: true });
+    expect(await send("unknown-device")).toMatchObject({ gone: true });
+    expect(await send("something-else")).toMatchObject({ ok: false, status: 410, gone: false });
   });
 });

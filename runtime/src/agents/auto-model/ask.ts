@@ -96,7 +96,16 @@ export async function askAutoBeforeTurn(params: {
   // used automatically it does not start, asks no decision model and spends
   // neither flag, and the turn takes routing's answer, which with nothing
   // routable is the "Select a model" refusal (agents/no-model-failure.ts).
-  const autoCanStart = (startedOnAuto || askAuto) && autoHasRoutableChoice(cfg);
+  const activePoolId = route.poolId ?? routingContext.poolId ?? sessionEntry?.poolId;
+  const poolScope =
+    activePoolId || params.agentId || routingContext.projectId
+      ? {
+          ...(activePoolId ? { poolId: activePoolId } : {}),
+          ...(params.agentId ? { agentId: params.agentId } : {}),
+          ...(routingContext.projectId ? { projectId: routingContext.projectId } : {}),
+        }
+      : undefined;
+  const autoCanStart = (startedOnAuto || askAuto) && autoHasRoutableChoice(cfg, poolScope);
   if ((startedOnAuto || askAuto) && !autoCanStart) {
     log.info(`auto-model: not started for session ${sessionKey ?? "(none)"}: no chat model is used automatically`);
   }
@@ -136,6 +145,7 @@ export async function askAutoBeforeTurn(params: {
         cfg,
         agentDir: params.agentDir,
         prompt: params.prompt,
+        ...poolScope,
         ...((route.autoPick?.ruleId ?? route.matchedRuleId)
           ? { matchedRuleId: route.autoPick?.ruleId ?? route.matchedRuleId }
           : {}),
@@ -150,6 +160,7 @@ export async function askAutoBeforeTurn(params: {
           ? {
               workRoutes: autoWorkChoices({
                 cfg,
+                ...poolScope,
                 ...(route.matchedRuleId ? { ownRuleId: route.matchedRuleId } : {}),
                 ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
                 routeFor: (scope) => resolveRoute({ cfg, context: { ...routingContext, scope } }),

@@ -4,6 +4,7 @@ import { curatedProviderAccount } from "../catalog/curated-models.js";
 import { accountPlanZeroesCost } from "./account-plan-predicate.js";
 import { type AuthProfileStore, ensureAuthProfileStore } from "./auth-profiles.js";
 import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
+import { isVirtualAccountProfileId } from "./providers/virtual-account-adapter.js";
 
 /**
  * The cost seam for an account on a plan.
@@ -86,24 +87,26 @@ export function accountServesOnPlan(
   modelId?: string,
 ): boolean {
   const account = curatedProviderAccount(provider);
-  if (account?.plan === "always" && account.planUnlessDeclined !== true) {
+  const profileId = auth?.profileId;
+  const isViaProfile = profileId ? isVirtualAccountProfileId(profileId) : false;
+  if (!isViaProfile && account?.plan === "always" && account.planUnlessDeclined !== true) {
     return true;
   }
-  const profileId = auth?.profileId;
   const ownerConfigurable = supportsOwnerBillingProvider(provider);
-  if (!profileId || (!planDependsOnAccount(account) && !ownerConfigurable)) {
+  if (!profileId || (!planDependsOnAccount(account) && !ownerConfigurable && !isViaProfile)) {
     // With no stored account to have declined (an env key), a provider on a
     // plan unless declined stays on it.
     return account?.plan === "always";
   }
   const store =
     source.store ?? source.loadStore?.() ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });
-  return accountPlanZeroesCost(
-    provider,
-    store?.profiles?.[profileId],
-    accountOwnerBillingSetting(store, profileId),
-    modelId,
-  );
+  const profile = store?.profiles?.[profileId];
+  // Fail closed when a `:via:` profile is absent from the store so a `plan: "always"` catalogue
+  // default can never zero out cost for a deleted/unloaded virtual account.
+  if (isViaProfile && !profile) {
+    return false;
+  }
+  return accountPlanZeroesCost(provider, profile, accountOwnerBillingSetting(store, profileId), modelId);
 }
 
 /**

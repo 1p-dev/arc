@@ -70,6 +70,10 @@ const BASE_RELOAD_RULES: ReloadRule[] = [
   // Settings toggle needs no restart -- and without this rule the path matches
   // nothing, which defaults to one.
   { prefix: "diagnostics.promptCapture", kind: "none" },
+  // Fallback owner for unsubscribed steady-block diagnostic reports: read at
+  // report-write time (`gateway/steady-block-report-notify.ts`), so changing it
+  // needs no restart.
+  { prefix: "diagnostics.reportOwner", kind: "none" },
   { prefix: "hooks.gmail", kind: "hot", actions: ["restart-gmail-watcher"] },
   { prefix: "hooks", kind: "hot", actions: ["reload-hooks"] },
   {

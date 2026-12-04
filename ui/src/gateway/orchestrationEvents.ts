@@ -59,14 +59,28 @@ const POLL_INTERVAL_MS = 2_500;
 const RETRY_INTERVAL_MS = 5_000;
 const MAX_BATCH = 200;
 
+function isDocumentVisible(): boolean {
+  return typeof document === "undefined" || document.visibilityState === "visible";
+}
+
 class OrchestrationEventStream {
   private readonly handlers = new Set<Handler>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private statusUnsub: (() => void) | null = null;
+  private listeningVisibility = false;
   private running = false;
+  private generation = 0;
   private cursor: number | null = null;
 
   constructor(private readonly gateway: GatewayClient) {}
+
+  private readonly onVisibilityChange = () => {
+    if (isDocumentVisible()) {
+      void this.ensurePolling();
+      return;
+    }
+    this.pause();
+  };
 
   subscribe(handler: Handler): () => void {
     this.handlers.add(handler);
@@ -76,10 +90,13 @@ class OrchestrationEventStream {
           void this.ensurePolling();
           return;
         }
-        this.running = false;
-        this.clearTimer();
+        this.pause();
         this.cursor = null;
       });
+    }
+    if (typeof document !== "undefined" && !this.listeningVisibility) {
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+      this.listeningVisibility = true;
     }
     void this.ensurePolling();
     return () => {
@@ -90,13 +107,22 @@ class OrchestrationEventStream {
     };
   }
 
-  private stop(): void {
+  private pause(): void {
     this.running = false;
+    this.generation += 1;
     this.clearTimer();
+  }
+
+  private stop(): void {
+    this.pause();
     this.cursor = null;
     if (this.statusUnsub) {
       this.statusUnsub();
       this.statusUnsub = null;
+    }
+    if (typeof document !== "undefined" && this.listeningVisibility) {
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+      this.listeningVisibility = false;
     }
   }
 
@@ -108,14 +134,27 @@ class OrchestrationEventStream {
   }
 
   private async ensurePolling(): Promise<void> {
-    if (this.running || this.handlers.size === 0 || this.gateway.status !== "connected") return;
+    if (
+      this.running ||
+      this.handlers.size === 0 ||
+      this.gateway.status !== "connected" ||
+      !isDocumentVisible()
+    ) {
+      return;
+    }
     this.running = true;
+    const gen = ++this.generation;
 
     if (this.cursor === null) {
-      this.cursor = await this.loadCurrentCursor();
+      const cursor = await this.loadCurrentCursor();
+      if (gen !== this.generation || !this.running || this.gateway.status !== "connected" || !isDocumentVisible()) {
+        if (gen === this.generation) this.running = false;
+        return;
+      }
+      this.cursor = cursor;
     }
 
-    void this.poll();
+    void this.poll(gen);
   }
 
   private async loadCurrentCursor(): Promise<number> {
@@ -129,9 +168,9 @@ class OrchestrationEventStream {
     }
   }
 
-  private async poll(): Promise<void> {
-    if (!this.running || this.gateway.status !== "connected") {
-      this.running = false;
+  private async poll(gen: number): Promise<void> {
+    if (gen !== this.generation || !this.running || this.gateway.status !== "connected" || !isDocumentVisible()) {
+      if (gen === this.generation) this.running = false;
       return;
     }
 
@@ -145,8 +184,13 @@ class OrchestrationEventStream {
         types: [...ORCHESTRATION_EVENT_TYPES],
       });
 
+      if (gen !== this.generation || !this.running || this.gateway.status !== "connected" || !isDocumentVisible()) {
+        if (gen === this.generation) this.running = false;
+        return;
+      }
+
       if (!res.ok || !res.payload) {
-        this.schedule(RETRY_INTERVAL_MS);
+        this.schedule(gen, RETRY_INTERVAL_MS);
         return;
       }
 
@@ -164,16 +208,17 @@ class OrchestrationEventStream {
         }
       }
 
-      this.schedule(events.length >= MAX_BATCH ? 500 : POLL_INTERVAL_MS);
+      this.schedule(gen, events.length >= MAX_BATCH ? 500 : POLL_INTERVAL_MS);
     } catch {
-      this.schedule(RETRY_INTERVAL_MS);
+      this.schedule(gen, RETRY_INTERVAL_MS);
     }
   }
 
-  private schedule(delayMs: number): void {
+  private schedule(gen: number, delayMs: number): void {
+    if (gen !== this.generation || !this.running || !isDocumentVisible()) return;
     this.clearTimer();
     this.timer = setTimeout(() => {
-      void this.poll();
+      void this.poll(gen);
     }, delayMs);
   }
 }

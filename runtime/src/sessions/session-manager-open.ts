@@ -1,8 +1,20 @@
+import { Buffer } from "node:buffer";
 import { dirname, resolve as resolvePath } from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { performance } from "node:perf_hooks";
+import { CURRENT_SESSION_VERSION, SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { recordLoopHolder } from "../infra/loop-holders.js";
-import { refuseTranscriptLink } from "./transcript-file.js";
+import {
+  attachTailLoadedSessionManager,
+  createPreCompactionMetadataScanBuilder,
+  getTranscriptPreCompactionMetadata,
+  setTranscriptPreCompactionMetadata,
+  type TranscriptPreCompactionMetadata,
+} from "./session-manager-tail.js";
+import { openTranscript, refuseTranscriptLink } from "./transcript-file.js";
 import { readTranscriptLinesOffLoop } from "./transcript-line-stream.js";
+import type { TranscriptFileSnapshot } from "./transcript-mutations.js";
+import { isTranscriptSeqEntry } from "./transcript-records.js";
+import { seedSessionTranscriptSeqFromOffLoopScan } from "./transcript-seq.js";
 
 /**
  * Open a session transcript without holding the event loop for the length of it.
@@ -73,6 +85,12 @@ import { readTranscriptLinesOffLoop } from "./transcript-line-stream.js";
  * rather than passing entries into a parameter that no longer means that.
  */
 const PI_SESSION_MANAGER_CONSTRUCTOR_ARITY = 6;
+export const COMPACTED_TAIL_OPEN_MAX_BYTES = 16 * 1024 * 1024;
+const TAIL_OPEN_CHUNK_BYTES = 64 * 1024;
+const HEADER_SCAN_CHUNK_BYTES = 4096;
+const HEADER_SCAN_MAX_BYTES = 1024 * 1024;
+const TAIL_SLICE_YIELD_BUDGET_MS = 10;
+const NEWLINE_BYTE = 0x0a;
 
 /** Why the whole-file synchronous open was used after all. */
 export type SessionManagerOpenFallbackReason =
@@ -83,15 +101,53 @@ export type SessionManagerOpenFallbackReason =
   | "transcript_unreadable"
   | "pi_constructor_shape";
 
-export type SessionManagerOpenResult = {
-  manager: SessionManager;
-  /** `preloaded` when the entries were parsed off the loop, else the reason. */
-  path: "preloaded" | `whole-file:${SessionManagerOpenFallbackReason}`;
-  /** Loop time this open occupied: the constructor alone, or the whole call. */
-  loopMs: number;
+/** Why an opted-in compacted-tail open fell back to a full open. */
+export type SessionManagerTailFallbackReason =
+  | "no_measured_base_prompt"
+  | "no_watermark"
+  | "empty_transcript_file"
+  | "header_unreadable"
+  | "header_version_not_3"
+  | "no_compaction"
+  | "missing_or_odd_first_kept_entry_id"
+  | "tail_over_cap"
+  | "malformed_tail_line"
+  | "duplicate_entry_id"
+  | "parent_cycle"
+  | "no_pre_tail_entries"
+  | "file_changed_under_read"
+  | "no_transcript_file"
+  | "transcript_unreadable";
+
+export type SessionManagerOpenOptions = {
+  /**
+   * Opt into opening `[header] + [firstKeptEntryId..EOF]` for compacted v3
+   * transcripts when the pre-compaction watermark is warm. Any uncertainty
+   * falls back to the full off-loop open and reports `tailFallbackReason`.
+   */
+  preferCompactedTail?: boolean;
+  /** Override the 16 MiB reverse-scan cap (for tests). */
+  maxTailBytes?: number;
 };
 
-type PiFileEntry = { type?: unknown; id?: unknown; cwd?: unknown };
+export type SessionManagerOpenResult = {
+  manager: SessionManager;
+  /** `tail` for compacted-tail open, `preloaded` for full off-loop open, else the sync reason. */
+  path: "tail" | "preloaded" | `whole-file:${SessionManagerOpenFallbackReason}`;
+  /** Loop time this open occupied: the constructor alone, or the whole call. */
+  loopMs: number;
+  /** Set when `preferCompactedTail` was requested and fell back to a full open. */
+  tailFallbackReason?: SessionManagerTailFallbackReason;
+};
+
+type PiFileEntry = {
+  type?: unknown;
+  id?: unknown;
+  parentId?: unknown;
+  cwd?: unknown;
+  version?: unknown;
+  firstKeptEntryId?: unknown;
+};
 
 type PiSessionManagerConstructor = new (
   cwd: string,
@@ -101,6 +157,312 @@ type PiSessionManagerConstructor = new (
   newSessionOptions: undefined,
   preloadedFileEntries: PiFileEntry[],
 ) => SessionManager;
+
+function statToSnapshot(stat: {
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  birthtimeNs: bigint;
+  dev: bigint;
+  ino: bigint;
+}): TranscriptFileSnapshot | undefined {
+  if (stat.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return undefined;
+  }
+  return {
+    size: Number(stat.size),
+    mtimeNs: stat.mtimeNs.toString(),
+    ctimeNs: stat.ctimeNs.toString(),
+    birthtimeNs: stat.birthtimeNs.toString(),
+    dev: stat.dev.toString(),
+    ino: stat.ino.toString(),
+  };
+}
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+async function readExactAsync(
+  handle: Awaited<ReturnType<typeof openTranscript>>,
+  length: number,
+  position: number,
+): Promise<Buffer | undefined> {
+  const buffer = Buffer.allocUnsafe(length);
+  let offset = 0;
+  while (offset < length) {
+    const { bytesRead } = await handle.read(buffer, offset, length - offset, position + offset);
+    if (bytesRead <= 0) {
+      return undefined;
+    }
+    offset += bytesRead;
+  }
+  return buffer;
+}
+
+async function readSessionHeaderAsync(
+  handle: Awaited<ReturnType<typeof openTranscript>>,
+  sizeBytes: number,
+): Promise<{ header: PiFileEntry; headerEndOffset: number } | { fallback: SessionManagerTailFallbackReason }> {
+  const maxScan = Math.min(sizeBytes, HEADER_SCAN_MAX_BYTES);
+  const chunks: Buffer[] = [];
+  let offset = 0;
+  let newlineOffset = -1;
+  while (offset < maxScan) {
+    const toRead = Math.min(HEADER_SCAN_CHUNK_BYTES, maxScan - offset);
+    const chunk = await readExactAsync(handle, toRead, offset);
+    if (!chunk) {
+      return { fallback: "file_changed_under_read" };
+    }
+    const nl = chunk.indexOf(NEWLINE_BYTE);
+    if (nl !== -1) {
+      chunks.push(chunk.subarray(0, nl));
+      newlineOffset = offset + nl;
+      break;
+    }
+    chunks.push(chunk);
+    offset += toRead;
+  }
+  if (newlineOffset === -1) {
+    return { fallback: offset < sizeBytes ? "header_unreadable" : "no_compaction" };
+  }
+  const headerLine = Buffer.concat(chunks).toString("utf8");
+  if (!headerLine.trim()) {
+    return { fallback: "header_unreadable" };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(headerLine);
+  } catch {
+    return { fallback: "header_unreadable" };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { fallback: "header_unreadable" };
+  }
+  const header = parsed as PiFileEntry;
+  if (header.type !== "session" || typeof header.id !== "string" || header.id.length === 0) {
+    return { fallback: "header_unreadable" };
+  }
+  if (header.version !== CURRENT_SESSION_VERSION) {
+    return { fallback: "header_version_not_3" };
+  }
+  return { header, headerEndOffset: newlineOffset + 1 };
+}
+
+type TailLoadSuccess = {
+  entries: PiFileEntry[];
+  tailStartEntryId: string;
+  compactionEntryId: string;
+  preCompactionMeta: TranscriptPreCompactionMetadata;
+  tailHasThinkingLevelChange: boolean;
+};
+
+async function tryLoadCompactedTailOffLoop(
+  resolvedPath: string,
+  maxTailBytes: number,
+): Promise<TailLoadSuccess | { fallback: SessionManagerTailFallbackReason }> {
+  let handle: Awaited<ReturnType<typeof openTranscript>>;
+  try {
+    handle = await openTranscript(resolvedPath);
+  } catch (err) {
+    return {
+      fallback: (err as NodeJS.ErrnoException)?.code === "ENOENT" ? "no_transcript_file" : "transcript_unreadable",
+    };
+  }
+
+  try {
+    const before = await handle.stat({ bigint: true });
+    const snapshotBefore = statToSnapshot(before);
+    if (!snapshotBefore || snapshotBefore.size <= 0) {
+      return { fallback: "empty_transcript_file" };
+    }
+    const preCompactionMeta = getTranscriptPreCompactionMetadata(resolvedPath, snapshotBefore);
+    if (!preCompactionMeta) {
+      return { fallback: "no_watermark" };
+    }
+    if (!preCompactionMeta.hasCompaction) {
+      return { fallback: "no_compaction" };
+    }
+
+    const headerRead = await readSessionHeaderAsync(handle, snapshotBefore.size);
+    if ("fallback" in headerRead) {
+      return headerRead;
+    }
+    const { header, headerEndOffset } = headerRead;
+    if (headerEndOffset >= snapshotBefore.size) {
+      return { fallback: "no_compaction" };
+    }
+
+    let windowStart = snapshotBefore.size;
+    let totalBytesRead = 0;
+    let carryRight: Buffer = Buffer.alloc(0);
+    const parsedChunksReverse: PiFileEntry[][] = [];
+    const byId = new Map<string, PiFileEntry>();
+    let leafEntry: PiFileEntry | undefined;
+    let activeWalkNextId: string | null | undefined;
+    const visitedIds = new Set<string>();
+    let targetCompaction: PiFileEntry | undefined;
+    let targetFirstKeptId: string | undefined;
+    let foundFirstKeptOnActivePath = false;
+
+    while (windowStart > headerEndOffset && totalBytesRead < maxTailBytes) {
+      const bytesToRead = Math.min(TAIL_OPEN_CHUNK_BYTES, windowStart - headerEndOffset, maxTailBytes - totalBytesRead);
+      const chunkStart = windowStart - bytesToRead;
+      const chunk = await readExactAsync(handle, bytesToRead, chunkStart);
+      if (!chunk) {
+        return { fallback: "file_changed_under_read" };
+      }
+      windowStart = chunkStart;
+      totalBytesRead += bytesToRead;
+
+      const combined = carryRight.length > 0 ? Buffer.concat([chunk, carryRight]) : chunk;
+      let completeSlice: Buffer;
+      if (windowStart === headerEndOffset) {
+        completeSlice = combined;
+        carryRight = Buffer.alloc(0);
+      } else {
+        const firstNl = combined.indexOf(NEWLINE_BYTE);
+        if (firstNl === -1) {
+          carryRight = combined;
+          continue;
+        }
+        carryRight = combined.subarray(0, firstNl);
+        completeSlice = combined.subarray(firstNl + 1);
+      }
+
+      const chunkEntries: PiFileEntry[] = [];
+      const text = completeSlice.toString("utf8");
+      let sliceStart = performance.now();
+      let lineStart = 0;
+      while (lineStart <= text.length) {
+        const nlIdx = text.indexOf("\n", lineStart);
+        const line = nlIdx === -1 ? text.slice(lineStart) : text.slice(lineStart, nlIdx);
+        lineStart = nlIdx === -1 ? text.length + 1 : nlIdx + 1;
+        if (!line.trim()) {
+          continue;
+        }
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          return { fallback: "malformed_tail_line" };
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return { fallback: "malformed_tail_line" };
+        }
+        const entry = parsed as PiFileEntry;
+        if (entry.type === "session" || typeof entry.id !== "string" || entry.id.length === 0) {
+          return { fallback: "malformed_tail_line" };
+        }
+        if (byId.has(entry.id)) {
+          return { fallback: "duplicate_entry_id" };
+        }
+        byId.set(entry.id, entry);
+        chunkEntries.push(entry);
+        if (performance.now() - sliceStart >= TAIL_SLICE_YIELD_BUDGET_MS) {
+          await yieldEventLoop();
+          sliceStart = performance.now();
+        }
+      }
+
+      if (chunkEntries.length === 0) {
+        continue;
+      }
+      parsedChunksReverse.push(chunkEntries);
+      if (leafEntry === undefined) {
+        leafEntry = chunkEntries[chunkEntries.length - 1];
+        activeWalkNextId = typeof leafEntry?.id === "string" ? leafEntry.id : null;
+      }
+
+      while (activeWalkNextId) {
+        if (visitedIds.has(activeWalkNextId)) {
+          return { fallback: "parent_cycle" };
+        }
+        const node = byId.get(activeWalkNextId);
+        if (!node) {
+          break;
+        }
+        visitedIds.add(activeWalkNextId);
+        if (!targetCompaction) {
+          if (node.type === "compaction") {
+            if (typeof node.firstKeptEntryId !== "string" || node.firstKeptEntryId.trim().length === 0) {
+              return { fallback: "missing_or_odd_first_kept_entry_id" };
+            }
+            if (node.firstKeptEntryId === node.id) {
+              return { fallback: "missing_or_odd_first_kept_entry_id" };
+            }
+            targetCompaction = node;
+            targetFirstKeptId = node.firstKeptEntryId;
+          }
+        } else if (node.id === targetFirstKeptId) {
+          foundFirstKeptOnActivePath = true;
+          break;
+        }
+        activeWalkNextId = typeof node.parentId === "string" && node.parentId.length > 0 ? node.parentId : null;
+      }
+
+      if (foundFirstKeptOnActivePath) {
+        break;
+      }
+      if (activeWalkNextId === null) {
+        return { fallback: targetCompaction ? "missing_or_odd_first_kept_entry_id" : "no_compaction" };
+      }
+    }
+
+    if (!foundFirstKeptOnActivePath || !targetCompaction || !targetFirstKeptId) {
+      if (windowStart > headerEndOffset) {
+        return { fallback: "tail_over_cap" };
+      }
+      return { fallback: targetCompaction ? "missing_or_odd_first_kept_entry_id" : "no_compaction" };
+    }
+
+    const chronologicalEntries: PiFileEntry[] = [];
+    for (let i = parsedChunksReverse.length - 1; i >= 0; i--) {
+      for (const entry of parsedChunksReverse[i]) {
+        chronologicalEntries.push(entry);
+      }
+    }
+    const firstKeptIndex = chronologicalEntries.findIndex((entry) => entry.id === targetFirstKeptId);
+    if (firstKeptIndex < 0) {
+      return { fallback: "missing_or_odd_first_kept_entry_id" };
+    }
+    if (windowStart === headerEndOffset && firstKeptIndex === 0) {
+      return { fallback: "no_pre_tail_entries" };
+    }
+
+    const tailEntries = chronologicalEntries.slice(firstKeptIndex);
+    const compactionInTailIndex = tailEntries.findIndex((entry) => entry.id === targetCompaction?.id);
+    if (compactionInTailIndex <= 0) {
+      return { fallback: "missing_or_odd_first_kept_entry_id" };
+    }
+    const tailIdSet = new Set<string>();
+    for (const entry of tailEntries) {
+      if (typeof entry.id === "string") {
+        tailIdSet.add(entry.id);
+      }
+    }
+    for (const activeId of visitedIds) {
+      if (!tailIdSet.has(activeId)) {
+        return { fallback: "missing_or_odd_first_kept_entry_id" };
+      }
+    }
+
+    const after = await handle.stat({ bigint: true });
+    if (after.size !== before.size || after.mtimeNs !== before.mtimeNs) {
+      return { fallback: "file_changed_under_read" };
+    }
+
+    return {
+      entries: [header, ...tailEntries],
+      tailStartEntryId: targetFirstKeptId,
+      compactionEntryId: String(targetCompaction.id),
+      preCompactionMeta,
+      tailHasThinkingLevelChange: tailEntries.some((entry) => entry.type === "thinking_level_change"),
+    };
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
 
 /**
  * Read and parse a transcript into pi's `FileEntry[]`, asynchronously.
@@ -112,13 +474,29 @@ type PiSessionManagerConstructor = new (
  * parsed after the loop. `null` means the caller should take the synchronous
  * path instead.
  */
-async function loadTranscriptEntriesOffLoop(
-  transcriptPath: string,
-): Promise<{ entries: PiFileEntry[] } | { failed: SessionManagerOpenFallbackReason }> {
+async function loadTranscriptEntriesOffLoop(transcriptPath: string): Promise<
+  | {
+      entries: PiFileEntry[];
+      rawSeq: number;
+      preCompactionMeta: TranscriptPreCompactionMetadata;
+      scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
+    }
+  | { failed: SessionManagerOpenFallbackReason }
+> {
   const entries: PiFileEntry[] = [];
+  let rawSeq = 0;
+  const preCompactionMetaBuilder = createPreCompactionMetadataScanBuilder();
   let scan: Awaited<ReturnType<typeof readTranscriptLinesOffLoop>>;
   try {
-    scan = await readTranscriptLinesOffLoop(transcriptPath, (line) => pushParsedEntry(entries, line));
+    scan = await readTranscriptLinesOffLoop(transcriptPath, (line) => {
+      const parsed = pushParsedEntry(entries, line);
+      if (parsed) {
+        if (isTranscriptSeqEntry(parsed)) {
+          rawSeq += 1;
+        }
+        preCompactionMetaBuilder.observe(parsed);
+      }
+    });
   } catch (err) {
     return {
       failed: (err as NodeJS.ErrnoException)?.code === "ENOENT" ? "no_transcript_file" : "transcript_unreadable",
@@ -141,17 +519,20 @@ async function loadTranscriptEntriesOffLoop(
     // Both are the synchronous path's to report, with its own message.
     return { failed: "not_a_pi_session" };
   }
-  return { entries };
+  return { entries, rawSeq, preCompactionMeta: preCompactionMetaBuilder.finalize(), scan };
 }
 
-function pushParsedEntry(entries: PiFileEntry[], line: string): void {
+function pushParsedEntry(entries: PiFileEntry[], line: string): PiFileEntry | undefined {
   if (!line.trim()) {
-    return;
+    return undefined;
   }
   try {
-    entries.push(JSON.parse(line) as PiFileEntry);
+    const parsed = JSON.parse(line) as PiFileEntry;
+    entries.push(parsed);
+    return parsed;
   } catch {
     // Skip malformed lines, exactly as `parseSessionEntryLine` does.
+    return undefined;
   }
 }
 
@@ -168,18 +549,63 @@ function pushParsedEntry(entries: PiFileEntry[], line: string): void {
 export async function openSessionManagerOffLoop(
   transcriptPath: string,
   holderName: string,
+  options?: SessionManagerOpenOptions,
 ): Promise<SessionManagerOpenResult> {
   if ((SessionManager as unknown as { length: number }).length !== PI_SESSION_MANAGER_CONSTRUCTOR_ARITY) {
     return openSynchronously(transcriptPath, holderName, "pi_constructor_shape");
   }
+  const resolved = resolvePath(transcriptPath);
+  let tailFallbackReason: SessionManagerTailFallbackReason | undefined;
+
+  if (options?.preferCompactedTail) {
+    const maxTailBytes = Math.max(1, Math.floor(options.maxTailBytes ?? COMPACTED_TAIL_OPEN_MAX_BYTES));
+    const tailLoaded = await tryLoadCompactedTailOffLoop(resolved, maxTailBytes);
+    if ("entries" in tailLoaded) {
+      const header = tailLoaded.entries[0];
+      const cwd = typeof header?.cwd === "string" ? header.cwd : process.cwd();
+      // pi keeps the path and appends to it; a link put there since the read is refused too (#169).
+      refuseTranscriptLink(resolved);
+      const startedAt = Date.now();
+      const manager = new (SessionManager as unknown as PiSessionManagerConstructor)(
+        cwd,
+        dirname(resolved),
+        resolved,
+        true,
+        undefined,
+        tailLoaded.entries,
+      );
+      attachTailLoadedSessionManager({
+        manager,
+        sessionFile: resolved,
+        tailStartEntryId: tailLoaded.tailStartEntryId,
+        compactionEntryId: tailLoaded.compactionEntryId,
+        preCompactionMeta: tailLoaded.preCompactionMeta,
+        tailHasThinkingLevelChange: tailLoaded.tailHasThinkingLevelChange,
+      });
+      const loopMs = Date.now() - startedAt;
+      recordLoopHolder(`${holderName}:tail`, loopMs);
+      return { manager, path: "tail", loopMs };
+    }
+    tailFallbackReason = tailLoaded.fallback;
+  }
+
   const loaded = await loadTranscriptEntriesOffLoop(transcriptPath);
   if (!("entries" in loaded)) {
-    return openSynchronously(transcriptPath, holderName, loaded.failed);
+    const result = openSynchronously(transcriptPath, holderName, loaded.failed);
+    return tailFallbackReason ? { ...result, tailFallbackReason } : result;
   }
 
   const header = loaded.entries[0];
   const cwd = typeof header?.cwd === "string" ? header.cwd : process.cwd();
-  const resolved = resolvePath(transcriptPath);
+  if (!loaded.scan.changedUnderRead && loaded.scan.snapshotAfter) {
+    setTranscriptPreCompactionMetadata(resolved, loaded.scan.snapshotAfter, loaded.preCompactionMeta);
+  }
+  seedSessionTranscriptSeqFromOffLoopScan({
+    transcriptPath: resolved,
+    rawSeq: loaded.rawSeq,
+    snapshotBefore: loaded.scan.snapshotBefore,
+    snapshotAfter: loaded.scan.snapshotAfter,
+  });
   // pi keeps the path and appends to it; a link put there since the read is refused too (#169).
   refuseTranscriptLink(resolved);
   const startedAt = Date.now();
@@ -193,7 +619,12 @@ export async function openSessionManagerOffLoop(
   );
   const loopMs = Date.now() - startedAt;
   recordLoopHolder(`${holderName}:preloaded`, loopMs);
-  return { manager, path: "preloaded", loopMs };
+  return {
+    manager,
+    path: "preloaded",
+    loopMs,
+    ...(tailFallbackReason ? { tailFallbackReason } : {}),
+  };
 }
 
 function openSynchronously(

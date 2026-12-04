@@ -233,7 +233,6 @@ check "/sidekick?presentation=sidebar" "$GENERATED_SIDEKICK" "ABSENT" 200
 check "/chat?presentation=compact" "$GENERATED_SIDEKICK" "ABSENT" 200
 check "/sidekick/view?presentation=viewer" "$GENERATED_SIDEKICK" "ABSENT" 200
 check "/sidekick/main?presentation=sidebar&surface=sidekick-browser" "$GENERATED_SIDEKICK" "ABSENT" 200
-check "/rider/main?presentation=sidebar" "$GENERATED_SIDEKICK" "ABSENT" 200
 # The flag is a whole query parameter, wherever it sits in the query.
 check "/chat/main?surface=sidekick-browser&presentation=compact" "$GENERATED_SIDEKICK" "ABSENT" 200
 
@@ -255,6 +254,7 @@ check "/chat/%2e%2e/admin?presentation=compact" "$GENERATED_LOCKED" "DENY" 200
 check "/chat/../admin?presentation=compact" "$GENERATED_LOCKED" "DENY" 200
 # Not a page of the app either: the shell with 404, and still locked.
 check "/chatter?presentation=compact" "$GENERATED_LOCKED" "DENY" 404
+check "/rider/main?presentation=sidebar" "$GENERATED_LOCKED" "DENY" 404
 check "/admin/gateway?presentation=compact" "$GENERATED_LOCKED" "DENY"
 check "/chat/main?xpresentation=compact" "$GENERATED_LOCKED" "DENY"
 check "/chat/main?presentation=compactly" "$GENERATED_LOCKED" "DENY"

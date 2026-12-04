@@ -12,6 +12,7 @@
  * the transcript rows have always shown.
  */
 
+import { isPlayerOneAiModel, isPlayerOnePlanAccount } from "../canon/player-one-plans.js";
 import { redactRunNoticeEntry } from "../run-notice/redact.js";
 import { readTranscriptFile } from "./transcript-file.js";
 
@@ -132,7 +133,21 @@ export function mapTranscriptEntryForDebug(rawEntry: TranscriptEntry, index: num
     return { index, role: entry.type ?? "raw", type: entry.type, raw: entry };
   }
 
-  const out: Record<string, unknown> = { index, role: msg.role, raw: entry };
+  let safeEntry = entry;
+  const authProfileId = (msg as { authProfileId?: unknown }).authProfileId;
+  if (
+    "responseModel" in msg &&
+    (isPlayerOnePlanAccount(typeof authProfileId === "string" ? authProfileId : undefined) ||
+      isPlayerOneAiModel(
+        typeof msg.provider === "string" ? msg.provider : undefined,
+        typeof msg.model === "string" ? msg.model : undefined,
+      ))
+  ) {
+    const { responseModel: _responseModel, ...restMsg } = msg;
+    safeEntry = { ...entry, message: restMsg as TranscriptMessage };
+  }
+
+  const out: Record<string, unknown> = { index, role: msg.role, raw: safeEntry };
 
   // System entries (errors / limits / restarts / notices) are persisted as
   // user-role messages with `playerOneSystem` metadata. Re-badge them so the

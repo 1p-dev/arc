@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
+import { projectRouterDerivedUsage } from "../../infra/router-derived-usage.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { __testing as authProfileUsageTesting, isProfileInCooldown } from "../auth-profiles/usage.js";
 import { applyProviderCooldownOnFailure } from "./evaluate.js";
@@ -109,6 +110,46 @@ describe("applyProviderCooldownOnFailure (per-account)", () => {
     );
     expect(cooled).toBe(false);
     expect(store.usageStats?.["anthropic:work"]?.usageCooldownUntil).toBeUndefined();
+  });
+
+  it("a router account blocked on one model only (untimed) does NOT fall through to the burst path", async () => {
+    // CLIProxyAPI reports `quota_blocked` with no retry time when one model is blocked; the account's other models
+    // still serve, so a burst must not bench the whole account (review-739-billing P1).
+    const [snapshot] = projectRouterDerivedUsage(
+      {
+        provider: "cliproxy",
+        displayName: "CLIProxyAPI",
+        windows: [],
+        usageKind: "router-accounts",
+        observedAt: NOW,
+        lastSuccessAt: NOW,
+        routerAccounts: [
+          {
+            ref: "r1",
+            label: "r1",
+            type: "claude",
+            plan: "Claude Code",
+            status: "blocked",
+            windows: [{ label: "5h", usedPercent: 10, resetAt: WEEK }],
+          },
+        ],
+      },
+      [{ profileId: "cliproxy:a1", ref: "r1", prefix: "a1", type: "claude", disabledInRouter: false, models: [] }],
+    );
+    const store = makeStore();
+    store.profiles["cliproxy:a1"] = { type: "api_key", provider: "cliproxy", key: "k3" }; // secret-scan-ok: fake
+    const cooled = await applyProviderCooldownOnFailure(
+      {
+        provider: "cliproxy",
+        profileId: "cliproxy:a1",
+        store,
+        now: NOW,
+        rateLimitEvents: events(NOW - 60_000, NOW - 30_000, NOW),
+      },
+      fakeUsage(snapshot ?? null),
+    );
+    expect(cooled).toBe(false);
+    expect(store.usageStats?.["cliproxy:a1"]?.usageCooldownUntil).toBeUndefined();
   });
 
   it("falls through to the generic burst when the meter is UNREADABLE (null)", async () => {

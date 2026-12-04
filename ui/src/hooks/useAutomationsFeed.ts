@@ -13,6 +13,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ContextType } from "react";
 import { GatewayContext } from "@/gateway/store";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "@/gateway/orchestrationEvents";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import type { JobSummary, JobView } from "@/gateway/jobsApi";
 import type { FlowRun, FlowRunStatus } from "@flowdown/types.js";
 import type { CronJob, CronRunLogEntry, CronRunStatus } from "@/components/cron/cron-utils";
@@ -274,13 +275,16 @@ export function useAutomationsFeed(tab: AutomationTab, scope: AutomationsFeedSco
     };
     const unsub = stream.subscribe(schedule);
     const offStatus = gw.onStatus((s) => { if (s === "connected") void reset(); });
-    // The orchestration stream carries job + flow events, but NOT cron: a cron
-    // run starting/finishing won't emit there. A light poll keeps scheduled
-    // tasks live (and backstops jobs/flows). Paused while the operator has
-    // paged down so it never yanks them back to the top.
-    const poll = setInterval(() => { if (!pagedRef.current) void reset(); }, 12000);
-    return () => { clearTimeout(timer); clearInterval(poll); unsub(); offStatus(); };
+    return () => { clearTimeout(timer); unsub(); offStatus(); };
   }, [gw, ready, reset]);
+
+  // The orchestration stream carries job + flow events, but NOT cron: a cron
+  // run starting/finishing won't emit there. A light poll keeps scheduled
+  // tasks live (and backstops jobs/flows) while the tab is visible. Paused
+  // while the operator has paged down so it never yanks them back to the top.
+  useVisiblePolling(() => {
+    if (gw.status === "connected" && !pagedRef.current) void reset();
+  }, ready, 12_000);
 
   const cards = useMemo(() => {
     const seen = new Set<string>();

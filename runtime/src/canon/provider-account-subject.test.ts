@@ -3,6 +3,8 @@ import { PROVIDER_LABELS, usageProviders } from "../infra/provider-usage.shared.
 import {
   accountLabelFromProfileId,
   describeProviderAccount,
+  formatToolAccountName,
+  parseVirtualAccountProfileId,
   PROVIDER_CONSUMER_LABELS,
   providerAccountSubject,
   providerConsumerLabel,
@@ -102,5 +104,108 @@ describe("describeProviderAccount", () => {
 
   it("exposes the subject alone for callers that only interpolate it", () => {
     expect(providerAccountSubject({ provider: "xai", profileId: "xai:default" })).toBe("xAI (default)");
+  });
+});
+
+describe(":via: virtual-account profile display formatting", () => {
+  it("parses <upstreamProvider>:via:<adapter>:<prefix> and never leaks raw via:<adapter>:<prefix>", () => {
+    expect(parseVirtualAccountProfileId("anthropic:via:cliproxy:a1")).toEqual({
+      provider: "anthropic",
+      adapter: "cliproxy",
+      prefix: "a1",
+    });
+    expect(parseVirtualAccountProfileId("google-antigravity:via:cliproxy:a8")).toEqual({
+      provider: "google-antigravity",
+      adapter: "cliproxy",
+      prefix: "a8",
+    });
+    expect(parseVirtualAccountProfileId("anthropic:work:eu")).toBeUndefined();
+    expect(parseVirtualAccountProfileId("xai:default")).toBeUndefined();
+
+    expect(accountLabelFromProfileId("anthropic:via:cliproxy:a1")).toBe("a1");
+    expect(accountLabelFromProfileId("google-antigravity:via:cliproxy:a8")).toBe("a8");
+  });
+
+  it("formats :via: accounts with human display name + via <label>", () => {
+    expect(
+      describeProviderAccount({
+        provider: "anthropic",
+        profileId: "anthropic:via:cliproxy:a1",
+        accountName: "Claude 1",
+        viaLabel: "CLIProxyAPI",
+      }),
+    ).toEqual({
+      provider: "Claude",
+      account: "Claude 1",
+      viaLabel: "CLIProxyAPI",
+      subject: "Claude 1 · via CLIProxyAPI",
+    });
+
+    expect(
+      describeProviderAccount({
+        provider: "anthropic",
+        profileId: "anthropic:via:cliproxy:a1",
+      }).subject,
+    ).toBe("Claude (a1) · via CLIProxyAPI");
+
+    expect(
+      describeProviderAccount({
+        profileId: "google-antigravity:via:cliproxy:a8",
+      }).subject,
+    ).toBe("Google Antigravity (a8) · via CLIProxyAPI");
+
+    expect(
+      describeProviderAccount({
+        provider: "google-antigravity",
+        profileId: "google-antigravity:via:cliproxy:a8",
+        accountName: "Google Antigravity 2",
+        viaLabel: "CLIProxyAPI",
+      }).subject,
+    ).toBe("Google Antigravity 2 · via CLIProxyAPI");
+
+    expect(
+      describeProviderAccount({
+        provider: "anthropic",
+        profileId: "anthropic:via:cliproxy:a1",
+        accountName: "Team",
+        viaLabel: "CLIProxyAPI",
+      }).subject,
+    ).toBe("Claude (Team) · via CLIProxyAPI");
+  });
+
+  it("formats provider tool card labels without raw via:cliproxy:a1 while preserving direct profiles", () => {
+    expect(
+      formatToolAccountName({
+        profileId: "anthropic:via:cliproxy:a1",
+        provider: "anthropic",
+        providerDisplayName: "Anthropic",
+        accountName: "Claude 1",
+        viaLabel: "CLIProxyAPI",
+      }),
+    ).toBe("Claude 1 · via CLIProxyAPI");
+
+    expect(
+      formatToolAccountName({
+        profileId: "google-antigravity:via:cliproxy:a8",
+        provider: "google-antigravity",
+        providerDisplayName: "Google Antigravity",
+      }),
+    ).toBe("Google Antigravity (a8) · via CLIProxyAPI");
+
+    expect(
+      formatToolAccountName({
+        profileId: "cliproxy:default",
+        provider: "cliproxy",
+        providerDisplayName: "CLIProxyAPI",
+      }),
+    ).toBe("CLIProxyAPI");
+
+    expect(
+      formatToolAccountName({
+        profileId: "openai:work",
+        provider: "openai",
+        providerDisplayName: "OpenAI",
+      }),
+    ).toBe("OpenAI (work)");
   });
 });

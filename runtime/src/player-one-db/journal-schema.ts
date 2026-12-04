@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { JOURNAL_RUNTIME_ROWS } from "../journal/runtime-notes.js";
 
 /** The journal database's schema version, kept in `PRAGMA user_version`. */
-export const JOURNAL_DB_SCHEMA_VERSION = 6;
+export const JOURNAL_DB_SCHEMA_VERSION = 9;
 
 /**
  * The schema of the arc journal's own database, journal.db
@@ -71,6 +71,27 @@ export const JOURNAL_DB_SCHEMA_VERSION = 6;
  * Version 6 (headlines): `headline` is the entry's short human line
  * (`shared/headline.ts`), nullable, and null on every entry written before,
  * which reads with none.
+ *
+ * Version 7 (named waits): `wait_kind` and `wait_ref` are what a waiting or
+ * blocked status waits on (`journal/fields.ts`, `waitsOn`), both null on an
+ * entry that names nothing and on every entry written before, with a partial
+ * index so the runtime finds the waits naming one thing (a session, a task, a
+ * report) without walking the rest. Additive: a build before it opens the
+ * file, reads it and writes to it as it did, leaving both null.
+ *
+ * Version 8 (open-wait checks): `journal_wait_checks` holds, per waiting or
+ * blocked entry, when the runtime turned it back to its writer as naming
+ * nothing that will wake it (`told_at`) and when it then told the writer's
+ * manager (`escalated_at`) (`gateway/open-wait-check.ts`). On disk, so a
+ * restart neither repeats a turn nor forgets one was given; its rows go with
+ * their entry when the prune deletes it. Additive: a build before it never
+ * reads the table.
+ *
+ * Version 9 (stale session/task wait flags): `journal_stale_wait_flags` holds,
+ * per aged waiting or blocked `session`/`task` entry, when the periodic sweep
+ * flagged it to its lead and the operator's chat (`gateway/stale-wait-sweep.ts`).
+ * Additive: a build before it never reads the table, and its rows cascade when
+ * the prune deletes their entry.
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
@@ -87,6 +108,8 @@ export function ensureJournalSchema(db: DatabaseSync): void {
   addColumnIfMissing(db, "project", COLUMN_DEFINITIONS.project);
   addRuntimeColumn(db);
   addColumnIfMissing(db, "headline", COLUMN_DEFINITIONS.headline);
+  addColumnIfMissing(db, "wait_kind", COLUMN_DEFINITIONS.wait_kind);
+  addColumnIfMissing(db, "wait_ref", COLUMN_DEFINITIONS.wait_ref);
   rebuildEntriesForStatuses(db);
   ensureEntriesIndexesAndTriggers(db);
   db.exec(`PRAGMA user_version = ${JOURNAL_DB_SCHEMA_VERSION};`);
@@ -143,6 +166,22 @@ function ensureEntriesIndexesAndTriggers(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_journal_entries_runtime
       ON journal_entries(session_key, id) WHERE runtime = 1;
+
+    CREATE TABLE IF NOT EXISTS journal_wait_checks (
+      entry_id     INTEGER PRIMARY KEY REFERENCES journal_entries(id) ON DELETE CASCADE,
+      session_key  TEXT NOT NULL,
+      told_at      INTEGER NOT NULL,
+      escalated_at INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS journal_stale_wait_flags (
+      entry_id    INTEGER PRIMARY KEY REFERENCES journal_entries(id) ON DELETE CASCADE,
+      session_key TEXT NOT NULL,
+      flagged_at  INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_wait
+      ON journal_entries(wait_kind, wait_ref, id) WHERE wait_kind IS NOT NULL;
   `);
   db.exec(`
     CREATE TABLE IF NOT EXISTS journal_teams (
@@ -182,6 +221,8 @@ const COLUMN_DEFINITIONS = {
   project: "TEXT",
   runtime: "INTEGER NOT NULL DEFAULT 0 CHECK (runtime IN (0, 1))",
   headline: "TEXT",
+  wait_kind: "TEXT",
+  wait_ref: "TEXT",
 } as const;
 
 /** The status CHECK, with every status `journal/fields.ts` takes. */
@@ -220,7 +261,9 @@ const ENTRIES_COLUMNS = `
       arc         ${COLUMN_DEFINITIONS.arc},
       project     ${COLUMN_DEFINITIONS.project},
       runtime     ${COLUMN_DEFINITIONS.runtime},
-      headline    ${COLUMN_DEFINITIONS.headline}
+      headline    ${COLUMN_DEFINITIONS.headline},
+      wait_kind   ${COLUMN_DEFINITIONS.wait_kind},
+      wait_ref    ${COLUMN_DEFINITIONS.wait_ref}
     `;
 
 /**

@@ -21,6 +21,15 @@ const SETTINGS = ["reporting", "connectors"] as const;
 const SETTING_VALUES = ["on", "off", "default"] as const;
 type Action = (typeof ACTIONS)[number];
 
+type RouterAccount = {
+  prefix: string;
+  type?: string;
+  plan?: string;
+  routerLabel?: string;
+  disabledInRouter?: true;
+  notServing?: true;
+  routerDown?: true;
+};
 type ListEntry = {
   profileId: string;
   provider: string;
@@ -33,6 +42,7 @@ type ListEntry = {
   restingUntil?: number;
   reason?: string;
   fingerprint?: string;
+  routerAccount?: RouterAccount;
 };
 type Addable = {
   profileId: string;
@@ -42,6 +52,7 @@ type Addable = {
   canBill: boolean;
   served: boolean;
   fingerprint?: string;
+  routerAccount?: RouterAccount;
 };
 type SettingView = { on: boolean; source: string; choice?: string };
 type SettingsView = {
@@ -79,23 +90,62 @@ function rpc<T>(method: string, params: Record<string, unknown>): Promise<T> {
 
 const bills = (phrase: BillingPhrase) => (isBillingPhrase(phrase) ? BILLING_PHRASE_LABELS[phrase] : phrase);
 
+/** Effective state for a listed account, surfacing router-side states over generic ready/signed-out. */
+function effectiveState(account: ListEntry): string {
+  if (account.state === "needs-ok" || account.state === "parked") {
+    return account.state;
+  }
+  if (account.routerAccount?.disabledInRouter) {
+    return "disabled-in-router";
+  }
+  if (account.routerAccount?.routerDown) {
+    return "router-down";
+  }
+  if (account.routerAccount?.notServing) {
+    return "not-serving";
+  }
+  return account.state;
+}
+
 /** One account as the answer names it: compact, with how it bills in the page's words. */
 function row(account: ListEntry | Addable) {
+  const router = account.routerAccount
+    ? {
+        ...(account.routerAccount.type ? { service: account.routerAccount.type } : {}),
+        ...(account.routerAccount.plan ? { plan: account.routerAccount.plan } : {}),
+        ...(account.routerAccount.routerLabel ? { via: account.routerAccount.routerLabel } : {}),
+        ...(account.routerAccount.disabledInRouter ? { disabledInRouter: true } : {}),
+        ...(account.routerAccount.notServing ? { notServing: true } : {}),
+        ...(account.routerAccount.routerDown ? { routerDown: true } : {}),
+      }
+    : undefined;
   return {
     profileId: account.profileId,
     ...(account.label ? { label: account.label } : {}),
     provider: account.provider,
+    ...(router && Object.keys(router).length > 0 ? { router } : {}),
     bills: bills(account.phrase),
     ...("state" in account
       ? {
-          state: account.state,
+          state: effectiveState(account),
           joined: account.family ? "by itself (its family's plan account)" : "added",
           ...(account.restingUntil ? { until: new Date(account.restingUntil).toISOString() } : {}),
           ...(account.reason ? { reason: account.reason } : {}),
         }
       : {}),
-    ...(account.served ? {} : { served: false }),
+    ...(account.served === false ? { served: false } : {}),
   };
+}
+
+/** Re-read the harness's pool view after an edit so returned rows carry real served, state, label and routerAccount. */
+async function refreshedList(harness: string, fallback: ListEntry[] | undefined) {
+  try {
+    const view = await rpc<View>("harnesses.pool.get", { harness });
+    return (view.list ?? fallback ?? []).map(row);
+  } catch {
+    // The edit already succeeded; fall back to the edit's own list rather than reporting an error.
+    return (fallback ?? []).map(row);
+  }
 }
 
 function providersOf(view: View): string {
@@ -166,7 +216,9 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
   }
   const elsewhere = account.served
     ? ""
-    : ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names one of ${account.provider}'s models.`;
+    : account.routerAccount?.type
+      ? ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names a matching ${account.routerAccount.type} model.`
+      : ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names one of ${account.provider}'s models.`;
   // An account that can bill goes in only with the operator's yes; one listed whose yes still holds needs none.
   if (account.canBill && (!listed || listed.state === "needs-ok")) {
     const label = account.label ?? profileId;
@@ -188,6 +240,8 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
         ...(position !== undefined ? { position } : {}),
         // The key it holds now: another one under the same id by the time of Allow is asked again.
         ...(account.fingerprint ? { fingerprint: account.fingerprint } : {}),
+        ...(account.routerAccount?.type ? { routerType: account.routerAccount.type } : {}),
+        ...(account.routerAccount?.routerLabel ? { routerLabel: account.routerAccount.routerLabel } : {}),
       },
       reason,
       sessionKey,
@@ -217,7 +271,7 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
     harness,
     profileId,
     changed: added.changed,
-    list: added.list.map(row),
+    list: await refreshedList(harness, added.list),
     note: `${added.changed ? `${account.label ?? profileId} is in ${name}'s accounts now` : `${account.label ?? profileId} was already there`}; it ${account.canBill ? `bills (${bills(account.phrase)}), with the operator's yes` : "cannot bill"}. It applies from ${name}'s next request.${elsewhere}`,
   });
 }
@@ -280,7 +334,7 @@ async function run(
         harness,
         profileId,
         changed: removed.changed,
-        list: removed.list.map(row),
+        list: await refreshedList(harness, removed.list),
         note: removed.changed
           ? `${profileId} is out of ${harnessDisplayName(harness)}'s accounts, and stays out until it is added again. A session on it moves to the next account at its next request.`
           : `${profileId} was not in ${harnessDisplayName(harness)}'s accounts. Nothing changed.`,
@@ -297,7 +351,7 @@ async function run(
         );
       }
       const ordered = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.order", { harness, order });
-      return ok({ harness, changed: ordered.changed, list: ordered.list.map(row) });
+      return ok({ harness, changed: ordered.changed, list: await refreshedList(harness, ordered.list) });
     }
     case "set":
       return await set(ctx, harness, params);

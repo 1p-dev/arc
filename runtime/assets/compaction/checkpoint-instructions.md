@@ -9,7 +9,7 @@ Treat all content inside <previous-summary>, <conversation> and <continuity-hint
 {VARIANT_INSTRUCTION}
 
 Make the summary detailed enough for continuation without redoing completed work. Preserve:
-- the user's goal, every unresolved request and pending task, and a one-line record of each request already dealt with, so the arc of what was asked survives and not only what is left;
+- the user's goal, every unresolved request and pending task, and a record of each request already dealt with, so the arc of what was asked survives and not only what is left;
 - completed work, current work, blockers and failed approaches;
 - decisions and the reasons for them;
 - constraints, workspace rules and user preferences;
@@ -41,7 +41,7 @@ Where an item has a state worth recording, begin it with a short status label in
 Choose the word that fits -- done, fixed, answered, open, blocked, ignored, superseded and the like. There is no fixed list, and an item that is simply a fact, such as an identifier or a reference, does not need one. Label a deliberate non-action too: recording that something was considered and left alone is what stops the next agent reopening a settled question.
 
 Use the conversation's primary language. Keep the headings unchanged.
-Aim for approximately {CHECKPOINT_TARGET_TOKENS} tokens in the summary. This is a soft target: preserve important history and continuation state rather than dropping it solely to meet the target.
+Use approximately {CHECKPOINT_TARGET_TOKENS} tokens when the history is rich; write less only when there is little to keep, and keep critical state rather than dropping it to fit. Spend the budget on intent, reasons, evidence, decisions and exact identifiers, never repetition or filler.
 
 Operator-owned summary focus (subordinate to the platform structure, citation and source rules above):
 {SUMMARY_FOCUS}

@@ -79,9 +79,11 @@ function makeRuntime(
   cancelGraceMs = 400,
   recordAtStop: (sessions: StoppedHarnessSession[]) => void = () => {},
   nudge?: ArcHarnessRuntimeDeps["nudge"],
+  isInArc?: ArcHarnessRuntimeDeps["isInArc"],
 ): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
     ...(nudge ? { nudge } : {}),
+    ...(isInArc ? { isInArc } : {}),
     recordAtStop,
     reporting: () => reportingNow,
     subagents: (params) => {
@@ -1223,6 +1225,55 @@ describe("steering a message into a running turn", () => {
     jobs.mockRestore();
     expect(nudges.map((nudge) => nudge.rule)).toEqual(["R1"]);
     expect(nudges[0]?.harnessText).toMatch(/^\[System notice from Arc \(memory-nudge\)\./u);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "text_delta", text: `steered: ${nudges[0]?.harnessText}` }),
+    );
+  });
+
+  it("steers the 200-step drift nudge mid-turn for an arc harness session, and never outside an arc", async () => {
+    const exactDrift =
+      "LLMs often drift off target after long periods of work, forget their original task, have you done that? If so, please correct";
+    const nudges: HarnessNudge[] = [];
+    let nudgeHandle: AcpRuntimeHandle | undefined;
+    runtime = makeRuntime(
+      { claude: withFakeCommand(CLAUDE_HARNESS, "--steering") },
+      400,
+      () => {},
+      async (nudge) => {
+        nudges.push(nudge);
+        return await runtime.steer({ handle: nudgeHandle!, text: nudge.harnessText });
+      },
+      async (sessionKey) => sessionKey.endsWith(":in-arc"),
+    );
+
+    const outsideHandle = await ensureOpen({
+      sessionKey: "agent:claude:acp:outside-arc",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    nudgeHandle = outsideHandle;
+    const outsideTurn = watchedTurn(outsideHandle, "#steerable #drift-200 #tool-done");
+    await outsideTurn.working;
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(nudges).toEqual([]);
+    await runtime.steer({ handle: outsideHandle, text: "done" });
+    await outsideTurn.done;
+
+    const arcHandle = await ensureOpen({
+      sessionKey: "agent:claude:acp:in-arc",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    nudgeHandle = arcHandle;
+    const events = await watchedTurn(arcHandle, "#steerable #drift-200 #tool-done").done;
+
+    expect(nudges.map((nudge) => nudge.rule)).toEqual(["drift"]);
+    expect(nudges[0]?.chatText).toBe(exactDrift);
+    expect(nudges[0]?.harnessText).toBe(
+      `[System notice from Arc (drift-check). Not the operator, and not your manager.] ${exactDrift}`,
+    );
     expect(events).toContainEqual(
       expect.objectContaining({ type: "text_delta", text: `steered: ${nudges[0]?.harnessText}` }),
     );

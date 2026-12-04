@@ -7,6 +7,8 @@ import {
   AgentIdentityParamsSchema,
   type AgentIdentityResult,
   AgentIdentityResultSchema,
+  type AuthRenewParams,
+  AuthRenewParamsSchema,
   AgentParamsSchema,
   type SessionOverrides,
   SessionOverridesSchema,
@@ -232,8 +234,6 @@ import {
   ProvidersSetBillingParamsSchema,
   type ProvidersSetModelBillingParams,
   ProvidersSetModelBillingParamsSchema,
-  type ProvidersSetRouterBillingParams,
-  ProvidersSetRouterBillingParamsSchema,
   type ProvidersRedeemPlaceGrantParams,
   ProvidersRedeemPlaceGrantParamsSchema,
   type ProvidersTestParams,
@@ -454,6 +454,7 @@ export const validateNodePendingDrainParams = compileLazily<NodePendingDrainPara
 export const validateNodePendingEnqueueParams = compileLazily<NodePendingEnqueueParams>(NodePendingEnqueueParamsSchema);
 export const validatePushTestParams = compileLazily<PushTestParams>(PushTestParamsSchema);
 export const validatePushRegisterParams = compileLazily<PushRegisterParams>(PushRegisterParamsSchema);
+export const validateAuthRenewParams = compileLazily<AuthRenewParams>(AuthRenewParamsSchema);
 export const validatePushUnregisterParams = compileLazily<PushUnregisterParams>(PushUnregisterParamsSchema);
 export const validatePushSelfTestParams = compileLazily<PushSelfTestParams>(PushSelfTestParamsSchema);
 export const validateSecretsResolveParams = compileLazily<SecretsResolveParams>(SecretsResolveParamsSchema);
@@ -583,9 +584,6 @@ export const validateProvidersSetBillingParams = compileLazily<ProvidersSetBilli
 );
 export const validateProvidersSetModelBillingParams = compileLazily<ProvidersSetModelBillingParams>(
   ProvidersSetModelBillingParamsSchema,
-);
-export const validateProvidersSetRouterBillingParams = compileLazily<ProvidersSetRouterBillingParams>(
-  ProvidersSetRouterBillingParamsSchema,
 );
 export const validateProvidersRedeemPlaceGrantParams = compileLazily<ProvidersRedeemPlaceGrantParams>(
   ProvidersRedeemPlaceGrantParamsSchema,

@@ -87,6 +87,12 @@ export type EnrichedRouterModel = ModelDefinitionConfig & {
   /** True when this router id cannot switch thinking off: `off` leaves its ladder. */
   effortWithoutOff?: boolean;
   /**
+   * True when this router id is a variant of its canonical model rather than the model itself (an upstream channel's
+   * `-tiered` or `-thinking` id): it keeps the maker's identity for its facts, but never stands in for a pick of the
+   * canonical model.
+   */
+  variant?: boolean;
+  /**
    * The service behind the router that serves this id. Core derives it from the
    * router's declaration (`describeUpstreams`): the row's one upstream, when the
    * router says which plan it is; a hook's own value is not used.
@@ -285,12 +291,28 @@ export type RouterDerivedAccount = {
   prefix: string;
   /** The router's credential type, lower case (`claude`, `codex`, `antigravity`, `xai`). */
   type: string;
+  /** True when the upstream account behind the router is an OAuth sign-in rather than an API key. */
+  signIn?: boolean;
   /** Sign-ins only: the router's label for the account. Operator-only surfaces. */
   label?: string;
+  /** Sign-ins only: the account's email address from the router. Operator-only surfaces. */
+  email?: string;
   /** The plan the account is on, when the router says. */
   plan?: string;
+  /** When the management view that produced this account was observed (epoch ms). */
+  observedAt?: number;
   /** The router itself has switched the account off; Arc shows it read-only and routes nothing to it. */
   disabledInRouter: boolean;
+  /** The router still lists this credential with zero models right now; nothing routes to it until models return. */
+  notServing?: true;
+  /** The router reports the account's sign-in has failed and needs re-auth in the router's own panel. */
+  requiresSignIn?: boolean;
+  /** The router reports the account is blocked on quota. */
+  quotaBlocked?: boolean;
+  /** The router reports the account is unavailable. */
+  unavailable?: boolean;
+  /** When the router will try the account again (epoch ms), when cooling or quota-blocked. */
+  nextRetryAt?: number;
   /** The account's own model ids, without the prefix. */
   models: string[];
 };
@@ -317,6 +339,8 @@ export type RouterManagementModelDefinition = {
 export type RouterManagementView = {
   observedAt: number;
   accounts: RouterManagementAccount[];
+  /** Prefixes held by two or more raw credentials in the read (dropped from `account.prefix`, never carried forward). */
+  sharedPrefixes?: string[];
   /** Per channel (an account `type`), the models it defines, when the router was asked (B-4: Antigravity only). */
   modelDefinitions?: Record<string, RouterManagementModelDefinition[]>;
 };
@@ -345,4 +369,33 @@ export type ProviderReadRouterManagementContext = {
   routerRoot: string;
   timeoutMs: number;
   fetchFn: typeof fetch;
+};
+
+/**
+ * One name Arc gives an account behind a router (A-1201-12): the account's ref (`auth_index`) and the prefix to set.
+ * An empty prefix takes back a name the same naming run gave, after a later write in that run failed.
+ */
+export type RouterAccountNameAssignment = { ref: string; prefix: string };
+
+/** What became of one assignment. `skipped`: the router showed the account already named, or couldn't tell. */
+export type RouterAccountNameOutcome = {
+  ref: string;
+  prefix: string;
+  outcome: "named" | "cleared" | "skipped" | "failed";
+  /** The router's HTTP status, on a failed write. */
+  status?: number;
+  reason?: string;
+};
+
+/**
+ * What the bundled plugin's `assignRouterAccountPrefixes` did, in the order asked. Not ok when a write failed or was
+ * refused: it stops there, and every assignment after it is left undone (absent from `results`).
+ */
+export type RouterAccountNamingWrite =
+  | { ok: true; results: RouterAccountNameOutcome[] }
+  | { ok: false; error: string; results: RouterAccountNameOutcome[] };
+
+/** `assignRouterAccountPrefixes` context: the read's own context (key, root, guarded fetch), plus what to name. */
+export type ProviderAssignRouterAccountPrefixesContext = ProviderReadRouterManagementContext & {
+  assignments: readonly RouterAccountNameAssignment[];
 };

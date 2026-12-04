@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, readFileSync, readSync, statSync } from "node:fs";
 import path from "node:path";
-import { StringDecoder } from "node:string_decoder";
 import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { openTranscript, openTranscriptSync } from "./transcript-file.js";
+import { isTailLoadedSessionManager } from "./session-manager-tail.js";
+import { openTranscriptSync } from "./transcript-file.js";
+import { readTranscriptLinesOffLoop } from "./transcript-line-stream.js";
 import {
   getSessionTranscriptMutationCursor,
   invalidateSessionTranscriptMutation,
@@ -417,7 +418,7 @@ function rebuildTranscriptSeqState(sessionManager: SessionManager, lastEntryId?:
   const persistedSeed = sessionFile ? seedPersistedTranscript(sessionFile, lastEntryId) : undefined;
   let rawSeq = persistedSeed?.rawSeq ?? 0;
   let lastEntrySeq = persistedSeed?.lastEntrySeq;
-  if (!persistedSeed) {
+  if (!persistedSeed && !isTailLoadedSessionManager(sessionManager)) {
     for (const entry of sessionManager.getEntries()) {
       if (isTranscriptSeqEntry(entry)) {
         rawSeq += 1;
@@ -698,9 +699,76 @@ export function certifyTailTranscriptAppend(plan: TranscriptTailAppendPlan, entr
   return consumesSeq ? rawSeq : undefined;
 }
 
-/** Bytes read per asynchronous chunk while seeding. Small enough that parsing
- *  one chunk is a few milliseconds even on a tenant's share of a core. */
-const SEED_SCAN_CHUNK_BYTES = 512 * 1024;
+/**
+ * Record an already-completed off-loop scan's sequence count into the seed
+ * cache, proving the file did not move during or after the scan. Callers that
+ * already parsed every line off-loop (`repairSessionFileIfNeeded`,
+ * `openSessionManagerOffLoop`) use this so the next `installSessionTranscriptSeqTracker`
+ * append hits the cache instead of running `readStableTranscriptSeed`'s
+ * synchronous `readFileSync` across the whole transcript.
+ */
+export function seedSessionTranscriptSeqFromOffLoopScan(params: {
+  transcriptPath: string;
+  rawSeq: number;
+  snapshotBefore?: TranscriptFileSnapshot;
+  snapshotAfter?: TranscriptFileSnapshot;
+}): boolean {
+  const resolved = path.resolve(params.transcriptPath);
+  if (planTailTranscriptAppend(resolved)) {
+    return true;
+  }
+  const { snapshotBefore, snapshotAfter } = params;
+  if (!snapshotBefore || !snapshotAfter || !snapshotsEqual(snapshotBefore, snapshotAfter)) {
+    return false;
+  }
+  const live = snapshotTranscriptPath(resolved);
+  if (!live || !snapshotsEqual(snapshotAfter, live)) {
+    return false;
+  }
+  const cursor = getSessionTranscriptMutationCursor(resolved);
+  cachePersistedSeed(resolved, {
+    rawSeq: Math.max(0, Math.floor(params.rawSeq)),
+    snapshot: snapshotAfter,
+    generation: cursor.generation,
+    lineage: cursor.lineage,
+  });
+  return true;
+}
+
+/**
+ * Advance an already-cached sequence seed after an incremental off-loop read
+ * verified newly appended bytes between `fromSnapshot` and `toSnapshot`.
+ */
+export function advanceSessionTranscriptSeqSeedFromOffLoopAppend(params: {
+  transcriptPath: string;
+  fromSnapshot: TranscriptFileSnapshot;
+  toSnapshot: TranscriptFileSnapshot;
+  appendedRawSeq: number;
+}): boolean {
+  const resolved = path.resolve(params.transcriptPath);
+  const cached = PERSISTED_SEED_CACHE.get(resolved);
+  if (!cached || !snapshotsEqual(cached.snapshot, params.fromSnapshot)) {
+    return false;
+  }
+  const live = snapshotTranscriptPath(resolved);
+  const cursor = getSessionTranscriptMutationCursor(resolved);
+  if (
+    !live ||
+    !snapshotsEqual(params.toSnapshot, live) ||
+    !snapshotsShareFileIdentity(params.fromSnapshot, params.toSnapshot) ||
+    params.toSnapshot.size < params.fromSnapshot.size ||
+    !mutationCursorsEqual(cached, cursor)
+  ) {
+    return false;
+  }
+  cachePersistedSeed(resolved, {
+    rawSeq: cached.rawSeq + Math.max(0, Math.floor(params.appendedRawSeq)),
+    snapshot: params.toSnapshot,
+    generation: cursor.generation,
+    lineage: cursor.lineage,
+  });
+  return true;
+}
 
 /**
  * Seed the raw sequence for a transcript WITHOUT blocking the event loop.
@@ -708,8 +776,9 @@ const SEED_SCAN_CHUNK_BYTES = 512 * 1024;
  * `readStableTranscriptSeed` above reads the whole file with `readFileSync` and
  * `JSON.parse`s every line, which on a tens-of-megabytes transcript is one
  * multi-second macrotask -- half of the 0.3.194 block. The work is the same
- * here; the difference is that it is cut into chunks with an `await` between
- * them, so timers fire and the readiness probe is answered while it runs.
+ * here; the difference is that it runs through `readTranscriptLinesOffLoop`
+ * with bounded chunks and 10 ms `setImmediate` yields, so timers fire and the
+ * readiness probe is answered while it runs.
  *
  * Returns true when the cache now holds a seed this process can prove current
  * (including when it already did, in which case nothing is read at all).
@@ -721,52 +790,22 @@ export async function seedSessionTranscriptSeqAsync(transcriptPath: string): Pro
   if (planTailTranscriptAppend(resolved)) {
     return true;
   }
-  let handle: Awaited<ReturnType<typeof openTranscript>> | undefined;
   try {
-    handle = await openTranscript(resolved);
-    const before = toTranscriptFileSnapshot(await handle.stat({ bigint: true }));
-    if (!before) {
-      return false;
-    }
-    const decoder = new StringDecoder(UTF8);
-    const buffer = Buffer.allocUnsafe(SEED_SCAN_CHUNK_BYTES);
-    let pending = "";
     let rawSeq = 0;
-    for (;;) {
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-      if (bytesRead === 0) {
-        break;
-      }
-      pending += decoder.write(buffer.subarray(0, bytesRead));
-      let lineStart = 0;
-      let newlineIndex = pending.indexOf("\n", lineStart);
-      while (newlineIndex !== -1) {
-        rawSeq += countSeedLine(pending.slice(lineStart, newlineIndex));
-        lineStart = newlineIndex + 1;
-        newlineIndex = pending.indexOf("\n", lineStart);
-      }
-      pending = pending.slice(lineStart);
-    }
-    rawSeq += countSeedLine(pending + decoder.end());
-
-    // The scan awaited between chunks, so prove nothing moved underneath it.
-    const afterHandle = toTranscriptFileSnapshot(await handle.stat({ bigint: true }));
-    const afterPath = snapshotTranscriptPath(resolved);
-    if (!afterHandle || !afterPath || !snapshotsEqual(before, afterHandle) || !snapshotsEqual(afterHandle, afterPath)) {
+    const scan = await readTranscriptLinesOffLoop(resolved, (line) => {
+      rawSeq += countSeedLine(line);
+    });
+    if (scan.changedUnderRead) {
       return false;
     }
-    const cursor = getSessionTranscriptMutationCursor(resolved);
-    cachePersistedSeed(resolved, {
+    return seedSessionTranscriptSeqFromOffLoopScan({
+      transcriptPath: resolved,
       rawSeq,
-      snapshot: afterHandle,
-      generation: cursor.generation,
-      lineage: cursor.lineage,
+      snapshotBefore: scan.snapshotBefore,
+      snapshotAfter: scan.snapshotAfter,
     });
-    return true;
   } catch {
     return false;
-  } finally {
-    await handle?.close().catch(() => undefined);
   }
 }
 

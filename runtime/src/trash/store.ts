@@ -1,4 +1,5 @@
 import { getChatCatalogDb } from "../chat-catalog/store.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   CHAT_TRASH_TYPE,
   type ChatTrashSnapshotV1,
@@ -225,6 +226,29 @@ function assertMatchingExisting(existing: TrashRow, item: NormalizedTrashItem): 
   }
 }
 
+type TrashStoreRevisionState = {
+  revision: number;
+};
+
+const trashRevisionState = resolveGlobalSingleton<TrashStoreRevisionState>(
+  Symbol.for("player-one.trash.store-revision"),
+  () => ({ revision: 0 }),
+);
+
+/** Monotonic in-process revision bumped on every `trash_index` insert or delete. */
+export function trashStoreRevision(): number {
+  return trashRevisionState.revision;
+}
+
+/**
+ * Bump the monotonic `trash_index` revision after a committed direct-SQL
+ * mutation outside `trash/store.ts` (for example restore, purge, or reaper
+ * transactions that commit `trash_index` deletes alongside `session_index`).
+ */
+export function bumpTrashStoreRevision(): void {
+  trashRevisionState.revision += 1;
+}
+
 function insertOne(item: NormalizedTrashItem): boolean {
   const db = getChatCatalogDb();
   const result = db
@@ -245,6 +269,7 @@ function insertOne(item: NormalizedTrashItem): boolean {
       item.snapshotJson,
     );
   if (Number(result.changes ?? 0) > 0) {
+    bumpTrashStoreRevision();
     return true;
   }
   const existing = db
@@ -376,6 +401,36 @@ export function isChatGenerationTrashed(sessionKeyValue: string, sessionIdValue:
   );
 }
 
+/**
+ * Batch lookup of trashed chat `currentSessionId` values for a bounded set of
+ * session keys using the `trash_index` primary key `(entityType, entityKey)`.
+ * Only keys present in `trash_index` (v1 chat snapshots) appear in the map.
+ */
+export function getTrashedChatCurrentSessionIds(sessionKeyValues: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const keys = [...new Set(sessionKeyValues.map((key) => key.trim()).filter(Boolean))];
+  if (keys.length === 0) {
+    return out;
+  }
+  const db = getChatCatalogDb();
+  const chunkSize = 500;
+  for (let offset = 0; offset < keys.length; offset += chunkSize) {
+    const chunk = keys.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = db
+      .prepare(
+        `SELECT entityKey, json_extract(snapshotJson, '$.currentSessionId') AS currentSessionId
+           FROM trash_index
+          WHERE entityType = ? AND snapshotVersion = 1 AND entityKey IN (${placeholders})`,
+      )
+      .all(CHAT_TRASH_TYPE, ...chunk) as Array<{ entityKey: string; currentSessionId: string | null }>;
+    for (const row of rows) {
+      out.set(row.entityKey, typeof row.currentSessionId === "string" ? row.currentSessionId : "");
+    }
+  }
+  return out;
+}
+
 export function deleteTrashItems(entityTypeValue: TrashEntityType, entityKeyValues: readonly string[]): number {
   const entityType = normalizeEntityType(entityTypeValue);
   const entityKeys = [...new Set(entityKeyValues.map((key) => key.trim()).filter(Boolean))];
@@ -394,6 +449,9 @@ export function deleteTrashItems(entityTypeValue: TrashEntityType, entityKeyValu
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  }
+  if (removed > 0) {
+    bumpTrashStoreRevision();
   }
   return removed;
 }

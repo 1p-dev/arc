@@ -12,12 +12,17 @@ import type { ImageGenerationRequest } from "./types.js";
 export function imageConnection(
   request: Pick<ImageGenerationRequest, "provider" | "connection">,
   defaultBaseUrl: string,
-): { apiKey: string; baseUrl: string } {
+): { apiKey: string; baseUrl: string; wireModelId?: string; fetch?: typeof fetch } {
   const apiKey = request.connection?.apiKey?.trim(); // secret-scan-ok: the connection's key passed on, no literal
   if (!apiKey) {
     throw new Error(
       `${request.provider} image generation has no connection. Connect ${request.provider} on the Accounts page (Admin → Accounts).`,
     );
   }
-  return { apiKey, baseUrl: (request.connection?.baseUrl?.trim() || defaultBaseUrl).replace(/\/+$/u, "") };
+  return {
+    apiKey,
+    baseUrl: (request.connection?.baseUrl?.trim() || defaultBaseUrl).replace(/\/+$/u, ""),
+    ...(request.connection?.wireModelId ? { wireModelId: request.connection.wireModelId } : {}),
+    ...(request.connection?.fetch ? { fetch: request.connection.fetch } : {}),
+  };
 }

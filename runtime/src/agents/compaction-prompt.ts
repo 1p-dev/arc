@@ -159,8 +159,13 @@ export function renderCanonicalCompactionSystemInstruction(params: {
   variant: PlayerOneCompactionPromptVariant;
   reportInstructions?: string;
   additionalInstructions?: readonly string[];
+  targetTokens?: number;
 }): string {
   const summaryFocus = normalizeBody(params.reportInstructions, readCompactionPromptAsset(SUMMARY_FOCUS_ASSET));
+  const targetTokens =
+    typeof params.targetTokens === "number" && Number.isFinite(params.targetTokens) && params.targetTokens >= 1
+      ? Math.floor(params.targetTokens)
+      : PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS; // secret-scan-ok -- token target
 
   const additionalInstructions = (params.additionalInstructions ?? [])
     .map((instruction) => instruction.trim())
@@ -175,7 +180,7 @@ export function renderCanonicalCompactionSystemInstruction(params: {
       // file would silently disagree with the code that checks the response.
       PURPOSE_MARKER: PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
       CHECKPOINT_HEADINGS: PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS.join("\n"),
-      CHECKPOINT_TARGET_TOKENS: PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US"), // secret-scan-ok -- token target
+      CHECKPOINT_TARGET_TOKENS: targetTokens.toLocaleString("en-US"), // secret-scan-ok -- token target
       // Editable prose, supplied from its own asset or from operator config.
       VARIANT_INSTRUCTION: readCompactionPromptAsset(PROMPT_VARIANT_ASSETS[params.variant]),
       SUMMARY_FOCUS: summaryFocus,

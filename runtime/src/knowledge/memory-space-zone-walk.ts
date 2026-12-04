@@ -24,10 +24,19 @@
  * levels below it are walked.
  */
 
+import type { Stats } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { descriptorPath, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
-import { listDirectoryEntries } from "./memory-space-directory-listing.js";
+import { listDirectoryEntries, PENDING_ENTRIES_MAX } from "./memory-space-directory-listing.js";
+import {
+  deleteCachedZoneTree,
+  getCachedZoneTree,
+  matchesDirStamp,
+  memorySpacePendingCacheCounters,
+  setCachedZoneTree,
+  type CachedZoneDir,
+} from "./memory-space-pending-cache.js";
 import { openListedDirectoryAsync, openSafeExistingAsync } from "./memory-space-safe-open.js";
 import { isContainedPath, isMissingPathError, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { normalizeZonePath } from "./memory-systems.js";
@@ -292,5 +301,182 @@ export async function walkZoneFiles(
   );
   if (physicalRoot) {
     await walkByPath(walk, physicalRoot, physicalRoot, "");
+  }
+}
+
+/**
+ * Descriptor-validated cached zone diff for the regular pending-work scan (no
+ * `admitted` keys). Each directory is still opened through its parent's open
+ * descriptor with `O_DIRECTORY | O_NOFOLLOW` and `fstat`ed, so hostile swaps,
+ * links, sockets and unreadable folders fail with the exact refusal codes. A
+ * folder whose `(dev, ino, mtimeMs, ctimeMs)` and zone manifest stamp match
+ * its last complete scan reuses its cached unmanifested file list and
+ * subdirectories without calling `opendir` or re-checking already-organized
+ * entries.
+ */
+export async function walkZoneNewFilesCached(params: {
+  systemRoot: string;
+  target: ZoneTarget;
+  ownsPath: (relativeToMemory: string) => boolean;
+  signal: AbortSignal | undefined;
+  policyFingerprint: string;
+  loadManifest: () => Promise<{ strings: ReadonlySet<string>; stamp: string }>;
+}): Promise<string[]> {
+  const { systemRoot, target, ownsPath, signal, policyFingerprint, loadManifest } = params;
+  const cacheKey = `${resolve(systemRoot)}\0${target.lexicalRoot}\0${policyFingerprint}`;
+  const previousDirs = getCachedZoneTree(cacheKey)?.dirs;
+  const root = await openSafeExistingAsync(
+    systemRoot,
+    target.lexicalRoot,
+    "directory",
+    target.unsafeCode,
+    target.unreadableCode,
+  );
+  if (!root) {
+    deleteCachedZoneTree(cacheKey);
+    return [];
+  }
+
+  let manifestLoaded: { strings: ReadonlySet<string>; stamp: string } | undefined;
+  const getManifest = async (): Promise<{ strings: ReadonlySet<string>; stamp: string }> => {
+    manifestLoaded ??= await loadManifest();
+    return manifestLoaded;
+  };
+
+  const newFiles: string[] = [];
+  const nextDirs = new Map<string, CachedZoneDir>();
+  let stopped = false;
+
+  const walkChild = (rel: string, name: string): { rel: string; memoryRelative: string } | null => {
+    if (name.startsWith(".")) {
+      return null;
+    }
+    const childRel = rel ? `${rel}/${name}` : name;
+    const memoryRelative = `${target.zone}/${childRel}`;
+    return ownsPath(memoryRelative) ? { rel: childRel, memoryRelative } : null;
+  };
+
+  const visitDir = async (dirFd: number, stats: Stats, rel: string, depth: number): Promise<void> => {
+    signal?.throwIfAborted();
+    const cached = previousDirs?.get(rel);
+    let subdirs: ListedDirectory[] | null = null;
+
+    if (cached && !cached.capped && matchesDirStamp(cached, stats)) {
+      if (!cached.hasFiles) {
+        memorySpacePendingCacheCounters.zoneDirCacheHits += 1;
+        nextDirs.set(rel, cached);
+        subdirs = cached.subdirs;
+      } else {
+        const manifest = await getManifest();
+        if (cached.manifestStamp === manifest.stamp) {
+          memorySpacePendingCacheCounters.zoneDirCacheHits += 1;
+          nextDirs.set(rel, cached);
+          for (const file of cached.newFiles) {
+            if (newFiles.length >= PENDING_ENTRIES_MAX) {
+              stopped = true;
+              return;
+            }
+            newFiles.push(file);
+            if (newFiles.length >= PENDING_ENTRIES_MAX) {
+              stopped = true;
+              return;
+            }
+          }
+          subdirs = cached.subdirs;
+        }
+      }
+    }
+
+    if (subdirs === null) {
+      memorySpacePendingCacheCounters.zoneDirListings += 1;
+      const listedSubdirs: ListedDirectory[] = [];
+      const dirNewFiles: string[] = [];
+      let hasFiles = false;
+      let dirCapped = false;
+      for await (const entry of listDirectoryEntries(descriptorPath(dirFd), target.unreadableCode)) {
+        signal?.throwIfAborted();
+        const child = walkChild(rel, entry.name);
+        if (!child) {
+          continue;
+        }
+        if (entry.isFile()) {
+          hasFiles = true;
+          const manifest = await getManifest();
+          if (!manifest.strings.has(child.memoryRelative)) {
+            dirNewFiles.push(child.memoryRelative);
+            newFiles.push(child.memoryRelative);
+            if (newFiles.length >= PENDING_ENTRIES_MAX) {
+              dirCapped = true;
+              stopped = true;
+              break;
+            }
+          }
+          continue;
+        }
+        if (!entry.isDirectory()) {
+          throw new Error(entryUnsafeCode(child.memoryRelative));
+        }
+        listedSubdirs.push({ name: entry.name, ...child });
+      }
+      if (!dirCapped) {
+        nextDirs.set(rel, {
+          dev: stats.dev,
+          ino: stats.ino,
+          mtimeMs: stats.mtimeMs,
+          ctimeMs: stats.ctimeMs,
+          readAt: Date.now(),
+          hasFiles,
+          manifestStamp: hasFiles ? manifestLoaded!.stamp : "not-needed",
+          newFiles: dirNewFiles,
+          subdirs: listedSubdirs,
+          capped: false,
+        });
+      }
+      if (stopped) {
+        return;
+      }
+      subdirs = listedSubdirs;
+    }
+
+    for (const subdirectory of subdirs) {
+      signal?.throwIfAborted();
+      if (depth >= ZONE_WALK_MAX_DEPTH) {
+        throw tooDeep(target);
+      }
+      const opened = await openListedDirectoryAsync(
+        dirFd,
+        subdirectory.name,
+        entryUnsafeCode(subdirectory.memoryRelative),
+        target.unreadableCode,
+      );
+      if (!opened) {
+        continue;
+      }
+      try {
+        await visitDir(opened.handle.fd, opened.stats, subdirectory.rel, depth + 1);
+      } finally {
+        await opened.handle.close();
+      }
+      if (stopped) {
+        return;
+      }
+    }
+  };
+
+  try {
+    await visitDir(root.handle.fd, root.stats, "", 0);
+    if (!stopped) {
+      setCachedZoneTree(cacheKey, nextDirs);
+    } else {
+      deleteCachedZoneTree(cacheKey);
+    }
+    return newFiles;
+  } catch (error) {
+    if (!signal?.aborted) {
+      deleteCachedZoneTree(cacheKey);
+    }
+    throw error;
+  } finally {
+    await root.handle.close();
   }
 }

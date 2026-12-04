@@ -7,8 +7,11 @@ import {
   type AppendSystemEntryResult,
 } from "../gateway/system-entry.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
+import type { SessionPin } from "../sessions/session-pins.js";
 import { openTranscriptSync, readTranscriptFileSync } from "../sessions/transcript-file.js";
 import type { CompactionTriggerPolicyDiagnostics } from "./compaction-boundaries.js";
+import type { CompactionCallUsage } from "./compaction-cache-call.js";
+import { formatPostCompactionDuePinsReminder } from "./pins/pre-compaction-pins-format.js";
 
 export const COMPACTION_STATUS_ROLLUP_KEY = "compaction:status";
 
@@ -133,6 +136,8 @@ export type CompactionStatusTriggerPolicyDiagnostics = CompactionTriggerPolicyDi
 export type CompactionStatusDetails = {
   triggerPolicy?: CompactionStatusTriggerPolicyDiagnostics;
   reductiveness?: CompactionStatusReductivenessDiagnostics;
+  /** Provider-reported usage of the summary call, including `reasoning` when exposed. */
+  summaryUsage?: CompactionCallUsage;
   /** Whole-prompt token count estimated after compaction (immutable prompt + remaining transcript). */
   tokensAfter?: number;
 };
@@ -337,6 +342,12 @@ type CompactionStatusParams = {
    * schemas.
    */
   loadedTools?: readonly string[];
+  /**
+   * Only meaningful on `completed`: active `pre-compaction` pins that were due
+   * for this compaction without a prior reminder turn (asked-for compaction,
+   * lowered trigger ceiling, or idle compaction).
+   */
+  duePreCompactionPins?: readonly SessionPin[];
 };
 
 /**
@@ -390,24 +401,31 @@ function skippedCompactionStatusText(reason?: string): string {
 /**
  * The completed entry is the one the model resumes from: it follows the
  * checkpoint in the model's context (the lifecycle is model-visible, ruling
- * D-C), so it carries the instruction to continue, and the names of the tools
- * that are still loaded so the model does not reload them. It is a fact the
- * runtime knows, stated once here for every source of compaction; the model
- * says whatever it says in the conversation's language. The person no longer
- * sees a "Compacted (a -> b)" notice in the thread: the episode badge is the
- * visible outcome (operator ruling 2026-09-16).
+ * D-C), so it carries the instruction to run any post-compaction checks first
+ * and then continue, the names of the tools that are still loaded so the model
+ * does not reload them, and any `pre-compaction` pins that were due without a
+ * reminder turn before the compaction. It is a fact the runtime knows, stated
+ * once here for every source of compaction; the model says whatever it says in
+ * the conversation's language. The person no longer sees a "Compacted (a -> b)"
+ * notice in the thread: the episode badge is the visible outcome (operator
+ * ruling 2026-09-16, amended 2026-12-01).
  */
-function completedCompactionStatusText(loadedTools?: readonly string[]): string {
+function completedCompactionStatusText(
+  loadedTools?: readonly string[],
+  duePreCompactionPins?: readonly SessionPin[],
+): string {
   const names = (loadedTools ?? []).map((name) => name.trim()).filter(Boolean);
   // "Once", and where it ran: a kept part can show again the end of what the
   // summary covers, and the request to compact, and without this the next reply
   // told the operator of a second compaction (dev host, rolls 13 to 15).
   const continuation =
-    "The conversation was compacted once, here: the summary and the messages between it and this notice come from before the compaction, so a step both show happened once; continue where you left off.";
-  if (names.length === 0) {
-    return continuation;
-  }
-  return `${continuation} These tools are still loaded in this session and need not be loaded again: ${names.join(", ")}.`;
+    "The conversation was compacted once, here: the summary and the messages between it and this notice come from before the compaction, so a step both show happened once. If your instructions, skills or pins give you checks to run after a compaction, run them now, before anything else, including any message that follows this notice; then continue where you left off.";
+  const base =
+    names.length === 0
+      ? continuation
+      : `${continuation} These tools are still loaded in this session and need not be loaded again: ${names.join(", ")}.`;
+  const duePinsReminder = formatPostCompactionDuePinsReminder(duePreCompactionPins);
+  return duePinsReminder ? `${base}\n\n${duePinsReminder}` : base;
 }
 
 /** Copy surfaces are user-facing contracts; exposed so tests can fence them. */
@@ -416,14 +434,19 @@ export const __testing = {
   completedCompactionStatusText,
 };
 
-function compactionStatusText(state: CompactionStatusState, reason?: string, loadedTools?: readonly string[]): string {
+function compactionStatusText(
+  state: CompactionStatusState,
+  reason?: string,
+  loadedTools?: readonly string[],
+  duePreCompactionPins?: readonly SessionPin[],
+): string {
   switch (state) {
     case "requested":
       return "Conversation compaction was requested.";
     case "running":
       return "Conversation compaction is in progress.";
     case "completed":
-      return completedCompactionStatusText(loadedTools);
+      return completedCompactionStatusText(loadedTools, duePreCompactionPins);
     case "cancelled":
       return "Conversation compaction was cancelled.";
     case "failed":
@@ -436,7 +459,7 @@ function compactionStatusText(state: CompactionStatusState, reason?: string, loa
 function buildCompactionStatusEntry(params: CompactionStatusParams) {
   return {
     type: "compaction" as const,
-    text: compactionStatusText(params.state, params.reason, params.loadedTools),
+    text: compactionStatusText(params.state, params.reason, params.loadedTools, params.duePreCompactionPins),
     severity:
       params.state === "failed" || (params.state === "skipped" && !isNeedlessCompactionSkip(params.reason))
         ? ("warn" as const)
@@ -464,6 +487,9 @@ function buildCompactionStatusEntry(params: CompactionStatusParams) {
               ? { autoCause: params.request.autoCause }
               : {}),
           }
+        : {}),
+      ...(params.state === "completed" && params.duePreCompactionPins && params.duePreCompactionPins.length > 0
+        ? { duePreCompactionPins: params.duePreCompactionPins.map((pin) => pin.id) }
         : {}),
       ...(params.state === "completed" && params.report ? params.report : {}),
     },

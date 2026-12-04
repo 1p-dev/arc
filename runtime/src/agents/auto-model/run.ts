@@ -33,10 +33,22 @@ export function autoModelInputs(params: {
   matchedRuleId?: string;
   /** An Auto pick's listed models (`provider/model` keys): the choice is narrowed to them. */
   narrowTo?: readonly string[];
+  /** Active pool scope: Auto never switches pools or picks models outside this pool. */
+  poolId?: string;
+  agentId?: string;
+  projectId?: string;
 }): AutoModelInputs {
   const table = readRoutingTable();
   const ignored = readOperatorIgnoredModelKeys();
-  const auto = autoProvidersInRoutingOrder(params.cfg);
+  const poolScope =
+    params.poolId || params.agentId || params.projectId
+      ? {
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(params.agentId ? { agentId: params.agentId } : {}),
+          ...(params.projectId ? { projectId: params.projectId } : {}),
+        }
+      : undefined;
+  const auto = autoProvidersInRoutingOrder(params.cfg, poolScope);
   const choices = autoModelChoices({
     providers: auto.providers,
     routable: auto.routable,
@@ -80,6 +92,9 @@ export function autoWorkChoices(params: {
   ownRuleId?: string;
   ownScope?: string;
   routeFor: (scope: string) => ResolvedRoute;
+  poolId?: string;
+  agentId?: string;
+  projectId?: string;
 }): AutoWorkChoice[] {
   const table = readRoutingTable();
   const routes = autoWorkRoutes({
@@ -92,7 +107,15 @@ export function autoWorkChoices(params: {
     return [];
   }
   const ignored = readOperatorIgnoredModelKeys();
-  const { providers, routable } = autoProvidersInRoutingOrder(params.cfg);
+  const poolScope =
+    params.poolId || params.agentId || params.projectId
+      ? {
+          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(params.agentId ? { agentId: params.agentId } : {}),
+          ...(params.projectId ? { projectId: params.projectId } : {}),
+        }
+      : undefined;
+  const { providers, routable } = autoProvidersInRoutingOrder(params.cfg, poolScope);
   const every = autoModelChoices({ providers, routable, ignored, kindOf: accountKindServed });
   return routes.flatMap(({ scope, ruleId, route }): AutoWorkChoice[] => {
     if (route.autoPick) {
@@ -148,12 +171,19 @@ export async function runAutoModel(params: {
   routeThinking?: AutoChooseParams["routeThinking"];
   /** Routing's level for a model, below the chat's own (choose.ts). */
   effortBaseline?: AutoChooseParams["effortBaseline"];
+  /** Active pool scope: Auto never switches pools or picks models outside this pool. */
+  poolId?: string;
+  agentId?: string;
+  projectId?: string;
   signal?: AbortSignal;
 }): Promise<AutoModelOutcome> {
   const inputs = autoModelInputs({
     cfg: params.cfg,
     ...(params.matchedRuleId ? { matchedRuleId: params.matchedRuleId } : {}),
     ...(params.narrowTo ? { narrowTo: params.narrowTo } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    ...(params.agentId ? { agentId: params.agentId } : {}),
+    ...(params.projectId ? { projectId: params.projectId } : {}),
   });
   return chooseAutoModel(
     {

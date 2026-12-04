@@ -3,7 +3,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { useReorderDrag, type ReorderDrop } from "@/hooks/useReorderDrag";
 import { moveRoutingRow, normaliseRows, rowsIn } from "@/lib/routableListMove";
-import { snapDropIndex, stepIndex } from "@/lib/routingGroups";
 import { cn } from "@/lib/utils";
 import { moveAnnouncement, ROUTING_COPY } from "./copy";
 import { RoutingRowView } from "./RoutingRowView";
@@ -11,6 +10,40 @@ import type { RoutingListProps, RoutingMove, RoutingPlace, RoutingRow } from "./
 
 /** No overflow clip: a lifted row crosses from one list to the other, and the rows round their own ends. */
 const LIST_SURFACE = "relative rounded-2xl bg-card shadow-surface";
+
+/**
+ * Partition rows into visual card segments at linked-group and `cardKey`
+ * boundaries: each multi-row group (`row.group === "start"..."end"`) gets its
+ * own surface card, and each contiguous run of ungrouped rows sharing the same
+ * `cardKey` (including `undefined`) gets its own standalone surface card
+ * between them. Order and indices stay identical to the flat list.
+ */
+function partitionGroupCards(
+  items: RoutingRow[],
+): Array<{ isGroup: boolean; cardKey: string | undefined; rows: Array<{ row: RoutingRow; index: number }> }> {
+  const segments: Array<{
+    isGroup: boolean;
+    cardKey: string | undefined;
+    rows: Array<{ row: RoutingRow; index: number }>;
+  }> = [];
+  let current: {
+    isGroup: boolean;
+    cardKey: string | undefined;
+    rows: Array<{ row: RoutingRow; index: number }>;
+  } | null = null;
+  for (let index = 0; index < items.length; index += 1) {
+    const row = items[index];
+    const isGroupStart = row.group === "start";
+    const isGroupMember = Boolean(row.group);
+    const cardKeyChanged = !isGroupMember && current !== null && !current.isGroup && current.cardKey !== row.cardKey;
+    if (!current || isGroupStart || (current.isGroup && !isGroupMember) || cardKeyChanged) {
+      current = { isGroup: isGroupMember, cardKey: isGroupMember ? undefined : row.cardKey, rows: [] };
+      segments.push(current);
+    }
+    current.rows.push({ row, index });
+  }
+  return segments;
+}
 
 /**
  * The one list every routing page draws (section 05, "A kind's page"): the
@@ -87,9 +120,7 @@ export function RoutingList(props: RoutingListProps) {
       const row = bySlot[fromSlot];
       if (!row) return;
       const zone = drop.zone as RoutingPlace;
-      // A group is a block: a row from outside it lands above or below it, never between its rows.
-      const items = zone === "routable" ? upper : lower;
-      commit(row, { place: zone, index: snapDropIndex(items, items.indexOf(row), drop.index) }, "drag");
+      commit(row, { place: zone, index: drop.index }, "drag");
     },
     // A press on a grip that never passed the drag threshold opens that row's menu.
     (slot: number) => {
@@ -130,14 +161,13 @@ export function RoutingList(props: RoutingListProps) {
     const up = event.key === "ArrowUp";
     if (!up && event.key !== "ArrowDown") return;
     event.preventDefault();
-    const items = row.place === "routable" ? upper : lower;
     // Below the line there is no order: Up crosses the line from any row there, and Down does nothing.
     if (line && row.place === "notRoutable") {
       if (up) commit(row, { place: "routable", index: Number.MAX_SAFE_INTEGER }, "keyboard");
       return;
     }
-    if (up && index > 0) commit(row, { place: row.place, index: stepIndex(items, index, -1) }, "keyboard");
-    else if (!up && index < count - 1) commit(row, { place: row.place, index: stepIndex(items, index, 1) }, "keyboard");
+    if (up && index > 0) commit(row, { place: row.place, index: index - 1 }, "keyboard");
+    else if (!up && index < count - 1) commit(row, { place: row.place, index: index + 1 }, "keyboard");
     else if (line && up && row.place === "notRoutable") commit(row, { place: "routable", index: Number.MAX_SAFE_INTEGER }, "keyboard");
     else if (line && !up && row.place === "routable") commit(row, { place: "notRoutable", index: 0 }, "keyboard");
   };
@@ -150,11 +180,7 @@ export function RoutingList(props: RoutingListProps) {
     // The dragged row is not counted in the drop's index, so the line is found by walking the rest.
     const rest = items.filter((_, index) => reorder.activeIndex !== slotOf(place, index));
     let seen = 0;
-    // Where the dragged row would land here: snapped past any group it does not belong to, so the line is drawn at the
-    // group's edge and never between its rows.
-    const dragged = reorder.activeIndex !== null ? bySlot[reorder.activeIndex] : undefined;
-    const dropIndex =
-      target && reorder.drop ? snapDropIndex(items, dragged ? items.indexOf(dragged) : -1, reorder.drop.index) : undefined;
+    const dropIndex = target && reorder.drop ? reorder.drop.index : undefined;
     return (
       <section key={place} aria-labelledby={heading ? id : undefined} data-list={place} className="space-y-2">
         {heading || hint || action ? (
@@ -187,9 +213,8 @@ export function RoutingList(props: RoutingListProps) {
             >
               {target ? (place === "notRoutable" ? ROUTING_COPY.dropHere : ROUTING_COPY.dropHereAutomatic) : empty}
             </div>
-          ) : (
-            <div role="list" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : props.label} className={LIST_SURFACE}>
-              {items.map((row, index) => {
+          ) : (() => {
+              const renderRow = (row: RoutingRow, index: number) => {
                 const slot = slotOf(place, index);
                 const dragging = reorder.activeIndex === slot;
                 let dropLine: "before" | "after" | undefined;
@@ -219,8 +244,8 @@ export function RoutingList(props: RoutingListProps) {
                     footer={props.renderFooter?.(row, context)}
                     options={props.renderOptions?.(row, context, { across: () => across(row, "menu") })}
                     onGripKeyDown={(e) => onGripKeyDown(e, row, index, items.length)}
-                    onEarlier={() => commit(row, { place, index: stepIndex(items, index, -1) }, "menu")}
-                    onLater={() => commit(row, { place, index: stepIndex(items, index, 1) }, "menu")}
+                    onEarlier={() => commit(row, { place, index: Math.max(0, index - 1) }, "menu")}
+                    onLater={() => commit(row, { place, index: Math.min(items.length - 1, index + 1) }, "menu")}
                     onAcross={() => across(row, "button")}
                     onAcrossFromMenu={() => across(row, "menu")}
                     menuOpen={menuRowId === row.id}
@@ -230,9 +255,37 @@ export function RoutingList(props: RoutingListProps) {
                     removeLabel={removeLabel}
                   />
                 );
-              })}
-            </div>
-          )}
+              };
+
+              if (props.separateGroupCards) {
+                const segments = partitionGroupCards(items);
+                return (
+                  <div
+                    role="list"
+                    aria-labelledby={heading ? id : undefined}
+                    aria-label={heading ? undefined : props.label}
+                    className="space-y-3"
+                  >
+                    {segments.map((segment) => (
+                      <div
+                        key={segment.rows[0]?.row.id}
+                        role="presentation"
+                        data-group-card={segment.isGroup ? "group" : "standalone"}
+                        className={LIST_SURFACE}
+                      >
+                        {segment.rows.map(({ row, index }) => renderRow(row, index))}
+                      </div>
+                    ))}
+                  </div>
+                );
+              }
+
+              return (
+                <div role="list" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : props.label} className={LIST_SURFACE}>
+                  {items.map((row, index) => renderRow(row, index))}
+                </div>
+              );
+            })()}
         </div>
       </section>
     );

@@ -40,6 +40,7 @@ export type WebUiAlertPayload = {
   readonly level?: NotificationLevel;
   readonly tags?: readonly string[];
   readonly chatId?: string;
+  readonly senderAgentId?: string;
   readonly expectReply?: boolean;
   readonly actionKind?: NotificationAction["kind"];
   readonly outcome?: NotificationUpdateInput["outcome"];
@@ -150,10 +151,12 @@ export function createWebUiNotificationChannel(deps: WebUiNotificationChannelDep
     },
     async deliver(input: NotificationDeliveryInput): Promise<NotificationDeliveryResult> {
       if (!deps.hasConnectedBrowser()) {
-        // Testing the browser alert requires a live browser connection. Real
-        // inbox items are already durably recorded (D5), so the browser alert
-        // is a best-effort side effect and in-app still counts as delivered.
-        if (input.kind === "test") {
+        // Testing the browser alert or delivering a non-inbox reply alert requires
+        // a live browser connection so strategies like `one-after-another` fail
+        // over cleanly. Real inbox items are already durably recorded (D5), so
+        // the browser alert is a best-effort side effect and in-app still counts
+        // as delivered.
+        if (input.kind === "test" || input.kind === "reply") {
           return { ok: false, error: "no_browser_connected" };
         }
         return { ok: true };
@@ -165,6 +168,7 @@ export function createWebUiNotificationChannel(deps: WebUiNotificationChannelDep
         level: input.level,
         tags: input.tags,
         ...(input.chatId ? { chatId: input.chatId } : {}),
+        ...(input.senderAgentId ? { senderAgentId: input.senderAgentId } : {}),
         expectReply: input.expectReply,
         ...(input.action ? { actionKind: input.action.kind } : {}),
         ts: now(),

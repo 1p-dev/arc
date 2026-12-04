@@ -340,10 +340,14 @@ describe("decideArcMove", () => {
       expect(decided).toMatchObject({ ok: false, status: "forbidden" });
     });
 
-    it("refuses a move across projects, and a session or manager that is not there", () => {
+    it("refuses a move across projects unless allowCrossProject is set, and refuses missing session or manager", () => {
       const GONE = "agent:main:subagent:gone";
       const across = facts({ callerKey: TOP, sessionKey: WORKER, underKey: MANAGER_B, sessionProject: "p1" });
       expect(decideArcMove({ ...across, underProject: "p2" })).toMatchObject({ ok: false, status: "other_project" });
+      expect(decideArcMove({ ...across, underProject: "p2", allowCrossProject: true })).toMatchObject({
+        ok: true,
+        plan: { sessionKey: WORKER, to: { manager: MANAGER_B, division: "div-b" } },
+      });
       const noSession = facts({ callerKey: TOP, sessionKey: GONE, underKey: MANAGER_B });
       expect(decideArcMove(noSession)).toMatchObject({ ok: false, status: "unknown_session" });
       const noManager = facts({ callerKey: TOP, sessionKey: WORKER, underKey: GONE });

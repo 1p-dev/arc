@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ARC_CODING_WORKER_HEADING, extractSkillSection } from "../../acp/control-plane/arc-worker-skill.js";
 import { readSkillNoteSources } from "../skills/notes.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
 import { harnessSessionBrief } from "./hand-over-session.js";
@@ -90,5 +91,20 @@ describe("a harness worker's role skill in its hand-over", () => {
     expect(brief).not.toContain("arc-worker");
     expect(brief).toContain("manager_respond");
     expect(brief).toContain("`workspace_read_file`");
+  });
+
+  it("extracts only the worker section of arc-coding while keeping attached skill notes", () => {
+    const codingSkill = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../../assets/skill-data/arc-coding/SKILL.md"),
+      "utf8",
+    );
+    const withNotes = `${codingSkill}\n\n## Skill notes from shared folder\n\nKeep branches short.\n`;
+    const cut = extractSkillSection(withNotes, ARC_CODING_WORKER_HEADING) ?? "";
+    expect(cut.startsWith("## For the worker")).toBe(true);
+    expect(cut).toContain("Can it be solved here?");
+    expect(cut).toContain("Keep branches short.");
+    expect(cut).not.toContain("## For the lead");
+    expect(cut).not.toContain("## For setup");
+    expect(extractSkillSection(codingSkill, "Missing heading")).toBeUndefined();
   });
 });

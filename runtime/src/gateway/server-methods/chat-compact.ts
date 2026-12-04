@@ -84,6 +84,7 @@ async function compactWithSeparateCompactor(params: {
   sessionFile: string;
   episodeId: string;
   personsOwnChat: boolean;
+  confirmedPins?: readonly string[];
 }): Promise<CompactorFallbackResult> {
   const { cfg, entry, agentId } = params;
   const model = resolveSessionModelRef(cfg, entry, agentId);
@@ -122,6 +123,7 @@ async function compactWithSeparateCompactor(params: {
     operationId: params.episodeId,
     // The executor writes the episode's `requested` entry when it starts.
     requestSource: "user",
+    ...(params.confirmedPins?.length ? { confirmedPins: params.confirmedPins } : {}),
   });
   return {
     ok: result.ok,
@@ -170,7 +172,8 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
     };
     const personsOwnChat = isOperatorCompactClient(client);
     const deps = liveSessionCompactionDeps({
-      fallback: (episodeId) =>
+      cfg,
+      fallback: (episodeId, opts) =>
         compactWithSeparateCompactor({
           cfg,
           sessionKey: canonicalKey,
@@ -179,6 +182,7 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
           sessionFile,
           episodeId,
           personsOwnChat,
+          confirmedPins: opts?.confirmedPins,
         }),
       // A compaction like any other: whatever counts them (context_search
       // tells a session how to read its results again after one) sees it.

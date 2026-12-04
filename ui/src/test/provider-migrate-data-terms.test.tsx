@@ -57,7 +57,13 @@ vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => 
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span> }));
-vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { AccountActionBar } = await import("@/components/provider-detail/AccountActionBar");
+  return {
+    ProviderDetailModal: ({ actions }: { actions?: Parameters<typeof AccountActionBar>[0]["actions"] }) =>
+      actions ? <div data-test-modal><AccountActionBar actions={actions} /></div> : null,
+  };
+});
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
@@ -105,7 +111,7 @@ const migrateCalls = () => state.request.mock.calls.filter(([method]) => method 
 
 async function pressMigrate(): Promise<HTMLElement> {
   render(<ProvidersSection />);
-  fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Migrate" }));
   return screen.findByRole("dialog");
 }

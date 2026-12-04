@@ -9,13 +9,15 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { referencesCountLines, referencesLeftOf } from "@/gateway/disconnectReferences";
+import { chatSessionKeyOf, referencesCountLines, referencesLeftOf } from "@/gateway/disconnectReferences";
+import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
+import type { GatewayClient } from "@/gateway/client";
 
 const state = vi.hoisted(() => {
   const request = vi.fn();
   return {
     request,
-    gateway: { status: "connected", request, on: () => () => {} },
+    gateway: { status: "connected", request, on: () => () => {}, onStatus: () => () => {} },
     cooldowns: {},
     routing: {
       getTable: vi.fn(async () => ({ providerOrder: [] })),
@@ -43,7 +45,13 @@ vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => 
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span> }));
-vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { AccountActionBar } = await import("@/components/provider-detail/AccountActionBar");
+  return {
+    ProviderDetailModal: ({ actions }: { actions?: Parameters<typeof AccountActionBar>[0]["actions"] }) =>
+      actions ? <div data-test-modal><AccountActionBar actions={actions} /></div> : null,
+  };
+});
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
@@ -72,6 +80,7 @@ const removals = () => state.request.mock.calls.filter(([method]) => method === 
 
 beforeEach(() => {
   state.request.mockReset();
+  clearSessionIndexReadCache(state.gateway as unknown as GatewayClient);
   state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
     if (method === "onboard.status") {
       return {
@@ -83,6 +92,9 @@ beforeEach(() => {
     if (method === "onboard.auth.remove") {
       return params?.acknowledgeReferences === "fp-1" ? { ok: true, payload: { ok: true } } : REFUSAL;
     }
+    if (method === "session_index.get") {
+      return { ok: true, payload: { session: null } };
+    }
     return { ok: true, payload: {} };
   });
 });
@@ -91,7 +103,7 @@ afterEach(cleanup);
 
 async function pressRemoveTwice(): Promise<HTMLElement> {
   render(<ProvidersSection />);
-  fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
   fireEvent.click(await screen.findByRole("button", { name: /^Remove/ }));
   fireEvent.click(await screen.findByRole("button", { name: /^Confirm remove/ }));
   return await screen.findByRole("alertdialog");
@@ -118,13 +130,106 @@ describe("Disconnecting a provider that things still name", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(removals()).toHaveLength(1);
   });
+
+  it("shows each chat once as a linked title with no raw session keys or field names", async () => {
+    const chatA = "agent:main:aa:9667e2bd-1111-4444-8888-aaaaaaaaaaaa";
+    const chatB = "agent:main:aa:44a1c0de-2222-4444-8888-bbbbbbbbbbbb";
+    state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              { id: "cliproxy:default", provider: "cliproxy", customName: "CLI Proxy Test", source: "profile", type: "api_key" },
+            ],
+          },
+        };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "onboard.auth.remove") {
+        return {
+          ok: false,
+          payload: {
+            error: "references_left",
+            message: "2 chats still name cliproxy.",
+            check: {
+              from: "cliproxy",
+              counts: { harnessAgents: 0, cronJobs: 0, chats: 2, routing: 0, settings: 0 },
+              total: 2,
+              references: [
+                { group: "chats", where: `chat ${chatA} providerOverride` },
+                { group: "chats", where: `chat ${chatA} authProfileOverride` },
+                { group: "chats", where: `chat ${chatB} providerOverride` },
+                { group: "chats", where: `chat route ${chatB}` },
+              ],
+              more: 0,
+              unread: [],
+              fingerprint: "fp-chats",
+            },
+          },
+        };
+      }
+      if (method === "session_index.get") {
+        if (params?.sessionKey === chatA) {
+          return { ok: true, payload: { session: { sessionKey: chatA, title: "Router migration plan" } } };
+        }
+        if (params?.sessionKey === chatB) {
+          return { ok: true, payload: { session: { sessionKey: chatB, title: "[Mon 2026-12-01] Accounts relook" } } };
+        }
+        return { ok: true, payload: { session: null } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    const dialog = await pressRemoveTwice();
+    const linkA = await within(dialog).findByRole("link", { name: "Router migration plan" });
+    const linkB = await within(dialog).findByRole("link", { name: "Accounts relook" });
+    expect(linkA).toHaveAttribute("href", `/chat/agent/main/aa/${encodeURIComponent("9667e2bd-1111-4444-8888-aaaaaaaaaaaa")}`);
+    expect(linkB).toHaveAttribute("href", `/chat/agent/main/aa/${encodeURIComponent("44a1c0de-2222-4444-8888-bbbbbbbbbbbb")}`);
+
+    const places = dialog.querySelector("[data-disconnect-places]") as HTMLElement;
+    expect(within(places).getAllByRole("listitem")).toHaveLength(2);
+    expect(dialog.textContent).not.toContain("agent:main:aa:");
+    expect(dialog.textContent).not.toContain("9667e2bd");
+    expect(dialog.textContent).not.toContain("44a1c0de");
+    expect(dialog.textContent).not.toContain("providerOverride");
+    expect(dialog.textContent).not.toContain("authProfileOverride");
+    expect(dialog.textContent).not.toContain("chat route");
+    expect(dialog.textContent).not.toContain("more");
+  });
 });
 
 describe("referencesLeftOf", () => {
-  it("reads a references_left answer and nothing else", () => {
+  it("reads a references_left answer and deduplicates chat references by session key", () => {
     const left = referencesLeftOf(REFUSAL);
     expect(left).toMatchObject({ from: "cliproxy", total: 6, more: 4, fingerprint: "fp-1" });
-    expect(referencesCountLines(left).map((line) => line.text)).toEqual([
+    expect(left?.references).toEqual([
+      { group: "harnessAgents", where: "harness agent coder (cliproxy/gpt-x)" },
+      { group: "chats", where: "chat agent:main:aa:1", sessionKey: "agent:main:aa:1" },
+    ]);
+    expect(chatSessionKeyOf("chat agent:main:aa:1 providerOverride")).toBe("agent:main:aa:1");
+    expect(chatSessionKeyOf("chat route agent:main:aa:2")).toBe("agent:main:aa:2");
+    expect(chatSessionKeyOf("route activation agent:main:aa:3")).toBe("agent:main:aa:3");
+
+    const deduped = referencesLeftOf({
+      ok: false,
+      payload: {
+        error: "references_left",
+        check: {
+          fingerprint: "fp-dedup",
+          counts: { chats: 2 },
+          references: [
+            { group: "chats", where: "chat agent:main:aa:1 providerOverride" },
+            { group: "chats", where: "chat agent:main:aa:1 authProfileOverride" },
+            { group: "chats", where: "route activation agent:main:aa:1" },
+            { group: "chats", where: "chat route agent:main:aa:2" },
+          ],
+        },
+      },
+    });
+    expect(deduped?.references.map((r) => r.sessionKey)).toEqual(["agent:main:aa:1", "agent:main:aa:2"]);
+
+    expect(referencesCountLines(left!).map((line) => line.text)).toEqual([
       "1 harness agent",
       "2 chats",
       "3 routing chains and fallbacks",

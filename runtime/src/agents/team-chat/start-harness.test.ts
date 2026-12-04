@@ -706,3 +706,59 @@ describe("teammate start of a harness agent: project", () => {
     expect(spawned).toHaveLength(0);
   });
 });
+
+describe("teammate start of a harness agent: pairWith (T-7425d2168ca9)", () => {
+  const AUTHOR = "agent:arc-coder:acp:author-1";
+
+  it("validates pairWith, writes pairedWith in afterCreate, and returns pairedWith", async () => {
+    const pairsWritten: Array<{ sessionKey: string; partnerSessionKey: string; pairedBy: string }> = [];
+    const { deps, spawned } = setup({
+      pairWith: {
+        resolve: {
+          resolveNamed: (_caller, named) =>
+            named === "author-pr-1" ? { ok: true, key: AUTHOR } : { ok: false, status: "error", error: "not found" },
+          readEntry: (key) =>
+            key === AUTHOR
+              ? {
+                  canonicalKey: AUTHOR,
+                  entry: { sessionId: "s-author", updatedAt: 1, spawnedBy: MANAGER, label: "author-pr-1" },
+                }
+              : { canonicalKey: key, entry: undefined },
+          isAncestor: (ancestor, target) => ancestor === MANAGER && target === AUTHOR,
+          isHalted: () => false,
+          isTrashed: () => false,
+        },
+        write: async (params) => {
+          pairsWritten.push(params);
+          return true;
+        },
+      },
+    });
+
+    const answer = await startHarnessTeammate({ ...START, pairWith: "author-pr-1" }, TURN, deps);
+    expect(answer).toMatchObject({ status: "accepted", sessionKey: HARNESS_KEY, pairedWith: AUTHOR });
+    expect(spawned).toHaveLength(1);
+    expect(pairsWritten).toEqual([{ sessionKey: HARNESS_KEY, partnerSessionKey: AUTHOR, pairedBy: MANAGER }]);
+  });
+
+  it("refuses pairWith outside the caller's tree before spawning", async () => {
+    const { deps, spawned } = setup({
+      pairWith: {
+        resolve: {
+          resolveNamed: (_caller, named) => ({ ok: true, key: named }),
+          readEntry: (key) => ({
+            canonicalKey: key,
+            entry: { sessionId: "s-other", updatedAt: 1, spawnedBy: "agent:other:main" },
+          }),
+          isAncestor: () => false,
+          isHalted: () => false,
+          isTrashed: () => false,
+        },
+      },
+    });
+
+    const answer = await startHarnessTeammate({ ...START, pairWith: "agent:arc-coder:acp:other" }, TURN, deps);
+    expect(answer).toMatchObject({ status: "forbidden" });
+    expect(spawned).toHaveLength(0);
+  });
+});

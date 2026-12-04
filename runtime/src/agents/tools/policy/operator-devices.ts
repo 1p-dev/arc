@@ -55,7 +55,7 @@
  */
 
 import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
-import { type TurnOrigin, turnIsInside } from "../../../sessions/message-origin.js";
+import { type TurnOrigin, type TurnOriginUnverifiedReason, turnIsInside } from "../../../sessions/message-origin.js";
 
 // The origin half of the inside rule; its owner is the origin module.
 export { turnIsInside };
@@ -277,8 +277,41 @@ const DENIAL_REASON: Record<OperatorDeviceDenial, string> = {
     "this is a group or channel chat, or a contact's own chat, where other people's words are in the turn, the operator's own message there included",
 };
 
+const UNVERIFIED_ORIGIN_REASON: Record<TurnOriginUnverifiedReason, string> = {
+  "turn-start-scan-cap":
+    "the session's latest turn start is further back than the 8 MiB transcript scan cap, so this turn's origin could not be verified",
+  "unreadable-transcript": "the session's transcript could not be read, so this turn's origin could not be verified",
+  "turn-start-mismatch":
+    "the session's recorded turn start does not match its transcript's latest turn, so this turn's origin could not be verified",
+  "no-turn-start":
+    "the session's latest turn has no verified turn-start record in its transcript, so this turn's origin could not be verified",
+};
+
+/**
+ * Cleared next-step sentence appended once to refusals whose origin was unverified or unreadable (reasons 1–5), never
+ * to genuine outside-origin or door-default refusals (D-1202-turn-origin-refusal-lines-cleared).
+ */
+export const UNVERIFIED_TURN_ORIGIN_NEXT_STEP =
+  "A new turn started by the operator or by a teammate inside this installation can do it.";
+
+/** True when a refusal came from an unverified or unreadable origin (reasons 1–5), not outside work or door-default. */
+export function isUnverifiedTurnOrigin(turn?: TurnOrigin): boolean {
+  return Boolean(turn && (turn.unverifiedReason || turn.unreadable === true));
+}
+
 /** Why a turn is not the operator's, in the words a refusal gives. */
-export function describeOperatorDeviceDenial(denial: OperatorDeviceDenial): string {
+export function describeOperatorDeviceDenial(denial: OperatorDeviceDenial, turn?: TurnOrigin): string {
+  if (denial === "passed-on" && turn) {
+    if (turn.unverifiedReason) {
+      return UNVERIFIED_ORIGIN_REASON[turn.unverifiedReason];
+    }
+    if (turn.unreadable === true) {
+      return "the session or job origin record could not be read";
+    }
+    if (turn.doorDefault === true) {
+      return "this system notice carried no recorded origin, so it took the origin of the chat it arrived in";
+    }
+  }
   return DENIAL_REASON[denial];
 }
 
@@ -297,13 +330,19 @@ const OPERATOR_HINT: Partial<Record<OperatorDeviceDenial, string>> = {
  * says nothing ran, gives the one way on (the operator's own chat), and tells
  * the operator how to be recognised where that is the whole problem.
  */
-export function operatorDeviceRefusal(denial: OperatorDeviceDenial, surface: "computer" | "browser"): string {
+export function operatorDeviceRefusal(
+  denial: OperatorDeviceDenial,
+  surface: "computer" | "browser",
+  turn?: TurnOrigin,
+): string {
   const what = surface === "computer" ? "the operator's paired computer" : "the operator's own browser";
+  const nextStep = denial === "passed-on" && isUnverifiedTurnOrigin(turn) ? ` ${UNVERIFIED_TURN_ORIGIN_NEXT_STEP}` : "";
   return (
-    `Refused: ${what} is out of reach here because ${DENIAL_REASON[denial]}. Nothing was run on it. ` +
+    `Refused: ${what} is out of reach here because ${describeOperatorDeviceDenial(denial, turn)}. Nothing was run on it. ` +
     "Only the operator's own chats and the helpers they start can use their paired computers and browser; " +
     "do the work on this instance instead, or tell the person to ask the operator." +
-    (OPERATOR_HINT[denial] ?? "")
+    (OPERATOR_HINT[denial] ?? "") +
+    nextStep
   );
 }
 
@@ -313,7 +352,11 @@ export function resolveOperatorDeviceRefusal(
   surface: "computer" | "browser",
 ): string | undefined {
   const denial = resolveOperatorDeviceDenial(turn);
-  return denial ? operatorDeviceRefusal(denial, surface) : undefined;
+  if (!denial) {
+    return undefined;
+  }
+  const resolvedOrigin = turn.origin ?? (turn.runId ? readRunTurnOrigin(turn.runId) : undefined);
+  return operatorDeviceRefusal(denial, surface, resolvedOrigin);
 }
 
 /**

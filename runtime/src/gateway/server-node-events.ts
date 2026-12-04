@@ -3,7 +3,6 @@ import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { parseSidekickCdpEventPayload } from "../browser/cdp-relay/contract.js";
 import { deliverCdpRelayEventForNode, failCdpRelayEndpointForNode } from "../browser/cdp-relay/registry.js";
-import { normalizeLegacyNodeEvent } from "../canon/legacy-names.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
@@ -415,8 +414,7 @@ export const handleNodeEvent = async (
   nodeId: string,
   evt: NodeEvent,
 ): Promise<NodeEventOutcome | undefined> => {
-  // An installed Sidekick from before the rename sends its events under the old namespace (ruling 45).
-  switch (normalizeLegacyNodeEvent(evt.event)) {
+  switch (evt.event) {
     case "voice.transcript": {
       const obj = parsePayloadObject(evt.payloadJSON);
       if (!obj) {

@@ -1,20 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GatewayClient } from "@/gateway/client";
 import {
-  addToHarnessPool,
   harnessesInTable,
-  HarnessPoolEditError,
   inlineChain,
-  orderHarnessPool,
-  removeFromHarnessPool,
+  setHarnessDefaultMachine,
+  setHarnessPoolBinding,
+  setHarnessSetting,
 } from "@/gateway/harnessPool";
 import type { RoutingRule, RoutingTable } from "@/gateway/routing";
-
-/**
- * The rule Admin > Harnesses reads: an ordinary routing rule for scope `harness:<name>`. The page saves it through
- * `routing.profiles.set` on the harness's built-in profile, whose writer keeps what the page does not touch
- * (runtime `agents/routing/profile-writes.test.ts`).
- */
 
 const claudeRule = (patch: Partial<RoutingRule> = {}): RoutingRule => ({
   id: "harness-claude",
@@ -23,6 +16,11 @@ const claudeRule = (patch: Partial<RoutingRule> = {}): RoutingRule => ({
   use: { models: ["anthropic/claude-opus-5-5[high]", "anthropic/claude-sonnet-5"] },
   ...patch,
 });
+
+function gateway(answer: unknown) {
+  const request = vi.fn(async (_method: string, _params?: Record<string, unknown>) => answer);
+  return { client: { request } as unknown as GatewayClient, request };
+}
 
 describe("harnessesInTable", () => {
   it("names the harnesses the table has a scope rule for, in order, once each", () => {
@@ -36,7 +34,6 @@ describe("harnessesInTable", () => {
       ],
     };
     expect(harnessesInTable(table)).toEqual(["claude", "gemini"]);
-    // A name the runtime would refuse is no tab: its link would open another harness.
     expect(
       harnessesInTable({ rules: [{ id: "x", when: [{ provider: "scope", value: ["harness:My Tool", "harness:Upper", "harness:ok_2"] }], use: { models: ["x/y"] } }] }),
     ).toEqual(["ok_2"]);
@@ -50,70 +47,35 @@ describe("inlineChain", () => {
     expect(inlineChain(null)).toEqual([]);
     expect(inlineChain(claudeRule({ use: { list: "main" } }))).toBeNull();
     expect(inlineChain(claudeRule({ use: { role: "coding" } }))).toBeNull();
-    // An Auto pick has models too, but a chain written back would turn it into a fixed one.
     expect(inlineChain(claudeRule({ use: { auto: true, models: ["anthropic/claude-opus-5-5"] } }))).toBeNull();
   });
 });
 
-/**
- * The list's three writes. The runtime answers `{ ok, harness, changed, list }`, or an error frame whose payload says why
- * (`code`, and for billing the `phrase`). They throw on a refusal, as `clearAccountCooldown` does, so a caller that
- * toasts "added" never says so for an add that was refused.
- */
-function gateway(answer: unknown) {
-  const request = vi.fn(async (_method: string, _params?: Record<string, unknown>) => answer);
-  return { client: { request } as unknown as GatewayClient, request };
-}
-const EDITED = { ok: true, payload: { ok: true, harness: "claude", changed: true, list: [{ profileId: "anthropic:a" }] } };
+describe("two-mode harness settings writes", () => {
+  it("binds an endpoint-routed harness to a pool and/or routing profile via harnesses.settings.set", async () => {
+    const { client, request } = gateway({ ok: true, payload: { ok: true } });
+    await setHarnessPoolBinding(client, "claude", { poolId: "studio" });
+    expect(request).toHaveBeenCalledWith("harnesses.settings.set", { harness: "claude", poolId: "studio" });
 
-describe("the list's writes", () => {
-  it("adds by profile id, at a place when given, with the phrase the dialog showed", async () => {
-    const { client, request } = gateway(EDITED);
-    const done = await addToHarnessPool(client, "claude", "anthropic:key", { position: 0, phrase: "pay_per_use" });
-    expect(request).toHaveBeenCalledWith("harnesses.pool.add", { harness: "claude", profileId: "anthropic:key", position: 0, phrase: "pay_per_use" });
-    expect(done).toMatchObject({ changed: true, list: [{ profileId: "anthropic:a" }] });
+    await setHarnessPoolBinding(client, "codex", { routingProfile: "gpt-coding" });
+    expect(request).toHaveBeenLastCalledWith("harnesses.settings.set", { harness: "codex", routingProfile: "gpt-coding" });
   });
 
-  it("sends neither a place nor a phrase it was not given, so an account already listed stays where it is", async () => {
-    const { client, request } = gateway(EDITED);
-    await addToHarnessPool(client, "codex", "openai-codex:main");
-    expect(request).toHaveBeenCalledWith("harnesses.pool.add", { harness: "codex", profileId: "openai-codex:main" });
-  });
-
-  it("takes an account out, and sends the whole list's ids for an order", async () => {
-    const { client, request } = gateway(EDITED);
-    await removeFromHarnessPool(client, "claude", "anthropic:a");
-    expect(request).toHaveBeenLastCalledWith("harnesses.pool.remove", { harness: "claude", profileId: "anthropic:a" });
-    await orderHarnessPool(client, "claude", ["anthropic:b", "anthropic:a"]);
-    expect(request).toHaveBeenLastCalledWith("harnesses.pool.order", { harness: "claude", order: ["anthropic:b", "anthropic:a"] });
-  });
-
-  it("throws the runtime's reason on an error frame, with its code and the phrase it asks again with", async () => {
-    const { client } = gateway({
-      ok: false,
-      payload: { code: "changed", phrase: "plan_can_cost_extra" },
-      error: { code: "INVALID_REQUEST", message: "anthropic:key bills another way than when this was asked. Ask again." },
-    });
-    const refused = await addToHarnessPool(client, "claude", "anthropic:key", { phrase: "pay_per_use" }).catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(HarnessPoolEditError);
-    expect(refused).toMatchObject({
-      code: "changed",
-      phrase: "plan_can_cost_extra",
-      message: "anthropic:key bills another way than when this was asked. Ask again.",
+  it("sets defaultMachineId for a machine-signed-in harness via harnesses.settings.set", async () => {
+    const { client, request } = gateway({ ok: true, payload: { ok: true } });
+    await setHarnessDefaultMachine(client, "antigravity", "node-host.example.com");
+    expect(request).toHaveBeenCalledWith("harnesses.settings.set", {
+      harness: "antigravity",
+      defaultMachineId: "node-host.example.com",
     });
   });
 
-  it("throws with no code when the refusal gave none, or one this build does not know", async () => {
-    const plain = await removeFromHarnessPool(gateway({ ok: false, error: { code: "UNAVAILABLE", message: "no store" } }).client, "claude", "x").catch(
-      (error: unknown) => error,
-    );
-    expect(plain).toMatchObject({ message: "no store" });
-    expect((plain as HarnessPoolEditError).code).toBeUndefined();
-    const unknown = await orderHarnessPool(
-      gateway({ ok: false, payload: { code: "from_the_future" }, error: { code: "INVALID_REQUEST", message: "no" } }).client,
-      "claude",
-      ["a"],
-    ).catch((error: unknown) => error);
-    expect((unknown as HarnessPoolEditError).code).toBeUndefined();
+  it("preserves reporting/connectors writes and throws gateway error messages", async () => {
+    const { client, request } = gateway({ ok: true, payload: { ok: true } });
+    await setHarnessSetting(client, "claude", "reporting", "off");
+    expect(request).toHaveBeenCalledWith("harnesses.settings.set", { harness: "claude", setting: "reporting", value: "off" });
+
+    const failing = gateway({ ok: false, error: { message: "unknown pool" } });
+    await expect(setHarnessPoolBinding(failing.client, "claude", { poolId: "missing" })).rejects.toThrow("unknown pool");
   });
 });

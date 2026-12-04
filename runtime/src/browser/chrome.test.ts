@@ -466,7 +466,7 @@ describe("browser chrome helpers", () => {
   });
 
   it.runIf(process.platform !== "win32")(
-    "stopPlayerOneChrome waits for the isolated process group after the root exits",
+    "stopPlayerOneChrome sends SIGTERM only to the browser root PID and escalates SIGKILL to the process group",
     async () => {
       const pid = 42_424;
       const proc = makeChromeTestProc();
@@ -475,11 +475,11 @@ describe("browser chrome helpers", () => {
         targetPid: number,
         signal?: NodeJS.Signals | number,
       ) => {
-        if (targetPid !== -pid) {
+        if (targetPid === pid && signal === "SIGTERM") {
+          proc.exitCode = 0;
           return true;
         }
-        if (signal === "SIGTERM") {
-          proc.exitCode = 0;
+        if (targetPid !== -pid) {
           return true;
         }
         if (signal === "SIGKILL") {
@@ -496,7 +496,8 @@ describe("browser chrome helpers", () => {
 
       await stopChromeWithProc(proc, 1, pid);
 
-      expect(killSpy).toHaveBeenCalledWith(-pid, "SIGTERM");
+      expect(killSpy).toHaveBeenCalledWith(pid, "SIGTERM");
+      expect(killSpy).not.toHaveBeenCalledWith(-pid, "SIGTERM");
       expect(killSpy).toHaveBeenCalledWith(-pid, "SIGKILL");
     },
   );

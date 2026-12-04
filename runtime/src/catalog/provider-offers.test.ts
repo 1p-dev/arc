@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { useFixtureCatalogue } from "../../test/helpers/models.js";
 import { MODEL_LIST_KINDS } from "../agents/tools/models-kinds.js";
 import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
-import { curatedProviderOffers, kindsServedByAccount, PROVIDER_OFFER_KINDS } from "./provider-offers.js";
+import {
+  curatedProviderOffers,
+  kindsServedByAccount,
+  kindsServedByRouterAccount,
+  PROVIDER_OFFER_KINDS,
+  routerAccountCatalogueProviderId,
+} from "./provider-offers.js";
 
 // What the Accounts page shows on each provider comes from its catalogue file
 // alone (plan one-provider-connection, phase 2). The fixture's providers each
@@ -92,5 +98,56 @@ describe("the accounts that serve live calls, on the real catalogue", () => {
     expect(kindsServedByAccount({ provider: "openai-codex", signIn: true })).not.toContain("live-voice");
     expect(kindsServedByAccount({ provider: "openai", signIn: true })).not.toContain("live-voice");
     expect(kindsServedByAccount({ provider: "anthropic", signIn: false })).not.toContain("live-voice");
+  });
+});
+
+describe("the kinds a router account serves, from its upstream service", () => {
+  it("maps CLIProxyAPI account types to curated providers while leaving generic OpenAI-compatible accounts unmapped", () => {
+    expect(routerAccountCatalogueProviderId("claude")).toBe("anthropic");
+    expect(routerAccountCatalogueProviderId("anthropic")).toBe("anthropic");
+    expect(routerAccountCatalogueProviderId("antigravity")).toBe("google");
+    expect(routerAccountCatalogueProviderId("gemini")).toBe("google");
+    expect(routerAccountCatalogueProviderId("codex")).toBe("openai-codex");
+    expect(routerAccountCatalogueProviderId("openai")).toBe("openai");
+    expect(routerAccountCatalogueProviderId("grok")).toBe("xai");
+    expect(routerAccountCatalogueProviderId("kimi")).toBe("kimi-coding");
+    expect(routerAccountCatalogueProviderId("openai-compatibility-mybox")).toBeUndefined();
+    expect(routerAccountCatalogueProviderId(undefined)).toBeUndefined();
+  });
+
+  it("stops false image-generation on Claude and Antigravity sign-ins while matching direct Codex", () => {
+    expect(kindsServedByRouterAccount({ type: "claude", signIn: true })).toEqual([
+      "chat",
+      "image-description",
+      "pdf-reading",
+    ]);
+    expect(kindsServedByRouterAccount({ type: "antigravity", signIn: true })).toEqual([
+      "chat",
+      "image-description",
+      "pdf-reading",
+    ]);
+    expect(kindsServedByRouterAccount({ type: "codex", signIn: true })).toEqual([
+      "chat",
+      "image-generation",
+      "image-description",
+      "pdf-reading",
+    ]);
+    // Direct API-key upstream accounts behind a router stay scoped to router-dispatchable kinds.
+    expect(kindsServedByRouterAccount({ type: "anthropic", signIn: false })).toEqual([
+      "chat",
+      "image-description",
+      "pdf-reading",
+    ]);
+    expect(kindsServedByRouterAccount({ type: "openai", signIn: false })).toEqual([
+      "chat",
+      "image-generation",
+      "image-description",
+      "pdf-reading",
+    ]);
+    expect(kindsServedByRouterAccount({ type: "openai-compatibility-mybox", signIn: false })).toEqual([
+      "chat",
+      "image-generation",
+    ]);
+    expect(kindsServedByRouterAccount({ type: "openai-compatibility-mybox", signIn: true })).toEqual(["chat"]);
   });
 });

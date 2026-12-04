@@ -1,5 +1,6 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { getTailPreCompactionMetadata } from "../sessions/session-manager-tail.js";
 import type { SessionPin } from "../sessions/session-pins.js";
 import { WARNING_REARM_WINDOW_RATIO, type CompactionBoundaries } from "./compaction-boundaries.js";
 import { type CompactionGenerationScan, scanCompactionGeneration } from "./compaction-generation.js";
@@ -61,6 +62,7 @@ export function resolveCompactionWarningRuntimeState(params: {
         Math.floor(params.boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO),
     ),
     triggerBoundaryTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok -- token count
+    preTailSeed: getTailPreCompactionMetadata(params.sessionManager)?.compactionGeneration,
   });
   const latest = scan.latestWarning;
   const resolvedCompactionMarker =

@@ -136,7 +136,7 @@ async function pendingInboxEntries(
     return [];
   }
   const limit = pendingEntryLimit(admittedEntries(admittedPendingKeys, INBOX_KEY_PREFIX));
-  const pending = await listPendingInboxEntries(row, inbox, limit, signal);
+  const pending = await listPendingInboxEntries(row, inbox, limit, signal, admittedPendingKeys.length === 0);
   return pending.toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
@@ -162,8 +162,19 @@ export async function memorySystemPendingWork(
   const inboxEntries = await pendingInboxEntries(row, excludedRoots, admittedPendingKeys, signal);
   const inboxFiles = inboxEntries.length;
   const memRoot = dirname(inbox);
+  const resolvedZones = resolveZones(settings);
+  const policyFingerprint = JSON.stringify({
+    excluded: excludedRoots
+      .map((rootValue) => normaliseTargetRelativePath(rootValue))
+      .filter((value): value is string => value !== null)
+      .toSorted(),
+    zones: resolvedZones.map((zone) => ({
+      path: normalizeZonePath(zone.path) ?? zone.path,
+      policy: zone.mount ? "untouched" : zone.policy,
+    })),
+  });
   const organizeOnce: ZonePendingWork[] = [];
-  for (const z of resolveZones(settings)) {
+  for (const z of resolvedZones) {
     signal?.throwIfAborted();
     const policy = z.mount ? "untouched" : z.policy;
     if (policy !== "organize-once") {
@@ -191,6 +202,7 @@ export async function memorySystemPendingWork(
       // walk's `${zone}/...` names that pendingWorkSnapshot keyed), and pendingEntryLimit
       // matches the keys byte for byte, so a resolving or case-folding helper does not apply.
       admittedEntries(admittedPendingKeys, zoneKeyPrefix(zonePath)).filter((file) => file.startsWith(`${zonePath}/`)),
+      admittedPendingKeys.length === 0 ? policyFingerprint : undefined,
     );
     if (newFiles.length > 0) {
       organizeOnce.push({ zone: zonePath, newFiles });

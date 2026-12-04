@@ -391,7 +391,7 @@ export function genericProviderDefs(rows: readonly ConnectableProvider[]): Provi
       {
         id: row.id,
         name: row.label,
-        description: card.description,
+        description: row.fromExtension && row.description ? row.description : card.description,
         color: "bg-muted text-muted-foreground",
         auth: "api-key",
         placeholder: card.keyPlaceholder,
@@ -418,6 +418,39 @@ export function genericProviderDefs(rows: readonly ConnectableProvider[]): Provi
 /** The provider id an account of this card is stored under, as the catalogue rows and the Accounts page name it. */
 export function catalogueIdOf(def: Pick<ProviderDef, "id" | "connect" | "oauthProvider">): string {
   return (def.connect?.providerId ?? def.oauthProvider ?? def.id).toLowerCase();
+}
+
+/**
+ * Overlay an extension-supplied label and description from `providers.available`
+ * onto a card definition. Non-extension (stock bundled) rows leave hand-written
+ * copy untouched so stock installs look identical.
+ */
+export function applyProviderRowCopy(def: ProviderDef, row: ConnectableProvider | undefined): ProviderDef {
+  if (!row?.fromExtension) return def;
+  const name = row.extensionLabel ?? def.name;
+  const extensionDescription = row.description ?? row.card?.description;
+  const description = extensionDescription ?? def.description;
+  if (name === def.name && description === def.description && !extensionDescription) return def;
+  const next: ProviderDef = {
+    ...def,
+    name,
+    description,
+  };
+  if (extensionDescription) delete next.connectDescription;
+  return next;
+}
+
+/**
+ * All provider cards for the Add an account chooser and connect dialog: the
+ * hand-written cards (with extension-supplied labels and descriptions applied
+ * when present) followed by the catalogue's generic cards.
+ */
+export function providerDefs(rows: readonly ConnectableProvider[]): ProviderDef[] {
+  const byId = new Map(rows.map((row) => [row.id, row] as const));
+  return [
+    ...ALL_PROVIDER_DEFS.map((def) => applyProviderRowCopy(def, byId.get(catalogueIdOf(def)))),
+    ...genericProviderDefs(rows),
+  ];
 }
 
 /** Map from an account's provider to the card that reconnects it. */

@@ -25,8 +25,9 @@ function seedRunningProfileState(state: ReturnType<typeof makeState>, profileNam
 }
 
 async function expectOldManagedTabClose(fetchMock: ReturnType<typeof vi.fn>): Promise<void> {
+  // Chromium /json/list is newest-first, so OLD8 at the tail is the oldest tab evicted first.
   await vi.waitFor(() => {
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/json/close/OLD1"), expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/json/close/OLD8"), expect.any(Object));
   });
 }
 
@@ -39,7 +40,7 @@ function createOldTabCleanupFetchMock(
     if (value.includes("/json/list")) {
       return { ok: true, json: async () => existingTabs } as unknown as Response;
     }
-    if (value.includes("/json/close/OLD1")) {
+    if (value.includes("/json/close/OLD8")) {
       return { ok: true, json: async () => ({}) } as unknown as Response;
     }
     if (params?.rejectNewTabClose && value.includes("/json/close/NEW")) {
@@ -197,7 +198,7 @@ describe("browser server-context tab selection state", () => {
     const fetchMock = createManagedTabListFetchMock({
       existingTabs,
       onClose: (url) => {
-        if (url.includes("/json/close/OLD1")) {
+        if (url.includes("/json/close/OLD8")) {
           return new Promise<Response>(() => {});
         }
         throw new Error(`unexpected fetch: ${url}`);

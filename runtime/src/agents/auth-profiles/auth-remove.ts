@@ -22,14 +22,29 @@ import {
 } from "../../canon/paths.js";
 import { writeLegacyConfigCopySync } from "../../config/legacy-config-copy.js";
 import { SKIP_WRITE, mutateConfigFile } from "../../config/mutate.js";
+import {
+  removeRouterMintedClientKeysOnDisconnect,
+  type RouterClientKeyLeftover,
+} from "../../gateway/router-panel/client-key.js";
+import {
+  isCliProxyProviderRecord,
+  normalizeRouterUpstreamRootUrl,
+  readRouterPanelMeta,
+} from "../../gateway/router-panel/config.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { deleteProviderVaultCredentials } from "../../vault/provider-credentials.js";
+import { getProvider } from "../providers/store.js";
+import { removeProfilesFromAccountPools } from "../routing/pools-store.js";
 import { accountBackfillAttempts } from "./account-identity.js";
 import type { Logger } from "./account-identity.js";
+import {
+  isVirtualOrRouterDerivedProfile,
+  notifyAdapterOnDisconnect,
+  virtualAccountProfilesOf,
+} from "./adapter-sync.js";
 import { findLegacyConfigFiles, flushAuthCaches } from "./auth-config-patch.js";
 import { listAgentDirs } from "./onboard-status.js";
 import { deleteAuthProfile } from "./profiles.js";
-import { isRouterDerivedProfile, routerDerivedProfilesOf } from "./router-derived.js";
 import { loadAuthProfileStoreForAgent, repairAuthProfileStoreReferences } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 
@@ -89,7 +104,10 @@ export async function handleOnboardAuthRemove(params: {
   removeDerivedCount?: unknown;
   stateDir: string;
   log: Logger;
-}): Promise<{ ok: true } | { ok: false; error: string; confirm?: RouterDerivedRemoveConfirm }> {
+}): Promise<
+  | { ok: true; routerClientKeyLeftovers?: RouterClientKeyLeftover[] }
+  | { ok: false; error: string; confirm?: RouterDerivedRemoveConfirm }
+> {
   const { stateDir, log } = params;
 
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
@@ -149,18 +167,22 @@ export async function handleOnboardAuthRemove(params: {
   // resurrect divergent files for symlink-less agents. When opted out, remove
   // across all agent dirs.
   const agentDirs = isAuthSingleStore() ? [getCanonicalAuthDir()] : listAgentDirs(stateDir);
-  // A router's derived account (router full integration, S3) is the router's: it goes when the router stops listing
-  // the account, or with the whole connection, never on its own.
+  // A synced virtual account (or legacy router-derived account) belongs to its adapter/router connection:
+  // it goes when the adapter stops listing it, or with the parent connection, never on its own.
   if (
-    agentDirs.some((agentDir) => isRouterDerivedProfile(loadAuthProfileStoreForAgent(agentDir).profiles, profileId))
+    agentDirs.some((agentDir) =>
+      isVirtualOrRouterDerivedProfile(loadAuthProfileStoreForAgent(agentDir).profiles, profileId),
+    )
   ) {
     return { ok: false, error: ROUTER_DERIVED_REMOVE_REFUSED };
   }
-  // A router connection's own account takes its derived accounts with it, on the operator's confirm for them: left
-  // behind they would sit on a dead key.
-  // Each agent dir's own derived accounts: the write in each dir is held to that dir's count.
+  // A router/adapter connection's own account takes its synced virtual accounts with it, on the operator's confirm
+  // for them: left behind they would sit on a dead key.
   const derivedByDir = new Map(
-    agentDirs.map((agentDir) => [agentDir, routerDerivedProfilesOf(loadAuthProfileStoreForAgent(agentDir), profileId)]),
+    agentDirs.map((agentDir) => [
+      agentDir,
+      virtualAccountProfilesOf(loadAuthProfileStoreForAgent(agentDir), profileId),
+    ]),
   );
   const derivedProfiles = [...new Set([...derivedByDir.values()].flat())];
   const removeDerivedCount = typeof params.removeDerivedCount === "number" ? params.removeDerivedCount : undefined;
@@ -219,9 +241,44 @@ export async function handleOnboardAuthRemove(params: {
       };
     }
   }
+  let routerClientKeyLeftovers: RouterClientKeyLeftover[] = [];
   if (removed > 0 && removedProvider) {
+    try {
+      removeProfilesFromAccountPools([profileId, ...derivedProfiles]);
+    } catch (err) {
+      log.warn(`Auth profile ${profileId} pool cleanup skipped: ${textFromUnknown(err)}`);
+    }
     const separator = profileId.indexOf(":");
     const label = separator >= 0 ? profileId.slice(separator + 1) : "default";
+    // Remove any Arc-minted client key from CLIProxyAPI and invoke adapter.onDisconnect before the Vault item is deleted.
+    // Never blocks local removal: leftovers are returned and logged without any secret value.
+    try {
+      const providerRecord = getProvider(removedProvider);
+      await notifyAdapterOnDisconnect({
+        provider: removedProvider,
+        connectionProfileId: profileId,
+        providerRecord,
+      });
+      if (providerRecord && isCliProxyProviderRecord(providerRecord)) {
+        const managementKeyItemId = readRouterPanelMeta(providerRecord.meta)?.managementKeyVaultItemId;
+        const routerRoot = normalizeRouterUpstreamRootUrl(providerRecord.baseUrl);
+        if (managementKeyItemId && routerRoot) {
+          routerClientKeyLeftovers = await removeRouterMintedClientKeysOnDisconnect({
+            provider: removedProvider,
+            labels: [label],
+            routerRoot,
+            managementKeyItemId,
+          });
+          if (routerClientKeyLeftovers.length > 0) {
+            log.warn(
+              `Auth profile ${profileId} removed locally; router client key could not be removed from CLIProxyAPI: ${routerClientKeyLeftovers.map((entry) => entry.message).join("; ")}`,
+            );
+          }
+        }
+      }
+    } catch (err) {
+      log.warn(`Auth profile ${profileId} router client key cleanup skipped: ${textFromUnknown(err)}`);
+    }
     try {
       await deleteProviderVaultCredentials({
         provider: removedProvider,
@@ -275,5 +332,8 @@ export async function handleOnboardAuthRemove(params: {
   // Flush caches so the removed profile drops out of the runtime snapshot.
   flushAuthCaches(log);
 
-  return { ok: true };
+  return {
+    ok: true,
+    ...(routerClientKeyLeftovers.length > 0 ? { routerClientKeyLeftovers } : {}),
+  };
 }

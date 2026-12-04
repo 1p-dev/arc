@@ -130,6 +130,8 @@ export type OwnerBillingView = {
   models: Record<string, OwnerBillingEntry>;
   /** An agent's Not set, while the default stays unset. */
   cleared?: OwnerBillingCleared;
+  /** The router connection profile this setting was inherited from (e.g. `cliproxy:default`), when inherited. */
+  inheritedFrom?: string;
 };
 
 export function isOwnerBillingMode(value: unknown): value is OwnerBillingMode {

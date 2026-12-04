@@ -13,14 +13,34 @@ export const ROUTER_INSTANCE_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const ROUTER_PANEL_SHA256_RE = /^[a-f0-9]{64}$/;
 
 /**
- * Known-good upstream `management.html` SHA-256 digests.
- * - `2f6cf57a8ca4ace1fadde0280cbd41084f56999738d0e692a30b135420f7fc30`:
- *   `router-for-me/Cli-Proxy-API-Management-Center@v1.27.2` release asset
- *   (matches `1p-provider/deploy/versions.env` `PANEL_SHA256`).
+ * Supported CLIProxyAPI semver range for version-aware Open Management
+ * (verified on CLIProxyAPI `8.0.52` and `8.1.14`).
  */
-export const DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256: readonly string[] = [
-  "2f6cf57a8ca4ace1fadde0280cbd41084f56999738d0e692a30b135420f7fc30",
-];
+export const SUPPORTED_CLIPROXY_VERSION_RANGE = ">=8.0.0 <9.0.0";
+
+/**
+ * Strictly read-only, zero-secret management route used to read the running
+ * router's `X-CPA-VERSION` header (mirrors `CLIPROXY_MANAGEMENT_ROUTES.serverVersion`).
+ */
+export const CLIPROXY_VERSION_PROBE_PATH = "/v0/management/debug";
+
+/**
+ * Default pinned `management.html` SHA-256 digests: empty by default because
+ * Open Management validates CLIProxyAPI version compatibility (`>=8.0.0 <9.0.0`)
+ * plus structural HTML origin-isolation checks rather than hard-pinning v1.27.2.
+ * Operators may still explicitly set `RouterPanelMeta.pinnedSha256` for a custom build.
+ */
+export const DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256: readonly string[] = [];
+
+/**
+ * Operator consent for Arc to automatically name unnamed accounts behind this router (`a1`, `a2`…, T-cd04bbac9d57).
+ * Bound to the router root and management key Vault item that were confirmed, so moving the router to another address
+ * or replacing its management key never carries consent over without a new confirm.
+ */
+export interface RouterPanelNamingConsent {
+  routerRoot: string;
+  managementKeyVaultItemId: string;
+}
 
 /** Non-secret router management panel settings persisted in `providers.db` `meta.routerPanel`. */
 export interface RouterPanelMeta {
@@ -28,6 +48,30 @@ export interface RouterPanelMeta {
   managementKeyVaultItemId?: string;
   /** Optional operator-pinned SHA-256 hex digest for a verified custom `management.html` build. */
   pinnedSha256?: string;
+  /**
+   * The number the next account Arc names on this router takes (`a<n>`, A-1201-12). Only ever goes up, and survives
+   * a key being cleared or relinked, so a name Arc gave is never given again.
+   */
+  nextAccountNumber?: number;
+  /** Server-owned consent for automatic account naming on read (T-cd04bbac9d57). */
+  namingConsent?: RouterPanelNamingConsent;
+  /**
+   * Set when a management key is cleared or replaced without a naming confirm, or when the router moves to another
+   * root, so an older monotonic `nextAccountNumber` can never silently carry consent onto another router or key.
+   */
+  namingConsentRevoked?: boolean;
+}
+
+/** The highest account number Arc keeps count of; beyond it naming stops. */
+export const MAX_ROUTER_ACCOUNT_NUMBER = 9_999_999;
+
+function accountNumberOf(value: unknown): number | undefined {
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 1 &&
+    value <= MAX_ROUTER_ACCOUNT_NUMBER + 1
+    ? value
+    : undefined;
 }
 
 export function isValidRouterInstanceId(value: unknown): value is string {
@@ -116,6 +160,22 @@ export function normalizeRouterUpstreamRootUrl(baseUrl: string | undefined): str
   return normalizeCliProxyRootUrl(trimmed);
 }
 
+function readNamingConsent(raw: unknown): RouterPanelNamingConsent | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const rec = raw as Record<string, unknown>;
+  const routerRoot = normalizeRouterUpstreamRootUrl(typeof rec.routerRoot === "string" ? rec.routerRoot : undefined);
+  const managementKeyVaultItemId =
+    typeof rec.managementKeyVaultItemId === "string" && rec.managementKeyVaultItemId.trim()
+      ? rec.managementKeyVaultItemId.trim()
+      : undefined;
+  if (!routerRoot || !managementKeyVaultItemId) {
+    return undefined;
+  }
+  return { routerRoot, managementKeyVaultItemId };
+}
+
 export function readRouterPanelMeta(meta: Record<string, unknown> | undefined): RouterPanelMeta | undefined {
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
     return undefined;
@@ -130,12 +190,18 @@ export function readRouterPanelMeta(meta: Record<string, unknown> | undefined): 
       ? rec.managementKeyVaultItemId.trim()
       : undefined;
   const pinnedSha256 = normalizePinnedSha256(rec.pinnedSha256);
-  if (!managementKeyVaultItemId && !pinnedSha256) {
+  const nextAccountNumber = accountNumberOf(rec.nextAccountNumber);
+  const namingConsent = readNamingConsent(rec.namingConsent);
+  const namingConsentRevoked = !namingConsent && rec.namingConsentRevoked === true ? true : undefined;
+  if (!managementKeyVaultItemId && !pinnedSha256 && !nextAccountNumber && !namingConsent && !namingConsentRevoked) {
     return undefined;
   }
   return {
     ...(managementKeyVaultItemId ? { managementKeyVaultItemId } : {}),
     ...(pinnedSha256 ? { pinnedSha256 } : {}),
+    ...(nextAccountNumber ? { nextAccountNumber } : {}),
+    ...(namingConsent ? { namingConsent } : {}),
+    ...(namingConsentRevoked ? { namingConsentRevoked } : {}),
   };
 }
 
@@ -144,11 +210,34 @@ export function withRouterPanelMeta(
   next: RouterPanelMeta | undefined,
 ): Record<string, unknown> | undefined {
   const base: Record<string, unknown> = meta && typeof meta === "object" && !Array.isArray(meta) ? { ...meta } : {};
+  const prevMeta = readRouterPanelMeta(meta);
+  // The account counter is kept whatever `next` says, and only goes up: a name Arc gave is never given again.
+  const counter =
+    Math.max(accountNumberOf(next?.nextAccountNumber) ?? 0, prevMeta?.nextAccountNumber ?? 0) || undefined;
+  const managementKeyVaultItemId = next?.managementKeyVaultItemId;
+  // Naming consent stays only while it is bound to the active linked management key.
+  const parsedConsent = readNamingConsent(next?.namingConsent);
+  const namingConsent =
+    managementKeyVaultItemId && parsedConsent && parsedConsent.managementKeyVaultItemId === managementKeyVaultItemId
+      ? parsedConsent
+      : undefined;
+  // Once cleared or replaced without a naming confirm, revocation persists until a fresh confirmed grant writes namingConsent.
+  const revokedFromClearedConsent = Boolean(
+    prevMeta?.namingConsent && managementKeyVaultItemId !== prevMeta.namingConsent.managementKeyVaultItemId,
+  );
+  const namingConsentRevoked =
+    !namingConsent &&
+    (next?.namingConsentRevoked === true || prevMeta?.namingConsentRevoked === true || revokedFromClearedConsent)
+      ? true
+      : undefined;
   const cleaned =
-    next && (next.managementKeyVaultItemId || next.pinnedSha256)
+    managementKeyVaultItemId || next?.pinnedSha256 || counter || namingConsent || namingConsentRevoked
       ? {
-          ...(next.managementKeyVaultItemId ? { managementKeyVaultItemId: next.managementKeyVaultItemId } : {}),
-          ...(next.pinnedSha256 ? { pinnedSha256: next.pinnedSha256 } : {}),
+          ...(managementKeyVaultItemId ? { managementKeyVaultItemId } : {}),
+          ...(next?.pinnedSha256 ? { pinnedSha256: next.pinnedSha256 } : {}),
+          ...(counter ? { nextAccountNumber: counter } : {}),
+          ...(namingConsent ? { namingConsent } : {}),
+          ...(namingConsentRevoked ? { namingConsentRevoked } : {}),
         }
       : undefined;
   if (cleaned) {
@@ -159,6 +248,45 @@ export function withRouterPanelMeta(
   return Object.keys(base).length > 0 ? base : undefined;
 }
 
+export type RouterAutoNamingConsentState = "saved" | "carried" | "none";
+
+/**
+ * Resolves whether an enabled CLIProxyAPI router has automatic account naming consent (T-cd04bbac9d57, option a):
+ * - `"saved"`: explicit server-owned `namingConsent` bound to both the current router root and linked management key;
+ * - `"carried"`: pre-existing router with no explicit `namingConsent` and no revocation whose Arc-owned
+ *   `nextAccountNumber > 1` (moved only by Arc's confirmed naming) on the same root and linked key;
+ * - `"none"`: otherwise (fails closed on moved root, replaced/cleared key, disabled router, or never-named router,
+ *   including a router where the customer named an account `a1` themselves).
+ */
+export function resolveRouterAutoNamingConsent(record: ProviderRecord | undefined): RouterAutoNamingConsentState {
+  if (!record || !record.enabled || !isCliProxyProviderRecord(record)) {
+    return "none";
+  }
+  const meta = readRouterPanelMeta(record.meta);
+  const root = normalizeRouterUpstreamRootUrl(record.baseUrl);
+  if (!meta?.managementKeyVaultItemId || !root) {
+    return "none";
+  }
+  if (meta.namingConsent) {
+    return meta.namingConsent.routerRoot === root &&
+      meta.namingConsent.managementKeyVaultItemId === meta.managementKeyVaultItemId
+      ? "saved"
+      : "none";
+  }
+  if (meta.namingConsentRevoked) {
+    return "none";
+  }
+  return (meta.nextAccountNumber ?? 0) > 1 ? "carried" : "none";
+}
+
+/**
+ * True only when `record` is an enabled CLIProxyAPI router with saved or carried automatic account naming consent
+ * bound to its current router root and linked management key (T-cd04bbac9d57).
+ */
+export function hasRouterAutoNamingConsent(record: ProviderRecord | undefined): boolean {
+  return resolveRouterAutoNamingConsent(record) !== "none";
+}
+
 /** True when a caller-supplied provider `meta` object attempts to set or clear server-owned `routerPanel`. */
 export function hasProtectedRouterPanelMetaKey(meta: unknown): boolean {
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
@@ -167,14 +295,27 @@ export function hasProtectedRouterPanelMetaKey(meta: unknown): boolean {
   return Object.prototype.hasOwnProperty.call(meta, "routerPanel");
 }
 
-/** Preserves server-owned `meta.routerPanel` from `existingMeta` across routine general provider edits. */
+/**
+ * Preserves server-owned `meta.routerPanel` from `existingMeta` across routine general provider edits.
+ * When `rootOrTypeChanged` is true (G29), unlinks `managementKeyVaultItemId`, clears `pinnedSha256`, and marks
+ * `namingConsentRevoked: true` so neither the old router's management key nor carried naming consent can apply to a
+ * different router root, while keeping `nextAccountNumber` (Arc's monotonic counter on this row).
+ */
 export function mergePreservingRouterPanelMeta(
   incomingMeta: Record<string, unknown> | undefined,
   existingMeta: Record<string, unknown> | undefined,
+  opts?: { rootOrTypeChanged?: boolean },
 ): Record<string, unknown> | undefined {
   const existingPanel = readRouterPanelMeta(existingMeta);
   if (!existingPanel) {
     return incomingMeta;
+  }
+  if (opts?.rootOrTypeChanged) {
+    const kept: RouterPanelMeta = {
+      ...(existingPanel.nextAccountNumber !== undefined ? { nextAccountNumber: existingPanel.nextAccountNumber } : {}),
+      namingConsentRevoked: true,
+    };
+    return withRouterPanelMeta(incomingMeta, kept);
   }
   return withRouterPanelMeta(incomingMeta, existingPanel);
 }

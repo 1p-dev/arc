@@ -37,7 +37,14 @@ export type CompactionCacheCallFailure =
   | "attempts_exhausted";
 
 /** The token figures of the attempt that wrote the summary, for the line that says the compaction was made. */
-export type CompactionCallUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };
+export type CompactionCallUsage = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** Provider-reported thinking/reasoning subset of `output`, when exposed. */
+  reasoning?: number;
+};
 
 export type CompactionCacheCallResult =
   | {
@@ -153,11 +160,15 @@ async function sendOnce(params: {
 }
 
 function usageOf(message: AssistantMessage): CompactionCallUsage {
+  const reasoning = message.usage?.reasoning;
   return {
     input: message.usage?.input ?? 0, // secret-scan-ok: token count
     output: message.usage?.output ?? 0, // secret-scan-ok: token count
     cacheRead: message.usage?.cacheRead ?? 0, // secret-scan-ok: token count
     cacheWrite: message.usage?.cacheWrite ?? 0, // secret-scan-ok: token count
+    ...(typeof reasoning === "number" && Number.isFinite(reasoning) && reasoning >= 0
+      ? { reasoning: Math.floor(reasoning) }
+      : {}),
   };
 }
 
@@ -283,7 +294,14 @@ export async function runCompactionCacheCall(params: {
         `expectedCache=${cut.expectedCache} requestAgeMs=${cut.requestAgeMs ?? "none"} ` +
         `cacheLifetime=${params.cacheLifetime} ` +
         `cacheRead=${reply?.usage?.cacheRead ?? 0} cacheWrite=${reply?.usage?.cacheWrite ?? 0} ` +
-        `input=${reply?.usage?.input ?? 0} output=${reply?.usage?.output ?? 0} ` +
+        `input=${reply?.usage?.input ?? 0} output=${reply?.usage?.output ?? 0}` +
+        `${
+          typeof reply?.usage?.reasoning === "number" &&
+          Number.isFinite(reply.usage.reasoning) &&
+          reply.usage.reasoning >= 0
+            ? ` reasoning=${Math.floor(reply.usage.reasoning)}`
+            : ""
+        } ` +
         `stop=${reply?.stopReason ?? "none"} durationMs=${now() - startedAt} model=${model.provider}/${model.id}`,
     );
     if (outcome.kind === "summary") {

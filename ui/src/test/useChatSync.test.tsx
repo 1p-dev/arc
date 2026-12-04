@@ -177,6 +177,7 @@ class MockGatewayClient {
       routeThinking: this.historyPayload.routeThinking ?? null,
       fastMode: this.historyPayload.fastMode ?? null,
       modelFallback: this.historyPayload.modelFallback ?? null,
+      accountBilling: this.historyPayload.accountBilling ?? [],
     };
   }
 
@@ -3362,6 +3363,45 @@ describe("useChatSync", () => {
 
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
     expect(JSON.stringify(result.current.messages)).toContain("replacement reply survives");
+  });
+
+  // T-cbf778d4a8f4 (review-748 P1-3): an open chat's turn that ended on another account (a plan sign-in to the same
+  // provider's key) says so on the chip when the turn ends: the end's activity read carries `accountBilling`.
+  it("takes the chat's account billing from the activity read at a turn's end", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:account-billing-at-end";
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [{ role: "user", content: "first question", __playerOne: { id: "u-1", seq: 1 } }],
+      accountBilling: [{ provider: "xai", billing: "in_your_plan" }],
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    await waitFor(() =>
+      expect(result.current.sessionAccountBilling).toEqual([{ provider: "xai", billing: "in_your_plan" }]),
+    );
+
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "start" } });
+    });
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      accountBilling: [{ provider: "xai", billing: "pay_per_use" }],
+    };
+    const activityCallsBefore = gateway.request.mock.calls.filter(([m]) => m === "chat.activity").length;
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-1", stream: "lifecycle", data: { phase: "end" } });
+    });
+    await waitFor(() => {
+      expect(gateway.request.mock.calls.filter(([m]) => m === "chat.activity").length)
+        .toBeGreaterThan(activityCallsBefore);
+    }, { timeout: 4_000 });
+    await waitFor(() =>
+      expect(result.current.sessionAccountBilling).toEqual([{ provider: "xai", billing: "pay_per_use" }]),
+    );
   });
 
   // T-614c41700827: a finished reply drew twice, the second copy stuck on
@@ -9158,6 +9198,54 @@ describe("useChatSync", () => {
       expect.objectContaining({ message: "use the pending model" }),
     );
     expect(order).toEqual(["settings", "message"]);
+  });
+
+  it("ignores an out-of-order chat.activity poll that resolves after a direct sessions.patch applies", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:direct-patch-newest-wins";
+    let resolveStaleActivity!: (value: unknown) => void;
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation((method, params) => {
+      if (method === "chat.activity") {
+        return new Promise((resolve) => {
+          resolveStaleActivity = resolve;
+        });
+      }
+      return originalRequest(method, params);
+    });
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(resolveStaleActivity).toBeTypeOf("function"));
+
+    // Direct idle sessions.patch completes while the earlier chat.activity poll is still in flight.
+    act(() => {
+      result.current.notifyDirectSessionSettingsApplied({
+        modelOverride: "anthropic/claude-opus-5-5",
+        thinkingLevel: "high",
+        thinkingLevelIsOverride: true,
+        thinkingLevelSource: "session",
+      });
+    });
+    expect(result.current.modelOverride).toBe("anthropic/claude-opus-5-5");
+
+    // The stale chat.activity poll lands out of order with the old model and must NOT revert the applied pick.
+    await act(async () => {
+      resolveStaleActivity({
+        ok: true,
+        payload: {
+          status: "idle",
+          providerOverride: "openai",
+          modelOverride: "gpt-6",
+          thinkingLevel: "low",
+        },
+      });
+      await Promise.resolve();
+    });
+
+    expect(result.current.modelOverride).toBe("anthropic/claude-opus-5-5");
+    expect(result.current.sessionThinkingLevel).toBe("high");
   });
 
   it("takes a field off the waiting settings boundary when a change sets it to undefined (B53)", async () => {

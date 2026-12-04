@@ -188,8 +188,10 @@ const SEAT_KEYS_SCHEMA_VERSION = MACHINES_SCHEMA_VERSION + 1;
 /**
  * Memory accounts (private-repo/1p/plans/memory-space-providers/sections/
  * 03-accounts-billing-and-access.md): the `memory_accounts` table and its
- * index, owned by `ensureMemoryAccountsSchema` in `memory-accounts-schema.ts`.
- * A new table only. Chained after seat keys, never a literal.
+ * indexes (address uniqueness, plus the vault-item index added in
+ * `MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION`), owned by
+ * `ensureMemoryAccountsSchema` in `memory-accounts-schema.ts`. A new table
+ * only. Chained after seat keys, never a literal.
  */
 const MEMORY_ACCOUNTS_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION + 1;
 /**
@@ -247,7 +249,35 @@ const AGENT_HARNESS_SCHEMA_VERSION = MEMORY_SPACES_SCHEMA_VERSION + 1;
  * agents' table, never a literal.
  */
 const AGENT_MCP_SERVERS_SCHEMA_VERSION = AGENT_HARNESS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION;
+/**
+ * Vault deletion reference lookup for connected memory accounts (#806): adds
+ * the partial expression index `idx_memory_accounts_vault_item` on
+ * `memory_accounts(json_extract(credential_ref, '$.id'))` in
+ * `ensureMemoryAccountsSchema`. Additive index only; the version moves so
+ * `1p.db` is copied before the migration on first boot (D-687ad6f74548).
+ * Chained after agent MCP servers, never a literal.
+ */
+const MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION + 1;
+/**
+ * Compaction report attribution (T-8c41f6a3e0b9): adds the nullable
+ * `startedBy` column (`operator`, `agent`, `trigger`, `idle`, `overflow`) to
+ * `compaction_reports` in `ensureCompactionReportColumns`. Additive column only
+ * with no boot backfill; the version moves so `1p.db` is copied before the
+ * migration on first boot (D-687ad6f74548). Chained after memory accounts vault
+ * index, never a literal.
+ */
+const COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION = MEMORY_ACCOUNTS_VAULT_INDEX_SCHEMA_VERSION + 1;
+/**
+ * Per-(target session, sender session) latest-delivered watermark for queued
+ * inter-session messages (T-7e2c9a14b5f3): adds `session_input_sender_watermarks`
+ * so delayed queued messages overtaken by a newer delivery from the same sender
+ * can be flagged `"superseded by <time> message"` in O(1) without scanning
+ * receipts or transcripts. Additive table only; the version moves so `1p.db`
+ * is copied before the migration on first boot (D-687ad6f74548). Chained after
+ * compaction report attribution, never a literal.
+ */
+const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -405,6 +435,14 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
       ON session_index(rootKey, leadKey, sessionKey);
     CREATE INDEX IF NOT EXISTS idx_session_index_kind_recency
       ON session_index(chatKind, lastTextAt DESC, sessionKey);
+    -- The sidebar orders by COALESCE(lastTextAt, updatedAt) (sidebar/store.ts,
+    -- written there the same way, which is what lets SQLite match these), in
+    -- one Project or across all of them. Without them every page sorted every
+    -- chat in a temp b-tree.
+    CREATE INDEX IF NOT EXISTS idx_session_index_project_sort_recency
+      ON session_index(projectId, COALESCE(lastTextAt, updatedAt) DESC, sessionKey);
+    CREATE INDEX IF NOT EXISTS idx_session_index_sort_recency
+      ON session_index(COALESCE(lastTextAt, updatedAt) DESC, sessionKey);
     -- Retired after #214 (chat-catalog/agent-scope.ts no longer widens agent views by harnessMode + rootKey; T-6ba319d295fe).
     DROP INDEX IF EXISTS idx_session_index_harness_root;
   `);
@@ -1019,6 +1057,16 @@ function ensureProjectDefaultWorkspaceColumn(db: DatabaseSync): void {
   }
 }
 
+function ensureProjectPoolColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "allowed_pools_json")) {
+    db.exec("ALTER TABLE projects ADD COLUMN allowed_pools_json TEXT");
+  }
+  if (!columns.some((column) => column.name === "default_pool_id")) {
+    db.exec("ALTER TABLE projects ADD COLUMN default_pool_id TEXT");
+  }
+}
+
 function ensureProjectLinkAccessColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(project_links)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "access")) {
@@ -1095,6 +1143,13 @@ function ensureSessionReportRepairColumns(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_session_locator_state_report_pruning
       ON session_locator_state(sessionKey) WHERE reportState = 'pruning'
   `);
+}
+
+function ensureCompactionReportColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(compaction_reports)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "startedBy")) {
+    db.exec("ALTER TABLE compaction_reports ADD COLUMN startedBy TEXT");
+  }
 }
 
 function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
@@ -1559,6 +1614,47 @@ export function renameLegacyPlayerOneDbNames(db: DatabaseSync): LegacyDbRenameRe
   return report;
 }
 
+/** The UI preference key prefix that holds a Project's chat folders (chat-folders/store.ts). */
+const CHAT_FOLDERS_PREF_PREFIX = "chatFolders:";
+
+/**
+ * One preference row's assignments into chat_folder_assignments, read the way
+ * the sidebar always read them: only string folder ids under an `assign`
+ * object. `row` is the alias that holds `key` and `value_json`.
+ */
+function chatFolderAssignmentsInsertSql(row: "NEW" | "pref"): string {
+  // In a trigger NEW is in scope; the rebuild reads every preference row.
+  const source = row === "pref" ? "ui_preferences pref, " : "";
+  return `INSERT OR REPLACE INTO chat_folder_assignments (project_id, session_key, folder_id)
+      SELECT substr(${row}.key, ${CHAT_FOLDERS_PREF_PREFIX.length + 1}), assignment.key, assignment.value
+        FROM ${source}json_each(
+               CASE
+                 WHEN json_type(${row}.value_json, '$.assign') = 'object'
+                 THEN json_extract(${row}.value_json, '$.assign')
+                 ELSE '{}'
+               END
+             ) assignment
+       WHERE substr(${row}.key, 1, ${CHAT_FOLDERS_PREF_PREFIX.length}) = '${CHAT_FOLDERS_PREF_PREFIX}'
+         AND assignment.type = 'text';`;
+}
+
+/**
+ * Rebuild the derived folder assignments from the preferences at every open.
+ * It costs the number of assignments, not chats, and it heals a database the
+ * triggers did not see being written (a file restored from before them).
+ */
+function rebuildChatFolderAssignments(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec("DELETE FROM chat_folder_assignments");
+    db.exec(chatFolderAssignmentsInsertSql("pref"));
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 export function migratePlayerOneDb(db: DatabaseSync): void {
   renameLegacyPlayerOneDbNames(db);
   db.exec(`
@@ -1573,6 +1669,51 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       updated_at TEXT NOT NULL
     );
 
+    -- Sidebar chat-folder assignments, derived from each Project's
+    -- 'chatFolders:<projectId>' preference ($.assign: sessionKey -> folderId),
+    -- which stays the authority. The triggers below keep it in step with every
+    -- writer of that preference, and rebuildChatFolderAssignments rebuilds it
+    -- from the JSON at every open. sidebar/store.ts reads it so a folder's
+    -- chats are found by key, not by a json_each joined to every chat.
+    CREATE TABLE IF NOT EXISTS chat_folder_assignments (
+      project_id  TEXT NOT NULL,
+      session_key TEXT NOT NULL,
+      folder_id   TEXT NOT NULL,
+      PRIMARY KEY (project_id, session_key)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS idx_chat_folder_assignments_folder
+      ON chat_folder_assignments(project_id, folder_id, session_key);
+
+    CREATE TRIGGER IF NOT EXISTS trg_chat_folder_assignments_pref_insert
+    AFTER INSERT ON ui_preferences
+    WHEN substr(NEW.key, 1, ${CHAT_FOLDERS_PREF_PREFIX.length}) = '${CHAT_FOLDERS_PREF_PREFIX}'
+    BEGIN
+      DELETE FROM chat_folder_assignments
+       WHERE project_id = substr(NEW.key, ${CHAT_FOLDERS_PREF_PREFIX.length + 1});
+      ${chatFolderAssignmentsInsertSql("NEW")}
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_chat_folder_assignments_pref_update
+    AFTER UPDATE ON ui_preferences
+    WHEN substr(OLD.key, 1, ${CHAT_FOLDERS_PREF_PREFIX.length}) = '${CHAT_FOLDERS_PREF_PREFIX}'
+      OR substr(NEW.key, 1, ${CHAT_FOLDERS_PREF_PREFIX.length}) = '${CHAT_FOLDERS_PREF_PREFIX}'
+    BEGIN
+      DELETE FROM chat_folder_assignments
+       WHERE project_id IN (
+         substr(OLD.key, ${CHAT_FOLDERS_PREF_PREFIX.length + 1}),
+         substr(NEW.key, ${CHAT_FOLDERS_PREF_PREFIX.length + 1})
+       );
+      ${chatFolderAssignmentsInsertSql("NEW")}
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_chat_folder_assignments_pref_delete
+    AFTER DELETE ON ui_preferences
+    WHEN substr(OLD.key, 1, ${CHAT_FOLDERS_PREF_PREFIX.length}) = '${CHAT_FOLDERS_PREF_PREFIX}'
+    BEGIN
+      DELETE FROM chat_folder_assignments
+       WHERE project_id = substr(OLD.key, ${CHAT_FOLDERS_PREF_PREFIX.length + 1});
+    END;
+
     CREATE TABLE IF NOT EXISTS projects (
       id          TEXT PRIMARY KEY,
       name        TEXT NOT NULL,
@@ -1581,6 +1722,8 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       avatar_value TEXT,
       is_pinned   INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1)),
       default_workspace_id TEXT,
+      allowed_pools_json TEXT,
+      default_pool_id TEXT,
       created_at  TEXT NOT NULL,
       updated_at  TEXT NOT NULL
     );
@@ -2128,6 +2271,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       toTs              INTEGER,
       report            TEXT,
       createdAt         TEXT,
+      startedBy         TEXT,
       PRIMARY KEY (sessionKey, operationId)
     );
 
@@ -2167,6 +2311,14 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_session_input_receipts_completed
       ON session_input_receipts(completed_at);
+
+    CREATE TABLE IF NOT EXISTS session_input_sender_watermarks (
+      session_key TEXT NOT NULL,
+      source_session_key TEXT NOT NULL,
+      latest_created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (session_key, source_session_key)
+    );
 
     CREATE TABLE IF NOT EXISTS media_audio_transcript_checkpoints (
       delivery_id        TEXT NOT NULL,
@@ -2674,6 +2826,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);
+  ensureProjectPoolColumns(db);
   ensureProjectLinkAccessColumn(db);
   ensureProjectParentsSchema(db);
   ensureAgentProfilesSchema(db);
@@ -2687,7 +2840,9 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureMemoryCopiesSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
+  ensureCompactionReportColumns(db);
   ensureSessionIndexMetadataColumns(db);
+  rebuildChatFolderAssignments(db);
   ensureFoldSourceIdentityColumns(db);
   ensureFoldSourceAvailabilityColumns(db);
   ensureEngramTargetBindingColumns(db);

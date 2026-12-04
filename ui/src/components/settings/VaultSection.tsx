@@ -17,6 +17,7 @@ import { VaultItemEditorDialog, type ItemEditorMode } from "@/components/setting
 import { VaultItemRow } from "@/components/settings/vault/VaultItemRow";
 import { VaultItemsSection, type VaultKindFilter } from "@/components/settings/vault/VaultItemsSection";
 import { VaultOlderCredentials } from "@/components/settings/vault/VaultOlderCredentials";
+import { useVaultDirectory } from "@/components/settings/vault/useVaultNames";
 import {
   VAULT_BUTTON_CLASS,
   VaultBadge,
@@ -256,6 +257,17 @@ export function VaultSection({
     enabled: deleteTarget !== null,
     retry: false,
   });
+
+  const deleteGrantsQuery = useQuery({
+    queryKey: ["vault", "grants", selectedProjectId, deleteTarget?.ref.id],
+    queryFn: () => {
+      if (!deleteTarget) throw new Error("No secure item selected");
+      return api.grants(deleteTarget.ref);
+    },
+    enabled: deleteTarget !== null,
+    retry: false,
+  });
+  const principalDirectory = useVaultDirectory();
 
   const itemsQuery = useInfiniteQuery({
     queryKey: ["vault", "items", selectedProjectId, debouncedQuery, kindFilter],
@@ -523,6 +535,8 @@ export function VaultSection({
       <VaultDeleteDialog
         target={deleteTarget}
         references={deleteReferencesQuery.data}
+        grants={deleteGrantsQuery.data}
+        directory={principalDirectory}
         checking={deleteReferencesQuery.isPending}
         checkFailed={deleteReferencesQuery.isError}
         deleting={deleting}

@@ -33,8 +33,8 @@ import { callGateway } from "../gateway/call.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
 import { checkGovernor } from "../infra/resource-governor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { inheritSessionProjectId, setSessionProjectId } from "../projects/store.js";
-import { normalizeAgentId } from "../routing/session-key.js";
+import { getSessionProjectId, inheritSessionProjectId, setSessionProjectId } from "../projects/store.js";
+import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { runtimeNoticeInputProvenance, stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
 import { originToRecord } from "../sessions/message-origin.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
@@ -51,6 +51,7 @@ import {
   isAcpEnabledByPolicy,
   resolveAcpAgentPolicyError,
 } from "./harness-permissions/index.js";
+import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
@@ -436,12 +437,28 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
+  const inheritedPoolId = resolveInheritedPoolIdForChild({
+    parentSessionPoolId: requesterEntry?.poolId,
+    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
+    parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
+    parentProjectId:
+      params.projectId ??
+      (() => {
+        try {
+          return getSessionProjectId(requesterInternalKey)?.trim();
+        } catch {
+          return undefined;
+        }
+      })(),
+  });
   try {
     await callGateway({
       method: "sessions.patch",
       params: {
         key: sessionKey,
         spawnedBy: requesterInternalKey,
+        ...(inheritedPoolId ? { poolId: inheritedPoolId, poolAssignedBy: "inherited" as const } : {}),
         messageOrigin: originToRecord(spawningTurnOrigin),
         // And the scheduled jobs it descends from: every later turn of the harness session carries them (G1).
         ...scheduledJobsStamp(spawningTurnOrigin),

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  attachChatUiConnToSessionRuns,
   clearAgentRunContext,
   createAgentRunLifecycleOwner,
   deferAgentTerminalError,
@@ -26,6 +27,24 @@ describe("agent-events sequencing", () => {
     expect(getAgentRunContext("run-1")?.sessionKey).toBe("main");
     clearAgentRunContext("run-1");
     expect(getAgentRunContext("run-1")).toBeUndefined();
+  });
+
+  test("preserves initiatorConnId across run context merges and updates active session runs on steer", () => {
+    resetAgentRunContextForTest();
+    registerAgentRunContext("run-ui-1", {
+      sessionKey: "agent:main:aa:chat-1",
+      initiatorConnId: "conn-1",
+    });
+    registerAgentRunContext("run-ui-1", {
+      sessionKey: "agent:main:aa:chat-1",
+      isControlUiVisible: true,
+    });
+    expect(getAgentRunContext("run-ui-1")?.initiatorConnId).toBe("conn-1");
+
+    registerAgentRunContext("run-other", { sessionKey: "agent:main:aa:chat-2" });
+    attachChatUiConnToSessionRuns("agent:main:AA:CHAT-1", "conn-2");
+    expect(getAgentRunContext("run-ui-1")?.initiatorConnId).toBe("conn-2");
+    expect(getAgentRunContext("run-other")?.initiatorConnId).toBeUndefined();
   });
 
   test("maintains monotonic seq per runId", async () => {

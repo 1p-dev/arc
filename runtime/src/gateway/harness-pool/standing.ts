@@ -16,6 +16,7 @@ import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
 import { storedProfileCanBill } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown, resolveProfileUnusableUntil } from "../../agents/auth-profiles/usage.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import {
   hasTerminalOAuthRefreshEvidence,
   isOperatorDisableActive,
@@ -65,11 +66,13 @@ export function readPoolStanding(params: {
     : resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" });
   const accounts: PoolAccount[] = [];
   for (const profileId of order) {
+    const cred = store.profiles[profileId];
     const stats = store.usageStats?.[profileId];
     const unusable = isProfileInCooldown(store, profileId, now);
     if (
       isOperatorDisableActive(store.operatorDisabled?.[profileId], now) ||
-      (unusable && hasTerminalOAuthRefreshEvidence(stats?.oauthRefreshFailure))
+      (unusable && hasTerminalOAuthRefreshEvidence(stats?.oauthRefreshFailure)) ||
+      (isVirtualAccountCredential(cred) && cred.display?.status === "not_serving")
     ) {
       continue;
     }
