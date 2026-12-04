@@ -57,7 +57,12 @@ import {
   rewriteProfilesInAccountPools,
   seedDefaultAccountPoolFromLegacy,
 } from "../routing/pools-store.js";
-import { readRoutingTable, retargetRoutingReferences, type RoutingReferenceRewrite } from "../routing/store.js";
+import {
+  isRoutingStoreReadable,
+  readRoutingTable,
+  retargetRoutingReferences,
+  type RoutingReferenceRewrite,
+} from "../routing/store.js";
 import { resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import { readAccountPlace, servedKindsOfStoredProfile, storedProfileCanBill } from "./routability.js";
 import { ensureAuthProfileStore, loadAuthProfileStoreForAgent, updateAuthProfileStoreWithLock } from "./store.js";
@@ -461,15 +466,16 @@ type ResolvedMigrationTarget = {
   label: string;
 };
 
+export type SnapshotEvidenceSource = "live" | "cache";
+
 function matchLegacyEntryToSnapshot(
   entry: LegacyRouterDerivedEntry,
   snapshots: readonly VirtualAccountSnapshot[],
 ): VirtualAccountSnapshot | undefined {
   if (entry.ref) {
-    const byRef = snapshots.find((s) => s.ref === entry.ref);
-    if (byRef) {
-      return byRef;
-    }
+    // When an explicit routerRef is stored, never fall through to prefix matching
+    // so a different account reusing the same prefix cannot inherit the old account's consent/billing.
+    return snapshots.find((s) => s.ref === entry.ref);
   }
   const byPrefix = snapshots.filter((s) => s.prefix?.trim() === entry.prefix);
   return byPrefix.length === 1 ? byPrefix[0] : undefined;
@@ -484,7 +490,16 @@ function resolveMigrationTarget(
   if (matched) {
     const parsedKind = parseAccountKind(matched.accountKind);
     const normalizedProvider = normalizeProviderIdForAuth(matched.provider);
-    const verified = Boolean(parsedKind && normalizedProvider);
+    const connectionProvider = normalizeProviderIdForAuth(entry.connectionProvider);
+    const normalizedAdapter = normalizeProviderIdForAuth(adapterId);
+    // An unknown/unmapped credential type falls back to the connection/adapter provider
+    // (e.g. `cliproxy`/`api`); treat it as unverified so it stays held and never inherits consent.
+    const isUnmappedFallback = Boolean(
+      (connectionProvider && normalizedProvider === connectionProvider) ||
+      (normalizedAdapter && normalizedProvider === normalizedAdapter) ||
+      normalizedProvider === "cliproxy",
+    );
+    const verified = Boolean(parsedKind && normalizedProvider && !isUnmappedFallback);
     if (verified && parsedKind) {
       const display: VirtualAccountDisplay | undefined = (() => {
         const base = matched.display ? { ...matched.display } : {};
@@ -509,6 +524,19 @@ function resolveMigrationTarget(
         label: matched.label.trim() || DEFAULT_CLIPROXY_LABEL,
       };
     }
+    // Matched a known row whose upstream type or accountKind could not be verified: fail closed.
+    return {
+      verified: false,
+      provider: entry.connectionProvider || "cliproxy",
+      accountKind: "api",
+      servedModels: [],
+      servedKinds: ["chat"],
+      display: { status: "not_serving" },
+      ref: matched.ref.trim() || entry.ref || entry.prefix,
+      prefix: matched.prefix?.trim() || entry.prefix,
+      adapter: adapterId,
+      label: matched.label.trim() || DEFAULT_CLIPROXY_LABEL,
+    };
   }
 
   // Fail closed: upstream provider or canon accountKind could not be verified.
@@ -608,6 +636,7 @@ export type StoreMigrationResult = {
   migratedModelRefs: Record<string, string>;
   migratedNewIds: string[];
   failedClosedIds: string[];
+  deferredProfileIds: string[];
   skippedOfflineConnections: string[];
   preMigrationOrder?: Record<string, string[]>;
 };
@@ -617,12 +646,15 @@ export type StoreMigrationResult = {
  * in `auth-profiles.json` to `<upstreamProvider>:via:<adapter>:<prefix>`.
  *
  * Connections absent from `snapshotsByConnection` are treated as offline and left
- * 100% untouched.
+ * 100% untouched. Connections backed only by non-authoritative cached evidence
+ * (`snapshotSourceByConnection[id] === "cache"`) defer any legacy profile absent
+ * from the cache so an empty/partial cache never deletes or synthesizes rows offline.
  */
 export function applyVirtualAccountMigrationToStore(
   store: AuthProfileStore,
   params: {
     snapshotsByConnection: Readonly<Record<string, readonly VirtualAccountSnapshot[] | undefined>>;
+    snapshotSourceByConnection?: Readonly<Record<string, SnapshotEvidenceSource | undefined>>;
     adapterIdByConnection?: Readonly<Record<string, string>>;
     now?: number;
   },
@@ -635,6 +667,7 @@ export function applyVirtualAccountMigrationToStore(
     migratedModelRefs: {},
     migratedNewIds: [],
     failedClosedIds: [],
+    deferredProfileIds: [],
     skippedOfflineConnections: [],
     ...(store.order ? { preMigrationOrder: structuredClone(store.order) } : {}),
   };
@@ -657,6 +690,7 @@ export function applyVirtualAccountMigrationToStore(
       result.skippedOfflineConnections.push(connectionProfileId);
       continue;
     }
+    const source: SnapshotEvidenceSource = params.snapshotSourceByConnection?.[connectionProfileId] ?? "live";
     const parent = store.profiles[connectionProfileId];
     if (!parent || parent.type !== "api_key" || !parent.keyRef) {
       result.skippedOfflineConnections.push(connectionProfileId);
@@ -683,8 +717,17 @@ export function applyVirtualAccountMigrationToStore(
     );
 
     let migratedForConnection = 0;
+    let deferredForConnection = false;
 
     for (const entry of entries) {
+      // Non-authoritative cache evidence (partial/empty cache while offline) must never delete
+      // or synthesize fail-closed rows for legacy profiles absent from the cache.
+      if (source === "cache" && !matchLegacyEntryToSnapshot(entry, snapshots)) {
+        result.deferredProfileIds.push(entry.profileId);
+        deferredForConnection = true;
+        continue;
+      }
+
       const target = resolveMigrationTarget(entry, snapshots, adapterId);
       const newProfileId = virtualAccountProfileId(target.provider, target.adapter, target.prefix);
 
@@ -888,6 +931,10 @@ export function applyVirtualAccountMigrationToStore(
       result.changed = true;
     }
 
+    if (deferredForConnection) {
+      result.skippedOfflineConnections.push(connectionProfileId);
+    }
+
     if (migratedForConnection > 0) {
       // Unpinned router pool off by default once individual accounts exist.
       placeConnectionUnpinnedOffByDefault(store, connectionProfileId, { force: true });
@@ -1039,6 +1086,7 @@ function mapLegacyOrderForPoolSeed(
 async function resolveLiveSnapshotsForConnection(params: {
   connectionProfileId: string;
   connectionProvider: string;
+  entries: readonly LegacyRouterDerivedEntry[];
   store: AuthProfileStore;
   getProvider?: (id: string) => ProviderRecord | undefined;
   getAdapter?: (id: string) => VirtualAccountAdapter | undefined;
@@ -1047,7 +1095,7 @@ async function resolveLiveSnapshotsForConnection(params: {
   ) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
   fetchFn?: typeof fetch;
   now: () => number;
-}): Promise<{ snapshots?: VirtualAccountSnapshot[]; adapterId: string }> {
+}): Promise<{ snapshots?: VirtualAccountSnapshot[]; source?: SnapshotEvidenceSource; adapterId: string }> {
   const providerId = params.connectionProvider;
   const cachedView = getRouterManagementView(providerId);
   const record = (params.getProvider ?? getProvider)(providerId);
@@ -1057,36 +1105,55 @@ async function resolveLiveSnapshotsForConnection(params: {
   const adapterId = adapter?.id ?? providerId;
 
   const knownPrefixesByRef: Record<string, string> = {};
-  for (const entry of listLegacyRouterDerivedProfiles(params.store)) {
-    if (entry.connectionProfileId === params.connectionProfileId && entry.ref) {
+  for (const entry of params.entries) {
+    if (entry.ref) {
       knownPrefixesByRef[entry.ref] = entry.prefix;
     }
   }
 
-  if (cachedView) {
-    return {
-      snapshots: snapshotsFromRouterManagementView(cachedView, {
+  const cachedSnapshots = cachedView
+    ? snapshotsFromRouterManagementView(cachedView, {
         knownPrefixesByRef,
         operatorScoped: true,
-      }),
+      })
+    : undefined;
+  const cachedCoversAll = Boolean(
+    cachedSnapshots &&
+    cachedSnapshots.length > 0 &&
+    params.entries.every((entry) => matchLegacyEntryToSnapshot(entry, cachedSnapshots) !== undefined),
+  );
+  if (cachedSnapshots && cachedCoversAll) {
+    return {
+      snapshots: cachedSnapshots,
+      source: "cache",
       adapterId,
     };
   }
 
+  const fallbackCached = () =>
+    cachedSnapshots && cachedSnapshots.length > 0
+      ? { snapshots: cachedSnapshots, source: "cache" as const, adapterId }
+      : { adapterId };
+
   if (!adapter || !record || !record.enabled) {
-    return { adapterId };
+    return fallbackCached();
   }
   const meta = readRouterPanelMeta(record.meta);
   const routerRoot = normalizeRouterUpstreamRootUrl(record.baseUrl);
   if (!meta?.managementKeyVaultItemId || !routerRoot) {
-    return { adapterId };
+    return fallbackCached();
   }
   const key = await (
     params.resolveManagementKey ??
     ((p: string) => resolveRouterManagementUsageKey(p, { purpose: "migrate virtual accounts" }))
   )(providerId).catch(() => ({ ok: false as const }));
   if (!key.ok || !key.secret.trim()) {
-    return { adapterId };
+    return fallbackCached();
+  }
+  const resolvedRoot = normalizeRouterUpstreamRootUrl(key.routerRoot);
+  if (!resolvedRoot || resolvedRoot !== routerRoot) {
+    log.warn(`evt=virtual_account_migration_root_mismatch connection=${params.connectionProfileId}`);
+    return fallbackCached();
   }
 
   const guard = guardRouterManagementFetch({
@@ -1096,14 +1163,14 @@ async function resolveLiveSnapshotsForConnection(params: {
     now: params.now,
   });
   if (guard.heldUntil() !== undefined) {
-    return { adapterId };
+    return fallbackCached();
   }
 
   const conn: AdapterConnectionContext = {
     connectionProfileId: params.connectionProfileId,
     providerId,
-    baseUrl: record.baseUrl ?? `${routerRoot}/v1`,
-    managementRoot: routerRoot,
+    baseUrl: record.baseUrl ?? `${key.routerRoot}/v1`,
+    managementRoot: key.routerRoot,
     managementToken: key.secret, // secret-scan-ok: runtime value from Vault
     managementFetch: guard.fetchFn,
     managementHeldUntil: guard.heldUntil,
@@ -1114,19 +1181,36 @@ async function resolveLiveSnapshotsForConnection(params: {
   };
   try {
     const snapshots = await adapter.listAccounts(conn);
-    return { snapshots, adapterId };
+    return { snapshots, source: "live", adapterId };
   } catch (err) {
-    log.warn(
-      `evt=virtual_account_migration_deferred_offline connection=${params.connectionProfileId} err=${err instanceof Error ? err.message : String(err)}`,
-    );
-    return { adapterId };
+    const errCode = err instanceof Error ? err.name : "error";
+    log.warn(`evt=virtual_account_migration_deferred_offline connection=${params.connectionProfileId} err=${errCode}`);
+    return fallbackCached();
   }
 }
+
+export type MigrationRoutingStoreDeps = {
+  isRoutingStoreReadable?: () => boolean;
+  writeMigratedProfiles?: typeof writeMigratedProfiles;
+  writeMigratedModelRefs?: typeof writeMigratedModelRefs;
+  retargetRoutingReferences?: typeof retargetRoutingReferences;
+  seedOrUpdatePools?: (params: {
+    store: AuthProfileStore;
+    preMigrationOrder: Record<string, string[]> | undefined;
+    migratedProfiles: Readonly<Record<string, string>>;
+    migratedModelRefs: Readonly<Record<string, string>>;
+    migratedNewIds: readonly string[];
+    now: number;
+  }) => boolean;
+  writeMarker?: typeof writeVirtualAccountMigrationMarker;
+};
 
 export type MigrateVirtualAccountsOptions = {
   agentDir?: string;
   /** Pre-fetched snapshots keyed by connectionProfileId (e.g. from first successful sync or tests). */
   snapshotsByConnection?: Readonly<Record<string, readonly VirtualAccountSnapshot[] | undefined>>;
+  /** Authority of snapshots per connection (`"live"` authoritative vs `"cache"` non-authoritative). */
+  snapshotSourceByConnection?: Readonly<Record<string, SnapshotEvidenceSource | undefined>>;
   adapterIdByConnection?: Readonly<Record<string, string>>;
   /** Disable live management reads (for deterministic offline-boot tests). */
   skipLiveRead?: boolean;
@@ -1135,6 +1219,8 @@ export type MigrateVirtualAccountsOptions = {
   resolveManagementKey?: (
     provider: string,
   ) => Promise<{ ok: true; secret: string; routerRoot: string } | { ok: false }>;
+  /** Test seam for injecting routing.db write/restart failures. */
+  routingDeps?: MigrationRoutingStoreDeps;
   fetchFn?: typeof fetch;
   now?: () => number;
 };
@@ -1151,6 +1237,7 @@ export type VirtualAccountMigrationResult = {
   migratedProfiles: Record<string, string>;
   migratedModelRefs: Record<string, string>;
   failedClosedIds: string[];
+  deferredProfileIds: string[];
   pendingOfflineConnections: string[];
 };
 
@@ -1180,6 +1267,12 @@ export function migrateVirtualAccountsIfNeeded(
 async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<VirtualAccountMigrationResult> {
   const nowFn = opts.now ?? Date.now;
   const now = nowFn();
+  const routingReadableFn = opts.routingDeps?.isRoutingStoreReadable ?? isRoutingStoreReadable;
+  const writeProfilesFn = opts.routingDeps?.writeMigratedProfiles ?? writeMigratedProfiles;
+  const writeModelRefsFn = opts.routingDeps?.writeMigratedModelRefs ?? writeMigratedModelRefs;
+  const retargetFn = opts.routingDeps?.retargetRoutingReferences ?? retargetRoutingReferences;
+  const seedPoolsFn = opts.routingDeps?.seedOrUpdatePools ?? seedOrUpdateRoutingStoreAfterMigration;
+  const writeMarkerFn = opts.routingDeps?.writeMarker ?? writeVirtualAccountMigrationMarker;
 
   const initialStore = opts.agentDir
     ? loadAuthProfileStoreForAgent(opts.agentDir, { allowKeychainPrompt: false })
@@ -1195,15 +1288,28 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       migratedProfiles: {},
       migratedModelRefs: {},
       failedClosedIds: [],
+      deferredProfileIds: [],
       pendingOfflineConnections: [],
     };
   }
 
-  // No legacy profiles to migrate: ensure Default Pool is seeded (plus finish any interrupted routing rewrite) and stamp marker.
+  // No legacy profiles to migrate: ensure Default Pool is seeded (plus replay any interrupted routing rewrite)
+  // and stamp marker ONLY when every routing.db write actually succeeded.
   if (legacyEntries.length === 0) {
+    if (!routingReadableFn()) {
+      return {
+        status: "store_unavailable",
+        migratedCount: 0,
+        migratedProfiles: {},
+        migratedModelRefs: {},
+        failedClosedIds: [],
+        deferredProfileIds: [],
+        pendingOfflineConnections: [],
+      };
+    }
     const existingProfileRedirects = readMigratedProfiles();
     const existingModelRedirects = readMigratedModelRefs();
-    seedOrUpdateRoutingStoreAfterMigration({
+    const poolOk = seedPoolsFn({
       store: initialStore,
       preMigrationOrder: initialStore.order,
       migratedProfiles: Object.fromEntries(existingProfileRedirects),
@@ -1211,16 +1317,41 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       migratedNewIds: [...existingProfileRedirects.values()],
       now,
     });
+    let routingRewriteOk = true;
     if (existingProfileRedirects.size > 0 || existingModelRedirects.size > 0) {
       const rewrite = buildRoutingRewriteForMigration(existingProfileRedirects, existingModelRedirects);
-      await retargetRoutingReferences(rewrite, { apply: true }).catch((err) => {
+      try {
+        const scan = await retargetFn(rewrite, { apply: true });
+        routingRewriteOk = scan !== null && !scan.rolledBack;
+      } catch (err) {
+        routingRewriteOk = false;
         log.warn(`evt=virtual_account_migration_routing_rewrite_error err=${String(err)}`);
-      });
+      }
+    }
+    if (!poolOk || !routingRewriteOk) {
+      return {
+        status: "store_unavailable",
+        migratedCount: 0,
+        migratedProfiles: {},
+        migratedModelRefs: {},
+        failedClosedIds: [],
+        deferredProfileIds: [],
+        pendingOfflineConnections: [],
+      };
     }
     try {
-      writeVirtualAccountMigrationMarker({ version: 1, completedAt: now, migratedCount: 0 });
-    } catch {
-      // fail-open when routing.db unavailable
+      writeMarkerFn({ version: 1, completedAt: now, migratedCount: existingProfileRedirects.size });
+    } catch (err) {
+      log.warn(`evt=virtual_account_migration_marker_write_failed err=${String(err)}`);
+      return {
+        status: "store_unavailable",
+        migratedCount: 0,
+        migratedProfiles: {},
+        migratedModelRefs: {},
+        failedClosedIds: [],
+        deferredProfileIds: [],
+        pendingOfflineConnections: [],
+      };
     }
     return {
       status: "noop_no_legacy",
@@ -1228,6 +1359,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       migratedProfiles: {},
       migratedModelRefs: {},
       failedClosedIds: [],
+      deferredProfileIds: [],
       pendingOfflineConnections: [],
     };
   }
@@ -1236,24 +1368,36 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
   const snapshotsByConnection: Record<string, readonly VirtualAccountSnapshot[] | undefined> = {
     ...opts.snapshotsByConnection,
   };
+  const snapshotSourceByConnection: Record<string, SnapshotEvidenceSource | undefined> = {
+    ...opts.snapshotSourceByConnection,
+  };
   const adapterIdByConnection: Record<string, string> = {
     ...opts.adapterIdByConnection,
   };
-  const connections = new Map<string, string>();
+  const entriesByConnection = new Map<string, { provider: string; entries: LegacyRouterDerivedEntry[] }>();
   for (const entry of legacyEntries) {
-    connections.set(entry.connectionProfileId, entry.connectionProvider);
+    const existing = entriesByConnection.get(entry.connectionProfileId);
+    if (existing) {
+      existing.entries.push(entry);
+    } else {
+      entriesByConnection.set(entry.connectionProfileId, {
+        provider: entry.connectionProvider,
+        entries: [entry],
+      });
+    }
   }
-  for (const [connectionProfileId, connectionProvider] of connections) {
+  for (const [connectionProfileId, { provider: connectionProvider, entries }] of entriesByConnection) {
     if (snapshotsByConnection[connectionProfileId] !== undefined) {
       adapterIdByConnection[connectionProfileId] ??= connectionProvider;
+      snapshotSourceByConnection[connectionProfileId] ??= "live";
       continue;
     }
     if (opts.skipLiveRead) {
       const cached = getRouterManagementView(connectionProvider);
       if (cached) {
         const knownPrefixesByRef: Record<string, string> = {};
-        for (const entry of legacyEntries) {
-          if (entry.connectionProfileId === connectionProfileId && entry.ref) {
+        for (const entry of entries) {
+          if (entry.ref) {
             knownPrefixesByRef[entry.ref] = entry.prefix;
           }
         }
@@ -1261,6 +1405,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
           knownPrefixesByRef,
           operatorScoped: true,
         });
+        snapshotSourceByConnection[connectionProfileId] = "cache";
       }
       adapterIdByConnection[connectionProfileId] ??= connectionProvider;
       continue;
@@ -1268,6 +1413,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
     const resolved = await resolveLiveSnapshotsForConnection({
       connectionProfileId,
       connectionProvider,
+      entries,
       store: initialStore,
       getProvider: opts.getProvider,
       getAdapter: opts.getAdapter,
@@ -1276,6 +1422,9 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       now: nowFn,
     });
     snapshotsByConnection[connectionProfileId] = resolved.snapshots;
+    if (resolved.source) {
+      snapshotSourceByConnection[connectionProfileId] = resolved.source;
+    }
     adapterIdByConnection[connectionProfileId] = resolved.adapterId;
   }
 
@@ -1284,6 +1433,7 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
   const previewStore = structuredClone(initialStore);
   const preview = applyVirtualAccountMigrationToStore(previewStore, {
     snapshotsByConnection,
+    snapshotSourceByConnection,
     adapterIdByConnection,
     now,
   });
@@ -1295,66 +1445,129 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
       migratedProfiles: {},
       migratedModelRefs: {},
       failedClosedIds: [],
+      deferredProfileIds: preview.deferredProfileIds,
       pendingOfflineConnections: preview.skippedOfflineConnections,
     };
   }
 
-  // Step 1 (crash-safe): write redirect tables to routing.db before mutating auth-profiles.json.
-  try {
-    if (Object.keys(preview.migratedProfiles).length > 0) {
-      writeMigratedProfiles(preview.migratedProfiles, now);
-    }
-    if (Object.keys(preview.migratedModelRefs).length > 0) {
-      writeMigratedModelRefs(preview.migratedModelRefs, now);
-    }
-  } catch (err) {
-    log.warn(`evt=virtual_account_migration_redirects_write_failed err=${String(err)}`);
-  }
-
-  // Step 2 (atomic lock): rewrite auth-profiles.json in one locked store update.
-  let applied: StoreMigrationResult | undefined;
-  let finalStoreSnapshot: AuthProfileStore | undefined;
-  const saved = await updateAuthProfileStoreWithLock({
-    ...(opts.agentDir ? { agentDir: opts.agentDir } : {}),
-    updater: (liveStore) => {
-      const outcome = applyVirtualAccountMigrationToStore(liveStore, {
-        snapshotsByConnection,
-        adapterIdByConnection,
-        now,
-      });
-      applied = outcome;
-      if (outcome.changed) {
-        finalStoreSnapshot = structuredClone(liveStore);
-      }
-      return outcome.changed;
-    },
-  });
-
-  if (!saved || !applied) {
+  // Step 1 (mandatory durability gate): routing.db MUST durably persist matching redirect tables
+  // BEFORE deleting/renaming any legacy rows in auth-profiles.json. Never swallow failures.
+  if (!routingReadableFn()) {
+    log.warn("evt=virtual_account_migration_aborted reason=routing_store_unavailable");
     return {
       status: "store_unavailable",
       migratedCount: 0,
       migratedProfiles: {},
       migratedModelRefs: {},
       failedClosedIds: [],
+      deferredProfileIds: preview.deferredProfileIds,
       pendingOfflineConnections: preview.skippedOfflineConnections,
     };
   }
 
-  // Re-sync redirect tables if liveStore differed from previewStore.
+  const persistedProfiles = new Map<string, string>();
+  const persistedModelRefs = new Map<string, string>();
+  const persistRedirectsOrThrow = (
+    profiles: Readonly<Record<string, string>>,
+    modelRefs: Readonly<Record<string, string>>,
+  ): void => {
+    const missingProfiles: Record<string, string> = {};
+    for (const [oldId, newId] of Object.entries(profiles)) {
+      if (persistedProfiles.get(oldId) !== newId) {
+        missingProfiles[oldId] = newId;
+      }
+    }
+    const missingModelRefs: Record<string, string> = {};
+    for (const [oldRef, newRef] of Object.entries(modelRefs)) {
+      if (persistedModelRefs.get(oldRef) !== newRef) {
+        missingModelRefs[oldRef] = newRef;
+      }
+    }
+    if (Object.keys(missingProfiles).length > 0) {
+      writeProfilesFn(missingProfiles, now);
+      for (const [oldId, newId] of Object.entries(missingProfiles)) {
+        persistedProfiles.set(oldId, newId);
+      }
+    }
+    if (Object.keys(missingModelRefs).length > 0) {
+      writeModelRefsFn(missingModelRefs, now);
+      for (const [oldRef, newRef] of Object.entries(missingModelRefs)) {
+        persistedModelRefs.set(oldRef, newRef);
+      }
+    }
+  };
+
   try {
-    if (Object.keys(applied.migratedProfiles).length > 0) {
-      writeMigratedProfiles(applied.migratedProfiles, now);
-    }
-    if (Object.keys(applied.migratedModelRefs).length > 0) {
-      writeMigratedModelRefs(applied.migratedModelRefs, now);
-    }
+    persistRedirectsOrThrow(preview.migratedProfiles, preview.migratedModelRefs);
   } catch (err) {
-    log.warn(`evt=virtual_account_migration_redirects_sync_failed err=${String(err)}`);
+    log.warn(`evt=virtual_account_migration_redirects_write_failed err=${String(err)}`);
+    return {
+      status: "store_unavailable",
+      migratedCount: 0,
+      migratedProfiles: {},
+      migratedModelRefs: {},
+      failedClosedIds: [],
+      deferredProfileIds: preview.deferredProfileIds,
+      pendingOfflineConnections: preview.skippedOfflineConnections,
+    };
+  }
+
+  // Step 2 (atomic lock): rewrite auth-profiles.json ONLY after confirming matching redirects
+  // for the live store's exact migrated entries are durably in routing.db.
+  let applied: StoreMigrationResult | undefined;
+  let finalStoreSnapshot: AuthProfileStore | undefined;
+  let redirectSyncFailed = false;
+  const saved = await updateAuthProfileStoreWithLock({
+    ...(opts.agentDir ? { agentDir: opts.agentDir } : {}),
+    updater: (liveStore) => {
+      const candidate = structuredClone(liveStore);
+      const outcome = applyVirtualAccountMigrationToStore(candidate, {
+        snapshotsByConnection,
+        snapshotSourceByConnection,
+        adapterIdByConnection,
+        now,
+      });
+      if (!outcome.changed) {
+        applied = outcome;
+        return false;
+      }
+      try {
+        persistRedirectsOrThrow(outcome.migratedProfiles, outcome.migratedModelRefs);
+      } catch (err) {
+        redirectSyncFailed = true;
+        log.warn(`evt=virtual_account_migration_redirects_sync_failed err=${String(err)}`);
+        return false;
+      }
+      const liveOutcome = applyVirtualAccountMigrationToStore(liveStore, {
+        snapshotsByConnection,
+        snapshotSourceByConnection,
+        adapterIdByConnection,
+        now,
+      });
+      applied = liveOutcome;
+      if (liveOutcome.changed) {
+        finalStoreSnapshot = structuredClone(liveStore);
+      }
+      return liveOutcome.changed;
+    },
+  });
+
+  if (redirectSyncFailed || !saved || !applied) {
+    return {
+      status: "store_unavailable",
+      migratedCount: 0,
+      migratedProfiles: {},
+      migratedModelRefs: {},
+      failedClosedIds: [],
+      deferredProfileIds: preview.deferredProfileIds,
+      pendingOfflineConnections: preview.skippedOfflineConnections,
+    };
   }
 
   // Step 3: seed/rewrite Default Pool & rewrite harnessPool:* / routing_rules / routing_settings in routing.db.
-  seedOrUpdateRoutingStoreAfterMigration({
+  // Never swallow failures into a false completion marker: if any step fails, leave marker unset so
+  // the next boot replays Step 3 cleanly from the durable `migrated_profiles`/`migrated_model_refs` tables.
+  const poolOk = seedPoolsFn({
     store: finalStoreSnapshot ?? initialStore,
     preMigrationOrder: applied.preMigrationOrder,
     migratedProfiles: applied.migratedProfiles,
@@ -1365,33 +1578,52 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
 
   const profileMap = new Map(Object.entries(applied.migratedProfiles));
   const modelRefMap = new Map(Object.entries(applied.migratedModelRefs));
+  let routingRewriteOk = true;
   if (profileMap.size > 0 || modelRefMap.size > 0) {
     const rewrite = buildRoutingRewriteForMigration(profileMap, modelRefMap);
-    await retargetRoutingReferences(rewrite, { apply: true }).catch((err) => {
+    try {
+      const scan = await retargetFn(rewrite, { apply: true });
+      routingRewriteOk = scan !== null && !scan.rolledBack;
+    } catch (err) {
+      routingRewriteOk = false;
       log.warn(`evt=virtual_account_migration_routing_rewrite_error err=${String(err)}`);
-    });
+    }
   }
 
-  // Step 4: stamp idempotent marker ONLY when no connections were left deferred offline.
   const migratedCount = Object.keys(applied.migratedProfiles).length;
-  if (applied.skippedOfflineConnections.length === 0) {
+  const routingWorkComplete = poolOk && routingRewriteOk;
+  const fullyMigrated =
+    routingWorkComplete && applied.skippedOfflineConnections.length === 0 && applied.deferredProfileIds.length === 0;
+
+  // Step 4: stamp idempotent marker ONLY when all accounts migrated AND all routing.db updates succeeded.
+  let markerOk = true;
+  if (fullyMigrated) {
     try {
-      writeVirtualAccountMigrationMarker({ version: 1, completedAt: now, migratedCount });
+      writeMarkerFn({ version: 1, completedAt: now, migratedCount });
     } catch (err) {
+      markerOk = false;
       log.warn(`evt=virtual_account_migration_marker_write_failed err=${String(err)}`);
     }
   }
 
+  const finalStatus: VirtualAccountMigrationResult["status"] =
+    !routingWorkComplete || !markerOk
+      ? "store_unavailable"
+      : applied.skippedOfflineConnections.length > 0 || applied.deferredProfileIds.length > 0
+        ? "partial_offline"
+        : "migrated";
+
   log.info(
-    `evt=virtual_account_migration_done status=${applied.skippedOfflineConnections.length > 0 ? "partial_offline" : "migrated"} migrated=${migratedCount} modelRefs=${Object.keys(applied.migratedModelRefs).length} failedClosed=${applied.failedClosedIds.length} offline=${applied.skippedOfflineConnections.length}`,
+    `evt=virtual_account_migration_done status=${finalStatus} migrated=${migratedCount} modelRefs=${Object.keys(applied.migratedModelRefs).length} failedClosed=${applied.failedClosedIds.length} deferred=${applied.deferredProfileIds.length} offline=${applied.skippedOfflineConnections.length}`,
   );
 
   return {
-    status: applied.skippedOfflineConnections.length > 0 ? "partial_offline" : "migrated",
+    status: finalStatus,
     migratedCount,
     migratedProfiles: applied.migratedProfiles,
     migratedModelRefs: applied.migratedModelRefs,
     failedClosedIds: applied.failedClosedIds,
+    deferredProfileIds: applied.deferredProfileIds,
     pendingOfflineConnections: applied.skippedOfflineConnections,
   };
 }
@@ -1403,7 +1635,10 @@ function seedOrUpdateRoutingStoreAfterMigration(params: {
   migratedModelRefs: Readonly<Record<string, string>>;
   migratedNewIds: readonly string[];
   now: number;
-}): void {
+}): boolean {
+  if (!isRoutingStoreReadable()) {
+    return false;
+  }
   try {
     const existingDefault = readDefaultAccountPool();
     const resolveProvider = (profileId: string): string | undefined => params.store.profiles?.[profileId]?.provider;
@@ -1411,21 +1646,23 @@ function seedOrUpdateRoutingStoreAfterMigration(params: {
       const legacyProviderOrder = readRoutingTable().providerOrder ?? [];
       const mappedOrderByProvider = mapLegacyOrderForPoolSeed(params.preMigrationOrder, params.migratedProfiles);
       const allProfileIds = Object.keys(params.store.profiles ?? {});
-      seedDefaultAccountPoolFromLegacy({
+      const seeded = seedDefaultAccountPoolFromLegacy({
         providerOrder: legacyProviderOrder,
         accountOrderByProvider: mappedOrderByProvider,
         allProfileIds,
         resolveProvider,
         now: params.now,
       });
-    } else {
-      rewriteProfilesInAccountPools(params.migratedProfiles, {
-        appendToDefault: params.migratedNewIds,
-        now: params.now,
-      });
+      return seeded.pool !== undefined;
     }
+    rewriteProfilesInAccountPools(params.migratedProfiles, {
+      appendToDefault: params.migratedNewIds,
+      now: params.now,
+    });
+    return true;
   } catch (err) {
     log.warn(`evt=virtual_account_migration_pool_update_failed err=${String(err)}`);
+    return false;
   }
 }
 

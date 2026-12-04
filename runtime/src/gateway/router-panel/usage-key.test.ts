@@ -153,6 +153,8 @@ describe("the management key leaves core only for the panel proxy and the two ma
       .toSorted();
     expect(rootHanders).toEqual([
       "src/agents/auth-profiles/adapter-naming.ts",
+      "src/agents/auth-profiles/adapter-sync.ts",
+      "src/agents/auth-profiles/migrate-virtual-accounts.ts",
       "src/agents/providers/router-management-read.ts",
       "src/infra/provider-usage.auth.ts",
     ]);

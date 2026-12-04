@@ -21,9 +21,9 @@ import {
   clearVirtualAccountModelEffortsForTests,
   getVirtualAccountModelEfforts,
 } from "../providers/virtual-account-models.js";
-import { clearVirtualAccountMigrationMarkerForTests } from "../routing/migration-redirects.js";
+import { clearVirtualAccountMigrationMarkerForTests, lookupMigratedProfile } from "../routing/migration-redirects.js";
 import { readDefaultAccountPool, writeAccountPool } from "../routing/pools-store.js";
-import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
+import { closeRoutingStore, openRoutingStoreHandle, setRoutingDbPathForTests } from "../routing/store.js";
 import {
   autoNameAdapterAccountsAfterRead,
   nameAdapterAccounts,
@@ -587,5 +587,230 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
       },
     );
     expect(autoNameSpy).not.toHaveBeenCalled();
+  });
+
+  it("clears stale consent, billing, placements, and metadata when a different via.ref replaces the same provider/prefix", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+      },
+    };
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ ref: "ref-old", prefix: "a1" })],
+      now: NOW,
+    });
+    const id = "anthropic:via:cliproxy:a1";
+    const existing = store.profiles[id] as VirtualAccountCredential;
+    store.profiles[id] = {
+      ...existing,
+      metadata: { displayName: "Old Owner Name" },
+    };
+    store.accountYes = { [id]: { phrase: "in_your_plan", at: NOW_ISO, via: "page" } };
+    store.ownerBilling = { [id]: { default: { mode: "pay_per_use", at: NOW_ISO } } };
+    store.accountPlace = { [id]: "routable" };
+    store.accountKindPlaces = { [id]: { places: { "image-description": "routable" }, at: NOW_ISO } };
+    store.operatorDisabled = { [id]: { setAt: NOW } };
+    store.usageStats = { [id]: { lastUsed: NOW - 500 } };
+
+    // A different upstream account (`ref-new`) takes the exact same provider + prefix (`a1`).
+    const res = applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ ref: "ref-new", prefix: "a1" })],
+      now: NOW + 1000,
+    });
+
+    expect(res.added).toEqual([id]);
+    const replaced = store.profiles[id] as VirtualAccountCredential;
+    expect(replaced.via.ref).toBe("ref-new");
+    expect(replaced.metadata?.displayName).toBeUndefined();
+    expect(store.accountYes?.[id]).toBeUndefined();
+    expect(store.ownerBilling?.[id]).toBeUndefined();
+    expect(store.operatorDisabled?.[id]).toBeUndefined();
+    expect(store.usageStats?.[id]).toBeUndefined();
+    // Freshly enrolled with holdBillingUses: true (held not_routable until operator confirms).
+    expect(readAccountPlace(store, id, "chat")).toBe("not_routable");
+  });
+
+  it("preserves operator accountKindPlaces on a 0-model snapshot with empty or reduced servedKinds", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+      },
+    };
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot()],
+      now: NOW,
+    });
+    const id = "anthropic:via:cliproxy:a1";
+    store.accountKindPlaces = {
+      [id]: {
+        places: { "image-description": "routable", "pdf-reading": "routable" },
+        at: NOW_ISO,
+      },
+    };
+
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      snapshots: [claudeSnapshot({ prefix: undefined, servedModels: [], servedKinds: [] })],
+      now: NOW + 1000,
+    });
+
+    expect(store.accountKindPlaces?.[id]?.places).toEqual({
+      "image-description": "routable",
+      "pdf-reading": "routable",
+    });
+  });
+
+  it("rewrites account_pools in place, updates harnessPool:*, and records migrated_profiles when a prefix changes", async () => {
+    const conn: AdapterConnectionContext = {
+      connectionProfileId: "cliproxy:default",
+      providerId: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    };
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [claudeSnapshot({ prefix: "a1" }), codexSnapshot()] }),
+      conn,
+      now: () => NOW,
+    });
+
+    const handle = openRoutingStoreHandle();
+    handle.db
+      .prepare("INSERT OR REPLACE INTO routing_settings (key, value, updated_at) VALUES (?, ?, ?)")
+      .run(
+        "harnessPool:claude",
+        JSON.stringify({ accounts: [{ profileId: "anthropic:via:cliproxy:a1", label: "a1" }], out: [] }),
+        NOW,
+      );
+
+    const poolBefore = readDefaultAccountPool()?.accountOrder ?? [];
+    const oldIdx = poolBefore.indexOf("anthropic:via:cliproxy:a1");
+    expect(oldIdx).toBeGreaterThanOrEqual(0);
+
+    // Same via.ref ("ref-claude-1") changes prefix from a1 -> a9.
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: async () => [claudeSnapshot({ prefix: "a9" }), codexSnapshot()] }),
+      conn,
+      now: () => NOW + 5000,
+    });
+
+    const poolAfter = readDefaultAccountPool()?.accountOrder ?? [];
+    expect(poolAfter[oldIdx]).toBe("anthropic:via:cliproxy:a9");
+    expect(poolAfter).not.toContain("anthropic:via:cliproxy:a1");
+    expect(lookupMigratedProfile("anthropic:via:cliproxy:a1")).toBe("anthropic:via:cliproxy:a9");
+    const harnessRow = handle.db
+      .prepare("SELECT value FROM routing_settings WHERE key = ?")
+      .get("harnessPool:claude") as { value: string };
+    expect(JSON.parse(harnessRow.value).accounts[0].profileId).toBe("anthropic:via:cliproxy:a9");
+  });
+
+  it("stops normal sync when migration for the current parent fails or stays pending, and refuses mismatched key.routerRoot", async () => {
+    const legacyStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "cliproxy:a1": {
+          type: "api_key",
+          provider: "cliproxy",
+          keyRef: KEY_REF,
+          metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1", routerRef: "ref-claude-1" },
+        },
+      },
+    };
+    fs.writeFileSync(authPath, JSON.stringify(legacyStore), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    const pendingRes = await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      snapshots: [claudeSnapshot()],
+      migrate: async () => ({
+        status: "store_unavailable",
+        migratedCount: 0,
+        migratedProfiles: {},
+        migratedModelRefs: {},
+        failedClosedIds: [],
+        deferredProfileIds: ["cliproxy:a1"],
+        pendingOfflineConnections: ["cliproxy:default"],
+      }),
+      now: () => NOW,
+    });
+    expect(pendingRes).toBeUndefined();
+    expect(readStore().profiles["cliproxy:a1"]).toBeDefined();
+    expect(readStore().profiles["anthropic:via:cliproxy:a1"]).toBeUndefined();
+
+    // Security: refuse credentialed listAccounts when Vault key.routerRoot differs from record.baseUrl root.
+    const listSpy = vi.fn(async () => [claudeSnapshot()]);
+    const mismatchRes = await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter({ listAccounts: listSpy }),
+      getProvider: () => ({
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+        position: 0,
+        meta: { routerPanel: { managementKeyVaultItemId: "item-mgmt" } },
+      }),
+      resolveManagementKey: async () => ({
+        ok: true,
+        secret: "mgmt-secret", // secret-scan-ok: test fixture
+        routerRoot: "https://different-router.example.test",
+      }),
+      now: () => NOW,
+    });
+    expect(mismatchRes).toBeUndefined();
+    expect(listSpy).not.toHaveBeenCalled();
+  });
+
+  it("deleteAuthProfilesForProvider removes only the deleted router's children when two router IDs share one adapter", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:direct": { type: "api_key", provider: "anthropic", keyRef: KEY_REF },
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "cliproxy-work:default": { type: "api_key", provider: "cliproxy-work", keyRef: KEY_REF },
+      },
+    };
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      snapshots: [claudeSnapshot({ ref: "ref-a1", prefix: "a1" })],
+      now: NOW,
+    });
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy-work",
+      connectionProfileId: "cliproxy-work:default",
+      snapshots: [claudeSnapshot({ ref: "ref-b1", prefix: "b1" })],
+      now: NOW,
+    });
+    fs.writeFileSync(authPath, JSON.stringify(store), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    const del = await deleteAuthProfilesForProvider({ provider: "cliproxy", agentDir });
+    expect(del.status).toBe("updated");
+    if (del.status === "updated") {
+      expect(del.removedProfiles.toSorted()).toEqual(["anthropic:via:cliproxy:a1", "cliproxy:default"]);
+      expect(del.derivedProfiles).toEqual(["anthropic:via:cliproxy:a1"]);
+    }
+
+    const remaining = Object.keys(readStore().profiles).toSorted();
+    expect(remaining).toEqual(["anthropic:direct", "anthropic:via:cliproxy:b1", "cliproxy-work:default"]);
   });
 });

@@ -1351,15 +1351,13 @@ export async function deleteAuthProfilesForProvider(params: {
       );
       const removedConnectionIds = new Set<string>();
       for (const [profileId, cred] of Object.entries(store.profiles)) {
-        // Direct profiles of `providerKey` (excluding virtual accounts owned by a DIFFERENT adapter connection).
-        const isOwnVirtual =
-          isVirtualAccountCredential(cred) && normalizeProviderIdForAuth(cred.via.adapter) === providerKey;
-        const isOtherAdapterVirtual =
-          isVirtualAccountCredential(cred) && normalizeProviderIdForAuth(cred.via.adapter) !== providerKey;
-        if (isOtherAdapterVirtual) {
+        // Virtual accounts are never matched by `cred.provider` or `cred.via.adapter` (multiple
+        // router provider IDs can share one adapter, and virtual accounts live under upstream
+        // providers). They are removed in the second pass below strictly by removed parent ID.
+        if (isVirtualAccountCredential(cred)) {
           continue;
         }
-        if (normalizeProviderIdForAuth(cred.provider) === providerKey || isOwnVirtual) {
+        if (normalizeProviderIdForAuth(cred.provider) === providerKey) {
           // Record the removal so the external CLI sync cannot resurrect the
           // same account from the host CLI's login (see externalCliRemoved).
           if (cred.type === "oauth") {

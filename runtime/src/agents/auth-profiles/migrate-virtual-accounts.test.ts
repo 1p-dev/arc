@@ -518,4 +518,233 @@ describe("migrate-virtual-accounts: atomic customer-install migration & billing 
     // Ambiguous across anthropic + google-antigravity -> omitted!
     expect(refs["cliproxy/claude-sonnet-5-5"]).toBeUndefined();
   });
+
+  it("aborts without mutating auth-profiles.json when routing.db redirect writes fail or store is unavailable", async () => {
+    writeStore({
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "cliproxy:a1": legacyDerived("a1", "ref-a1"),
+      },
+      accountPlace: { "cliproxy:a1": "routable" },
+      accountYes: { "cliproxy:a1": { phrase: "in_your_plan", at: NOW_ISO, via: "page" } },
+    });
+
+    const unavailableRes = await migrateVirtualAccountsIfNeeded({
+      agentDir,
+      snapshotsByConnection: { "cliproxy:default": VERIFIED_SNAPSHOTS },
+      skipLiveRead: true,
+      routingDeps: { isRoutingStoreReadable: () => false },
+      now: () => NOW,
+    });
+    expect(unavailableRes.status).toBe("store_unavailable");
+    expect(readStore().profiles["cliproxy:a1"]).toBeDefined();
+    expect(readStore().profiles["anthropic:via:cliproxy:a1"]).toBeUndefined();
+    expect(readVirtualAccountMigrationMarker()).toBeUndefined();
+
+    const writeFailRes = await migrateVirtualAccountsIfNeeded({
+      agentDir,
+      snapshotsByConnection: { "cliproxy:default": VERIFIED_SNAPSHOTS },
+      skipLiveRead: true,
+      routingDeps: {
+        writeMigratedProfiles: () => {
+          throw new Error("SQLITE_BUSY");
+        },
+      },
+      now: () => NOW,
+    });
+    expect(writeFailRes.status).toBe("store_unavailable");
+    expect(readStore().profiles["cliproxy:a1"]).toBeDefined();
+    expect(readStore().profiles["anthropic:via:cliproxy:a1"]).toBeUndefined();
+    expect(readVirtualAccountMigrationMarker()).toBeUndefined();
+
+    // Recovery after routing.db becomes writable migrates cleanly and stamps the marker.
+    const recoveredRes = await migrateVirtualAccountsIfNeeded({
+      agentDir,
+      snapshotsByConnection: { "cliproxy:default": VERIFIED_SNAPSHOTS },
+      skipLiveRead: true,
+      now: () => NOW + 1000,
+    });
+    expect(recoveredRes.status).toBe("migrated");
+    expect(readStore().profiles["anthropic:via:cliproxy:a1"]).toBeDefined();
+    expect(lookupMigratedProfile("cliproxy:a1")).toBe("anthropic:via:cliproxy:a1");
+    expect(readVirtualAccountMigrationMarker()?.version).toBe(1);
+  });
+
+  it("keeps completion marker unset when retargetRoutingReferences returns null and replays on restart", async () => {
+    const handle = openRoutingStoreHandle();
+    handle.db
+      .prepare("INSERT OR REPLACE INTO routing_settings (key, value, updated_at) VALUES (?, ?, ?)")
+      .run(
+        "harnessPool:claude",
+        JSON.stringify({ accounts: [{ profileId: "cliproxy:a1", label: "a1" }], out: [] }),
+        NOW,
+      );
+
+    writeStore({
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "cliproxy:a1": legacyDerived("a1", "ref-a1"),
+      },
+      accountPlace: { "cliproxy:a1": "routable" },
+    });
+
+    // Simulate routing.db becoming unavailable during Step 3 (`retargetRoutingReferences` returns null).
+    const first = await migrateVirtualAccountsIfNeeded({
+      agentDir,
+      snapshotsByConnection: { "cliproxy:default": VERIFIED_SNAPSHOTS },
+      skipLiveRead: true,
+      routingDeps: { retargetRoutingReferences: async () => null },
+      now: () => NOW,
+    });
+    expect(first.status).toBe("store_unavailable");
+    expect(readVirtualAccountMigrationMarker()).toBeUndefined();
+    expect(lookupMigratedProfile("cliproxy:a1")).toBe("anthropic:via:cliproxy:a1");
+    const harnessBeforeRestart = handle.db
+      .prepare("SELECT value FROM routing_settings WHERE key = ?")
+      .get("harnessPool:claude") as { value: string };
+    expect(JSON.parse(harnessBeforeRestart.value).accounts[0].profileId).toBe("cliproxy:a1");
+
+    // Simulated restart with healthy routing.db replays Step 3 from durable migrated_profiles and stamps marker.
+    resetVirtualAccountMigrationForTests();
+    const replay = await migrateVirtualAccountsIfNeeded({
+      agentDir,
+      skipLiveRead: true,
+      now: () => NOW + 2000,
+    });
+    expect(replay.status).toBe("noop_no_legacy");
+    expect(readVirtualAccountMigrationMarker()?.version).toBe(1);
+    const harnessAfterRestart = handle.db
+      .prepare("SELECT value FROM routing_settings WHERE key = ?")
+      .get("harnessPool:claude") as { value: string };
+    expect(JSON.parse(harnessAfterRestart.value).accounts[0].profileId).toBe("anthropic:via:cliproxy:a1");
+    expect(readDefaultAccountPool()?.accountOrder).toContain("anthropic:via:cliproxy:a1");
+  });
+
+  it("defers absent legacy profiles untouched when cached management view is empty or partial while offline", async () => {
+    writeStore({
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "cliproxy:a1": legacyDerived("a1", "ref-a1"),
+        "cliproxy:a6": legacyDerived("a6", "ref-a6"),
+      },
+      accountPlace: { "cliproxy:a1": "routable", "cliproxy:a6": "routable" },
+    });
+
+    // Empty cache while offline -> defers everything untouched, never deletes legacy rows.
+    setRouterManagementView("cliproxy", { observedAt: NOW, accounts: [] });
+    const emptyRes = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW });
+    expect(emptyRes.status).toBe("deferred_offline");
+    expect(emptyRes.pendingOfflineConnections).toEqual(["cliproxy:default"]);
+    expect(readStore().profiles["cliproxy:a1"]).toBeDefined();
+    expect(readStore().profiles["cliproxy:a6"]).toBeDefined();
+    expect(readVirtualAccountMigrationMarker()).toBeUndefined();
+
+    // Partial cache (only a1 present, a6 absent) -> migrates a1, defers a6 untouched, leaves marker unset.
+    setRouterManagementView("cliproxy", {
+      observedAt: NOW + 1000,
+      accounts: [
+        {
+          ref: "ref-a1",
+          type: "claude",
+          signIn: true,
+          prefix: "a1",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [{ id: "claude-sonnet-5-5" }, { id: "a1/claude-sonnet-5-5" }],
+        },
+      ],
+    });
+    const partialRes = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW + 1000 });
+    expect(partialRes.status).toBe("partial_offline");
+    expect(partialRes.migratedProfiles).toEqual({ "cliproxy:a1": "anthropic:via:cliproxy:a1" });
+    expect(partialRes.deferredProfileIds).toEqual(["cliproxy:a6"]);
+    expect(partialRes.pendingOfflineConnections).toEqual(["cliproxy:default"]);
+    expect(readStore().profiles["anthropic:via:cliproxy:a1"]).toBeDefined();
+    expect(readStore().profiles["cliproxy:a6"]).toBeDefined();
+    expect(readStore().profiles["cliproxy:via:cliproxy:a6"]).toBeUndefined();
+    expect(readVirtualAccountMigrationMarker()).toBeUndefined();
+  });
+
+  it("holds unknown cached credential types fail-closed without transferring prior accountYes", async () => {
+    setRouterManagementView("cliproxy", {
+      observedAt: NOW,
+      accounts: [
+        {
+          ref: "ref-a9",
+          type: "mystery-vendor",
+          signIn: true,
+          prefix: "a9",
+          disabled: false,
+          unavailable: false,
+          requiresSignIn: false,
+          quotaBlocked: false,
+          cooldowns: [],
+          models: [{ id: "mystery-1" }, { id: "a9/mystery-1" }],
+        },
+      ],
+    });
+    writeStore({
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "cliproxy:a9": legacyDerived("a9", "ref-a9"),
+      },
+      accountPlace: { "cliproxy:a9": "routable" },
+      accountYes: { "cliproxy:a9": { phrase: "in_your_plan", at: NOW_ISO, via: "page" } },
+    });
+
+    const res = await migrateVirtualAccountsIfNeeded({ agentDir, skipLiveRead: true, now: () => NOW });
+    expect(res.status).toBe("migrated");
+    expect(res.failedClosedIds).toEqual(["cliproxy:a9"]);
+    const store = readStore();
+    const migrated = store.profiles["cliproxy:via:cliproxy:a9"] as VirtualAccountCredential;
+    expect(migrated).toBeDefined();
+    expect(migrated.accountKind).toBe("api");
+    expect(readAccountPlace(store, "cliproxy:via:cliproxy:a9", "chat")).toBe("not_routable");
+    expect(store.accountYes?.["cliproxy:via:cliproxy:a9"]).toBeUndefined();
+  });
+
+  it("does not fall through to prefix matching or transfer consent when an explicit stored routerRef differs", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", keyRef: KEY_REF },
+        "cliproxy:a1": legacyDerived("a1", "ref-old-account"),
+      },
+      accountPlace: { "cliproxy:a1": "routable" },
+      accountYes: { "cliproxy:a1": { phrase: "in_your_plan", at: NOW_ISO, via: "page" } },
+    };
+
+    const res = applyVirtualAccountMigrationToStore(store, {
+      snapshotsByConnection: {
+        "cliproxy:default": [
+          {
+            provider: "anthropic",
+            accountKind: "subscription",
+            ref: "ref-different-account",
+            prefix: "a1",
+            servedModels: ["claude-sonnet-5-5"],
+            servedKinds: ["chat", "image-description", "pdf-reading"],
+            display: { email: "new-claude@example.com", plan: "max", status: "active" },
+            label: "CLIProxyAPI",
+            observedAt: NOW,
+          },
+        ],
+      },
+      snapshotSourceByConnection: { "cliproxy:default": "live" },
+      now: NOW,
+    });
+
+    expect(res.failedClosedIds).toEqual(["cliproxy:a1"]);
+    expect(store.profiles["anthropic:via:cliproxy:a1"]).toBeUndefined();
+    expect(store.profiles["cliproxy:via:cliproxy:a1"]).toBeDefined();
+    expect(readAccountPlace(store, "cliproxy:via:cliproxy:a1", "chat")).toBe("not_routable");
+    expect(store.accountYes?.["cliproxy:via:cliproxy:a1"]).toBeUndefined();
+  });
 });
