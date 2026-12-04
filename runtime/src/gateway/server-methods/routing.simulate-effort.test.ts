@@ -111,20 +111,73 @@ describe("routing.test reports each entry's effective thinking level", () => {
   });
 
   it("parses @profileId + [effort] entries cleanly for both primary and fallbacks", async () => {
-    const profileA8 = "player-one-dev-fake:via:cliproxy:a8";
-    const profileA2 = "player-one-dev-fake:via:cliproxy:a2";
-    writeRoutingTable({
-      default: {
-        models: [`${A}@${profileA8}[high]`, `${A}@${profileA2}[high]`, `${B}@${profileA8}[medium]`],
+    const { saveAuthProfileStore } = await import("../../agents/auth-profiles/store.js");
+    const mA = "fx-ag/model-a";
+    const mB = "fx-ag/model-b";
+    const profileA8 = "fx-ag:via:cliproxy:a8";
+    const profileA2 = "fx-ag:via:cliproxy:a2";
+    loadModelCatalog.mockResolvedValue(catalogueOf([A, B, mA, mB]));
+    saveAuthProfileStore({
+      version: 1,
+      profiles: {
+        [profileA8]: {
+          type: "api_key",
+          provider: "fx-ag",
+          key: "router-key-a8", // secret-scan-ok: inert fixture
+          accountKind: "subscription",
+          servedModels: ["model-a", "model-b"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a8",
+            ref: "a8",
+            label: "CLIProxyAPI",
+          },
+        },
+        [profileA2]: {
+          type: "api_key",
+          provider: "fx-ag",
+          key: "router-key-a2", // secret-scan-ok: inert fixture
+          accountKind: "subscription",
+          servedModels: ["model-a", "model-b"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a2",
+            ref: "a2",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+      ownerBilling: {
+        [profileA8]: {
+          default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" },
+          models: {},
+        },
+        [profileA2]: {
+          default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00Z" },
+          models: {},
+        },
       },
     });
-    const { route, effort } = await simulate({ agentId: "main" });
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(A);
-    expect(route.fallbacks).toEqual([`${A}@${profileA2}`, `${B}@${profileA8}`]);
-    expect(effort).toEqual([
-      { model: `${A}@${profileA8}`, level: "high", source: "entry" },
-      { model: `${A}@${profileA2}`, level: "high", source: "entry" },
-      { model: `${B}@${profileA8}`, level: "medium", source: "entry" },
-    ]);
+    try {
+      writeRoutingTable({
+        default: {
+          models: [`${mA}@${profileA8}[high]`, `${mA}@${profileA2}[high]`, `${mB}@${profileA8}[medium]`],
+        },
+      });
+      const { route, effort } = await simulate({ agentId: "main" });
+      expect(`${route.primary.provider}/${route.primary.model}`).toBe(mA);
+      expect(route.fallbacks).toEqual([`${mA}@${profileA2}`, `${mB}@${profileA8}`]);
+      expect(effort).toEqual([
+        { model: `${mA}@${profileA8}`, level: "high", source: "entry" },
+        { model: `${mA}@${profileA2}`, level: "high", source: "entry" },
+        { model: `${mB}@${profileA8}`, level: "medium", source: "entry" },
+      ]);
+    } finally {
+      saveAuthProfileStore({ version: 1, profiles: {} });
+    }
   });
 });

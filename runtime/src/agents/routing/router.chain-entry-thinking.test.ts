@@ -110,8 +110,8 @@ describe("thinking level on chain entries", () => {
     const { resolveAttemptThinking } = await import("../thinking-resolution.js");
     const { notRoutableChainDiagnostics } = await import("./diagnostics-not-routable.js");
     freshStore();
-    const profileA8 = "player-one-dev-fake:via:cliproxy:a8";
-    const profileA2 = "player-one-dev-fake:via:cliproxy:a2";
+    const profileA8 = "player-one-dev-fake:a8";
+    const profileA2 = "player-one-dev-fake:a2";
     writeRoutingTable({
       default: { models: [`${A}@${profileA8}[high]`, `${A}@${profileA2}[high]`, `${B}@${profileA8}[medium]`] },
     });
@@ -124,7 +124,7 @@ describe("thinking level on chain entries", () => {
     const resolved = resolveAttemptThinking({
       cfg: {},
       provider: "player-one-dev-fake",
-      model: `echo-32k@${profileA2}`,
+      model: "echo-32k@player-one-dev-fake:via:cliproxy:a2",
       route,
     });
     expect(resolved.level).toBe("high");
@@ -132,7 +132,14 @@ describe("thinking level on chain entries", () => {
 
     // Not-routable chain diagnostics must strip both `[effort]` and `@profileId` before matching.
     const diagnostics = notRoutableChainDiagnostics(
-      { default: { models: [`${A}@${profileA8}[high]`, `${B}@${profileA2}[medium]`] } },
+      {
+        default: {
+          models: [
+            `${A}@player-one-dev-fake:via:cliproxy:a8[high]`,
+            `${B}@player-one-dev-fake:via:cliproxy:a2[medium]`,
+          ],
+        },
+      },
       new Set([B]),
     );
     expect(diagnostics).toEqual([

@@ -251,9 +251,9 @@ describe("resolveAgentConfig", () => {
           when: [{ provider: "agent", value: "arc-manager" }],
           use: {
             models: [
-              "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8[high]",
-              "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a2[high]",
-              "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8[high]",
+              "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a8[high]",
+              "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a2[high]",
+              "google-antigravity/gemini-4-carbon@google-antigravity:a8[high]",
             ],
           },
         },
@@ -270,9 +270,9 @@ describe("resolveAgentConfig", () => {
         model: "claude-opus-5-5",
       }),
     ).toEqual([
-      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a8",
-      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a2",
-      "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8",
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a8",
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a2",
+      "google-antigravity/gemini-4-carbon@google-antigravity:a8",
     ]);
 
     // Unpinned turn running the route's own primary+profile keeps route.fallbacks unchanged.
@@ -283,11 +283,11 @@ describe("resolveAgentConfig", () => {
         sessionKey: "agent:arc-manager:session",
         provider: "google-antigravity",
         model: "gemini-4-neon-xhigh",
-        primaryAllowedProfileIds: ["google-antigravity:via:cliproxy:a8"],
+        primaryAllowedProfileIds: ["google-antigravity:a8"],
       }),
     ).toEqual([
-      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:via:cliproxy:a2",
-      "google-antigravity/gemini-4-carbon@google-antigravity:via:cliproxy:a8",
+      "google-antigravity/gemini-4-neon-xhigh@google-antigravity:a2",
+      "google-antigravity/gemini-4-carbon@google-antigravity:a8",
     ]);
   });
 

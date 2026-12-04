@@ -144,6 +144,7 @@ describe("runWithModelFallback – non-serving virtual accounts never mask a coo
   });
 
   it("preserves route.primary@a8 ahead of @a2 when a session pin cools out, merging siblings and serving neon on healthy a8 instead of skipping to carbon", async () => {
+    const { saveAuthProfileStore } = await import("./auth-profiles/store.js");
     const { resolveRoute, resolveRouteFallbacksForTurn, flushRouterCaches } = await import("./routing/router.js");
     const { writeRoutingTable } = await import("./routing/store.js");
 
@@ -186,68 +187,73 @@ describe("runWithModelFallback – non-serving virtual accounts never mask a coo
       },
     };
     mockedEnsureAuthProfileStore.mockReturnValue(store);
+    saveAuthProfileStore(store);
 
-    const cfg = makeCfg({
-      agents: { list: [{ id: "arc-manager" }] },
-    } as unknown as Partial<PlayerOneConfig>);
-    writeRoutingTable({
-      rules: [
-        {
-          id: "agent-arc-manager",
-          when: [{ provider: "agent", value: "arc-manager" }],
-          use: {
-            models: [
-              `google-antigravity/gemini-4-neon-xhigh@${profileA8}[high]`,
-              `google-antigravity/gemini-4-neon-xhigh@${profileA2}[high]`,
-              `google-antigravity/gemini-4-carbon@${profileA8}[high]`,
-            ],
+    try {
+      const cfg = makeCfg({
+        agents: { list: [{ id: "arc-manager" }] },
+      } as unknown as Partial<PlayerOneConfig>);
+      writeRoutingTable({
+        rules: [
+          {
+            id: "agent-arc-manager",
+            when: [{ provider: "agent", value: "arc-manager" }],
+            use: {
+              models: [
+                `google-antigravity/gemini-4-neon-xhigh@${profileA8}[high]`,
+                `google-antigravity/gemini-4-neon-xhigh@${profileA2}[high]`,
+                `google-antigravity/gemini-4-carbon@${profileA8}[high]`,
+              ],
+            },
           },
-        },
-      ],
-    });
-    flushRouterCaches();
+        ],
+      });
+      flushRouterCaches();
 
-    const route = resolveRoute({ cfg, context: { agentId: "arc-manager" } });
-    expect(route.source).toBe("rule");
-    expect(route.primary).toEqual({ provider: "google-antigravity", model: "gemini-4-neon-xhigh" });
-    expect(route.primaryProfileId).toBe(profileA8);
+      const route = resolveRoute({ cfg, context: { agentId: "arc-manager" } });
+      expect(route.source).toBe("rule");
+      expect(route.primary).toEqual({ provider: "google-antigravity", model: "gemini-4-neon-xhigh" });
+      expect(route.primaryProfileId).toBe(profileA8);
 
-    // Session pin overrides primary to claude-opus-5-5 (unpinned across a8/a2).
-    const fallbacksOverride = resolveRouteFallbacksForTurn({
-      route,
-      primaryProvider: "google-antigravity",
-      primaryModel: "claude-opus-5-5",
-    });
-    expect(fallbacksOverride).toEqual([
-      `google-antigravity/gemini-4-neon-xhigh@${profileA8}`,
-      `google-antigravity/gemini-4-neon-xhigh@${profileA2}`,
-      `google-antigravity/gemini-4-carbon@${profileA8}`,
-    ]);
+      // Session pin overrides primary to claude-opus-5-5 (unpinned across a8/a2).
+      const fallbacksOverride = resolveRouteFallbacksForTurn({
+        route,
+        primaryProvider: "google-antigravity",
+        primaryModel: "claude-opus-5-5",
+      });
+      expect(fallbacksOverride).toEqual([
+        `google-antigravity/gemini-4-neon-xhigh@${profileA8}`,
+        `google-antigravity/gemini-4-neon-xhigh@${profileA2}`,
+        `google-antigravity/gemini-4-carbon@${profileA8}`,
+      ]);
 
-    const run = vi.fn(
-      async (_provider: string, _model: string, _options?: { allowedProfileIds?: readonly string[] }) => "served",
-    );
-    const result = await runWithModelFallback({
-      cfg,
-      provider: "google-antigravity",
-      model: "claude-opus-5-5",
-      pickedModel: true,
-      fallbacksOverride,
-      run,
-    });
+      const run = vi.fn(
+        async (_provider: string, _model: string, _options?: { allowedProfileIds?: readonly string[] }) => "served",
+      );
+      const result = await runWithModelFallback({
+        cfg,
+        provider: "google-antigravity",
+        model: "claude-opus-5-5",
+        pickedModel: true,
+        fallbacksOverride,
+        run,
+      });
 
-    // Attempt 1 (claude-opus-5-5) is skipped because it is cooling on both a8 and a2.
-    // Attempt 2 (gemini-4-neon-xhigh) merges adjacent router siblings [a8, a2], skips week-full a2,
-    // and serves on healthy a8 — NEVER skipping straight to gemini-4-carbon!
-    expect(result.provider).toBe("google-antigravity");
-    expect(result.model).toBe("gemini-4-neon-xhigh");
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(run).toHaveBeenCalledWith(
-      "google-antigravity",
-      "gemini-4-neon-xhigh",
-      expect.objectContaining({
-        allowedProfileIds: [profileA8, profileA2],
-      }),
-    );
+      // Attempt 1 (claude-opus-5-5) is skipped because it is cooling on both a8 and a2.
+      // Attempt 2 (gemini-4-neon-xhigh) merges adjacent router siblings [a8, a2], skips week-full a2,
+      // and serves on healthy a8 — NEVER skipping straight to gemini-4-carbon!
+      expect(result.provider).toBe("google-antigravity");
+      expect(result.model).toBe("gemini-4-neon-xhigh");
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(run).toHaveBeenCalledWith(
+        "google-antigravity",
+        "gemini-4-neon-xhigh",
+        expect.objectContaining({
+          allowedProfileIds: [profileA8, profileA2],
+        }),
+      );
+    } finally {
+      saveAuthProfileStore({ version: 1, profiles: {} });
+    }
   });
 });
