@@ -6,7 +6,7 @@
  * Usage:
  *   node dev-cards/gallery-p3-2.shoot.mjs http://127.0.0.1:3477 ./p3-2-shots
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 
@@ -69,6 +69,9 @@ async function capture(page, name, fullPage = false) {
   const file = path.join(out, `${name}.png`);
   await page.screenshot({ path: file, fullPage });
   console.log(`CAPTURED ${file}`);
+  if (process.env.SHOTS_AS_BASE64 === "1") {
+    console.log(`SHOT ${name} ${readFileSync(file).toString("base64")}`);
+  }
 }
 
 // 1. Accounts & Pools — single Default Pool (light desktop 1280x860): zero pool clutter + Routers block
