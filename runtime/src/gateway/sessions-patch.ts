@@ -975,7 +975,7 @@ export async function applySessionsPatchToStore(params: {
       // An agent-initiated patch (`initiatedBy: "agent"`) can never claim `"operator"` authority,
       // and may only stamp `"inherited"` on a newly created child when the claimed pool matches
       // what its parent session actually propagates (`resolveInheritedPoolIdForChild`).
-      const parentKey = next.spawnedBy ?? next.parentSessionKey;
+      const parentKey = leadKeyOf(next);
       const isNewChildWithParentage = !existing && Boolean(parentKey);
       let verifiedInherited = false;
       if (

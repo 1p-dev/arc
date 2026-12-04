@@ -946,7 +946,7 @@ async function resolveProfileSecretString(params: {
 }
 
 /** A router account's copied key belongs to the router connection, not the upstream service. */
-function secretProviderForProfile(store: AuthProfileStore, cred: AuthProfileCredential): string {
+export function secretProviderForProfile(store: AuthProfileStore, cred: AuthProfileCredential): string {
   if (!isVirtualAccountCredential(cred)) {
     return cred.provider;
   }

@@ -13,6 +13,7 @@
 
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown, resolveProfileUnusableUntil } from "../../agents/auth-profiles/usage.js";
+import { readHarnessPoolValue } from "../../agents/routing/store.js";
 import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
@@ -24,7 +25,7 @@ import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.j
 import { isPairedComputer } from "../../machines/paired.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
-import { readHarnessPoolRecord } from "./list-store.js";
+import { parseHarnessPoolRecord } from "./list.js";
 
 export type MachineSignedInQuotaState = "ready" | "exhausted" | "expired" | "needs-verifying" | "unknown";
 
@@ -120,7 +121,7 @@ export function resetMachineFreshnessForTests(): void {
 
 /** Read the explicit default Sidekick machine `nodeId` configured for a Mode 2 harness, if any. */
 export function readHarnessDefaultMachineId(harness: string): string | undefined {
-  return readHarnessPoolRecord(harness)?.defaultMachineId;
+  return parseHarnessPoolRecord(readHarnessPoolValue(harness))?.defaultMachineId;
 }
 
 /** Resolve a machine's current quota / sign-in state from the auth profile store. */

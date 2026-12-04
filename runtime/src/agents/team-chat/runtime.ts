@@ -60,7 +60,12 @@ import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { askForAccess } from "../tools/permission-request-tool.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, takeOnCardWaiting } from "../tools/policy/take-on-card.js";
-import { embeddedDeliveryFields, embeddedDeliveryOutlook } from "./embedded-delivery.js";
+import {
+  diskHoldFields,
+  diskHoldOutlook,
+  embeddedDeliveryFields,
+  embeddedDeliveryOutlook,
+} from "./embedded-delivery.js";
 import { harnessDeliveryFields, harnessReuseAdviceFor } from "./harness-delivery.js";
 import { keepHeadlineHere, postHeadlineWarning } from "./headline-warnings.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
@@ -911,14 +916,29 @@ export function createAgentChatRuntime(
         : undefined;
     // An embedded target with a running turn that cannot take this message mid-turn (T-7e2c9a14b5f3): tell the sender
     // it is queued behind the running turn and why (`origin_mismatch` or `busy`), instead of plain "accepted".
+    const targetSessionKey = exchange.incoming.toSessionKey;
+    const activeTargetRun =
+      action === "send" && targetSessionKey ? findActiveEmbeddedRunForChat([targetSessionKey]) : undefined;
+    const targetEntry = targetSessionKey ? readTargetEntry(targetSessionKey, options.loadSessionEntry) : undefined;
     const embeddedQueued =
-      action === "send" && exchange.incoming.toSessionKey && !outlook && !stopped
+      action === "send" && targetSessionKey && !outlook && !stopped
         ? embeddedDeliveryOutlook({
-            sessionKey: exchange.incoming.toSessionKey,
-            sessionId:
-              findActiveEmbeddedRunForChat([exchange.incoming.toSessionKey])?.sessionId ??
-              readTargetEntry(exchange.incoming.toSessionKey, options.loadSessionEntry)?.sessionId,
+            sessionKey: targetSessionKey,
+            sessionId: activeTargetRun?.sessionId ?? targetEntry?.sessionId,
             inputProvenance: outgoingDescriptor.provenance,
+          })
+        : undefined;
+    // Background turns paused for disk (T-1202): tell the sender immediately when their new turn will wait on a disk hold.
+    const diskHold =
+      (action === "start" || action === "send") && targetSessionKey && !outlook && !stopped
+        ? diskHoldOutlook({
+            sessionKey: targetSessionKey,
+            entry:
+              targetEntry ??
+              (action === "start"
+                ? { spawnedBy: exchange.outgoing.fromSessionKey, ...(exchange.role ? { role: exchange.role } : {}) }
+                : undefined),
+            activeRunWillSteer: Boolean(activeTargetRun) && embeddedQueued === undefined,
           })
         : undefined;
     // From the harness's lead, a new turn on a coder carrying a large context: the advice to use a fresh one (R3).
@@ -951,6 +971,7 @@ export function createAgentChatRuntime(
         status: "accepted",
         ...(outlook ? harnessDeliveryFields(outlook) : {}),
         ...(embeddedQueued ? embeddedDeliveryFields(embeddedQueued) : {}),
+        ...(diskHold ? diskHoldFields(diskHold) : {}),
         ...(targetQueue ? { targetQueue } : {}),
         ...(reuseAdvice ? { harnessReuseAdvice: reuseAdvice } : {}),
         ...stopped,

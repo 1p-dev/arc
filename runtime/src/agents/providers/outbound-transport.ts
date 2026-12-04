@@ -562,13 +562,73 @@ function stripPrefixFromEchoedModel(echoed: string, prefix: string): string {
   return echoed.startsWith(lead) ? echoed.slice(lead.length) : echoed;
 }
 
-function parseErrorStatus(error: unknown): number | undefined {
+const EXPLICIT_NETWORK_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ESOCKETTIMEDOUT",
+  "ENOTFOUND",
+  "EHOSTUNREACH",
+  "EHOSTDOWN",
+  "ENETUNREACH",
+  "ECONNABORTED",
+  "EPIPE",
+  "EAI_AGAIN",
+]);
+
+const EXPLICIT_NETWORK_ERROR_RE =
+  /\b(?:econnrefused|econnreset|etimedout|esockettimedout|enotfound|ehostunreach|ehostdown|enetunreach|econnaborted|epipe|eai_again|fetch\s+failed|socket\s+hang\s+up|connection\s+refused|connection\s+reset|network\s+error|network\s+request\s+failed|err_connection_refused)\b/iu;
+
+function extractHttpStatusFromMessage(message: string | undefined): number | undefined {
+  if (typeof message !== "string") {
+    return undefined;
+  }
+  const leading = /^(?:http(?:\/[\d.]+)?\s+)?(\d{3})(?:\s*[:\-–]|\s+(?=\S))/iu.exec(message.trim());
+  if (!leading?.[1]) {
+    return undefined;
+  }
+  const code = Number(leading[1]);
+  return code >= 400 && code <= 599 ? code : undefined;
+}
+
+function parseErrorStatus(error: unknown, depth = 0): number | undefined {
+  if (depth > 3) {
+    return undefined;
+  }
+  if (typeof error === "string") {
+    return extractHttpStatusFromMessage(error);
+  }
   if (!error || typeof error !== "object") {
     return undefined;
   }
-  const status =
-    (error as { status?: unknown; statusCode?: unknown }).status ?? (error as { statusCode?: unknown }).statusCode;
-  return typeof status === "number" && Number.isFinite(status) ? status : undefined;
+  const rec = error as { status?: unknown; statusCode?: unknown; error?: unknown; cause?: unknown; message?: unknown };
+  const status = rec.status ?? rec.statusCode;
+  if (typeof status === "number" && Number.isFinite(status)) {
+    return status;
+  }
+  const nested =
+    (rec.error ? parseErrorStatus(rec.error, depth + 1) : undefined) ??
+    (rec.cause ? parseErrorStatus(rec.cause, depth + 1) : undefined);
+  if (nested !== undefined) {
+    return nested;
+  }
+  return typeof rec.message === "string" ? extractHttpStatusFromMessage(rec.message) : undefined;
+}
+
+function isExplicitTransportNetworkError(error: unknown, message: string | undefined, depth = 0): boolean {
+  if (error instanceof OutboundTransportError || depth > 3) {
+    return false;
+  }
+  if (error && typeof error === "object") {
+    const rec = error as { code?: unknown; cause?: unknown };
+    if (typeof rec.code === "string" && EXPLICIT_NETWORK_ERROR_CODES.has(rec.code.trim().toUpperCase())) {
+      return true;
+    }
+    if (rec.cause && isExplicitTransportNetworkError(rec.cause, undefined, depth + 1)) {
+      return true;
+    }
+  }
+  return typeof message === "string" && EXPLICIT_NETWORK_ERROR_RE.test(message);
 }
 
 function parseErrorHeaders(error: unknown): ResponseHeaderInput | undefined {
@@ -626,6 +686,7 @@ export function prepareOutboundStreamCall<
       options: TOptions;
       transport: ResolvedVirtualTransport;
       readLastTrace: () => ResponseTraceMeta | undefined;
+      readLastResponse?: () => { status?: number; headers?: ResponseHeaderInput } | undefined;
     } {
   if (isOutboundTransportApplied(options)) {
     return { handled: false };
@@ -675,6 +736,7 @@ export function prepareOutboundStreamCall<
   }
 
   let lastTrace: ResponseTraceMeta | undefined;
+  let lastResponse: { status?: number; headers?: ResponseHeaderInput } | undefined;
   const outerPayload = options?.onPayload;
   const outerResponse = options?.onResponse;
   const nextModel: TModel = {
@@ -704,6 +766,12 @@ export function prepareOutboundStreamCall<
     },
     onResponse: async (response: { headers?: ResponseHeaderInput; status?: number }, currentModel: unknown) => {
       await outerResponse?.(response, currentModel);
+      if (response && (response.status !== undefined || response.headers !== undefined)) {
+        lastResponse = {
+          ...(response.status !== undefined ? { status: response.status } : {}),
+          ...(response.headers !== undefined ? { headers: response.headers } : {}),
+        };
+      }
       if (response?.headers && resolved.onResponseTrace) {
         const meta = resolved.onResponseTrace(response.headers);
         if (meta) {
@@ -720,6 +788,7 @@ export function prepareOutboundStreamCall<
     options: nextOptions,
     transport: resolved,
     readLastTrace: () => lastTrace,
+    readLastResponse: () => lastResponse,
   };
 }
 
@@ -738,10 +807,11 @@ export function decorateVirtualTransportStream<TStream>(
   params: {
     transport: ResolvedVirtualTransport;
     readLastTrace: () => ResponseTraceMeta | undefined;
+    readLastResponse?: () => { status?: number; headers?: ResponseHeaderInput } | undefined;
     onFailureTrace?: (trace: VirtualAccountFailureTrace) => void;
   },
 ): TStream {
-  const { transport, readLastTrace, onFailureTrace } = params;
+  const { transport, readLastTrace, readLastResponse, onFailureTrace } = params;
   let failureRecorded = false;
 
   const recordStreamError = (err: {
@@ -755,11 +825,16 @@ export function decorateVirtualTransportStream<TStream>(
     }
     failureRecorded = true;
     const lastTrace = readLastTrace();
+    const lastResponse = readLastResponse?.();
+    const status = err.status ?? lastTrace?.status ?? lastResponse?.status ?? extractHttpStatusFromMessage(err.message);
     const classified = transport.classifyError({
-      status: err.status ?? lastTrace?.status,
+      status,
       message: err.message,
-      headers: err.headers ?? (lastTrace?.traceId ? { "x-cpa-trace-id": lastTrace.traceId } : undefined),
-      networkError: err.networkError,
+      headers:
+        err.headers ??
+        lastResponse?.headers ??
+        (lastTrace?.traceId ? { "x-cpa-trace-id": lastTrace.traceId } : undefined),
+      networkError: err.networkError === true && status === undefined,
     });
     const merged: VirtualAccountFailureTrace = {
       ...classified.trace,
@@ -769,6 +844,20 @@ export function decorateVirtualTransportStream<TStream>(
       secrets: [transport.token], // secret-scan-ok: runtime credential passed for redaction
     });
     onFailureTrace?.(recorded);
+  };
+
+  const recordThrownStreamError = (error: unknown) => {
+    if (error instanceof OutboundTransportError) {
+      return;
+    }
+    const status = parseErrorStatus(error);
+    const message = error instanceof Error ? error.message : String(error);
+    recordStreamError({
+      status,
+      headers: parseErrorHeaders(error),
+      message,
+      networkError: status === undefined && isExplicitTransportNetworkError(error, message),
+    });
   };
 
   const normalizeMessage = (message: unknown) => {
@@ -789,8 +878,12 @@ export function decorateVirtualTransportStream<TStream>(
       typed.routerTrace = { authIndex: lastTrace.authIndex, requestId: lastTrace.requestId };
     }
     if (typed.stopReason === "error") {
+      const errorMessage = typeof typed.errorMessage === "string" ? typed.errorMessage : "provider stream error";
+      const status = extractHttpStatusFromMessage(errorMessage);
       recordStreamError({
-        message: typeof typed.errorMessage === "string" ? typed.errorMessage : "provider stream error",
+        status,
+        message: errorMessage,
+        networkError: status === undefined && isExplicitTransportNetworkError(undefined, errorMessage),
       });
     }
   };
@@ -808,12 +901,7 @@ export function decorateVirtualTransportStream<TStream>(
           normalizeMessage(message);
           return message;
         } catch (error) {
-          recordStreamError({
-            status: parseErrorStatus(error),
-            headers: parseErrorHeaders(error),
-            message: error instanceof Error ? error.message : String(error),
-            networkError: parseErrorStatus(error) === undefined,
-          });
+          recordThrownStreamError(error);
           throw error;
         }
       };
@@ -837,12 +925,7 @@ export function decorateVirtualTransportStream<TStream>(
               }
               return step;
             } catch (error) {
-              recordStreamError({
-                status: parseErrorStatus(error),
-                headers: parseErrorHeaders(error),
-                message: error instanceof Error ? error.message : String(error),
-                networkError: parseErrorStatus(error) === undefined,
-              });
+              recordThrownStreamError(error);
               throw error;
             }
           },
@@ -860,12 +943,7 @@ export function decorateVirtualTransportStream<TStream>(
 
   if (stream instanceof Promise) {
     return stream.then(wrapObject, (error: unknown) => {
-      recordStreamError({
-        status: parseErrorStatus(error),
-        headers: parseErrorHeaders(error),
-        message: error instanceof Error ? error.message : String(error),
-        networkError: parseErrorStatus(error) === undefined,
-      });
+      recordThrownStreamError(error);
       throw error;
     }) as unknown as TStream;
   }
@@ -890,14 +968,20 @@ export function createOutboundTransportStreamWrapper(
       return decorateVirtualTransportStream(stream, {
         transport: prepared.transport,
         readLastTrace: prepared.readLastTrace,
+        readLastResponse: prepared.readLastResponse,
         onFailureTrace: ctx.onFailureTrace,
       });
     } catch (error) {
+      if (error instanceof OutboundTransportError) {
+        throw error;
+      }
+      const status = parseErrorStatus(error);
+      const message = error instanceof Error ? error.message : String(error);
       const classified = prepared.transport.classifyError({
-        status: parseErrorStatus(error),
+        status,
         headers: parseErrorHeaders(error),
-        message: error instanceof Error ? error.message : String(error),
-        networkError: parseErrorStatus(error) === undefined,
+        message,
+        networkError: status === undefined && isExplicitTransportNetworkError(error, message),
       });
       const recorded = recordVirtualAccountFailureTrace(classified.trace, {
         secrets: [prepared.transport.token], // secret-scan-ok: runtime credential passed for redaction

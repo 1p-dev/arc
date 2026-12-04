@@ -10,7 +10,10 @@
  * Ready for Phase 2's `reconcileSessionModelPin`.
  */
 
-import { lookupMigratedModelRef } from "../agents/routing/migration-redirects.js";
+import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
+import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import { lookupMigratedModelRef, lookupMigratedProfile } from "../agents/routing/migration-redirects.js";
+import { formatChainEntry, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { trackOffPathEntryWrite } from "./off-path-entry-writes.js";
@@ -48,16 +51,26 @@ function parseModelRef(raw: string): { provider: string; model: string } | undef
 /**
  * Pure check for whether a session's model pin matches `migrated_model_refs`.
  * Supports both split pins (`providerOverride: "cliproxy"`, `modelOverride: "m"`)
- * and combined pins (`modelOverride: "cliproxy/m"` without `providerOverride`).
+ * and combined pins (`modelOverride: "cliproxy/m"` without `providerOverride`),
+ * preserving any trailing `[thinking]` or remapped `@profile` suffix.
  */
 export function resolveMigratedSessionModelPin(
   entry: Pick<SessionEntry, "providerOverride" | "modelOverride"> | undefined,
   resolveMigratedModelRef: (modelRef: string) => string | undefined = lookupMigratedModelRef,
+  resolveMigratedProfile: (profileId: string) => string | undefined = lookupMigratedProfile,
 ): MigratedSessionModelPinMatch | undefined {
   if (!entry) {
     return undefined;
   }
-  const rawModel = entry.modelOverride?.trim();
+  const rawModelInput = entry.modelOverride?.trim();
+  if (!rawModelInput) {
+    return undefined;
+  }
+  const { ref: withoutThinking, thinking, invalidThinking } = splitTrailingThinkingLevel(rawModelInput);
+  if (invalidThinking !== undefined) {
+    return undefined;
+  }
+  const { model: rawModel, profile: rawProfile } = splitTrailingAuthProfile(withoutThinking.trim());
   if (!rawModel) {
     return undefined;
   }
@@ -81,7 +94,17 @@ export function resolveMigratedSessionModelPin(
     combinedShape = true;
   }
 
-  const toRef = resolveMigratedModelRef(fromRef);
+  const migratedProfile = rawProfile ? resolveMigratedProfile(rawProfile) : undefined;
+  let toRef: string | undefined;
+  if (migratedProfile) {
+    const viaMatch = /:via:[^:]+:([^:]+)$/u.exec(migratedProfile);
+    const viaPrefix = viaMatch?.[1]?.trim();
+    const parsedFrom = parseModelRef(fromRef);
+    if (viaPrefix && parsedFrom) {
+      toRef = resolveMigratedModelRef(`${parsedFrom.provider}/${viaPrefix}/${parsedFrom.model}`);
+    }
+  }
+  toRef ??= resolveMigratedModelRef(fromRef);
   if (!toRef) {
     return undefined;
   }
@@ -90,8 +113,24 @@ export function resolveMigratedSessionModelPin(
     return undefined;
   }
 
+  let nextProfile = rawProfile;
+  if (rawProfile) {
+    if (migratedProfile) {
+      nextProfile = migratedProfile;
+    } else {
+      const colon = rawProfile.indexOf(":");
+      const profileProvider = colon > 0 ? normalizeProviderIdForAuth(rawProfile.slice(0, colon)) : undefined;
+      const oldProvider = normalizeProviderIdForAuth(parseModelRef(fromRef)?.provider ?? "");
+      if (profileProvider && oldProvider && profileProvider === oldProvider) {
+        nextProfile = undefined;
+      }
+    }
+  }
+
+  const baseAfterModel = combinedShape ? `${target.provider}/${target.model}` : target.model;
+  const withProfile = nextProfile ? `${baseAfterModel}@${nextProfile}` : baseAfterModel;
   const afterProvider = combinedShape ? undefined : target.provider;
-  const afterModel = combinedShape ? `${target.provider}/${target.model}` : target.model;
+  const afterModel = formatChainEntry(withProfile, thinking);
   if (entry.providerOverride === afterProvider && entry.modelOverride === afterModel) {
     return undefined;
   }

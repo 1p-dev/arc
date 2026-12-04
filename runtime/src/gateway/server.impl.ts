@@ -193,6 +193,7 @@ import { attachUiAssetOrigin } from "./control-ui-asset-origin-check.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark, printCoreBootWindow } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
+import { installDiskHoldNotices } from "./disk-hold-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
@@ -1713,6 +1714,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
 
   const resourcePressureUnsub = minimalTestGateway ? null : installResourcePressureNotices();
   const resourceDiskUnsub = minimalTestGateway ? null : installResourceDiskNotices();
+  const diskHoldNoticesUnsub = minimalTestGateway ? null : installDiskHoldNotices();
   const credentialDegradationUnsub = minimalTestGateway ? null : installCredentialDegradationNotices();
   const providerTerminalUnsub = minimalTestGateway ? null : installProviderTerminalNotices();
   const providerDiscoveryUnsub = minimalTestGateway ? null : installProviderDiscoveryNotices();
@@ -3171,6 +3173,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     heartbeatUnsub,
     resourcePressureUnsub,
     resourceDiskUnsub,
+    diskHoldNoticesUnsub,
     credentialDegradationUnsub,
     providerTerminalUnsub,
     providerDiscoveryUnsub,

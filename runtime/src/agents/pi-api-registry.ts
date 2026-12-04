@@ -286,7 +286,11 @@ export function stream<TApi extends Api>(
           context,
           prepared.options as ProviderStreamOptions | undefined,
         ),
-        { transport: prepared.transport, readLastTrace: prepared.readLastTrace },
+        {
+          transport: prepared.transport,
+          readLastTrace: prepared.readLastTrace,
+          readLastResponse: prepared.readLastResponse,
+        },
       );
     }
   }
@@ -316,7 +320,11 @@ export function streamSimple<TApi extends Api>(
           context,
           prepared.options as SimpleStreamOptions | undefined,
         ),
-        { transport: prepared.transport, readLastTrace: prepared.readLastTrace },
+        {
+          transport: prepared.transport,
+          readLastTrace: prepared.readLastTrace,
+          readLastResponse: prepared.readLastResponse,
+        },
       );
     }
   }

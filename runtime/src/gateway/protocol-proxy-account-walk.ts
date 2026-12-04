@@ -9,7 +9,7 @@ import { evaluateAvailability } from "../agents/availability/evaluate.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
-import { normalizeProviderId } from "../agents/provider-id.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
 import type { AvailabilityCaller } from "../canon/availability-verdict.js";
@@ -110,7 +110,16 @@ export function createAccountWalk(
   const normalizedBoundPoolId = params.poolId?.trim().toLowerCase() || undefined;
   const isNonDefaultBoundPool = Boolean(normalizedBoundPoolId && normalizedBoundPoolId !== "default");
   const initialExcluded = new Set<string>(
-    Object.keys(store.profiles).filter((id) => keysOnly && store.profiles[id]?.type !== "api_key"),
+    Object.keys(store.profiles).filter((id) => {
+      const cred = store.profiles[id];
+      if (keysOnly && cred?.type !== "api_key") {
+        return true;
+      }
+      // Legacy router-derived accounts (pre-D-1203 `metadata.routerDerivedFrom`) are never walked as
+      // plain router connection accounts.
+      const meta = (cred as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
+      return typeof meta?.routerDerivedFrom === "string" && meta.routerDerivedFrom.trim().length > 0;
+    }),
   );
   let poolDisabledForChat = false;
   if (normalizedBoundPoolId && requestedModelId) {

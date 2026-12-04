@@ -618,8 +618,10 @@ export function ConnectedProviderDetailModal({
         test: testState,
         onTest: !isMachine ? () => void handleTest() : undefined,
         refreshing,
-        onRefresh: isOAuth ? () => void handleRefresh() : canRouterSync ? () => void handleSyncRouter() : undefined,
-        refreshTitle: !isOAuth && canRouterSync ? `Refresh accounts and status from ${routerName}.` : undefined,
+        onRefresh:
+          isOAuth && !isVia ? () => void handleRefresh() : canRouterSync ? () => void handleSyncRouter() : undefined,
+        refreshTitle:
+          (isVia || !isOAuth) && canRouterSync ? `Refresh accounts and status from ${routerName}.` : undefined,
         refreshMsg,
         onDismissRefreshMsg: () => setRefreshMsg(undefined),
         removing,
