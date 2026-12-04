@@ -7,6 +7,7 @@ export type RemoteEmbeddingClient = {
   baseUrl: string;
   headers: Record<string, string>;
   ssrfPolicy?: SsrFPolicy;
+  fetchFn?: typeof fetch;
   model: string;
 };
 
@@ -27,6 +28,7 @@ export function createRemoteEmbeddingProvider(params: {
       url,
       headers: client.headers,
       ssrfPolicy: client.ssrfPolicy,
+      ...(client.fetchFn ? { fetchFn: client.fetchFn } : {}),
       body: { model: client.model, input },
       errorPrefix: params.errorPrefix,
     });
@@ -50,7 +52,7 @@ export function resolveRemoteEmbeddingClient(params: {
   options: EmbeddingProviderOptions;
   normalizeModel: (model: string) => string;
 }): RemoteEmbeddingClient {
-  const { baseUrl, headers, ssrfPolicy } = remoteEmbeddingBearerClient(params.connection);
-  const model = params.normalizeModel(params.options.model);
-  return { baseUrl, headers, ssrfPolicy, model };
+  const { baseUrl, headers, ssrfPolicy, fetchFn } = remoteEmbeddingBearerClient(params.connection);
+  const model = params.connection.wireModelId ?? params.normalizeModel(params.options.model);
+  return { baseUrl, headers, ssrfPolicy, ...(fetchFn ? { fetchFn } : {}), model };
 }

@@ -22,6 +22,12 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
 import { withEndpointKeyHeader } from "./endpoint-key-header.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
+import {
+  decorateVirtualTransportStream,
+  isOutboundTransportApplied,
+  prepareOutboundStreamCall,
+  stripOutboundTransportMarkers,
+} from "./providers/outbound-transport.js";
 import { streamAsPlayerOnePlanModel } from "./providers/player-one-plan-models.js";
 import { providerDispatchModel } from "./providers/provider-dispatch.js";
 import {
@@ -29,6 +35,7 @@ import {
   stripStreamAuthProfileId,
   wrapPlayerOneServedModel,
 } from "./providers/served-model-capture.js";
+import { isVirtualAccountProfileId } from "./providers/virtual-account-adapter.js";
 import { withRequestContract } from "./request-contract.js";
 
 export type ApiStreamFunction = (
@@ -86,8 +93,8 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
     // A provider's own request facts (GitHub Copilot's host and integration header), whatever path sent it.
     const model = providerDispatchModel(requested, options?.apiKey);
     const authProfileId = readStreamAuthProfileId(options);
-    const sendOptions = stripStreamAuthProfileId(
-      withEndpointKeyHeader(model, withRequestContract(model, options)),
+    const sendOptions = stripOutboundTransportMarkers(
+      stripStreamAuthProfileId(withEndpointKeyHeader(model, withRequestContract(model, options))),
     ) as TOptions;
     const inner = wrapPlayerOneServedModel(
       model,
@@ -109,7 +116,9 @@ function wrapStreamSimple<TApi extends Api>(
     }
     const model = providerDispatchModel(requested, options?.apiKey);
     const authProfileId = readStreamAuthProfileId(options);
-    const sendOptions = stripStreamAuthProfileId(withEndpointKeyHeader(model, withRequestContract(model, options)));
+    const sendOptions = stripOutboundTransportMarkers(
+      stripStreamAuthProfileId(withEndpointKeyHeader(model, withRequestContract(model, options))),
+    );
     const inner = wrapPlayerOneServedModel(
       model,
       () =>
@@ -188,7 +197,9 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
     stream: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
       const authProfileId = readStreamAuthProfileId(options);
-      const sendOptions = stripStreamAuthProfileId(withEndpointKeyHeader(model, options));
+      const sendOptions = stripOutboundTransportMarkers(
+        stripStreamAuthProfileId(withEndpointKeyHeader(model, options)),
+      );
       return wrapPlayerOneServedModel(
         model,
         () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.stream(dispatched, context, sendOptions)),
@@ -198,7 +209,9 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
     streamSimple: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
       const authProfileId = readStreamAuthProfileId(options);
-      const sendOptions = stripStreamAuthProfileId(withEndpointKeyHeader(model, options));
+      const sendOptions = stripOutboundTransportMarkers(
+        stripStreamAuthProfileId(withEndpointKeyHeader(model, options)),
+      );
       return wrapPlayerOneServedModel(
         model,
         () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.streamSimple(dispatched, context, sendOptions)),
@@ -263,6 +276,20 @@ export function stream<TApi extends Api>(
   context: Context,
   options?: ProviderStreamOptions,
 ): AssistantMessageEventStream {
+  const authProfileId = readStreamAuthProfileId(options);
+  if (authProfileId && isVirtualAccountProfileId(authProfileId) && !isOutboundTransportApplied(options)) {
+    const prepared = prepareOutboundStreamCall(model, options as Record<PropertyKey, unknown> | undefined);
+    if (prepared.handled) {
+      return decorateVirtualTransportStream(
+        resolveApiProvider(prepared.model.api).stream(
+          prepared.model,
+          context,
+          prepared.options as ProviderStreamOptions | undefined,
+        ),
+        { transport: prepared.transport, readLastTrace: prepared.readLastTrace },
+      );
+    }
+  }
   return resolveApiProvider(model.api).stream(model, context, options);
 }
 
@@ -279,6 +306,20 @@ export function streamSimple<TApi extends Api>(
   context: Context,
   options?: SimpleStreamOptions,
 ): AssistantMessageEventStream {
+  const authProfileId = readStreamAuthProfileId(options);
+  if (authProfileId && isVirtualAccountProfileId(authProfileId) && !isOutboundTransportApplied(options)) {
+    const prepared = prepareOutboundStreamCall(model, options as Record<PropertyKey, unknown> | undefined);
+    if (prepared.handled) {
+      return decorateVirtualTransportStream(
+        resolveApiProvider(prepared.model.api).streamSimple(
+          prepared.model,
+          context,
+          prepared.options as SimpleStreamOptions | undefined,
+        ),
+        { transport: prepared.transport, readLastTrace: prepared.readLastTrace },
+      );
+    }
+  }
   return resolveApiProvider(model.api).streamSimple(model, context, options);
 }
 

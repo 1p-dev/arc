@@ -5,6 +5,7 @@ export async function postJson<T>(params: {
   url: string;
   headers: Record<string, string>;
   ssrfPolicy?: SsrFPolicy;
+  fetchFn?: typeof fetch;
   body: unknown;
   errorPrefix: string;
   attachStatus?: boolean;
@@ -13,6 +14,7 @@ export async function postJson<T>(params: {
   return await withRemoteHttpResponse({
     url: params.url,
     ssrfPolicy: params.ssrfPolicy,
+    ...(params.fetchFn ? { fetchFn: params.fetchFn } : {}),
     init: {
       method: "POST",
       headers: params.headers,
