@@ -201,7 +201,7 @@ describe("Admin > Voice Models: a tab for each kind, each its own address", () =
       expect(adminRouteForLegacyPath(tab.path)).toBe(target);
     }
     const skill = readFileSync("../runtime/assets/skill-data/ui-voice/SKILL.md", "utf8");
-    for (const tab of VOICE_SUB_TABS) expect(skill).toContain(`\`${tab.path}\``);
+    for (const tab of ROUTING_VOICE_SUB_TABS) expect(skill).toContain(`\`${tab.path}\``);
   });
 
   it("lands an old link to /admin/voice on Speech, its list on the page", async () => {

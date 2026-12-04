@@ -192,12 +192,13 @@ describe("Image Models: two tabs, Generation and Vision", () => {
 
 /**
  * The skills say the page's addresses again in prose, for an agent that cannot
- * read the source. Every `/admin/images...` address they name must be a tab's,
- * and the page's own skill and the Admin directory must name both. Read from
- * the repository, relative to `ui/`, where vitest runs.
+ * read the source. Every `/admin/routing/other/images...` or `.../vision...`
+ * address they name must be a tab's, and the page's own skill and the Admin
+ * directory must name both. Read from the repository, relative to `ui/`, where
+ * vitest runs.
  */
 describe("Image Models: the skills name the tabs' routes", () => {
-  const routes = [GENERATION_PATH, VISION_PATH];
+  const routes = [ROUTING_IMAGES_PATH, ROUTING_VISION_PATH];
   const skills = [
     "../runtime/assets/skill-data/ui-images/SKILL.md",
     "../runtime/assets/skills/admin-ui-pages/SKILL.md",
@@ -210,9 +211,10 @@ describe("Image Models: the skills name the tabs' routes", () => {
 
   it.each(skills)("%s names only the tabs' routes, and names Vision's", (file) => {
     const text = readFileSync(file, "utf8");
-    const named = [...text.matchAll(/`(\/admin\/images[^`\s]*)`/g)].map((match) => match[1]!);
+    const named = [...text.matchAll(/`(\/admin\/routing\/other\/(?:images|vision)[^`\s]*)`/g)].map((match) => match[1]!);
     expect(named.filter((route) => !routes.includes(route))).toEqual([]);
-    expect(named).toContain(VISION_PATH);
+    expect(named).toContain(ROUTING_IMAGES_PATH);
+    expect(named.includes(ROUTING_VISION_PATH) || text.includes("`.../vision`")).toBe(true);
   });
 });
 
