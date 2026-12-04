@@ -22,7 +22,7 @@ import {
   writeVirtualAccountSavedChoicesMarker,
 } from "../routing/migration-redirects.js";
 import { readAccountPool, writeAccountPool } from "../routing/pools-store.js";
-import { resolveRoute } from "../routing/router.js";
+import { flushRouterCaches, resolveRoute } from "../routing/router.js";
 import {
   closeRoutingStore,
   openRoutingStoreHandle,
@@ -44,7 +44,7 @@ import {
   ROUTER_UNPINNED_DEFAULT_OFF_KEY,
 } from "./migrate-virtual-accounts.js";
 import { selectAuthProfile } from "./select.js";
-import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "./store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 
 const KEY_REF = { source: "vault" as const, provider: "player-one" as const, id: "item-cliproxy-client" };
@@ -727,7 +727,10 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
         "anthropic:via:cliproxy:a2": "routable",
       },
     };
+    process.env.PLAYER_ONE_STATE_DIR = tmpDir;
     writeStore(store);
+    saveAuthProfileStore(store);
+    flushRouterCaches();
 
     writeAccountPool(
       {
@@ -774,6 +777,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     });
 
     // Real resolution via `resolveRoute` preserves primaryProfileId + sibling `@profileId` fallback.
+    flushRouterCaches();
     const route = resolveRoute({
       cfg: { auth: { profiles: { "anthropic:api": { provider: "anthropic", mode: "api_key" } } } },
       context: {},
@@ -783,6 +787,27 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       expect(route.primary).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
       expect(route.primaryProfileId).toBe("anthropic:via:cliproxy:a1");
       expect(route.fallbacks).toEqual(["anthropic/claude-opus-5-5@anthropic:via:cliproxy:a2"]);
+
+      // Even when BOTH cliproxy accounts are marked not_routable while `anthropic:api` and `other-router:r1`
+      // stay routable, `resolveRoute` must refuse to fall back onto the direct API key or the other router.
+      const heldStore: AuthProfileStore = {
+        ...store,
+        accountPlace: {
+          ...store.accountPlace,
+          "anthropic:via:cliproxy:a1": "not_routable",
+          "anthropic:via:cliproxy:a2": "not_routable",
+        },
+      };
+      saveAuthProfileStore(heldStore);
+      flushRouterCaches();
+      const heldRoute = resolveRoute({
+        cfg: { auth: { profiles: { "anthropic:api": { provider: "anthropic", mode: "api_key" } } } },
+        context: {},
+      });
+      expect(heldRoute.source).toBe("none");
+      // Restore routable cliproxy accounts for the fallback + sibling-rotation assertions below.
+      saveAuthProfileStore(store);
+      flushRouterCaches();
 
       // Real fallback + account selection dispatch: merges same-model `@a1` + `@a2` into ONE candidate
       // with ZERO false `fallbackTransition` notices, and strictly excludes `anthropic:api` and `other-router:r1`.

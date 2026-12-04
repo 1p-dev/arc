@@ -799,6 +799,7 @@ export function applyVirtualAccountMigrationToStore(
     const verifiedAccountsForModelRefs: Array<{
       provider: string;
       prefix: string;
+      profileId?: string;
       servedModels: readonly string[];
       wireModelIds?: Readonly<Record<string, string>>;
     }> = [];
@@ -1344,7 +1345,6 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
   const rewriteHarnessAgentsFn = opts.routingDeps?.rewriteHarnessAgents ?? rewriteHarnessAgentsSavedChoices;
   const seedPoolsFn = opts.routingDeps?.seedOrUpdatePools ?? seedOrUpdateRoutingStoreAfterMigration;
   const writeMarkerFn = opts.routingDeps?.writeMarker ?? writeVirtualAccountMigrationMarker;
-  const readSavedChoicesMarkerFn = opts.routingDeps?.readSavedChoicesMarker ?? readVirtualAccountSavedChoicesMarker;
   const writeSavedChoicesMarkerFn = opts.routingDeps?.writeSavedChoicesMarker ?? writeVirtualAccountSavedChoicesMarker;
 
   const applySavedChoicesEverywhere = async (params: {

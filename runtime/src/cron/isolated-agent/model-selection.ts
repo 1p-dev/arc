@@ -118,7 +118,10 @@ export function cronFallbacks(selection: {
   if (selection.decidedBy === "route" || !route.primary) {
     return route.fallbacks;
   }
-  return [modelKey(route.primary.provider, route.primary.model), ...route.fallbacks];
+  const primaryEntry = route.primaryProfileId
+    ? `${modelKey(route.primary.provider, route.primary.model)}@${route.primaryProfileId}`
+    : modelKey(route.primary.provider, route.primary.model);
+  return [primaryEntry, ...route.fallbacks];
 }
 
 /** The run scope every fire of the scheduler carries, as a rule names it (Advanced Routing's "Scheduled jobs"). */

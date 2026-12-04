@@ -31,6 +31,7 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { modelKey } from "../model-key.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { isVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { noteNeedsOk } from "./consent-held.js";
 import { readModelSwitches } from "./store.js";
 
@@ -94,6 +95,15 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
   if (!store) {
     return { accountReason: () => undefined, accountCanBill: () => true };
   }
+  const providerHasStoredProfiles = (provider: string): boolean => {
+    const want = normalizeProviderIdForAuth(provider);
+    for (const cred of Object.values(store.profiles ?? {})) {
+      if (cred && normalizeProviderIdForAuth(cred.provider) === want) {
+        return true;
+      }
+    }
+    return false;
+  };
   const named = (row: ChatRow): { specified: boolean; profileId?: string } => {
     const requested = row.profileId?.trim();
     if (!requested) {
@@ -101,7 +111,10 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
     }
     const cred = store.profiles?.[requested];
     if (!cred) {
-      return { specified: true };
+      if (isVirtualAccountProfileId(requested) || providerHasStoredProfiles(row.provider)) {
+        return { specified: true };
+      }
+      return { specified: false };
     }
     if (normalizeProviderIdForAuth(cred.provider) !== normalizeProviderIdForAuth(row.provider)) {
       return { specified: true };
