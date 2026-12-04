@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useInRouterContext, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Check,
@@ -680,6 +680,7 @@ export function SimulateBox(props: {
   initialRoute?: ResolvedRoute | null;
 }) {
   const routing = useRoutingApi();
+  const inRouter = useInRouterContext();
   const [agentId, setAgentId] = useState("");
   const [surface, setSurface] = useState("");
   const [taskKind, setTaskKind] = useState("");
@@ -896,9 +897,13 @@ export function SimulateBox(props: {
 
       <p className="text-xs text-muted-foreground">
         With no pin, rule, or explicit default chain, routing follows your active pool's account order (drag order under{" "}
-        <Link to="/admin/accounts" className="font-medium text-foreground underline underline-offset-2">
-          Accounts &amp; Pools
-        </Link>
+        {inRouter ? (
+          <Link to="/admin/accounts" className="font-medium text-foreground underline underline-offset-2">
+            Accounts &amp; Pools
+          </Link>
+        ) : (
+          <span className="font-medium text-foreground">Accounts &amp; Pools</span>
+        )}
         ).
       </p>
 

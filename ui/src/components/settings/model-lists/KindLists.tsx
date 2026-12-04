@@ -202,9 +202,9 @@ export function KindLists(props: Props) {
   const asked = asking?.row;
   const askedPhrase = asked ? rowBilling(asked) : undefined;
   const effectiveRightNowEmpty = poolDisabled
-    ? `${props.use} is switched off for ${activePool?.name ?? "Default Pool"}. Re-enable it in Accounts & Pools.`
+    ? `Nothing answers right now — ${props.use.toLowerCase()} is switched off for ${activePool?.name ?? "Default Pool"}. Re-enable it in Accounts & Pools.`
     : allAccountsCooling
-      ? "All accounts for these models are cooling or temporarily unavailable right now."
+      ? "Nothing answers right now — all accounts for these models are cooling or temporarily unavailable."
       : props.rightNowEmpty;
   return (
     <div className="space-y-6" data-kind-lists={kind}>

@@ -123,7 +123,7 @@ describe("the pages it offers", () => {
     const { tiles, rows } = accountPanelPages(ADMIN_NAV);
     expect(tiles.map((page) => page.to)).toEqual([
       "/admin/accounts",
-      "/admin/models",
+      "/admin/routing",
       "/admin/usage",
       "/admin/agent-sharing",
       "/admin/vault",
@@ -237,7 +237,7 @@ describe("closing it", () => {
 
   it("closes on a pick, opening it through the sidebar's navigation, focus back on the card", async () => {
     for (const [name, to] of [
-      ["Accounts", "/admin/accounts"],
+      ["Accounts & Pools", "/admin/accounts"],
       [/^Runtime/, "/admin/gateway"],
       [/^Admin overview/, "/admin"],
       ["Open your contact card", CARD_PATH],

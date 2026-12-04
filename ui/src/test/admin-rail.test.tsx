@@ -79,7 +79,7 @@ describe("the Admin menu's compact default", () => {
     cleanup();
     renderMenu("/admin/accounts");
     expect(screen.getByRole("button", { name: "Collapse menu" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Accounts" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Accounts & Pools" })).toBeInTheDocument();
   });
 
   it("reads a stored choice either way", () => {

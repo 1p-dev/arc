@@ -350,7 +350,7 @@ describe("P5-1: What decides? 6-step resolution trace", () => {
     expect(container.querySelector('[data-routing-section="simulate"]')).not.toBeNull();
 
     // Rule list resolves pool UUID to human pool name "Studio"
-    expect(screen.getByText(/Pool is Studio/)).toBeInTheDocument();
+    expect(await screen.findByText(/Pool is Studio/)).toBeInTheDocument();
     expect(container.textContent).not.toContain("pool-studio-uuid-1234");
     expect(container.textContent).not.toContain("via:cliproxy");
 
@@ -414,7 +414,7 @@ describe("P5-1: /admin/routing Profiles and Other Uses states", () => {
     const coolingRender = renderRoutingAt("/admin/routing/other/decisions");
     await waitFor(() =>
       expect(coolingRender.container.textContent).toContain(
-        "All accounts for these models are cooling or temporarily unavailable right now.",
+        "Nothing answers right now — all accounts for these models are cooling or temporarily unavailable.",
       ),
     );
     cleanup();

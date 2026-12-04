@@ -786,7 +786,7 @@ describe("Admin > Voice Models: what a list is for, and who it does not decide f
     });
     expect(scope.textContent).toContain("the calls of an agent with no voice of its own");
     expect(scope.textContent).toContain("the free Microsoft voice speaks replies only");
-    expect(within(scope).getByRole("link", { name: "Calls" }).getAttribute("href")).toBe("/admin/voice/calls");
+    expect(within(scope).getByRole("link", { name: "Calls" }).getAttribute("href")).toBe("/admin/routing/other/voice/calls");
   });
 
   it("names on Speech only the agents whose own voice bypasses it, each linking to its voice settings", async () => {
