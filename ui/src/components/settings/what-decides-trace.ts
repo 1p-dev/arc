@@ -1,0 +1,365 @@
+import type { AccountPool } from "@/gateway/accountPools";
+import { DEFAULT_POOL_ID, DEFAULT_POOL_NAME } from "@/gateway/accountPools";
+import type {
+  ResolvedRoute,
+  RouteDroppedModel,
+  RoutingTable,
+  RoutingUnavailableModel,
+} from "@/gateway/routing";
+import { isAutoPick, listRefModels } from "@/gateway/routing";
+import { displayModelName } from "@/components/modelProviders";
+import { resolveChainEntryState } from "@/lib/modelAvailability";
+import type { ModelChoice } from "@/monitors/hooks";
+
+/**
+ * Pure derivation for the "What decides?" explainer trace on Admin > Routing & Models > Chat & Rules.
+ *
+ * Models the exact 6-step resolution chain (05-ui-map-and-screens.md §2B):
+ *   Session pin → Chat route → Rule → Pool strategy → Default strategy → Pool account order
+ *
+ * Every label is plain English: never prints raw UUIDs or `via:cliproxy:*` strings.
+ */
+
+export type TraceStepId =
+  | "session_pin"
+  | "chat_route"
+  | "rule"
+  | "pool_strategy"
+  | "default_strategy"
+  | "pool_account_order";
+
+export type TraceStepState = "won" | "passed" | "not_reached";
+
+export interface TraceStep {
+  id: TraceStepId;
+  label: string;
+  state: TraceStepState;
+  detail: string;
+}
+
+export interface SkippedTraceItem {
+  key: string;
+  modelLabel: string;
+  reason: string;
+  tone: "intent" | "automatic";
+}
+
+export interface WhatDecidesTraceModel {
+  steps: TraceStep[];
+  winningStepId: TraceStepId | null;
+  activePoolName: string;
+  poolChatDisabled: boolean;
+  winningModelLabel: string | null;
+  winningEffort: string | null;
+  decidingSummary: string;
+  skipped: SkippedTraceItem[];
+}
+
+const STEP_ORDER: ReadonlyArray<{ id: TraceStepId; label: string }> = [
+  { id: "session_pin", label: "Session pin" },
+  { id: "chat_route", label: "Chat route" },
+  { id: "rule", label: "Rule" },
+  { id: "pool_strategy", label: "Pool strategy" },
+  { id: "default_strategy", label: "Default strategy" },
+  { id: "pool_account_order", label: "Pool account order" },
+];
+
+const DROPPED_REASONS: Record<RouteDroppedModel["reason"], { text: string; tone: "intent" | "automatic" }> = {
+  unparseable: { text: "Could not read this model reference", tone: "automatic" },
+  not_in_catalog: { text: "Not in the model catalogue", tone: "automatic" },
+  flagged_unavailable: { text: "Temporarily unavailable", tone: "automatic" },
+  operator_ignored: { text: "Ignored by you", tone: "intent" },
+  provider_not_connected: { text: "No connected account for this service", tone: "automatic" },
+  provider_disabled: { text: "Switched off by you", tone: "intent" },
+  account_not_routable: { text: "Accounts set to only when you pick them", tone: "intent" },
+  model_not_routable: { text: "Switched off for chat by you", tone: "intent" },
+};
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const VIA_ID_PATTERN = /via:[^\s),]+/giu;
+
+/** Never leak internal UUIDs or `via:cliproxy:*` strings in operator copy. */
+export function sanitizeTraceText(text: string): string {
+  return text.replace(VIA_ID_PATTERN, "routed account").trim();
+}
+
+function safePoolName(
+  pools: readonly AccountPool[],
+  requestedPoolId: string | undefined,
+  route: ResolvedRoute | null,
+): { pool: AccountPool | undefined; name: string } {
+  const effectiveId = requestedPoolId || route?.poolId || DEFAULT_POOL_ID;
+  const matched = pools.find((pool) => pool.id === effectiveId);
+  if (matched) return { pool: matched, name: matched.name };
+  if (route?.poolName && !UUID_PATTERN.test(route.poolName.trim())) {
+    return { pool: undefined, name: sanitizeTraceText(route.poolName) };
+  }
+  const defaultPool = pools.find((pool) => pool.isDefault || pool.id === DEFAULT_POOL_ID);
+  if (effectiveId === DEFAULT_POOL_ID) {
+    return { pool: defaultPool, name: defaultPool?.name ?? DEFAULT_POOL_NAME };
+  }
+  return { pool: undefined, name: "Deleted pool" };
+}
+
+function formatModelLabel(ref: string, models: readonly ModelChoice[]): string {
+  const clean = sanitizeTraceText(ref);
+  const slash = clean.indexOf("/");
+  const found = models.find((m) => `${m.provider}/${m.id}` === clean || m.id === clean);
+  if (found) return displayModelName({ id: found.id, name: found.name, provider: found.provider });
+  if (slash > 0 && slash < clean.length - 1) {
+    return displayModelName({ id: clean.slice(slash + 1), provider: clean.slice(0, slash) });
+  }
+  return displayModelName({ id: clean });
+}
+
+function resolveWinningStepId(
+  route: ResolvedRoute | null,
+  sessionPinModel: string | undefined,
+  pool: AccountPool | undefined,
+): TraceStepId | null {
+  if (sessionPinModel?.trim()) return "session_pin";
+  if (!route) return null;
+  const decisionSource = route.routeDecision?.source;
+  if (decisionSource === "session_pin") return "session_pin";
+  if (decisionSource === "chat_route") return "chat_route";
+  if (decisionSource === "rule") return "rule";
+  if (decisionSource === "pool_strategy") return "pool_strategy";
+  if (decisionSource === "default_list") return "default_strategy";
+  if (decisionSource === "account_order") return "pool_account_order";
+  if (decisionSource === "auto") {
+    if (pool?.strategy.kind === "auto") return "pool_strategy";
+    return "default_strategy";
+  }
+
+  switch (route.source) {
+    case "session":
+    case "activation":
+      return "chat_route";
+    case "rule":
+      return "rule";
+    case "pool_strategy":
+      return "pool_strategy";
+    case "default":
+    case "need":
+    case "capability":
+      return "default_strategy";
+    case "platform":
+      return "pool_account_order";
+    case "none":
+      return null;
+  }
+}
+
+function stepDetail(params: {
+  id: TraceStepId;
+  state: TraceStepState;
+  route: ResolvedRoute | null;
+  table: RoutingTable;
+  pool: AccountPool | undefined;
+  poolName: string;
+  sessionPinModel: string | undefined;
+  models: readonly ModelChoice[];
+  winningModelLabel: string | null;
+}): string {
+  const { id, state, route, table, pool, poolName, sessionPinModel, models, winningModelLabel } = params;
+  if (state === "not_reached") return "Not needed — an earlier step decided";
+
+  switch (id) {
+    case "session_pin":
+      if (state === "won" && sessionPinModel) {
+        return `Chat pinned to ${formatModelLabel(sessionPinModel, models)}`;
+      }
+      return state === "won" ? "Chat pin is active" : "No session pin set";
+
+    case "chat_route":
+      return state === "won" ? "Per-chat route override matched" : "No per-chat route override";
+
+    case "rule":
+      if (state === "won") {
+        if (route?.routeDecision?.label) return sanitizeTraceText(route.routeDecision.label);
+        return route?.matchedRuleId ? `Matched rule (${sanitizeTraceText(route.matchedRuleId)})` : "Matched an Advanced Routing rule";
+      }
+      return (table.rules?.length ?? 0) > 0 ? "No Advanced Routing rule matched this context" : "No Advanced Routing rules configured";
+
+    case "pool_strategy":
+      if (pool?.strategy.kind === "profile") {
+        return state === "won"
+          ? `${poolName} uses its own routing profile`
+          : `${poolName} has a routing profile`;
+      }
+      if (pool?.strategy.kind === "auto") {
+        return state === "won"
+          ? `${poolName} picks automatically with Auto`
+          : `${poolName} uses Auto`;
+      }
+      return `${poolName} follows default routing`;
+
+    case "default_strategy":
+      if (isAutoPick(table.default) || route?.autoPick) {
+        return state === "won"
+          ? `Auto chooses the model inside ${poolName}`
+          : "Auto is off";
+      }
+      if (listRefModels(table, table.default).length > 0) {
+        return state === "won"
+          ? winningModelLabel
+            ? `Default model list picked ${winningModelLabel}`
+            : "Default model list matched"
+          : "Default model list had no ready model";
+      }
+      if (state === "won" && route?.source === "need") {
+        return "Built-in background job need matched";
+      }
+      return "No explicit default chain — falls through to pool order";
+
+    case "pool_account_order":
+      if (state === "won") {
+        return winningModelLabel
+          ? `First ready account in ${poolName} serves ${winningModelLabel}`
+          : `Follows ${poolName} account order`;
+      }
+      return pool?.disabledKinds?.chat
+        ? `Chat is switched off for ${poolName}`
+        : `No ready chat account in ${poolName}`;
+  }
+}
+
+export function buildWhatDecidesTrace(params: {
+  route: ResolvedRoute | null;
+  table: RoutingTable;
+  pools: readonly AccountPool[];
+  activePoolId?: string;
+  connectedModels: readonly ModelChoice[];
+  unavailable: readonly RoutingUnavailableModel[];
+  sessionPinModel?: string;
+  now?: number;
+}): WhatDecidesTraceModel {
+  const { route, table, pools, activePoolId, connectedModels, unavailable, sessionPinModel } = params;
+  const now = params.now ?? Date.now();
+  const { pool, name: activePoolName } = safePoolName(pools, activePoolId, route);
+  const poolChatDisabled = pool?.disabledKinds?.chat === true;
+
+  const winningStepId = resolveWinningStepId(route, sessionPinModel, pool);
+  const winningIndex = winningStepId ? STEP_ORDER.findIndex((step) => step.id === winningStepId) : -1;
+
+  const winningModelLabel = sessionPinModel?.trim()
+    ? formatModelLabel(sessionPinModel.trim(), connectedModels)
+    : route?.routeDecision?.effectiveModel?.label
+      ? sanitizeTraceText(route.routeDecision.effectiveModel.label)
+      : route?.primary
+        ? formatModelLabel(`${route.primary.provider}/${route.primary.model}`, connectedModels)
+        : null;
+
+  const winningEffort =
+    route?.routeDecision?.effectiveModel?.effort ??
+    route?.effort?.[0]?.level ??
+    null;
+
+  const steps: TraceStep[] = STEP_ORDER.map((step, index) => {
+    const state: TraceStepState =
+      winningIndex === -1
+        ? "passed"
+        : index === winningIndex
+          ? "won"
+          : index < winningIndex
+            ? "passed"
+            : "not_reached";
+    return {
+      id: step.id,
+      label: step.label,
+      state,
+      detail: stepDetail({
+        id: step.id,
+        state,
+        route,
+        table,
+        pool,
+        poolName: activePoolName,
+        sessionPinModel,
+        models: connectedModels,
+        winningModelLabel,
+      }),
+    };
+  });
+
+  // Collect skipped models/accounts from both routing.test (`passedOver` / `dropped`) and live availability.
+  const skippedMap = new Map<string, SkippedTraceItem>();
+
+  for (const item of route?.passedOver ?? []) {
+    const fallbackMeta = DROPPED_REASONS[item.reason as RouteDroppedModel["reason"]];
+    const reasonText = item.why ? sanitizeTraceText(item.why) : fallbackMeta?.text ?? sanitizeTraceText(item.reason);
+    skippedMap.set(item.ref, {
+      key: item.ref,
+      modelLabel: formatModelLabel(item.ref, connectedModels),
+      reason: reasonText,
+      tone: fallbackMeta?.tone ?? "automatic",
+    });
+  }
+
+  for (const dropped of route?.dropped ?? []) {
+    if (skippedMap.has(dropped.ref)) continue;
+    const meta = DROPPED_REASONS[dropped.reason];
+    skippedMap.set(dropped.ref, {
+      key: dropped.ref,
+      modelLabel: formatModelLabel(dropped.ref, connectedModels),
+      reason: meta?.text ?? sanitizeTraceText(dropped.reason),
+      tone: meta?.tone ?? "automatic",
+    });
+  }
+
+  // Also check live chain entries for cooling/off/ignored states from evaluateAvailability / models.list.
+  const chainToInspect = [
+    ...(route?.primary ? [`${route.primary.provider}/${route.primary.model}`] : []),
+    ...(route?.fallbacks ?? []),
+    ...listRefModels(table, table.default),
+  ];
+  for (const ref of chainToInspect) {
+    if (skippedMap.has(ref)) continue;
+    const state = resolveChainEntryState({ ref, models: connectedModels, flags: unavailable, now });
+    if (state.blocked || state.cooling) {
+      const chip = state.chips[0];
+      skippedMap.set(ref, {
+        key: ref,
+        modelLabel: formatModelLabel(ref, connectedModels),
+        reason: sanitizeTraceText(chip?.title ?? chip?.text ?? state.summary ?? "Unavailable right now"),
+        tone: chip?.tone ?? (state.cooling ? "automatic" : "intent"),
+      });
+    }
+  }
+
+  if (poolChatDisabled) {
+    skippedMap.set(`pool:${activePoolName}`, {
+      key: `pool:${activePoolName}`,
+      modelLabel: activePoolName,
+      reason: "Chat is switched off in this pool's capability settings",
+      tone: "intent",
+    });
+  }
+
+  let decidingSummary: string;
+  if (poolChatDisabled) {
+    decidingSummary = `Chat is switched off for ${activePoolName}.`;
+  } else if (winningStepId === "session_pin" && winningModelLabel) {
+    decidingSummary = `Session pin wins: runs ${winningModelLabel} in ${activePoolName}.`;
+  } else if (winningStepId && winningModelLabel) {
+    const winningStep = steps.find((s) => s.id === winningStepId);
+    decidingSummary = `${winningStep?.label ?? "Routing"} decides: ${winningModelLabel} in ${activePoolName}.`;
+  } else if (route?.autoPick) {
+    decidingSummary = `Auto picks the model on the first turn in ${activePoolName}.`;
+  } else if (route?.reason) {
+    decidingSummary = sanitizeTraceText(route.reason);
+  } else {
+    decidingSummary = `No ready chat model in ${activePoolName}. Connect or enable an account in Accounts & Pools.`;
+  }
+
+  return {
+    steps,
+    winningStepId,
+    activePoolName,
+    poolChatDisabled,
+    winningModelLabel,
+    winningEffort,
+    decidingSummary,
+    skipped: [...skippedMap.values()],
+  };
+}

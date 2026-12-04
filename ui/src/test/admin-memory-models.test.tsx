@@ -198,8 +198,8 @@ describe("Embedding Models", () => {
     const { container } = renderPage();
     await waitFor(() => routable());
     expect(container.textContent ?? "").not.toMatch(/memory|fold/i);
-    const row = ADMIN_NAV.flatMap((node) => node.children ?? []).filter((node) => node.label === "Embedding Models");
-    expect(row.map((node) => node.to)).toEqual(["/admin/embedding-models"]);
+    const row = ADMIN_NAV.flatMap((node) => node.children ?? []).filter((node) => node.key === "admin-routing");
+    expect(row.map((node) => node.to)).toEqual(["/admin/routing"]);
     expect(`${row[0]?.label} ${row[0]?.description}`).not.toMatch(/memory|fold/i);
   });
   describe("Test button", () => {
