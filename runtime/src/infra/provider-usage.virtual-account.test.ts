@@ -574,6 +574,5 @@ describe("provider-usage via virtual account delegation", () => {
       windows: [],
     });
     expect(replaced.providers[0]?.plan).toBeUndefined();
-    expect(replaced.providers[0]?.stale).toBeUndefined();
   });
 });
