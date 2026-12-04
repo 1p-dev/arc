@@ -21,7 +21,6 @@ import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
-import { pickedRowOfMovedPin } from "../../sessions/moved-pin-fallbacks.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
@@ -49,8 +48,6 @@ type ModelSelectionState = {
   needsModelCatalog: boolean;
   /** The route the default model came from, for its per-entry thinking levels. */
   route?: ResolvedRoute;
-  /** When the run is on a pin moved to a plan, the row it was picked as: the walk tries it next (sessions/moved-pin-fallbacks.ts). */
-  pickedRow?: string;
   /** The run is on the chat's own pin (its own or a thread parent's), not on a route's row (T-15b94974f8f3). */
   pinned?: boolean;
 };
@@ -78,8 +75,6 @@ export type StoredModelOverride = {
   provider?: string;
   model: string;
   source: "session" | "parent";
-  /** The row the pin was picked as, when it moved to a plan: read from the entry the pin came from, a thread's parent included. */
-  pickedRow?: string;
 };
 
 function resolveModelOverrideFromEntry(entry?: SessionEntry): {
@@ -92,16 +87,6 @@ function resolveModelOverrideFromEntry(entry?: SessionEntry): {
   }
   const provider = entry?.providerOverride?.trim() || undefined;
   return { provider, model };
-}
-
-function pickedRowFor(
-  entry: SessionEntry | undefined,
-  override: { provider?: string; model: string },
-): { pickedRow?: string } {
-  const pickedRow = override.provider
-    ? pickedRowOfMovedPin(entry, { provider: override.provider, model: override.model })
-    : undefined;
-  return pickedRow ? { pickedRow } : {};
 }
 
 function resolveParentSessionKeyCandidate(params: { sessionKey?: string; parentSessionKey?: string }): string | null {
@@ -134,7 +119,7 @@ export function resolveStoredModelOverride(params: {
   });
   const direct = resolveModelOverrideFromEntry(params.sessionEntry);
   if (direct) {
-    return { ...direct, source: "session", ...pickedRowFor(params.sessionEntry, direct) };
+    return { ...direct, source: "session" };
   }
   const parentKey = resolveParentSessionKeyCandidate({
     sessionKey: params.sessionKey,
@@ -150,7 +135,7 @@ export function resolveStoredModelOverride(params: {
   if (!parentOverride) {
     return null;
   }
-  return { ...parentOverride, source: "parent", ...pickedRowFor(parentEntry, parentOverride) };
+  return { ...parentOverride, source: "parent" };
 }
 
 function scoreFuzzyMatch(params: {
@@ -426,14 +411,12 @@ export async function createModelSelectionState(params: {
   // the regular session/parent model override behavior.
   const skipStoredOverride = params.hasResolvedSentryModelOverride === true;
   let pinRan = false;
-  let pickedRow: string | undefined;
   if (storedOverride?.model && !skipStoredOverride) {
     const normalizedStoredOverride = modelRefFor(storedOverride.provider || defaultProvider, storedOverride.model, cfg);
     if (normalizedStoredOverride && pinIsAdmitted(normalizedStoredOverride)) {
       provider = normalizedStoredOverride.provider;
       model = normalizedStoredOverride.model;
       pinRan = true;
-      pickedRow = storedOverride.pickedRow;
     }
   }
 
@@ -535,7 +518,6 @@ export async function createModelSelectionState(params: {
     resolveDefaultReasoningLevel,
     needsModelCatalog,
     route: params.route,
-    ...(pickedRow ? { pickedRow } : {}),
     ...(pinRan ? { pinned: true } : {}),
   };
 }

@@ -1,7 +1,6 @@
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
-import { orderSubscriptionsFirst } from "../../canon/provider-preference.js";
 import { curatedModelsForRole, isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
@@ -20,7 +19,6 @@ import {
   modelKey,
   normalizeProviderIdForAuth,
   resolveModelRefFromString,
-  subscriptionAlternativeFor,
   type ThinkLevel,
 } from "../model-selection.js";
 import { normalizeProviderId } from "../provider-id.js";
@@ -1886,9 +1884,8 @@ function resolveRouteInScope(params: { cfg: PlayerOneConfig | undefined; context
   if (!restored.primary) {
     return restored;
   }
-  const resolved = putSubscriptionsFirst({ route: restored, cfg, compiled, facts });
-  const autoPick = autoPickFor(compiled, params.context, resolved.source);
-  return autoPick ? { ...resolved, autoPick } : resolved;
+  const autoPick = autoPickFor(compiled, params.context, restored.source);
+  return autoPick ? { ...restored, autoPick } : restored;
 }
 
 /** What one resolution reads lazily and shares between its tiers. */
@@ -1921,75 +1918,6 @@ function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes): Resolu
   let keptOutMemo: KeptOutProviders | undefined;
   const keptOut = (): KeptOutProviders => (keptOutMemo ??= resolveKeptOutProviders({ connectedIds: connected().ids }));
   return { connected, keptOut, judge: routerChatJudge(compiled, keptOut) };
-}
-
-/**
- * The subscription step (canon/provider-preference.ts), the one place it is
- * taken: no per-token row is tried before a subscription that serves the same
- * model and that the operator's provider order puts first; the row stays in
- * the chain after it. The subscription must itself be one the rule lets run
- * by itself for chat (`subscriptionAlternativeFor`), so a subscription
- * switched off for chat is never put ahead. A subscription put ahead takes the
- * level written on the row it serves. A pick by need is left as it is, so its
- * route keeps the job's account and credential (`authProfile`); the walk
- * cannot tell a need's chain from another and may still put a judged
- * subscription ahead of it, as it did before.
- */
-function putSubscriptionsFirst(params: {
-  route: RoutedRoute;
-  cfg: PlayerOneConfig;
-  compiled: CompiledRoutes;
-  facts: ResolutionFacts;
-}): RoutedRoute {
-  const { route } = params;
-  if (route.source === "need") {
-    return route;
-  }
-  type Row = { ref: ModelRef; raw: string };
-  const rows: Row[] = [{ ref: route.primary, raw: modelKey(route.primary.provider, route.primary.model) }];
-  for (const raw of route.fallbacks) {
-    const ref = splitRouteKey(raw);
-    if (!ref) {
-      return route;
-    }
-    rows.push({ ref, raw });
-  }
-  const servedFor = new Map<string, string>();
-  const facts = {
-    judge: params.facts.judge,
-    connectivity: () => params.facts.connected(),
-    unavailable: params.compiled.unavailable,
-    providerOrder: params.compiled.providerOrder ?? [],
-  };
-  const ordered = orderSubscriptionsFirst(rows, {
-    key: (row) => row.raw,
-    subscriptionFor: (row) => {
-      const alternative = subscriptionAlternativeFor(row.ref, params.cfg, facts);
-      if (!alternative) {
-        return undefined;
-      }
-      const raw = modelKey(alternative.provider, alternative.model);
-      servedFor.set(raw, row.raw);
-      return { ref: alternative, raw };
-    },
-  });
-  if (ordered.every((row, index) => row.raw === rows[index]?.raw) && ordered.length === rows.length) {
-    return route;
-  }
-  const thinking = { ...route.thinking };
-  for (const [subscription, row] of servedFor) {
-    const level = route.thinking?.[row];
-    if (level && !thinking[subscription]) {
-      thinking[subscription] = level;
-    }
-  }
-  const [primary, ...rest] = ordered;
-  return {
-    ...route,
-    primary: primary.ref,
-    fallbacks: rest.map((row) => row.raw),
-    ...(Object.keys(thinking).length > 0 ? { thinking } : {}),
-  };
 }
 
 /** `provider/model` as a reference, split at the first slash, or undefined when either half is missing. */
