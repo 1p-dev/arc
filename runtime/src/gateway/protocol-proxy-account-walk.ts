@@ -1,7 +1,7 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { isProfileModelInCooldown } from "../agents/auth-profiles/model-cooldowns.js";
-import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
+import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
@@ -372,7 +372,22 @@ export function createAccountWalk(
     agentDir,
     liftRestriction: release,
     skipRouterConnection,
-    routerUnreachable: () => skippedUnreachableRouter,
+    routerUnreachable: () => {
+      if (skippedUnreachableRouter) {
+        return true;
+      }
+      const now = params.now?.() ?? Date.now();
+      const targetProvider = normalizeProviderId(params.provider);
+      for (const [profileId, cred] of Object.entries(store.profiles)) {
+        if (normalizeProviderId(cred.provider) !== targetProvider) {
+          continue;
+        }
+        if (isVirtualConnectionUnreachable(store, profileId, now).unreachable) {
+          return true;
+        }
+      }
+      return false;
+    },
   };
 }
 
