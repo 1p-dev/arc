@@ -105,11 +105,11 @@ function formatModelLabel(ref: string, models: readonly ModelChoice[]): string {
   const clean = sanitizeTraceText(ref);
   const slash = clean.indexOf("/");
   const found = models.find((m) => `${m.provider}/${m.id}` === clean || m.id === clean);
-  if (found) return displayModelName(found.name || found.id);
+  if (found) return displayModelName({ id: found.id, name: found.name, provider: found.provider });
   if (slash > 0 && slash < clean.length - 1) {
-    return displayModelName(clean.slice(slash + 1));
+    return displayModelName({ id: clean.slice(slash + 1), provider: clean.slice(0, slash) });
   }
-  return displayModelName(clean);
+  return displayModelName({ id: clean });
 }
 
 function resolveWinningStepId(
@@ -317,11 +317,12 @@ export function buildWhatDecidesTrace(params: {
     if (skippedMap.has(ref)) continue;
     const state = resolveChainEntryState({ ref, models: connectedModels, flags: unavailable, now });
     if (state.blocked || state.cooling) {
+      const chip = state.chips[0];
       skippedMap.set(ref, {
         key: ref,
         modelLabel: formatModelLabel(ref, connectedModels),
-        reason: sanitizeTraceText(state.reason ?? state.summary ?? "Unavailable right now"),
-        tone: state.tone ?? (state.cooling ? "automatic" : "intent"),
+        reason: sanitizeTraceText(chip?.title ?? chip?.text ?? state.summary ?? "Unavailable right now"),
+        tone: chip?.tone ?? (state.cooling ? "automatic" : "intent"),
       });
     }
   }

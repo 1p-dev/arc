@@ -125,7 +125,16 @@ vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 import AdminRouting from "@/pages/admin/AdminRouting";
-import { forgetPurposes } from "@/gateway/modelPurposesShared";
+
+function resetGatewayInstance() {
+  state.gateway = {
+    status: "connected",
+    error: null,
+    request: vi.fn(),
+    on: vi.fn(() => () => {}),
+    onStatus: vi.fn(() => () => {}),
+  };
+}
 
 function setupGateway() {
   state.gateway.request.mockImplementation(async (method: string) => {
@@ -216,7 +225,7 @@ function renderRoutingAt(path: string) {
 }
 
 beforeEach(() => {
-  forgetPurposes();
+  resetGatewayInstance();
   state.purposes = fixtureModelPurposes();
   state.purposesError = null;
   state.pools[0] = {
@@ -227,7 +236,6 @@ beforeEach(() => {
     strategy: { kind: "inherit" },
     accountCount: 2,
   };
-  state.gateway.request.mockReset();
   setupGateway();
 });
 
@@ -385,7 +393,8 @@ describe("P5-1: /admin/routing Profiles and Other Uses states", () => {
     cleanup();
 
     // 2. All-cooling state on Decisions
-    forgetPurposes();
+    resetGatewayInstance();
+    setupGateway();
     state.pools[0] = { ...state.pools[0], disabledKinds: undefined } as typeof state.pools[0];
     const coolingPurposes = fixtureModelPurposes();
     coolingPurposes.purposes.judgement.lists = kindLists(
@@ -411,7 +420,8 @@ describe("P5-1: /admin/routing Profiles and Other Uses states", () => {
     cleanup();
 
     // 3. Failed-probe / load error state with Try again button on Web Search
-    forgetPurposes();
+    resetGatewayInstance();
+    setupGateway();
     state.purposesError = "Gateway probe timed out";
     const errRender = renderRoutingAt("/admin/routing/other/web-search");
     const errNotice = await waitFor(() => {
