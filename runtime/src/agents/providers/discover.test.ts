@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { discoverProviderModels } from "./discover.js";
+import { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } from "./virtual-account-adapter.js";
 
 // discover.ts uses raw `fetch` (unlike discoverOpenAICompatibleLocalModels, which
 // no-ops under VITEST), so a stubbed fetch exercises the real parse + diagnostics.
@@ -13,6 +15,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 describe("discoverProviderModels", () => {
   afterEach(() => {
+    clearVirtualAccountAdaptersForTests();
     vi.unstubAllGlobals();
   });
 
@@ -99,6 +102,7 @@ describe("discoverProviderModels", () => {
   });
 
   it("lists a CLIProxyAPI router's models once, without its per-account prefixed copies (router S4)", async () => {
+    registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
     const data = { data: [{ id: "claude-opus-5-5" }, { id: "a1/claude-opus-5-5" }, { id: "meta/llama-3" }] };
     vi.stubGlobal(
       "fetch",
