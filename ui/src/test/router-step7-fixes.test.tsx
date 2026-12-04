@@ -357,7 +357,7 @@ describe("T-1203 router Refresh controls", () => {
     },
   ];
 
-  it("shows Refresh on the router row (not derived rows), syncs via routers.panel.sync without opening the modal, and reloads", async () => {
+  it("shows Sync on the Routers connection card (not derived rows), syncs via routers.panel.sync without opening the modal, and reloads", async () => {
     let statusCalls = 0;
     state.request.mockImplementation(async (method: string) => {
       if (method === "onboard.status") {
@@ -391,12 +391,14 @@ describe("T-1203 router Refresh controls", () => {
     render(<ProvidersSection />);
     await screen.findByText("SENT");
 
-    const ownRow = document.querySelector('[data-routing-row="cliproxy:default"]') as HTMLElement;
+    expect(document.querySelector('[data-routing-row="cliproxy:default"]')).toBeNull();
+    const routerCard = document.querySelector('[data-router-connection-card="cliproxy:default"]') as HTMLElement;
+    expect(routerCard).not.toBeNull();
     const derivedRow = document.querySelector('[data-routing-row="cliproxy:a6"]') as HTMLElement;
-    expect(within(derivedRow).queryByRole("button", { name: /^Refresh$/i })).toBeNull();
+    expect(within(derivedRow).queryByRole("button", { name: /^(Refresh|Sync)$/i })).toBeNull();
 
-    const rowRefresh = within(ownRow).getByRole("button", { name: /^Refresh$/i });
-    fireEvent.click(rowRefresh);
+    const cardSync = within(routerCard).getByRole("button", { name: /^Sync$/i });
+    fireEvent.click(cardSync);
 
     await waitFor(() => {
       expect(state.request).toHaveBeenCalledWith("routers.panel.sync", { instanceId: "cliproxy" });
@@ -537,11 +539,12 @@ describe("T-1203 router Refresh controls", () => {
       return { ok: true, payload: {} };
     });
 
-    // 1. Router row Refresh shows error toast instead of success toast.
+    // 1. Routers connection card Sync shows error toast instead of success toast.
     render(<ProvidersSection />);
     await screen.findByText("SENT");
-    const ownRow = document.querySelector('[data-routing-row="cliproxy:default"]') as HTMLElement;
-    fireEvent.click(within(ownRow).getByRole("button", { name: /^Refresh$/i }));
+    const routerCard = document.querySelector('[data-router-connection-card="cliproxy:default"]') as HTMLElement;
+    expect(routerCard).not.toBeNull();
+    fireEvent.click(within(routerCard).getByRole("button", { name: /^Sync$/i }));
     await waitFor(() => {
       expect(state.toast.error).toHaveBeenCalledWith("Couldn't read CLIProxyAPI's accounts.");
     });
