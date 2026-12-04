@@ -428,8 +428,8 @@ describe("consolidated header status", () => {
     expect(byKey["anthropic:fourth"]?.label).toBe("Claude 4");
     // A single-account family is named too: its tile no longer leans on the logo alone.
     expect(byKey["openai-codex:default"]?.label).toBe("Personal");
-    // The provider and the account stay together in the title the tile carries.
-    expect(byKey["anthropic:other"]?.title).toBe("Claude: third@example.com");
+    // The provider, account, and transport stay together in the title the tile carries.
+    expect(byKey["anthropic:other"]?.title).toBe("third@example.com · Claude · Direct");
   });
 
   it("carries the one account of a token-counted provider, so an xAI sign-in names its tile", () => {
@@ -1128,6 +1128,96 @@ describe("header chips follow the operator's provider order", () => {
       "openai-codex:default",
       "anthropic:default",
       "anthropic:work",
+    ]);
+  });
+
+  it("orders Default Pool accounts first in exact flat priority order even when legacy providerOrder puts google-antigravity last", () => {
+    const chips = [
+      chip("Claude", "anthropic", "anthropic:d2-direct"),
+      chip("ChatGPT", "openai-codex", "openai-codex:default"),
+      chip("Antigravity", "google-antigravity", "google-antigravity:via:cliproxy:a8"),
+      chip("Antigravity", "google-antigravity", "google-antigravity:via:cliproxy:a9"),
+      chip("Ollama"),
+    ];
+
+    const sorted = sortHeaderChipsByProviderOrder(
+      chips,
+      ["anthropic", "openai-codex", "ollama", "google-antigravity"],
+      {
+        anthropic: ["anthropic:d2-direct"],
+        "openai-codex": ["openai-codex:default"],
+        "google-antigravity": ["google-antigravity:via:cliproxy:a9", "google-antigravity:via:cliproxy:a8"],
+      },
+      [
+        "google-antigravity:via:cliproxy:a8",
+        "anthropic:d2-direct",
+        "google-antigravity:via:cliproxy:a9",
+      ],
+    );
+
+    expect(sorted.map((c) => c.profileId ?? c.family)).toEqual([
+      "google-antigravity:via:cliproxy:a8",
+      "anthropic:d2-direct",
+      "google-antigravity:via:cliproxy:a9",
+      "openai-codex:default",
+      "Ollama",
+    ]);
+  });
+
+  it("distinguishes duplicate-named Direct and via CLIProxyAPI accounts in tab titles while keeping tile labels crisp", () => {
+    const via = {
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix: "a8",
+      ref: "a8",
+      label: "CLIProxyAPI",
+    };
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:d2-direct": { provider: "anthropic", profileSource: "oauth", customName: "D2", fetchedAt: 0 },
+        "anthropic:via:cliproxy:a1": {
+          provider: "anthropic",
+          profileSource: "oauth",
+          customName: "D2",
+          via: { ...via, prefix: "a1", ref: "a1" },
+          fetchedAt: 0,
+        },
+        "google-antigravity:via:cliproxy:a8": {
+          provider: "google-antigravity",
+          profileSource: "oauth",
+          customName: "D2",
+          via,
+          fetchedAt: 0,
+        },
+      },
+      providerIds: ["anthropic", "google-antigravity"],
+    };
+    const providers = [
+      claudeSnap({ profileId: "anthropic:d2-direct" }),
+      { ...claudeSnap({ profileId: "anthropic:via:cliproxy:a1" }), viaLabel: "CLIProxyAPI" },
+      {
+        provider: "google-antigravity",
+        displayName: "Google Antigravity",
+        profileId: "google-antigravity:via:cliproxy:a8",
+        viaLabel: "CLIProxyAPI",
+        windows: [{ label: "Week", usedPercent: 38 }],
+      },
+    ];
+
+    const chips = sortHeaderChipsByProviderOrder(
+      buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null }),
+      ["anthropic", "google-antigravity"],
+      {},
+      ["google-antigravity:via:cliproxy:a8", "anthropic:via:cliproxy:a1", "anthropic:d2-direct"],
+    );
+    const tabs = buildHeaderStatusTabs(chips);
+
+    expect(tabs.map((tab) => tab.label)).toEqual(["D2", "D2", "D2"]);
+    expect(tabs.map((tab) => tab.title)).toEqual([
+      "D2 · Antigravity · via CLIProxyAPI",
+      "D2 · Claude · via CLIProxyAPI",
+      "D2 · Claude · Direct",
     ]);
   });
 });

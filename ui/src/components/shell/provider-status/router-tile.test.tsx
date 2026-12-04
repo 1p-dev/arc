@@ -127,6 +127,11 @@ describe("P4-2 header usage tiles: standard per-profile snapshots for direct & v
         source: "profile",
         type: "oauth",
         accountKind: "subscription",
+        catalogueLinks: {
+          status: "https://aistudio.google.com/status",
+          docs: "https://antigravity.google/docs",
+          terms: "https://antigravity.google/terms",
+        },
         via: {
           adapter: "cliproxy",
           connectionProfileId: "cliproxy:default",
@@ -206,6 +211,10 @@ describe("P4-2 header usage tiles: standard per-profile snapshots for direct & v
     expect(directTab.label).toBe("Work Direct");
     expect(viaClaudeTab.label).toBe("Studio");
     expect(viaAgTab.label).toBe("ag@example.com");
+    // Hover titles cleanly distinguish Direct vs via CLIProxyAPI and upstream family.
+    expect(directTab.title).toBe("Work Direct · Claude · Direct");
+    expect(viaClaudeTab.title).toBe("Studio · Claude · via CLIProxyAPI");
+    expect(viaAgTab.title).toBe("ag@example.com · Antigravity · via CLIProxyAPI");
 
     const { container } = render(
       <div>
@@ -238,6 +247,21 @@ describe("P4-2 header usage tiles: standard per-profile snapshots for direct & v
     });
     expect(detailContainer.querySelector("[data-account-subtitle]")?.textContent).toContain("Through CLIProxyAPI");
     expect(detailContainer.textContent).not.toContain("via:cliproxy:a1");
+
+    // Detail popup for the direct tile shows `Direct` cleanly.
+    cleanup();
+    const { container: directDetailContainer } = renderDetail(directTab, {
+      uses: [{ kind: "chat", phrase: "in_your_plan" }],
+    });
+    expect(directDetailContainer.querySelector("[data-account-subtitle]")?.textContent).toContain("Direct");
+
+    // Detail popup for google-antigravity renders Service status link pointing to Google's status page.
+    cleanup();
+    renderDetail(viaAgTab, { uses: [{ kind: "chat", phrase: "in_your_plan" }] });
+    expect(screen.getByRole("link", { name: /Service status/i })).toHaveAttribute(
+      "href",
+      "https://aistudio.google.com/status",
+    );
   });
 
   it("strips raw internal via:<adapter>:<prefix> tokens and trailing via suffixes from tile labels", () => {

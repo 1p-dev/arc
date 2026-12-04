@@ -259,8 +259,8 @@ describe("Player One usage card (cpa-key-billing)", () => {
 
     const tabs = buildHeaderStatusTabs(chips);
     expect(tabs.map((t) => [t.value, t.label, t.title])).toEqual([
-      ["provider:player-one-provider:default", "Player One 1", "Player One"],
-      ["provider:player-one-provider:work", "Work key", "Player One: Work key"],
+      ["provider:player-one-provider:default", "Player One 1", "Player One · Direct"],
+      ["provider:player-one-provider:work", "Work key", "Work key · Player One · Direct"],
     ]);
 
     expect(tileValueText(headerChipTileState(chips[0], null))).toBe("10% left");

@@ -287,9 +287,9 @@ describe("the provider strip", () => {
     return { rerender: () => view.rerender(tree()) };
   }
 
-  const claudeTitle = "Claude: anthropic:default@example.test";
-  // The tile's name: the account's own, by the one rule (here its email), then its state in words.
-  const claudeTile = `${account("anthropic", "anthropic:default").email}, Signed out`;
+  const claudeTitle = `${account("anthropic", "anthropic:default").email} · Claude · Direct`;
+  // The tile's name: the account's own, by the one rule (here its email), its family and transport, then its state in words.
+  const claudeTile = `${claudeTitle}, Signed out`;
 
   it("draws tiles without borders or rings, the selected one lifted on the surface tier", async () => {
     arrange({ accounts: accounts() });
@@ -483,7 +483,7 @@ describe("the redrawn provider panel", () => {
     // The provider and the email follow a name of the operator's own.
     expect(detail.textContent).toContain("Claude");
     expect(detail.textContent).toContain(oneAccount().byProfile["anthropic:default"]!.email!);
-    expect(screen.getByRole("button", { name: /Mute Claude: Work alerts permanently/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Mute Work · Claude · Direct alerts permanently/ })).toBeTruthy();
   });
 
   it("leads to the Accounts page as Manage accounts", async () => {

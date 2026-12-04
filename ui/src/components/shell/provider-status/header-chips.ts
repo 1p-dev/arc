@@ -684,27 +684,32 @@ export function headerChipProviderId(chip: HeaderChip): string | undefined {
 /**
  * Put the header's provider tabs in the operator's own order.
  *
- * The tabs were built in a hardcoded sequence (Claude, ChatGPT, Kimi, Ollama,
- * Grok) while the Accounts page sorts by `providerOrder` from the routing
- * table -- the order the operator set by dragging the cards, and the order the
- * fallback engine actually tries. So the two lists disagreed, and the header
- * gave no clue which provider is first in line.
+ * When Default Pool carries an explicit flat `accountOrder` (D-1203: direct and
+ * `via` accounts interleaved in one priority list), chips whose `profileId` is
+ * in that list sort FIRST in exact Default Pool priority order. Chips without a
+ * `profileId` or not listed in Default Pool fall back to the legacy
+ * `(providerOrder, accountOrder)` ranking, then their built-in sequence.
  *
- * Then by account within a provider, from `accountOrder` -- the per-provider
- * failover order the operator set by dragging account cards, and the order the
- * engine tries them in. Two Claude accounts should read top to bottom here the
- * way they do there.
- *
- * An empty or absent order (older runtime, routing store unavailable) leaves
- * the built-in sequence alone rather than shuffling toward some default.
+ * An empty or absent order (older runtime, stores unavailable) leaves the
+ * built-in sequence alone rather than shuffling toward some default.
  */
 export function sortHeaderChipsByProviderOrder(
   chips: HeaderChip[],
   providerOrder: readonly string[],
   accountOrder: Record<string, string[]> = {},
+  defaultPoolOrder: readonly string[] = [],
 ): HeaderChip[] {
+  const hasPoolOrder = defaultPoolOrder.length > 0;
   const hasAccountOrder = Object.keys(accountOrder).length > 0;
-  if (providerOrder.length === 0 && !hasAccountOrder) return chips;
+  if (!hasPoolOrder && providerOrder.length === 0 && !hasAccountOrder) return chips;
+  const poolRank = new Map<string, number>();
+  defaultPoolOrder.forEach((profileId, index) => {
+    if (!poolRank.has(profileId)) poolRank.set(profileId, index);
+  });
+  const poolRankOf = (chip: HeaderChip): number => {
+    if (!chip.profileId) return Number.MAX_SAFE_INTEGER;
+    return poolRank.get(chip.profileId) ?? Number.MAX_SAFE_INTEGER;
+  };
   const rank = new Map(providerOrder.map((id, index) => [id.toLowerCase(), index]));
   const rankOf = (chip: HeaderChip): number => {
     const id = headerChipProviderId(chip);
@@ -723,7 +728,8 @@ export function sortHeaderChipsByProviderOrder(
   return chips
     .map((chip, index) => ({ chip, index }))
     .sort((a, b) =>
-      rankOf(a.chip) - rankOf(b.chip)
+      poolRankOf(a.chip) - poolRankOf(b.chip)
+      || rankOf(a.chip) - rankOf(b.chip)
       || accountRankOf(a.chip) - accountRankOf(b.chip)
       || a.index - b.index)
     .map((entry) => entry.chip);
@@ -771,11 +777,25 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     });
     const identity =
       customName ?? cleanEmail ?? chip.account?.planLabel ?? cleanName;
-    const baseTitle = identity ? `${chip.family}: ${identity}` : chip.family;
+    const isDirectAccount = Boolean(
+      !chip.viaLabel && (chip.profileId || chip.account) && !chip.provider?.signIn,
+    );
+    const transport = chip.viaLabel
+      ? `via ${chip.viaLabel}`
+      : isDirectAccount
+        ? "Direct"
+        : undefined;
+    const title = [
+      identity && identity.toLowerCase() !== chip.family.toLowerCase() ? identity : undefined,
+      chip.family,
+      transport,
+    ]
+      .filter((part): part is string => Boolean(part))
+      .join(" · ");
     return {
       value: `provider:${chip.key}`,
       label,
-      title: chip.viaLabel ? `${baseTitle} (Through ${chip.viaLabel})` : baseTitle,
+      title,
       chip,
     };
   });
