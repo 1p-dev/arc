@@ -434,7 +434,7 @@ export const routingHandlers: GatewayRequestHandlers = {
       const primaryEffort = effort[0]?.level;
       const primaryCatalogLabel =
         route.source !== "none"
-          ? catalog.find((item) => item.provider === route.primary.provider && item.id === route.primary.model)?.name
+          ? catalog?.find((item) => item.provider === route.primary.provider && item.id === route.primary.model)?.name
           : undefined;
       const routeDecision = buildRouteDecisionFromRoute({
         route,

@@ -894,8 +894,14 @@ async function gatePinOutsideRouting(params: {
       availVerdict.reason === "disabled_provider" ||
       availVerdict.reason === "disabled_capability_for_pool")
   ) {
+    const disabledCode =
+      availVerdict.reason === "disabled_provider"
+        ? "disabled_provider"
+        : availVerdict.reason === "disabled_capability_for_pool"
+          ? "disabled_capability_for_pool"
+          : "disabled_model_for_kind";
     return {
-      answer: err(availVerdict.reason, availVerdict.explanation, {
+      answer: err(disabledCode, availVerdict.explanation, {
         reason: availVerdict.reason,
         canBill: availVerdict.canBill,
       }),

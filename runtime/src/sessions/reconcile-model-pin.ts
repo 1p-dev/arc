@@ -60,6 +60,26 @@ function isTemporaryLimitReason(reason: AvailabilityReasonCode): boolean {
   return reason === "cooldown_account_model" || reason === "cooldown_account" || reason === "connection_unreachable";
 }
 
+/**
+ * Availability reasons where `reconcileSessionModelPin` lazily repins once to the
+ * active enabled default and emits `repinNotice`.
+ *
+ * Deliberately excludes:
+ * - `not_connected` (CLI backends, unseeded test stores, or `player-one-provider` which keeps its pin),
+ * - `disabled_provider` and `model_ignored` (`commands/agent.ts` #488 and ruling 25 keep the pin
+ *   and emit `preDispatchFallbackTransition` so the chat returns automatically when re-enabled).
+ */
+function shouldLazilyRepinReason(reason: AvailabilityReasonCode): boolean {
+  return (
+    reason === "disabled_model_for_kind" ||
+    reason === "disabled_capability_for_pool" ||
+    reason === "disabled_account" ||
+    reason === "disabled_upstream" ||
+    reason === "not_in_pool" ||
+    reason === "model_not_served_by_account"
+  );
+}
+
 function readPinRef(entry: SessionEntry): { provider: string; model: string } | undefined {
   const rawModel = entry.modelOverride?.trim();
   if (!rawModel) {
@@ -319,9 +339,9 @@ export function reconcileSessionModelPinDetailed(params: {
     };
   }
 
-  // Case 3: Pin is genuinely disabled or removed (`verdict.enabled === false`).
+  // Case 3: Pin is genuinely disabled by kind/account/pool state (`verdict.enabled === false`).
   // Lazily repin once to the active enabled default and emit `repinNotice` (never mass-scan).
-  if (!verdict.enabled) {
+  if (!verdict.enabled && shouldLazilyRepinReason(verdict.reason)) {
     const defaultRoute = defaultRouteFor({
       cfg: params.cfg,
       entry,

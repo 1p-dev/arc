@@ -1,7 +1,7 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { isProfileModelInCooldown } from "../agents/auth-profiles/model-cooldowns.js";
-import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
+import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../agents/auth-profiles/usage.js";
@@ -289,6 +289,18 @@ export function createAccountWalk(
 
   const next = async (): Promise<AccountAttempt | undefined> => {
     narrow();
+    const walkNow = params.now?.() ?? Date.now();
+    const targetProvider = normalizeProviderIdForAuth(params.provider);
+    for (const [id, cred] of Object.entries(store.profiles)) {
+      if (
+        isVirtualAccountCredential(cred) &&
+        normalizeProviderIdForAuth(cred.provider) === targetProvider &&
+        isVirtualConnectionUnreachable(store, id, walkNow).unreachable
+      ) {
+        skippedUnreachableRouter = true;
+        unreachableRouters.add(cred.via.connectionProfileId);
+      }
+    }
     while (!done) {
       const exclude = held ? new Set([...tried, ...held]) : tried;
       const selection =
