@@ -299,17 +299,36 @@ describe("internal runtime message widgets", () => {
       { isRunning: false },
     );
     render(<ProgressLog entries={entries} open id="log-tools-load" />);
-    // The call expands into "Loading tool" (from its args) and "Loaded tool"
-    // (from its result); the last of them carries the call's detail.
-    expect(
-      screen.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loading tool · Link session to task"),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Loaded tool · Link session to task/ }));
+    // Successful tools_load shows the single "Grabbing tool" step with no duplicate
+    // "Loaded tool" row, and clicking it opens the call's detail.
+    expect(screen.queryByText(/Loaded tool/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Grabbing tool · Link session to task/ }));
 
     expect(screen.getByText("Tools loaded")).toBeInTheDocument();
     expect(screen.getAllByText(/task_link_session/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/"status": "ok"/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Continuing automatically/)).not.toBeInTheDocument();
+  });
+
+  it("still shows a failed or refused tools_load in the progress log with its error detail", () => {
+    const entries = buildProgressEntries(
+      [{
+        type: "tool-call",
+        toolCallId: "tool-load-refused",
+        toolName: "tools_load",
+        args: { tools: ["oc_cron"] },
+        result: JSON.stringify({ status: "error", error: "owner_only", message: "Owner-only, cannot load." }),
+        isError: false,
+      }],
+      { isRunning: false },
+    );
+    render(<ProgressLog entries={entries} open id="log-tools-load-refused" />);
+    const row = screen.getByRole("button", { name: /Grabbing tool · Manage cron/ });
+    expect(row).toHaveTextContent("failed");
+    fireEvent.click(row);
+
+    expect(screen.queryByText("Tools loaded")).not.toBeInTheDocument();
+    expect(screen.getByText(/owner_only/)).toBeInTheDocument();
   });
 
   it("shows a thought as the thinking itself, quoted, in italics, with its markdown", () => {

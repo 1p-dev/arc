@@ -12,7 +12,7 @@ import {
   toolHintKind,
   toolProgressLabel,
 } from "./tool-names";
-import { parseToolsLoadResult } from "./tools-loaded";
+import { isToolsLoadErrorResult } from "./tools-loaded";
 
 function loadedToolLabel(name: string): string {
   return TOOL_LIST_EXPANSIONS.tools_load.item(name);
@@ -386,7 +386,8 @@ export function buildProgressEntries(
       }
       const args = argsRecord(part.args);
       const done = part.result !== undefined || Boolean(part.isError);
-      const status: ProgressEntryStatus = part.isError
+      const failed = Boolean(part.isError) || (toolName === "tools_load" && isToolsLoadErrorResult(part.result));
+      const status: ProgressEntryStatus = failed
         ? "failed"
         : done || !isRunning
           ? "done"
@@ -400,16 +401,7 @@ export function buildProgressEntries(
         isError: part.isError,
         inlineDetail: isConsoleTool(toolName),
       };
-      const items = expandToolListSteps(toolName, args);
-      // What the call actually attached, once it has returned: a toolset
-      // named in the args becomes the real tools it brought in.
-      const loaded: ProgressListStep[] = toolName === "tools_load" && done && !part.isError
-        ? (parseToolsLoadResult(part.result)?.tools ?? []).map((name) => {
-            const hint: ProgressHint = { text: loadedToolLabel(name), kind: "tool" };
-            return { label: `Loaded tool${PROGRESS_HINT_SEPARATOR}${hint.text}`, verb: "Loaded tool", hint };
-          })
-        : [];
-      const steps = [...items, ...loaded];
+      const steps = expandToolListSteps(toolName, args);
       if (steps.length > 1) {
         steps.forEach((step, itemIndex) => {
           const last = itemIndex === steps.length - 1;
