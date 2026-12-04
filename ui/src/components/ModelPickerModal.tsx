@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info, ChevronRight } from "lucide-react";
-import { useConnectedModels, type ModelChoice, type ProviderMeta } from "@/monitors/hooks";
+import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { groupModelsByFamily, isCataloguedModel, splitUnclassified, UNCLASSIFIED_MODELS, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
@@ -218,7 +218,6 @@ export function ModelPickerModal({
   onClear,
   onCompactRequest,
   excludeNonChat = true,
-  routers: routersProp,
   onClose,
 }: {
   models: ModelChoice[];
@@ -246,14 +245,8 @@ export function ModelPickerModal({
    *  image/translate/judgement specialists (capabilities.chat === "unsupported")
    *  by default; pass false only for a context that should list them. */
   excludeNonChat?: boolean;
-  /** models.list's `routers` block: a router's rows group by the service behind them. Defaults to the shared
-   *  connected-models store's, which every caller's models come from. */
-  routers?: readonly ModelRouterDeclaration[];
   onClose: () => void;
 }) {
-  // Subscribes to the shared store without fetching: the caller's models came from it.
-  const sharedRouters = useConnectedModels({ autoFetch: false }).routers;
-  const routers = routersProp ?? sharedRouters;
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
   // Groups whose "More models" fold the operator opened, in memory only (group ids are not stable).
@@ -432,7 +425,7 @@ export function ModelPickerModal({
       }
       return { family, models: [...fits, ...tooSmall] };
     });
-  }, [filtered, currentSessionTokens, sourceContextWindow, ranking, routers, activeFilter]);
+  }, [filtered, currentSessionTokens, sourceContextWindow, ranking, activeFilter]);
 
   /*
    * Vibrant Figma mirror for the model picker:

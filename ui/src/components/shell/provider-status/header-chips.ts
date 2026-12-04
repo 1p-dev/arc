@@ -277,7 +277,7 @@ export function buildHeaderChips(args: {
       profileId?: string,
     ): HeaderChip => {
       const percents = snap?.windows.length ? pickHeaderWindows(servingWindows(snap.windows)) : [];
-      const viaLabel = account?.via?.label ?? snap?.viaLabel?.trim() || undefined;
+      const viaLabel = (account?.via?.label ?? snap?.viaLabel?.trim()) || undefined;
       const fallbackName =
         !account?.customName?.trim() && !account?.email?.trim()
           ? sanitizeTileAccountLabel(snap?.accountLabel)
@@ -382,7 +382,7 @@ export function buildHeaderChips(args: {
     return snaps.map((snap, index): HeaderChip => {
       const percents = snap.windows.length ? pickHeaderWindows(servingWindows(snap.windows)) : [];
       const account = snap.profileId ? (accounts?.byProfile[snap.profileId] ?? null) : null;
-      const viaLabel = account?.via?.label ?? snap.viaLabel?.trim() || undefined;
+      const viaLabel = (account?.via?.label ?? snap.viaLabel?.trim()) || undefined;
       const customName = account?.customName?.trim();
       const fallbackName = customName ? undefined : sanitizeTileAccountLabel(snap.accountLabel);
       return {
@@ -602,7 +602,7 @@ export function buildHeaderChips(args: {
       seenProfileIds.add(snap.profileId);
 
       const account = accounts?.byProfile[snap.profileId] ?? null;
-      const viaLabel = account?.via?.label ?? snap.viaLabel?.trim() || undefined;
+      const viaLabel = (account?.via?.label ?? snap.viaLabel?.trim()) || undefined;
       const family = providerDisplayName(snap.provider);
       const percents = snap.windows.length ? pickHeaderWindows(servingWindows(snap.windows)) : [];
       const fallbackName =
