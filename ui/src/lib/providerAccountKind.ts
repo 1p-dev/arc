@@ -81,7 +81,11 @@ export function rowCredentialFacts(row: AccountKindEvidence): CredentialFacts {
  * API key, and undefined for a sign-in, a token or a keyless endpoint.
  */
 export function accountKindFor(row: AccountKindEvidence | undefined): AccountKind | undefined {
-  return row ? accountKindOf(rowBillingFacts(row), rowCredentialFacts(row)) : undefined;
+  if (!row) return undefined;
+  if (row.accountKind === "api" || row.accountKind === "subscription" || row.accountKind === "included") {
+    return row.accountKind;
+  }
+  return accountKindOf(rowBillingFacts(row), rowCredentialFacts(row));
 }
 
 /**

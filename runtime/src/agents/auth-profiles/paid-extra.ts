@@ -17,7 +17,7 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { loadAuthProfileStoreForRuntime, updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
-import { isVirtualAccountCredential } from "./virtual-account-fields.js";
+import { formatVirtualAccountPlanLabel, isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 /**
  * Optional identity assertion captured when the usage request started, so a
@@ -143,6 +143,133 @@ export async function syncProfilePaidExtraFromUsageSnapshot(
   if (wrote && params.store?.profiles?.[profileId]) {
     const target = params.store.profiles[profileId];
     target.metadata = { ...target.metadata, [PAID_EXTRA_METADATA_KEY]: nextValue };
+  }
+  return wrote;
+}
+
+type StoredVirtualAccountRecord = {
+  provider: string;
+  profileSource: "oauth" | "api_key";
+  email?: string;
+  orgName?: string;
+  accountId?: string;
+  plan?: string;
+  planLabel?: string;
+  fetchedAt: number;
+  details?: Record<string, unknown>;
+};
+
+type AuthProfileStoreWithAccounts = AuthProfileStore & {
+  accounts?: Record<string, StoredVirtualAccountRecord>;
+};
+
+/**
+ * Persist an observed virtual-account plan tier (`snapshot.plan`, e.g. `"Claude Max 20x"`,
+ * `"ChatGPT Plus"`, `"Google AI Pro"`) into `store.accounts[profileId]` keyed with
+ * `details.viaRef` so `onboard.status` and `harnesses.pool.get` display the real tier immediately
+ * without waiting for a fresh usage poll or fabricating unobserved tiers.
+ */
+export async function syncVirtualAccountPlanFromUsageSnapshot(
+  params: {
+    snapshot: ProviderUsageSnapshot;
+    store?: AuthProfileStore;
+    agentDir?: string;
+    expectedIdentity?: PaidExtraExpectedIdentity;
+    now?: number;
+  },
+  deps: {
+    loadStore?: (agentDir?: string) => AuthProfileStore;
+    update?: typeof updateAuthProfileStoreWithLock;
+  } = {},
+): Promise<boolean> {
+  const profileId = params.snapshot.profileId;
+  if (!profileId || params.snapshot.error || params.snapshot.refreshIssue || params.snapshot.stale === true) {
+    return false;
+  }
+  const rawPlan = typeof params.snapshot.plan === "string" ? params.snapshot.plan.trim() : "";
+  if (!rawPlan) {
+    return false;
+  }
+  const currentStore = (params.store ??
+    (deps.loadStore ?? loadAuthProfileStoreForRuntime)(params.agentDir)) as AuthProfileStoreWithAccounts;
+  const currentCred = currentStore.profiles?.[profileId];
+  if (!currentCred || !isVirtualAccountCredential(currentCred)) {
+    return false;
+  }
+  if (!matchesExpectedAccount(currentCred, params.snapshot, params.expectedIdentity)) {
+    return false;
+  }
+  const formattedPlan = formatVirtualAccountPlanLabel(currentCred.provider, rawPlan);
+  if (!formattedPlan) {
+    return false;
+  }
+  const existingAccount = currentStore.accounts?.[profileId];
+  const existingViaRef =
+    typeof existingAccount?.details?.viaRef === "string" ? existingAccount.details.viaRef.trim() : undefined;
+  if (existingAccount?.planLabel === formattedPlan && existingViaRef === currentCred.via.ref) {
+    return false;
+  }
+  const observedAt = params.now ?? Date.now();
+  const update = deps.update ?? updateAuthProfileStoreWithLock;
+  let wrote = false;
+  await update({
+    ...(params.agentDir ? { agentDir: params.agentDir } : {}),
+    updater: (fresh) => {
+      const freshWithAccounts = fresh as AuthProfileStoreWithAccounts;
+      const cred = freshWithAccounts.profiles?.[profileId];
+      if (!cred || !isVirtualAccountCredential(cred)) {
+        return false;
+      }
+      if (!matchesExpectedAccount(cred, params.snapshot, params.expectedIdentity)) {
+        return false;
+      }
+      const prev = freshWithAccounts.accounts?.[profileId];
+      const prevViaRef = typeof prev?.details?.viaRef === "string" ? prev.details.viaRef.trim() : undefined;
+      if (prev?.planLabel === formattedPlan && prevViaRef === cred.via.ref) {
+        return false;
+      }
+      const sameSlot = !prevViaRef || prevViaRef === cred.via.ref;
+      const baseDetails = sameSlot && prev?.details ? { ...prev.details } : {};
+      freshWithAccounts.accounts ??= {};
+      freshWithAccounts.accounts[profileId] = {
+        ...(sameSlot && prev ? prev : {}),
+        provider: cred.provider,
+        profileSource: cred.accountKind === "api" ? "api_key" : "oauth",
+        ...(cred.display?.email ? { email: cred.display.email } : {}),
+        ...(cred.display?.orgName ? { orgName: cred.display.orgName } : {}),
+        ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),
+        plan: rawPlan,
+        planLabel: formattedPlan,
+        fetchedAt: observedAt,
+        details: { ...baseDetails, viaRef: cred.via.ref },
+      };
+      wrote = true;
+      return true;
+    },
+  });
+  const storeWithAccounts = params.store as AuthProfileStoreWithAccounts | undefined;
+  if (
+    wrote &&
+    storeWithAccounts?.profiles?.[profileId] &&
+    isVirtualAccountCredential(storeWithAccounts.profiles[profileId])
+  ) {
+    const cred = storeWithAccounts.profiles[profileId];
+    const prev = storeWithAccounts.accounts?.[profileId];
+    const prevViaRef = typeof prev?.details?.viaRef === "string" ? prev.details.viaRef.trim() : undefined;
+    const sameSlot = !prevViaRef || prevViaRef === cred.via.ref;
+    storeWithAccounts.accounts ??= {};
+    storeWithAccounts.accounts[profileId] = {
+      ...(sameSlot && prev ? prev : {}),
+      provider: cred.provider,
+      profileSource: cred.accountKind === "api" ? "api_key" : "oauth",
+      ...(cred.display?.email ? { email: cred.display.email } : {}),
+      ...(cred.display?.orgName ? { orgName: cred.display.orgName } : {}),
+      ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),
+      plan: rawPlan,
+      planLabel: formattedPlan,
+      fetchedAt: observedAt,
+      details: { ...(sameSlot && prev?.details ? prev.details : {}), viaRef: cred.via.ref },
+    };
   }
   return wrote;
 }

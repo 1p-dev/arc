@@ -219,6 +219,7 @@ type ProviderInfo = {
   /** Paid extra usage active on this sign-in (D-1204). */
   paidExtra?: boolean;
   /** Billing phrase reported directly on onboard.status, when present. */
+  billing?: unknown;
   billingPhrase?: BillingPhrase;
 };
 
@@ -590,11 +591,12 @@ export function ProvidersSection({
           agentUse: rawAgentUse,
           ownerBilling: rawOwnerBilling,
           via: rawVia,
+          billing: rawBilling,
           billingPhrase: rawBillingPhrase,
           ...rest
         } = row;
         const via = parseVirtualVia(rawVia);
-        const billingPhrase = billingPhraseFromWire(rawBillingPhrase);
+        const billingPhrase = billingPhraseFromWire(rawBillingPhrase ?? rawBilling);
         const machineSignIn = parseMachineSignInRow(rawMachine);
         const agentUse = parseAgentUse(rawAgentUse);
         const ownerBilling = parseOwnerBillingView(rawOwnerBilling);

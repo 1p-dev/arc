@@ -45,6 +45,7 @@ import {
   type HarnessReadyAccount,
 } from "@/gateway/harnessPool";
 import { useGateway } from "@/gateway/hooks";
+import { useProviderUsage } from "@/gateway/jobsApi";
 import {
   getCachedProviderAccounts,
   loadProviderAccounts,
@@ -198,6 +199,7 @@ function resolvePreviewAccounts(
 function previewLogoAndTag(
   entry: HarnessReadyAccount,
   byProfile: Readonly<Record<string, ProviderAccount>>,
+  usagePlan?: string,
 ): { logoId: string; name: string; tag: string } {
   const cached = byProfile[entry.profileId];
   const serviceName = accountServiceLabel({ provider: entry.provider });
@@ -207,10 +209,30 @@ function previewLogoAndTag(
     email: cached?.email,
     providerName: serviceName,
   });
-  const transport = entry.viaLabel ? `via ${entry.viaLabel}` : "Direct";
-  const tag = [serviceName, transport, entry.planLabel ?? cached?.planLabel]
-    .filter((part): part is string => Boolean(part))
-    .join(" · ");
+  const viaLabel = entry.viaLabel ?? cached?.via?.label;
+  const tag = accountRowTag(
+    {
+      id: entry.profileId,
+      provider: entry.provider,
+      customName: entry.label ?? cached?.customName,
+      account: {
+        email: cached?.email,
+        planLabel: entry.planLabel ?? cached?.planLabel,
+      },
+      ...(viaLabel
+        ? {
+            via: cached?.via ?? {
+              adapter: "router",
+              connectionProfileId: "",
+              prefix: "",
+              ref: "",
+              label: viaLabel,
+            },
+          }
+        : {}),
+    },
+    { routerLabel: viaLabel, usagePlan },
+  );
   return { logoId, name, tag };
 }
 
@@ -233,6 +255,15 @@ export function HarnessPoolBindingSection({
   const name = harnessLabel(view.harness);
   const { pools, defaultPoolId, supported: poolsSupported, loading: poolsLoading, reload: reloadPools, setPools } = useAccountPools();
   const { profiles } = useRoutingProfiles();
+  const { data: providerUsage } = useProviderUsage();
+
+  const usagePlanByProfile = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const snap of providerUsage?.providers ?? []) {
+      if (snap.profileId && snap.plan) map.set(snap.profileId, snap.plan);
+    }
+    return map;
+  }, [providerUsage?.providers]);
 
   const [byProfile, setByProfile] = useState<Record<string, ProviderAccount>>(
     () => getCachedProviderAccounts()?.byProfile ?? {},
@@ -289,15 +320,18 @@ export function HarnessPoolBindingSection({
             providerName: providerDisplayName(row.provider),
           }),
           logoId: accountServiceLogoId({ provider: row.provider }),
-          tag: accountRowTag({
-            id,
-            provider: row.provider,
-            customName: row.customName,
-            account: { email: row.email, planLabel: row.planLabel },
-            via: row.via,
-          }),
+          tag: accountRowTag(
+            {
+              id,
+              provider: row.provider,
+              customName: row.customName,
+              account: { email: row.email, planLabel: row.planLabel },
+              via: row.via,
+            },
+            { usagePlan: usagePlanByProfile.get(id) },
+          ),
         })),
-    [byProfile],
+    [byProfile, usagePlanByProfile],
   );
 
   const handlePoolChange = async (nextValue: string) => {
@@ -521,7 +555,7 @@ export function HarnessPoolBindingSection({
             className={cn(SECTION_LIST_CLASS, "divide-y divide-border")}
           >
             {previewAccounts.map((entry, idx) => {
-              const display = previewLogoAndTag(entry, byProfile);
+              const display = previewLogoAndTag(entry, byProfile, usagePlanByProfile.get(entry.profileId));
               return (
                 <li
                   key={entry.profileId}

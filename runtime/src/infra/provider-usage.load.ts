@@ -1,4 +1,7 @@
-import { syncProfilePaidExtraFromUsageSnapshot } from "../agents/auth-profiles/paid-extra.js";
+import {
+  syncProfilePaidExtraFromUsageSnapshot,
+  syncVirtualAccountPlanFromUsageSnapshot,
+} from "../agents/auth-profiles/paid-extra.js";
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import {
   type AdapterConnectionContext,
@@ -274,23 +277,31 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     now,
     force: opts.force,
     onCommit: async (snapshot, auth) => {
-      if (!snapshot.profileId || !snapshot.extraUsage || snapshot.error || snapshot.refreshIssue) {
-        return;
-      }
-      if (snapshot.stale === true) {
+      if (!snapshot.profileId || snapshot.error || snapshot.refreshIssue || snapshot.stale === true) {
         return;
       }
       const accountId = auth.account?.accountId ?? auth.accountId ?? snapshot.accountId;
-      await syncProfilePaidExtraFromUsageSnapshot({
-        snapshot,
-        agentDir: opts.agentDir,
-        expectedIdentity: {
-          provider: auth.provider,
-          isVirtual: Boolean(auth.virtualAccount),
-          ...(auth.virtualAccount?.via.ref ? { viaRef: auth.virtualAccount.via.ref } : {}),
-          ...(accountId ? { accountId } : {}),
-        },
-      }).catch(() => {});
+      const expectedIdentity = {
+        provider: auth.provider,
+        isVirtual: Boolean(auth.virtualAccount),
+        ...(auth.virtualAccount?.via.ref ? { viaRef: auth.virtualAccount.via.ref } : {}),
+        ...(accountId ? { accountId } : {}),
+      };
+      if (snapshot.extraUsage) {
+        await syncProfilePaidExtraFromUsageSnapshot({
+          snapshot,
+          agentDir: opts.agentDir,
+          expectedIdentity,
+        }).catch(() => {});
+      }
+      if (auth.virtualAccount && snapshot.plan) {
+        await syncVirtualAccountPlanFromUsageSnapshot({
+          snapshot,
+          agentDir: opts.agentDir,
+          expectedIdentity,
+          now,
+        }).catch(() => {});
+      }
     },
     read: async (auth) => {
       const displayName = resolveUsageProviderLabel(auth.provider, {

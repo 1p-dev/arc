@@ -12,6 +12,7 @@ import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import { formatVirtualAccountPlanLabel } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { forgetProviderDiscovery, maybeRefreshProviderDiscovery } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
@@ -32,6 +33,7 @@ import {
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
 import { curatedProviderOffers, routerAccountCatalogueProviderId } from "../../catalog/provider-offers.js";
+import { peekProviderUsageSnapshots } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
@@ -165,6 +167,54 @@ export function withUsageMetadata(
         ...(usageKind ? { usageKind } : {}),
         usageLabel: resolveUsageProviderLabel(provider),
         ...(routerUpstreams ? { routerUpstreams } : {}),
+      };
+    }),
+  };
+}
+
+/**
+ * Attach any in-memory observed plan tier from `ProviderUsageOrchestrator` onto virtual
+ * account rows that have not yet persisted a `planLabel` in `auth-profiles.json`.
+ * Never starts a network read and never fabricates a tier.
+ */
+export function withVirtualUsagePlans(status: OnboardStatus, snapshots = peekProviderUsageSnapshots()): OnboardStatus {
+  if (snapshots.length === 0) {
+    return status;
+  }
+  const planByProfile = new Map<string, string>();
+  for (const snap of snapshots) {
+    if (!snap.profileId || !snap.plan) {
+      continue;
+    }
+    const formatted = formatVirtualAccountPlanLabel(snap.provider, snap.plan);
+    if (formatted) {
+      planByProfile.set(snap.profileId, formatted);
+    }
+  }
+  if (planByProfile.size === 0) {
+    return status;
+  }
+  return {
+    ...status,
+    providers: status.providers.map((row) => {
+      if (!row.via || row.account?.planLabel) {
+        return row;
+      }
+      const observedPlan = planByProfile.get(row.id);
+      if (!observedPlan) {
+        return row;
+      }
+      return {
+        ...row,
+        account: {
+          ...(row.account ?? {
+            provider: row.provider,
+            profileSource: row.accountKind === "api" ? ("api_key" as const) : ("oauth" as const),
+            fetchedAt: 0,
+          }),
+          plan: row.account?.plan ?? observedPlan,
+          planLabel: observedPlan,
+        },
       };
     }),
   };
@@ -518,7 +568,10 @@ export const onboardHandlers: GatewayRequestHandlers = {
           `[onboard.status] slow: ${elapsed}ms hasCredentials=${result?.hasCredentials} sources=${result?.sources?.length ?? 0}`,
         );
       }
-      respond(true, withUsageMetadata(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(result)))));
+      respond(
+        true,
+        withUsageMetadata(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(withVirtualUsagePlans(result))))),
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       context.logGateway.error(`[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`);

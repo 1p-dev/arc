@@ -77,6 +77,7 @@ const ENDPOINT_VIEW: HarnessPoolView = {
       provider: "anthropic",
       label: "Shared Claude",
       viaLabel: "CLIProxyAPI",
+      planLabel: "Claude Max 20x",
       phrase: "in_your_plan",
       state: "cooling",
       restingUntil: NOW + 45 * 60_000,
@@ -196,7 +197,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(container.querySelector("[data-harness-profile-select]")).not.toBeNull();
     expect(container.querySelector("[data-harness-edit-pool]")).not.toBeNull();
     // Read-only ready accounts preview shows human names & tags, never raw via:cliproxy:a1 IDs.
-    expect(container.textContent).toContain("Claude · via CLIProxyAPI");
+    expect(container.textContent).toContain("Claude · via CLIProxyAPI · Claude Max 20x");
     expect(container.textContent).not.toContain("via:cliproxy:a1");
     expect(container.textContent).toContain("Cooling 45m");
     // Duplicate per-harness Add account / drag editors are gone.

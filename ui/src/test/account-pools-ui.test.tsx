@@ -23,6 +23,7 @@ const state = vi.hoisted(() => {
       setTable: vi.fn(async () => undefined),
     },
     toast: { success: vi.fn(), error: vi.fn() },
+    usageProviders: [] as Array<{ provider: string; profileId?: string; plan?: string; windows: unknown[] }>,
   };
 });
 
@@ -40,7 +41,7 @@ vi.mock("@/gateway/providerUsage", async (importOriginal) => ({
 vi.mock("@/gateway/jobsApi", () => ({
   useProviderCooldowns: () => ({}),
   useProviderHealth: () => ({ data: { updatedAt: Date.now(), issues: [] }, loading: false }),
-  useProviderUsage: () => ({ data: { updatedAt: Date.now(), providers: [] }, loading: false }),
+  useProviderUsage: () => ({ data: { updatedAt: Date.now(), providers: state.usageProviders }, loading: false }),
 }));
 vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => definition }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
@@ -136,15 +137,38 @@ beforeEach(() => {
   state.request.mockReset();
   state.toast.success.mockReset();
   state.toast.error.mockReset();
+  state.usageProviders = [];
 });
 
 afterEach(() => cleanup());
 
 describe("pure account pool display & ordering helpers", () => {
-  it("formats concise Direct and via CLIProxyAPI tags with zero raw internal IDs", () => {
+  it("formats concise Direct and via CLIProxyAPI tags with plan tiers and zero raw internal IDs", () => {
     expect(accountRowTag(DIRECT_CLAUDE)).toBe("Claude · Direct · Claude Max");
     expect(accountRowTag(VIA_CLAUDE)).toBe("Claude · via CLIProxyAPI");
+    expect(accountRowTag(VIA_CLAUDE, { usagePlan: "Claude Max 20x" })).toBe(
+      "Claude · via CLIProxyAPI · Claude Max 20x",
+    );
+    expect(
+      accountRowTag(
+        {
+          id: "openai-codex:via:cliproxy:a6",
+          provider: "openai-codex",
+          account: { planLabel: "plus" },
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a6",
+            ref: "ref-6",
+            label: "CLIProxyAPI",
+          },
+        },
+      ),
+    ).toBe("ChatGPT · via CLIProxyAPI · ChatGPT Plus");
     expect(accountRowTag(VIA_ANTIGRAVITY)).toBe("Antigravity · via CLIProxyAPI");
+    expect(accountRowTag(VIA_ANTIGRAVITY, { usagePlan: "Google AI Pro" })).toBe(
+      "Antigravity · via CLIProxyAPI · Google AI Pro",
+    );
     expect(accountRowTag(VIA_CLAUDE)).not.toContain("via:cliproxy:a1");
   });
 
@@ -318,5 +342,89 @@ describe("Admin Accounts & Pools UI", () => {
     const modal = await screen.findByRole("dialog");
     expect(modal.querySelectorAll("[data-pool-kind-switch]")).toHaveLength(ROUTING_KINDS.length);
     expect(modal.querySelector("[data-pool-delete-trigger]")).not.toBeNull();
+  });
+
+  it("renders router rows with via CLIProxyAPI + observed plan tier, direct rows with Direct + plan tier, and CLIProxyAPI filter chip", async () => {
+    const directClaude20x = {
+      ...DIRECT_CLAUDE,
+      account: { provider: "anthropic", profileSource: "oauth", planLabel: "Claude Max 20x", fetchedAt: 1 },
+    };
+    const routerClaude = {
+      ...VIA_CLAUDE,
+      id: "anthropic:via:cliproxy:a1",
+      customName: "D1",
+    };
+    const routerCodex = {
+      id: "openai-codex:via:cliproxy:a6",
+      provider: "openai-codex",
+      source: "profile",
+      type: "api_key",
+      accountKind: "subscription",
+      customName: "Codex Router",
+      account: { provider: "openai-codex", profileSource: "oauth", planLabel: "ChatGPT Plus", fetchedAt: 1 },
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a6",
+        ref: "ref-6",
+        label: "CLIProxyAPI",
+      },
+    };
+    state.usageProviders = [
+      {
+        provider: "anthropic",
+        profileId: "anthropic:via:cliproxy:a1",
+        plan: "Claude Max 20x",
+        windows: [],
+      },
+    ];
+    const accounts = [
+      directClaude20x,
+      routerClaude,
+      routerCodex,
+      VIA_ANTIGRAVITY,
+      DIRECT_OPENAI_KEY,
+      DIRECT_XAI,
+      ROUTER_LOCAL,
+    ];
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") return { ok: true, payload: { providers: accounts } };
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: accounts.filter((a) => a.id !== "cliproxy:default").map((a) => a.id),
+                strategy: { kind: "inherit" },
+                accountCount: 6,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(6));
+    expect(container.textContent).toContain("Claude · Direct · Claude Max 20x");
+    expect(container.textContent).toContain("Claude · via CLIProxyAPI · Claude Max 20x");
+    expect(container.textContent).toContain("ChatGPT · via CLIProxyAPI · ChatGPT Plus");
+    expect(container.textContent).toContain("Antigravity · via CLIProxyAPI");
+    const chip = container.querySelector('[data-account-filter="via:cliproxy"]');
+    expect(chip).not.toBeNull();
+    expect(chip?.textContent).toContain("CLIProxyAPI");
   });
 });

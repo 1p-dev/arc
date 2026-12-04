@@ -132,6 +132,23 @@ describe("the account kind of an onboard.status row", () => {
     expect(sharedAccountKind(["api", "subscription"])).toBeUndefined();
     expect(sharedAccountKind(["subscription", undefined])).toBeUndefined();
   });
+
+  it("respects runtime accountKind=subscription on virtual api_key rows (e.g. Google Antigravity via CLIProxyAPI)", () => {
+    const virtualAg: ProviderMeta = {
+      id: "google-antigravity:via:cliproxy:a2",
+      provider: "google-antigravity",
+      source: "profile",
+      type: "api_key",
+      accountKind: "subscription",
+    };
+    expect(accountKindFor(virtualAg)).toBe("subscription");
+    expect(isSubscriptionServed(virtualAg)).toBe(true);
+    const collapsed = collapseProviderRows([
+      { provider: "google-antigravity", source: "profile", type: "api_key" },
+      virtualAg,
+    ]);
+    expect(accountKindFor(providerRow(collapsed, "google-antigravity"))).toBe("subscription");
+  });
 });
 
 describe("AccountKindLabel", () => {

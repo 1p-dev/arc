@@ -41,6 +41,63 @@ import { buildCliProxyWireBaseUrls, CLIPROXY_PROVIDER_ID, normalizeCliProxyRootU
 export const CLIPROXY_ADAPTER_LABEL = "CLIProxyAPI";
 const DEFAULT_MANAGEMENT_TIMEOUT_MS = 15_000;
 
+const CODEX_BRANDED_PLANS: Readonly<Record<string, string>> = {
+  free: "Free",
+  plus: "Plus",
+  pro: "Pro",
+  team: "Team",
+  business: "Business",
+  enterprise: "Enterprise",
+  edu: "Edu",
+};
+
+const ANTIGRAVITY_BRANDED_PLANS: Readonly<Record<string, string>> = {
+  free: "Free",
+  pro: "Pro",
+  ultra: "Ultra",
+  "ultra-lite": "Ultra Lite",
+};
+
+const GENERIC_UPSTREAM_PLAN_LABELS = new Set([
+  "claude",
+  "anthropic",
+  "chatgpt",
+  "openai",
+  "openai-codex",
+  "codex",
+  "antigravity",
+  "google-antigravity",
+]);
+
+function formatObservedAdapterPlan(provider: string, rawPlan: string | undefined): string | undefined {
+  const trimmed = typeof rawPlan === "string" ? rawPlan.trim() : "";
+  if (!trimmed) {
+    return undefined;
+  }
+  const lower = trimmed.toLowerCase();
+  if (GENERIC_UPSTREAM_PLAN_LABELS.has(lower)) {
+    return undefined;
+  }
+  const normalized = provider.trim().toLowerCase();
+  if (normalized === "openai-codex" || normalized === "codex") {
+    if (lower.startsWith("chatgpt ")) {
+      return trimmed;
+    }
+    const match = /^([a-z][a-z0-9_-]{0,23})(\s+\(\$[0-9.,]+\))?$/iu.exec(trimmed);
+    if (match) {
+      const known = CODEX_BRANDED_PLANS[match[1].toLowerCase()];
+      if (known) {
+        return `ChatGPT ${known}${match[2] ?? ""}`;
+      }
+    }
+    return trimmed;
+  }
+  if (normalized === "google-antigravity" || normalized === "antigravity") {
+    return ANTIGRAVITY_BRANDED_PLANS[lower] ?? trimmed;
+  }
+  return trimmed;
+}
+
 /** Routing kinds CLIProxyAPI does not proxy (fail closed in `prepareRequest`). */
 const UNSUPPORTED_PROXY_KINDS = new Set<OutboundProviderRequest["kind"]>([
   "web-search",
@@ -469,10 +526,13 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
           if (managementHold !== undefined) {
             recordCliProxyManagementHold(conn.connectionProfileId, managementHold, conn.now?.() ?? Date.now());
           }
+          const formattedPlan = formatObservedAdapterPlan(provider, fallback.plan ?? conn.planHint);
+          const { plan: _rawPlan, ...fallbackRest } = fallback;
           return {
-            ...fallback,
+            ...fallbackRest,
             provider,
             viaLabel,
+            ...(formattedPlan ? { plan: formattedPlan } : {}),
           };
         }
         const snapshot = await fetchCliProxyAccountUsageSnapshot({
@@ -494,10 +554,13 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         if (managementHold !== undefined) {
           recordCliProxyManagementHold(conn.connectionProfileId, managementHold, conn.now?.() ?? Date.now());
         }
+        const formattedPlan = formatObservedAdapterPlan(provider, snapshot.plan ?? conn.planHint);
+        const { plan: _rawPlan, ...snapshotRest } = snapshot;
         return {
-          ...snapshot,
+          ...snapshotRest,
           provider,
           viaLabel,
+          ...(formattedPlan ? { plan: formattedPlan } : {}),
         };
       });
     },

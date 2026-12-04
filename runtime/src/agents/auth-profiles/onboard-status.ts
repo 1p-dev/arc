@@ -27,7 +27,7 @@ import type { AccountKind } from "../../canon/account-kind.js";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import type { AgentUseState } from "../../canon/agent-use.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
-import type { BillingPhrase } from "../../canon/billing-phrase.js";
+import { credentialDrawsPaidExtra, type BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
 import {
@@ -51,6 +51,7 @@ import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credent
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
+import { getVirtualAccountAdapter, type VirtualAccountVia } from "../providers/virtual-account-adapter.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
@@ -67,7 +68,7 @@ import type {
   AuthProfileCredential as CoreAuthProfileCredential,
   AuthProfileStore as CoreAuthProfileStore,
 } from "./types.js";
-import { isVirtualAccountCredential } from "./virtual-account-fields.js";
+import { formatVirtualAccountPlanLabel, isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 /**
  * The row's place, verdict and reason for chat, how the account bills, and whether the last step of adding it is
@@ -487,6 +488,18 @@ export type ProviderInfo = {
    * type: Accounts shows the router's own controls (`routers.panel.status`) in its window.
    */
   routerType?: "cliproxy";
+  /**
+   * Generic VirtualAccountAdapter transport binding carried on migrated virtual accounts (absent on direct rows).
+   */
+  via?: VirtualAccountVia;
+  /** Parent router connection is currently in an unreachable backoff hold (20 s router-down indicator). */
+  routerDown?: true;
+  /** Upstream adapter reports this synced virtual account is switched off in its manager. */
+  disabledInRouter?: true;
+  /** Upstream adapter reports zero served models for this synced virtual account right now. */
+  notServing?: true;
+  /** Paid extra usage is active on this subscription sign-in (D-1204). */
+  paidExtra?: true;
   /**
    * Cached upstream families behind a linked router (built from virtual accounts and adapter snapshots, without
    * account labels or secrets), so per-family router tiles keep placeholders before `usage.status` answers.
@@ -966,26 +979,60 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       seenProfileIds.add(profileId);
       sources.push(`profile:${profileId}`);
       const operatorDisable = store.operatorDisabled?.[profileId];
-      const virtualDisplay = isVirtualAccountCredential(c as CoreAuthProfileCredential)
-        ? (
-            c as CoreAuthProfileCredential & {
-              display?: { email?: string; plan?: string; orgName?: string; accountId?: string };
-            }
-          ).display
+      const virtualCred = isVirtualAccountCredential(c as CoreAuthProfileCredential)
+        ? (c as CoreAuthProfileCredential & {
+            via: VirtualAccountVia;
+            display?: { email?: string; plan?: string; orgName?: string; accountId?: string; status?: string };
+          })
         : undefined;
-      const synthesizedAccount =
-        !store.accounts?.[profileId] &&
-        virtualDisplay &&
-        (virtualDisplay.email || virtualDisplay.plan || virtualDisplay.orgName || virtualDisplay.accountId)
-          ? {
-              provider,
-              profileSource: "oauth" as const,
-              ...(virtualDisplay.email ? { email: virtualDisplay.email } : {}),
-              ...(virtualDisplay.plan ? { plan: virtualDisplay.plan, planLabel: virtualDisplay.plan } : {}),
-              ...(virtualDisplay.orgName ? { orgName: virtualDisplay.orgName } : {}),
-              ...(virtualDisplay.accountId ? { accountId: virtualDisplay.accountId } : {}),
-              fetchedAt: 0,
-            }
+      const virtualDisplay = virtualCred?.display;
+      const rawStoredAccount = store.accounts?.[profileId];
+      const storedViaRef =
+        typeof rawStoredAccount?.details?.viaRef === "string" ? rawStoredAccount.details.viaRef.trim() : undefined;
+      const validStoredAccount =
+        virtualCred && storedViaRef && storedViaRef !== virtualCred.via.ref ? undefined : rawStoredAccount;
+      const mergedAccount = (() => {
+        if (!virtualCred) {
+          return validStoredAccount;
+        }
+        const email = virtualDisplay?.email ?? validStoredAccount?.email;
+        const orgName = virtualDisplay?.orgName ?? validStoredAccount?.orgName;
+        const accountId = virtualDisplay?.accountId ?? validStoredAccount?.accountId;
+        const rawPlan = validStoredAccount?.planLabel ?? validStoredAccount?.plan ?? virtualDisplay?.plan;
+        const planLabel = formatVirtualAccountPlanLabel(provider, rawPlan);
+        const plan = validStoredAccount?.plan ?? virtualDisplay?.plan;
+        if (!validStoredAccount && !email && !planLabel && !orgName && !accountId) {
+          return undefined;
+        }
+        return {
+          ...(validStoredAccount ?? {
+            provider,
+            profileSource: "oauth" as const,
+            fetchedAt: 0,
+          }),
+          provider,
+          ...(email ? { email } : {}),
+          ...(plan ? { plan } : {}),
+          ...(planLabel ? { planLabel } : {}),
+          ...(orgName ? { orgName } : {}),
+          ...(accountId ? { accountId } : {}),
+        };
+      })();
+      const routability = routabilityFields(store, profileId);
+      const virtualConnectionHealth = virtualCred
+        ? getVirtualAccountAdapter(virtualCred.via.adapter)?.connectionHealth(virtualCred.via.connectionProfileId)
+        : undefined;
+      const routerDown =
+        virtualConnectionHealth &&
+        !virtualConnectionHealth.healthy &&
+        virtualConnectionHealth.reason === "connection_unreachable"
+          ? (true as const)
+          : undefined;
+      const disabledInRouter = virtualDisplay?.status === "disabled_upstream" ? (true as const) : undefined;
+      const notServing = virtualDisplay?.status === "not_serving" ? (true as const) : undefined;
+      const paidExtra =
+        routability.accountKind === "subscription" && credentialDrawsPaidExtra({ provider, metadata })
+          ? (true as const)
           : undefined;
       providers.push({
         id: profileId,
@@ -994,13 +1041,18 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
         source: "profile",
         type: c.type,
         preview,
-        account: store.accounts?.[profileId] ?? synthesizedAccount,
+        account: mergedAccount,
         customName:
           typeof metadata?.displayName === "string" && metadata.displayName.trim()
             ? metadata.displayName.trim()
             : undefined,
         ...(authProfileOnPlan({ metadata }) ? { accountPlan: true as const } : {}),
         ...(authProfileDeclinedPlan({ metadata }) ? { accountPlanDeclined: true as const } : {}),
+        ...(virtualCred ? { via: virtualCred.via } : {}),
+        ...(routerDown ? { routerDown } : {}),
+        ...(disabledInRouter ? { disabledInRouter } : {}),
+        ...(notServing ? { notServing } : {}),
+        ...(paidExtra ? { paidExtra } : {}),
         disabled: operatorDisable
           ? {
               until: operatorDisable.until ?? null,
@@ -1008,7 +1060,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
               ...(operatorDisable.note ? { note: operatorDisable.note } : {}),
             }
           : undefined,
-        ...routabilityFields(store, profileId),
+        ...routability,
       });
     }
   }
@@ -1154,6 +1206,12 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     }
     if (facts?.routerType) {
       row.routerType = facts.routerType;
+      if (row.source === "profile") {
+        const health = getVirtualAccountAdapter(facts.routerType)?.connectionHealth(row.id);
+        if (health && !health.healthy && health.reason === "connection_unreachable") {
+          row.routerDown = true;
+        }
+      }
     }
   }
 

@@ -382,22 +382,25 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
   };
 
   private start(): void {
-    this.statusUnsubscribe = this.gw.onStatus((status, error) => {
-      if (status === "connected") {
-        this.startPolling();
-        // Reconnect asks for the shared summary. Server-side account state owns
-        // eligibility and throttling, so this is deliberately not forced.
-        void this.request(false, true);
-      } else {
-        this.stopPolling();
-        this.clearFollowUp();
-        this.publish({
-          loading: false,
-          refreshing: false,
-          error: error ?? null,
-        });
-      }
-    });
+    this.statusUnsubscribe =
+      typeof this.gw.onStatus === "function"
+        ? this.gw.onStatus((status, error) => {
+            if (status === "connected") {
+              this.startPolling();
+              // Reconnect asks for the shared summary. Server-side account state owns
+              // eligibility and throttling, so this is deliberately not forced.
+              void this.request(false, true);
+            } else {
+              this.stopPolling();
+              this.clearFollowUp();
+              this.publish({
+                loading: false,
+                refreshing: false,
+                error: error ?? null,
+              });
+            }
+          })
+        : null;
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onVisibilityChange);
     }

@@ -220,6 +220,7 @@ type OnboardProvider = {
   /** Paid extra usage flag attached by onboard.status (D-1204). */
   paidExtra?: boolean;
   /** Billing phrase attached by onboard.status. */
+  billing?: unknown;
   billingPhrase?: unknown;
 };
 
@@ -303,7 +304,7 @@ export async function loadProviderAccounts(
         const catalogueLinks: Record<string, ProviderPageLinks> = {};
         for (const p of providers) {
           const via = parseVirtualVia(p.via);
-          const billingPhrase = billingPhraseFromWire(p.billingPhrase);
+          const billingPhrase = billingPhraseFromWire(p.billingPhrase ?? p.billing);
           const links = parseProviderLinks(p.catalogueLinks);
           if (p.catalogueAccount !== undefined) {
             for (const id of [p.provider, p.canonicalProvider]) {

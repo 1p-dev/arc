@@ -17,6 +17,90 @@ const FORBIDDEN_RECORD_KEYS = new Set(["__proto__", "constructor", "prototype"])
 const VALID_ACCOUNT_KINDS: ReadonlySet<string> = new Set(ACCOUNT_KINDS);
 const VALID_DISPLAY_STATUSES: ReadonlySet<string> = new Set(VIRTUAL_ACCOUNT_DISPLAY_STATUSES);
 
+const GENERIC_VIRTUAL_PLAN_NAMES = new Set([
+  "claude",
+  "anthropic",
+  "chatgpt",
+  "openai",
+  "openai-codex",
+  "codex",
+  "antigravity",
+  "google-antigravity",
+]);
+
+const CODEX_VIRTUAL_PLAN_CODES: Readonly<Record<string, string>> = {
+  free: "Free",
+  plus: "Plus",
+  pro: "Pro",
+  team: "Team",
+  business: "Business",
+  enterprise: "Enterprise",
+  edu: "Edu",
+};
+
+const CLAUDE_VIRTUAL_PLAN_CODES: Readonly<Record<string, string>> = {
+  free: "Claude Free",
+  pro: "Claude Pro",
+  max: "Claude Max",
+  "max 5x": "Claude Max 5x",
+  max_5x: "Claude Max 5x",
+  "max 20x": "Claude Max 20x",
+  max_20x: "Claude Max 20x",
+  team: "Claude Team",
+  enterprise: "Claude Enterprise",
+};
+
+const ANTIGRAVITY_VIRTUAL_PLAN_CODES: Readonly<Record<string, string>> = {
+  free: "Free",
+  pro: "Pro",
+  ultra: "Ultra",
+  "ultra-lite": "Ultra Lite",
+};
+
+/**
+ * Format an observed virtual-account plan tier into the same human label direct accounts display
+ * (e.g. `"plus"` on `openai-codex` -> `"ChatGPT Plus"`, `"Claude Max 20x"` preserved verbatim).
+ * Returns `undefined` when empty or when the value is only a generic service name.
+ */
+export function formatVirtualAccountPlanLabel(provider: string, rawPlan: string | undefined): string | undefined {
+  const trimmed = typeof rawPlan === "string" ? rawPlan.trim() : "";
+  if (!trimmed || trimmed.length > MAX_DISPLAY_TEXT_LEN) {
+    return undefined;
+  }
+  const lower = trimmed.toLowerCase();
+  if (GENERIC_VIRTUAL_PLAN_NAMES.has(lower)) {
+    return undefined;
+  }
+  const normalizedProvider = provider.trim().toLowerCase();
+  if (normalizedProvider === "openai-codex" || normalizedProvider === "codex") {
+    if (lower.startsWith("chatgpt ")) {
+      return trimmed;
+    }
+    const suffixMatch = /^([a-z][a-z0-9_-]{0,23})(\s+\(\$[0-9.,]+\))?$/iu.exec(trimmed);
+    if (suffixMatch) {
+      const code = suffixMatch[1].toLowerCase();
+      const suffix = suffixMatch[2] ?? "";
+      const known = CODEX_VIRTUAL_PLAN_CODES[code];
+      if (known) {
+        return `ChatGPT ${known}${suffix}`;
+      }
+    }
+    return trimmed;
+  }
+  if (normalizedProvider === "anthropic" || normalizedProvider === "claude") {
+    if (lower.startsWith("claude ")) {
+      return trimmed;
+    }
+    const known = CLAUDE_VIRTUAL_PLAN_CODES[lower];
+    return known ?? trimmed;
+  }
+  if (normalizedProvider === "google-antigravity" || normalizedProvider === "antigravity") {
+    const known = ANTIGRAVITY_VIRTUAL_PLAN_CODES[lower];
+    return known ?? trimmed;
+  }
+  return trimmed;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
