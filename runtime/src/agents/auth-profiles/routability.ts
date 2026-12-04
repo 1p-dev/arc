@@ -44,9 +44,7 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
-import { derivedProfilesNotServingModel } from "../providers/router-derived-models.js";
-import { getRouterManagementView, isRouterDerivedProfile } from "../providers/router-management-view.js";
-import { servedKindsForRouterProfile } from "../providers/router-media-models.js";
+import { isRouterDerivedProfile } from "../providers/router-management-view.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import {
@@ -55,7 +53,7 @@ import {
   resolveStoredProfileOwnerBilling,
 } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
-import { isVirtualAccountCredential } from "./virtual-account-fields.js";
+import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "./virtual-account-fields.js";
 
 /**
  * THE ONE READER of an account's place (routing experience): where the account
@@ -186,10 +184,6 @@ export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: s
     return [...credential.servedKinds];
   }
   const signIn = credential.type === "oauth" || credential.type === "token";
-  const routerKinds = servedKindsForRouterProfile(store, profileId, { signIn });
-  if (routerKinds) {
-    return routerKinds;
-  }
   return kindsServedByAccount({
     provider: credential.provider,
     signIn,
@@ -459,19 +453,18 @@ export function providerRoutability(params: {
       verdicts.delete(profileId);
     }
   }
-  if (params.modelId && verdicts.size > 0 && getRouterManagementView(params.provider) !== undefined) {
-    const nonServing = derivedProfilesNotServingModel({
-      provider: params.provider,
-      modelId: params.modelId,
+  if (params.modelId && verdicts.size > 0) {
+    const nonServing = virtualProfilesNotServingModel({
+      profiles: params.store.profiles,
       profileIds: [...verdicts.keys()],
-      storedProfiles: params.store.profiles as Record<string, unknown>,
+      modelId: params.modelId,
     });
     for (const profileId of nonServing) {
       verdicts.delete(profileId);
     }
-    // Every remaining profile on this router was filtered out because it does not serve `modelId`;
+    // Every remaining profile on this provider was filtered out because it does not serve `modelId`;
     // fail closed (`canBill: true`) so neither the keyless `{ routable: true }` branch nor an
-    // operator `allowed` model switch can lift a model no profile on the router serves.
+    // operator `allowed` model switch can lift a model no profile serves.
     if (nonServing.length > 0 && verdicts.size === 0) {
       return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true };
     }

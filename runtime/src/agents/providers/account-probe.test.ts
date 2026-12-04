@@ -15,12 +15,6 @@ vi.mock("../../plugins/providers.runtime.js", () => ({
   resolvePluginProviders: () => [],
 }));
 
-const routerRoute = vi.hoisted(() => vi.fn((_params: unknown): unknown => undefined));
-vi.mock("./router-account-route.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./router-account-route.js")>()),
-  resolveRouterAccountRouteForAgent: (params: unknown) => routerRoute(params),
-}));
-
 const originalDeps = { ...accountProbeDeps };
 
 const completeSimple = vi.fn();
@@ -190,42 +184,6 @@ describe("probeProviderAccount (slim, #500)", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-// Full-integration S5 (review re-read P3): testing a derived router account tests that account, not the pool.
-describe("probeProviderAccount on a derived router account", () => {
-  async function sent(route: unknown) {
-    routerRoute.mockReset().mockReturnValue(route);
-    await probe({ profileId: "zai:a1" });
-    const options = completeSimple.mock.calls.at(-1)?.[2] as {
-      onPayload?: (p: unknown, m: unknown) => Promise<unknown>;
-    };
-    const body: Record<string, unknown> = { model: MODEL.id };
-    await options?.onPayload?.(body, MODEL);
-    return body.model;
-  }
-
-  it("names the account's prefix when the probed account is derived, and the plain id otherwise", async () => {
-    expect(await sent({ route: { profileId: "zai:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" })).toBe(
-      `a1/${MODEL.id}`,
-    );
-    expect(routerRoute).toHaveBeenCalledWith(expect.objectContaining({ provider: "zai", modelId: MODEL.id }));
-    expect(await sent(undefined)).toBe(MODEL.id);
-  });
-
-  it("reports the prefixed model id in the probe result when a derived route is active", async () => {
-    routerRoute.mockReset().mockReturnValue({ route: { profileId: "zai:a1", prefix: "a1" }, ref: "8640a1b2c3d4e5f6" });
-    const okResult = await probe({ profileId: "zai:a1" });
-    expect(okResult.model).toBe(`a1/${MODEL.id}`);
-
-    completeSimple.mockResolvedValueOnce({ stopReason: "error", errorMessage: "rate limited", content: [] });
-    const failResult = await probe({ profileId: "zai:a1" });
-    expect(failResult.model).toBe(`a1/${MODEL.id}`);
-
-    routerRoute.mockReset().mockReturnValue(undefined);
-    const poolResult = await probe({ profileId: "zai:default" });
-    expect(poolResult.model).toBe(`zai/${MODEL.id}`);
   });
 });
 

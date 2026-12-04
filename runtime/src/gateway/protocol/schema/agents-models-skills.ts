@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { ACCOUNT_YES_VIAS } from "../../../canon/account-routability.js";
 import { AGENT_EXECUTION_KINDS, type AgentExecutionKind } from "../../../canon/agent-execution-kind.js";
+import { AVAILABILITY_REASON_CODES, type AvailabilityReasonCode } from "../../../canon/availability-verdict.js";
 import { BILLING_PHRASES, type BillingPhrase } from "../../../canon/billing-phrase.js";
 import { DECIDING_LEVELS, type DecidingLevel } from "../../../canon/model-routability.js";
 import { ROUTING_KINDS, type RoutingKind } from "../../../canon/routing-kinds.js";
@@ -33,6 +34,22 @@ export const DecidingLevelSchema = Type.Unsafe<DecidingLevel>(
   Type.Union(DECIDING_LEVELS.map((level) => Type.Literal(level))),
 );
 export const AccountPlaceSchema = Type.Union([Type.Literal("routable"), Type.Literal("not_routable")]);
+export const AvailabilityReasonCodeSchema = Type.Unsafe<AvailabilityReasonCode>(
+  Type.Union(AVAILABILITY_REASON_CODES.map((code) => Type.Literal(code))),
+);
+export const ModelChoiceVerdictSchema = Type.Object(
+  {
+    automatic: Type.Boolean(),
+    pickable: Type.Boolean(),
+    enabled: Type.Boolean(),
+    canBill: Type.Boolean(),
+    billingPhrase: BillingPhraseSchema,
+    reason: AvailabilityReasonCodeSchema,
+    explanation: Type.String(),
+    retryAt: Type.Optional(Type.Integer({ minimum: 0 })),
+  },
+  { additionalProperties: false },
+);
 
 /** One grade: a whole number from 0 to 10. */
 const GradeSchema = Type.Integer({ minimum: 0, maximum: 10 });
@@ -155,6 +172,10 @@ export const ModelChoiceSchema = Type.Object(
     ),
     /** Ids of the router's upstreams that serve this row, into the reply's `routers` block. */
     upstreams: Type.Optional(Type.Array(NonEmptyString)),
+    /** Unified availability verdict from `evaluateAvailability` (D-1203 shared wire contract). */
+    verdict: Type.Optional(ModelChoiceVerdictSchema),
+    /** True whenever `!verdict.enabled` (D-1203 shared wire contract). */
+    off: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -356,7 +377,12 @@ export const AgentsFilesSetResultSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const ModelsListParamsSchema = Type.Object({}, { additionalProperties: false });
+export const ModelsListParamsSchema = Type.Object(
+  {
+    poolId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
 
 // ── Model Router (routing.*) ───────────────────────────────────────────────
 // Wire shapes stay permissive (Type.Unknown) for the routing table / chain

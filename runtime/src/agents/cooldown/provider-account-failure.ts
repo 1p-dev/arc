@@ -9,9 +9,16 @@ import {
   ensureAuthProfileStore,
   markAuthProfileFailure,
   markProfileProbeFloor,
+  recordProfileModelCooldown,
 } from "../auth-profiles.js";
+import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { describeFailoverError, providerRefusalCode } from "../failover-error.js";
 import { classifyFailoverReason, type FailoverReason } from "../pi-embedded-helpers.js";
+import {
+  getVirtualAccountAdapter,
+  type ProviderWireError,
+  type ResponseHeaderInput,
+} from "../providers/virtual-account-adapter.js";
 import { isCooldownWorthyRateLimitClassification, resolveAuthProfileFailureReason } from "./failure-signal.js";
 import { noteGenuineProviderRateLimitAsync } from "./on-failure.js";
 
@@ -25,6 +32,10 @@ export type ProviderAccountFailureVerdict = {
   /** True only for a genuine account limit, never a transient throttle. */
   genuineRateLimit: boolean;
   message: string;
+  /** Set when a `via` router connection became unreachable (20 s hold); caller skips sibling accounts on that router without cooling them. */
+  connectionUnreachable?: { connectionProfileId: string; holdUntil: number };
+  /** True when the failure is a transient 5xx glitch eligible for 1 bounded in-place retry to preserve prompt cache. */
+  transientRetryable?: boolean;
 };
 
 export type ProviderAccountFailureReporterParams = {
@@ -73,6 +84,7 @@ const reporterDeps = {
   ensureAuthProfileStore,
   markAuthProfileFailure,
   markProfileProbeFloor,
+  recordProfileModelCooldown,
   noteGenuineProviderRateLimitAsync,
 };
 
@@ -90,6 +102,7 @@ export const providerAccountFailureTesting = {
     reporterDeps.ensureAuthProfileStore = overrides?.ensureAuthProfileStore ?? ensureAuthProfileStore;
     reporterDeps.markAuthProfileFailure = overrides?.markAuthProfileFailure ?? markAuthProfileFailure;
     reporterDeps.markProfileProbeFloor = overrides?.markProfileProbeFloor ?? markProfileProbeFloor;
+    reporterDeps.recordProfileModelCooldown = overrides?.recordProfileModelCooldown ?? recordProfileModelCooldown;
     reporterDeps.noteGenuineProviderRateLimitAsync =
       overrides?.noteGenuineProviderRateLimitAsync ?? noteGenuineProviderRateLimitAsync;
   },
@@ -127,24 +140,206 @@ export function classifyProviderAccountFailure(error: unknown): ProviderAccountF
   };
 }
 
+function extractWireError(
+  error: unknown,
+  modelId: string | undefined,
+  profileId: string,
+  now: number,
+): ProviderWireError {
+  const described = describeFailoverError(error);
+  const record = error && typeof error === "object" ? (error as Record<string, unknown>) : undefined;
+  const headers =
+    record?.headers instanceof Headers || (record?.headers && typeof record.headers === "object")
+      ? (record.headers as ResponseHeaderInput)
+      : undefined;
+  const status =
+    typeof described.status === "number"
+      ? described.status
+      : typeof record?.status === "number"
+        ? record.status
+        : typeof record?.statusCode === "number"
+          ? record.statusCode
+          : undefined;
+  const msg = described.message || (error instanceof Error ? error.message : typeof error === "string" ? error : "");
+  const networkError =
+    status === undefined &&
+    /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|fetch failed|network error|socket hang up)\b/i.test(
+      msg,
+    );
+  return {
+    ...(status !== undefined ? { status } : {}),
+    ...(described.code ? { code: described.code } : {}),
+    ...(msg ? { message: msg } : {}),
+    ...(headers ? { headers } : {}),
+    ...(modelId ? { modelId } : {}),
+    profileId,
+    networkError,
+    now,
+  };
+}
+
+function isTransient5xxWithoutLimit(error: unknown, verdict: ProviderAccountFailureVerdict): boolean {
+  if (
+    verdict.genuineRateLimit ||
+    verdict.profileFailureReason === "auth" ||
+    verdict.profileFailureReason === "auth_permanent" ||
+    verdict.profileFailureReason === "billing"
+  ) {
+    return false;
+  }
+  const status = describeFailoverError(error).status;
+  return (
+    typeof status === "number" &&
+    status >= 500 &&
+    status < 600 &&
+    verdict.failoverReason !== "overloaded" &&
+    verdict.failoverReason !== "rate_limit" &&
+    verdict.failoverReason !== "model_not_found"
+  );
+}
+
 async function recordProviderAccountFailure(
   params: ProviderAccountFailureReporterParams,
   error: unknown,
   options?: ProviderAccountFailureReportOptions,
 ): Promise<ProviderAccountFailureVerdict> {
+  const now = params.now?.() ?? Date.now();
+  const profileId = params.profileId;
+
+  // Virtual accounts route wire failures through `adapter.classifyError` first (D-1203; 02 §4):
+  // `account_model_cooldown` records per-model Retry-After and rotates immediately;
+  // `connection_unreachable` sets a 20 s router hold and skips sibling accounts on that router without cooling them;
+  // transient 5xx gets 1 bounded in-place retry to preserve prompt cache.
+  if (profileId && !options?.injected) {
+    const cred = params.store.profiles?.[profileId];
+    if (cred && isVirtualAccountCredential(cred)) {
+      const adapter = getVirtualAccountAdapter(cred.via.adapter);
+      if (adapter) {
+        const wireErr = extractWireError(error, params.modelId, profileId, now);
+        const modelServed = params.modelId
+          ? cred.servedModels.some((entry) => entry.trim().toLowerCase() === params.modelId!.trim().toLowerCase()) ||
+            Boolean(
+              cred.wireModelIds &&
+              Object.keys(cred.wireModelIds).some(
+                (k) => k.trim().toLowerCase() === params.modelId!.trim().toLowerCase(),
+              ),
+            )
+          : false;
+        const classified = adapter.classifyError(
+          {
+            connectionProfileId: cred.via.connectionProfileId,
+            providerId: cred.via.adapter,
+            baseUrl: "",
+            now: () => now,
+          },
+          cred.via,
+          { ...wireErr, modelServedByAccount: modelServed },
+        );
+        const message = wireErr.message ?? classified.reason;
+        if (classified.kind === "account_model_cooldown") {
+          if (params.modelId) {
+            await reporterDeps
+              .recordProfileModelCooldown({
+                store: params.store,
+                profileId,
+                modelId: params.modelId,
+                until: classified.retryAt,
+                reason: classified.reason,
+                traceId: classified.trace.traceId,
+                upstreamError: classified.trace.upstreamError,
+                agentDir: params.agentDir,
+                now,
+              })
+              .catch(() => {
+                // Fail-open bookkeeping; rotation still proceeds.
+              });
+          }
+          return {
+            failoverReason: "rate_limit",
+            profileFailureReason: null,
+            shouldRotate: true,
+            genuineRateLimit: false,
+            message,
+          };
+        }
+        if (classified.kind === "connection_unreachable") {
+          return {
+            failoverReason: "overloaded",
+            profileFailureReason: null,
+            shouldRotate: true,
+            genuineRateLimit: false,
+            message,
+            connectionUnreachable: {
+              connectionProfileId: cred.via.connectionProfileId,
+              holdUntil: classified.holdUntil,
+            },
+          };
+        }
+        if (classified.kind === "auth_expired") {
+          await reporterDeps
+            .markAuthProfileFailure({
+              store: params.store,
+              profileId,
+              reason: "auth_permanent",
+              cfg: params.cfg,
+              agentDir: params.agentDir,
+              runId: params.runId,
+            })
+            .catch(() => {});
+          return {
+            failoverReason: "auth_permanent",
+            profileFailureReason: "auth_permanent",
+            shouldRotate: true,
+            genuineRateLimit: false,
+            message,
+          };
+        }
+        if (classified.kind === "model_not_found") {
+          if (params.modelId) {
+            noteModelRefusedByAccount({
+              provider: params.provider,
+              modelId: params.modelId,
+              profileId,
+              now,
+            });
+          }
+          return {
+            failoverReason: "model_not_found",
+            profileFailureReason: null,
+            shouldRotate: false,
+            genuineRateLimit: false,
+            message,
+          };
+        }
+        if (classified.kind === "upstream_error" && classified.retryable) {
+          return {
+            failoverReason: "overloaded",
+            profileFailureReason: null,
+            shouldRotate: true,
+            genuineRateLimit: false,
+            message,
+            transientRetryable: true,
+          };
+        }
+      }
+    }
+  }
+
   const rawVerdict = options?.verdict ?? classifyProviderAccountFailure(error);
   const profileFailureReason =
     rawVerdict.profileFailureReason &&
     (!params.allowedBenchReasons || params.allowedBenchReasons.has(rawVerdict.profileFailureReason))
       ? rawVerdict.profileFailureReason
       : null;
-  const verdict: ProviderAccountFailureVerdict =
+  const baseVerdict: ProviderAccountFailureVerdict =
     profileFailureReason === rawVerdict.profileFailureReason ? rawVerdict : { ...rawVerdict, profileFailureReason };
+  const verdict: ProviderAccountFailureVerdict = isTransient5xxWithoutLimit(error, baseVerdict)
+    ? { ...baseVerdict, transientRetryable: true }
+    : baseVerdict;
   if (options?.injected) {
     // The durable-write refusal: an injected verdict routes but never records.
     return verdict;
   }
-  const profileId = params.profileId;
   if (!profileId) {
     return verdict;
   }

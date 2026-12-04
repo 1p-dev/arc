@@ -5,16 +5,14 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
-import { readAccountPlace, servedKindsOfStoredProfile, storedProfileCanBill } from "../auth-profiles/routability.js";
+import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
-import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
+import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import { getKnownProvider } from "./known-providers.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
-import { derivedProfilesNotServingModel } from "./router-derived-models.js";
-import { getRouterManagementView, isRouterDerivedProfile } from "./router-management-view.js";
 import { getProvider, type ProviderRecord } from "./store.js";
 import { getVirtualAccountAdapter, isVirtualAccountProfileId } from "./virtual-account-adapter.js";
 
@@ -356,36 +354,16 @@ export function providerAccessStatus(
       excluded.add(profileId);
       continue;
     }
+    if (params.modelId && !virtualAccountServesModel(credential, params.modelId)) {
+      excluded.add(profileId);
+      continue;
+    }
     if (
-      params.modelId &&
-      credential.servedModels.length > 0 &&
-      !credential.servedModels.includes(params.modelId.trim())
+      params.kind &&
+      Array.isArray(credential.servedKinds) &&
+      !credential.servedKinds.includes(accountUseOf(params.kind))
     ) {
       excluded.add(profileId);
-    }
-  }
-  if (getRouterManagementView(provider) !== undefined) {
-    const storedProfiles = store.profiles as Record<string, unknown>;
-    if (params.modelId) {
-      for (const profileId of derivedProfilesNotServingModel({
-        provider,
-        modelId: params.modelId,
-        profileIds: accounts,
-        storedProfiles,
-      })) {
-        excluded.add(profileId);
-      }
-    }
-    if (params.kind) {
-      const use = accountUseOf(params.kind);
-      for (const profileId of accounts) {
-        if (
-          isRouterDerivedProfile(storedProfiles, profileId) &&
-          !servedKindsOfStoredProfile(store, profileId).includes(use)
-        ) {
-          excluded.add(profileId);
-        }
-      }
     }
   }
   const account = accountFromStore(store, provider, {

@@ -832,10 +832,26 @@ export async function runReplyAgent(params: {
       priorTrace,
     });
     if (runAnsweredSuccessfully && fallbackTransition.stateChanged) {
+      const soonestUntil = fallbackAttempts
+        .map((attempt) => attempt.until)
+        .filter((until): until is number => typeof until === "number" && Number.isFinite(until));
+      const nextTemporaryFallback =
+        fallbackTransition.fallbackActive &&
+        fallbackTransition.nextState.selectedModel &&
+        fallbackTransition.nextState.activeModel
+          ? {
+              active: true,
+              pinnedModel: fallbackTransition.nextState.selectedModel,
+              fallbackModel: fallbackTransition.nextState.activeModel,
+              reason: fallbackTransition.nextState.reason ?? "temporary_fallback",
+              ...(soonestUntil.length > 0 ? { retryAt: Math.min(...soonestUntil) } : {}),
+            }
+          : undefined;
       if (fallbackStateEntry) {
         fallbackStateEntry.fallbackNoticeSelectedModel = fallbackTransition.nextState.selectedModel;
         fallbackStateEntry.fallbackNoticeActiveModel = fallbackTransition.nextState.activeModel;
         fallbackStateEntry.fallbackNoticeReason = fallbackTransition.nextState.reason;
+        fallbackStateEntry.temporaryFallback = nextTemporaryFallback;
         fallbackStateEntry.updatedAt = Date.now();
         activeSessionEntry = fallbackStateEntry;
       }
@@ -850,6 +866,7 @@ export async function runReplyAgent(params: {
             fallbackNoticeSelectedModel: fallbackTransition.nextState.selectedModel,
             fallbackNoticeActiveModel: fallbackTransition.nextState.activeModel,
             fallbackNoticeReason: fallbackTransition.nextState.reason,
+            temporaryFallback: nextTemporaryFallback,
           }),
         });
       }

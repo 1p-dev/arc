@@ -268,7 +268,6 @@ import {
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
 } from "./attempt-prompt-isolation.js";
-import { routerAccountForAttempt } from "./attempt-router-account.js";
 import {
   assembleAttemptContextEngine,
   finalizeAttemptContextEngineTurn,
@@ -3355,8 +3354,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               drift,
             }),
           ),
-        // A derived router account (cliproxy:a1) sends its own prefix (full-integration S5).
-        routerAccountForAttempt(params, agentDir),
       );
       let virtualAccountFailureTrace: VirtualAccountFailureTrace | undefined;
       if (params.authProfileId) {

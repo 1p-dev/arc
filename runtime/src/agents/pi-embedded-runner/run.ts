@@ -4,6 +4,7 @@ import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/stat
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
+import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
 import { PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
@@ -52,6 +53,7 @@ import {
   selectAuthProfile,
 } from "../auth-profiles.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
+import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
 import {
@@ -59,6 +61,7 @@ import {
   type AuthProfileCredentialUpdate,
 } from "../auth-profiles/runtime-credential-updates.js";
 import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
+import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "../auth-profiles/virtual-account-fields.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { noteIdleTurnEnded, noteIdleTurnQueued } from "../compaction-idle-turns.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
@@ -136,7 +139,6 @@ import {
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
-import { profilesPassedOverForModel } from "../providers/router-derived-models.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
@@ -831,12 +833,20 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // knocking on the same door every turn. When every account has
             // refused, the walk leaves the model rather than the provider.
             // A router's derived account serves only its own models (router full integration, S3).
-            const profilesRefusingThisModel = profilesPassedOverForModel({
-              provider,
-              modelId,
-              profileIds: profileCandidates,
-              storedProfiles: authStore.profiles as Record<string, unknown>,
-            });
+            const profilesRefusingThisModel = [
+              ...new Set([
+                ...profilesRefusingModel({
+                  provider,
+                  modelId,
+                  profileIds: profileCandidates,
+                }),
+                ...virtualProfilesNotServingModel({
+                  profiles: authStore.profiles,
+                  profileIds: profileCandidates,
+                  modelId,
+                }),
+              ]),
+            ];
             for (const refusing of profilesRefusingThisModel) {
               triedProfiles.add(refusing);
             }
@@ -1365,6 +1375,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   cfg: params.config,
                   store: authStore,
                   provider,
+                  modelId,
                   preferredProfile: preferredProfileId,
                   preferredSource,
                   exclude: triedProfiles,
@@ -1463,7 +1474,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               if (
                 rotatingOffPin &&
                 !rotatesWithoutBenching(reason) &&
-                !isProfileInCooldown(authStore, preferredProfileId)
+                !isProfileUnavailableForModel(authStore, preferredProfileId, modelId)
               ) {
                 return false;
               }
@@ -1703,6 +1714,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               let authRetryPending = false;
               // #498: profiles that already spent their one-shot refresh rescue.
               const rescuedOAuthProfiles = new Set<string>();
+              // D-1203 (02 §4): profiles that already spent their 1 bounded in-place transient 5xx retry (preserves prompt cache).
+              const transientRetriedProfiles = new Set<string>();
+              const excludeSiblingAccountsOnConnection = (connectionProfileId: string): void => {
+                for (const [id, cred] of Object.entries(authStore.profiles)) {
+                  if (isVirtualAccountCredential(cred) && cred.via.connectionProfileId === connectionProfileId) {
+                    triedProfiles.add(id);
+                  }
+                }
+              };
               // A3: a Player One AI plan account's refusals (used up, busy, refused model or key) are the plan's to
               // read, before the generic matchers bench the account or say "reconnect" (player-one-plan-refusal.ts).
               const playerOnePlanRefusals = createPlayerOnePlanRefusalHandler(
@@ -1849,6 +1869,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   });
                   if (reported.genuineRateLimit && attemptProfileId && !assessment.injected) {
                     limitedProfiles.add(attemptProfileId);
+                  }
+                  if (reported.connectionUnreachable) {
+                    excludeSiblingAccountsOnConnection(reported.connectionUnreachable.connectionProfileId);
                   }
                   return { ...reported, rescued: false as const };
                 };
@@ -2944,6 +2967,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     continue;
                   }
                   if (
+                    promptFailureVerdict.transientRetryable &&
+                    attemptProfileId &&
+                    !transientRetriedProfiles.has(attemptProfileId)
+                  ) {
+                    // 1 bounded in-place retry on transient 5xx preserves prompt cache before rotating accounts.
+                    transientRetriedProfiles.add(attemptProfileId);
+                    continue;
+                  }
+                  if (
                     promptFailoverFailure &&
                     promptFailoverReason !== "timeout" &&
                     (await advanceAuthProfile(promptFailoverReason))
@@ -3106,6 +3138,18 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 if (assistantFailureVerdict?.rescued && !aborted) {
                   // #498: same account, fresh credential; no bench happened.
                   logAssistantFailoverDecision("refresh_rescue");
+                  continue;
+                }
+                if (
+                  !aborted &&
+                  assistantFailureVerdict &&
+                  !assistantFailureVerdict.rescued &&
+                  assistantFailureVerdict.transientRetryable &&
+                  attemptProfileId &&
+                  !transientRetriedProfiles.has(attemptProfileId)
+                ) {
+                  // 1 bounded in-place retry on transient 5xx preserves prompt cache before rotating accounts.
+                  transientRetriedProfiles.add(attemptProfileId);
                   continue;
                 }
 
