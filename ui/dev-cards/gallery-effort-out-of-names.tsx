@@ -300,9 +300,20 @@ function ok(payload: unknown): Promise<ResponseFrame> {
   return Promise.resolve({ type: "res", id: "gallery", ok: true, payload });
 }
 
+const patchListeners = new Set<(patch: SessionOverridesDraft) => void>();
+
 function installRuntime(gw: GatewayClient) {
   const baseRequest = gw.request.bind(gw);
   gw.request = ((method: string, reqParams?: unknown) => {
+    if (method === "sessions.patch") {
+      const p = (reqParams ?? {}) as SessionOverridesDraft & { key?: string };
+      const recorded: SessionOverridesDraft = {};
+      if ("model" in p) recorded.model = p.model;
+      if ("thinkingLevel" in p) recorded.thinkingLevel = p.thinkingLevel;
+      if ("fastMode" in p) recorded.fastMode = p.fastMode;
+      for (const listener of patchListeners) listener(recorded);
+      return ok({ ok: true, entry: recorded });
+    }
     if (method === "models.list") {
       return ok({ models: FOLDED_MODELS, routers: ROUTERS });
     }
@@ -351,6 +362,7 @@ function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) 
   const queueRef = useChatModelSessionSettingsQueueRef();
 
   useEffect(() => {
+    patchListeners.add(onRecord);
     startedRef.current = true;
     sessionKeyRef.current = SESSION_KEY;
     queueRef.current = (patch) => {
@@ -365,6 +377,9 @@ function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) 
       thinkingLevelSource: "session",
     });
     document.body.dataset.galleryReady = "1";
+    return () => {
+      patchListeners.delete(onRecord);
+    };
   }, [onRecord, queueRef, restoreChatChoice, restoreModel, restoreSettings, sessionKeyRef, startedRef]);
 
   return null;

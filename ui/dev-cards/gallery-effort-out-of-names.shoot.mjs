@@ -29,7 +29,12 @@ const phoneBrowser = await chromium.launch({
   ],
 });
 
+const AVATAR_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="16" fill="#e5e7eb"/></svg>';
+
 async function openReady(page, url) {
+  await page.route("**/__avatars__/**", (route) =>
+    route.fulfill({ status: 200, contentType: "image/svg+xml", body: AVATAR_SVG }),
+  );
   for (let attempt = 0; attempt < 20; attempt += 1) {
     try {
       await page.goto(url, { waitUntil: "load", timeout: 60_000 });
