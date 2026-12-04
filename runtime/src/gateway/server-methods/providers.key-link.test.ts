@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetDiscoveryCacheForTests } from "../../agents/providers/discovery-cache.js";
-import { clearDiscoveredModelMetadata } from "../../agents/providers/router-feature-carry.js";
+import { clearDiscoveredModelMetadata } from "../../agents/providers/discovered-model-metadata.js";
 import {
   closeProvidersStore,
   getProvider,

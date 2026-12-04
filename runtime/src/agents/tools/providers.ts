@@ -480,6 +480,11 @@ export function createProvidersTool(ctx?: {
             "connect_router (optional): replace an existing Arc-minted client key in place on the same router without disconnecting or resetting places/billing.",
         },
         dryRun: { type: "boolean", description: "retarget: list the references only." },
+        confirmSharedRouter: {
+          type: "boolean",
+          description:
+            "clear_cooldown (optional): set true only after the operator confirms resetting a cooldown on a remote/shared router (briefly disables and re-enables that account on the router).",
+        },
         confirm: CALL_CONFIRM_PROPERTIES.confirm,
         signInId: {
           type: "string",
@@ -1185,17 +1190,45 @@ export function createProvidersTool(ctx?: {
                 `'${providerId}' looks like an account id, not a provider id. Pass it as profileId to lift that one account; \`provider\` takes a bare provider id and lifts every account of it.`,
               );
             }
+            const confirmSharedRouter = params.confirmSharedRouter === true;
+            const clearPayload = {
+              ...(profileId ? { profileId } : { provider: providerId }),
+              ...(confirmSharedRouter ? { confirmSharedRouter: true } : {}),
+            };
+            const cleared = await withLoopbackGateway(async (client) =>
+              client.request<{
+                ok?: boolean;
+                cleared?: string[];
+                routerHolds?: Array<{
+                  profileId: string;
+                  routerStillHolding: boolean;
+                  retryAt?: number;
+                  note?: string;
+                  requiresConfirm?: boolean;
+                }>;
+              }>("cooldowns.clear", clearPayload),
+            );
+            const routerHolds = Array.isArray(cleared?.routerHolds) ? cleared.routerHolds : [];
+            const needsConfirm = routerHolds.some((hold) => hold.requiresConfirm === true);
             if (profileId) {
-              await withLoopbackGateway(async (client) => client.request("cooldowns.clear", { profileId }));
               return ok({
                 profileId,
-                note: "Cooldown lifted for that account only. The router will route to it again; it re-cools automatically if it is still over its limit.",
+                ...(routerHolds.length > 0 ? { routerHolds } : {}),
+                note: needsConfirm
+                  ? "Arc cleared its own cooldowns for that account, but its remote/shared router still holds it in cooldown. Ask the operator to confirm and call clear_cooldown again with confirmSharedRouter=true to reset the router-side hold."
+                  : routerHolds.length > 0
+                    ? "Arc cleared its own cooldowns for that account, but the upstream router is still holding it (see routerHolds)."
+                    : "Cooldown lifted for that account only. The router will route to it again; it re-cools automatically if it is still over its limit.",
               });
             }
-            await withLoopbackGateway(async (client) => client.request("cooldowns.clear", { provider: providerId }));
             return ok({
               provider: providerId,
-              note: "Cooldown lifted for EVERY account of that provider. Each re-cools automatically if it is still over its limit; to lift a single account next time, pass profileId from action=cooldowns.",
+              ...(routerHolds.length > 0 ? { routerHolds } : {}),
+              note: needsConfirm
+                ? "Arc cleared its own cooldowns for every account of that provider, but a remote/shared router still holds one or more accounts. Ask the operator to confirm and call clear_cooldown again with confirmSharedRouter=true to reset router-side holds."
+                : routerHolds.length > 0
+                  ? "Arc cleared its own cooldowns for every account of that provider, but an upstream router is still holding one or more accounts (see routerHolds)."
+                  : "Cooldown lifted for EVERY account of that provider. Each re-cools automatically if it is still over its limit; to lift a single account next time, pass profileId from action=cooldowns.",
             });
           }
           case "test": {

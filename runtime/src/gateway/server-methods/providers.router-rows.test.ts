@@ -6,7 +6,7 @@ import {
   clearDiscoveredModelMetadata,
   discoveredRowsServingCanonical,
   setDiscoveredModelMetadata,
-} from "../../agents/providers/router-feature-carry.js";
+} from "../../agents/providers/discovered-model-metadata.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { providersHandlers } from "./providers.js";
 

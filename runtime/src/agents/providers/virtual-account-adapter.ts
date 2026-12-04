@@ -128,6 +128,8 @@ export type AdapterConnectionContext = {
   accountTypeHint?: string;
   /** Optional canonical upstream provider id of the virtual account (for usage reads). */
   upstreamProvider?: string;
+  /** True canon account kind of the virtual account (`"subscription" | "api" | "included"`). */
+  accountKind?: AccountKind;
   /** Optional plan hint for usage reads. */
   planHint?: string;
 };
@@ -265,6 +267,26 @@ export type AdapterConnectionHealth =
       detail?: string;
     };
 
+/** Options for explicit operator `VirtualAccountAdapter.clearCooldown`. */
+export type VirtualAccountClearCooldownOptions = {
+  /** Operator explicitly confirmed clearing cooldown on a shared or remote router. */
+  confirmSharedRouter?: boolean;
+};
+
+/** Outcome of explicit operator `VirtualAccountAdapter.clearCooldown`. */
+export type VirtualAccountClearCooldownResult = {
+  /** True when the adapter confirmed the router-side cooldown was cleared (or none was held). */
+  cleared: boolean;
+  /** True when the router itself is still holding the account unavailable. */
+  routerStillHolding?: boolean;
+  /** Earliest epoch ms when the router reports it will retry the account. */
+  retryAt?: number;
+  /** Plain human note explaining a router-side hold or confirmation prompt. */
+  note?: string;
+  /** True when the router is shared/remote and requires an explicit operator confirmation before resetting. */
+  requiresConfirm?: boolean;
+};
+
 /**
  * The 5-method contract implemented by router/virtual-account provider plugins (e.g. CLIProxyAPI).
  * Everything outside these methods uses ordinary Arc account paths.
@@ -288,13 +310,22 @@ export interface VirtualAccountAdapter {
   /** 4. Read usage for ONE synced account as an ordinary per-profile ProviderUsageSnapshot. */
   fetchAccountUsage(conn: AdapterConnectionContext, account: VirtualAccountVia): Promise<ProviderUsageSnapshot>;
 
-  /** 5. Classify wire errors, report connection health (20 s router-down / ban hold), and clean up on disconnect. */
+  /** 5. Classify wire errors, report connection health (20 s router-down / ban hold), explicit clear cooldown, and clean up on disconnect. */
   classifyError(
     conn: AdapterConnectionContext,
     account: VirtualAccountVia | null,
     err: ProviderWireError,
   ): ClassifiedProviderError;
   connectionHealth(connectionProfileId: string, now?: number): AdapterConnectionHealth;
+  /**
+   * Explicitly clear a router-side cooldown for one virtual account on direct operator action.
+   * NEVER called in background sync, routing, or automatic loops.
+   */
+  clearCooldown?(
+    conn: AdapterConnectionContext,
+    account: VirtualAccountVia,
+    options?: VirtualAccountClearCooldownOptions,
+  ): Promise<VirtualAccountClearCooldownResult>;
   onDisconnect?(conn: AdapterConnectionContext): Promise<void>;
 }
 

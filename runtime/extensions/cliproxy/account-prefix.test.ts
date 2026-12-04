@@ -1,7 +1,6 @@
 import http from "node:http";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRouterAccountTraceCheckWrapper } from "../../src/agents/providers/router-account-trace-check.js";
+import { afterEach, describe, expect, it } from "vitest";
 import { clearProviderRuntimeHookCache, wrapProviderStreamFn } from "../../src/plugins/provider-runtime.js";
 import { createCliProxyAccountPrefixWrapper, createCliProxyStreamWrapper } from "./src/stream-wrappers.js";
 
@@ -11,7 +10,6 @@ import { createCliProxyAccountPrefixWrapper, createCliProxyStreamWrapper } from 
 
 const PREFIX = "a1";
 const REF = "8640a1b2c3d4e5f6";
-const OTHER_REF = "5820a1b2c3d4e5f6";
 const REQUEST_ID = "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c";
 const FAKE_CLIENT_KEY = "fake-router-client-key"; // secret-scan-ok: a fake router's stand-in key
 
@@ -155,27 +153,6 @@ describe("a derived account's turn names its prefix on every wire", () => {
     expect(message.model).toBe("claude-opus-5-5");
     expect(message.routerTrace).toEqual({ authIndex: REF, requestId: REQUEST_ID });
   });
-});
-
-describe("the router's trace is checked against the derived account", () => {
-  it.each([
-    ["the account's own", 0, REF],
-    ["another account's", 1, OTHER_REF],
-  ] as const)(
-    "a turn the router says %s auth index served logs %i routing bug(s)",
-    async (_label, warnings, served) => {
-      const router = await startRouter(`20261201000000-${served}-${REQUEST_ID}`);
-      const warn = vi.fn();
-      const streamFn = createRouterAccountTraceCheckWrapper(
-        createCliProxyStreamWrapper(undefined, { profileId: "cliproxy:a1", prefix: PREFIX }),
-        { provider: "cliproxy", profileId: "cliproxy:a1", ref: REF },
-        warn,
-      );
-      await turn(streamFn, modelFor(WIRES[0], router.root));
-      expect(router.seen[0]?.model).toBe(`${PREFIX}/claude-opus-5-5`);
-      expect(warn).toHaveBeenCalledTimes(warnings);
-    },
-  );
 });
 
 describe("the prefix rewrite", () => {

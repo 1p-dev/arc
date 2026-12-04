@@ -1473,7 +1473,7 @@ function overlayFreshAvailabilityState(
       const facts = Object.fromEntries(
         REFRESHED_ACCOUNT_FACT_KEYS.flatMap((key) => {
           const value = freshCredential.metadata?.[key];
-          return typeof value === "string" ? [[key, value]] : [];
+          return typeof value === "string" || typeof value === "boolean" ? [[key, value]] : [];
         }),
       );
       if (Object.keys(facts).length > 0) {

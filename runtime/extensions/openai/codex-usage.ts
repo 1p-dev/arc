@@ -46,13 +46,14 @@ async function readCodexUsage(
   }
 
   const data = (await res.json()) as unknown;
-  const { windows, plan, limitsReached } = parseCodexUsagePayload(data, Date.now());
+  const { windows, plan, extraUsage, limitsReached } = parseCodexUsagePayload(data, Date.now());
 
   return {
     provider: "openai-codex",
     displayName: PROVIDER_LABELS["openai-codex"],
     windows,
     plan,
+    ...(extraUsage ? { extraUsage } : {}),
     ...(limitsReached && limitsReached.length > 0 ? { limitsReached } : {}),
   };
 }

@@ -11,6 +11,10 @@ import {
   setRouterManagementView,
 } from "../../src/agents/providers/router-management-view.js";
 import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../../src/agents/providers/virtual-account-adapter.js";
+import {
   resetRouterManagementHoldsForTests,
   ROUTER_REJECTED_KEY_HOLD_MS,
 } from "../../src/gateway/router-panel/management-hold.js";
@@ -22,6 +26,7 @@ import {
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import cliproxyPlugin from "./index.js";
 import { resetCliProxyQuotaCacheForTests } from "./src/usage.js";
+import { createCliProxyVirtualAccountAdapter } from "./src/virtual-account-adapter.js";
 
 vi.mock("../../src/plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
@@ -54,27 +59,43 @@ function routerAuths(
     kimi: "Kimi Code",
     xai: "Grok",
   } as const;
-  return [
-    {
-      provider: "cliproxy",
-      token: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
-      routerManagement: { pluginId: "cliproxy", routerRoot: ROOT },
-    },
-    ...accounts.map((account) => ({
-      provider: "cliproxy" as const,
+  const upstreamByType = {
+    claude: "anthropic",
+    codex: "openai-codex",
+    antigravity: "google-antigravity",
+    kimi: "kimi",
+    xai: "xai",
+  } as const;
+  return accounts.map((account) => {
+    const upstreamProvider = upstreamByType[account.type];
+    return {
+      provider: upstreamProvider,
       token: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
       profileId: `cliproxy:${account.prefix}`,
+      viaLabel: "CLIProxyAPI",
       account: {
-        name: `${labels[account.type]} ${account.prefix}`,
+        name: account.prefix,
         planLabel: labels[account.type],
       },
-      routerManagement: {
-        pluginId: "cliproxy",
+      credentialType: "oauth" as const,
+      virtualAccount: {
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: account.prefix,
+          ref: account.ref,
+          label: "CLIProxyAPI",
+        },
+        connectionProviderId: "cliproxy",
+        baseUrl: ROOT,
         routerRoot: ROOT,
-        account,
+        upstreamProvider,
+        accountKind: "subscription" as const,
+        accountTypeHint: account.type,
+        planHint: labels[account.type],
       },
-    })),
-  ];
+    };
+  });
 }
 
 function setDerivedStore(prefixes: string[]): void {
@@ -99,6 +120,8 @@ beforeEach(() => {
   clearRouterAccountProfilesForTests();
   resetCliProxyQuotaCacheForTests();
   clearRuntimeAuthProfileStoreSnapshots();
+  clearVirtualAccountAdaptersForTests();
+  registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
 });
 
 afterEach(() => {
@@ -108,6 +131,7 @@ afterEach(() => {
   clearRouterAccountProfilesForTests();
   resetCliProxyQuotaCacheForTests();
   clearRuntimeAuthProfileStoreSnapshots();
+  clearVirtualAccountAdaptersForTests();
 });
 
 describe("router account usage through ProviderUsageOrchestrator and the real cliproxy plugin (T-aefecd2d6b9a)", () => {
@@ -173,12 +197,12 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
       { label: "5h", usedPercent: 18, resetAt: Date.parse("2026-12-02T01:00:00Z") },
       { label: "Week", usedPercent: 42, resetAt: Date.parse("2026-12-07T00:00:00Z") },
     ]);
-    expect(calls).toEqual(["/v8/management/credentials", "/v8/management/requests/api-call", "/api/oauth/profile"]);
+    expect(calls).toEqual(["/v8/management/requests/api-call", "/api/oauth/profile"]);
 
     // 2. Page reload 30 seconds later (non-forced): zero network calls (neither router nor vendor).
     const reload = await loadProviderUsageSummary({ config: {}, now: t0 + 30_000, force: false, auth, fetch: fetchFn });
     expect(reload.providers.find((p) => p.profileId === "cliproxy:a1")?.windows[0]?.usedPercent).toBe(18);
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(2);
 
     // 3. 2-minute poll: credentials list runs, but vendor api-call stays within its 10-minute floor.
     await loadProviderUsageSummary({ config: {}, now: t0 + 2 * MINUTE_MS, force: false, auth, fetch: fetchFn });
@@ -340,7 +364,7 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     expect(apiCalls).toBe(2);
     expect(held.providers.find((p) => p.profileId === "cliproxy:a1")).toMatchObject({
       stale: true,
-      routerAccountStatus: "needs-sign-in",
+      status: "needs-sign-in",
       refreshIssue: { message: "Signed out", retryAt: t0 + 2 * TEN_MINUTES_MS },
       windows: [{ label: "5h", usedPercent: 35, resetAt: Date.parse("2026-12-02T01:00:00Z") }],
     });
@@ -397,7 +421,7 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
 
     const summary = await loadProviderUsageSummary({ config: {}, now: t0, auth, fetch: fetchFn });
     const a1 = summary.providers.find((p) => p.profileId === "cliproxy:a1");
-    expect(a1?.routerAccountStatus).toBe("blocked");
+    expect(a1?.status).toBe("blocked");
     expect(
       usageMeterStrategy.evaluate({
         providerId: "cliproxy",
@@ -534,7 +558,7 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     const a8 = first.providers.find((p) => p.profileId === "cliproxy:a8");
     expect(a2).toMatchObject({
       plan: "Google AI Ultra",
-      routerAccountStatus: "active",
+      status: "active",
       windows: [
         { label: "Gemini Models · 5h", usedPercent: 25, accountWide: false },
         { label: "Claude and GPT models · Week", usedPercent: 100, blocked: true, accountWide: false },
@@ -542,11 +566,11 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     });
     expect(a7).toMatchObject({
       plan: "Pro",
-      routerAccountStatus: "active",
+      status: "active",
       windows: [{ label: "Week", usedPercent: 20 }],
     });
     expect(a8).toMatchObject({
-      routerAccountStatus: "active",
+      status: "active",
       windows: [{ label: "Week", usedPercent: 12 }],
     });
 

@@ -12,7 +12,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { planPlayerOneModelsJson } from "./models-config.plan.js";
 import { applyProvidersOverlay } from "./providers/overlay.js";
-import { syncConfiguredModelMetadata } from "./providers/router-feature-carry.js";
+import { syncConfiguredModelMetadata } from "./providers/discovered-model-metadata.js";
 
 const log = createSubsystemLogger("models-config");
 

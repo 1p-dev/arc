@@ -26,7 +26,7 @@ import {
 } from "../model-catalog.js";
 import { sanitizeEnrichedModelHeaders, sanitizeEnrichedRouterModels } from "../pi-model-discovery.js";
 import { flushRouterCaches, primeRouterCatalog, resolveProviderFlagships } from "../routing/router.js";
-import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./router-feature-carry.js";
+import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./discovered-model-metadata.js";
 import { filterSameOriginWireBaseUrls, isSameOriginUrl } from "./router-origin-guard.js";
 import { providerConnection, rowWire } from "./row-wire.js";
 

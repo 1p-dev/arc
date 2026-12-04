@@ -133,9 +133,8 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
  */
 export function withUsageMetadata(
   status: OnboardStatus,
-  deps: { getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined } = {},
+  _deps: { getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined } = {},
 ): OnboardStatus {
-  const readUpstreams = deps.getUpstreams ?? getRouterUpstreams;
   return {
     ...status,
     providers: status.providers.map((row) => {
@@ -148,22 +147,10 @@ export function withUsageMetadata(
       if (meta.authMode === "router-management" && !row.routerKeyLinked) {
         return row;
       }
-      const rawUpstreams = usageKind === "router-accounts" ? readUpstreams(provider) : undefined;
-      const routerUpstreams =
-        rawUpstreams && rawUpstreams.length > 0 && !rawUpstreams.every((u) => u.kind === "included")
-          ? rawUpstreams.map(({ id, company, kind, label, plan }) => ({
-              id,
-              company,
-              kind,
-              label,
-              ...(plan ? { plan } : {}),
-            }))
-          : undefined;
       return {
         ...row,
         usageKind,
         usageLabel: resolveUsageProviderLabel(provider),
-        ...(routerUpstreams ? { routerUpstreams } : {}),
       };
     }),
   };

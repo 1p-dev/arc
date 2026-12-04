@@ -16,9 +16,9 @@ import { estimateTokensFromText } from "../../sessions/tokenizer-calibration.js"
 import { applyPlayerOnePlanModel } from "../providers/player-one-plan-models.js";
 import {
   clearDiscoveredModelMetadata,
-  resolveEffectiveModelIdentity,
+  resolveCuratedCanonicalTarget,
   setDiscoveredModelMetadata,
-} from "../providers/router-feature-carry.js";
+} from "../providers/discovered-model-metadata.js";
 import {
   resolveTurnToolDispatch,
   resolveTurnToolPlan,
@@ -363,9 +363,8 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     });
 
     // Private delegation works internally for cache/wire wrappers...
-    const identity = resolveEffectiveModelIdentity({ provider: P1, modelId: PLAYER_ONE_AI_MODEL_ID });
-    expect(identity.isDelegated).toBe(true);
-    expect(identity.effectiveProvider).toBe("anthropic");
+    const target = resolveCuratedCanonicalTarget(P1, PLAYER_ONE_AI_MODEL_ID);
+    expect(target?.provider).toBe("anthropic");
 
     // ...while the internal catalogue row carries no inheritsFrom, no supportsDeferredToolUniverse,
     // and no real model name (internal dispatch fields like api/tokenizerFamily are stripped by

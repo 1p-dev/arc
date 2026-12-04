@@ -13,7 +13,7 @@ import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { normalizeProviderId } from "../provider-id.js";
-import { setDiscoveredModelMetadata } from "./router-feature-carry.js";
+import { setDiscoveredModelMetadata } from "./discovered-model-metadata.js";
 import { getRouterManagementView } from "./router-management-view.js";
 import type { RouterModelEffortDefinition } from "./router-provider.types.js";
 import { readProviders } from "./store.js";

@@ -8,12 +8,17 @@ process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const mocks = vi.hoisted(() => ({
   loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(),
-  clearProfileUsageCooldown: vi.fn(async () => {}),
+  clearProfileUsageAndRateLimitCooldowns: vi.fn(async () => {}),
   markProfileUsageCooldown: vi.fn(async () => {}),
+  syncUsageSummaryPaidExtra: vi.fn(async () => [] as string[]),
 }));
 
 vi.mock("../auth-profiles/store.js", () => ({
   loadAuthProfileStoreForRuntime: mocks.loadAuthProfileStoreForRuntime,
+}));
+
+vi.mock("../auth-profiles/paid-extra.js", () => ({
+  syncUsageSummaryPaidExtra: mocks.syncUsageSummaryPaidExtra,
 }));
 
 // Deliberately TOTAL, not an importOriginal spread: the real usage.js reaches
@@ -22,7 +27,27 @@ vi.mock("../auth-profiles/store.js", () => ({
 // ones and the suite fails at import. This file lists every export reconcile.ts
 // binds; add to it when reconcile.ts binds another.
 vi.mock("../auth-profiles/usage.js", () => ({
-  clearProfileUsageCooldown: mocks.clearProfileUsageCooldown,
+  clearProfileUsageAndRateLimitCooldowns: mocks.clearProfileUsageAndRateLimitCooldowns,
+  hasActiveUsageOrRateLimitCooldown: (
+    stats: AuthProfileStore["usageStats"] extends Record<string, infer V> | undefined ? V | undefined : undefined,
+    now: number = Date.now(),
+  ) => {
+    if (!stats) {
+      return false;
+    }
+    if (typeof stats.usageCooldownUntil === "number" && Number.isFinite(stats.usageCooldownUntil) && stats.usageCooldownUntil > now) {
+      return true;
+    }
+    if (typeof stats.cooldownUntil === "number" && Number.isFinite(stats.cooldownUntil) && stats.cooldownUntil > now) {
+      return true;
+    }
+    if (stats.modelCooldowns) {
+      return Object.values(stats.modelCooldowns).some(
+        (entry) => typeof entry?.until === "number" && Number.isFinite(entry.until) && entry.until > now,
+      );
+    }
+    return false;
+  },
   markProfileUsageCooldown: mocks.markProfileUsageCooldown,
 }));
 
@@ -81,8 +106,9 @@ function makeSummary(params: {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.clearProfileUsageCooldown.mockResolvedValue(undefined);
+  mocks.clearProfileUsageAndRateLimitCooldowns.mockResolvedValue(undefined);
   mocks.markProfileUsageCooldown.mockResolvedValue(undefined);
+  mocks.syncUsageSummaryPaidExtra.mockResolvedValue([]);
 });
 
 afterEach(() => setCooldownEventSink(null));
@@ -100,8 +126,58 @@ describe("reconcileProviderUsageCooldowns", () => {
     );
 
     expect(cleared).toEqual([PROFILE_ID]);
-    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledWith({ store, profileId: PROFILE_ID });
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).toHaveBeenCalledWith({
+      store,
+      profileId: PROFILE_ID,
+      now: NOW,
+    });
     expect(fired).toEqual([{ type: "cleared", profileId: PROFILE_ID, provider: "openai-codex" }]);
+  });
+
+  it("clears transient rate-limit cooldownUntil and modelCooldowns when a newer meter read shows quota reopened", async () => {
+    const store = makeStore({
+      [PROFILE_ID]: {
+        cooldownUntil: COOLDOWN,
+        modelCooldowns: {
+          "gpt-5.4": { until: COOLDOWN, reason: "rate_limit" },
+        },
+        lastFailureAt: NOW - 60_000,
+      },
+    });
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+
+    const cleared = await reconcileProviderUsageCooldowns(
+      makeSummary({ windows: [{ label: "5h", usedPercent: 12, resetAt: RESET }] }),
+      NOW,
+    );
+
+    expect(cleared).toEqual([PROFILE_ID]);
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).toHaveBeenCalledWith({
+      store,
+      profileId: PROFILE_ID,
+      now: NOW,
+    });
+  });
+
+  it("does not clear transient cooldownUntil or modelCooldowns when the reading is older than lastFailureAt", async () => {
+    const store = makeStore({
+      [PROFILE_ID]: {
+        cooldownUntil: COOLDOWN,
+        modelCooldowns: {
+          "gpt-5.4": { until: COOLDOWN, reason: "rate_limit" },
+        },
+        lastFailureAt: NOW + 1_000,
+      },
+    });
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+
+    const cleared = await reconcileProviderUsageCooldowns(
+      makeSummary({ windows: [{ label: "5h", usedPercent: 12, resetAt: RESET }], updatedAt: NOW }),
+      NOW,
+    );
+
+    expect(cleared).toEqual([]);
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
   });
 
   it("does not clear while any active bounded window is still full", async () => {
@@ -118,7 +194,7 @@ describe("reconcileProviderUsageCooldowns", () => {
     );
 
     expect(cleared).toEqual([]);
-    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
     expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
     expect(mocks.loadAuthProfileStoreForRuntime).toHaveBeenCalledOnce();
   });
@@ -158,7 +234,7 @@ describe("reconcileProviderUsageCooldowns", () => {
       reason,
     });
     expect(fired).toEqual([{ type: "set", profileId: PROFILE_ID, provider: "openai-codex", until, reason }]);
-    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
   });
 
   it("applies the same full-window rule to Claude accounts", async () => {
@@ -215,7 +291,7 @@ describe("reconcileProviderUsageCooldowns", () => {
     await reconcileProviderUsageCooldowns(summary, NOW);
 
     expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
-    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
   });
 
   it("does not change cooldown state from a stale full meter", async () => {
@@ -232,7 +308,7 @@ describe("reconcileProviderUsageCooldowns", () => {
     expect(cleared).toEqual([]);
     expect(mocks.loadAuthProfileStoreForRuntime).not.toHaveBeenCalled();
     expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
-    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
   });
 
   it("treats errored, unbounded, and provider-only snapshots as inconclusive", async () => {
@@ -258,7 +334,7 @@ describe("reconcileProviderUsageCooldowns", () => {
       await expect(reconcileProviderUsageCooldowns(summary, NOW)).resolves.toEqual([]);
     }
     expect(mocks.loadAuthProfileStoreForRuntime).not.toHaveBeenCalled();
-    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
   });
 
   it("cannot clear from a cached reading older than the latest failure", async () => {
@@ -280,7 +356,7 @@ describe("reconcileProviderUsageCooldowns", () => {
     );
 
     expect(cleared).toEqual([]);
-    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
   });
 
   it("cannot clear from last-good data retained after a failed refresh", async () => {
@@ -306,7 +382,7 @@ describe("reconcileProviderUsageCooldowns", () => {
     const cleared = await reconcileProviderUsageCooldowns(summary, NOW);
 
     expect(cleared).toEqual([]);
-    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
   });
 
   it("clears only the recovered account", async () => {
@@ -332,8 +408,12 @@ describe("reconcileProviderUsageCooldowns", () => {
     const cleared = await reconcileProviderUsageCooldowns(summary, NOW);
 
     expect(cleared).toEqual([PROFILE_ID]);
-    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledTimes(1);
-    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledWith({ store, profileId: PROFILE_ID });
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).toHaveBeenCalledTimes(1);
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).toHaveBeenCalledWith({
+      store,
+      profileId: PROFILE_ID,
+      now: NOW,
+    });
   });
 });
 
@@ -380,7 +460,7 @@ describe("reconcileProviderUsageCooldowns with Anthropic extra usage", () => {
 
     expect(cleared).toEqual([]);
     expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
-    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
   });
 
   it("still benches the account once the extra-usage credits stop paying", async () => {
@@ -399,5 +479,6 @@ describe("reconcileProviderUsageCooldowns with Anthropic extra usage", () => {
     expect(mocks.markProfileUsageCooldown).toHaveBeenCalledWith(
       expect.objectContaining({ profileId: ANTHROPIC_PROFILE_ID, until: RESET + 60_000, reason: "weekly-limit" }),
     );
+    expect(mocks.syncUsageSummaryPaidExtra).toHaveBeenCalledTimes(1);
   });
 });

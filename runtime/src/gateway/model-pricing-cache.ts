@@ -7,7 +7,11 @@ import {
   type ModelRef,
 } from "../agents/model-selection.js";
 import { normalizeGoogleModelId, normalizeXaiModelId } from "../agents/models-config.providers.js";
-import { getDiscoveredModelMetadata, resolveEffectiveModelIdentity } from "../agents/providers/router-feature-carry.js";
+import {
+  getDiscoveredModelMetadata,
+  normalizeVerifiedCanonicalRef,
+} from "../agents/providers/discovered-model-metadata.js";
+import { splitCanonicalRef } from "../agents/providers/router-model-map.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { registerMaintenanceJob } from "./maintenance-scheduler.js";
@@ -446,9 +450,10 @@ export function getCachedGatewayModelPricing(params: {
     return undefined;
   }
   if (discovered?.costMode === "canonical") {
-    const identity = resolveEffectiveModelIdentity({ provider, modelId: model });
-    if (identity.isDelegated) {
-      const canonical = normalizeModelRef(identity.effectiveProvider, identity.effectiveModelId);
+    const verified = normalizeVerifiedCanonicalRef(discovered.canonicalRef);
+    const parsed = verified ? splitCanonicalRef(verified) : undefined;
+    if (parsed) {
+      const canonical = normalizeModelRef(parsed.provider, parsed.modelId);
       return cachedPricing.get(modelKey(canonical.provider, canonical.model));
     }
   }

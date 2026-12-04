@@ -25,7 +25,7 @@ vi.mock("./providers/discovery-cache.js", async (importOriginal) => ({
 
 const { registerDiscoveredProviders, sanitizeEnrichedRouterModels } = await import("./pi-model-discovery.js");
 const { clearDiscoveredModelMetadata, discoveredRowsServingCanonical, getDiscoveredModelMetadata } =
-  await import("./providers/router-feature-carry.js");
+  await import("./providers/discovered-model-metadata.js");
 
 const OPUS = "anthropic/claude-opus-5-5";
 

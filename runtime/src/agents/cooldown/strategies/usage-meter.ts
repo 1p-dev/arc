@@ -47,7 +47,11 @@ function windowBlockedUntilLater(window: UsageWindow, now: number): boolean {
  * recovery.
  */
 export function usageSnapshotShowsAvailableCapacity(snapshot: ProviderUsageSnapshot | null, now: number): boolean {
-  if (!snapshot || (snapshot.resting && snapshot.resting.until > now)) {
+  if (
+    !snapshot ||
+    (snapshot.resting && snapshot.resting.until > now) ||
+    (snapshot.externalCooldown && snapshot.externalCooldown.until > now)
+  ) {
     return false;
   }
   const activeBoundedWindows = snapshot.windows.filter(

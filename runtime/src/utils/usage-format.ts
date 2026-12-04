@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { modelKey, normalizeModelRef, normalizeProviderId } from "../agents/model-selection.js";
-import { getDiscoveredModelMetadata } from "../agents/providers/router-feature-carry.js";
+import { getDiscoveredModelMetadata } from "../agents/providers/discovered-model-metadata.js";
 import type { NormalizedUsage } from "../agents/usage.js";
 import { CURATED } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";

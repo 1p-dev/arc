@@ -175,7 +175,7 @@ export const ROUTER_VENDOR_ACCOUNT_USAGE_POLICY: ProviderUsagePolicy = {
 };
 
 function resolveUsagePolicy(auth: ProviderAuth): ProviderUsagePolicy {
-  if (auth.routerManagement?.account) {
+  if (auth.virtualAccount) {
     return ROUTER_VENDOR_ACCOUNT_USAGE_POLICY;
   }
   return PROVIDER_USAGE_POLICIES[auth.provider] ?? DEFAULT_USAGE_POLICY;
@@ -270,6 +270,7 @@ function placeholderSnapshot(state: AccountState): ProviderUsageSnapshot {
     profileId: state.auth.profileId,
     accountId: state.auth.accountId,
     accountLabel: state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name,
+    ...(state.auth.viaLabel ? { viaLabel: state.auth.viaLabel } : {}),
     plan: state.auth.account?.planLabel ?? state.auth.account?.plan,
     ...(state.auth.usageKind ? { usageKind: state.auth.usageKind } : {}),
   };
@@ -279,22 +280,22 @@ function projectState(state: AccountState, now: number): ProviderUsageSnapshot {
   const base = state.lastSuccessful ?? state.lastObserved ?? placeholderSnapshot(state);
   const currentAccountLabel = state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name;
   const currentAccountId = state.auth.account?.accountId ?? state.auth.accountId;
+  const viaLabel = state.auth.viaLabel ?? base.viaLabel;
   const stale =
     state.invalidated ||
     Boolean(state.refreshIssue) ||
     Boolean(state.inFlight && state.lastSuccessful) ||
     (Boolean(state.lastSuccessful) && now >= state.nextRefreshAt);
-  const routerAccountStatus =
-    state.lastObserved?.routerAccountStatus === "needs-sign-in"
-      ? "needs-sign-in"
-      : (base.routerAccountStatus ?? state.lastObserved?.routerAccountStatus);
+  const status =
+    state.lastObserved?.status === "needs-sign-in" ? "needs-sign-in" : (base.status ?? state.lastObserved?.status);
   return {
     ...base,
     profileId: state.auth.profileId ?? base.profileId,
     accountLabel: currentAccountLabel ?? base.accountLabel,
+    ...(viaLabel ? { viaLabel } : {}),
     accountId: currentAccountId ?? base.accountId,
     plan: base.plan ?? state.auth.account?.planLabel ?? state.auth.account?.plan,
-    ...(routerAccountStatus ? { routerAccountStatus } : {}),
+    ...(status ? { status } : {}),
     observedAt: state.observedAt,
     lastSuccessAt: state.lastSuccessAt,
     nextRefreshAt: state.nextRefreshAt,

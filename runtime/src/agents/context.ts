@@ -15,7 +15,7 @@ import { consumeRootOptionToken, FLAG_TERMINATOR } from "../infra/cli-root-optio
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { contextWindowCacheKey, lookupCachedContextTokens, MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { normalizeProviderId } from "./model-selection.js";
-import { getDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import { getDiscoveredModelMetadata } from "./providers/discovered-model-metadata.js";
 
 type ModelEntry = { id: string; provider?: string; contextWindow?: number; contextWindowKnown?: boolean };
 type ModelRegistryLike = {

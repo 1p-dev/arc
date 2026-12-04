@@ -7,8 +7,7 @@
   "providerUsage": {
     "cliproxy": {
       "authMode": "router-management",
-      "cooldownMeter": false,
-      "usageKind": "router-accounts"
+      "cooldownMeter": false
     }
   },
   "providerRouter": {

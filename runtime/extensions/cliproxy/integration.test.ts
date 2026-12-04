@@ -20,8 +20,7 @@ import {
 import {
   clearDiscoveredModelMetadata,
   getDiscoveredModelMetadata,
-  resolveEffectiveModelIdentity,
-} from "../../src/agents/providers/router-feature-carry.js";
+} from "../../src/agents/providers/discovered-model-metadata.js";
 import { getRouterUpstreams } from "../../src/agents/providers/router-upstreams.js";
 import { rowWire } from "../../src/agents/providers/row-wire.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../src/agents/providers/store.js";
@@ -369,18 +368,11 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
     expect(getDiscoveredModelMetadata("cliproxy-remote", "claude-sonnet-5-5")?.costMode).toBe("canonical");
     expect(getDiscoveredModelMetadata("cliproxy-remote", "claude-sonnet-5-5")?.costUnknown).toBe(false);
 
-    // 3. Canonical feature carry works for both the primary and named multi-instance ids.
-    expect(resolveEffectiveModelIdentity({ provider: "cliproxy", modelId: "claude-opus-5-5" }).effectiveProvider).toBe(
-      "anthropic",
-    );
-    expect(
-      resolveEffectiveModelIdentity({ provider: "cliproxy-remote", modelId: "claude-sonnet-5-5" }).effectiveProvider,
-    ).toBe("anthropic");
-    expect(appliesAnthropicNativeCacheControl("cliproxy", "claude-opus-5-5")).toBe(true);
-    expect(appliesAnthropicNativeCacheControl("cliproxy-remote", "claude-sonnet-5-5")).toBe(true);
+    // 3. Canonical prompt cache controls work on real upstream provider models.
+    expect(appliesAnthropicNativeCacheControl("anthropic", "claude-opus-5-5")).toBe(true);
     expect(
       resolvePromptCacheLifetime({
-        provider: "cliproxy-remote",
+        provider: "anthropic",
         modelId: "claude-sonnet-5-5",
         api: "anthropic-messages",
         requestParams: { cacheRetention: "long" },

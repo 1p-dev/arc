@@ -22,7 +22,7 @@ import {
 import { __testing as compactTesting } from "./pi-embedded-runner/compact.js";
 import { wrapStreamFnOutputAllowanceGuard } from "./pi-embedded-runner/output-allowance-guard.js";
 import { sanitizeEnrichedRouterModels } from "./pi-model-discovery.js";
-import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/discovered-model-metadata.js";
 
 describe("custom model context window resolution and compaction agreement", () => {
   afterEach(() => {

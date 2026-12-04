@@ -8,6 +8,7 @@ import {
   resolveUnusableUntil,
 } from "../../canon/availability.js";
 import { formatApproxDuration } from "../../canon/duration.js";
+import { clearModelAccountRefusalsForProfile } from "../../canon/model-account-refusal.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
@@ -1028,7 +1029,7 @@ export async function markAuthProfileCooldown(params: {
 }
 
 /**
- * Clear cooldown for a profile (e.g., manual reset).
+ * Clear every cooldown/disable layer and in-memory model refusal for a profile (manual reset).
  * Uses store lock to avoid overwriting concurrent usage updates.
  */
 export async function clearAuthProfileCooldown(params: {
@@ -1037,6 +1038,7 @@ export async function clearAuthProfileCooldown(params: {
   agentDir?: string;
 }): Promise<void> {
   const { store, profileId, agentDir } = params;
+  clearModelAccountRefusalsForProfile(profileId);
   const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
     agentDir,
     updater: (freshStore) => {
@@ -1071,6 +1073,82 @@ export async function clearAuthProfileCooldown(params: {
       modelCooldowns: undefined,
     }),
   );
+}
+
+/**
+ * True when any usage/rate-limit pause layer (`usageCooldownUntil`, transient `cooldownUntil`,
+ * or an active `modelCooldowns` entry) is currently active on `stats`.
+ */
+export function hasActiveUsageOrRateLimitCooldown(
+  stats: ProfileUsageStats | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (!stats) {
+    return false;
+  }
+  if (
+    typeof stats.usageCooldownUntil === "number" &&
+    Number.isFinite(stats.usageCooldownUntil) &&
+    stats.usageCooldownUntil > now
+  ) {
+    return true;
+  }
+  if (
+    typeof stats.cooldownUntil === "number" &&
+    Number.isFinite(stats.cooldownUntil) &&
+    stats.cooldownUntil > now
+  ) {
+    return true;
+  }
+  return pruneModelCooldowns(stats.modelCooldowns, now) !== undefined;
+}
+
+/**
+ * Clear usage/rate-limit cooldown layers (`usageCooldownUntil`, transient `cooldownUntil`,
+ * `modelCooldowns`, and `nextProbeAt`) when a fresh authoritative usage snapshot proves
+ * quota has reopened. Preserves permanent/billing `disabledUntil` untouched. Lock-aware.
+ */
+export async function clearProfileUsageAndRateLimitCooldowns(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  now?: number;
+  agentDir?: string;
+}): Promise<void> {
+  const { store, profileId, agentDir } = params;
+  const now = params.now ?? Date.now();
+  const clear = (existing: ProfileUsageStats | undefined): ProfileUsageStats => {
+    const keepDisableCounters =
+      typeof existing?.disabledUntil === "number" &&
+      Number.isFinite(existing.disabledUntil) &&
+      existing.disabledUntil > now;
+    return {
+      ...existing,
+      usageCooldownUntil: undefined,
+      usageCooldownReason: undefined,
+      cooldownUntil: undefined,
+      modelCooldowns: undefined,
+      nextProbeAt: undefined,
+      ...(keepDisableCounters ? {} : { errorCount: 0, failureCounts: undefined }),
+    };
+  };
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir,
+    updater: (freshStore) => {
+      if (!hasActiveUsageOrRateLimitCooldown(freshStore.usageStats?.[profileId], now)) {
+        return false;
+      }
+      updateUsageStatsEntry(freshStore, profileId, clear);
+      return true;
+    },
+  });
+  if (updated) {
+    store.usageStats = updated.usageStats;
+    return;
+  }
+  if (!hasActiveUsageOrRateLimitCooldown(store.usageStats?.[profileId], now)) {
+    return;
+  }
+  updateUsageStatsEntry(store, profileId, clear);
 }
 
 /**

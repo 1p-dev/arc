@@ -5,7 +5,7 @@ import {
 } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeProviderId } from "./provider-id.js";
-import { getDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import { getDiscoveredModelMetadata } from "./providers/discovered-model-metadata.js";
 
 export const CONTEXT_WINDOW_HARD_MIN_TOKENS = 16_000;
 export const CONTEXT_WINDOW_WARN_BELOW_TOKENS = 32_000;

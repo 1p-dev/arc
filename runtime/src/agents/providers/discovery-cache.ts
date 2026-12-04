@@ -16,7 +16,7 @@ import { isDiscoverableProvider } from "./discoverable-routers.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { unnamedRouterAccountRefs } from "./router-account-names.js";
 import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
-import { clearDiscoveredModelMetadata, retainDiscoveredModelIds } from "./router-feature-carry.js";
+import { clearDiscoveredModelMetadata, retainDiscoveredModelIds } from "./discovered-model-metadata.js";
 import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
 import type { RouterClaudeListedName } from "./router-model-names.js";
 import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";

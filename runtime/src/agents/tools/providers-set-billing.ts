@@ -35,7 +35,7 @@ import {
   ownerBillingDigest,
 } from "../../gateway/owner-billing/apply.js";
 import { storedAccountIdentityForProfile } from "../auth-profiles/accounts.js";
-import { accountOwnerBillingView, routerBillingInheritingAccounts } from "../auth-profiles/owner-billing.js";
+import { accountOwnerBillingView } from "../auth-profiles/owner-billing.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import { factsConfirm } from "../confirm/facts-confirm.js";
@@ -193,9 +193,7 @@ export async function executeSetBilling(
     ...(modelId ? { modelId } : {}),
     ...(clearModelOverrides ? { clearModelOverrides: true } : {}),
   };
-  const inheritingAccounts = routerBillingInheritingAccounts(store, profileId, modelId || undefined).map(
-    (entry) => `${entry.prefix} ${entry.service}`,
-  );
+  const inheritingAccounts: string[] = [];
   // Every read of the setting by the token or the card: the whole account's billing as shown.
   const digest = ownerBillingDigest(profileId, view);
   // Check both effective and own-only views so an inherited Flat rate never lets an agent write an own Free or

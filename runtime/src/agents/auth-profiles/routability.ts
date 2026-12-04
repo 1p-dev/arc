@@ -49,7 +49,6 @@ import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import {
   accountOwnerBillingSetting,
-  isDerivedRouterSubscriptionProfile,
   resolveStoredProfileOwnerBilling,
 } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
@@ -73,7 +72,7 @@ export function readAccountPlace(
 ): AccountPlace | undefined {
   // A call's lists are read under the account's Live calls use (canon `accountUseOf`).
   const use = accountUseOf(kind);
-  const beforeYes = placeBeforeYes(store, profileId, use, modelId);
+  const beforeYes = placeBeforeYes(store, profileId, use);
   return placeWithOperatorYes({
     place: beforeYes,
     yesKept: store.accountYesSince !== undefined,
@@ -116,19 +115,12 @@ function storedProfileBaseCanBill(store: AuthProfileStore, profileId: string): b
 }
 
 /**
- * Whether a gained non-chat kind (no stored place yet) can bill:
- * - Ordinary accounts, custom keys, pooled router connections, and derived key
- *   accounts stay on `storedProfileBaseCanBill` (D-1130: owner Flat rate/Free
- *   never auto-enables gained uses).
- * - Router-derived subscription sign-ins (`signIn: true` on a subscription
- *   service) read effective billing (`storedProfileCanBill`): routable when
- *   inheriting Flat rate/Free (matching direct sign-ins, D-1201), and still
- *   held when Not set, Pay per use, agent-cleared, or missing a view (PR #813).
+ * Whether a gained non-chat kind (no stored place yet) can bill.
+ * Virtual subscription accounts carry `accountKind: "subscription"` directly, so
+ * `storedProfileBaseCanBill` natively treats subscriptions as non-billing (unless
+ * `paidExtra` is on) and API-key / custom connections as billable (D-1130).
  */
-function storedProfileGainedKindCanBill(store: AuthProfileStore, profileId: string, modelId?: string): boolean {
-  if (isDerivedRouterSubscriptionProfile(store, profileId)) {
-    return storedProfileCanBill(store, profileId, modelId);
-  }
+function storedProfileGainedKindCanBill(store: AuthProfileStore, profileId: string): boolean {
   return storedProfileBaseCanBill(store, profileId);
 }
 
@@ -137,7 +129,6 @@ function placeBeforeYes(
   store: AuthProfileStore,
   profileId: string,
   kind: RoutableKind,
-  modelId?: string,
 ): AccountPlace | undefined {
   if (kind === "chat") {
     return store.accountPlace?.[profileId];
@@ -149,7 +140,7 @@ function placeBeforeYes(
   }
   return placeOfUnstoredKind({
     hasStoredPlaces: true,
-    canBill: storedProfileGainedKindCanBill(store, profileId, modelId),
+    canBill: storedProfileGainedKindCanBill(store, profileId),
   });
 }
 
@@ -603,17 +594,7 @@ export function newAccountPlacements(params: {
   if (!credential) {
     return [];
   }
-  const baseKind = accountKindForCredential(credential.provider, credential);
-  // A router-derived subscription sign-in (`signIn: true` on a subscription
-  // service) whose effective billing cannot bill (inheriting Flat rate/Free) is
-  // placed as a subscription — matching direct OAuth connect (D-1201) — while
-  // Not set, Pay per use, agent-cleared, key-type, custom, and pooled accounts
-  // stay on their base credential kind (D-1130 + PR #813 fail-closed rule).
-  const accountKind =
-    isDerivedRouterSubscriptionProfile(params.store, params.profileId) &&
-    !storedProfileCanBill(params.store, params.profileId)
-      ? "subscription"
-      : baseKind;
+  const accountKind = accountKindForCredential(credential.provider, credential);
   return placementsForNewAccount({
     accountKind,
     keyless: isKeylessStoredProfile(params.store, params.profileId),

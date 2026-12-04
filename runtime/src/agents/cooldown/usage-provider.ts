@@ -1,12 +1,15 @@
 import type { PlayerOneConfig } from "../../config/config.js";
-import type { ProviderAuth } from "../../infra/provider-usage.auth.js";
+import {
+  resolveVirtualAccountUsageAuthForProfile,
+  type ProviderAuth,
+} from "../../infra/provider-usage.auth.js";
 import { loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderId } from "../../infra/provider-usage.shared.js";
 import type { UsageProviderId } from "../../infra/provider-usage.types.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
 import { resolveApiKeyForProfile } from "../auth-profiles/oauth.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { getRouterDerivedAccounts } from "../providers/router-management-view.js";
+import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import type { UsageProvider } from "./types.js";
 
 /**
@@ -123,6 +126,24 @@ export function setAccountUsageProviderForTests(resolver: AccountUsageResolver |
 function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams): UsageSummaryLoader {
   return async (opts) => {
     const cred = params.store.profiles[params.profileId];
+    const load = loaderOverride ?? loadProviderUsageSummary;
+    if (isVirtualAccountCredential(cred)) {
+      const virtualAuth = await resolveVirtualAccountUsageAuthForProfile({
+        store: params.store,
+        profileId: params.profileId,
+      });
+      if (!virtualAuth) {
+        return { updatedAt: opts?.now ?? Date.now(), providers: [] };
+      }
+      return load({
+        providers: [usageId],
+        now: opts?.now,
+        ...(opts?.force ? { force: true } : {}),
+        auth: [virtualAuth],
+        config: params.cfg,
+        agentDir: params.agentDir,
+      });
+    }
     const accountId =
       cred?.type === "oauth" && "accountId" in cred ? (cred as { accountId?: string }).accountId : undefined;
     let token = "";
@@ -150,7 +171,6 @@ function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams
       profileId: params.profileId,
       ...(keyAccount ? { credentialType: "api_key" as const } : {}),
     };
-    const load = loaderOverride ?? loadProviderUsageSummary;
     return load({
       providers: [usageId],
       now: opts?.now,
@@ -165,75 +185,33 @@ function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams
 /**
  * The FAILING ACCOUNT's link to its live usage meter, or null if the provider
  * has no usage meter (-> generic burst path). Per-account: the meter is read for
- * the account that failed, with its own token and the orchestrator's provider-
- * specific policy, so a maxed `:work` never reads `:default`'s usage.
+ * the account that failed, with its own token (or parent router management key
+ * for a virtual account) and the orchestrator's provider-specific policy, so a
+ * maxed `:work` never reads `:default`'s usage.
  */
 export function resolveAccountUsageProvider(params: AccountUsageParams): UsageProvider | null {
   if (accountResolverOverride) {
     return accountResolverOverride(params);
   }
-  const derived = derivedRouterAccountUsageProvider(params);
-  if (derived) {
-    return derived;
-  }
   const usageId = resolveCooldownMeterId(params.provider, params.cfg);
   if (!usageId) {
     return null;
   }
+  const cred = params.store.profiles[params.profileId];
   const usageMeta = resolveProviderUsageMetadataFromManifests({ provider: usageId, config: params.cfg });
-  if (usageMeta?.signInOnlyMeter === true && params.store.profiles[params.profileId]?.type === "api_key") {
-    return null;
+  if (usageMeta?.signInOnlyMeter === true) {
+    if (isVirtualAccountCredential(cred)) {
+      if (cred.accountKind === "api") {
+        return null;
+      }
+    } else if (cred?.type === "api_key") {
+      return null;
+    }
   }
   const key = `${usageId}:${params.profileId}`;
   let instance = accountInstances.get(key);
   if (!instance) {
     instance = createUsageProvider(usageId, accountUsageLoader(usageId, params));
-    accountInstances.set(key, instance);
-  }
-  return instance;
-}
-
-/**
- * An account derived from an account behind a router (full-integration plan S2) is one upstream account, so its own
- * limits bench it: its meter is the router's one read (with the router's management key, as the router's tile reads
- * it), projected onto this account. The router's own pooled account stays without a meter (`cooldownMeter: false`).
- */
-function derivedRouterAccountUsageProvider(params: AccountUsageParams): UsageProvider | null {
-  const account = getRouterDerivedAccounts(params.provider, { storedProfiles: params.store.profiles }).find(
-    (entry) => entry.profileId === params.profileId,
-  );
-  const usageId = resolveUsageProviderId(params.provider, params.cfg ? { config: params.cfg } : undefined);
-  if (!account || !usageId) {
-    return null;
-  }
-  const key = `${usageId}:${params.profileId}`;
-  let instance = accountInstances.get(key);
-  if (!instance) {
-    const profileId = params.profileId;
-    instance = {
-      async getUsageNow(now, options) {
-        try {
-          const load = loaderOverride ?? loadProviderUsageSummary;
-          const summary = await load({
-            providers: [usageId],
-            now,
-            ...(options?.force ? { force: true } : {}),
-            config: params.cfg,
-            agentDir: params.agentDir,
-          });
-          const snapshot = summary.providers.find((entry) => entry.profileId === profileId) ?? null;
-          // Only a fresh, clean read may prove capacity (which stops the burst path in `evaluate.ts`); a held,
-          // stale or failed router read is no reading at all.
-          if (!snapshot || snapshot.stale === true || snapshot.refreshIssue || snapshot.error) {
-            return null;
-          }
-          return snapshot;
-        } catch {
-          // Fail-open, as every meter: an unreadable router never cools a derived account down.
-          return null;
-        }
-      },
-    };
     accountInstances.set(key, instance);
   }
   return instance;
