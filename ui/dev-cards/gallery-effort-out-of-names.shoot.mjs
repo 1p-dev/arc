@@ -18,14 +18,33 @@ mkdirSync(out, { recursive: true });
 
 const EFFORT_BRACKET_RE = /\((?:off|minimal|low|medium|high|xhigh|extra\s*high|max|adaptive|thinking)\)|\[(?:off|minimal|low|medium|high|xhigh|max)\]/i;
 
-const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const browser = await chromium.launch({ args: ["--no-sandbox", "--no-first-run", "--disable-gpu"] });
 const phoneBrowser = await chromium.launch({
   args: [
+    "--no-sandbox",
     "--no-first-run",
     "--disable-gpu",
     "--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1",
   ],
 });
+
+async function openReady(page, url) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      await page.goto(url, { waitUntil: "load", timeout: 60_000 });
+      break;
+    } catch (error) {
+      if (attempt === 19) throw error;
+      await sleep(1500);
+    }
+  }
+  await page.waitForSelector("body[data-gallery-ready]", { timeout: 60_000 });
+  const trigger = page.locator("[data-composer-model-trigger]");
+  await trigger.waitFor({ state: "visible", timeout: 60_000 });
+  await sleep(450);
+  return trigger;
+}
 
 let totalErrors = 0;
 
@@ -45,13 +64,9 @@ for (const theme of ["light", "dark"]) {
     });
 
     const url = `${base}/dev-cards/gallery-effort-out-of-names.html?theme=${theme}&pin=google-antigravity%2Fgemini-4-neon-xhigh&effort=xhigh`;
-    await page.goto(url, { waitUntil: "networkidle" });
-    await page.waitForSelector("body[data-gallery-ready]");
-    await page.waitForSelector("[data-composer-model-trigger]");
-    await page.waitForTimeout(350);
-    await page.evaluate(() => document.fonts.ready);
+    const trigger = await openReady(page, url);
 
-    const triggerText = await page.locator("[data-composer-model-trigger]").innerText();
+    const triggerText = await trigger.innerText();
     if (!triggerText.includes("Gemini 4 Neon")) errors.push(`Trigger missing Gemini 4 Neon: ${triggerText}`);
     if (!triggerText.includes("Extra")) errors.push(`Trigger missing Extra effort: ${triggerText}`);
     if (EFFORT_BRACKET_RE.test(triggerText)) errors.push(`Trigger leaked effort word in brackets: ${triggerText}`);
@@ -61,9 +76,9 @@ for (const theme of ["light", "dark"]) {
     console.log(JSON.stringify({ shot: triggerFile, theme, triggerText: triggerText.replace(/\s+/g, " ").trim(), errors }));
 
     // Open the picker modal
-    await page.locator("[data-composer-model-trigger]").click();
-    await page.waitForSelector('[role="dialog"][aria-label="Choose a model"]');
-    await page.waitForTimeout(300);
+    await trigger.click();
+    await page.waitForSelector('[role="dialog"][aria-label="Choose a model"]', { timeout: 30_000 });
+    await sleep(350);
 
     const dialogText = await page.locator('[role="dialog"][aria-label="Choose a model"]').innerText();
     if (!dialogText.includes("Gemini 4 Neon")) errors.push("Picker missing Gemini 4 Neon");
@@ -82,9 +97,10 @@ for (const theme of ["light", "dark"]) {
 
     // Interactive check on light theme: switch effort to Low -> Option A dispatches gemini-4-neon-low
     if (theme === "light") {
-      await page.locator('[role="radiogroup"][aria-label="Effort for Gemini 4 Neon"] [role="radio"]').first().click();
-      await page.locator('[role="dialog"] button:has-text("Use")').click();
-      await page.waitForTimeout(150);
+      const area = page.locator("[data-effort-shape]");
+      await area.getByRole("radio", { name: "Low" }).click();
+      await page.locator("[data-model-use]").click();
+      await sleep(250);
       const patchRaw = await page.locator("[data-gallery-last-patch]").innerText();
       const patch = JSON.parse(patchRaw || "null");
       if (patch?.model !== "google-antigravity/gemini-4-neon-low" || patch?.thinkingLevel !== "low") {
@@ -114,14 +130,10 @@ for (const theme of ["light", "dark"]) {
     });
 
     const url = `${base}/dev-cards/gallery-effort-out-of-names.html?theme=${theme}&pin=google-antigravity%2Fgemini-4-neon-high&effort=high`;
-    await page.goto(url, { waitUntil: "networkidle" });
-    await page.waitForSelector("body[data-gallery-ready]");
-    await page.waitForSelector("[data-composer-model-trigger]");
-    await page.waitForTimeout(300);
-    await page.locator("[data-composer-model-trigger]").click();
-    await page.waitForSelector('[role="dialog"][aria-label="Choose a model"]');
-    await page.waitForTimeout(300);
-    await page.evaluate(() => document.fonts.ready);
+    const trigger = await openReady(page, url);
+    await trigger.tap();
+    await page.waitForSelector('[role="dialog"][aria-label="Choose a model"]', { timeout: 30_000 });
+    await sleep(350);
 
     const dialogText = await page.locator('[role="dialog"][aria-label="Choose a model"]').innerText();
     if (EFFORT_BRACKET_RE.test(dialogText)) errors.push(`Mobile picker leaked effort word in brackets`);

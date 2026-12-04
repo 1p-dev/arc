@@ -374,7 +374,10 @@ const noop = () => {};
 
 function ChatPage() {
   const [lastPatch, setLastPatch] = useState<SessionOverridesDraft | null>(null);
-  const onRecord = useCallback((patch: SessionOverridesDraft) => setLastPatch(patch), []);
+  const onRecord = useCallback(
+    (patch: SessionOverridesDraft) => setLastPatch((prev) => ({ ...(prev ?? {}), ...patch })),
+    [],
+  );
 
   return (
     <VoiceSettingsProvider>
