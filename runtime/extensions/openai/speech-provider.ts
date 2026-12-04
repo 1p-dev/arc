@@ -11,12 +11,19 @@ const OPENAI_API_ROOT = "https://api.openai.com/v1";
  * the speech settings nor one in the environment (plan one-provider-connection,
  * phase 6).
  */
-function requireConnection(connection: { apiKey: string; baseUrl?: string } | undefined) {
+function requireConnection(
+  connection: { apiKey: string; baseUrl?: string; wireModelId?: string; fetch?: typeof fetch } | undefined,
+) {
   if (!connection?.apiKey) {
     throw new Error("OpenAI is not connected. Connect OpenAI on the Accounts page (Admin → Accounts).");
   }
   const baseUrl = (connection.baseUrl?.trim() || OPENAI_API_ROOT).replace(/\/+$/, "");
-  return { apiKey: connection.apiKey, baseUrl }; // secret-scan-ok: the connection's key passed on, no literal
+  return {
+    apiKey: connection.apiKey, // secret-scan-ok: the connection's key passed on, no literal
+    baseUrl,
+    ...(connection.wireModelId ? { wireModelId: connection.wireModelId } : {}),
+    ...(connection.fetch ? { fetch: connection.fetch } : {}),
+  };
 }
 
 export function buildOpenAISpeechProvider(): SpeechProviderPlugin {
@@ -33,18 +40,19 @@ export function buildOpenAISpeechProvider(): SpeechProviderPlugin {
     },
     listVoices: async () => openaiTtsVoices().map((voice) => ({ id: voice, name: voice })),
     synthesize: async (req) => {
-      const { apiKey, baseUrl } = requireConnection(req.connection);
+      const { apiKey, baseUrl, wireModelId, fetch: fetchFn } = requireConnection(req.connection);
       const responseFormat = req.target === "voice-note" ? "opus" : "mp3";
       const audioBuffer = await openaiTTS({
         text: req.text,
         apiKey,
         baseUrl,
-        model: req.overrides?.openai?.model ?? req.config.openai.model,
+        model: wireModelId ?? req.overrides?.openai?.model ?? req.config.openai.model,
         voice: req.overrides?.openai?.voice ?? req.config.openai.voice,
         speed: req.overrides?.openai?.speed ?? req.config.openai.speed,
         instructions: req.config.openai.instructions,
         responseFormat,
         timeoutMs: req.config.timeoutMs,
+        ...(fetchFn ? { fetchFn } : {}),
       });
       return {
         audioBuffer,
@@ -54,19 +62,20 @@ export function buildOpenAISpeechProvider(): SpeechProviderPlugin {
       };
     },
     synthesizeTelephony: async (req) => {
-      const { apiKey, baseUrl } = requireConnection(req.connection);
+      const { apiKey, baseUrl, wireModelId, fetch: fetchFn } = requireConnection(req.connection);
       const outputFormat = "pcm";
       const sampleRate = 24_000;
       const audioBuffer = await openaiTTS({
         text: req.text,
         apiKey,
         baseUrl,
-        model: req.config.openai.model,
+        model: wireModelId ?? req.config.openai.model,
         voice: req.config.openai.voice,
         speed: req.config.openai.speed,
         instructions: req.config.openai.instructions,
         responseFormat: outputFormat,
         timeoutMs: req.config.timeoutMs,
+        ...(fetchFn ? { fetchFn } : {}),
       });
       return { audioBuffer, outputFormat, sampleRate };
     },

@@ -20,7 +20,12 @@ import { MediaUnderstandingSkipError } from "./errors.js";
  * next entry in the chain runs and the decision says why.
  */
 
-export type MediaConnection = { apiKey: string; baseUrl?: string };
+export type MediaConnection = {
+  apiKey: string;
+  baseUrl?: string;
+  wireModelId?: string;
+  fetch?: typeof fetch;
+};
 
 export async function resolveMediaConnection(params: {
   providerId: string;
@@ -62,7 +67,12 @@ export async function resolveMediaConnection(params: {
     );
   }
   if (access.ok) {
-    return { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) }; // secret-scan-ok: the connection's key passed on
+    return {
+      apiKey: access.apiKey, // secret-scan-ok: the connection's key passed on
+      ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}),
+      ...(access.wireModelId ? { wireModelId: access.wireModelId } : {}),
+      ...(access.fetch ? { fetch: access.fetch } : {}),
+    };
   }
   throw new MediaUnderstandingSkipError(
     "no-connection",

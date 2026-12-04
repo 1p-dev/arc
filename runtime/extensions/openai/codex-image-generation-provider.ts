@@ -5,7 +5,12 @@ import type {
   ImageGenerationProvider,
   ImageGenerationResult,
 } from "player-one/plugin-sdk/image-generation";
-import { deriveCodexAccountId, resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
+import {
+  deriveCodexAccountId,
+  ensureAuthProfileStore,
+  resolveApiKeyForProvider,
+  resolveOutboundTransport,
+} from "player-one/plugin-sdk/provider-auth";
 import { openaiCodexDefaultModelRef } from "player-one/plugin-sdk/provider-models";
 
 // Image generation on the ChatGPT subscription, not the paid Images API.
@@ -199,8 +204,28 @@ export function buildOpenAICodexImageGenerationProvider(): ImageGenerationProvid
       if (!auth.apiKey) {
         throw new Error("ChatGPT (Codex) OAuth credential missing -- connect a ChatGPT account.");
       }
-      const accountId = deriveCodexAccountId(auth.apiKey);
-      if (!accountId) {
+      const hostModel = resolveHostModel();
+      const authStore =
+        req.authStore ??
+        (auth.profileId ? ensureAuthProfileStore(req.agentDir, { allowKeychainPrompt: false }) : undefined);
+      const transport = resolveOutboundTransport(
+        authStore,
+        auth.profileId,
+        `openai-codex/${req.model?.trim() || hostModel}`,
+        "image-generation",
+        {
+          api: "openai-responses",
+          clientToken: auth.apiKey, // secret-scan-ok: resolved runtime credential
+          cfg: req.cfg,
+        },
+      );
+      if (!transport.ok) {
+        throw new Error(transport.message);
+      }
+
+      const isVirtual = transport.mode === "virtual";
+      const accountId = isVirtual ? undefined : deriveCodexAccountId(auth.apiKey);
+      if (!isVirtual && !accountId) {
         throw new Error("ChatGPT (Codex) credential carries no chatgpt_account_id claim -- reconnect the account.");
       }
 
@@ -220,20 +245,34 @@ export function buildOpenAICodexImageGenerationProvider(): ImageGenerationProvid
           : undefined;
 
       const requestId = randomUUID();
-      const response = await fetch(`${CODEX_RESPONSES_BASE_URL}/responses`, {
+      const targetUrl = isVirtual
+        ? `${transport.baseUrl.replace(/\/+$/, "")}/responses`
+        : `${CODEX_RESPONSES_BASE_URL}/responses`;
+      const requestHeaders: Record<string, string> = isVirtual
+        ? {
+            accept: "text/event-stream",
+            "content-type": "application/json",
+            "x-client-request-id": requestId,
+            ...transport.headers,
+            authorization: `Bearer ${transport.token}`,
+          }
+        : {
+            accept: "text/event-stream",
+            authorization: `Bearer ${auth.apiKey}`,
+            "chatgpt-account-id": accountId!,
+            "content-type": "application/json",
+            // The backend gates this surface on the Codex client identity.
+            originator: "codex_cli_rs",
+            "session-id": randomUUID(),
+            "x-client-request-id": requestId,
+          };
+      const fetchFn = isVirtual ? transport.fetch : fetch;
+      const outboundModel = isVirtual ? transport.wireModelId : hostModel;
+      const response = await fetchFn(targetUrl, {
         method: "POST",
-        headers: {
-          accept: "text/event-stream",
-          authorization: `Bearer ${auth.apiKey}`,
-          "chatgpt-account-id": accountId,
-          "content-type": "application/json",
-          // The backend gates this surface on the Codex client identity.
-          originator: "codex_cli_rs",
-          "session-id": randomUUID(),
-          "x-client-request-id": requestId,
-        },
+        headers: requestHeaders,
         body: JSON.stringify({
-          model: resolveHostModel(),
+          model: outboundModel,
           instructions: "",
           input: [{ type: "message", role: "user", content }],
           tools: [{ type: "image_generation", output_format: "png" }],
