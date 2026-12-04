@@ -2,8 +2,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  checkBoundLists,
   countRenderedNodes,
   LIMITS,
+  orgChartInData,
   validateCardStructure,
   validateDataModel,
 } from "../../canon/a2ui-chat-catalogue.mjs";
@@ -32,7 +34,9 @@ describe("org-chart recipe (T-1204 Slice S1)", () => {
   it("validates against canon structure, data model and rendered-node caps with its sample data", () => {
     const data = recipe.data ?? {};
     expect(validateDataModel(data)).toEqual({ ok: true });
-    expect(validateCardStructure({ components: recipe.components }, data)).toMatchObject({ ok: true });
+    expect(validateCardStructure({ components: recipe.components })).toMatchObject({ ok: true });
+    expect(checkBoundLists({ components: recipe.components }, data)).toEqual({ ok: true });
+    expect(orgChartInData({ components: recipe.components }, data)).toEqual({ ok: true });
     expect(countRenderedNodes({ components: recipe.components }, data)).toBeLessThanOrEqual(LIMITS.maxRenderedNodes);
   });
 
@@ -60,12 +64,9 @@ describe("org-chart recipe (T-1204 Slice S1)", () => {
     });
     expect(fanoutFill.ok).toBe(true);
     if (fanoutFill.ok) {
-      expect(
-        validateCardStructure(
-          { components: fanoutFill.show.components },
-          fanoutFill.show.data as Record<string, unknown>,
-        ),
-      ).toMatchObject({ ok: true });
+      expect(validateCardStructure({ components: fanoutFill.show.components })).toMatchObject({ ok: true });
+      expect(checkBoundLists({ components: fanoutFill.show.components }, fanoutFill.show.data)).toEqual({ ok: true });
+      expect(orgChartInData({ components: fanoutFill.show.components }, fanoutFill.show.data)).toEqual({ ok: true });
     }
 
     const fourLevels = {
@@ -77,9 +78,9 @@ describe("org-chart recipe (T-1204 Slice S1)", () => {
     const deepFill = fillRecipe(recipe, { recipe: "org-chart", data: fourLevels });
     expect(deepFill.ok).toBe(true);
     if (deepFill.ok) {
-      expect(
-        validateCardStructure({ components: deepFill.show.components }, deepFill.show.data as Record<string, unknown>),
-      ).toMatchObject({ ok: true });
+      expect(validateCardStructure({ components: deepFill.show.components })).toMatchObject({ ok: true });
+      expect(checkBoundLists({ components: deepFill.show.components }, deepFill.show.data)).toEqual({ ok: true });
+      expect(orgChartInData({ components: deepFill.show.components }, deepFill.show.data)).toEqual({ ok: true });
     }
   });
 
@@ -89,7 +90,7 @@ describe("org-chart recipe (T-1204 Slice S1)", () => {
     if (!orgComponent) {
       throw new Error("expected OrgChart component in org-chart recipe");
     }
-    const lines = orgChartLines(orgComponent, (recipe.data ?? {}) as Record<string, unknown>);
+    const lines = orgChartLines(orgComponent, recipe.data ?? {});
     expect(lines[0]).toBe("**Elena Vance** (24) — VP Engineering");
     expect(lines.at(-1)).toBe("Direct reporting lines effective January 2027.");
     expect(lines.some((line) => line.includes("├─ Runtime — 4 engineers · Gateway & tools"))).toBe(true);

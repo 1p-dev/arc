@@ -70,13 +70,7 @@ describe("orgChartLines (Telegram projection for OrgChart)", () => {
       },
     );
 
-    expect(lines).toEqual([
-      "**CEO**",
-      "├─ Ops",
-      "└─ Product",
-      "   ├─ Design",
-      "   └─ Mobile",
-    ]);
+    expect(lines).toEqual(["**CEO**", "├─ Ops", "└─ Product", "   ├─ Design", "   └─ Mobile"]);
   });
 
   it("supports literal root/caption props and relative scope bindings", () => {
