@@ -1,0 +1,224 @@
+import { useEffect, useState } from "react";
+import { AlertTriangle, Ban, ExternalLink, MapPinOff, RefreshCw, Settings2, WifiOff } from "lucide-react";
+import { ProviderLogo } from "@/components/ProviderLogo";
+import { Button } from "@/components/ui/button";
+import { useGateway } from "@/gateway/hooks";
+import {
+  getRouterPanelStatus,
+  isRouterManagementLink,
+  ROUTER_INSTANCE_ID_RE,
+  routerPanelLaunchPath,
+  type RouterPanelStatus,
+} from "@/gateway/routerPanelApi";
+import { routerLocationLabel } from "@/lib/accountPoolDisplay";
+import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { cn } from "@/lib/utils";
+
+export type RouterConnectionCardItem = {
+  id: string;
+  provider: string;
+  name: string;
+  baseUrl?: string;
+  syncedCount: number;
+  needsAddress?: boolean;
+  providerSwitchedOff?: boolean;
+  operatorDisabled?: boolean;
+  unreachable?: boolean;
+  unreachableUntil?: number;
+  unpinnedPoolOn?: boolean;
+  syncing?: boolean;
+};
+
+function RouterCard({
+  router,
+  onSync,
+  onOpenSettings,
+}: {
+  router: RouterConnectionCardItem;
+  onSync: () => void;
+  onOpenSettings: () => void;
+}) {
+  const gw = useGateway();
+  const [panelStatus, setPanelStatus] = useState<RouterPanelStatus | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!ROUTER_INSTANCE_ID_RE.test(router.provider)) return undefined;
+    void getRouterPanelStatus(gw, router.provider)
+      .then((status) => {
+        if (active) setPanelStatus(status);
+      })
+      .catch(() => {
+        if (active) setPanelStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [gw, router.provider]);
+
+  const directManagementHref = isRouterManagementLink(panelStatus?.links?.management, "")
+    ? panelStatus?.links?.management
+    : undefined;
+  const managementHref = panelStatus?.ready ? routerPanelLaunchPath(router.provider) : directManagementHref;
+  const keyRejected = panelStatus?.reason === "management_key_invalid";
+  const locationLabel = routerLocationLabel(router.baseUrl);
+  const syncedText = `${router.syncedCount} ${router.syncedCount === 1 ? "synced account" : "synced accounts"}`;
+
+  let statusChip: React.ReactNode = null;
+  if (router.needsAddress) {
+    statusChip = (
+      <span
+        data-router-status="needs-address"
+        data-needs-address={router.id}
+        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] px-2 text-xs font-medium text-destructive"
+      >
+        <MapPinOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        Needs address
+      </span>
+    );
+  } else if (keyRejected) {
+    statusChip = (
+      <span
+        data-router-status="key-rejected"
+        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] px-2 text-xs font-medium text-destructive"
+        title={panelStatus?.reasonDetail ?? "Management key rejected by the router."}
+      >
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        Management key rejected
+      </span>
+    );
+  } else if (router.unreachable) {
+    statusChip = (
+      <span
+        data-router-status="unreachable"
+        className={cn(
+          "inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium",
+          availabilityToneClasses("automatic"),
+        )}
+        title="Router is unreachable right now (retrying after 20 s backoff)."
+      >
+        <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        Unreachable
+      </span>
+    );
+  } else if (router.providerSwitchedOff || router.operatorDisabled) {
+    statusChip = (
+      <span
+        data-router-status="off"
+        className={cn(
+          "inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium",
+          availabilityToneClasses("intent"),
+        )}
+      >
+        <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        Off
+      </span>
+    );
+  }
+
+  return (
+    <div
+      data-router-connection-card={router.id}
+      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3 shadow-surface"
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        <ProviderLogo providerId={router.provider} name={router.name} className="h-6 w-6 shrink-0 rounded" />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-medium text-foreground">{router.name}</span>
+            {statusChip}
+          </div>
+          <p className="truncate text-xs text-muted-foreground">
+            {locationLabel} · {syncedText}
+            {router.unpinnedPoolOn === false ? " · Unpinned pool off" : ""}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {managementHref && !router.needsAddress ? (
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
+          >
+            <a href={managementHref} target="_blank" rel="noopener noreferrer" data-router-open-management={router.provider}>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Open Management
+            </a>
+          </Button>
+        ) : null}
+
+        {!router.needsAddress && !router.providerSwitchedOff ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={router.syncing}
+            onClick={onSync}
+            data-router-refresh={router.provider}
+            className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
+          >
+            <RefreshCw
+              className={cn("h-3.5 w-3.5 shrink-0", router.syncing && "animate-spin")}
+              aria-hidden="true"
+            />
+            {router.syncing ? "Syncing…" : "Sync"}
+          </Button>
+        ) : null}
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onOpenSettings}
+          data-router-settings={router.id}
+          aria-label={`${router.name}: details`}
+          className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
+        >
+          <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Settings
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Compact Routers connection section shown at the bottom of Admin > Accounts & Pools.
+ */
+export function RoutersConnectionBlock({
+  routers,
+  onSync,
+  onOpenSettings,
+}: {
+  routers: readonly RouterConnectionCardItem[];
+  onSync: (routerId: string) => void;
+  onOpenSettings: (routerId: string) => void;
+}) {
+  if (routers.length === 0) return null;
+
+  return (
+    <section aria-labelledby="accounts-routers-heading" className="space-y-2.5 pt-2" data-routers-section>
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 id="accounts-routers-heading" className="text-sm font-semibold text-foreground">
+          Routers
+        </h3>
+        <span className="text-xs text-muted-foreground">
+          Accounts behind a router appear in the list above
+        </span>
+      </div>
+      <div className="space-y-2">
+        {routers.map((router) => (
+          <RouterCard
+            key={router.id}
+            router={router}
+            onSync={() => onSync(router.id)}
+            onOpenSettings={() => onOpenSettings(router.id)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
