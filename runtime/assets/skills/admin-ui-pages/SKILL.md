@@ -43,25 +43,26 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 ## AI Providers
 
+All 19 retired AI Providers routes (`/admin/providers`, `/admin/models*`, `/admin/images*`, `/admin/voice*`, `/admin/decision-models`, `/admin/judgement-models`, `/admin/embedding-models`, `/admin/memory-models`, `/admin/harnesses/profiles`, `/admin/endpoints`, `/settings/models*`, `/settings/images*`, `/settings/voice*`) redirect permanently to their exact tab below. Link these canonical routes:
+
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
-| `/admin/ai-providers` | AI Providers (hub) | The section's own page: Accounts, Agent Models and Voice Models as big tiles (Accounts says how many accounts need signing in again, when any do), then the other AI Providers pages under More in AI Providers. |
-| `/admin/accounts` | Accounts | Connect an account with each AI provider (OAuth or API key) and manage it. Drag to set the order, which decides which is tried first. Keys are held in the vault. |
-| `/admin/models` | Agent Models: Default | The models agents use when no rule matches: the first answers, the rest are fallbacks. Edits auto-save. |
-| `/admin/models/effort` | Agent Models: Effort | Installation-wide thinking defaults, global and per-model. An explicit chat setting still wins. |
-| `/admin/models/routing` | Agent Models: Advanced Routing | First-match rules sending particular work to particular models. Rules auto-save; a non-agentic chain gets a warning. |
-| `/admin/models/simulate` | Agent Models: Simulate | Try a request without sending it and see which rule catches it and which model would answer. |
-| `/admin/models/web-search` | Agent Models: Web Search | The model agents search the web with: one per search provider that runs a model, or Automatic. Each search provider runs on its provider's connection, made on Providers. |
-| `/admin/decision-models` | Decision Models | The model the decide tool asks typed questions with, answered with probabilities, when a call names none; or Automatic, the catalogue's lead. Providers not connected are greyed out. |
-| `/admin/images` | Image Models: Generation | The model that creates new images, the default the image generation tool uses; or Automatic. Separate from the agent chain. |
-| `/admin/images/vision` | Image Models: Vision | Three ordered lists: the models that describe an image agents are sent when their chat model cannot see it (and the image tool's), a video, and a PDF. |
-| `/admin/embedding-models` | Embedding Models | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning; or Automatic. `/admin/memory-models` redirects here. |
-| `/admin/voice` | Voice Models: Speech | The voice providers spoken replies, narration and `audio_say` are tried in, with the model each provider speaks with on its row, and narration's model under the list. An agent's own voice setting wins. |
-| `/admin/voice/transcription` | Voice Models: Transcription | The models that turn voice notes, recordings and audio attachments into text, in the order they are tried, and under them Listening on calls, what a chained call listens with. |
-| `/admin/voice/calls` | Voice Models: Calls | The installation's call mode and the Realtime list; the call providers' switches, which still hold for calls (their order decides no call: a chained call speaks from Speech and listens from Listening on calls, on Transcription), and a read-only table of each agent's voice and what its calls listen, think and speak with, and why. |
-| `/admin/voice/health` | Voice Models: Health | The voice checks (tunnel configured, connected, round-trip, credentials stored). Each agent's voice and calls are on Calls. |
-| `/admin/harnesses` | Harnesses | The coding harnesses Arc runs, a tab each: Claude Code here, Codex at `/admin/harnesses/codex`, and any other harness once the routing table has a rule for it. Each tab shows the harness's own list of accounts, in the order it tries them, and which are cooling (Clear cooldown lifts one); Add account, a row's Remove and the grip edit the list, and an account that bills is added only after the operator's yes. It also shows what the harness does at a limit (Switch account or Wait), its model, and its sessions. Connecting, renaming and turning accounts off is on Accounts. |
-| `/admin/endpoints` | LLM Endpoints | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. The keys they authenticate with are on **API keys**, under Security. |
+| `/admin/ai-providers` | AI Providers (hub) | The section's own page: Accounts & Pools and Routing & Models as big tiles (Accounts & Pools says when accounts need signing in again), then Harnesses under More in AI Providers. |
+| `/admin/accounts` | Accounts & Pools | Connect AI providers (OAuth, API key, custom endpoint, CLIProxyAPI router), drag accounts in one flat **Default Pool**, create optional pools (`+ New pool`) with capability switches and strategy, manage router connections, and control Used for / Turn off. |
+| `/admin/routing` | Routing & Models: Chat & Rules | Default model strategy (`Auto`, chain, or `Follow Default Pool order`), Advanced Routing rules (`?section=rules`, including optional `pool` and `project` conditions), and Simulate + **"What decides?"** resolution trace (`?section=simulate`). |
+| `/admin/routing/effort` | Routing & Models: Effort | Installation-wide thinking defaults, global and per-model. An explicit chat setting still wins. |
+| `/admin/routing/profiles` | Routing & Models: Profiles | Shared named lists of models (with Switch account / Wait at a limit) used by Account Pools and Harnesses. |
+| `/admin/routing/other/images` | Routing & Models: Images | Three-tier ordered list of image-generation models (direct and `via CLIProxyAPI` accounts in pool order). |
+| `/admin/routing/other/vision` | Routing & Models: Vision & PDFs | Three-tier ordered lists for image description, video description and PDF reading. |
+| `/admin/routing/other/voice` | Routing & Models: Voice & Audio (Speech) | Spoken replies, narration, `audio_say` and chained-call speaking order, with each provider's voice model. An agent's own voice wins. |
+| `/admin/routing/other/voice/transcription` | Routing & Models: Voice & Audio (Transcription) | File transcription order for voice notes, recordings and attachments, plus Listening on calls for chained calls. |
+| `/admin/routing/other/voice/calls` | Routing & Models: Voice & Audio (Calls) | Call mode, Realtime list, call provider switches, and read-only table of each agent's voice and call setup. |
+| `/admin/routing/other/voice/health` | Routing & Models: Voice & Audio (Health) | Voice tunnel and provider connectivity checks. |
+| `/admin/routing/other/decisions` | Routing & Models: Decisions | Three-tier ordered list of models the `decide` tool uses when a call names none, with Test. |
+| `/admin/routing/other/web-search` | Routing & Models: Web Search | Three-tier ordered list of search providers for `web_search` (each running on its provider's connection). |
+| `/admin/routing/other/embeddings` | Routing & Models: Embeddings | Three-tier ordered list of embedding models with Test; existing indexes keep the model they were built on. |
+| `/admin/harnesses` | Harnesses | Two tabs: **Harnesses** (Endpoint-routed harnesses picking an Account Pool + Routing Profile; Machine-signed-in Antigravity on paired Sidekick machines; deep-links at `/admin/harnesses/<harness>`) and **LLM Endpoints** below. |
+| `/admin/harnesses?tab=endpoints` | Harnesses: LLM Endpoints | OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access; keys live on **API keys** under Security. |
 
 ## Communications
 

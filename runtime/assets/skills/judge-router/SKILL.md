@@ -57,7 +57,7 @@ This page is enough for a first call. Load the children only for what the table 
 
 - `noul` is the probability of yes. `score` is a probability-weighted level index: 2.1 on a 0 to 3 rubric is "mostly level 2". `confidence` is how concentrated the distribution is, not the chance of being right.
 - Keep `provider` and `model` with any verdict you act on. A threshold tuned on one model means nothing on another.
-- With no `model` in the call, the answer comes from the installation's decision model, which the operator picks on Admin > Decision Models (`/admin/decision-models`), else the catalogue's curated one.
+- With no `model` in the call, the answer comes from the installation's decision model, which the operator picks on Admin > Routing & Models > Other Uses > Decisions (`/admin/routing/other/decisions`), else the catalogue's curated one.
 
 **Catching an uncertain answer is your job.** The tool returns the numbers and flags nothing, on purpose: what counts as sure enough depends on what happens next, and only you know that. Check every answer before you act on it:
 

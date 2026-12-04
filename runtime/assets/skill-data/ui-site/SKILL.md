@@ -28,7 +28,7 @@ Common destinations from here, shown to the operator as readable labels, never b
 
 - Runtime (switches, cache flush, restart, versions) -- `/admin/gateway`
 - Accounts -- `/admin/accounts`
-- Models default chain -- `/admin/models`
+- Routing & Models (default strategy and rules) -- `/admin/routing`
 - Chat Index -- `/admin/search`
 - Fold Community -- `/admin/fold`
 
